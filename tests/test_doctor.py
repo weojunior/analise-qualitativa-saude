@@ -349,7 +349,7 @@ def test_check_resources_chd_scripts_in_fallback_do_not_warn() -> None:
     )
 
     # Assert
-    assert [c.level for c in _non_ok(checks)] == [Level.NOT_VERIFIED]
+    assert _non_ok(checks) == []
 
 
 # -------------------------------------------------------------- configuração
@@ -519,6 +519,15 @@ def test_fallback_dirs_match_scripts() -> None:
     assert doctor.FALLBACK_DICT_DIR == run_prepare._FALLBACK_DICT_DIR
     assert doctor.FALLBACK_RSCRIPTS_DIR == run_labbe._FALLBACK_RSCRIPTS
     assert doctor.FALLBACK_RSCRIPTS_DIR == run_chd.DEFAULT_RSCRIPTS
+
+
+def test_chd_driver_uses_base_r_svd() -> None:
+    # Arrange
+    driver = (REPO_ROOT / "r" / "chd_reference.R").read_text(encoding="utf-8")
+
+    # Assert
+    # Se o driver trocar de método, conferir o pacote (irlba exige o pacote R).
+    assert 'svd.method = "svdR"' in driver
 
 
 def test_doctor_imports_only_standard_library() -> None:

@@ -192,14 +192,11 @@ DICT_RESOURCES: tuple[Dependency, ...] = (
 
 _CHD_ONLY_PYTHON = "A CHD roda só em Python, sem a referência canônica."
 
+# Rfunct.R fica de fora: o driver o carrega só se existir (chd_reference.R:30),
+# e o CHD.R e o anacor.R não chamam nenhuma das quatro funções que ele define.
 RSCRIPT_RESOURCES: tuple[Dependency, ...] = (
     Dependency("CHD.R", Level.WARN, ("chd",), _CHD_ONLY_PYTHON),
     Dependency("anacor.R", Level.WARN, ("chd",), _CHD_ONLY_PYTHON),
-    Dependency(
-        "Rfunct.R", Level.WARN, ("chd",),
-        "O driver segue sem ele (chd_reference.R:30). Não verificado se o "
-        "CHD.R precisa dele.",
-    ),
     Dependency(
         "distance-labbe.R", Level.FAIL, ("labbe",),
         "A etapa de Labbé termina com código 3 (run_labbe.py:109).",
@@ -663,8 +660,7 @@ def check_resources(
 
     Returns:
         Uma verificação por arquivo, mais um AVISO quando o run_all.py não vai
-        achar os Rscripts da CHD e um NÃO VERIFICADO para os pacotes R que
-        esses scripts exigem.
+        achar os Rscripts da CHD.
     """
     checks = _check_dependency_files(dictionaries, dictionary_hashes, DICT_RESOURCES)
     checks += _check_dependency_files(rscripts, rscript_hashes, RSCRIPT_RESOURCES)
@@ -680,14 +676,9 @@ def check_resources(
             f"run_chd.py:33 e 81, run_all.py:84. Padrão: {FALLBACK_RSCRIPTS_DIR}",
             ("chd",),
         ))
-    if chd_present:
-        checks.append(Check(
-            GROUP_RESOURCES, Level.NOT_VERIFIED,
-            "Pacotes R exigidos pelo CHD.R, anacor.R e Rfunct.R não conferidos.",
-            "O README lista ade4, cluster, proxy, Matrix, MASS, irlba e stringi. "
-            "Conferir com Rscript -e 'packageVersion(\"ade4\")'.",
-            ("chd",),
-        ))
+    # A CHD não pede pacote R. O CHD.R e o anacor.R não chamam library(), e com
+    # svd.method = "svdR" (chd_reference.R:45) a SVD é a do R base (anacor.R:87).
+    # O irlba só entra com svd.method = "irlba" (anacor.R:91).
     return checks
 
 
