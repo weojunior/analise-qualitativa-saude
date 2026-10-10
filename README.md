@@ -26,6 +26,23 @@ PY=./.venv/bin/python
 export LABIIALEX_DICT=/caminho/para/dictionaries
 ```
 
+## Conferir o ambiente antes de analisar
+
+Rode o diagnóstico antes da primeira análise e sempre que trocar de máquina ou
+de ambiente. Ele só lê: não grava arquivo, não sai para a rede e não importa os
+pacotes que confere.
+
+```
+$PY run_doctor.py --corpus meu_corpus --out output/MEU
+```
+
+Cada linha traz o nível (FALHA, AVISO, NÃO VERIFICADO ou OK), a evidência e as
+etapas do `run_all.py` que ela alcança. O resumo por etapa fica no fim, e o
+comando termina com código 1 quando há FALHA. O corpus é conferido só pela
+contagem de arquivos por formato, sem abrir o conteúdo. Sem `--corpus`, os
+leitores opcionais (.pdf, .odt, .xlsx) ficam como NÃO VERIFICADO. Sem `--out`, a
+pasta de saída não é conferida.
+
 ## Preparação do corpus
 
 Coloque seus documentos numa pasta. Formatos aceitos:
