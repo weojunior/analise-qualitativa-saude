@@ -1,0 +1,570 @@
+"""Testes do diagnóstico somente leitura (labiialex_pipeline/doctor.py)."""
+
+from __future__ import annotations
+
+import ast
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from labiialex_pipeline import doctor
+from labiialex_pipeline.doctor import (
+    ALL_STEPS,
+    ORIGIN_FALLBACK,
+    Check,
+    CorpusFacts,
+    Level,
+    OutputFacts,
+    ResolvedDir,
+    RFacts,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+R_OK_VERSION = "Rscript (R) version 4.4.3 (2025-02-28)"
+RSCRIPT = "/usr/local/bin/Rscript"
+SUBPROCESS_TIMEOUT_S = 120
+
+
+def _all_r_packages(version: str | None = "1.0") -> dict[str, str | None]:
+    return {dep.name: version for dep in doctor.R_PACKAGES}
+
+
+def _non_ok(checks: list[Check]) -> list[Check]:
+    return [c for c in checks if c.level is not Level.OK]
+
+
+# ------------------------------------------------------------ leitura de texto
+
+
+def test_parse_requirements_reads_minimum_and_skips_comments() -> None:
+    # Arrange
+    text = (
+        "# Núcleo\nnumpy>=1.26\npandas\n\n"
+        "# pdfplumber>=0.11   # opcional\nyake>=0.4  # nota\n"
+    )
+
+    # Act
+    result = doctor.parse_requirements(text)
+
+    # Assert
+    assert result == [("numpy", "1.26"), ("pandas", None), ("yake", "0.4")]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("1.26.4", (1, 26, 4)), ("2.0.0rc1", (2, 0, 0)), ("4.4", (4, 4)), ("abc", ())],
+)
+def test_version_tuple_keeps_leading_numbers(
+    text: str, expected: tuple[int, ...]
+) -> None:
+    assert doctor.version_tuple(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        (R_OK_VERSION, (4, 4, 3)),
+        ("R scripting front-end version 3.6.3 (2020-02-29)", (3, 6, 3)),
+        ("", ()),
+    ],
+)
+def test_parse_r_version_reads_new_and_old_formats(
+    output: str, expected: tuple[int, ...]
+) -> None:
+    assert doctor.parse_r_version(output) == expected
+
+
+def test_parse_r_packages_maps_na_and_absent_to_none() -> None:
+    # Arrange
+    output = "ca\t0.71.1\nsyuzhet\tNA\n"
+
+    # Act
+    result = doctor.parse_r_packages(output, ["ca", "syuzhet", "slam"])
+
+    # Assert
+    assert result == {"ca": "0.71.1", "syuzhet": None, "slam": None}
+
+
+@pytest.mark.parametrize(
+    ("cli", "env", "expected_origin"),
+    [
+        ("/flag", "/env", "--dictionaries"),
+        (None, "/env", "LABIIALEX_DICT"),
+        (None, None, ORIGIN_FALLBACK),
+    ],
+)
+def test_resolve_dir_follows_flag_env_fallback_order(
+    cli: str | None, env: str | None, expected_origin: str
+) -> None:
+    # Act
+    result = doctor.resolve_dir(
+        cli, env, Path("/fallback"), "--dictionaries", "LABIIALEX_DICT",
+    )
+
+    # Assert
+    assert result.origin == expected_origin
+
+
+# --------------------------------------------------------------------- Python
+
+
+def test_check_python_below_floor_fails_every_step() -> None:
+    # Act
+    checks = doctor.check_python((3, 11, 9), "/x/python", True)
+
+    # Assert
+    assert checks[0].level is Level.FAIL
+    assert checks[0].steps == ALL_STEPS
+
+
+def test_check_python_outside_venv_warns() -> None:
+    # Act
+    checks = doctor.check_python((3, 12, 4), "/usr/bin/python3", False)
+
+    # Assert
+    assert [c.level for c in checks] == [Level.OK, Level.WARN]
+
+
+def test_check_requirements_missing_package_fails_its_steps() -> None:
+    # Act
+    checks = doctor.check_requirements(
+        [("scikit-learn", "1.3")], {"scikit-learn": None},
+    )
+
+    # Assert
+    assert checks[0].level is Level.FAIL
+    assert checks[0].steps == ("chd", "lda")
+
+
+def test_check_requirements_old_version_warns() -> None:
+    # Act
+    checks = doctor.check_requirements([("pandas", "2.0")], {"pandas": "1.5.3"})
+
+    # Assert
+    assert checks[0].level is Level.WARN
+
+
+def test_check_requirements_satisfied_is_ok() -> None:
+    # Act
+    checks = doctor.check_requirements([("numpy", "1.26")], {"numpy": "2.1.0"})
+
+    # Assert
+    assert checks[0].level is Level.OK
+
+
+def test_check_extras_missing_wordcloud_fails_and_missing_igraph_warns() -> None:
+    # Arrange
+    installed = {"wordcloud": None, "igraph": None, "python-igraph": None}
+
+    # Act
+    checks = doctor.check_extras(installed)
+
+    # Assert
+    assert [(c.level, c.steps) for c in checks] == [
+        (Level.FAIL, ("extras_wordcloud",)),
+        (Level.WARN, ("similitude",)),
+    ]
+
+
+def test_check_extras_accepts_legacy_python_igraph_name() -> None:
+    # Arrange
+    installed = {"wordcloud": "1.9.3", "igraph": None, "python-igraph": "0.10.4"}
+
+    # Act
+    checks = doctor.check_extras(installed)
+
+    # Assert
+    assert _non_ok(checks) == []
+
+
+def test_check_readers_pdf_without_pdfminer_fails_preparation() -> None:
+    # Arrange
+    installed = {pkg: None for pkg in doctor.READER_PACKAGES.values()}
+
+    # Act
+    checks = doctor.check_readers({".pdf": 2, ".txt": 3}, installed)
+
+    # Assert
+    assert [(c.level, c.steps) for c in checks] == [(Level.FAIL, ("preparacao",))]
+
+
+def test_check_readers_without_corpus_is_not_verified_outside_steps() -> None:
+    # Arrange
+    installed = {pkg: None for pkg in doctor.READER_PACKAGES.values()}
+
+    # Act
+    checks = doctor.check_readers(None, installed)
+
+    # Assert
+    assert [(c.level, c.steps) for c in checks] == [(Level.NOT_VERIFIED, ())]
+
+
+def test_check_readers_zip_with_missing_reader_is_not_verified() -> None:
+    # Arrange
+    installed = {pkg: None for pkg in doctor.READER_PACKAGES.values()}
+
+    # Act
+    checks = doctor.check_readers({".zip": 1}, installed)
+
+    # Assert
+    assert [c.level for c in checks] == [Level.NOT_VERIFIED]
+
+
+# -------------------------------------------------------------------------- R
+
+
+def test_check_r_without_rscript_fails_emotions_and_labbe() -> None:
+    # Act
+    checks = doctor.check_r(RFacts(rscript=None, version_output=None, packages=None))
+
+    # Assert
+    failed = [c for c in checks if c.level is Level.FAIL]
+    assert len(failed) == 1
+    assert set(failed[0].steps) == {"emocoes", "labbe"}
+
+
+@pytest.mark.parametrize(
+    ("package", "level", "steps"),
+    [
+        ("syuzhet", Level.FAIL, ("emocoes",)),
+        ("ca", Level.WARN, ("afc_especificidades",)),
+    ],
+)
+def test_check_r_missing_package_uses_its_level(
+    package: str, level: Level, steps: tuple[str, ...]
+) -> None:
+    # Arrange
+    packages = _all_r_packages()
+    packages[package] = None
+
+    # Act
+    checks = doctor.check_r(RFacts(RSCRIPT, R_OK_VERSION, packages))
+
+    # Assert
+    assert [(c.level, c.steps) for c in _non_ok(checks)] == [(level, steps)]
+
+
+def test_check_r_old_version_warns() -> None:
+    # Act
+    checks = doctor.check_r(
+        RFacts(RSCRIPT, "Rscript (R) version 4.3.1", _all_r_packages()),
+    )
+
+    # Assert
+    assert [c.level for c in _non_ok(checks)] == [Level.WARN]
+
+
+def test_check_r_failed_query_is_not_verified() -> None:
+    # Act
+    checks = doctor.check_r(RFacts(RSCRIPT, R_OK_VERSION, None, error="código 1"))
+
+    # Assert
+    assert [c.level for c in _non_ok(checks)] == [Level.NOT_VERIFIED]
+
+
+# ----------------------------------------------------------- recursos externos
+
+
+def _dict_hashes(**overrides: str | None) -> dict[str, str | None]:
+    hashes: dict[str, str | None] = {
+        dep.name: "abc123" for dep in doctor.DICT_RESOURCES
+    }
+    hashes.update(overrides)
+    return hashes
+
+
+def _rscript_hashes(**overrides: str | None) -> dict[str, str | None]:
+    hashes: dict[str, str | None] = {
+        dep.name: "def456" for dep in doctor.RSCRIPT_RESOURCES
+    }
+    hashes.update(overrides)
+    return hashes
+
+
+def test_check_resources_missing_lexique_fails_every_step() -> None:
+    # Arrange
+    folder = ResolvedDir(Path("/d"), "LABIIALEX_DICT")
+    hashes = _dict_hashes(**{"lexique_pt.txt": None})
+
+    # Act
+    checks = doctor.check_resources(
+        folder, hashes, ResolvedDir(Path("/r"), ORIGIN_FALLBACK),
+        _rscript_hashes(), True,
+    )
+
+    # Assert
+    failed = [c for c in checks if c.level is Level.FAIL]
+    assert [(c.message.split()[0], c.steps) for c in failed] == [
+        ("lexique_pt.txt", ALL_STEPS),
+    ]
+
+
+def test_check_resources_missing_folder_marks_every_file() -> None:
+    # Act
+    checks = doctor.check_resources(
+        ResolvedDir(Path("/nada"), ORIGIN_FALLBACK), None,
+        ResolvedDir(Path("/r"), ORIGIN_FALLBACK), _rscript_hashes(), True,
+    )
+
+    # Assert
+    missing = [c for c in checks if "não encontrado" in c.message]
+    assert len(missing) == len(doctor.DICT_RESOURCES)
+    assert all("A pasta não existe" in c.evidence for c in missing)
+
+
+def test_check_resources_missing_distance_labbe_fails_labbe() -> None:
+    # Act
+    checks = doctor.check_resources(
+        ResolvedDir(Path("/d"), ORIGIN_FALLBACK), _dict_hashes(),
+        ResolvedDir(Path("/r"), "LABIIALEX_RSCRIPTS"),
+        _rscript_hashes(**{"distance-labbe.R": None}), True,
+    )
+
+    # Assert
+    failed = [c for c in checks if c.level is Level.FAIL]
+    assert [c.steps for c in failed] == [("labbe",)]
+
+
+def test_check_resources_chd_scripts_outside_fallback_warn() -> None:
+    # Act
+    checks = doctor.check_resources(
+        ResolvedDir(Path("/d"), ORIGIN_FALLBACK), _dict_hashes(),
+        ResolvedDir(Path("/r"), "LABIIALEX_RSCRIPTS"), _rscript_hashes(), False,
+    )
+
+    # Assert
+    warned = [c for c in checks if c.level is Level.WARN]
+    assert len(warned) == 1
+    assert "run_chd.py" in warned[0].message
+
+
+def test_check_resources_chd_scripts_in_fallback_do_not_warn() -> None:
+    # Act
+    checks = doctor.check_resources(
+        ResolvedDir(Path("/d"), ORIGIN_FALLBACK), _dict_hashes(),
+        ResolvedDir(Path("/r"), ORIGIN_FALLBACK), _rscript_hashes(), True,
+    )
+
+    # Assert
+    assert [c.level for c in _non_ok(checks)] == [Level.NOT_VERIFIED]
+
+
+# -------------------------------------------------------------- configuração
+
+
+@pytest.mark.parametrize(
+    ("data", "level"),
+    [
+        (b"{\\rtf1\\ansi achar}", Level.FAIL),
+        ("ação\n".encode("latin-1"), Level.FAIL),
+        (b"\xef\xbb\xbfachar\n", Level.WARN),
+        ("ação\nachar\n".encode("utf-8"), Level.OK),
+    ],
+)
+def test_check_config_detects_encoding_problems(data: bytes, level: Level) -> None:
+    # Act
+    checks = doctor.check_config({"stopwords.txt": data})
+
+    # Assert
+    assert [c.level for c in checks] == [level]
+
+
+# ------------------------------------------------------------- corpus e saída
+
+
+def test_collect_corpus_counts_by_format_without_reading(tmp_path: Path) -> None:
+    # Arrange
+    for name in ("a.txt", "b.docx", "c.xyz", "metadata.csv", ".DS_Store", "._a.txt"):
+        (tmp_path / name).write_bytes(b"")
+    (tmp_path / "sub").mkdir()
+
+    # Act
+    facts = doctor._collect_corpus(tmp_path)
+
+    # Assert
+    assert facts.suffix_counts == {".txt": 2, ".docx": 1}
+    assert (facts.unsupported, facts.hidden_accepted, facts.subdirs) == (1, 1, 1)
+    assert facts.has_metadata
+
+
+def test_check_corpus_without_accepted_files_fails(tmp_path: Path) -> None:
+    # Arrange
+    facts = CorpusFacts(tmp_path, exists=True, is_dir=True, unsupported=2)
+
+    # Act
+    checks = doctor.check_corpus(facts)
+
+    # Assert
+    assert [c.level for c in checks] == [Level.FAIL, Level.WARN]
+
+
+def test_check_corpus_missing_folder_fails_every_step(tmp_path: Path) -> None:
+    # Act
+    checks = doctor.check_corpus(CorpusFacts(tmp_path / "x", False, False))
+
+    # Assert
+    assert [(c.level, c.steps) for c in checks] == [(Level.FAIL, ALL_STEPS)]
+
+
+def test_check_output_inside_repo_without_ignore_fails(tmp_path: Path) -> None:
+    # Arrange
+    facts = OutputFacts(tmp_path, False, False, 0, True, False, "código 1")
+
+    # Act
+    checks = doctor.check_output(facts)
+
+    # Assert
+    assert [c.level for c in checks] == [Level.OK, Level.FAIL]
+
+
+def test_check_output_existing_folder_with_content_warns(tmp_path: Path) -> None:
+    # Arrange
+    facts = OutputFacts(tmp_path, True, True, 3, True, True, "código 0")
+
+    # Act
+    checks = doctor.check_output(facts)
+
+    # Assert
+    assert [c.level for c in checks] == [Level.WARN, Level.OK]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git ausente")
+def test_git_check_ignore_recognizes_ignored_folder(tmp_path: Path) -> None:
+    # Arrange
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_text("output/\n", encoding="utf-8")
+
+    # Act
+    ignored = doctor._git_check_ignore(tmp_path, tmp_path / "output" / "estudo")
+    visible = doctor._git_check_ignore(tmp_path, tmp_path / "resultados")
+
+    # Assert
+    assert (ignored[0], visible[0]) == (True, False)
+
+
+# ------------------------------------------------------------- resumo e saída
+
+
+def test_summarize_steps_lists_non_ok_levels_per_step() -> None:
+    # Arrange
+    checks = [
+        Check("R", Level.WARN, "a", steps=("chd",)),
+        Check("R", Level.NOT_VERIFIED, "b", steps=("chd",)),
+        Check("R", Level.FAIL, "c", steps=("chd", "lda")),
+        Check("R", Level.OK, "d", steps=("kwic",)),
+    ]
+
+    # Act
+    summary = doctor.summarize_steps(checks)
+
+    # Assert
+    assert summary["chd"] == [Level.FAIL, Level.WARN, Level.NOT_VERIFIED]
+    assert summary["lda"] == [Level.FAIL]
+    assert summary["kwic"] == []
+
+
+@pytest.mark.parametrize(
+    ("levels", "expected"),
+    [([Level.OK, Level.WARN, Level.NOT_VERIFIED], 0), ([Level.OK, Level.FAIL], 1)],
+)
+def test_exit_code_is_one_only_with_failure(levels: list[Level], expected: int) -> None:
+    # Arrange
+    checks = [Check("g", level, "m") for level in levels]
+
+    # Act / Assert
+    assert doctor.exit_code(checks) == expected
+
+
+def test_format_report_groups_checks_and_ends_with_summary() -> None:
+    # Arrange
+    checks = [
+        Check("Python", Level.OK, "Python 3.12.4", "/x/python"),
+        Check("Saída", Level.FAIL, "Fora do .gitignore.", "código 1"),
+        Check("R", Level.WARN, "Sem R.", "", ("chd",)),
+    ]
+
+    # Act
+    report = doctor.format_report(checks)
+
+    # Assert
+    assert report.index("Python") < report.index("Saída") < report.index("Resumo")
+    assert "evidência: código 1" in report
+    assert "fora das etapas" in report
+    assert report.endswith("Código de saída 1.")
+
+
+# ------------------------------------------------- invariantes do repositório
+
+
+def test_suffixes_match_readers() -> None:
+    # Arrange
+    from labiialex_pipeline import readers
+
+    # Assert
+    assert doctor.SINGLE_DOC_SUFFIXES == readers.SINGLE_DOC_SUFFIXES
+    assert doctor.SPREADSHEET_SUFFIXES == readers.SPREADSHEET_SUFFIXES
+    assert doctor.ARCHIVE_SUFFIXES == readers.ARCHIVE_SUFFIXES
+
+
+def test_fallback_dirs_match_scripts() -> None:
+    # Arrange
+    import run_chd
+    import run_labbe
+    import run_prepare
+
+    # Assert
+    assert doctor.FALLBACK_DICT_DIR == run_prepare._FALLBACK_DICT_DIR
+    assert doctor.FALLBACK_RSCRIPTS_DIR == run_labbe._FALLBACK_RSCRIPTS
+    assert doctor.FALLBACK_RSCRIPTS_DIR == run_chd.DEFAULT_RSCRIPTS
+
+
+def test_doctor_imports_only_standard_library() -> None:
+    # Arrange
+    tree = ast.parse(Path(doctor.__file__).read_text(encoding="utf-8"))
+    modules = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            modules.add(node.module.split(".")[0])
+
+    # Assert
+    assert modules <= set(sys.stdlib_module_names) | {"__future__"}
+
+
+def test_run_doctor_loads_without_package_init() -> None:
+    # Arrange
+    code = (
+        "import sys, run_doctor; run_doctor.load_doctor(); "
+        "print('labiialex_pipeline' in sys.modules)"
+    )
+
+    # Act
+    proc = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True,
+        text=True, timeout=SUBPROCESS_TIMEOUT_S, check=False,
+    )
+
+    # Assert
+    assert proc.stdout.strip() == "False", proc.stderr
+
+
+def test_run_doctor_without_dictionaries_exits_one(tmp_path: Path) -> None:
+    # Arrange
+    missing = str(tmp_path / "nada")
+
+    # Act
+    proc = subprocess.run(
+        [sys.executable, "run_doctor.py", "--dictionaries", missing,
+         "--rscripts", missing],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+        timeout=SUBPROCESS_TIMEOUT_S, check=False,
+    )
+
+    # Assert
+    assert proc.returncode == 1, proc.stderr
+    assert "lexique_pt.txt não encontrado" in proc.stdout
+    assert "Resumo por etapa" in proc.stdout
