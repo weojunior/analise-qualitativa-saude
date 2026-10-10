@@ -20,6 +20,20 @@ distância de Labbé, `LABIIALEX_RSCRIPTS`.
 3. Rodar a análise (um comando único, ou passo a passo).
 4. Interpretar os resultados e escolher o número de classes.
 
+## Antes do passo 0. Conferir o ambiente
+
+Rode o diagnóstico uma vez antes de começar. Ele não altera nada e diz, etapa
+por etapa, o que vai falhar, o que vai rodar com aviso e o que não deu para
+conferir.
+
+```
+$PY run_doctor.py --corpus meu_corpus --out output/estudo
+```
+
+Resolva as linhas FALHA antes de seguir. Um AVISO não impede a análise, mas
+indica uma etapa que roda sem a referência R ou com um recurso a menos. Os
+detalhes estão no README, na seção "Conferir o ambiente antes de analisar".
+
 ## Passo 0. Anonimização (antes de tudo)
 
 Anonimize os arquivos originais. Substitua nomes de pessoas, da criança,
