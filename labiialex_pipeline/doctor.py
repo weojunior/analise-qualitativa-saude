@@ -202,7 +202,6 @@ RSCRIPT_RESOURCES: tuple[Dependency, ...] = (
         "A etapa de Labbé termina com código 3 (run_labbe.py:109).",
     ),
 )
-CHD_REQUIRED_FILES: tuple[str, ...] = ("CHD.R", "anacor.R")
 
 _REQUIREMENT_RE = re.compile(
     r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)\s*"
@@ -644,7 +643,6 @@ def check_resources(
     dictionary_hashes: Mapping[str, str | None] | None,
     rscripts: ResolvedDir,
     rscript_hashes: Mapping[str, str | None] | None,
-    fallback_has_chd: bool,
 ) -> list[Check]:
     """Confere os dicionários e os Rscripts do IRaMuTeQ.
 
@@ -655,27 +653,12 @@ def check_resources(
             existe.
         rscripts: pasta dos Rscripts e a origem do caminho.
         rscript_hashes: sha256 curto de cada Rscript, com a mesma convenção.
-        fallback_has_chd: se CHD.R e anacor.R estão no fallback relativo, a
-            única pasta que o run_chd.py consulta dentro do run_all.py.
 
     Returns:
-        Uma verificação por arquivo, mais um AVISO quando o run_all.py não vai
-        achar os Rscripts da CHD.
+        Uma verificação por arquivo.
     """
     checks = _check_dependency_files(dictionaries, dictionary_hashes, DICT_RESOURCES)
     checks += _check_dependency_files(rscripts, rscript_hashes, RSCRIPT_RESOURCES)
-    hashes = rscript_hashes or {}
-    chd_present = all(hashes.get(name) for name in CHD_REQUIRED_FILES)
-    # Some quando o run_chd.py passar a ler LABIIALEX_RSCRIPTS.
-    if chd_present and not fallback_has_chd:
-        checks.append(Check(
-            GROUP_RESOURCES, Level.WARN,
-            f"O run_all.py chama o run_chd.py sem {FLAG_RSCRIPTS}, e o run_chd.py "
-            f"não lê {ENV_RSCRIPTS}. Na execução completa, a referência R da CHD "
-            "procura no padrão relativo, onde CHD.R e anacor.R não estão.",
-            f"run_chd.py:33 e 81, run_all.py:84. Padrão: {FALLBACK_RSCRIPTS_DIR}",
-            ("chd",),
-        ))
     # A CHD não pede pacote R. O CHD.R e o anacor.R não chamam library(), e com
     # svd.method = "svdR" (chd_reference.R:45) a SVD é a do R base (anacor.R:87).
     # O irlba só entra com svd.method = "irlba" (anacor.R:91).
@@ -970,13 +953,9 @@ def run_checks(
         rscripts, env.get(ENV_RSCRIPTS), FALLBACK_RSCRIPTS_DIR, FLAG_RSCRIPTS,
         ENV_RSCRIPTS,
     )
-    fallback_has_chd = all(
-        (FALLBACK_RSCRIPTS_DIR / name).is_file() for name in CHD_REQUIRED_FILES
-    )
     checks += check_resources(
         dict_dir, _hash_files(dict_dir.path, DICT_RESOURCES),
         rscripts_dir, _hash_files(rscripts_dir.path, RSCRIPT_RESOURCES),
-        fallback_has_chd,
     )
 
     checks += check_config(_read_config(CONFIG_DIR))

@@ -292,7 +292,7 @@ def test_check_resources_missing_lexique_fails_every_step() -> None:
     # Act
     checks = doctor.check_resources(
         folder, hashes, ResolvedDir(Path("/r"), ORIGIN_FALLBACK),
-        _rscript_hashes(), True,
+        _rscript_hashes(),
     )
 
     # Assert
@@ -306,7 +306,7 @@ def test_check_resources_missing_folder_marks_every_file() -> None:
     # Act
     checks = doctor.check_resources(
         ResolvedDir(Path("/nada"), ORIGIN_FALLBACK), None,
-        ResolvedDir(Path("/r"), ORIGIN_FALLBACK), _rscript_hashes(), True,
+        ResolvedDir(Path("/r"), ORIGIN_FALLBACK), _rscript_hashes(),
     )
 
     # Assert
@@ -320,7 +320,7 @@ def test_check_resources_missing_distance_labbe_fails_labbe() -> None:
     checks = doctor.check_resources(
         ResolvedDir(Path("/d"), ORIGIN_FALLBACK), _dict_hashes(),
         ResolvedDir(Path("/r"), "LABIIALEX_RSCRIPTS"),
-        _rscript_hashes(**{"distance-labbe.R": None}), True,
+        _rscript_hashes(**{"distance-labbe.R": None}),
     )
 
     # Assert
@@ -328,24 +328,11 @@ def test_check_resources_missing_distance_labbe_fails_labbe() -> None:
     assert [c.steps for c in failed] == [("labbe",)]
 
 
-def test_check_resources_chd_scripts_outside_fallback_warn() -> None:
+def test_check_resources_chd_scripts_from_env_var_do_not_warn() -> None:
     # Act
     checks = doctor.check_resources(
         ResolvedDir(Path("/d"), ORIGIN_FALLBACK), _dict_hashes(),
-        ResolvedDir(Path("/r"), "LABIIALEX_RSCRIPTS"), _rscript_hashes(), False,
-    )
-
-    # Assert
-    warned = [c for c in checks if c.level is Level.WARN]
-    assert len(warned) == 1
-    assert "run_chd.py" in warned[0].message
-
-
-def test_check_resources_chd_scripts_in_fallback_do_not_warn() -> None:
-    # Act
-    checks = doctor.check_resources(
-        ResolvedDir(Path("/d"), ORIGIN_FALLBACK), _dict_hashes(),
-        ResolvedDir(Path("/r"), ORIGIN_FALLBACK), _rscript_hashes(), True,
+        ResolvedDir(Path("/r"), "LABIIALEX_RSCRIPTS"), _rscript_hashes(),
     )
 
     # Assert
