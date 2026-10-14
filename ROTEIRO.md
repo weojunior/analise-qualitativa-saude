@@ -8,10 +8,11 @@ Todos os comandos partem da raiz do repositório. O Python do ambiente é
 ```
 PY=./.venv/bin/python
 export LABIIALEX_DICT=/caminho/para/dictionaries
+export LABIIALEX_RSCRIPTS=/caminho/para/Rscripts
 ```
 
-Ver `SETUP_DICIONARIOS.md` para obter os dicionários do IRaMuTeQ e, para a
-distância de Labbé, `LABIIALEX_RSCRIPTS`.
+Ver `SETUP_DICIONARIOS.md` para obter os dicionários e os Rscripts do IRaMuTeQ.
+Os Rscripts servem à referência R da CHD e à distância de Labbé.
 
 ## Visão geral do fluxo
 

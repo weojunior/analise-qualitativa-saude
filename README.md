@@ -14,9 +14,10 @@ entre um motor Python próprio e o código ou pacote R canônico.
   ```
 - R 4.4 ou superior, com os pacotes CRAN: ca, ade4, cluster, proxy, Matrix,
   MASS, irlba, igraph, slam, stringi, textometry, topicmodels.
-- Dicionários do IRaMuTeQ apontados pela variável `LABIIALEX_DICT` e, só para a
-  distância de Labbé, `LABIIALEX_RSCRIPTS`. Esses recursos não são
-  redistribuídos aqui. Ver `SETUP_DICIONARIOS.md`.
+- Dicionários do IRaMuTeQ apontados pela variável `LABIIALEX_DICT`, e Rscripts
+  do IRaMuTeQ apontados por `LABIIALEX_RSCRIPTS` (referência R da CHD e
+  distância de Labbé). Esses recursos não são redistribuídos aqui. Ver
+  `SETUP_DICIONARIOS.md`.
 
 Os comandos abaixo assumem que você está na raiz do repositório e usa o Python do
 ambiente. Defina uma vez por sessão:
@@ -24,6 +25,7 @@ ambiente. Defina uma vez por sessão:
 ```
 PY=./.venv/bin/python
 export LABIIALEX_DICT=/caminho/para/dictionaries
+export LABIIALEX_RSCRIPTS=/caminho/para/Rscripts
 ```
 
 ## Conferir o ambiente antes de analisar
@@ -132,8 +134,9 @@ $PY run_all.py --corpus corpus_synth --out output/ESTUDO \
 Roda todas as etapas e gera `output/ESTUDO/report.html` (relatório único com as
 figuras embutidas). Cada etapa que falhar é registrada em `ESTUDO/logs/` e o
 fluxo continua. A distância de Labbé exige `LABIIALEX_RSCRIPTS` e uma variável de
-grupo no metadata; sem eles, essa etapa é pulada com aviso. Para o passo a passo
-e a interpretação, ver `ROTEIRO.md`.
+grupo no metadata. Sem eles, essa etapa é pulada com aviso. Sem
+`LABIIALEX_RSCRIPTS`, a CHD roda só em Python, sem o cruzamento com o `CHD.R`.
+Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
 
 ## Anonimização
 

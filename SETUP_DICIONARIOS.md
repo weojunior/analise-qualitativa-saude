@@ -29,19 +29,26 @@ Se nem a variável nem a flag forem definidas, o pipeline procura em
 `../extracted/internal/dictionaries` relativo ao script, e falha com
 `LexiqueError` se não encontrar.
 
-## Recurso adicional só para a distância de Labbé
+## Rscripts do IRaMuTeQ (CHD e distância de Labbé)
 
-A etapa de Labbé (`run_labbe.py`) reaproveita o `distance-labbe.R` do IRaMuTeQ,
-que fica na pasta `Rscripts` da mesma extração. Aponte por variável de ambiente
-ou por flag:
+Duas etapas reaproveitam scripts R do IRaMuTeQ, que ficam na pasta `Rscripts` da
+mesma extração. A CHD (`run_chd.py`) usa o `CHD.R` e o `anacor.R` como
+referência canônica para comparar com o motor Python. A distância de Labbé
+(`run_labbe.py`) usa o `distance-labbe.R`. Aponte a pasta por variável de
+ambiente ou por flag:
 
 ```
 export LABIIALEX_RSCRIPTS=/caminho/para/Rscripts
 ```
 
-Sem esse recurso, as outras doze etapas funcionam normalmente; só a distância de
-Labbé é pulada com aviso. Se o corpus não tiver uma variável de grupo no
-metadata, a etapa também é pulada com aviso, sem quebrar o fluxo.
+A flag `--rscripts` vale sobre a variável nos dois scripts. Se nem a variável nem
+a flag forem definidas, os dois procuram em `../extracted/internal/Rscripts`
+relativo ao script.
+
+Sem esses arquivos, as demais etapas funcionam normalmente. A CHD roda só em
+Python, sem o cruzamento com o `CHD.R`, e a distância de Labbé é pulada com
+aviso. Se o corpus não tiver uma variável de grupo no metadata, a etapa de Labbé
+também é pulada com aviso, sem quebrar o fluxo.
 
 ## Verificação
 
