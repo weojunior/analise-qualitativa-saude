@@ -198,8 +198,8 @@ RSCRIPT_RESOURCES: tuple[Dependency, ...] = (
     Dependency("CHD.R", Level.WARN, ("chd",), _CHD_ONLY_PYTHON),
     Dependency("anacor.R", Level.WARN, ("chd",), _CHD_ONLY_PYTHON),
     Dependency(
-        "distance-labbe.R", Level.FAIL, ("labbe",),
-        "A etapa de Labbé termina com código 3 (run_labbe.py:109).",
+        "distance-labbe.R", Level.WARN, ("labbe",),
+        "A distância de Labbé é pulada com aviso (run_labbe.py:100).",
     ),
 )
 

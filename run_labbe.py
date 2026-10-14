@@ -34,6 +34,7 @@ _FALLBACK_RSCRIPTS = (
 )
 DEFAULT_RSCRIPTS = Path(os.environ.get("LABIIALEX_RSCRIPTS", str(_FALLBACK_RSCRIPTS)))
 R_DRIVER = Path(__file__).resolve().parent / "r" / "labbe_reference.R"
+LABBE_RSCRIPT = "distance-labbe.R"
 
 #: Colunas do uce_meta que não são variáveis de grupo (ids e contagens n_*).
 COLUNAS_NAO_VARIAVEIS = {"uce_id", "uci_id"}
@@ -94,6 +95,12 @@ def main() -> int:
         return 0
     if not args.by and by != "grupo":
         print(f"Variável de grupo detectada automaticamente: '{by}'")
+
+    labbe_script = Path(args.rscripts) / LABBE_RSCRIPT
+    if not labbe_script.is_file():
+        print(f"[pulado] distância de Labbé: {labbe_script} não encontrado. "
+              "Defina LABIIALEX_RSCRIPTS ou --rscripts (ver SETUP_DICIONARIOS.md).")
+        return 0
 
     table = aggregate_form_by_group(prepared, by)
     table_path = out_dir / "_labbe_table.csv"

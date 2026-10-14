@@ -315,7 +315,7 @@ def test_check_resources_missing_folder_marks_every_file() -> None:
     assert all("A pasta não existe" in c.evidence for c in missing)
 
 
-def test_check_resources_missing_distance_labbe_fails_labbe() -> None:
+def test_check_resources_missing_distance_labbe_warns_labbe() -> None:
     # Act
     checks = doctor.check_resources(
         ResolvedDir(Path("/d"), ORIGIN_FALLBACK), _dict_hashes(),
@@ -324,8 +324,9 @@ def test_check_resources_missing_distance_labbe_fails_labbe() -> None:
     )
 
     # Assert
-    failed = [c for c in checks if c.level is Level.FAIL]
-    assert [c.steps for c in failed] == [("labbe",)]
+    assert [(c.level, c.steps) for c in _non_ok(checks)] == [
+        (Level.WARN, ("labbe",)),
+    ]
 
 
 def test_check_resources_chd_scripts_from_env_var_do_not_warn() -> None:
