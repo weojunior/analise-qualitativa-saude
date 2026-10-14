@@ -4,6 +4,7 @@
 Executa, em sequência: preparação, CHD, AFC + especificidades, similitude, LDA,
 emoções, complementares (nuvem, n-gramas, heatmap, YAKE), KWIC (opcional) e o
 relatório HTML consolidado. Cada etapa que falhar é registrada e o fluxo continua.
+Termina com código 1 se alguma etapa falhar, para que quem chama o script perceba.
 
 Exemplo:
     python run_all.py --corpus meu_corpus --out pipeline/output/estudo8 \
@@ -113,6 +114,7 @@ def main() -> int:
     falhas = [k for k, v in results.items() if not v]
     if falhas:
         print(f"Falhas (ver {logs}/): {', '.join(falhas)}")
+        return 1
     return 0
 
 
