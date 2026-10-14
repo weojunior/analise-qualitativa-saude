@@ -133,8 +133,9 @@ $PY run_all.py --corpus corpus_synth --out output/ESTUDO \
 
 Roda todas as etapas e gera `output/ESTUDO/report.html` (relatório único com as
 figuras embutidas). Cada etapa que falhar é registrada em `ESTUDO/logs/` e o
-fluxo continua. A distância de Labbé exige `LABIIALEX_RSCRIPTS` e uma variável de
-grupo no metadata. Sem eles, essa etapa é pulada com aviso. Sem
+fluxo continua. Se alguma etapa falhou, o comando termina com código 1. A
+distância de Labbé exige `LABIIALEX_RSCRIPTS` e uma variável de grupo no
+metadata. Sem eles, essa etapa é pulada com aviso. Sem
 `LABIIALEX_RSCRIPTS`, a CHD roda só em Python, sem o cruzamento com o `CHD.R`.
 Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
 
