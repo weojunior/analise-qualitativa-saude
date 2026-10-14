@@ -7,11 +7,15 @@ matplotlib>=3.7
 networkx>=3.0
 python-docx>=1.1
 yake>=0.4
+wordcloud>=1.9
 
 # Opcionais, só para ler formatos além de .txt/.md/.docx:
 # pdfplumber>=0.11   # entrada .pdf
 # odfpy>=1.4         # entrada .odt
 # openpyxl>=3.1      # entrada .xlsx
+
+# Opcional, para as comunidades de Louvain na similitude:
+# igraph>=0.10
 
 # A validação cruzada com R exige R 4.4+ e os pacotes CRAN:
 # ca, ade4, cluster, proxy, Matrix, MASS, irlba, igraph, slam,
