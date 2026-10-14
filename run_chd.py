@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -30,9 +31,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline.reinert import chd_stability, run_chd  # noqa: E402
 from labiialex_pipeline.dendrogram import render_dendrogram  # noqa: E402
 
-DEFAULT_RSCRIPTS = (
+#: Rscripts do IRaMuTeQ (CHD.R e anacor.R). Não redistribuídos; defina o caminho
+#: por LABIIALEX_RSCRIPTS ou --rscripts. O fallback só serve com a extração local.
+_FALLBACK_RSCRIPTS = (
     Path(__file__).resolve().parents[1] / "extracted" / "internal" / "Rscripts"
 )
+DEFAULT_RSCRIPTS = Path(os.environ.get("LABIIALEX_RSCRIPTS", str(_FALLBACK_RSCRIPTS)))
 R_DRIVER = Path(__file__).resolve().parent / "r" / "chd_reference.R"
 
 
