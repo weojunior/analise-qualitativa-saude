@@ -518,7 +518,7 @@ def test_fallback_dirs_match_scripts() -> None:
     # Assert
     assert doctor.FALLBACK_DICT_DIR == run_prepare._FALLBACK_DICT_DIR
     assert doctor.FALLBACK_RSCRIPTS_DIR == run_labbe._FALLBACK_RSCRIPTS
-    assert doctor.FALLBACK_RSCRIPTS_DIR == run_chd.DEFAULT_RSCRIPTS
+    assert doctor.FALLBACK_RSCRIPTS_DIR == run_chd._FALLBACK_RSCRIPTS
 
 
 def test_chd_driver_uses_base_r_svd() -> None:
