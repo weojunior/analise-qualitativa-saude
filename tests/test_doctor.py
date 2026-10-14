@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import shutil
 import subprocess
 import sys
@@ -525,6 +526,22 @@ def test_fallback_dirs_match_scripts() -> None:
     assert doctor.FALLBACK_DICT_DIR == run_prepare._FALLBACK_DICT_DIR
     assert doctor.FALLBACK_RSCRIPTS_DIR == run_labbe._FALLBACK_RSCRIPTS
     assert doctor.FALLBACK_RSCRIPTS_DIR == run_chd._FALLBACK_RSCRIPTS
+
+
+def test_r_packages_match_driver_libraries() -> None:
+    # Arrange
+    library_call = re.compile(r"library\((\w+)\)")
+    drivers = sorted((REPO_ROOT / "r").glob("*.R"))
+
+    # Act
+    loaded = {
+        name
+        for path in drivers
+        for name in library_call.findall(path.read_text(encoding="utf-8"))
+    }
+
+    # Assert
+    assert loaded == {dep.name for dep in doctor.R_PACKAGES}
 
 
 def test_chd_driver_uses_base_r_svd() -> None:
