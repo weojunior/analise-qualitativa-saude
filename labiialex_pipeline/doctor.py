@@ -127,8 +127,8 @@ PYTHON_PACKAGE_STEPS: dict[str, tuple[str, ...]] = {
     "networkx": ("similitude",),
     "python-docx": ("preparacao",),
     "yake": ("extras_yake",),
+    "wordcloud": ("extras_wordcloud",),
 }
-WORDCLOUD_DIST = "wordcloud"
 IGRAPH_DISTS: tuple[str, ...] = ("igraph", "python-igraph")
 
 #: Leitor opcional exigido por cada formato de entrada (readers.py).
@@ -483,26 +483,15 @@ def check_requirements(
 
 
 def check_extras(installed: Mapping[str, str | None]) -> list[Check]:
-    """Confere os pacotes usados pelo pipeline e ausentes do requirements.txt.
+    """Confere o python-igraph, opcional no requirements.txt.
 
     Args:
         installed: versão instalada de cada pacote, None quando ausente.
 
     Returns:
-        Verificações do wordcloud (FALHA se ausente) e do python-igraph
-        (AVISO se ausente).
+        Verificação do python-igraph (AVISO se ausente).
     """
     checks: list[Check] = []
-    wordcloud = installed.get(WORDCLOUD_DIST)
-    if wordcloud is None:
-        checks.append(Check(
-            GROUP_PACKAGES, Level.FAIL,
-            "wordcloud não instalado. Está fora do requirements.txt, mas a nuvem "
-            "de palavras o importa.",
-            "run_extras.py:50", ("extras_wordcloud",),
-        ))
-    else:
-        checks.append(Check(GROUP_PACKAGES, Level.OK, f"wordcloud {wordcloud}"))
     igraph = next((installed.get(d) for d in IGRAPH_DISTS if installed.get(d)), None)
     if igraph is None:
         checks.append(Check(
@@ -933,7 +922,7 @@ def run_checks(
         checks.append(requirements_check)
     reader_names = list(READER_PACKAGES.values())
     installed = _installed_versions([
-        *(name for name, _ in requirements), WORDCLOUD_DIST, *IGRAPH_DISTS,
+        *(name for name, _ in requirements), *IGRAPH_DISTS,
         *reader_names,
     ])
     corpus_facts = _collect_corpus(Path(corpus).expanduser()) if corpus else None

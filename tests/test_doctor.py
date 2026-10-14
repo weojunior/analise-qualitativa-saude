@@ -155,23 +155,30 @@ def test_check_requirements_satisfied_is_ok() -> None:
     assert checks[0].level is Level.OK
 
 
-def test_check_extras_missing_wordcloud_fails_and_missing_igraph_warns() -> None:
+def test_check_requirements_missing_wordcloud_fails_only_wordcloud_step() -> None:
+    # Act
+    checks = doctor.check_requirements([("wordcloud", "1.9")], {"wordcloud": None})
+
+    # Assert
+    assert [(c.level, c.steps) for c in checks] == [
+        (Level.FAIL, ("extras_wordcloud",)),
+    ]
+
+
+def test_check_extras_missing_igraph_warns_similitude() -> None:
     # Arrange
-    installed = {"wordcloud": None, "igraph": None, "python-igraph": None}
+    installed = {"igraph": None, "python-igraph": None}
 
     # Act
     checks = doctor.check_extras(installed)
 
     # Assert
-    assert [(c.level, c.steps) for c in checks] == [
-        (Level.FAIL, ("extras_wordcloud",)),
-        (Level.WARN, ("similitude",)),
-    ]
+    assert [(c.level, c.steps) for c in checks] == [(Level.WARN, ("similitude",))]
 
 
 def test_check_extras_accepts_legacy_python_igraph_name() -> None:
     # Arrange
-    installed = {"wordcloud": "1.9.3", "igraph": None, "python-igraph": "0.10.4"}
+    installed = {"igraph": None, "python-igraph": "0.10.4"}
 
     # Act
     checks = doctor.check_extras(installed)
@@ -495,6 +502,17 @@ def test_suffixes_match_readers() -> None:
     assert doctor.SINGLE_DOC_SUFFIXES == readers.SINGLE_DOC_SUFFIXES
     assert doctor.SPREADSHEET_SUFFIXES == readers.SPREADSHEET_SUFFIXES
     assert doctor.ARCHIVE_SUFFIXES == readers.ARCHIVE_SUFFIXES
+
+
+def test_requirements_packages_match_package_steps() -> None:
+    # Arrange
+    text = doctor.REQUIREMENTS_FILE.read_text(encoding="utf-8")
+
+    # Act
+    names = {name for name, _ in doctor.parse_requirements(text)}
+
+    # Assert
+    assert names == set(doctor.PYTHON_PACKAGE_STEPS)
 
 
 def test_fallback_dirs_match_scripts() -> None:
