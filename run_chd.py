@@ -109,7 +109,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="CHD de Reinert (Python x R)")
     parser.add_argument("--prepared", required=True, help="diretório da Parte 1")
     parser.add_argument("--n-classes", type=int, default=3)
-    parser.add_argument("--min-class-size", type=int, default=5)
+    parser.add_argument("--min-class-size", type=int, default=5,
+                        help="limiar do aviso de classe pequena (a CHD aceita "
+                             "classes de qualquer tamanho, como o CHD.R)")
     parser.add_argument("--no-relocate", action="store_true",
                         help="desliga a fase de realocação (mais rápido, menos fiel)")
     parser.add_argument("--stability", action="store_true",
@@ -129,8 +131,7 @@ def main() -> int:
           f"{'' if not args.no_relocate else ', sem realocação'}) ...")
     result = run_chd(
         dtm, forms, uce_ids,
-        n_classes=args.n_classes, min_class_size=args.min_class_size,
-        relocate=not args.no_relocate,
+        n_classes=args.n_classes, relocate=not args.no_relocate,
     )
     print(f"[Python] {result.n_classes} classes: {result.class_sizes}")
 
@@ -206,7 +207,7 @@ def main() -> int:
 
     # ----- comparação Python x R -----
     # ----- avisos estatísticos -----
-    warnings: list[str] = []
+    warnings: list[str] = list(result.warnings)
     if r_skip is not None:
         warnings.append(f"Referência R pulada: {r_skip}.")
     stab_skip = stability_skip_reason(result.n_classes) if args.stability else None
@@ -214,7 +215,7 @@ def main() -> int:
         warnings.append(f"Estabilidade pulada: {stab_skip}.")
     if result.n_classes < args.n_classes:
         warnings.append(f"Atingiu {result.n_classes} de {args.n_classes} classes pedidas "
-                        "(as demais não eram divisíveis com o tamanho mínimo).")
+                        "(as demais classes não puderam ser divididas).")
     small = [c for c, s in result.class_sizes.items() if s < 2 * args.min_class_size]
     if small:
         warnings.append(f"Classes pequenas (<{2*args.min_class_size} UCEs): {small}.")
@@ -255,7 +256,7 @@ def main() -> int:
     elif args.stability:
         print("[Python] Estimando estabilidade das classes por subamostragem ...")
         stab = chd_stability(dtm, forms, uce_ids, result.assignments,
-                             n_classes=args.n_classes, min_class_size=args.min_class_size)
+                             n_classes=args.n_classes)
         comparison["stability"] = stab
         print(f">>> Estabilidade: within={stab['within_class_coassoc']} "
               f"between={stab['between_class_coassoc']} (índice {stab['stability']}; "

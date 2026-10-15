@@ -1,18 +1,20 @@
 # Insumos sintéticos congelados
 
-Estes arquivos alimentam os testes de caracterização da CHD (`tests/test_reinert.py`), da AFC (`tests/test_afc.py`) e das especificidades (`tests/test_specificities.py`). Todos derivam do `corpus_synth/`, que é sintético. Nenhum dado de pesquisa entra nesta pasta.
+Estes arquivos alimentam os testes de caracterização da CHD (`tests/test_reinert.py`), da AFC (`tests/test_afc.py`) e das especificidades (`tests/test_specificities.py`). Quase todos derivam do `corpus_synth/`, que é sintético. A exceção é a matriz aleatória da CHD, sorteada por `gerar_aleat.py`. Nenhum dado de pesquisa entra nesta pasta.
 
 A matriz fica congelada de propósito. Os testes do núcleo recebem sempre a mesma entrada, e uma mudança na tokenização ou no pré-processamento não altera o que eles conferem. A preparação do corpus tem testes próprios.
 
 ## Origem
 
-Gerados em 15/10/2026 a partir da main 06c5739, com Python 3.12.13, R 4.4.3, ca 0.71.1, textometry 0.1.7 e o CHD.R do IRaMuTeQ extraído do labiia_lex 1.0.9. Até a main c575313 nenhum módulo que os produz mudou.
+Gerados em 15/10/2026 a partir da main 06c5739, com Python 3.12.13, R 4.4.3, ca 0.71.1, textometry 0.1.7 e o CHD.R do IRaMuTeQ extraído do labiia_lex 1.0.9 (SHA-256 `31454693d7ab7bb33c7051c7dea77da3a5d799cda54f638782f5726993bd4bfd`). Até a main c575313 nenhum módulo que os produz mudou. A matriz aleatória e a partição dela foram gravadas no mesmo dia, sobre a main bef6c68, com o mesmo R e o mesmo CHD.R.
 
 | Arquivo | Conteúdo | Como foi gerado |
 | --- | --- | --- |
 | `dtm.csv` | matriz binária UCE x forma ativa (60 UCEs, 50 formas) | `run_prepare.py --corpus corpus_synth` com os parâmetros padrão |
 | `uce_meta.csv` | UCE, entrevista (UCI) e tema | a mesma execução |
 | `chd_r_partitions.csv` | partição do CHD.R para 2 a 6 classes | `run_chd.py --n-classes K`, coluna `classe` do `chd_classes_r.csv` |
+| `aleat_dtm.csv` | matriz binária aleatória UCE x forma com temas plantados (59 UCEs, 47 formas) | `python3 tests/fixtures/synth/gerar_aleat.py tests/fixtures/synth/aleat_dtm.csv` (semente 2037) |
+| `aleat_chd_r_partitions.csv` | partição do CHD.R da matriz aleatória para 2 a 6 classes, com 0 para a UCE que saiu da classificação | `run_chd.py --n-classes K` numa pasta com o `aleat_dtm.csv` como `dtm.csv`, coluna `classe_r` do `chd_classes.csv` |
 | `table_classes_k3.csv` | formas x classes da CHD em 3 classes | `_afc_table.csv` do `run_afc_spec.py` |
 | `afc_classes_k3_r.csv` | autovalores e % de inércia do pacote ca | `r/afc_reference.R` sobre `table_classes_k3.csv` |
 | `table_tema.csv` | formas x tema | `_spec_table_tema.csv` do `run_afc_spec.py` |
@@ -43,6 +45,6 @@ O workflow `.github/workflows/referencia-r.yml` roda esse teste toda segunda, co
 
 ## O que a comparação mostrou
 
-- CHD: Rand ajustado 1,0 contra o CHD.R em 2 e 3 classes. Em 4, 5 e 6 classes o Rand ajustado cai para 0,9727, 0,7316 e 0,9281, e os testes marcam esses casos como falha esperada. Duas causas foram observadas. O CHD.R descarta do subconjunto as formas com soma até 3, e o Python só as com soma abaixo de 2 (`MIN_COLSUM_IN_SUBSET`). Com o limiar do R, a CHD em 4 classes passa a coincidir. Em 5 classes há empate de tamanho entre duas classes de 20 UCEs, e cada motor divide uma delas.
+- CHD: partição e numeração das classes iguais às do CHD.R de 2 a 6 classes, nas duas matrizes. Até a porta de 15/10/2026 o Python coincidia só em 2 e 3 classes no corpus sintético (Rand ajustado 0,9727, 0,7316 e 0,9281 em 4, 5 e 6). No corpus sintético mudam a partição o limiar de colunas, o corte livre (em 5 classes o CHD.R aceita uma classe de 4 UCEs), o desempate e o sinal do eixo (em 5 classes há empate entre duas classes de 20 UCEs). A matriz aleatória entrou porque nela a raiz, a eliminação pela linhagem, a realocação e a UCE vazia também mudam a partição. Em 6 classes o CHD.R tira dela uma UCE da classificação (u057), e o Python também.
 - AFC: autovalores iguais aos do ca, com diferença até 5e-9 nas duas tabelas.
 - Especificidades: 750 células, diferença máxima de 0,0005 (o R arredonda em 4 casas e o Python em 3) e o mesmo sinal em todas.

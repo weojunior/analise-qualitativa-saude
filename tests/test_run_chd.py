@@ -71,19 +71,16 @@ def test_run_r_reference_without_rscript_returns_none(
 def test_main_with_single_class_writes_characteristic_terms_header(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    # Arrange: 6 UCEs que a CHD não divide com o tamanho mínimo pedido
+    # Arrange: 6 UCEs iguais, que nenhum corte separa
     uce_ids = [f"ALI01__uce{i:04d}" for i in range(6)]
     (tmp_path / "dtm.csv").write_text(
-        "uce_id;comida;enjoo\n"
-        + "".join(f"{u};1;{i % 2}\n" for i, u in enumerate(uce_ids)),
+        "uce_id;comida;enjoo\n" + "".join(f"{u};1;1\n" for u in uce_ids),
         encoding="utf-8")
     (tmp_path / "uce_meta.csv").write_text(
         "uce_id;tema\n" + "".join(f"{u};alimentacao\n" for u in uce_ids),
         encoding="utf-8")
     monkeypatch.setattr(run_chd, "run_r_reference", lambda *args: None)
-    monkeypatch.setattr(sys, "argv", [
-        "run_chd.py", "--prepared", str(tmp_path), "--min-class-size", "1000",
-    ])
+    monkeypatch.setattr(sys, "argv", ["run_chd.py", "--prepared", str(tmp_path)])
 
     # Act
     code = run_chd.main()
@@ -96,7 +93,31 @@ def test_main_with_single_class_writes_characteristic_terms_header(
     ]
 
 
-#: UCEs do estudo mínimo que a CHD não divide com o tamanho mínimo de 1000.
+
+def test_main_copies_undivided_class_warning_to_comparison(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange: 6 UCEs iguais, que a CHD não consegue dividir
+    uce_ids = [f"ALI01__uce{i:04d}" for i in range(6)]
+    (tmp_path / "dtm.csv").write_text(
+        "uce_id;comida;enjoo\n" + "".join(f"{u};1;1\n" for u in uce_ids),
+        encoding="utf-8")
+    (tmp_path / "uce_meta.csv").write_text(
+        "uce_id;tema\n" + "".join(f"{u};alimentacao\n" for u in uce_ids),
+        encoding="utf-8")
+    monkeypatch.setattr(run_chd, "run_r_reference", lambda *args: None)
+    monkeypatch.setattr(sys, "argv", ["run_chd.py", "--prepared", str(tmp_path)])
+
+    # Act
+    run_chd.main()
+
+    # Assert
+    cmp = json.loads(
+        (tmp_path / "chd" / "comparison.json").read_text(encoding="utf-8"))
+    assert any(w.startswith("Uma classe de 6 UCEs não foi dividida")
+               for w in cmp["warnings"])
+
+#: UCEs do estudo mínimo, rodado com alvo de 1 classe.
 UCE_IDS = [f"ALI01__uce{i:04d}" for i in range(6)]
 
 
@@ -125,8 +146,7 @@ def _run_main(
     _write_prepared(prepared)
     monkeypatch.setattr(run_chd, "run_r_reference", _fake_r_two_classes)
     monkeypatch.setattr(sys, "argv", [
-        "run_chd.py", "--prepared", str(prepared), "--min-class-size", "1000",
-        *extra,
+        "run_chd.py", "--prepared", str(prepared), *extra,
     ])
     run_chd.main()
     return json.loads(
