@@ -32,16 +32,27 @@ img{max-width:100%;border:1px solid #ddd;margin:8px 0}
 code{background:#f4f4f4;padding:1px 4px;border-radius:3px}
 """
 
+#: Aviso no lugar de uma tabela sem linhas.
+EMPTY_TABLE_MSG = "Tabela sem linhas."
+#: Aviso no lugar do KWIC de um termo que não aparece no corpus.
+EMPTY_KWIC_MSG = "Nenhuma ocorrência do termo no corpus."
+
 
 def _read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
 def _table(path: Path, sep: str = ";", maxrows: int | None = None,
-           query=None) -> str:
+           query=None, empty_msg: str = EMPTY_TABLE_MSG) -> str:
     if not path.exists():
         return ""
-    df = pd.read_csv(path, sep=sep, encoding="utf-8")
+    try:
+        df = pd.read_csv(path, sep=sep, encoding="utf-8")
+    except pd.errors.EmptyDataError:
+        # CSV gravado sem cabeçalho a partir de uma lista vazia de linhas.
+        df = pd.DataFrame()
+    if df.empty:
+        return f"<p class='muted'>{empty_msg}</p>"
     if query is not None:
         df = query(df)
     if maxrows:
@@ -193,7 +204,7 @@ def build_report(out_dir: Path) -> Path:
             parts.append("<h2>9. Concordâncias (KWIC)</h2>")
             for kf in kfiles:
                 parts.append(f"<h3>{kf.stem.replace('kwic_','')}</h3>")
-                parts.append(_table(kf, maxrows=20))
+                parts.append(_table(kf, maxrows=20, empty_msg=EMPTY_KWIC_MSG))
 
     parts.append("<p class='muted'>Gerado pelo pipeline labiia_lex. Resultados de "
                  "análise textual automatizada; interpretar com o RESUMO_METODO.md.</p>")

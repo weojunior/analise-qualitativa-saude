@@ -129,7 +129,7 @@ Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre
 ```
 $PY run_all.py --corpus corpus_synth --out output/ESTUDO \
     --stopwords config_med/stopwords.txt --n-classes 4 --k 4 --top 80 \
-    --kwic sonda,querer
+    --kwic comida,enjoo
 ```
 
 Roda todas as etapas e gera `output/ESTUDO/report.html` (relatório único com as
