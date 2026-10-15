@@ -138,6 +138,19 @@ fluxo continua. Se alguma etapa falhou, o comando termina com código 1. A
 distância de Labbé exige `LABIIALEX_RSCRIPTS` e uma variável de grupo no
 metadata. Sem eles, essa etapa é pulada com aviso. Sem
 `LABIIALEX_RSCRIPTS`, a CHD roda só em Python, sem o cruzamento com o `CHD.R`.
+
+Sem o `Rscript` no `PATH`, a CHD, a AFC com especificidades, a similitude e a
+LDA rodam só em Python. Os arquivos de comparação dessas etapas
+(`comparison.json` na CHD e `*_comparison.json` nas demais) saem sem o lado R,
+e o campo `r_reference` da CHD fica `null`. As emoções dependem do R e terminam
+com mensagem de falha. A distância de Labbé também termina com falha quando
+encontra os Rscripts e a variável de grupo. O `report.html` é gerado mesmo
+assim, e o comando termina com código 1. No `corpus_synth`, com
+`LABIIALEX_RSCRIPTS` definida e sem `--kwic`, o resumo final mostra 11 de 13
+etapas com sucesso (falham `labbe` e `emocoes`). O `run_doctor.py` acusa esse
+caso antes da análise. Para ter o lado R, instale o R (ver Instalação) e
+confira se `Rscript --version` responde no terminal.
+
 Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
 
 ## Anonimização
@@ -155,8 +168,9 @@ para o IRaMuTeQ estão todos implementados. Entrada multiformato
 (.txt/.md/.pdf/.docx/.odt/.csv/.xlsx/.zip) coberta.
 
 As saídas ficam em `output/MEU/` (subpastas `chd/`, `afc_spec/`, `simi/`, `lda/`,
-`kwic/`, `sentiment/`), em CSV e PNG, sempre com um `*_comparison.json`
-registrando a concordância Python x R.
+`kwic/`, `sentiment/`), em CSV e PNG. A CHD, a AFC, a similitude e a LDA gravam
+também um `*comparison.json`, que registra a concordância Python x R quando o
+`Rscript` está no `PATH`.
 
 ## Estado de validação (corpus sintético com 3 classes plantadas)
 
