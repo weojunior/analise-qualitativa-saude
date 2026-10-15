@@ -20,6 +20,7 @@ import argparse
 import json
 import subprocess
 import sys
+from dataclasses import fields
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline.afc import class_form_table, correspondence_analysis  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.specificities import (  # noqa: E402
+    Specificity,
     build_form_part_table,
     specificities,
 )
@@ -149,7 +151,9 @@ def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
             continue
         table, parts = build_form_part_table(dtm.astype(float), labels, forms)
         sp = specificities(table, forms, parts, min_score=2.0)
-        pd.DataFrame([s.__dict__ for s in sp]).to_csv(
+        # Colunas do Specificity: sem forma acima do corte, o CSV mantém o cabeçalho.
+        spec_columns = [f.name for f in fields(Specificity)]
+        pd.DataFrame([s.__dict__ for s in sp], columns=spec_columns).to_csv(
             out_dir / f"specificities_{var}.csv", sep=";", index=False, encoding="utf-8"
         )
         # cruzamento com textometry
