@@ -1,0 +1,107 @@
+# Refaz as saídas do R gravadas em tests/fixtures/synth (AFC pelo pacote ca,
+# especificidades pelo textometry) e compara com os CSVs, pelo
+# tests/test_r_reference.py. Roda em duas versões:
+#
+# - fixada: R 4.4.3 e CRAN congelado em 10/09/2026 (ca 0.71.1, textometry
+#   0.1.7), as versões que geraram os fixtures. Se ela falhar, algo mudou no
+#   repositório (script de r/ ou fixture).
+# - atual: R e pacotes do dia. Se só ela falhar, quem mudou foi o R ou um
+#   pacote, e a paridade com o Python precisa ser revista.
+#
+# O CHD.R do IRaMuTeQ fica fora, porque os Rscripts não são redistribuídos.
+# Cada ação de terceiros fica fixada pelo SHA do commit, com a versão ao lado.
+
+name: referencia-r
+
+on:
+  schedule:
+    - cron: "17 9 * * 1"  # segunda, 06:17 em Brasília
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - r/afc_reference.R
+      - r/specif_reference.R
+      - tests/fixtures/synth/**
+      - tests/test_r_reference.py
+      - .github/workflows/referencia-r.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: referencia-r-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  referencia:
+    name: R ${{ matrix.versao }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - versao: fixada
+            r-version: "4.4.3"
+            cran: https://packagemanager.posit.co/cran/__linux__/noble/2026-09-10
+            r-esperado: "4.4.3"
+            ca-esperado: "0.71.1"
+            textometry-esperado: "0.1.7"
+          - versao: atual
+            r-version: release
+            cran: https://packagemanager.posit.co/cran/__linux__/noble/latest
+    env:
+      LC_ALL: C.UTF-8
+      AQS_EXIGIR_R: "1"
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar o Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalar as dependências do Python
+        run: python -m pip install -r requirements.txt pytest==9.0.3
+
+      - name: Instalar o R
+        uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05  # v2.14.0
+        with:
+          r-version: ${{ matrix.r-version }}
+          use-public-rspm: true
+
+      - name: Instalar o ca e o textometry
+        env:
+          CRAN_URL: ${{ matrix.cran }}
+        run: >-
+          Rscript -e 'install.packages(c("ca", "textometry"),
+          repos = Sys.getenv("CRAN_URL"))'
+
+      - name: Conferir as versões
+        env:
+          R_ESPERADO: ${{ matrix.r-esperado }}
+          CA_ESPERADO: ${{ matrix.ca-esperado }}
+          TEXTOMETRY_ESPERADO: ${{ matrix.textometry-esperado }}
+        run: |
+          Rscript -e '
+            v <- c(R = as.character(getRversion()),
+                   ca = as.character(packageVersion("ca")),
+                   textometry = as.character(packageVersion("textometry")))
+            print(v)
+            esperado <- c(R = Sys.getenv("R_ESPERADO"),
+                          ca = Sys.getenv("CA_ESPERADO"),
+                          textometry = Sys.getenv("TEXTOMETRY_ESPERADO"))
+            esperado <- esperado[nzchar(esperado)]
+            if (!identical(v[names(esperado)], esperado)) {
+              print(esperado)
+              stop("versões diferentes das esperadas")
+            }
+          '
+
+      - name: Refazer e comparar as saídas do R
+        run: python -m pytest tests/test_r_reference.py -ra -v
