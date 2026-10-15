@@ -225,8 +225,9 @@ def build_report(out_dir: Path) -> Path:
                 parts.append(f"<h3>{kf.stem.replace('kwic_','')}</h3>")
                 parts.append(_table(kf, maxrows=20, empty_msg=EMPTY_KWIC_MSG))
 
-    parts.append("<p class='muted'>Gerado pelo pipeline labiia_lex. Resultados de "
-                 "análise textual automatizada; interpretar com o RESUMO_METODO.md.</p>")
+    parts.append("<p class='muted'>Gerado pelo pipeline análise-qualitativa-saúde. "
+                 "Resultados de análise textual automatizada. Interpretar com o "
+                 "ROTEIRO.md.</p>")
     parts.append("</body></html>")
     report = out_dir / "report.html"
     report.write_text("\n".join(p for p in parts if p), encoding="utf-8")
