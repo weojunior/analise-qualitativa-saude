@@ -1,0 +1,219 @@
+"""Testes da similitude: Louvain com reinícios fixos e partição reprodutível.
+
+Sem o igraph, as comunidades ficam marcadas como ausentes, nunca como 0.
+
+O igraph fica fora do teste. O módulo falso imita o que importa do original:
+sem gerador definido, sorteia pelo ``random`` global do Python, e com
+``set_random_number_generator`` passa a sortear pelo gerador recebido.
+"""
+
+from __future__ import annotations
+
+import random
+import sys
+import types
+
+import numpy as np
+import pytest
+
+from labiialex_pipeline import similitude
+
+HIGH = [0, 0, 1, 1, 2, 2]
+HIGH_RELABELED = [2, 2, 0, 0, 1, 1]
+LOW = [0, 0, 1, 1, 1, 2]
+TIE = [0, 1, 1, 2, 2, 2]
+CHAIN_EDGES = [(0, 1, 1.0), (1, 2, 1.0), (2, 3, 1.0), (3, 4, 1.0), (4, 5, 1.0)]
+
+
+def _install_fake_igraph(
+    monkeypatch: pytest.MonkeyPatch,
+    options: list[list[int]],
+    scores: dict[tuple[int, ...], float],
+) -> None:
+    """Põe um igraph falso em sys.modules.
+
+    Cada chamada ao Louvain sorteia um número do gerador corrente e devolve
+    ``options[0]`` se ele for menor que 0,5, senão ``options[1]``.
+    """
+    fake = types.ModuleType("igraph")
+    fake.rng = random
+
+    def set_random_number_generator(generator: object) -> None:
+        fake.rng = generator
+
+    class _Clustering:
+        def __init__(self, membership: list[int]) -> None:
+            self.membership = list(membership)
+
+    class Graph:
+        def __init__(self, n: int, edges: list[tuple[int, int]]) -> None:
+            self.n = n
+            self.edges = list(edges)
+            self.es: dict[str, list[float]] = {}
+
+        def ecount(self) -> int:
+            return len(self.edges)
+
+        def community_multilevel(self, weights: str | None = None) -> _Clustering:
+            chosen = options[0] if fake.rng.random() < 0.5 else options[1]
+            return _Clustering(chosen)
+
+        def modularity(
+            self, membership: list[int], weights: str | None = None,
+        ) -> float:
+            return scores[tuple(membership)]
+
+    fake.Graph = Graph
+    fake.set_random_number_generator = set_random_number_generator
+    monkeypatch.setitem(sys.modules, "igraph", fake)
+
+
+def test_build_similitude_ignores_global_random_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: com o random global em 0 o sorteio dá LOW, em 1 dá HIGH
+    _install_fake_igraph(monkeypatch, [HIGH, LOW],
+                         {tuple(HIGH): 0.5, tuple(LOW): 0.4})
+    binary = np.array([
+        [1, 1, 0, 0, 0, 0],
+        [0, 1, 1, 0, 0, 0],
+        [0, 0, 1, 1, 0, 0],
+        [0, 0, 0, 1, 1, 0],
+        [0, 0, 0, 0, 1, 1],
+    ])
+    forms = ["a", "b", "c", "d", "e", "f"]
+
+    # Act
+    random.seed(0)
+    first = similitude.build_similitude(binary, forms, n_uce=5).communities
+    random.seed(1)
+    second = similitude.build_similitude(binary, forms, n_uce=5).communities
+
+    # Assert
+    assert first.tolist() == second.tolist()
+
+
+def test_detect_communities_picks_highest_modularity_partition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: o 1º reinício (semente 0) cai em LOW; 12 dos 20 caem em HIGH
+    _install_fake_igraph(monkeypatch, [HIGH, LOW],
+                         {tuple(HIGH): 0.5, tuple(LOW): 0.4})
+
+    # Act
+    detection = similitude.detect_communities(6, CHAIN_EDGES)
+
+    # Assert
+    assert detection.membership.tolist() == HIGH
+    assert detection.modularity == 0.5
+    assert detection.restarts_best == 12
+
+
+def test_detect_communities_tie_keeps_first_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: modularidades iguais; o 1º reinício (semente 0) cai em TIE
+    _install_fake_igraph(monkeypatch, [HIGH, TIE],
+                         {tuple(HIGH): 0.5, tuple(TIE): 0.5})
+
+    # Act
+    detection = similitude.detect_communities(6, CHAIN_EDGES)
+
+    # Assert
+    assert detection.membership.tolist() == TIE
+    assert detection.restarts_best == 8
+
+
+def test_detect_communities_counts_relabeled_partition_as_same(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: o igraph pode numerar a mesma partição de outro jeito
+    _install_fake_igraph(monkeypatch, [HIGH, HIGH_RELABELED],
+                         {tuple(HIGH): 0.5, tuple(HIGH_RELABELED): 0.5})
+
+    # Act
+    detection = similitude.detect_communities(6, CHAIN_EDGES)
+
+    # Assert: comunidade 0 é a da primeira forma, e os 20 reinícios concordam
+    assert detection.membership.tolist() == HIGH
+    assert detection.restarts_best == detection.restarts == 20
+
+
+def test_detect_communities_without_edges_returns_single_community(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _install_fake_igraph(monkeypatch, [HIGH, LOW], {})
+
+    # Act
+    detection = similitude.detect_communities(3, [])
+
+    # Assert
+    assert detection.membership.tolist() == [0, 0, 0]
+    assert (detection.algorithm, detection.restarts, detection.modularity) == (
+        "nenhum", 0, None)
+
+
+def test_detect_communities_without_igraph_marks_communities_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: None em sys.modules faz o import levantar ImportError
+    monkeypatch.setitem(sys.modules, "igraph", None)
+
+    # Act
+    detection = similitude.detect_communities(3, CHAIN_EDGES[:2])
+
+    # Assert: nenhuma forma recebe uma comunidade 0 que pareça resultado
+    assert detection.membership is None
+    assert (detection.algorithm, detection.restarts, detection.modularity) == (
+        "ausente", 0, None)
+
+
+def test_build_similitude_without_igraph_leaves_communities_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setitem(sys.modules, "igraph", None)
+    binary = np.array([[1, 1, 0], [0, 1, 1], [1, 0, 1]])
+
+    # Act
+    graph = similitude.build_similitude(binary, ["a", "b", "c"], n_uce=3)
+
+    # Assert: a árvore máxima sai mesmo sem as comunidades
+    assert graph.communities is None
+    assert len(graph.mst_edges) == 2
+
+
+@pytest.mark.parametrize(("fields", "expected"), [
+    (
+        (np.array([0, 0, 1]), "louvain", 20, 13, 0.677257),
+        {"community_algorithm": "louvain", "community_restarts": 20,
+         "community_restarts_best": 13, "community_modularity": 0.6773,
+         "community_stability": 0.65, "community_warning": None},
+    ),
+    (
+        (np.array([0, 0, 0]), "nenhum", 0, 0, None),
+        {"community_algorithm": "nenhum", "community_restarts": 0,
+         "community_restarts_best": 0, "community_modularity": None,
+         "community_stability": None, "community_warning": None},
+    ),
+    (
+        (None, "ausente", 0, 0, None),
+        {"community_algorithm": "ausente", "community_restarts": 0,
+         "community_restarts_best": 0, "community_modularity": None,
+         "community_stability": None,
+         "community_warning": ("python-igraph não instalado; comunidades de "
+                               "Louvain não calculadas")},
+    ),
+], ids=["louvain", "sem_arestas", "sem_igraph"])
+def test_community_detection_summary_reports_stability(
+    fields: tuple[object, ...], expected: dict[str, object],
+) -> None:
+    # Arrange
+    detection = similitude.CommunityDetection(*fields)
+
+    # Act
+    summary = detection.summary()
+
+    # Assert
+    assert summary == expected

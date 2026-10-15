@@ -1,0 +1,192 @@
+"""Testes do run_simi.py: comunidades ausentes sem o python-igraph.
+
+Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
+simi_comparison.json, com a coluna de comunidade vazia no simi_nodes.csv.
+O Rscript fica fora do teste. O networkx também, porque o python3 do sistema
+não o tem: o módulo falso guarda os atributos que o run_simi.py passa a cada
+nó e grava esses atributos no GEXF.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import subprocess
+import sys
+import types
+from collections.abc import Iterator
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from labiialex_pipeline import similitude
+
+WARNING_LINE = (">>> AVISO: python-igraph não instalado; comunidades de Louvain "
+                "não calculadas")
+DTM = (
+    "uce;comida;sonda;dieta;febre\n"
+    "1;1;1;0;0\n"
+    "2;0;1;1;0\n"
+    "3;0;0;1;1\n"
+    "4;1;0;0;1\n"
+    "5;1;1;0;0\n"
+)
+
+
+class _FakeGraph:
+    """Grafo mínimo: nós com atributos e arestas com peso."""
+
+    def __init__(self) -> None:
+        self.attrs: dict[int, dict[str, object]] = {}
+        self.adj: dict[int, dict[int, dict[str, float]]] = {}
+
+    def add_node(self, node: int, **attrs: object) -> None:
+        self.attrs[node] = attrs
+        self.adj.setdefault(node, {})
+
+    def add_edge(self, u: int, v: int, **attrs: float) -> None:
+        self.adj.setdefault(u, {})[v] = attrs
+        self.adj.setdefault(v, {})[u] = attrs
+
+    def nodes(self) -> list[int]:
+        return list(self.attrs)
+
+    def edges(self) -> list[tuple[int, int]]:
+        return [(u, v) for u in self.adj for v in self.adj[u] if u < v]
+
+    def __getitem__(self, node: int) -> dict[int, dict[str, float]]:
+        return self.adj[node]
+
+
+def _fake_networkx() -> types.ModuleType:
+    """networkx falso: desenho sem efeito e GEXF com os atributos dos nós."""
+    fake = types.ModuleType("networkx")
+    fake.Graph = _FakeGraph
+    for name in ("draw_networkx_edges", "draw_networkx_nodes",
+                 "draw_networkx_labels"):
+        setattr(fake, name, lambda *args, **kwargs: None)
+    fake.spring_layout = lambda g, **kwargs: {n: (0.0, 0.0) for n in g.nodes()}
+
+    def write_gexf(g: _FakeGraph, path: Path) -> None:
+        Path(path).write_text(json.dumps(g.attrs, ensure_ascii=False),
+                              encoding="utf-8")
+
+    fake.write_gexf = write_gexf
+    return fake
+
+
+@pytest.fixture
+def run_simi(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
+    """Importa o run_simi.py com o networkx falso."""
+    monkeypatch.setitem(sys.modules, "networkx", _fake_networkx())
+    sys.modules.pop("run_simi", None)
+    yield importlib.import_module("run_simi")
+    sys.modules.pop("run_simi", None)
+
+
+def _fake_run_rscript(*args: object) -> subprocess.CompletedProcess:
+    """Substitui o Rscript; não grava o simi_edges_r.csv."""
+    return subprocess.CompletedProcess(args=list(args), returncode=0,
+                                       stdout="", stderr="")
+
+
+def _run(run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch,
+         tmp_path: Path) -> Path:
+    """Roda o run_simi.py sobre uma DTM de 5 UCEs e 4 formas."""
+    (tmp_path / "dtm.csv").write_text(DTM, encoding="utf-8")
+    monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
+    monkeypatch.setattr(sys, "argv",
+                        ["run_simi.py", "--prepared", str(tmp_path)])
+    assert run_simi.main() == 0
+    return tmp_path / "simi"
+
+
+@pytest.fixture
+def without_igraph(monkeypatch: pytest.MonkeyPatch) -> None:
+    """None em sys.modules faz o import do igraph levantar ImportError."""
+    monkeypatch.setitem(sys.modules, "igraph", None)
+
+
+@pytest.fixture
+def with_communities(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Detecção falsa com duas comunidades, no lugar do igraph."""
+    detection = similitude.CommunityDetection(
+        np.array([0, 0, 1, 1]), "louvain", 20, 20, 0.5)
+    monkeypatch.setattr(similitude, "detect_communities",
+                        lambda n_nodes, edges: detection)
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_without_igraph_prints_warning(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert: o marcador >>> faz o run_all repassar a linha ao console
+    assert WARNING_LINE in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_without_igraph_marks_communities_missing_in_json(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert
+    comparison = json.loads(
+        (simi / "simi_comparison.json").read_text(encoding="utf-8"))
+    assert comparison["n_communities"] is None
+    assert comparison["community_algorithm"] == "ausente"
+    assert comparison["community_warning"] == (
+        "python-igraph não instalado; comunidades de Louvain não calculadas")
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_without_igraph_leaves_community_column_empty(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert: nenhuma forma aparece na comunidade 0
+    nodes = pd.read_csv(simi / "simi_nodes.csv", sep=";")
+    assert list(nodes.columns) == ["forma", "frequencia", "comunidade"]
+    assert nodes["comunidade"].isna().all()
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_without_igraph_writes_tree_and_gexf(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert: a árvore máxima não depende das comunidades
+    edges = pd.read_csv(simi / "simi_edges.csv", sep=";")
+    assert len(edges) == 3
+    assert (simi / "simi_graph.png").exists()
+    assert "comunidade" not in (simi / "simi_graph.gexf").read_text(
+        encoding="utf-8")
+
+
+@pytest.mark.usefixtures("with_communities")
+def test_main_with_communities_writes_labels_without_warning(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert
+    nodes = pd.read_csv(simi / "simi_nodes.csv", sep=";")
+    comparison = json.loads(
+        (simi / "simi_comparison.json").read_text(encoding="utf-8"))
+    assert nodes["comunidade"].tolist() == [0, 0, 1, 1]
+    assert comparison["n_communities"] == 2
+    assert comparison["community_warning"] is None
+    assert "AVISO" not in capsys.readouterr().out

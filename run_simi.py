@@ -5,10 +5,12 @@ Uso:
     python run_simi.py --prepared OUT_DIR [--index cooccurrence] [--top 60]
 
 Saídas em OUT_DIR/simi/:
-    simi_nodes.csv     forma, frequência, comunidade
+    simi_nodes.csv     forma, frequência, comunidade (vazia sem o python-igraph)
     simi_edges.csv     forma_i, forma_j, coocorrência, phi
     simi_graph.png     árvore máxima de similitude (cor = comunidade)
     simi_comparison.json   cruzamento Python x R + demonstração do bug do simi.R
+                           + comunidades (algoritmo, reinícios, modularidade,
+                           estabilidade, aviso de igraph ausente)
 """
 
 from __future__ import annotations
@@ -48,9 +50,10 @@ def build_nx_graph(graph):
     """Grafo networkx da árvore máxima, com atributos (para plot e GEXF)."""
     g = nx.Graph()
     for i, form in enumerate(graph.forms):
-        g.add_node(i, label=form, forma=form,
-                   frequencia=int(graph.frequency[i]),
-                   comunidade=int(graph.communities[i]))
+        attrs = {"label": form, "forma": form, "frequencia": int(graph.frequency[i])}
+        if graph.communities is not None:      # sem igraph, sem atributo
+            attrs["comunidade"] = int(graph.communities[i])
+        g.add_node(i, **attrs)
     for i, j, w in graph.mst_edges:
         g.add_edge(i, j, weight=float(w))
     return g
@@ -66,13 +69,19 @@ def compute_positions(graph, g, layout: str):
 def plot_graph(graph, g, pos, freq, communities, out_path):
     fig, ax = plt.subplots(figsize=(11, 9))
     sizes = 120 + 700 * (freq / freq.max())
-    palette = plt.cm.tab10(np.linspace(0, 1, max(communities) + 1))
+    title = "Análise de similitude (árvore máxima"
+    if communities is None:                    # sem igraph: uma cor só
+        colors = [plt.cm.tab10(0)] * len(g.nodes())
+        title += ")"
+    else:
+        palette = plt.cm.tab10(np.linspace(0, 1, max(communities) + 1))
+        colors = [palette[communities[n]] for n in g.nodes()]
+        title += "; cor = comunidade)"
     nx.draw_networkx_edges(g, pos, ax=ax, width=[1 + 2 * g[u][v]["weight"] / max(1, freq.max()) for u, v in g.edges()], edge_color="lightgray")
-    nx.draw_networkx_nodes(g, pos, ax=ax, node_size=sizes,
-                           node_color=[palette[communities[n]] for n in g.nodes()])
+    nx.draw_networkx_nodes(g, pos, ax=ax, node_size=sizes, node_color=colors)
     nx.draw_networkx_labels(g, pos, ax=ax,
                             labels={i: graph.forms[i] for i in g.nodes()}, font_size=8)
-    ax.set_title("Análise de similitude (árvore máxima; cor = comunidade)")
+    ax.set_title(title)
     ax.axis("off")
     fig.tight_layout(); fig.savefig(out_path, dpi=300); plt.close(fig)
 
@@ -112,7 +121,8 @@ def main() -> int:
     pd.DataFrame({
         "forma": graph.forms,
         "frequencia": graph.frequency.astype(int),
-        "comunidade": graph.communities,
+        "comunidade": (graph.communities if graph.communities is not None
+                       else [None] * len(graph.forms)),   # vazia sem igraph
     }).to_csv(out_dir / "simi_nodes.csv", sep=";", index=False, encoding="utf-8")
     edge_rows = [
         {"forma_i": graph.forms[i], "forma_j": graph.forms[j],
@@ -139,7 +149,8 @@ def main() -> int:
 
     comparison = {"n_forms": len(sub_forms), "n_uce": int(n_uce),
                   "index": args.index, "bug_demo": bug,
-                  "n_communities": int(graph.communities.max() + 1)}
+                  "n_communities": graph.detection.n_communities,
+                  **graph.detection.summary()}
     py_w = sum(w for _, _, w in graph.mst_edges)
     comparison["python_mst_total_weight"] = round(float(py_w), 4)
     if r_edges.exists():
@@ -155,7 +166,16 @@ def main() -> int:
 
     (out_dir / "simi_comparison.json").write_text(
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
+    if comparison["community_warning"]:
+        # o marcador >>> faz o run_all repassar o aviso ao console
+        print(f"\n>>> AVISO: {comparison['community_warning']}")
+        print(f"\nResultados em {out_dir}/")
+        return 0
     print(f"\nComunidades encontradas: {comparison['n_communities']}")
+    if graph.detection.restarts:
+        print(f"  Louvain, melhor de {graph.detection.restarts} reinícios: "
+              f"modularidade {comparison['community_modularity']}; "
+              f"{graph.detection.restarts_best} reinícios chegaram a esta partição")
     nodes = pd.read_csv(out_dir / "simi_nodes.csv", sep=";")
     for com in sorted(nodes["comunidade"].unique()):
         top = nodes[nodes["comunidade"] == com].nlargest(8, "frequencia")["forma"].tolist()
