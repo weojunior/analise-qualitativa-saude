@@ -70,30 +70,30 @@ formato de texto do IRaMuTeQ (linhas `**** *variavel_modalidade`).
 A partir da raiz do repositório:
 
 ```bash
-# Parte 1 — preparação (tokenização IRaMuTeQ, UCI/UCE, matriz UCE x formas)
+# Parte 1. Preparação (tokenização IRaMuTeQ, UCI/UCE, matriz UCE x formas)
 $PY run_prepare.py --corpus corpus_synth --out output/MEU --uce-size 40 --min-freq 3
 
-# Parte 2 — CHD de Reinert (classes lexicais), cruzamento Python x CHD.R canônico
+# Parte 2. CHD de Reinert (classes lexicais), cruzamento Python x CHD.R canônico
 $PY run_chd.py --prepared output/MEU --n-classes 4
 
-# Parte 3 — AFC + especificidades (Python x ca / textometry)
+# Parte 3. AFC + especificidades (Python x ca / textometry)
 $PY run_afc_spec.py --prepared output/MEU --variables grupo,papel
 
-# Parte 4 — similitude (rede de coocorrência), cruzamento Python x igraph
+# Parte 4. Similitude (rede de coocorrência), cruzamento Python x igraph
 $PY run_simi.py --prepared output/MEU --index cooccurrence --top 80
 
-# Parte 5 — LDA, concordâncias e sentimento
+# Parte 5. LDA, concordâncias e sentimento
 $PY run_lda.py --prepared output/MEU --k 4 --level uce
 $PY run_kwic.py --prepared output/MEU --query alimentação
 $PY run_sentiment.py --prepared output/MEU --level uci
 
-# Parte 8 — emoções NRC (8 categorias, via syuzhet)
+# Parte 8. Emoções NRC (8 categorias, via syuzhet)
 $PY run_emotions.py --prepared output/MEU --variables grupo
 
 # Parte 4 com layout Gephi + GEXF (abre no Gephi)
 $PY run_simi.py --prepared output/MEU --layout fa2   # gera simi_graph.gexf
 
-# Parte 9 — complementares
+# Parte 9. Complementares
 $PY run_extras.py --prepared output/MEU --what wordcloud
 $PY run_extras.py --prepared output/MEU --what ngrams --n 2   # e --n 3
 $PY run_extras.py --prepared output/MEU --what wordtree --query criança --direction right
@@ -123,6 +123,39 @@ Na CHD (`run_chd.py`):
   sentimento, LDA e extras (consistência garantida).
 
 Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre sementes.
+
+## Comunidades da similitude (Parte 4)
+
+As comunidades da similitude saem do algoritmo de Louvain (python-igraph)
+aplicado à árvore máxima. O Louvain sorteia a ordem dos nós, e a mesma árvore
+dava partições diferentes a cada execução. O `run_simi.py` roda 20 reinícios
+com sementes fixas (0 a 19) e fica com a partição de maior modularidade. No
+empate vale o primeiro reinício. Com a mesma preparação e a mesma versão do
+python-igraph, duas rodadas dão as mesmas comunidades.
+
+O `simi/simi_comparison.json` registra a partição e como ela foi escolhida:
+
+- `n_communities`: número de comunidades da partição escolhida.
+- `community_algorithm`: `louvain` quando houve detecção, `nenhum` quando a
+  árvore não tem arestas e `ausente` quando o python-igraph não está instalado.
+- `community_restarts`: reinícios executados (20 com detecção, 0 sem ela).
+- `community_restarts_best`: reinícios que chegaram à partição escolhida.
+- `community_modularity`: modularidade ponderada da partição escolhida, com
+  quatro casas decimais.
+- `community_stability`: fração dos reinícios que chegaram à partição escolhida
+  (`community_restarts_best` dividido por `community_restarts`). Vale 1 quando
+  todos chegam à mesma partição.
+- `community_warning`: aviso de python-igraph ausente, ou `null` nos outros
+  casos.
+
+Sem detecção, `community_modularity` e `community_stability` ficam `null`. Sem o
+python-igraph, `n_communities` também fica `null`, a coluna `comunidade` do
+`simi_nodes.csv` sai vazia e o aviso aparece no console e no `report.html`.
+
+No `corpus_synth`, a partição escolhida tem 5 comunidades e modularidade 0,6773.
+Treze dos 20 reinícios chegam a ela (estabilidade 0,65), e os outros 7 dão 4
+comunidades com modularidade 0,6675. A leitura da estabilidade está no passo 5
+do `ROTEIRO.md`.
 
 ## Atalho: pipeline completo num comando
 

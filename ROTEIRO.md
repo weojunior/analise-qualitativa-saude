@@ -150,6 +150,33 @@ estabilidade, e cujas palavras e segmentos típicos sejam interpretáveis.
 - KWIC: `kwic/kwic_<palavra>.csv` (contextos de uso).
 - Emoções: `emotions/`. Complementares: `extras/`.
 
+### Estabilidade das comunidades da similitude
+
+O `simi/simi_comparison.json` traz a modularidade da partição escolhida
+(`community_modularity`) e a estabilidade (`community_stability`), que é a
+fração dos 20 reinícios do Louvain que chegaram a essa partição. O README, na
+seção "Comunidades da similitude (Parte 4)", descreve os reinícios e os demais
+campos.
+
+A estabilidade diz quanto a partição depende do sorteio do Louvain. Perto de 1,
+quase todos os reinícios chegam à mesma partição. Estabilidade baixa indica que
+a árvore admite outra partição de modularidade próxima, e os limites entre as
+comunidades ficam incertos. Ela não quer dizer que a partição escolhida esteja
+errada, pois o pipeline fica sempre com a de maior modularidade. No
+`corpus_synth`, 13 dos 20 reinícios chegam a 5 comunidades (modularidade 0,6773,
+estabilidade 0,65). Os outros 7 dão 4 comunidades (modularidade 0,6675), em que
+as formas da comunidade 0 (hospital, período, alimentar, prato) se repartem
+entre as comunidades 1 e 4.
+
+O pipeline não fixa um corte para estabilidade baixa. Com estabilidade baixa,
+leia as comunidades com cautela e não trate o número de comunidades como
+achado, pois a partição vizinha pode ter uma a menos. Dê mais peso à
+triangulação com a LDA e o KWIC (ver "Boas práticas e limitações"). Um tema que
+aparece também nos tópicos da LDA e nas concordâncias do KWIC sustenta a
+interpretação, e uma comunidade sem esse apoio fica como achado exploratório.
+Registre no método a modularidade e a estabilidade, junto do commit do
+repositório.
+
 ## Adaptar para outros textos qualitativos
 
 - Textos sem marcação de quem fala (respostas abertas, documentos): use
