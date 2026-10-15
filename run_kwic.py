@@ -44,8 +44,12 @@ def main() -> int:
     safe = re.sub(r"[^\w]+", "_", args.query)
     rows = [{"uci_id": kl.uci_id, **kl.variables, "esquerda": kl.left,
              "palavra": kl.keyword, "direita": kl.right} for kl in lines]
+    # Colunas tiradas do corpus, para o CSV ter cabeçalho mesmo sem ocorrências.
+    variables = list(dict.fromkeys(k for uci in ucis for k in uci.variables))
+    columns = ["uci_id", *variables, "esquerda", "palavra", "direita"]
     out_path = out_dir / f"kwic_{safe}.csv"
-    pd.DataFrame(rows).to_csv(out_path, sep=";", index=False, encoding="utf-8")
+    pd.DataFrame(rows, columns=columns).to_csv(out_path, sep=";", index=False,
+                                               encoding="utf-8")
 
     print(f"'{args.query}' (modo {args.mode}): {len(lines)} ocorrências em "
           f"{len({kl.uci_id for kl in lines})} documentos.")
