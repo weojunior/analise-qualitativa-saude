@@ -70,30 +70,30 @@ formato de texto do IRaMuTeQ (linhas `**** *variavel_modalidade`).
 A partir da raiz do repositório:
 
 ```bash
-# Parte 1 — preparação (tokenização IRaMuTeQ, UCI/UCE, matriz UCE x formas)
+# Parte 1. Preparação (tokenização IRaMuTeQ, UCI/UCE, matriz UCE x formas)
 $PY run_prepare.py --corpus corpus_synth --out output/MEU --uce-size 40 --min-freq 3
 
-# Parte 2 — CHD de Reinert (classes lexicais), cruzamento Python x CHD.R canônico
+# Parte 2. CHD de Reinert (classes lexicais), cruzamento Python x CHD.R canônico
 $PY run_chd.py --prepared output/MEU --n-classes 4
 
-# Parte 3 — AFC + especificidades (Python x ca / textometry)
+# Parte 3. AFC + especificidades (Python x ca / textometry)
 $PY run_afc_spec.py --prepared output/MEU --variables grupo,papel
 
-# Parte 4 — similitude (rede de coocorrência), cruzamento Python x igraph
+# Parte 4. Similitude (rede de coocorrência), cruzamento Python x igraph
 $PY run_simi.py --prepared output/MEU --index cooccurrence --top 80
 
-# Parte 5 — LDA, concordâncias e sentimento
+# Parte 5. LDA, concordâncias e sentimento
 $PY run_lda.py --prepared output/MEU --k 4 --level uce
 $PY run_kwic.py --prepared output/MEU --query alimentação
 $PY run_sentiment.py --prepared output/MEU --level uci
 
-# Parte 8 — emoções NRC (8 categorias, via syuzhet)
+# Parte 8. Emoções NRC (8 categorias, via syuzhet)
 $PY run_emotions.py --prepared output/MEU --variables grupo
 
 # Parte 4 com layout Gephi + GEXF (abre no Gephi)
 $PY run_simi.py --prepared output/MEU --layout fa2   # gera simi_graph.gexf
 
-# Parte 9 — complementares
+# Parte 9. Complementares
 $PY run_extras.py --prepared output/MEU --what wordcloud
 $PY run_extras.py --prepared output/MEU --what ngrams --n 2   # e --n 3
 $PY run_extras.py --prepared output/MEU --what wordtree --query criança --direction right
