@@ -1,19 +1,29 @@
 """Classificação Hierárquica Descendente de Reinert (núcleo canônico, em Python).
 
-Reimplementação limpa e explicável do método do IRaMuTeQ (Pierre Ratinaud),
-operando sobre a matriz binária UCE x forma ativa:
+Porta do ``CHD.R`` do IRaMuTeQ (Pierre Ratinaud), conferida contra o arquivo do
+labiia_lex 1.0.9 (SHA-256 31454693d7ab...93bd4bfd). Opera sobre a matriz binária
+UCE x forma ativa. A cada passo:
 
-1. Extrai o primeiro fator de uma Análise Fatorial de Correspondência (AFC) da
-   sub-matriz da classe a dividir.
-2. Ordena as UCEs por essa coordenada.
-3. Desliza o ponto de corte maximizando o qui-quadrado de inércia da bipartição
-   (mesmo critério do ``MyChiSq``/``find.max`` do CHD.R).
-4. Divide sempre a MAIOR classe (``which.max(tailleclasse)`` do CHD.R) até K classes.
-5. Calcula as formas características de cada classe por qui-quadrado 2x2 assinado
-   (df=1, limiar 3.84, sem correção de Yates -- convenção IRaMuTeQ).
+1. Escolhe a maior classe. No empate, fica a primeira na ordem de texto dos
+   rótulos ``2i`` e ``2i+1`` do CHD.R (``which.max`` sobre ``summary``).
+2. Monta a sub-matriz da classe sem as formas eliminadas na linhagem e sem as
+   formas com soma até 3. Na raiz só saem as colunas vazias. A UCE que fica sem
+   forma sai da classificação e recebe a classe 0.
+3. Ordena as UCEs pelo 1.º fator da AFC, calculado como o ``boostana``.
+4. Busca o corte livre que maximiza o qui-quadrado de inércia (``find.max``).
+5. Realoca UCEs entre as duas filhas (``reclassement des individus``).
+6. Registra em cada filha as formas sub-representadas, que saem das divisões
+   seguintes da linhagem (``listcol``), com o limiar adaptativo
+   ``1,9 x maior/menor + 1,9`` e a correção de Yates quando alguma célula
+   observada é menor que 10.
 
-Correções em relação ao código original: divisão da maior classe (e não da de
-maior qui-quadrado), limiar fixo 3.84, sem Yates.
+O limiar adaptativo e o Yates valem só no passo 6, como no CHD.R. As formas
+características de cada classe saem de um qui-quadrado 2x2 assinado (df=1,
+limiar 3.84, sem Yates), calculado só entre as UCEs classificadas.
+
+Onde o CHD.R quebra ou não tem resultado (corte que isola uma UCE, classe sem
+corte de qui-quadrado positivo, classe com menos de duas formas), a classe não
+é dividida, vira classe final e o resultado traz um aviso.
 """
 
 from __future__ import annotations
@@ -23,14 +33,35 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy import sparse
 
-#: Tamanho mínimo de uma classe-filha para um corte ser aceito.
-DEFAULT_MIN_CLASS_SIZE: int = 5
-
 #: Limiar de qui-quadrado (df=1, p~0.05) para forma característica.
 CHI2_THRESHOLD: float = 3.84
 
-#: Frequência mínima de uma forma dentro da classe para entrar na AFC do corte.
-MIN_COLSUM_IN_SUBSET: int = 2
+#: Soma mínima de uma forma no subconjunto, fora da raiz (o CHD.R tira soma <= 3).
+MIN_COLSUM_IN_SUBSET: int = 4
+#: Na raiz o CHD.R só tira as formas que não aparecem.
+MIN_COLSUM_AT_ROOT: int = 1
+#: Rótulo do CHD.R para a classe inicial, com todas as UCEs.
+ROOT_LABEL: int = 1
+
+#: A realocação só roda com as duas filhas com pelo menos este número de UCEs.
+MIN_SIDE_FOR_RELOCATION: int = 5
+
+#: Limiar adaptativo da eliminação: inclinação x (maior/menor) + intercepto.
+ELIMINATION_SLOPE: float = 1.9
+ELIMINATION_INTERCEPT: float = 1.9
+#: Casas do arredondamento do limiar (``round(..., digit=6)`` no CHD.R).
+ELIMINATION_DIGITS: int = 6
+#: Abaixo desta contagem observada, a eliminação usa a correção de Yates.
+YATES_MIN_COUNT: int = 10
+YATES_CORRECTION: float = 0.5
+
+#: Menor filha aceita. Com uma UCE o CHD.R quebra (``colSums`` de um vetor).
+MIN_CHILD_SIZE: int = 2
+#: O 1.º fator da AFC pede ao menos duas formas na sub-matriz.
+MIN_FORMS_TO_SPLIT: int = 2
+
+#: Menor subamostra da estabilidade (2 x 5 + 1 UCEs, como no motor anterior).
+MIN_SUBSAMPLE_UCES: int = 11
 
 
 @dataclass
@@ -46,7 +77,9 @@ class CharacteristicTerm:
 @dataclass
 class ChdResult:
     n_classes: int
-    assignments: np.ndarray  # classe (1..K) por UCE, na ordem de uce_ids
+    #: classe (1..K) por UCE, na ordem de uce_ids; 0 para a UCE que ficou sem
+    #: forma e saiu da classificação, como no CHD.R
+    assignments: np.ndarray
     uce_ids: list[str]
     class_sizes: dict[int, int]
     characteristic_terms: dict[int, list[CharacteristicTerm]]
@@ -56,64 +89,72 @@ class ChdResult:
     #: corte, ``size`` (nº de UCEs), ``order`` (ordem da divisão) e, em folhas,
     #: ``label`` (classe final 1..K). A raiz é o nó 0.
     tree: list[dict] = field(default_factory=list)
+    #: avisos para o console: classe que não foi dividida e UCEs sem classe
+    warnings: list[str] = field(default_factory=list)
 
 
-def _ca_first_axis(sub: np.ndarray) -> np.ndarray:
-    """Coordenada das linhas (UCEs) no 1.º fator não trivial da AFC.
+@dataclass
+class _Leaf:
+    """Classe final durante a CHD."""
 
-    AFC clássica por SVD dos resíduos padronizados (Benzécri); a centragem
-    ``P - r c^T`` já remove o eixo trivial, então o 1.º componente é o 1.º fator.
+    rows: np.ndarray  # índices das UCEs na matriz
+    label: int  # rótulo do CHD.R: 1 na raiz, 2i e 2i+1 nas filhas da divisão i
+    eliminated: frozenset[int]  # formas eliminadas na linhagem
+    node: int  # nó correspondente na árvore
+
+
+@dataclass
+class _Split:
+    """Bipartição aceita de uma classe."""
+
+    rows: np.ndarray  # UCEs que entraram na divisão
+    empty: np.ndarray  # UCEs sem forma, que saem da classificação
+    low: np.ndarray  # máscara do lado de coordenada menor (rótulo 2i)
+    chi2: float
+    eliminated_low: list[int]
+    eliminated_high: list[int]
+
+
+def _split_columns(
+    sums: np.ndarray, eliminated: frozenset[int], is_root: bool
+) -> np.ndarray:
+    """Formas que entram na divisão de uma classe.
+
+    Args:
+        sums: soma de cada forma da matriz nas UCEs da classe.
+        eliminated: formas eliminadas na linhagem da classe.
+        is_root: True na primeira divisão, que só tira as formas ausentes.
+
+    Returns:
+        Índices das formas mantidas, em ordem crescente.
     """
-    total = sub.sum()
-    if total <= 0:
-        return np.zeros(sub.shape[0])
-    p = sub / total
-    r = p.sum(axis=1)
-    c = p.sum(axis=0)
-    r_safe = np.where(r == 0, 1e-12, r)
-    c_safe = np.where(c == 0, 1e-12, c)
-    residual = (p - np.outer(r, c)) / np.sqrt(np.outer(r_safe, c_safe))
-    try:
-        u, s, _ = np.linalg.svd(residual, full_matrices=False)
-    except np.linalg.LinAlgError:
-        return np.zeros(sub.shape[0])
-    if s.size == 0:
-        return np.zeros(sub.shape[0])
-    # coordenada principal das linhas no 1.º eixo
-    return (u[:, 0] * s[0]) / np.sqrt(r_safe)
+    minimum = MIN_COLSUM_AT_ROOT if is_root else MIN_COLSUM_IN_SUBSET
+    keep = np.asarray(sums) >= minimum
+    if eliminated:
+        keep[sorted(eliminated)] = False
+    return np.flatnonzero(keep)
 
 
-def _best_inertia_cut(ordered: np.ndarray, min_size: int = 1) -> tuple[int, float]:
-    """Corte que maximiza o qui-quadrado de inércia da bipartição 2xV.
+def _boostana_first_axis(sub: np.ndarray) -> np.ndarray:
+    """Coordenada das UCEs no 1.º fator da AFC, calculada como o boostana.
 
-    ``ordered`` é a sub-matriz (UCEs ordenadas pelo fator 1) x formas.
-    Replica o critério de ``MyChiSq``/``find.max`` do CHD.R com somas cumulativas.
-    Só considera cortes que deixam ambos os lados com pelo menos ``min_size`` UCEs.
+    O ``boostana`` do anacor.R faz o SVD de ``z = n_ij / sqrt(n_i. n_.j)`` sem
+    centrar e usa o 2.º vetor singular, porque o 1.º é o trivial. O resultado é
+    o 1.º fator da AFC clássica, e o sinal vem do SVD como no R.
+
+    Args:
+        sub: sub-matriz UCE x forma, sem linha nem coluna vazia e com ao menos
+            duas UCEs e duas formas.
+
+    Returns:
+        A coordenada principal de cada UCE.
     """
-    col_tot = ordered.sum(axis=0).astype(float)  # totais de forma (V)
-    n = col_tot.sum()
-    if n <= 0:
-        return 0, 0.0
-    cum = np.cumsum(ordered, axis=0).astype(float)  # left = primeiras t UCEs
-    n_rows = ordered.shape[0]
-    lo = max(1, min_size)
-    hi = n_rows - max(1, min_size)
-    if hi < lo:                      # subgrupo pequeno: libera qualquer corte
-        lo, hi = 1, n_rows - 1
-    best_cut, best_chi2 = 0, -1.0
-    for t in range(lo, hi + 1):  # corte entre a UCE t-1 e t
-        left = cum[t - 1]
-        right = col_tot - left
-        sr = np.array([left.sum(), right.sum()])
-        if sr[0] <= 0 or sr[1] <= 0:
-            continue
-        expected = np.outer(sr, col_tot) / n
-        obs = np.vstack([left, right])
-        mask = expected > 0
-        chi2 = float(np.sum((obs[mask] - expected[mask]) ** 2 / expected[mask]))
-        if chi2 > best_chi2:
-            best_chi2, best_cut = chi2, t
-    return best_cut, best_chi2
+    n_total = sub.sum()
+    row_sums = sub.sum(axis=1)
+    col_sums = sub.sum(axis=0)
+    z = sub / np.sqrt(np.outer(row_sums, col_sums))
+    u, s, _ = np.linalg.svd(z, full_matrices=False)
+    return u[:, 1] / np.sqrt(row_sums) * np.sqrt(n_total) * s[1]
 
 
 def _chi2_2xV(left: np.ndarray, right: np.ndarray, col_tot: np.ndarray, n: float) -> float:
@@ -127,38 +168,198 @@ def _chi2_2xV(left: np.ndarray, right: np.ndarray, col_tot: np.ndarray, n: float
     return float(np.sum((obs[mask] - expected[mask]) ** 2 / expected[mask]))
 
 
-def _relocate(
-    sub: np.ndarray, left_mask: np.ndarray, min_class_size: int, max_passes: int = 30
-) -> np.ndarray:
-    """Fase de realocação do IRaMuTeQ: move UCEs entre as duas classes-filhas
-    enquanto isso aumentar o qui-quadrado de inércia (refina o corte inicial)."""
-    left_mask = left_mask.copy()
-    col_tot = sub.sum(axis=0).astype(float)
+def _best_inertia_cut(ordered: np.ndarray) -> tuple[int, float]:
+    """Corte livre que maximiza o qui-quadrado de inércia (``find.max`` do CHD.R).
+
+    Testa os cortes de 1 a n-1 UCEs, sem tamanho mínimo, e fica com o primeiro
+    máximo estrito.
+
+    Args:
+        ordered: sub-matriz com as UCEs ordenadas pelo 1.º fator.
+
+    Returns:
+        O número de UCEs antes do corte e o qui-quadrado. ``(0, 0.0)`` quando
+        nenhum corte tem qui-quadrado positivo.
+    """
+    col_tot = ordered.sum(axis=0).astype(float)
     n = col_tot.sum()
-    left_counts = sub[left_mask].sum(axis=0).astype(float)
-    right_counts = col_tot - left_counts
-    for _ in range(max_passes):
-        changed = False
-        cur = _chi2_2xV(left_counts, right_counts, col_tot, n)
+    cum = np.cumsum(ordered, axis=0).astype(float)
+    best_cut, best_chi2 = 0, 0.0
+    for t in range(1, ordered.shape[0]):  # corte entre a UCE t-1 e a t
+        left = cum[t - 1]
+        chi2 = _chi2_2xV(left, col_tot - left, col_tot, n)
+        if chi2 > best_chi2:
+            best_cut, best_chi2 = t, chi2
+    return best_cut, best_chi2
+
+
+def _same_switches(current: list[int], previous: list[int]) -> bool:
+    """``all(a == b)`` do R, que recicla o vetor menor."""
+    size = max(len(current), len(previous))
+    return bool(np.all(np.resize(current, size) == np.resize(previous, size)))
+
+
+def _relocate(sub: np.ndarray, low: np.ndarray) -> np.ndarray:
+    """Realocação das UCEs entre as filhas (``reclassement`` do CHD.R).
+
+    Percorre as UCEs e troca de lado a que aumenta o qui-quadrado de inércia.
+    Só roda com as duas filhas com ``MIN_SIDE_FOR_RELOCATION`` UCEs ou mais,
+    medidas no início da passada anterior, e não protege o tamanho das filhas.
+    Para quando uma passada não troca nada ou troca o mesmo conjunto da anterior.
+
+    Args:
+        sub: sub-matriz UCE x forma da classe.
+        low: máscara do lado baixo depois do corte.
+
+    Returns:
+        A nova máscara do lado baixo.
+    """
+    low = low.copy()
+    n_low, n_high = int(low.sum()), int((~low).sum())
+    total = float(sub.sum())
+    col_tot = sub.sum(axis=0).astype(float)
+    n_switched, history = -1, []
+    while (n_switched != 0 and n_low >= MIN_SIDE_FOR_RELOCATION
+           and n_high >= MIN_SIDE_FOR_RELOCATION):
+        counts = np.vstack([sub[low].sum(axis=0), sub[~low].sum(axis=0)]).astype(float)
+        inertia = _chi2_2xV(counts[0], counts[1], col_tot, total) / total
+        n_low, n_high = int(low.sum()), int((~low).sum())
+        switched = []
         for i in range(sub.shape[0]):
             row = sub[i].astype(float)
-            if left_mask[i]:
-                if int(left_mask.sum()) - 1 < min_class_size:
-                    continue
-                new_left, new_right = left_counts - row, right_counts + row
+            moved = counts.copy()
+            if low[i]:
+                moved[0] -= row
+                moved[1] += row
             else:
-                if int((~left_mask).sum()) - 1 < min_class_size:
-                    continue
-                new_left, new_right = left_counts + row, right_counts - row
-            cand = _chi2_2xV(new_left, new_right, col_tot, n)
-            if cand > cur + 1e-9:
-                left_mask[i] = not left_mask[i]
-                left_counts, right_counts = new_left, new_right
-                cur = cand
-                changed = True
-        if not changed:
-            break
-    return left_mask
+                moved[0] += row
+                moved[1] -= row
+            candidate = _chi2_2xV(moved[0], moved[1], col_tot, total) / total
+            if inertia - candidate < 0:
+                inertia = candidate
+                low[i] = not low[i]
+                counts = moved
+                switched.append(i)
+        n_switched = len(switched)
+        if switched and history and history[-1] and _same_switches(
+            switched, history[-1]
+        ):
+            n_switched = 0
+        history.append(switched)
+    return low
+
+
+def _elimination_threshold(n_low: int, n_high: int) -> float:
+    """Limiar adaptativo da eliminação de formas (CHD.R).
+
+    Args:
+        n_low: UCEs da filha de rótulo ``2i``.
+        n_high: UCEs da filha de rótulo ``2i+1``.
+
+    Returns:
+        ``1,9 x (maior/menor) + 1,9``, arredondado em 6 casas.
+    """
+    ratio = max(n_low, n_high) / min(n_low, n_high)
+    return round(ELIMINATION_SLOPE * ratio + ELIMINATION_INTERCEPT, ELIMINATION_DIGITS)
+
+
+def _eliminated_forms(
+    sub: np.ndarray, cols: np.ndarray, low: np.ndarray
+) -> tuple[list[int], list[int]]:
+    """Formas sub-representadas em cada filha (``listcol`` do CHD.R).
+
+    Para cada forma, compara presença e ausência nas duas filhas. A forma
+    ausente de uma filha e presente na outra passa do limiar. A forma presente
+    em todas as UCEs de uma filha fica abaixo dele. Nas demais, o qui-quadrado
+    leva correção de Yates quando alguma contagem observada é menor que 10.
+
+    Args:
+        sub: sub-matriz UCE x forma da classe dividida.
+        cols: índice de cada coluna de ``sub`` na matriz completa.
+        low: máscara da filha de rótulo ``2i``.
+
+    Returns:
+        As formas eliminadas da filha ``2i`` e as da filha ``2i+1``, como
+        índices da matriz completa.
+    """
+    sizes = np.array([low.sum(), (~low).sum()], dtype=float)
+    threshold = _elimination_threshold(int(sizes[0]), int(sizes[1]))
+    present = np.vstack([sub[low].sum(axis=0), sub[~low].sum(axis=0)]).T
+    eliminated_low: list[int] = []
+    eliminated_high: list[int] = []
+    for j, one in enumerate(present.astype(float)):
+        obs = np.vstack([sizes - one, one])  # linhas: ausente, presente
+        expected = np.outer(obs.sum(axis=1), sizes) / sizes.sum()
+        with np.errstate(divide="ignore", invalid="ignore"):
+            if obs[1].min() == 0 and obs[0].min() != 0:
+                chi2 = threshold + 1
+            elif obs[0].min() == 0 and obs[1].min() != 0:
+                chi2 = threshold - 1
+            elif np.any(obs < YATES_MIN_COUNT):
+                chi2 = float(np.sum(
+                    (np.abs(obs - expected) - YATES_CORRECTION) ** 2 / expected))
+            else:
+                chi2 = float(np.sum((obs - expected) ** 2 / expected))
+        if np.isnan(chi2) or chi2 <= threshold:
+            continue
+        if obs[1, 0] < expected[1, 0]:
+            eliminated_low.append(int(cols[j]))
+        elif obs[1, 1] < expected[1, 1]:
+            eliminated_high.append(int(cols[j]))
+    return eliminated_low, eliminated_high
+
+
+def _pick_class_to_split(sizes: dict[int, int]) -> int:
+    """Rótulo da maior classe; no empate, o primeiro em ordem de texto.
+
+    Args:
+        sizes: número de UCEs de cada classe divisível, pelo rótulo do CHD.R.
+
+    Returns:
+        O rótulo da classe a dividir.
+    """
+    by_text = sorted(sizes, key=str)
+    return max(by_text, key=lambda label: sizes[label])
+
+
+def _split_leaf(matrix: np.ndarray, leaf: _Leaf, relocate: bool) -> _Split | str:
+    """Divide uma classe como o CHD.R.
+
+    Args:
+        matrix: matriz UCE x forma completa.
+        leaf: classe a dividir.
+        relocate: liga a realocação depois do corte.
+
+    Returns:
+        A bipartição, ou o motivo pelo qual a classe não pode ser dividida.
+    """
+    rows = leaf.rows
+    cols = _split_columns(
+        matrix[rows].sum(axis=0), leaf.eliminated, leaf.label == ROOT_LABEL
+    )
+    if cols.size < MIN_FORMS_TO_SPLIT:
+        return f"sobraram {cols.size} formas depois dos filtros"
+    sub = matrix[np.ix_(rows, cols)]
+    filled = sub.sum(axis=1) > 0
+    empty, rows, sub = rows[~filled], rows[filled], sub[filled]
+    if rows.size < MIN_CHILD_SIZE:
+        return f"sobraram {rows.size} UCEs com forma"
+    axis = _boostana_first_axis(sub)
+    order = np.argsort(axis, kind="stable")
+    cut, _ = _best_inertia_cut(sub[order])
+    if cut == 0:
+        return "nenhum corte tem qui-quadrado positivo"
+    low = axis <= axis[order[cut - 1]]
+    if relocate:
+        low = _relocate(sub, low)
+    smaller = min(int(low.sum()), int((~low).sum()))
+    if smaller < MIN_CHILD_SIZE:
+        return f"o melhor corte deixa uma filha com {smaller} UCE"
+    col_tot = sub.sum(axis=0).astype(float)
+    left = sub[low].sum(axis=0).astype(float)
+    chi2 = _chi2_2xV(left, col_tot - left, col_tot, col_tot.sum())
+    eliminated_low, eliminated_high = _eliminated_forms(sub, cols, low)
+    return _Split(rows, empty, low, chi2, eliminated_low, eliminated_high)
 
 
 def _signed_chi2_terms(
@@ -210,104 +411,99 @@ def run_chd(
     forms: list[str],
     uce_ids: list[str],
     n_classes: int = 5,
-    min_class_size: int = DEFAULT_MIN_CLASS_SIZE,
     chi2_threshold: float = CHI2_THRESHOLD,
     relocate: bool = True,
 ) -> ChdResult:
-    """Executa a CHD de Reinert e retorna classes + formas características."""
+    """Executa a CHD de Reinert e retorna classes + formas características.
+
+    Args:
+        dtm: matriz binária UCE x forma ativa.
+        forms: formas, na ordem das colunas.
+        uce_ids: IDs das UCEs, na ordem das linhas.
+        n_classes: número de classes pedido (``x + 1`` iterações do CHD.R).
+        chi2_threshold: limiar das formas características.
+        relocate: liga a realocação depois de cada corte.
+
+    Returns:
+        O resultado, com as classes numeradas de 1 a K por tamanho decrescente
+        e, no empate, pela ordem dos rótulos do CHD.R.
+    """
     matrix = np.asarray(dtm.todense(), dtype=float)
     n_uce = matrix.shape[0]
-    # cada classe é o conjunto de índices de linha; começa com tudo na classe 1
-    classes: dict[int, np.ndarray] = {1: np.arange(n_uce)}
-    next_id = 2
-    frozen: set[int] = set()
-    split_chi2: list[float] = []
+    leaves: dict[int, _Leaf] = {
+        ROOT_LABEL: _Leaf(np.arange(n_uce), ROOT_LABEL, frozenset(), 0)
+    }
     # árvore do dendrograma: nó 0 = raiz (todas as UCEs)
     tree: list[dict] = [{"children": None, "chi2": None, "size": n_uce, "order": 0}]
-    node_of: dict[int, int] = {1: 0}
+    unclassified = np.zeros(n_uce, dtype=bool)
+    undivisible: set[int] = set()
+    split_chi2: list[float] = []
+    warnings: list[str] = []
 
-    while len(classes) < n_classes:
-        # candidata: a MAIOR classe ainda divisível (CHD.R: which.max), excluindo
-        # as marcadas como não divisíveis (evita laço infinito em dados reais)
-        candidates = {
-            cid: rows for cid, rows in classes.items()
-            if cid not in frozen and len(rows) >= 2 * min_class_size
-        }
-        if not candidates:
+    while len(leaves) < n_classes:
+        sizes = {lab: leaf.rows.size for lab, leaf in leaves.items()
+                 if lab not in undivisible}
+        if not sizes:
             break
-        cid = max(candidates, key=lambda c: len(candidates[c]))
-        rows = classes[cid]
-        sub_full = matrix[rows]
-        keep = sub_full.sum(axis=0) >= MIN_COLSUM_IN_SUBSET
-        sub = sub_full[:, keep] if keep.any() else sub_full
-        axis1 = _ca_first_axis(sub)
-        order = np.argsort(axis1, kind="stable")
-        ordered = sub[order]
-        cut, chi2 = _best_inertia_cut(ordered, min_class_size)
-        if cut < min_class_size or (len(rows) - cut) < min_class_size:
-            # nenhum corte respeita o tamanho mínimo; marca como não divisível
-            frozen.add(cid)
+        label = _pick_class_to_split(sizes)
+        parent = leaves[label]
+        split = _split_leaf(matrix, parent, relocate)
+        if isinstance(split, str):
+            undivisible.add(label)
+            warnings.append(
+                f"Uma classe de {parent.rows.size} UCEs não foi dividida: {split}. "
+                "O CHD.R não tem resultado para esse caso, e a CHD seguiu com as "
+                "demais classes.")
             continue
-        mask = np.zeros(sub.shape[0], dtype=bool)
-        mask[order[:cut]] = True
-        if relocate:
-            mask = _relocate(sub, mask, min_class_size)
-        if int(mask.sum()) < min_class_size or int((~mask).sum()) < min_class_size:
-            frozen.add(cid)
-            continue
-        col_tot = sub.sum(axis=0).astype(float)
-        left_counts = sub[mask].sum(axis=0).astype(float)
-        chi2 = _chi2_2xV(left_counts, col_tot - left_counts, col_tot, col_tot.sum())
-        left_local = np.where(mask)[0]
-        right_local = np.where(~mask)[0]
-        classes.pop(cid)
-        classes[cid] = rows[left_local]
-        classes[next_id] = rows[right_local]
-        split_chi2.append(chi2)
-        # registra o nó interno e os dois filhos no dendrograma
-        parent_node = node_of[cid]
+        unclassified[split.empty] = True
+        split_chi2.append(split.chi2)
+        iteration = len(split_chi2)
         left_node, right_node = len(tree), len(tree) + 1
-        tree.append({"children": None, "chi2": None, "size": int(left_local.size),
-                     "order": len(split_chi2)})
-        tree.append({"children": None, "chi2": None, "size": int(right_local.size),
-                     "order": len(split_chi2)})
-        tree[parent_node].update(children=[left_node, right_node], chi2=float(chi2),
-                                 order=len(split_chi2))
-        node_of[cid] = left_node
-        node_of[next_id] = right_node
-        next_id += 1
+        for rows in (split.rows[split.low], split.rows[~split.low]):
+            tree.append({"children": None, "chi2": None, "size": int(rows.size),
+                         "order": iteration})
+        tree[parent.node].update(children=[left_node, right_node],
+                                 chi2=float(split.chi2), order=iteration)
+        del leaves[label]
+        leaves[2 * iteration] = _Leaf(
+            split.rows[split.low], 2 * iteration,
+            parent.eliminated | frozenset(split.eliminated_low), left_node)
+        leaves[2 * iteration + 1] = _Leaf(
+            split.rows[~split.low], 2 * iteration + 1,
+            parent.eliminated | frozenset(split.eliminated_high), right_node)
 
-    # renomeia classes para 1..K em ordem de tamanho decrescente
-    final = {k: v for k, v in classes.items()}
-    ordered_ids = sorted(final, key=lambda c: len(final[c]), reverse=True)
+    # renomeia classes para 1..K por tamanho decrescente; no empate, pelo rótulo
+    ordered_labels = sorted(leaves, key=lambda lab: (-leaves[lab].rows.size, lab))
     assignments = np.zeros(n_uce, dtype=int)
-    relabel: dict[int, int] = {}
-    for new_id, old in enumerate(ordered_ids, start=1):
-        relabel[new_id] = old
-        for idx in final[old]:
-            assignments[idx] = new_id
+    for new_id, lab in enumerate(ordered_labels, start=1):
+        assignments[leaves[lab].rows] = new_id
+        tree[leaves[lab].node]["label"] = new_id
 
+    n_unclassified = int(unclassified.sum())
+    if n_unclassified:
+        warnings.append(
+            f"{n_unclassified} UCE(s) ficaram sem forma no subconjunto e saíram da "
+            "classificação (classe 0), como no CHD.R.")
+
+    # formas características só entre as UCEs classificadas
+    classified = assignments > 0
     characteristic: dict[int, list[CharacteristicTerm]] = {}
     class_sizes: dict[int, int] = {}
-    for new_id in range(1, len(ordered_ids) + 1):
-        in_class = assignments == new_id
+    for new_id in range(1, len(ordered_labels) + 1):
+        in_class = assignments[classified] == new_id
         class_sizes[new_id] = int(in_class.sum())
         characteristic[new_id] = _signed_chi2_terms(
-            matrix, in_class, forms, chi2_threshold
+            matrix[classified], in_class, forms, chi2_threshold
         )
-    # rotula as folhas do dendrograma com a classe final (1..K)
-    for new_id, old in relabel.items():
-        leaf = node_of.get(old)
-        if leaf is not None and tree[leaf]["children"] is None:
-            tree[leaf]["label"] = new_id
     return ChdResult(
-        n_classes=len(ordered_ids),
+        n_classes=len(ordered_labels),
         assignments=assignments,
         uce_ids=uce_ids,
         class_sizes=class_sizes,
         characteristic_terms=characteristic,
         split_chi2=split_chi2,
         tree=tree,
+        warnings=warnings,
     )
 
 
@@ -317,7 +513,6 @@ def chd_stability(
     uce_ids: list[str],
     assignments: np.ndarray,
     n_classes: int,
-    min_class_size: int = DEFAULT_MIN_CLASS_SIZE,
     n_runs: int = 8,
     subsample: float = 0.85,
     seed: int = 0,
@@ -332,11 +527,11 @@ def chd_stability(
     n = dtm.shape[0]
     coassoc = np.zeros((n, n), dtype=np.float32)
     copresent = np.zeros((n, n), dtype=np.float32)
-    size = max(int(subsample * n), 2 * min_class_size + 1)
+    size = max(int(subsample * n), MIN_SUBSAMPLE_UCES)
     for r in range(n_runs):
         idx = np.sort(rng.choice(n, size=min(size, n), replace=False))
         res = run_chd(dtm[idx], forms, [uce_ids[i] for i in idx],
-                      n_classes=n_classes, min_class_size=min_class_size, relocate=True)
+                      n_classes=n_classes, relocate=True)
         present = np.zeros(n, dtype=bool)
         present[idx] = True
         labels = np.full(n, -1)

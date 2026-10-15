@@ -133,6 +133,10 @@ for k in 2 3 4 5; do $PY run_chd.py --prepared output/ESTUDO --n-classes $k --st
 Prefira a solução com classes não minúsculas, maior concordância com o R e maior
 estabilidade, e cujas palavras e segmentos típicos sejam interpretáveis.
 
+A CHD segue o `CHD.R` e aceita classes de qualquer tamanho. Classes de poucas UCEs,
+classes que não puderam ser divididas e UCEs que saíram da classificação (classe 0)
+aparecem nos avisos do console e em `chd/comparison.json`.
+
 ## Passo 5. Interpretar
 
 - CHD: `chd/characteristic_terms.csv` (palavras por classe) e

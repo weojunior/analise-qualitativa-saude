@@ -109,7 +109,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="CHD de Reinert (Python x R)")
     parser.add_argument("--prepared", required=True, help="diretório da Parte 1")
     parser.add_argument("--n-classes", type=int, default=3)
-    parser.add_argument("--min-class-size", type=int, default=5)
+    parser.add_argument("--min-class-size", type=int, default=5,
+                        help="limiar do aviso de classe pequena (a CHD aceita "
+                             "classes de qualquer tamanho, como o CHD.R)")
     parser.add_argument("--no-relocate", action="store_true",
                         help="desliga a fase de realocação (mais rápido, menos fiel)")
     parser.add_argument("--stability", action="store_true",
@@ -129,8 +131,7 @@ def main() -> int:
           f"{'' if not args.no_relocate else ', sem realocação'}) ...")
     result = run_chd(
         dtm, forms, uce_ids,
-        n_classes=args.n_classes, min_class_size=args.min_class_size,
-        relocate=not args.no_relocate,
+        n_classes=args.n_classes, relocate=not args.no_relocate,
     )
     print(f"[Python] {result.n_classes} classes: {result.class_sizes}")
 
@@ -148,7 +149,8 @@ def main() -> int:
     meta = meta[meta["uce_id"].isin(py_map)].copy()
     meta["classe_py"] = meta["uce_id"].map(py_map)
     if r_map is not None:
-        meta["classe_r"] = meta["uce_id"].map(lambda u: int(r_map.get(u, 0)))
+        # 0 é a classe 0 do CHD.R; a UCE ausente da saída do R fica vazia
+        meta["classe_r"] = pd.to_numeric(meta["uce_id"].map(r_map)).astype("Int64")
     meta.to_csv(out_dir / "chd_classes.csv", sep=";", index=False, encoding="utf-8")
 
     # ----- formas características (Python) -----
@@ -205,7 +207,7 @@ def main() -> int:
 
     # ----- comparação Python x R -----
     # ----- avisos estatísticos -----
-    warnings: list[str] = []
+    warnings: list[str] = list(result.warnings)
     if r_skip is not None:
         warnings.append(f"Referência R pulada: {r_skip}.")
     stab_skip = stability_skip_reason(result.n_classes) if args.stability else None
@@ -213,7 +215,7 @@ def main() -> int:
         warnings.append(f"Estabilidade pulada: {stab_skip}.")
     if result.n_classes < args.n_classes:
         warnings.append(f"Atingiu {result.n_classes} de {args.n_classes} classes pedidas "
-                        "(as demais não eram divisíveis com o tamanho mínimo).")
+                        "(as demais classes não puderam ser divididas).")
     small = [c for c, s in result.class_sizes.items() if s < 2 * args.min_class_size]
     if small:
         warnings.append(f"Classes pequenas (<{2*args.min_class_size} UCEs): {small}.")
@@ -238,10 +240,9 @@ def main() -> int:
     if r_map is not None:
         from sklearn.metrics import adjusted_rand_score
         common = meta.dropna(subset=["classe_py", "classe_r"])
-        common = common[common["classe_r"] > 0]
-        ari = adjusted_rand_score(common["classe_py"], common["classe_r"])
+        ari = adjusted_rand_score(common["classe_py"], common["classe_r"].astype(int))
         comparison["r_reference"] = {
-            "n_classes": int(common["classe_r"].nunique()),
+            "n_classes": int(common.loc[common["classe_r"] > 0, "classe_r"].nunique()),
             "adjusted_rand_index_vs_python": round(float(ari), 4),
             "n_compared": int(len(common)),
         }
@@ -255,7 +256,7 @@ def main() -> int:
     elif args.stability:
         print("[Python] Estimando estabilidade das classes por subamostragem ...")
         stab = chd_stability(dtm, forms, uce_ids, result.assignments,
-                             n_classes=args.n_classes, min_class_size=args.min_class_size)
+                             n_classes=args.n_classes)
         comparison["stability"] = stab
         print(f">>> Estabilidade: within={stab['within_class_coassoc']} "
               f"between={stab['between_class_coassoc']} (índice {stab['stability']}; "

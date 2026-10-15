@@ -67,13 +67,14 @@ def afc_skip_reason(assignments: np.ndarray) -> str | None:
     """Diz por que a AFC das classes não pode rodar.
 
     Args:
-        assignments: classe da CHD de cada UCE.
+        assignments: classe da CHD de cada UCE, com 0 para a UCE que saiu da
+            classificação.
 
     Returns:
         O motivo, quando há menos de ``MIN_CLASSES_AFC`` classes com UCE;
         senão None.
     """
-    n_present = np.unique(assignments).size
+    n_present = np.unique(assignments[assignments > 0]).size
     if n_present >= MIN_CLASSES_AFC:
         return None
     return (f"a CHD tem {n_present} classe, e a AFC precisa de pelo menos "

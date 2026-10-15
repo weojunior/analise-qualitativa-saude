@@ -123,6 +123,18 @@ def test_afc_skip_reason_with_one_class_returns_reason(classes: list[int]) -> No
     assert "pelo menos 2" in reason
 
 
+def test_afc_skip_reason_ignores_unclassified_uces() -> None:
+    # Arrange: uma classe e duas UCEs sem classe (classe 0 da CHD)
+    classes = np.array([1, 1, 1, 0, 0])
+
+    # Act
+    reason = run_afc_spec.afc_skip_reason(classes)
+
+    # Assert
+    assert reason is not None
+    assert "1 classe" in reason
+
+
 def test_afc_skip_reason_with_two_classes_returns_none() -> None:
     # Act
     reason = run_afc_spec.afc_skip_reason(np.array([1, 1, 2, 2]))

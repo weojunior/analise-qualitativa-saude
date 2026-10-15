@@ -71,19 +71,16 @@ def test_run_r_reference_without_rscript_returns_none(
 def test_main_with_single_class_writes_characteristic_terms_header(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    # Arrange: 6 UCEs que a CHD não divide com o tamanho mínimo pedido
+    # Arrange: 6 UCEs iguais, que nenhum corte separa
     uce_ids = [f"ALI01__uce{i:04d}" for i in range(6)]
     (tmp_path / "dtm.csv").write_text(
-        "uce_id;comida;enjoo\n"
-        + "".join(f"{u};1;{i % 2}\n" for i, u in enumerate(uce_ids)),
+        "uce_id;comida;enjoo\n" + "".join(f"{u};1;1\n" for u in uce_ids),
         encoding="utf-8")
     (tmp_path / "uce_meta.csv").write_text(
         "uce_id;tema\n" + "".join(f"{u};alimentacao\n" for u in uce_ids),
         encoding="utf-8")
     monkeypatch.setattr(run_chd, "run_r_reference", lambda *args: None)
-    monkeypatch.setattr(sys, "argv", [
-        "run_chd.py", "--prepared", str(tmp_path), "--min-class-size", "1000",
-    ])
+    monkeypatch.setattr(sys, "argv", ["run_chd.py", "--prepared", str(tmp_path)])
 
     # Act
     code = run_chd.main()
@@ -96,7 +93,31 @@ def test_main_with_single_class_writes_characteristic_terms_header(
     ]
 
 
-#: UCEs do estudo mínimo que a CHD não divide com o tamanho mínimo de 1000.
+
+def test_main_copies_undivided_class_warning_to_comparison(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange: 6 UCEs iguais, que a CHD não consegue dividir
+    uce_ids = [f"ALI01__uce{i:04d}" for i in range(6)]
+    (tmp_path / "dtm.csv").write_text(
+        "uce_id;comida;enjoo\n" + "".join(f"{u};1;1\n" for u in uce_ids),
+        encoding="utf-8")
+    (tmp_path / "uce_meta.csv").write_text(
+        "uce_id;tema\n" + "".join(f"{u};alimentacao\n" for u in uce_ids),
+        encoding="utf-8")
+    monkeypatch.setattr(run_chd, "run_r_reference", lambda *args: None)
+    monkeypatch.setattr(sys, "argv", ["run_chd.py", "--prepared", str(tmp_path)])
+
+    # Act
+    run_chd.main()
+
+    # Assert
+    cmp = json.loads(
+        (tmp_path / "chd" / "comparison.json").read_text(encoding="utf-8"))
+    assert any(w.startswith("Uma classe de 6 UCEs não foi dividida")
+               for w in cmp["warnings"])
+
+#: UCEs do estudo mínimo, rodado com alvo de 1 classe.
 UCE_IDS = [f"ALI01__uce{i:04d}" for i in range(6)]
 
 
@@ -125,8 +146,7 @@ def _run_main(
     _write_prepared(prepared)
     monkeypatch.setattr(run_chd, "run_r_reference", _fake_r_two_classes)
     monkeypatch.setattr(sys, "argv", [
-        "run_chd.py", "--prepared", str(prepared), "--min-class-size", "1000",
-        *extra,
+        "run_chd.py", "--prepared", str(prepared), *extra,
     ])
     run_chd.main()
     return json.loads(
@@ -151,6 +171,34 @@ def test_main_with_one_class_target_warns_r_reference_skipped(
 
     # Assert
     assert any(w.startswith("Referência R pulada") for w in cmp["warnings"])
+
+
+def _fake_r_with_unclassified(
+    rscripts_dir: Path, dtm_path: Path, n_classes: int, out_dir: Path,
+) -> dict[str, str]:
+    """Imita o CHD.R com uma UCE na classe 0 e outra ausente da saída."""
+    return {u: c for u, c in zip(UCE_IDS[:5], ["0", "1", "2", "1", "2"])}
+
+
+def test_main_compares_r_class_zero_and_skips_missing_uce(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange: o Rand ajustado do run_chd vem do scikit-learn
+    pytest.importorskip("sklearn")
+    _write_prepared(tmp_path)
+    monkeypatch.setattr(run_chd, "run_r_reference", _fake_r_with_unclassified)
+    monkeypatch.setattr(sys, "argv", [
+        "run_chd.py", "--prepared", str(tmp_path), "--n-classes", "2",
+    ])
+
+    # Act
+    run_chd.main()
+
+    # Assert
+    cmp = json.loads(
+        (tmp_path / "chd" / "comparison.json").read_text(encoding="utf-8"))
+    assert cmp["r_reference"]["n_compared"] == 5
+    assert cmp["r_reference"]["n_classes"] == 2
 
 
 def test_r_reference_skip_reason_with_one_class_returns_reason() -> None:

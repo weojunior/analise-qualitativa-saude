@@ -30,6 +30,13 @@ def _read_csv(name: str, **kwargs: object) -> pd.DataFrame:
     return pd.read_csv(SYNTH_DIR / name, sep=";", encoding="utf-8", **kwargs)
 
 
+def _read_dtm(name: str) -> tuple[np.ndarray, list[str], list[str]]:
+    """Lê uma matriz UCE x forma (coluna ``uce_id`` e uma coluna por forma)."""
+    frame = _read_csv(name, dtype=str)
+    matrix = frame.iloc[:, 1:].to_numpy(dtype=int)
+    return matrix, list(frame.columns[1:]), frame["uce_id"].tolist()
+
+
 @pytest.fixture(scope="session")
 def synth_dtm() -> tuple[np.ndarray, list[str], list[str]]:
     """Matriz UCE x forma do corpus sintético.
@@ -37,9 +44,27 @@ def synth_dtm() -> tuple[np.ndarray, list[str], list[str]]:
     Returns:
         A matriz binária (60 UCEs x 50 formas), as formas e os IDs das UCEs.
     """
-    frame = _read_csv("dtm.csv", dtype=str)
-    matrix = frame.iloc[:, 1:].to_numpy(dtype=int)
-    return matrix, list(frame.columns[1:]), frame["uce_id"].tolist()
+    return _read_dtm("dtm.csv")
+
+
+@pytest.fixture(scope="session")
+def aleat_dtm() -> tuple[np.ndarray, list[str], list[str]]:
+    """Matriz aleatória com temas plantados, gerada por ``gerar_aleat.py``.
+
+    Returns:
+        A matriz binária (59 UCEs x 47 formas), as formas e os IDs das UCEs.
+    """
+    return _read_dtm("aleat_dtm.csv")
+
+
+@pytest.fixture(scope="session")
+def aleat_r_partitions() -> pd.DataFrame:
+    """Partições do CHD.R da matriz aleatória para 2 a 6 classes.
+
+    As classes vêm numeradas como no ``chd_reference.R``, com 0 para a UCE que
+    ficou sem forma e saiu da classificação.
+    """
+    return _read_csv("aleat_chd_r_partitions.csv", dtype={"uce_id": str})
 
 
 @pytest.fixture(scope="session")
