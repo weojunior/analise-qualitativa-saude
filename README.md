@@ -105,9 +105,21 @@ O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
 (`--layout fa2` ou `spring`), na área que o Gephi usa (de -500 a 500, com duas
 casas), e o Gephi abre a rede com a disposição do PNG. Como o PNG, o GEXF é
 figura: sai igual entre rodadas na mesma máquina, mas não há garantia de igualdade
-byte a byte em outra máquina ou com outra versão do numpy, porque o layout amplia
-diferenças nas últimas casas. Para comparar estudos entre máquinas, use os CSV e o
-`simi_comparison.json`.
+byte a byte em outra máquina ou com outra versão do numpy. Para comparar estudos
+entre máquinas, use os CSV e o `simi_comparison.json`.
+
+O layout `fa2` usa a velocidade adaptativa do ForceAtlas2 do Gephi e roda até o
+desenho parar, com teto de 50.000 iterações. Nas versões anteriores o passo era
+fixo, o desenho nunca parava e uma diferença de 1e-15 na posição inicial
+rearranjava a figura inteira. Por isso o `simi_graph.png` sai diferente do gerado
+por essas versões, com os mesmos dados. No corpus sintético, a mesma diferença
+agora só gira o desenho todo em 0,0015 grau, sem efeito visível no PNG, mas o giro
+ainda muda a segunda casa de parte das coordenadas do GEXF. O
+`simi_comparison.json` registra as iterações (`layout_iterations`) e se o layout
+convergiu (`layout_converged`). Nos testes, com até 100 formas, o layout convergiu
+em até 4 s. Com 150 formas, levou até 20 s e, numa de cinco árvores, parou no teto
+sem convergir. Quando isso acontece, o console e o `simi_comparison.json`
+(`layout_warning`) avisam.
 
 ## Opções de qualidade (melhorias de pré-processamento e robustez)
 
@@ -220,31 +232,6 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
 - Sentimento: negação corrigida ("não bom" → negativo).
-
-## Testes
-
-A suíte roda com `python3 -m pytest` a partir da raiz do repositório e não
-precisa do R. Os valores do R ficam gravados em `tests/fixtures/synth`, e o
-README da pasta registra a origem e as versões de cada arquivo.
-
-Dois workflows do GitHub Actions rodam os testes:
-
-- `.github/workflows/testes.yml` roda a suíte em Python 3.12 a cada push na
-  `main` e em cada PR.
-- `.github/workflows/referencia-r.yml` refaz as saídas do `ca` e do
-  `textometry` e compara com os valores gravados. Roda toda segunda, sob
-  demanda e em PR que mexe nos scripts de `r/` ou nos fixtures, com as versões
-  que geraram os fixtures e com as versões do dia. Se só a segunda falhar, o R
-  ou um pacote mudou, e a paridade com o Python precisa ser revista.
-
-A mesma conferência roda no Mac, com o R e os dois pacotes instalados:
-
-```bash
-python3 -m pytest tests/test_r_reference.py -v
-```
-
-Sem o R, esses quatro testes aparecem como pulados. O CHD.R do IRaMuTeQ fica
-fora do CI, porque os Rscripts não são redistribuídos.
 
 ## Correções aplicadas em relação ao código original
 
