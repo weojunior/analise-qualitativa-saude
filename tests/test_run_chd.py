@@ -1,8 +1,9 @@
-"""Testes do run_chd.py: caminho padrão dos Rscripts e referência R ausente."""
+"""Testes do run_chd.py: Rscripts, referência R ausente e CHD sem divisão."""
 
 from __future__ import annotations
 
 import importlib
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -64,3 +65,31 @@ def test_run_r_reference_without_rscript_returns_none(
     # Assert
     assert r_map is None
     assert "seguindo só com Python" in capsys.readouterr().out
+
+
+def test_main_with_single_class_writes_characteristic_terms_header(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange: 6 UCEs que a CHD não divide com o tamanho mínimo pedido
+    uce_ids = [f"ALI01__uce{i:04d}" for i in range(6)]
+    (tmp_path / "dtm.csv").write_text(
+        "uce_id;comida;enjoo\n"
+        + "".join(f"{u};1;{i % 2}\n" for i, u in enumerate(uce_ids)),
+        encoding="utf-8")
+    (tmp_path / "uce_meta.csv").write_text(
+        "uce_id;tema\n" + "".join(f"{u};alimentacao\n" for u in uce_ids),
+        encoding="utf-8")
+    monkeypatch.setattr(run_chd, "run_r_reference", lambda *args: None)
+    monkeypatch.setattr(sys, "argv", [
+        "run_chd.py", "--prepared", str(tmp_path), "--min-class-size", "1000",
+    ])
+
+    # Act
+    code = run_chd.main()
+
+    # Assert
+    csv_path = tmp_path / "chd" / "characteristic_terms.csv"
+    assert code == 0
+    assert csv_path.read_text(encoding="utf-8").splitlines() == [
+        "classe;forma;qui2;sinal;n_classe;n_total",
+    ]

@@ -120,7 +120,9 @@ def main() -> int:
                  "qui2": round(term.chi2, 3), "sinal": term.sign,
                  "n_classe": term.n_in_class, "n_total": term.n_total}
             )
-    pd.DataFrame(rows).to_csv(
+    # Sem divisão da CHD não há termo, e as colunas explícitas mantêm o cabeçalho.
+    term_columns = ["classe", "forma", "qui2", "sinal", "n_classe", "n_total"]
+    pd.DataFrame(rows, columns=term_columns).to_csv(
         out_dir / "characteristic_terms.csv", sep=";", index=False, encoding="utf-8"
     )
 
