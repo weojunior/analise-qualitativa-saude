@@ -1,8 +1,10 @@
-"""Testes do run_simi.py: comunidades sem o python-igraph e o GEXF do Gephi.
+"""Testes do run_simi.py: comunidades sem o igraph, GEXF do Gephi e layout.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
 simi_comparison.json, com a coluna de comunidade vazia no simi_nodes.csv.
-O GEXF sai sem a data do dia e com as posições do layout do PNG.
+O GEXF sai sem a data do dia e com as posições do layout do PNG. O
+ForceAtlas2 registra no json as iterações e se convergiu, e avisa quando para
+no teto sem convergir.
 O Rscript fica fora do teste. O networkx também, porque o python3 do sistema
 não o tem: o módulo falso guarda os atributos que o run_simi.py passa a cada
 nó, inclusive os de set_node_attributes, e grava esses atributos no GEXF,
@@ -25,7 +27,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from labiialex_pipeline import similitude
+from labiialex_pipeline import layout, similitude
 
 WARNING_LINE = (">>> AVISO: python-igraph não instalado; comunidades de Louvain "
                 "não calculadas")
@@ -122,12 +124,12 @@ def _fake_run_rscript(*args: object) -> subprocess.CompletedProcess:
 
 
 def _run(run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch,
-         tmp_path: Path) -> Path:
+         tmp_path: Path, *extra_args: str) -> Path:
     """Roda o run_simi.py sobre uma DTM de 5 UCEs e 4 formas."""
     (tmp_path / "dtm.csv").write_text(DTM, encoding="utf-8")
     monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
     monkeypatch.setattr(sys, "argv",
-                        ["run_simi.py", "--prepared", str(tmp_path)])
+                        ["run_simi.py", "--prepared", str(tmp_path), *extra_args])
     assert run_simi.main() == 0
     return tmp_path / "simi"
 
@@ -304,3 +306,59 @@ def test_main_writes_png_layout_positions_to_gexf(
     for node, (x, y) in plotted.items():
         assert attrs[str(node)]["viz"] == {"position": {
             "x": round(x * 500, 2), "y": round(y * 500, 2), "z": 0.0}}
+
+
+def _read_comparison(simi: Path) -> dict[str, object]:
+    """Lê o simi_comparison.json da rodada."""
+    return json.loads((simi / "simi_comparison.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.usefixtures("with_communities")
+def test_main_records_converged_layout_in_json(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    comparison = _read_comparison(_run(run_simi, monkeypatch, tmp_path))
+
+    # Assert
+    assert comparison["layout_algorithm"] == "fa2"
+    assert comparison["layout_converged"] is True
+    assert 0 < comparison["layout_iterations"] < layout.MAX_ITERATIONS
+    assert comparison["layout_warning"] is None
+    assert "AVISO" not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("with_communities")
+def test_main_warns_when_layout_stops_at_iteration_cap(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: ForceAtlas2 que para no teto sem convergir
+    stuck = layout.LayoutResult(np.zeros((4, 2)), layout.MAX_ITERATIONS, False)
+    monkeypatch.setattr(run_simi, "force_atlas2", lambda n_nodes, edges: stuck)
+    expected = (f"ForceAtlas2 não convergiu em {layout.MAX_ITERATIONS} "
+                "iterações; o simi_graph.png pode mudar entre máquinas")
+
+    # Act
+    comparison = _read_comparison(_run(run_simi, monkeypatch, tmp_path))
+
+    # Assert: o marcador >>> faz o run_all repassar o aviso ao console
+    assert comparison["layout_converged"] is False
+    assert comparison["layout_warning"] == expected
+    assert f">>> AVISO: {expected}" in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.usefixtures("with_communities")
+def test_main_with_spring_layout_leaves_convergence_fields_empty(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    comparison = _read_comparison(
+        _run(run_simi, monkeypatch, tmp_path, "--layout", "spring"))
+
+    # Assert
+    assert comparison["layout_algorithm"] == "spring"
+    assert comparison["layout_iterations"] is None
+    assert comparison["layout_converged"] is None
+    assert comparison["layout_warning"] is None

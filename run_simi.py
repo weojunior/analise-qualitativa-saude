@@ -15,6 +15,7 @@ Saídas em OUT_DIR/simi/:
     simi_comparison.json   cruzamento Python x R + demonstração do bug do simi.R
                            + comunidades (algoritmo, reinícios, modularidade,
                            estabilidade, aviso de igraph ausente)
+                           + layout (algoritmo, iterações, convergência, aviso)
 """
 
 from __future__ import annotations
@@ -52,6 +53,9 @@ GEXF_POSITION_SCALE = 500.0
 #: 0,01 unidade do Gephi, abaixo do que se vê na tela. Arredondar reduz, sem
 #: eliminar, a diferença que outra máquina dá nas últimas casas do layout.
 GEXF_POSITION_DECIMALS = 2
+#: Aviso quando o ForceAtlas2 para no teto de iterações sem convergir.
+LAYOUT_WARNING = ("ForceAtlas2 não convergiu em {iterations} iterações; "
+                  "o simi_graph.png pode mudar entre máquinas")
 
 
 def load_dtm(path: Path):
@@ -75,10 +79,29 @@ def build_nx_graph(graph):
 
 
 def compute_positions(graph, g, layout: str):
+    """Posições dos nós e o registro do layout para o simi_comparison.json.
+
+    Args:
+        graph: resultado da similitude (formas e árvore máxima).
+        g: grafo networkx da árvore máxima.
+        layout: "fa2" (ForceAtlas2) ou "spring" (Fruchterman-Reingold).
+
+    Returns:
+        As posições por nó e os campos layout_* (iterações, convergência e
+        aviso valem só para o ForceAtlas2; no spring ficam None).
+    """
     if layout == "fa2":
-        coords = force_atlas2(len(graph.forms), graph.mst_edges)
-        return {i: (float(coords[i, 0]), float(coords[i, 1])) for i in g.nodes()}
-    return nx.spring_layout(g, weight="weight", seed=42, k=0.6)
+        result = force_atlas2(len(graph.forms), graph.mst_edges)
+        coords = result.positions
+        warning = (None if result.converged
+                   else LAYOUT_WARNING.format(iterations=result.iterations))
+        info = {"layout_algorithm": "fa2", "layout_iterations": result.iterations,
+                "layout_converged": result.converged, "layout_warning": warning}
+        return ({i: (float(coords[i, 0]), float(coords[i, 1])) for i in g.nodes()},
+                info)
+    info = {"layout_algorithm": "spring", "layout_iterations": None,
+            "layout_converged": None, "layout_warning": None}
+    return nx.spring_layout(g, weight="weight", seed=42, k=0.6), info
 
 
 def plot_graph(graph, g, pos, freq, communities, out_path):
@@ -185,7 +208,10 @@ def main() -> int:
     pd.DataFrame(edge_rows).to_csv(out_dir / "simi_edges.csv", sep=";", index=False, encoding="utf-8")
 
     g = build_nx_graph(graph)
-    pos = compute_positions(graph, g, args.layout)
+    pos, layout_info = compute_positions(graph, g, args.layout)
+    if layout_info["layout_warning"]:
+        # o marcador >>> faz o run_all repassar o aviso ao console
+        print(f"\n>>> AVISO: {layout_info['layout_warning']}")
     plot_graph(graph, g, pos, graph.frequency, graph.communities, out_dir / "simi_graph.png")
     # GEXF para abrir no Gephi (atributos: forma, frequência, comunidade; peso
     # nas arestas; posição do PNG em viz)
@@ -204,7 +230,7 @@ def main() -> int:
     comparison = {"n_forms": len(sub_forms), "n_uce": int(n_uce),
                   "index": args.index, "bug_demo": bug,
                   "n_communities": graph.detection.n_communities,
-                  **graph.detection.summary()}
+                  **graph.detection.summary(), **layout_info}
     py_w = sum(w for _, _, w in graph.mst_edges)
     comparison["python_mst_total_weight"] = round(float(py_w), 4)
     if r_edges.exists():
