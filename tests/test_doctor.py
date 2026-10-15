@@ -8,10 +8,13 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from labiialex_pipeline import doctor
+import run_doctor
+
+from labiialex_pipeline import doctor, preflight
 from labiialex_pipeline.doctor import (
     ALL_STEPS,
     ORIGIN_FALLBACK,
@@ -731,10 +734,11 @@ def test_doctor_imports_only_standard_library() -> None:
     assert modules <= set(sys.stdlib_module_names) | {"__future__"}
 
 
-def test_run_doctor_loads_without_package_init() -> None:
+@pytest.mark.parametrize("loader", ["load_doctor", "load_preflight"])
+def test_run_doctor_loads_without_package_init(loader: str) -> None:
     # Arrange
     code = (
-        "import sys, run_doctor; run_doctor.load_doctor(); "
+        f"import sys, run_doctor; run_doctor.{loader}(); "
         "print('labiialex_pipeline' in sys.modules)"
     )
 
@@ -764,3 +768,65 @@ def test_run_doctor_without_dictionaries_exits_one(tmp_path: Path) -> None:
     assert proc.returncode == 1, proc.stderr
     assert "lexique_pt.txt não encontrado" in proc.stdout
     assert "Resumo por etapa" in proc.stdout
+
+
+def _stub_doctor(code: int) -> SimpleNamespace:
+    return SimpleNamespace(
+        run_checks=lambda **kwargs: [],
+        format_report=lambda checks: "relatório do doctor",
+        exit_code=lambda checks: code,
+    )
+
+
+def _stub_preflight(status: preflight.ParityStatus) -> SimpleNamespace:
+    result = preflight.ParityResult(
+        status, {"R": "4.4.3", "ca": "0.71.1", "textometry": "0.1.7"},
+        ("spec_uci_r.csv: coluna score: diferença máxima 1.00e+00",)
+        if status is preflight.ParityStatus.DIVERGENT else (),
+    )
+    return SimpleNamespace(
+        run_parity=lambda work_dir: result, format_parity=preflight.format_parity,
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (preflight.ParityStatus.OK, 0),
+        (preflight.ParityStatus.UNAVAILABLE, 0),
+        (preflight.ParityStatus.DIVERGENT, 1),
+        (preflight.ParityStatus.ERROR, 1),
+    ],
+)
+def test_run_doctor_parity_sets_exit_code(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    status: preflight.ParityStatus, expected: int,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(run_doctor, "load_doctor", lambda: _stub_doctor(0))
+    monkeypatch.setattr(run_doctor, "load_preflight", lambda: _stub_preflight(status))
+
+    # Act
+    code = run_doctor.main(["--paridade"])
+
+    # Assert
+    assert code == expected
+    assert f"Paridade com o R local: {status.value}" in capsys.readouterr().out
+
+
+def test_run_doctor_without_parity_option_does_not_run_r(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    def fail() -> None:
+        raise AssertionError("a paridade só roda com --paridade")
+
+    monkeypatch.setattr(run_doctor, "load_doctor", lambda: _stub_doctor(0))
+    monkeypatch.setattr(run_doctor, "load_preflight", fail)
+
+    # Act
+    code = run_doctor.main([])
+
+    # Assert
+    assert code == 0
+    assert "Paridade" not in capsys.readouterr().out
