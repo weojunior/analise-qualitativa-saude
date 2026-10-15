@@ -17,6 +17,6 @@ wordcloud>=1.9
 # Opcional, para as comunidades de Louvain na similitude:
 # igraph>=0.10
 
-# A validação cruzada com R exige R 4.4+ e os pacotes CRAN:
-# ca, ade4, cluster, proxy, Matrix, MASS, irlba, igraph, slam,
-# stringi, textometry, topicmodels
+# A validação cruzada com R exige R 4.4+ e os 7 pacotes CRAN que os
+# scripts de r/ carregam: ca, textometry, igraph, topicmodels, slam,
+# ldatuning, syuzhet

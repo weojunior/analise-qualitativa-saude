@@ -12,8 +12,9 @@ entre um motor Python próprio e o código ou pacote R canônico.
   python3 -m venv .venv
   ./.venv/bin/pip install -r requirements.txt
   ```
-- R 4.4 ou superior, com os pacotes CRAN: ca, ade4, cluster, proxy, Matrix,
-  MASS, irlba, igraph, slam, stringi, textometry, topicmodels.
+- R 4.4 ou superior, com os 7 pacotes CRAN que os scripts de `r/` carregam:
+  ca, textometry, igraph, topicmodels, slam, ldatuning e syuzhet. A referência
+  R da CHD e a distância de Labbé usam só o R base.
 - Dicionários do IRaMuTeQ apontados pela variável `LABIIALEX_DICT`, e Rscripts
   do IRaMuTeQ apontados por `LABIIALEX_RSCRIPTS` (referência R da CHD e
   distância de Labbé). Esses recursos não são redistribuídos aqui. Ver
