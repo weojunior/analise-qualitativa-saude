@@ -168,3 +168,56 @@ def test_r_reference_skip_reason_with_two_classes_returns_none() -> None:
 
     # Assert
     assert reason is None
+
+
+def _reject_constant(name: str) -> None:
+    """Recusa NaN e Infinity, que não fazem parte do JSON."""
+    raise ValueError(f"{name} não é JSON válido")
+
+
+def test_main_with_one_class_skips_stability(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    cmp = _run_main(monkeypatch, tmp_path, "--n-classes", "1", "--stability")
+
+    # Assert
+    assert cmp["stability"] is None
+
+
+def test_main_with_one_class_warns_stability_skipped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    cmp = _run_main(monkeypatch, tmp_path, "--n-classes", "1", "--stability")
+
+    # Assert
+    assert any(w.startswith("Estabilidade pulada") for w in cmp["warnings"])
+
+
+def test_main_with_one_class_and_stability_writes_strict_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _run_main(monkeypatch, tmp_path, "--n-classes", "1", "--stability")
+
+    # Assert
+    text = (tmp_path / "chd" / "comparison.json").read_text(encoding="utf-8")
+    json.loads(text, parse_constant=_reject_constant)
+
+
+def test_stability_skip_reason_with_one_class_returns_reason() -> None:
+    # Act
+    reason = run_chd.stability_skip_reason(1)
+
+    # Assert
+    assert reason is not None
+    assert "pelo menos 2" in reason
+
+
+def test_stability_skip_reason_with_two_classes_returns_none() -> None:
+    # Act
+    reason = run_chd.stability_skip_reason(2)
+
+    # Assert
+    assert reason is None
