@@ -1,10 +1,14 @@
-"""Checagem do ambiente antes de cada estudo: paridade com o R local.
+"""Checagem do ambiente antes de cada estudo: paridade com o R e registro.
 
 O ``run_all.py`` roda esta checagem no início, junto com o diagnóstico do
-``doctor.py``. A paridade refaz com o R deste computador as saídas do pacote ca
-e do textometry gravadas em ``tests/fixtures/synth`` e compara com os CSVs, com
-a mesma regra do ``tests/test_r_reference.py``: eixo, forma e parte iguais, e
-os números dentro de um dígito do arredondamento de cada script.
+``doctor.py``. Ela tem duas partes:
+
+* Paridade: refaz com o R deste computador as saídas do pacote ca e do
+  textometry gravadas em ``tests/fixtures/synth`` e compara com os CSVs, com a
+  mesma regra do ``tests/test_r_reference.py``: eixo, forma e parte iguais, e
+  os números dentro de um dígito do arredondamento de cada script.
+* Registro: monta o ``checagem_ambiente.json`` gravado na pasta do estudo, com
+  a data, as versões e o resultado, e a frase que o ``report.py`` mostra.
 
 Usa só a biblioteca padrão. O ``run_all.py`` e o ``run_doctor.py`` carregam
 este arquivo pelo caminho, sem o ``__init__`` do pacote, que importa numpy e
@@ -14,12 +18,15 @@ scipy. Assim a checagem roda mesmo quando essas dependências faltam.
 from __future__ import annotations
 
 import csv
+import json
 import math
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 R_DIR = REPO_ROOT / "r"
@@ -39,6 +46,17 @@ NA_TEXT = "NA"
 R_LABEL = "R"
 R_PACKAGES: tuple[str, ...] = ("ca", "textometry")
 PARITY_TITLE = "Paridade com o R local"
+
+#: Registro gravado na raiz da pasta de saída de cada estudo.
+RECORD_NAME = "checagem_ambiente.json"
+CHECK_DONE = "feita"
+CHECK_SKIPPED = "pulada"
+SKIP_OPTION = "--sem-checagem"
+PYTHON_LABEL = "Python"
+#: Rótulo da FALHA no doctor.py (Level.FAIL.value).
+FAIL_LABEL = "FALHA"
+DATE_FORMAT = "%d/%m/%Y %H:%M"
+JSON_INDENT = 2
 
 #: Colunas que identificam a linha e precisam ser iguais nas duas saídas.
 KEY_COLUMNS: dict[str, tuple[str, ...]] = {
@@ -252,6 +270,101 @@ def format_versions(versions: Mapping[str, str | None]) -> str:
     )
 
 
+def build_record(
+    now: datetime,
+    python_version: str,
+    diagnosis: Mapping[str, Any],
+    parity: ParityResult,
+) -> dict[str, Any]:
+    """Monta o registro de uma checagem feita.
+
+    Args:
+        now: data e hora da checagem, com fuso.
+        python_version: versão do Python que roda o estudo.
+        diagnosis: resumo do doctor (``doctor.record_summary``).
+        parity: resultado de ``run_parity``.
+
+    Returns:
+        O registro, pronto para ``write_record``.
+    """
+    return {
+        "checagem": CHECK_DONE,
+        "data": now.isoformat(timespec="seconds"),
+        "versoes": {PYTHON_LABEL: python_version, **parity.versions},
+        "diagnostico": dict(diagnosis),
+        "paridade_r": {
+            "resultado": parity.status.value,
+            "motivo": parity.reason,
+            "divergencias": list(parity.problems),
+        },
+    }
+
+
+def build_skipped_record(now: datetime, python_version: str) -> dict[str, Any]:
+    """Monta o registro de um estudo rodado com ``--sem-checagem``.
+
+    Args:
+        now: data e hora do início do estudo, com fuso.
+        python_version: versão do Python que roda o estudo.
+
+    Returns:
+        O registro, só com a data e a versão do Python.
+    """
+    return {
+        "checagem": CHECK_SKIPPED,
+        "data": now.isoformat(timespec="seconds"),
+        "versoes": {PYTHON_LABEL: python_version},
+    }
+
+
+def describe_record(record: Mapping[str, Any]) -> str:
+    """Escreve a frase do relatório sobre a checagem do ambiente.
+
+    Args:
+        record: registro lido do ``checagem_ambiente.json``.
+
+    Returns:
+        A data, as versões, o resultado da paridade e os totais do
+        diagnóstico, ou o aviso de que a checagem foi pulada.
+    """
+    when = _format_date(str(record.get("data", "")))
+    versions = record.get("versoes", {})
+    if record.get("checagem") == CHECK_SKIPPED:
+        return (
+            f"Checagem do ambiente pulada ({SKIP_OPTION}) em {when}, com "
+            f"Python {versions.get(PYTHON_LABEL, '?')}. Registro em {RECORD_NAME}."
+        )
+    parity = record.get("paridade_r", {})
+    result = parity.get("resultado", "?")
+    if parity.get("motivo"):
+        result += f" ({parity['motivo']})"
+    totals = record.get("diagnostico", {}).get("totais", {})
+    counts = ", ".join(f"{count} {label}" for label, count in totals.items())
+    return (
+        f"Ambiente conferido em {when}: {format_versions(versions)}. "
+        f"Paridade com o R: {result}. Diagnóstico: {counts}. "
+        f"Detalhes em {RECORD_NAME}."
+    )
+
+
+def record_is_clean(record: Mapping[str, Any]) -> bool:
+    """Diz se a checagem passou sem ressalva.
+
+    Args:
+        record: registro lido do ``checagem_ambiente.json``.
+
+    Returns:
+        Verdadeiro quando a checagem foi feita, a paridade deu OK e o
+        diagnóstico não tem FALHA.
+    """
+    totals = record.get("diagnostico", {}).get("totais", {})
+    return (
+        record.get("checagem") == CHECK_DONE
+        and record.get("paridade_r", {}).get("resultado") == ParityStatus.OK.value
+        and not totals.get(FAIL_LABEL)
+    )
+
+
 # ------------------------------------------------------------------ execução
 
 
@@ -345,6 +458,24 @@ def run_parity(work_dir: Path, runner: Runner | None = None) -> ParityResult:
     return ParityResult(ParityStatus.OK, query.versions)
 
 
+def write_record(out_dir: Path, record: Mapping[str, Any]) -> Path:
+    """Grava o registro na raiz da pasta de saída do estudo.
+
+    Args:
+        out_dir: pasta de saída, já criada.
+        record: registro de ``build_record`` ou ``build_skipped_record``.
+
+    Returns:
+        O caminho do ``checagem_ambiente.json``.
+    """
+    path = Path(out_dir) / RECORD_NAME
+    path.write_text(
+        json.dumps(record, ensure_ascii=False, indent=JSON_INDENT) + "\n",
+        encoding=ENCODING,
+    )
+    return path
+
+
 # ------------------------------------------------------------------ auxiliares
 
 
@@ -435,6 +566,13 @@ def _finite(text: str) -> float:
     if not math.isfinite(value):
         raise ValueError(text)
     return value
+
+
+def _format_date(text: str) -> str:
+    try:
+        return datetime.fromisoformat(text).strftime(DATE_FORMAT)
+    except ValueError:
+        return text
 
 
 def _last_line(text: str | None) -> str:

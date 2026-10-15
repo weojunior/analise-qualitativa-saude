@@ -577,6 +577,29 @@ def test_blocking_checks_r_failures_do_not_block(facts: RFacts) -> None:
     assert blocking == []
 
 
+def test_record_summary_counts_levels_and_lists_non_ok() -> None:
+    # Arrange
+    checks = [
+        Check("Python", Level.OK, "Python 3.12.13", "/x/python"),
+        Check("R", Level.FAIL, "Rscript não encontrado.", "PATH", ("labbe",)),
+        Check("Saída", Level.WARN, "A pasta já tem 3 item(ns)."),
+    ]
+
+    # Act
+    summary = doctor.record_summary(checks)
+
+    # Assert
+    assert summary["totais"] == {
+        "FALHA": 1, "AVISO": 1, "NÃO VERIFICADO": 0, "OK": 1,
+    }
+    assert summary["itens"] == [
+        {"nivel": "FALHA", "grupo": "R", "mensagem": "Rscript não encontrado.",
+         "evidencia": "PATH", "etapas": ["labbe"]},
+        {"nivel": "AVISO", "grupo": "Saída",
+         "mensagem": "A pasta já tem 3 item(ns).", "evidencia": "", "etapas": []},
+    ]
+
+
 def test_format_report_groups_checks_and_ends_with_summary() -> None:
     # Arrange
     checks = [

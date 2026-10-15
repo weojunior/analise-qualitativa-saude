@@ -8,16 +8,19 @@ alterando as saídas gravadas. A comparação com o R de verdade fica no
 from __future__ import annotations
 
 import ast
+import json
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-from labiialex_pipeline import preflight
+from labiialex_pipeline import doctor, preflight
 from labiialex_pipeline.preflight import ParityResult, ParityStatus, RQuery, Table
 
+NOW = datetime(2026, 10, 15, 21, 30, 5, tzinfo=timezone(timedelta(hours=-3)))
 VERSIONS_OUTPUT = "R\t4.4.3\nca\t0.71.1\ntextometry\t0.1.7\n"
 ALL_VERSIONS = {"R": "4.4.3", "ca": "0.71.1", "textometry": "0.1.7"}
 AFC_COLUMNS = ("eixo", "autovalor", "inercia_pct")
@@ -348,6 +351,131 @@ def test_format_parity_lists_versions_and_problems() -> None:
     assert "DIVERGENTE" in text
     assert "R 4.4.3, ca 0.71.1, textometry 0.1.7" in text
     assert "spec_uci_r.csv: coluna score" in text
+
+
+# ------------------------------------------------------------------- registro
+
+
+def _doctor_summary(fails: int = 0) -> dict[str, object]:
+    return {
+        "totais": {"FALHA": fails, "AVISO": 3, "NÃO VERIFICADO": 1, "OK": 28},
+        "itens": [],
+    }
+
+
+def _record(
+    parity: ParityResult | None = None, fails: int = 0,
+) -> dict[str, object]:
+    parity = parity or ParityResult(ParityStatus.OK, dict(ALL_VERSIONS))
+    return preflight.build_record(NOW, "3.12.13", _doctor_summary(fails), parity)
+
+
+def test_build_record_keeps_versions_diagnosis_and_parity() -> None:
+    # Arrange
+    parity = ParityResult(
+        ParityStatus.UNAVAILABLE, {**ALL_VERSIONS, "textometry": None},
+        reason="Ausente(s) no R: textometry.",
+    )
+
+    # Act
+    record = _record(parity)
+
+    # Assert
+    assert record == {
+        "checagem": "feita",
+        "data": "2026-10-15T21:30:05-03:00",
+        "versoes": {"Python": "3.12.13", "R": "4.4.3", "ca": "0.71.1",
+                    "textometry": None},
+        "diagnostico": _doctor_summary(),
+        "paridade_r": {"resultado": "NÃO CONFERIDA",
+                       "motivo": "Ausente(s) no R: textometry.",
+                       "divergencias": []},
+    }
+
+
+def test_build_skipped_record_has_only_date_and_python() -> None:
+    # Act
+    record = preflight.build_skipped_record(NOW, "3.12.13")
+
+    # Assert
+    assert record == {
+        "checagem": "pulada",
+        "data": "2026-10-15T21:30:05-03:00",
+        "versoes": {"Python": "3.12.13"},
+    }
+
+
+def test_write_record_saves_readable_utf8_json(tmp_path: Path) -> None:
+    # Arrange
+    record = _record()
+
+    # Act
+    path = preflight.write_record(tmp_path, record)
+
+    # Assert
+    assert path == tmp_path / preflight.RECORD_NAME
+    text = path.read_text(encoding="utf-8")
+    assert "NÃO VERIFICADO" in text
+    assert json.loads(text) == record
+
+
+def test_describe_record_after_check() -> None:
+    # Act
+    text = preflight.describe_record(_record())
+
+    # Assert
+    assert text == (
+        "Ambiente conferido em 15/10/2026 21:30: Python 3.12.13, R 4.4.3, "
+        "ca 0.71.1, textometry 0.1.7. Paridade com o R: OK. Diagnóstico: "
+        "0 FALHA, 3 AVISO, 1 NÃO VERIFICADO, 28 OK. Detalhes em "
+        "checagem_ambiente.json."
+    )
+
+
+def test_describe_record_without_r_gives_reason() -> None:
+    # Arrange
+    parity = ParityResult(
+        ParityStatus.UNAVAILABLE, {"R": None, "ca": None, "textometry": None},
+        reason=preflight.MSG_NOT_FOUND,
+    )
+
+    # Act
+    text = preflight.describe_record(_record(parity))
+
+    # Assert
+    assert "R ausente, ca ausente, textometry ausente" in text
+    assert "Paridade com o R: NÃO CONFERIDA (Rscript não encontrado no PATH.)" in text
+
+
+def test_describe_record_skipped_names_option() -> None:
+    # Act
+    text = preflight.describe_record(preflight.build_skipped_record(NOW, "3.12.13"))
+
+    # Assert
+    assert text == (
+        "Checagem do ambiente pulada (--sem-checagem) em 15/10/2026 21:30, "
+        "com Python 3.12.13. Registro em checagem_ambiente.json."
+    )
+
+
+@pytest.mark.parametrize(
+    ("record", "clean"),
+    [
+        (_record(), True),
+        (_record(fails=1), False),
+        (_record(ParityResult(ParityStatus.UNAVAILABLE, dict(ALL_VERSIONS))), False),
+        (preflight.build_skipped_record(NOW, "3.12.13"), False),
+    ],
+    ids=["tudo_ok", "falha_do_r", "paridade_nao_conferida", "pulada"],
+)
+def test_record_is_clean(record: dict[str, object], clean: bool) -> None:
+    # Act / Assert
+    assert preflight.record_is_clean(record) is clean
+
+
+def test_fail_label_matches_doctor() -> None:
+    # Assert
+    assert preflight.FAIL_LABEL == doctor.Level.FAIL.value
 
 
 def test_preflight_imports_only_standard_library() -> None:
