@@ -1,8 +1,11 @@
-"""Testes do run_extras.py: n-gramas e YAKE sem resultado."""
+"""Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
 
+import sys
+import types
 from pathlib import Path
+from random import Random
 
 import pytest
 
@@ -72,3 +75,49 @@ def test_do_heatmap_with_one_class_keeps_title_inside_figure(
     title = fig.axes[0].title.get_window_extent(fig.canvas.get_renderer())
     assert title.x0 >= 0
     assert title.x1 <= fig.bbox.width
+
+
+def _install_fake_wordcloud(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Põe um wordcloud falso em sys.modules.
+
+    Como o original, sem ``random_state`` sorteia por um ``Random()`` novo e,
+    com um inteiro, por ``Random(random_state)``. A imagem é o sorteio salvo.
+    """
+    fake = types.ModuleType("wordcloud")
+
+    class WordCloud:
+        def __init__(self, random_state: int | None = None, **kwargs: object) -> None:
+            self.random_state = random_state
+
+        def generate_from_frequencies(self, frequencies: dict[str, int]) -> WordCloud:
+            rng = (Random(self.random_state) if isinstance(self.random_state, int)
+                   else Random())
+            self.layout = [rng.random() for _ in frequencies]
+            return self
+
+        def to_file(self, filename: str) -> None:
+            Path(filename).write_text(repr(self.layout), encoding="utf-8")
+
+    fake.WordCloud = WordCloud
+    monkeypatch.setitem(sys.modules, "wordcloud", fake)
+
+
+def test_do_wordcloud_repeats_same_image(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    _install_fake_wordcloud(monkeypatch)
+    (tmp_path / "forms.csv").write_text(
+        "forme;frequencia\ncomida;9\nsonda;7\ncriança;5\n", encoding="utf-8")
+    first_dir = tmp_path / "rodada1"
+    second_dir = tmp_path / "rodada2"
+    first_dir.mkdir()
+    second_dir.mkdir()
+
+    # Act
+    run_extras.do_wordcloud(tmp_path, first_dir)
+    run_extras.do_wordcloud(tmp_path, second_dir)
+
+    # Assert
+    first = (first_dir / "wordcloud.png").read_bytes()
+    assert first == (second_dir / "wordcloud.png").read_bytes()
