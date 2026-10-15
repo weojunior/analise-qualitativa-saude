@@ -22,9 +22,33 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-DOCTOR_PATH = Path(__file__).resolve().parent / "labiialex_pipeline" / "doctor.py"
+PACKAGE_DIR = Path(__file__).resolve().parent / "labiialex_pipeline"
+DOCTOR_PATH = PACKAGE_DIR / "doctor.py"
 DOCTOR_MODULE_NAME = "labiialex_doctor"
 EXIT_ERROR = 2
+
+
+def load_module(path: Path, module_name: str) -> ModuleType:
+    """Carrega um módulo do pacote pelo caminho, sem o __init__ do pacote.
+
+    Args:
+        path: arquivo do módulo. Ele só pode importar a biblioteca padrão.
+        module_name: nome registrado em sys.modules.
+
+    Returns:
+        O módulo carregado.
+
+    Raises:
+        ImportError: se o arquivo não puder ser carregado.
+    """
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Não foi possível carregar {path}")
+    module = importlib.util.module_from_spec(spec)
+    # O dataclass procura o módulo em sys.modules durante a definição da classe.
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def load_doctor() -> ModuleType:
@@ -36,14 +60,7 @@ def load_doctor() -> ModuleType:
     Raises:
         ImportError: se o arquivo não puder ser carregado.
     """
-    spec = importlib.util.spec_from_file_location(DOCTOR_MODULE_NAME, DOCTOR_PATH)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Não foi possível carregar {DOCTOR_PATH}")
-    module = importlib.util.module_from_spec(spec)
-    # O dataclass procura o módulo em sys.modules durante a definição da classe.
-    sys.modules[DOCTOR_MODULE_NAME] = module
-    spec.loader.exec_module(module)
-    return module
+    return load_module(DOCTOR_PATH, DOCTOR_MODULE_NAME)
 
 
 def build_parser() -> argparse.ArgumentParser:
