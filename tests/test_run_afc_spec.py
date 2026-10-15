@@ -343,3 +343,28 @@ def test_main_with_three_modalities_prints_full_plane_warning(
 
     # Assert
     assert FULL_PLANE_WARNING in capsys.readouterr().out
+
+
+@pytest.fixture
+def three_classes_prepared(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> Path:
+    """Estudo de três classes na CHD com o R imitado."""
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+    monkeypatch.setattr(sys, "argv",
+                        ["run_afc_spec.py", "--prepared", str(tmp_path)])
+    return tmp_path
+
+
+def test_main_with_r_reference_prints_single_percent_sign(
+    three_classes_prepared: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    run_afc_spec.main()
+
+    # Assert
+    out = capsys.readouterr().out
+    assert "Inércia % Python:" in out
+    assert "Inércia % R(ca):" in out
+    assert "%%" not in out

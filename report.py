@@ -131,7 +131,9 @@ def build_report(out_dir: Path) -> Path:
         parts.append(_img(afc / "afc_plane.png", "plano fatorial"))
         if (afc / "afc_coords_classes.csv").exists():
             parts.append("<h3>Classes no plano (coordenadas, COR=qualidade, CTR=contribuição)</h3>")
-            parts.append(_table(afc / "afc_coords_classes.csv", maxrows=20))
+            parts.append(_table(
+                afc / "afc_coords_classes.csv", maxrows=20,
+                query=lambda df: df.rename(columns={df.columns[0]: "classe"})))
         for spec in specs:
             parts.append(f"<h3>Especificidades: {spec.stem.replace('specificities_','')}</h3>")
             parts.append(_table(spec, maxrows=40))

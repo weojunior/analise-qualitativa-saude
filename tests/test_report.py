@@ -188,3 +188,31 @@ def test_build_report_with_afc_by_variable_names_modality_column(
     section = html.split("<h3>AFC por variável: tema</h3>", 1)[1]
     assert "<th>modalidade</th>" in section
     assert "Unnamed" not in section
+
+
+CLASSES_HEADING = "<h3>Classes no plano"
+
+
+def _write_class_afc(out_dir: Path) -> None:
+    """Grava a pasta afc_spec de uma AFC das classes com três classes."""
+    afc = out_dir / "afc_spec"
+    afc.mkdir(parents=True)
+    (afc / "afc_inertia.csv").write_text(
+        "eixo;autovalor_py;inercia_pct_py\n1;0.2;60.0\n2;0.1333;40.0\n",
+        encoding="utf-8")
+    (afc / "afc_coords_classes.csv").write_text(
+        ";eixo1;eixo2\nclasse1;0.5;0.1\nclasse2;-0.4;0.3\nclasse3;-0.1;-0.4\n",
+        encoding="utf-8")
+
+
+def test_build_report_with_class_afc_names_class_column(tmp_path: Path) -> None:
+    # Arrange
+    _write_class_afc(tmp_path)
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    section = html.split(CLASSES_HEADING, 1)[1]
+    assert "<th>classe</th>" in section
+    assert "Unnamed" not in section
