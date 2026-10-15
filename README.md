@@ -124,6 +124,39 @@ Na CHD (`run_chd.py`):
 
 Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre sementes.
 
+## Comunidades da similitude (Parte 4)
+
+As comunidades da similitude saem do algoritmo de Louvain (python-igraph)
+aplicado à árvore máxima. O Louvain sorteia a ordem dos nós, e a mesma árvore
+dava partições diferentes a cada execução. O `run_simi.py` roda 20 reinícios
+com sementes fixas (0 a 19) e fica com a partição de maior modularidade. No
+empate vale o primeiro reinício. Com a mesma preparação e a mesma versão do
+python-igraph, duas rodadas dão as mesmas comunidades.
+
+O `simi/simi_comparison.json` registra a partição e como ela foi escolhida:
+
+- `n_communities`: número de comunidades da partição escolhida.
+- `community_algorithm`: `louvain` quando houve detecção, `nenhum` quando a
+  árvore não tem arestas e `ausente` quando o python-igraph não está instalado.
+- `community_restarts`: reinícios executados (20 com detecção, 0 sem ela).
+- `community_restarts_best`: reinícios que chegaram à partição escolhida.
+- `community_modularity`: modularidade ponderada da partição escolhida, com
+  quatro casas decimais.
+- `community_stability`: fração dos reinícios que chegaram à partição escolhida
+  (`community_restarts_best` dividido por `community_restarts`). Vale 1 quando
+  todos chegam à mesma partição.
+- `community_warning`: aviso de python-igraph ausente, ou `null` nos outros
+  casos.
+
+Sem detecção, `community_modularity` e `community_stability` ficam `null`. Sem o
+python-igraph, `n_communities` também fica `null`, a coluna `comunidade` do
+`simi_nodes.csv` sai vazia e o aviso aparece no console e no `report.html`.
+
+No `corpus_synth`, a partição escolhida tem 5 comunidades e modularidade 0,6773.
+Treze dos 20 reinícios chegam a ela (estabilidade 0,65), e os outros 7 dão 4
+comunidades com modularidade 0,6675. A leitura da estabilidade está no passo 5
+do `ROTEIRO.md`.
+
 ## Atalho: pipeline completo num comando
 
 ```
