@@ -311,6 +311,49 @@ def test_chd_stability_synth_three_classes_is_perfect(synth_dtm: tuple) -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("reference", "subsample_labels"),
+    [
+        ([1, 1, 2, 2, 0, 0], [1, 1, 2, 2, 1, 2]),
+        ([1, 1, 1, 2, 2, 2], [1, 1, 0, 2, 2, 0]),
+    ],
+    ids=["classe-0-na-referencia", "classe-0-na-subamostra"],
+)
+def test_chd_stability_leaves_class_zero_out_of_pairs(
+    monkeypatch: pytest.MonkeyPatch, reference: list[int],
+    subsample_labels: list[int],
+) -> None:
+    # Arrange: com 6 UCEs a subamostra tem todas (piso de 11), e a CHD de cada
+    # rodada devolve as classes fixadas no teste. Entre as UCEs classificadas
+    # nas duas partições, as classes coincidem.
+    def fake_run_chd(dtm, forms, uce_ids, **kwargs) -> reinert.ChdResult:
+        labels = np.array(subsample_labels)
+        return reinert.ChdResult(
+            n_classes=2, assignments=labels, uce_ids=list(uce_ids),
+            class_sizes={1: int((labels == 1).sum()), 2: int((labels == 2).sum())},
+            characteristic_terms={1: [], 2: []},
+        )
+
+    monkeypatch.setattr(reinert, "run_chd", fake_run_chd)
+    forms = ["f0", "f1"]
+    uce_ids = [f"u{i}" for i in range(6)]
+
+    # Act
+    stability = reinert.chd_stability(
+        sparse.csr_matrix(np.ones((6, 2))), forms, uce_ids, np.array(reference),
+        n_classes=2, n_runs=2,
+    )
+
+    # Assert
+    assert stability == {
+        "n_runs": 2,
+        "subsample": 0.85,
+        "within_class_coassoc": 1.0,
+        "between_class_coassoc": 0.0,
+        "stability": 1.0,
+    }
+
+
 # ------------------------------------- comportamento 1: limiar no subconjunto
 def test_split_columns_in_subset_drops_forms_with_sum_up_to_three() -> None:
     # Act

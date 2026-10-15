@@ -136,7 +136,9 @@ Na preparação (`run_prepare.py`):
 
 Na CHD (`run_chd.py`):
 - Fase de **realocação** ligada por padrão (mais fiel ao IRaMuTeQ); `--no-relocate` desliga.
-- `--stability` estima a estabilidade das classes por subamostragem.
+- `--stability` estima a estabilidade das classes por subamostragem. A UCE na
+  classe 0 fica fora dos pares comparados, na referência e na subamostra em que
+  saiu da classificação.
 - Gera `typical_segments.csv` (trechos reais mais representativos de cada classe) e
   **avisos** (classes pequenas, qui-quadrado com célula esperada <5, classe que não
   pôde ser dividida, UCEs que saíram da classificação).
