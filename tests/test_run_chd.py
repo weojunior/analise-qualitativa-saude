@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -93,3 +94,77 @@ def test_main_with_single_class_writes_characteristic_terms_header(
     assert csv_path.read_text(encoding="utf-8").splitlines() == [
         "classe;forma;qui2;sinal;n_classe;n_total",
     ]
+
+
+#: UCEs do estudo mínimo que a CHD não divide com o tamanho mínimo de 1000.
+UCE_IDS = [f"ALI01__uce{i:04d}" for i in range(6)]
+
+
+def _write_prepared(prepared: Path) -> None:
+    """Grava o dtm.csv e o uce_meta.csv de 6 UCEs da mesma UCI."""
+    (prepared / "dtm.csv").write_text(
+        "uce_id;comida;enjoo\n"
+        + "".join(f"{u};1;{i % 2}\n" for i, u in enumerate(UCE_IDS)),
+        encoding="utf-8")
+    (prepared / "uce_meta.csv").write_text(
+        "uce_id;tema\n" + "".join(f"{u};alimentacao\n" for u in UCE_IDS),
+        encoding="utf-8")
+
+
+def _fake_r_two_classes(
+    rscripts_dir: Path, dtm_path: Path, n_classes: int, out_dir: Path,
+) -> dict[str, str]:
+    """Imita o CHD.R, que divide o corpus em 2 classes mesmo com alvo 1."""
+    return {u: "1" if i < 3 else "2" for i, u in enumerate(UCE_IDS)}
+
+
+def _run_main(
+    monkeypatch: pytest.MonkeyPatch, prepared: Path, *extra: str,
+) -> dict:
+    """Roda o main do run_chd com o R imitado e devolve o comparison.json."""
+    _write_prepared(prepared)
+    monkeypatch.setattr(run_chd, "run_r_reference", _fake_r_two_classes)
+    monkeypatch.setattr(sys, "argv", [
+        "run_chd.py", "--prepared", str(prepared), "--min-class-size", "1000",
+        *extra,
+    ])
+    run_chd.main()
+    return json.loads(
+        (prepared / "chd" / "comparison.json").read_text(encoding="utf-8"))
+
+
+def test_main_with_one_class_target_skips_r_reference(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    cmp = _run_main(monkeypatch, tmp_path, "--n-classes", "1")
+
+    # Assert
+    assert cmp["r_reference"] is None
+
+
+def test_main_with_one_class_target_warns_r_reference_skipped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    cmp = _run_main(monkeypatch, tmp_path, "--n-classes", "1")
+
+    # Assert
+    assert any(w.startswith("Referência R pulada") for w in cmp["warnings"])
+
+
+def test_r_reference_skip_reason_with_one_class_returns_reason() -> None:
+    # Act
+    reason = run_chd.r_reference_skip_reason(1)
+
+    # Assert
+    assert reason is not None
+    assert "pelo menos 2" in reason
+
+
+def test_r_reference_skip_reason_with_two_classes_returns_none() -> None:
+    # Act
+    reason = run_chd.r_reference_skip_reason(2)
+
+    # Assert
+    assert reason is None
