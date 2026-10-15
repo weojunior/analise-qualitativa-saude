@@ -78,7 +78,11 @@ class PreprocessConfig:
 
     @staticmethod
     def load_expressions(path: Path) -> dict[tuple[str, ...], str]:
-        """Uma expressão por linha ('dor abdominal'); vira token 'dor_abdominal'."""
+        """Uma expressão por linha ('dor abdominal'); vira token 'dor_abdominal'.
+
+        A frase passa pelo mesmo ``tokenize`` do texto. Assim 'pós-operatório
+        imediato' casa com os tokens pós, operatório e imediato.
+        """
         out: dict[tuple[str, ...], str] = {}
         for line in _read_config(path).splitlines():
             line = line.strip().lower()
@@ -86,10 +90,10 @@ class PreprocessConfig:
                 continue
             if "\t" in line:
                 phrase, repl = line.split("\t", 1)
-                parts = tuple(phrase.split())
+                parts = tuple(tokenize(phrase))
                 replacement = repl.strip()
             else:
-                parts = tuple(line.split())
+                parts = tuple(tokenize(line))
                 replacement = "_".join(parts)
             if len(parts) >= 2:
                 out[parts] = replacement

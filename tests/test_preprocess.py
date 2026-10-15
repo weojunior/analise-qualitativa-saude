@@ -74,10 +74,6 @@ USER_EXPRESSIONS: dict[tuple[str, ...], str] = {
     ("dor", "abdominal", "aguda"): "dor_abdominal_aguda",
 }
 
-EXPRESSION_REASON = (
-    "Defeito: a frase da expressão não passa pelo tokenize, e a que tem hífen "
-    "nunca casa com os tokens."
-)
 ANON_REASON = (
     "Defeito: o prefixo de anonimização torna suplementares palavras do "
     "léxico, como 'anonimato'."
@@ -387,7 +383,6 @@ def test_load_expressions_current_behavior(
     assert expressions == expected
 
 
-@pytest.mark.xfail(strict=True, reason=EXPRESSION_REASON)
 def test_load_expressions_tokenizes_phrase_like_text(tmp_path: Path) -> None:
     # Arrange
     path = _write(tmp_path / "expr.txt", "pós-operatório imediato\n")
@@ -401,7 +396,6 @@ def test_load_expressions_tokenizes_phrase_like_text(tmp_path: Path) -> None:
     }
 
 
-@pytest.mark.xfail(strict=True, reason=EXPRESSION_REASON)
 def test_build_preprocessor_hyphenated_expression_matches_text(
     lexique: Lexique, tmp_path: Path
 ) -> None:
