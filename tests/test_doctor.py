@@ -179,13 +179,37 @@ def test_check_extras_missing_igraph_warns_similitude() -> None:
 
 def test_check_extras_accepts_legacy_python_igraph_name() -> None:
     # Arrange
-    installed = {"igraph": None, "python-igraph": "0.10.4"}
+    installed = {"igraph": None, "python-igraph": doctor.IGRAPH_TESTED_VERSION}
 
     # Act
     checks = doctor.check_extras(installed)
 
     # Assert
     assert _non_ok(checks) == []
+
+
+def test_check_extras_tested_igraph_version_is_ok() -> None:
+    # Arrange
+    installed = {"igraph": doctor.IGRAPH_TESTED_VERSION, "python-igraph": None}
+
+    # Act
+    checks = doctor.check_extras(installed)
+
+    # Assert
+    assert _non_ok(checks) == []
+
+
+def test_check_extras_other_igraph_version_warns_similitude() -> None:
+    # Arrange
+    installed = {"igraph": "0.11.8", "python-igraph": None}
+
+    # Act
+    checks = doctor.check_extras(installed)
+
+    # Assert: aviso, não falha, citando a versão instalada e a testada
+    assert [(c.level, c.steps) for c in checks] == [(Level.WARN, ("similitude",))]
+    assert "0.11.8" in checks[0].message
+    assert "1.0.0" in checks[0].message
 
 
 def test_check_readers_pdf_without_pdfminer_fails_preparation() -> None:
@@ -514,6 +538,17 @@ def test_requirements_packages_match_package_steps() -> None:
 
     # Assert
     assert names == set(doctor.PYTHON_PACKAGE_STEPS)
+
+
+def test_requirements_pins_tested_igraph_version_commented() -> None:
+    # Arrange
+    text = doctor.REQUIREMENTS_FILE.read_text(encoding="utf-8")
+
+    # Act
+    lines = [line.strip() for line in text.splitlines()]
+
+    # Assert: comentada, porque o igraph é opcional
+    assert f"# igraph=={doctor.IGRAPH_TESTED_VERSION}" in lines
 
 
 def test_fallback_dirs_match_scripts() -> None:

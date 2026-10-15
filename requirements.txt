@@ -14,8 +14,9 @@ wordcloud>=1.9
 # odfpy>=1.4         # entrada .odt
 # openpyxl>=3.1      # entrada .xlsx
 
-# Opcional, para as comunidades de Louvain na similitude:
-# igraph>=0.10
+# Opcional, para as comunidades de Louvain na similitude. Versão exata: com
+# outra versão, as comunidades podem mudar mesmo com a semente fixa.
+# igraph==1.0.0
 
 # A validação cruzada com R exige R 4.4+ e os 7 pacotes CRAN que os
 # scripts de r/ carregam: ca, textometry, igraph, topicmodels, slam,
