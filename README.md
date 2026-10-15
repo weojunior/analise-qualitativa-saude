@@ -160,6 +160,9 @@ Na CHD (`run_chd.py`):
   A UCE que fica sem forma no subconjunto sai da classificação e recebe a classe 0
   em `chd_classes.csv`. Quando o melhor corte isolaria uma única UCE, caso em que o
   `CHD.R` quebra, a classe não é dividida e o console avisa.
+- O qui-quadrado de inércia de cada corte soma os termos com `math.fsum`. Dois
+  cortes empatados recebem o mesmo valor, como no `sum()` do R, e fica o
+  primeiro, como no `find.max` do `CHD.R`.
 - A mesma configuração de pré-processamento da preparação é reusada em KWIC,
   sentimento, LDA e extras (consistência garantida).
 
@@ -271,8 +274,8 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 ## Estado de validação (corpus sintético com 3 classes plantadas)
 
 - CHD: Rand ajustado Python x CHD.R = 1,0 (partições idênticas) de 2 a 6 classes no
-  corpus sintético e numa matriz aleatória com temas plantados
-  (`tests/fixtures/synth`).
+  corpus sintético, numa matriz aleatória com temas plantados e numa matriz
+  pequena com dois cortes empatados no qui-quadrado (`tests/fixtures/synth`).
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
@@ -328,6 +331,10 @@ fora do CI, porque os Rscripts não são redistribuídos.
   entre duas classes do mesmo tamanho, a escolha depende do sinal do eixo que o SVD
   devolve, e o próprio `CHD.R` pode mudar de partição entre máquinas. Verifique o
   `comparison.json` da Parte 2 a cada corpus para ver a concordância com o `CHD.R`.
+- O empate exato de qui-quadrado entre dois cortes foi conferido contra o R
+  4.4.3 x86_64, cujo `sum()` acumula em long double: com `math.fsum`, 206 de 206
+  cortes iguais aos do `find.max`. Um R que some em double pode decidir de outro
+  jeito o mesmo empate.
 - A **LDA é estocástica** e sensível ao tamanho do documento; rode várias
   sementes e compare. A baixa concordância Python x R é um alerta de instabilidade.
 - O **sentimento** é um baseline lexical, não validado clinicamente; amplie o
