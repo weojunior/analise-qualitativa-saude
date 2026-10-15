@@ -32,6 +32,8 @@ from labiialex_pipeline.tokenize import tokenize  # noqa: E402
 
 #: Com menos de 2 colunas a figura do heatmap fica mais estreita que o título.
 HEATMAP_MIN_COLUMNS = 2
+#: Semente da nuvem: fixa a posição e a cor das palavras, e a imagem se repete.
+WORDCLOUD_RANDOM_STATE = 0
 
 
 def _load(prepared: Path):
@@ -54,7 +56,8 @@ def do_wordcloud(prepared, out_dir):
     forms = pd.read_csv(prepared / "forms.csv", sep=";", encoding="utf-8")
     freq = dict(zip(forms["forme"].astype(str), forms["frequencia"].astype(int)))
     wc = WordCloud(width=1100, height=750, background_color="white",
-                   colormap="viridis").generate_from_frequencies(freq)
+                   colormap="viridis", random_state=WORDCLOUD_RANDOM_STATE,
+                   ).generate_from_frequencies(freq)
     wc.to_file(str(out_dir / "wordcloud.png"))
     print(f"Nuvem de palavras -> {out_dir / 'wordcloud.png'} ({len(freq)} formas)")
 
