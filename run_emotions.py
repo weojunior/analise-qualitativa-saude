@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -25,6 +24,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import import_directory  # noqa: E402
+from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 EMOTIONS = ["anger", "anticipation", "disgust", "fear", "joy", "sadness", "surprise", "trust"]
@@ -59,9 +59,7 @@ def main() -> int:
 
     print(f"Calculando emoções NRC (syuzhet) em {len(docs)} documentos ...")
     emo_out = out_dir / "emotions_per_doc.csv"
-    proc = subprocess.run(
-        ["Rscript", str(R_DIR / "emotions_reference.R"), str(docs_path), str(emo_out)],
-        capture_output=True, text=True, encoding="utf-8")
+    proc = run_rscript(R_DIR / "emotions_reference.R", docs_path, emo_out)
     print(proc.stdout.strip() or proc.stderr.strip()[:400])
     if not emo_out.exists():
         print("Falha ao calcular emoções (syuzhet)."); return 3

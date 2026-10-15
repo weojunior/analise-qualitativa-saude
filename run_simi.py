@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -33,6 +32,7 @@ from labiialex_pipeline.similitude import (  # noqa: E402
     build_similitude,
     phi_buggy_vs_correct,
 )
+from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 
@@ -134,8 +134,7 @@ def main() -> int:
     pd.DataFrame(graph.similarity, index=graph.forms, columns=graph.forms).to_csv(
         sim_path, sep=";", encoding="utf-8")
     r_edges = out_dir / "simi_edges_r.csv"
-    proc = subprocess.run(["Rscript", str(R_DIR / "simi_reference.R"), str(sim_path), str(r_edges)],
-                          capture_output=True, text=True, encoding="utf-8")
+    proc = run_rscript(R_DIR / "simi_reference.R", sim_path, r_edges)
     print(proc.stdout.strip() or proc.stderr.strip()[:300])
 
     comparison = {"n_forms": len(sub_forms), "n_uce": int(n_uce),

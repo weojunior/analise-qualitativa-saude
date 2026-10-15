@@ -1,4 +1,4 @@
-"""Testes do caminho padrão dos Rscripts do IRaMuTeQ em run_chd.py."""
+"""Testes do run_chd.py: caminho padrão dos Rscripts e referência R ausente."""
 
 from __future__ import annotations
 
@@ -49,3 +49,18 @@ def test_default_rscripts_without_env_var_uses_fallback(
 
     # Assert
     assert run_chd.DEFAULT_RSCRIPTS == expected
+
+
+def test_run_r_reference_without_rscript_returns_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    # Act
+    r_map = run_chd.run_r_reference(tmp_path, tmp_path / "dtm.csv", 3, tmp_path)
+
+    # Assert
+    assert r_map is None
+    assert "seguindo só com Python" in capsys.readouterr().out

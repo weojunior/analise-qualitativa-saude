@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -26,6 +25,9 @@ from scipy.spatial.distance import squareform
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
 #: Rscripts do IRaMuTeQ (distance-labbe.R). Não redistribuídos; defina o caminho
 #: por LABIIALEX_RSCRIPTS ou --rscripts. O fallback só serve com a extração local.
@@ -108,10 +110,7 @@ def main() -> int:
     print(f"Tabela forma × {by}: {table.shape[0]} formas × {table.shape[1]} grupos")
 
     out_csv = out_dir / "labbe_distance.csv"
-    proc = subprocess.run(
-        ["Rscript", str(R_DRIVER), str(args.rscripts), str(table_path), str(out_csv)],
-        capture_output=True, text=True, encoding="utf-8",
-    )
+    proc = run_rscript(R_DRIVER, args.rscripts, table_path, out_csv)
     print(proc.stdout.strip() or proc.stderr.strip()[:400])
     if not out_csv.exists():
         print("Falha ao calcular a distância de Labbé."); return 3
