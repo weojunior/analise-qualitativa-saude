@@ -1,10 +1,11 @@
-"""Testes do run_simi.py: comunidades ausentes sem o python-igraph.
+"""Testes do run_simi.py: comunidades ausentes sem o python-igraph e GEXF sem data.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
 simi_comparison.json, com a coluna de comunidade vazia no simi_nodes.csv.
 O Rscript fica fora do teste. O networkx também, porque o python3 do sistema
 não o tem: o módulo falso guarda os atributos que o run_simi.py passa a cada
-nó e grava esses atributos no GEXF.
+nó e grava esses atributos no GEXF, depois do cabeçalho que o networkx 3.6.1
+grava, com a data do dia no <meta>.
 """
 
 from __future__ import annotations
@@ -13,9 +14,11 @@ import importlib
 import json
 import subprocess
 import sys
+import time
 import types
 from collections.abc import Iterator
 from pathlib import Path
+from typing import BinaryIO
 
 import numpy as np
 import pandas as pd
@@ -25,6 +28,18 @@ from labiialex_pipeline import similitude
 
 WARNING_LINE = (">>> AVISO: python-igraph não instalado; comunidades de Louvain "
                 "não calculadas")
+#: Cabeçalho do GEXF do networkx 3.6.1, copiado de um arquivo real; {day} é a
+#: data que o networkx tira de time.strftime("%Y-%m-%d").
+NETWORKX_GEXF_HEADER = (
+    "<?xml version='1.0' encoding='utf-8'?>\n"
+    '<gexf xmlns="http://www.gexf.net/1.2draft" '
+    'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+    'xsi:schemaLocation="http://www.gexf.net/1.2draft '
+    'http://www.gexf.net/1.2draft/gexf.xsd" version="1.2">\n'
+    '  <meta lastmodifieddate="{day}">\n'
+    "    <creator>NetworkX 3.6.1</creator>\n"
+    "  </meta>\n"
+)
 DTM = (
     "uce;comida;sonda;dieta;febre\n"
     "1;1;1;0;0\n"
@@ -69,9 +84,14 @@ def _fake_networkx() -> types.ModuleType:
         setattr(fake, name, lambda *args, **kwargs: None)
     fake.spring_layout = lambda g, **kwargs: {n: (0.0, 0.0) for n in g.nodes()}
 
-    def write_gexf(g: _FakeGraph, path: Path) -> None:
-        Path(path).write_text(json.dumps(g.attrs, ensure_ascii=False),
-                              encoding="utf-8")
+    def write_gexf(g: _FakeGraph, path: Path | BinaryIO) -> None:
+        """Como o networkx: aceita caminho ou arquivo binário aberto."""
+        header = NETWORKX_GEXF_HEADER.format(day=time.strftime("%Y-%m-%d"))
+        data = (header + json.dumps(g.attrs, ensure_ascii=False)).encode("utf-8")
+        if isinstance(path, (str, Path)):
+            Path(path).write_bytes(data)
+        else:
+            path.write(data)
 
     fake.write_gexf = write_gexf
     return fake
@@ -190,3 +210,35 @@ def test_main_with_communities_writes_labels_without_warning(
     assert comparison["n_communities"] == 2
     assert comparison["community_warning"] is None
     assert "AVISO" not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_writes_gexf_without_date_keeping_creator(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert: sai só a data; o <meta> e o creator ficam
+    gexf = (simi / "simi_graph.gexf").read_text(encoding="utf-8")
+    assert "lastmodifieddate" not in gexf
+    assert "  <meta>\n    <creator>NetworkX 3.6.1</creator>\n  </meta>\n" in gexf
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_writes_same_gexf_on_different_days(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    gexfs = []
+
+    # Act: duas rodadas, cada uma num dia
+    for day in ("2026-10-14", "2027-03-01"):
+        monkeypatch.setattr(time, "strftime", lambda fmt, *args, d=day: d)
+        prepared = tmp_path / day
+        prepared.mkdir()
+        gexfs.append((_run(run_simi, monkeypatch, prepared)
+                      / "simi_graph.gexf").read_bytes())
+
+    # Assert
+    assert gexfs[0] == gexfs[1]

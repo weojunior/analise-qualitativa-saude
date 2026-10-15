@@ -8,6 +8,7 @@ Saídas em OUT_DIR/simi/:
     simi_nodes.csv     forma, frequência, comunidade (vazia sem o python-igraph)
     simi_edges.csv     forma_i, forma_j, coocorrência, phi
     simi_graph.png     árvore máxima de similitude (cor = comunidade)
+    simi_graph.gexf    a mesma árvore para o Gephi, sem a data do dia no <meta>
     simi_comparison.json   cruzamento Python x R + demonstração do bug do simi.R
                            + comunidades (algoritmo, reinícios, modularidade,
                            estabilidade, aviso de igraph ausente)
@@ -16,7 +17,9 @@ Saídas em OUT_DIR/simi/:
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -37,6 +40,9 @@ from labiialex_pipeline.similitude import (  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
+#: Data do dia que o networkx grava no <meta> do GEXF. O atributo é opcional no
+#: esquema GEXF 1.2 e o Gephi não o lê; sem ele, o arquivo só muda com a rede.
+_GEXF_DATE_RE = re.compile(rb' lastmodifieddate="[^"]*"')
 
 
 def load_dtm(path: Path):
@@ -84,6 +90,21 @@ def plot_graph(graph, g, pos, freq, communities, out_path):
     ax.set_title(title)
     ax.axis("off")
     fig.tight_layout(); fig.savefig(out_path, dpi=300); plt.close(fig)
+
+
+def write_gexf_without_date(g, out_path: Path) -> None:
+    """Grava o GEXF do networkx sem a data do dia no <meta>.
+
+    Com a data, rodadas em dias diferentes davam arquivos diferentes e
+    quebravam a comparação por hash. O <meta> fica com o creator.
+
+    Args:
+        g: grafo networkx da árvore máxima.
+        out_path: caminho do simi_graph.gexf.
+    """
+    buffer = io.BytesIO()
+    nx.write_gexf(g, buffer)
+    out_path.write_bytes(_GEXF_DATE_RE.sub(b"", buffer.getvalue()))
 
 
 def main() -> int:
@@ -136,7 +157,7 @@ def main() -> int:
     pos = compute_positions(graph, g, args.layout)
     plot_graph(graph, g, pos, graph.frequency, graph.communities, out_dir / "simi_graph.png")
     # GEXF para abrir no Gephi (atributos: forma, frequência, comunidade; peso nas arestas)
-    nx.write_gexf(g, out_dir / "simi_graph.gexf")
+    write_gexf_without_date(g, out_dir / "simi_graph.gexf")
     print(f"GEXF para o Gephi: {out_dir / 'simi_graph.gexf'} (layout '{args.layout}')")
 
     # cruzamento com R igraph (mesma matriz de similaridade -> árvore máxima)
