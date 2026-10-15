@@ -289,6 +289,12 @@ fora do CI, porque os Rscripts não são redistribuídos.
   sementes e compare. A baixa concordância Python x R é um alerta de instabilidade.
 - O **sentimento** é um baseline lexical, não validado clinicamente; amplie o
   léxico ao seu domínio com `--lexicon`.
+- A **tokenização** separa palavras no hífen e no apóstrofo, como o IRaMuTeQ.
+  "pós-operatório" vira "pós" (lematizado como "pó") e "operatório". Para
+  manter um termo composto, liste-o no arquivo de `--expressions` com espaço
+  no lugar do hífen ("pós operatório"). Diferente do IRaMuTeQ, o pipeline
+  descarta os dígitos: "10h" vira "h", que o léxico trata como suplementar, e
+  "covid19" vira "covid".
 
 ## Licença e créditos
 
