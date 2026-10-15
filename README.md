@@ -46,6 +46,19 @@ contagem de arquivos por formato, sem abrir o conteúdo. Sem `--corpus`, os
 leitores opcionais (.pdf, .odt, .xlsx) ficam como NÃO VERIFICADO. Sem `--out`, a
 pasta de saída não é conferida.
 
+Com `--paridade`, o diagnóstico também refaz as saídas do `ca` e do
+`textometry` com o R deste computador e compara com as gravadas em
+`tests/fixtures/synth`. É a única opção que grava arquivo, numa pasta
+temporária apagada no fim. Paridade divergente ou erro do R terminam com
+código 1.
+
+```
+$PY run_doctor.py --paridade
+```
+
+O `run_all.py` faz as duas conferências sozinho antes de cada estudo (ver
+"Atalho: pipeline completo num comando").
+
 ## Preparação do corpus
 
 Coloque seus documentos numa pasta. Formatos aceitos:
@@ -191,8 +204,30 @@ $PY run_all.py --corpus corpus_synth --out output/ESTUDO \
     --kwic comida,enjoo
 ```
 
-Roda todas as etapas e gera `output/ESTUDO/report.html` (relatório único com as
-figuras embutidas). Cada etapa que falhar é registrada em `ESTUDO/logs/` e o
+Antes de abrir o corpus, o comando confere o ambiente. Roda o diagnóstico do
+`run_doctor.py` e a paridade com o R deste computador, que refaz as saídas do
+`ca` e do `textometry` sobre os fixtures sintéticos e compara com as gravadas.
+O estudo para, com código 1 e sem rodar nenhuma etapa, em três casos:
+
+- FALHA fora do grupo R, como pacote Python ausente, `lexique_pt.txt` ausente,
+  arquivo de configuração em RTF, corpus vazio ou pasta de saída dentro do
+  repositório e fora do `.gitignore`.
+- O R deu números diferentes dos gravados em `tests/fixtures/synth`.
+- O R está no `PATH` e não rodou os scripts de referência.
+
+A mensagem diz o que fazer em cada caso. Sem o R, ou sem o `ca` e o
+`textometry`, a checagem avisa e o estudo segue só em Python, como descrito
+abaixo. As FALHAs do grupo R (`Rscript` ou `syuzhet` ausentes) também só
+avisam.
+
+A data, as versões do Python, do R, do `ca` e do `textometry` e o resultado
+ficam em `ESTUDO/checagem_ambiente.json`, citado no topo do `report.html`. A
+opção `--sem-checagem` pula a conferência, e o registro e o relatório dizem que
+ela foi pulada.
+
+Depois da checagem, o comando roda todas as etapas e gera
+`output/ESTUDO/report.html` (relatório único com as figuras embutidas). Cada
+etapa que falhar é registrada em `ESTUDO/logs/` e o
 fluxo continua. Se alguma etapa falhou, o comando termina com código 1. A
 distância de Labbé exige `LABIIALEX_RSCRIPTS` e uma variável de grupo no
 metadata. Sem eles, essa etapa é pulada com aviso. Sem
@@ -247,17 +282,23 @@ A suíte roda com `python3 -m pytest` a partir da raiz do repositório e não
 precisa do R. Os valores do R ficam gravados em `tests/fixtures/synth`, e o
 README da pasta registra a origem e as versões de cada arquivo.
 
-Dois workflows do GitHub Actions rodam os testes:
+A conferência que vale para cada estudo é a do Mac. O `run_all.py` refaz as
+saídas do `ca` e do `textometry` com o R que produz os resultados, antes de
+abrir o corpus, e grava o resultado em `checagem_ambiente.json` (ver "Atalho:
+pipeline completo num comando"). Os casos, a comparação e as tolerâncias ficam
+em `labiialex_pipeline/preflight.py`.
+
+Dois workflows do GitHub Actions servem para mudanças no código:
 
 - `.github/workflows/testes.yml` roda a suíte em Python 3.12 a cada push na
   `main` e em cada PR.
-- `.github/workflows/referencia-r.yml` refaz as saídas do `ca` e do
-  `textometry` e compara com os valores gravados. Roda toda segunda, sob
-  demanda e em PR que mexe nos scripts de `r/` ou nos fixtures, com as versões
-  que geraram os fixtures e com as versões do dia. Se só a segunda falhar, o R
-  ou um pacote mudou, e a paridade com o Python precisa ser revista.
+- `.github/workflows/referencia-r.yml` refaz as mesmas saídas do R pelo
+  `tests/test_r_reference.py`. Roda sob demanda e em PR que mexe nos scripts de
+  `r/`, nos fixtures ou na comparação, com as versões que geraram os fixtures
+  e com as versões do dia. Se só a versão do dia falhar, o R ou um pacote
+  mudou, e a paridade com o Python precisa ser revista.
 
-A mesma conferência roda no Mac, com o R e os dois pacotes instalados:
+O mesmo teste roda no Mac, com o R e os dois pacotes instalados:
 
 ```bash
 python3 -m pytest tests/test_r_reference.py -v
