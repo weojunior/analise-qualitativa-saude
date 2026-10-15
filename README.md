@@ -221,6 +221,31 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
 - Sentimento: negação corrigida ("não bom" → negativo).
 
+## Testes
+
+A suíte roda com `python3 -m pytest` a partir da raiz do repositório e não
+precisa do R. Os valores do R ficam gravados em `tests/fixtures/synth`, e o
+README da pasta registra a origem e as versões de cada arquivo.
+
+Dois workflows do GitHub Actions rodam os testes:
+
+- `.github/workflows/testes.yml` roda a suíte em Python 3.12 a cada push na
+  `main` e em cada PR.
+- `.github/workflows/referencia-r.yml` refaz as saídas do `ca` e do
+  `textometry` e compara com os valores gravados. Roda toda segunda, sob
+  demanda e em PR que mexe nos scripts de `r/` ou nos fixtures, com as versões
+  que geraram os fixtures e com as versões do dia. Se só a segunda falhar, o R
+  ou um pacote mudou, e a paridade com o Python precisa ser revista.
+
+A mesma conferência roda no Mac, com o R e os dois pacotes instalados:
+
+```bash
+python3 -m pytest tests/test_r_reference.py -v
+```
+
+Sem o R, esses quatro testes aparecem como pulados. O CHD.R do IRaMuTeQ fica
+fora do CI, porque os Rscripts não são redistribuídos.
+
 ## Correções aplicadas em relação ao código original
 
 - Tokenização única Unicode (sem o defeito `[À-ÿ]` que incluía × e ÷).

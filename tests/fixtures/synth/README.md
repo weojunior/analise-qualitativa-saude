@@ -35,6 +35,12 @@ LC_ALL=en_US.UTF-8 Rscript r/specif_reference.R tests/fixtures/synth/table_uci.c
 
 As partições do CHD.R exigem os Rscripts do IRaMuTeQ, que não são redistribuídos (variável `LABIIALEX_RSCRIPTS`).
 
+## Conferência automática
+
+O `tests/test_r_reference.py` refaz as quatro saídas do ca e do textometry numa pasta temporária e compara com os arquivos desta pasta. Eixo, forma e parte precisam ser iguais, e os números podem diferir em um dígito do arredondamento. Sem o R, o teste é pulado.
+
+O workflow `.github/workflows/referencia-r.yml` roda esse teste toda segunda, com as versões acima e com as versões do dia. Se ele falhar só com as versões do dia, não regerar estes arquivos de imediato. Os testes da AFC e das especificidades comparam o Python com eles, então primeiro é preciso conferir se o Python ainda bate com o R novo.
+
 ## O que a comparação mostrou
 
 - CHD: Rand ajustado 1,0 contra o CHD.R em 2 e 3 classes. Em 4, 5 e 6 classes o Rand ajustado cai para 0,9727, 0,7316 e 0,9281, e os testes marcam esses casos como falha esperada. Duas causas foram observadas. O CHD.R descarta do subconjunto as formas com soma até 3, e o Python só as com soma abaixo de 2 (`MIN_COLSUM_IN_SUBSET`). Com o limiar do R, a CHD em 4 classes passa a coincidir. Em 5 classes há empate de tamanho entre duas classes de 20 UCEs, e cada motor divide uma delas.
