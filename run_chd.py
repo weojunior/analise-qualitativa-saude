@@ -148,7 +148,8 @@ def main() -> int:
     meta = meta[meta["uce_id"].isin(py_map)].copy()
     meta["classe_py"] = meta["uce_id"].map(py_map)
     if r_map is not None:
-        meta["classe_r"] = meta["uce_id"].map(lambda u: int(r_map.get(u, 0)))
+        # 0 é a classe 0 do CHD.R; a UCE ausente da saída do R fica vazia
+        meta["classe_r"] = pd.to_numeric(meta["uce_id"].map(r_map)).astype("Int64")
     meta.to_csv(out_dir / "chd_classes.csv", sep=";", index=False, encoding="utf-8")
 
     # ----- formas características (Python) -----
@@ -238,10 +239,9 @@ def main() -> int:
     if r_map is not None:
         from sklearn.metrics import adjusted_rand_score
         common = meta.dropna(subset=["classe_py", "classe_r"])
-        common = common[common["classe_r"] > 0]
-        ari = adjusted_rand_score(common["classe_py"], common["classe_r"])
+        ari = adjusted_rand_score(common["classe_py"], common["classe_r"].astype(int))
         comparison["r_reference"] = {
-            "n_classes": int(common["classe_r"].nunique()),
+            "n_classes": int(common.loc[common["classe_r"] > 0, "classe_r"].nunique()),
             "adjusted_rand_index_vs_python": round(float(ari), 4),
             "n_compared": int(len(common)),
         }

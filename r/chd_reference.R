@@ -72,13 +72,16 @@ if (!ok || is.null(result_classes)) {
 }
 
 # Renumera a particao para 1..K por tamanho decrescente (rotulo arbitrario).
-tab <- sort(table(result_classes), decreasing = TRUE)
+# A classe 0 (UCE que o CHD.R tirou da classificacao) continua 0.
+classified <- result_classes != 0
+tab <- sort(table(result_classes[classified]), decreasing = TRUE)
 relabel <- setNames(seq_along(tab), names(tab))
-final <- relabel[as.character(result_classes)]
+final <- integer(length(result_classes))
+final[classified] <- relabel[as.character(result_classes[classified])]
 
 out <- data.frame(uce_id = uce_ids, classe = as.integer(final),
                   stringsAsFactors = FALSE)
 write.table(out, out_csv, sep = ";", row.names = FALSE,
             quote = FALSE, fileEncoding = "UTF-8")
 cat(sprintf("CHD_REFERENCE_OK: %d UCEs, %d classes -> %s\n",
-            nrow(out), length(unique(final)), out_csv))
+            nrow(out), length(tab), out_csv))

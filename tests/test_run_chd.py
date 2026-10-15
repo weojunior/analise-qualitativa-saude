@@ -153,6 +153,34 @@ def test_main_with_one_class_target_warns_r_reference_skipped(
     assert any(w.startswith("Referência R pulada") for w in cmp["warnings"])
 
 
+def _fake_r_with_unclassified(
+    rscripts_dir: Path, dtm_path: Path, n_classes: int, out_dir: Path,
+) -> dict[str, str]:
+    """Imita o CHD.R com uma UCE na classe 0 e outra ausente da saída."""
+    return {u: c for u, c in zip(UCE_IDS[:5], ["0", "1", "2", "1", "2"])}
+
+
+def test_main_compares_r_class_zero_and_skips_missing_uce(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange: o Rand ajustado do run_chd vem do scikit-learn
+    pytest.importorskip("sklearn")
+    _write_prepared(tmp_path)
+    monkeypatch.setattr(run_chd, "run_r_reference", _fake_r_with_unclassified)
+    monkeypatch.setattr(sys, "argv", [
+        "run_chd.py", "--prepared", str(tmp_path), "--n-classes", "2",
+    ])
+
+    # Act
+    run_chd.main()
+
+    # Assert
+    cmp = json.loads(
+        (tmp_path / "chd" / "comparison.json").read_text(encoding="utf-8"))
+    assert cmp["r_reference"]["n_compared"] == 5
+    assert cmp["r_reference"]["n_classes"] == 2
+
+
 def test_r_reference_skip_reason_with_one_class_returns_reason() -> None:
     # Act
     reason = run_chd.r_reference_skip_reason(1)
