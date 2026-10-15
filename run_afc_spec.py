@@ -375,8 +375,8 @@ def main() -> int:
         print(f"AFC sobre {dtm_vals.shape[1]} formas x {n_classes} classes ...")
         afc_cmp = do_afc(dtm_vals, forms, assignments, n_classes, out_dir)
     if "inertia_pct_r" in afc_cmp:
-        print(f"  Inércia %% Python: {afc_cmp['inertia_pct_py']}")
-        print(f"  Inércia %% R(ca): {afc_cmp['inertia_pct_r']}  "
+        print(f"  Inércia % Python: {afc_cmp['inertia_pct_py']}")
+        print(f"  Inércia % R(ca): {afc_cmp['inertia_pct_r']}  "
               f"(maior diferença {afc_cmp['max_abs_diff_inertia_pct']} pp)")
 
     var_cols = [c for c in meta.columns if c not in META_NON_VARS]
