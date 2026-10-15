@@ -215,8 +215,10 @@ Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
 ## Anonimização
 
 Marcadores de anonimização devem começar com `anon` e conter só letras (ex.:
-`anonmae`, `anoncrianca`, `anonhospital`). O pipeline ignora qualquer token com
-esse prefixo automaticamente (parâmetro `--anon-prefix`, padrão `anon`).
+`anonmae`, `anoncrianca`, `anonhospital`). O pipeline ignora o token com esse
+prefixo que não está no léxico (parâmetro `--anon-prefix`, padrão `anon`).
+Palavras do léxico como "anonimato" continuam na análise, então nenhuma delas
+serve de marcador.
 
 ## Cobertura das funcionalidades
 
@@ -269,6 +271,16 @@ fora do CI, porque os Rscripts não são redistribuídos.
 ## Correções aplicadas em relação ao código original
 
 - Tokenização única Unicode (sem o defeito `[À-ÿ]` que incluía × e ÷).
+- Texto e arquivos de configuração normalizados em NFKC antes da tokenização.
+  Acento decomposto, ligadura de PDF ("ﬁ"), ordinal ("1ª") e sobrescrito
+  ("m²") deixam de gerar formas falsas.
+- Palavras unidas por sublinhado no corpus ("bem_estar") ficam inteiras, como
+  no IRaMuTeQ.
+- Arquivos de configuração: BOM ignorado, sinônimos com ponto e vírgula (CSV
+  do Excel em português) e arquivo vazio aceitos, expressões com hífen casam
+  com o texto.
+- O prefixo de anonimização não descarta mais palavras do léxico
+  ("anonimato").
 - Classificação ativo/suplementar robusta (conjunção `conj`/`con` não vaza mais).
 - AFC: % de inércia sobre a inércia total (não sobre eixos truncados).
 - Formas características por qui-quadrado sem correção de Yates (convenção
@@ -278,6 +290,11 @@ fora do CI, porque os Rscripts não são redistribuídos.
 - Similitude: célula `d = nrow` (UCEs), matriz binarizada.
 - Sentimento: tratamento de negação; léxico embutido e editável (sem download
   remoto não verificado).
+
+As correções de tokenização de outubro de 2026 (NFKC, sublinhado, arquivos de
+configuração e prefixo de anonimização) mudam o resultado de corpus que tenha
+esses casos. Para reproduzir uma análise anterior, rode o commit em que ela foi
+feita.
 
 ## Limitações conhecidas (ler antes de publicar)
 
@@ -291,10 +308,11 @@ fora do CI, porque os Rscripts não são redistribuídos.
   léxico ao seu domínio com `--lexicon`.
 - A **tokenização** separa palavras no hífen e no apóstrofo, como o IRaMuTeQ.
   "pós-operatório" vira "pós" (lematizado como "pó") e "operatório". Para
-  manter um termo composto, liste-o no arquivo de `--expressions` com espaço
-  no lugar do hífen ("pós operatório"). Diferente do IRaMuTeQ, o pipeline
-  descarta os dígitos: "10h" vira "h", que o léxico trata como suplementar, e
-  "covid19" vira "covid".
+  manter um termo composto, liste-o no arquivo de `--expressions`
+  ("pós-operatório") ou una as palavras por sublinhado no corpus
+  ("pós_operatório"). Diferente do IRaMuTeQ, o pipeline descarta os dígitos:
+  "10h" vira "h", que o léxico trata como suplementar, e "covid19" vira
+  "covid".
 
 ## Licença e créditos
 
