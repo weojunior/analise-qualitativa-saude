@@ -74,10 +74,6 @@ USER_EXPRESSIONS: dict[tuple[str, ...], str] = {
     ("dor", "abdominal", "aguda"): "dor_abdominal_aguda",
 }
 
-BOM_REASON = (
-    "Defeito: o BOM gruda na primeira linha da configuração, mas os leitores "
-    "do corpus já usam utf-8-sig."
-)
 EMPTY_REASON = "Defeito: arquivo de sinônimos vazio quebra com IndexError."
 SEMICOLON_REASON = (
     "Defeito: o separador ';' do CSV do Excel em português devolve vazio."
@@ -330,7 +326,6 @@ def test_load_stopwords_normalizes_like_text(tmp_path: Path) -> None:
     assert words == frozenset({"café", "filho"})
 
 
-@pytest.mark.xfail(strict=True, reason=BOM_REASON)
 def test_load_stopwords_ignores_bom(tmp_path: Path) -> None:
     # Arrange
     path = _write(tmp_path / "stop.txt", "\ufeffdor\nremédio\n")
@@ -352,9 +347,10 @@ def test_load_stopwords_ignores_bom(tmp_path: Path) -> None:
         "medicamento\tremédio\n",
         "medicamento,remédio,nota\n,vazio\nsó\n",
         "medicamento,reme\u0301dio\n",
+        "\ufeffmedicamento,remédio\n",
     ],
     ids=["virgula", "canonico-acentuado", "from-to", "bom-com-cabecalho", "tab",
-         "linhas-incompletas", "nfd"],
+         "linhas-incompletas", "nfd", "bom-sem-cabecalho"],
 )
 def test_load_synonyms_current_behavior(tmp_path: Path, content: str) -> None:
     # Arrange
@@ -376,12 +372,6 @@ def test_load_synonyms_current_behavior(tmp_path: Path, content: str) -> None:
             "variante;canonico\nmedicamento;remédio\n",
             {"medicamento": "remédio"},
             reason=SEMICOLON_REASON,
-        ),
-        _defect(
-            "bom-sem-cabecalho",
-            "\ufeffmedicamento,remédio\n",
-            {"medicamento": "remédio"},
-            reason=BOM_REASON,
         ),
     ],
 )

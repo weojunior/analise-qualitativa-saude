@@ -22,10 +22,14 @@ from pathlib import Path
 from .lexique import Lexique
 from .tokenize import normalize_text, tokenize
 
+#: Codificação dos arquivos de configuração. O "-sig" descarta o BOM que o
+#: Bloco de Notas e o Excel gravam no começo do arquivo.
+CONFIG_ENCODING: str = "utf-8-sig"
+
 
 def _read_config(path: str | Path) -> str:
     """Lê um arquivo de configuração e o normaliza como o texto do corpus."""
-    return normalize_text(Path(path).read_text(encoding="utf-8"))
+    return normalize_text(Path(path).read_text(encoding=CONFIG_ENCODING))
 
 
 @dataclass
