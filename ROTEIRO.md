@@ -145,7 +145,8 @@ estabilidade, e cujas palavras e segmentos típicos sejam interpretáveis.
   qualquer que seja o número de classes da CHD. Com 3 modalidades, o plano explica
   100% da inércia por construção, e o relatório avisa.
 - Similitude: `simi/simi_graph.png` e `simi/simi_graph.gexf` (rede temática; o
-  GEXF abre no Gephi).
+  GEXF abre no Gephi com a mesma disposição do PNG e, como o PNG, é figura: igual
+  entre rodadas na mesma máquina, sem garantia entre máquinas).
 - LDA: tópicos no terminal e em `lda/`.
 - KWIC: `kwic/kwic_<palavra>.csv` (contextos de uso).
 - Emoções: `emotions/`. Complementares: `extras/`.
