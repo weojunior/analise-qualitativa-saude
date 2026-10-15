@@ -12,8 +12,8 @@ from labiialex_pipeline.rscript import MSG_NOT_FOUND, RC_NOT_FOUND, run_rscript
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-#: Etapas que seguem só em Python quando a referência R falha.
-R_REFERENCE_SCRIPTS = ("run_chd.py", "run_afc_spec.py", "run_simi.py", "run_lda.py")
+#: Scripts da raiz. Nenhum chama o Rscript direto, todos passam pelo helper.
+SCRIPTS = sorted(path.name for path in REPO_ROOT.glob("run_*.py"))
 
 #: Rscript falso que devolve os argumentos recebidos, um por espaço.
 FAKE_RSCRIPT = '#!/bin/sh\necho "$@"\n'
@@ -60,8 +60,8 @@ def test_run_rscript_passes_args_as_text(
     assert proc.stdout.strip() == f"driver.R {tmp_path / 'saida.csv'}"
 
 
-@pytest.mark.parametrize("script", R_REFERENCE_SCRIPTS)
-def test_r_reference_scripts_call_rscript_through_helper(script: str) -> None:
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_scripts_call_rscript_through_helper(script: str) -> None:
     # Act
     lines = _rscript_literal_lines(REPO_ROOT / script)
 
