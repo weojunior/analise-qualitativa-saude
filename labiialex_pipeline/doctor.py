@@ -130,6 +130,9 @@ PYTHON_PACKAGE_STEPS: dict[str, tuple[str, ...]] = {
     "wordcloud": ("extras_wordcloud",),
 }
 IGRAPH_DISTS: tuple[str, ...] = ("igraph", "python-igraph")
+#: Versão do python-igraph fixada (comentada) no requirements.txt. Com outra
+#: versão, as comunidades de Louvain podem mudar mesmo com a semente fixa.
+IGRAPH_TESTED_VERSION = "1.0.0"
 
 #: Leitor opcional exigido por cada formato de entrada (readers.py).
 READER_PACKAGES: dict[str, str] = {
@@ -489,7 +492,8 @@ def check_extras(installed: Mapping[str, str | None]) -> list[Check]:
         installed: versão instalada de cada pacote, None quando ausente.
 
     Returns:
-        Verificação do python-igraph (AVISO se ausente).
+        Verificação do python-igraph (AVISO se ausente ou fora da versão
+        testada).
     """
     checks: list[Check] = []
     igraph = next((installed.get(d) for d in IGRAPH_DISTS if installed.get(d)), None)
@@ -499,6 +503,15 @@ def check_extras(installed: Mapping[str, str | None]) -> list[Check]:
             "python-igraph não instalado. A similitude roda sem as comunidades "
             "de Louvain e as marca como ausentes.",
             "similitude.py:169-172", ("similitude",),
+        ))
+    elif igraph != IGRAPH_TESTED_VERSION:
+        checks.append(Check(
+            GROUP_PACKAGES, Level.WARN,
+            f"python-igraph {igraph} instalado, mas a versão testada é "
+            f"{IGRAPH_TESTED_VERSION}. As comunidades de Louvain podem sair "
+            "diferentes das de outra máquina, mesmo com a semente fixa.",
+            f"requirements.txt pede igraph=={IGRAPH_TESTED_VERSION}",
+            ("similitude",),
         ))
     else:
         checks.append(Check(GROUP_PACKAGES, Level.OK, f"python-igraph {igraph}"))
