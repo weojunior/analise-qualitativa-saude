@@ -153,11 +153,16 @@ def build_report(out_dir: Path) -> Path:
     if (simi / "simi_nodes.csv").exists():
         parts.append("<h2>4. Análise de similitude</h2>")
         scmp = _read_json(simi / "simi_comparison.json") or {}
-        parts.append(f"<p class='muted'>{scmp.get('n_communities','?')} comunidades; "
-                     f"índice '{scmp.get('index','?')}'.</p>")
+        warning = scmp.get("community_warning")   # igraph ausente
+        if warning:
+            parts.append(f"<p class='warn'>Aviso: {warning}.</p>")
+            parts.append(f"<p class='muted'>Índice '{scmp.get('index','?')}'.</p>")
+        else:
+            parts.append(f"<p class='muted'>{scmp.get('n_communities','?')} "
+                         f"comunidades; índice '{scmp.get('index','?')}'.</p>")
         parts.append(_img(simi / "simi_graph.png", "rede de similitude"))
         nodes = simi / "simi_nodes.csv"
-        if nodes.exists():
+        if nodes.exists() and not warning:
             df = pd.read_csv(nodes, sep=";")
             comm = df.groupby("comunidade")["forma"].apply(
                 lambda s: ", ".join(s.head(10))).reset_index()

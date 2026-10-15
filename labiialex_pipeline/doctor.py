@@ -497,8 +497,8 @@ def check_extras(installed: Mapping[str, str | None]) -> list[Check]:
         checks.append(Check(
             GROUP_PACKAGES, Level.WARN,
             "python-igraph não instalado. A similitude roda sem as comunidades "
-            "de Louvain.",
-            "similitude.py:86-89", ("similitude",),
+            "de Louvain e as marca como ausentes.",
+            "similitude.py:169-172", ("similitude",),
         ))
     else:
         checks.append(Check(GROUP_PACKAGES, Level.OK, f"python-igraph {igraph}"))

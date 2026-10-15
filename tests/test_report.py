@@ -243,3 +243,54 @@ def test_build_report_footer_names_pipeline(tmp_path: Path) -> None:
 
     # Assert
     assert "pipeline análise-qualitativa-saúde" in footer
+
+
+MISSING_WARNING = ("python-igraph não instalado; comunidades de Louvain não "
+                   "calculadas")
+
+
+def _simi_section(out_dir: Path, nodes: str, comparison: dict) -> str:
+    """Grava a pasta simi e devolve a seção 4 do relatório."""
+    simi = out_dir / "simi"
+    simi.mkdir(parents=True)
+    (simi / "simi_nodes.csv").write_text(nodes, encoding="utf-8")
+    (simi / "simi_comparison.json").write_text(json.dumps(comparison),
+                                               encoding="utf-8")
+    html = report.build_report(out_dir).read_text(encoding="utf-8")
+    section = html.split("<h2>4. Análise de similitude</h2>", 1)[1]
+    return section.split("<p class='muted'>Gerado", 1)[0]
+
+
+def test_build_report_without_igraph_shows_missing_communities(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    nodes = "forma;frequencia;comunidade\ncomida;3;\nsonda;2;\n"
+    comparison = {"index": "cooccurrence", "n_communities": None,
+                  "community_algorithm": "ausente",
+                  "community_warning": MISSING_WARNING}
+
+    # Act
+    section = _simi_section(tmp_path, nodes, comparison)
+
+    # Assert: o aviso ocupa o lugar da contagem e da tabela de comunidades
+    assert f"<p class='warn'>Aviso: {MISSING_WARNING}.</p>" in section
+    assert "comunidades;" not in section
+    assert "formas (top)" not in section
+
+
+def test_build_report_with_communities_shows_count_and_table(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    nodes = "forma;frequencia;comunidade\ncomida;3;0\nsonda;2;1\n"
+    comparison = {"index": "cooccurrence", "n_communities": 2,
+                  "community_algorithm": "louvain", "community_warning": None}
+
+    # Act
+    section = _simi_section(tmp_path, nodes, comparison)
+
+    # Assert
+    assert "2 comunidades; índice 'cooccurrence'." in section
+    assert "formas (top)" in section
+    assert "class='warn'" not in section
