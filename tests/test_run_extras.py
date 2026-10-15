@@ -41,3 +41,34 @@ def test_do_yake_without_keyphrases_writes_header(
     assert csv_path.read_text(encoding="utf-8").splitlines() == [
         "expressao;score_yake",
     ]
+
+
+def _write_one_class_study(prepared: Path) -> None:
+    """Grava o dtm.csv e o chd/chd_classes.csv de 6 UCEs numa classe só."""
+    uce_ids = [f"ALI01__uce{i:04d}" for i in range(6)]
+    (prepared / "dtm.csv").write_text(
+        "uce_id;comida;nutricionista\n"
+        + "".join(f"{u};1;{i % 2}\n" for i, u in enumerate(uce_ids)),
+        encoding="utf-8")
+    (prepared / "chd").mkdir()
+    (prepared / "chd" / "chd_classes.csv").write_text(
+        "uce_id;classe_py\n" + "".join(f"{u};1\n" for u in uce_ids),
+        encoding="utf-8")
+
+
+def test_do_heatmap_with_one_class_keeps_title_inside_figure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange: guarda a figura que o do_heatmap fecharia no fim
+    _write_one_class_study(tmp_path)
+    figures = []
+    monkeypatch.setattr(run_extras.plt, "close", figures.append)
+
+    # Act
+    run_extras.do_heatmap(tmp_path, tmp_path, 30)
+
+    # Assert
+    fig = figures[0]
+    title = fig.axes[0].title.get_window_extent(fig.canvas.get_renderer())
+    assert title.x0 >= 0
+    assert title.x1 <= fig.bbox.width
