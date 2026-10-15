@@ -105,9 +105,21 @@ O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
 (`--layout fa2` ou `spring`), na área que o Gephi usa (de -500 a 500, com duas
 casas), e o Gephi abre a rede com a disposição do PNG. Como o PNG, o GEXF é
 figura: sai igual entre rodadas na mesma máquina, mas não há garantia de igualdade
-byte a byte em outra máquina ou com outra versão do numpy, porque o layout amplia
-diferenças nas últimas casas. Para comparar estudos entre máquinas, use os CSV e o
-`simi_comparison.json`.
+byte a byte em outra máquina ou com outra versão do numpy. Para comparar estudos
+entre máquinas, use os CSV e o `simi_comparison.json`.
+
+O layout `fa2` usa a velocidade adaptativa do ForceAtlas2 do Gephi e roda até o
+desenho parar, com teto de 50.000 iterações. Nas versões anteriores o passo era
+fixo, o desenho nunca parava e uma diferença de 1e-15 na posição inicial
+rearranjava a figura inteira. Por isso o `simi_graph.png` sai diferente do gerado
+por essas versões, com os mesmos dados. No corpus sintético, a mesma diferença
+agora só gira o desenho todo em 0,0015 grau, sem efeito visível no PNG, mas o giro
+ainda muda a segunda casa de parte das coordenadas do GEXF. O
+`simi_comparison.json` registra as iterações (`layout_iterations`) e se o layout
+convergiu (`layout_converged`). Nos testes, com até 100 formas, o layout convergiu
+em até 4 s. Com 150 formas, levou até 20 s e, numa de cinco árvores, parou no teto
+sem convergir. Quando isso acontece, o console e o `simi_comparison.json`
+(`layout_warning`) avisam.
 
 ## Opções de qualidade (melhorias de pré-processamento e robustez)
 
