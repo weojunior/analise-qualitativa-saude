@@ -160,6 +160,37 @@ class Dependency:
     consequence: str
 
 
+@dataclass(frozen=True)
+class TestedVersion:
+    """Versão de um pacote obrigatório com que as saídas foram conferidas.
+
+    Attributes:
+        version: versão testada, anotada em comentário no requirements.txt.
+        steps: etapas cuja saída pode mudar com outra versão.
+        consequence: o que pode mudar com outra versão, em português.
+    """
+
+    version: str
+    steps: tuple[str, ...]
+    consequence: str
+
+
+#: Pacotes obrigatórios cuja saída depende da versão, mesmo com a semente fixa.
+#: O requirements.txt mantém o piso e anota a versão testada em comentário. No
+#: scikit-learn só o LDA conta: a CHD usa apenas o Rand ajustado.
+TESTED_VERSIONS: dict[str, TestedVersion] = {
+    "scikit-learn": TestedVersion(
+        "1.9.0", ("lda",),
+        "Os tópicos do LDA podem sair diferentes dos de outra máquina, mesmo "
+        "com a semente fixa.",
+    ),
+    "wordcloud": TestedVersion(
+        "1.9.6", ("extras_wordcloud",),
+        "A nuvem de palavras pode sair diferente da de outra máquina, mesmo "
+        "com a semente fixa.",
+    ),
+}
+
 _NO_R_REFERENCE = "A etapa segue sem a referência R canônica."
 
 #: Os 7 pacotes R chamados pelos drivers em r/.
@@ -461,12 +492,14 @@ def check_requirements(
 
     Returns:
         Uma verificação por pacote: FALHA se ausente, AVISO se abaixo da
-        versão mínima, OK nos demais casos.
+        versão mínima ou fora da versão testada (``TESTED_VERSIONS``), OK nos
+        demais casos.
     """
     checks: list[Check] = []
     for name, minimum in requirements:
         steps = PYTHON_PACKAGE_STEPS.get(name, ALL_STEPS)
         version = installed.get(name)
+        tested = TESTED_VERSIONS.get(name)
         wanted = f"requirements.txt pede >={minimum}" if minimum else "requirements.txt"
         if version is None:
             checks.append(Check(
@@ -479,6 +512,14 @@ def check_requirements(
                 GROUP_PACKAGES, Level.WARN,
                 f"{name} {version} abaixo da versão mínima {minimum}.",
                 wanted, steps,
+            ))
+        elif tested is not None and version != tested.version:
+            checks.append(Check(
+                GROUP_PACKAGES, Level.WARN,
+                f"{name} {version} instalado, mas a versão testada é "
+                f"{tested.version}. {tested.consequence}",
+                f"requirements.txt anota a versão testada {tested.version}",
+                tested.steps,
             ))
         else:
             checks.append(Check(GROUP_PACKAGES, Level.OK, f"{name} {version}", wanted))
