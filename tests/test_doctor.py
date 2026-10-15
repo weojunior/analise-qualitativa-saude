@@ -166,6 +166,40 @@ def test_check_requirements_missing_wordcloud_fails_only_wordcloud_step() -> Non
     ]
 
 
+def test_check_requirements_other_wordcloud_version_warns_wordcloud_step() -> None:
+    # Act
+    checks = doctor.check_requirements([("wordcloud", "1.9")], {"wordcloud": "1.9.7"})
+
+    # Assert: aviso, não falha, citando a versão instalada e a testada
+    assert [(c.level, c.steps) for c in checks] == [
+        (Level.WARN, ("extras_wordcloud",)),
+    ]
+    assert "1.9.7" in checks[0].message
+    assert doctor.TESTED_VERSIONS["wordcloud"].version in checks[0].message
+
+
+def test_check_requirements_other_scikit_learn_version_warns_only_lda() -> None:
+    # Act
+    checks = doctor.check_requirements(
+        [("scikit-learn", "1.3")], {"scikit-learn": "1.8.0"},
+    )
+
+    # Assert: a CHD só usa o Rand ajustado, que não muda com a versão
+    assert [(c.level, c.steps) for c in checks] == [(Level.WARN, ("lda",))]
+
+
+@pytest.mark.parametrize("name", ["scikit-learn", "wordcloud"])
+def test_check_requirements_tested_version_is_ok(name: str) -> None:
+    # Arrange
+    tested = doctor.TESTED_VERSIONS[name].version
+
+    # Act
+    checks = doctor.check_requirements([(name, "1.0")], {name: tested})
+
+    # Assert
+    assert _non_ok(checks) == []
+
+
 def test_check_extras_missing_igraph_warns_similitude() -> None:
     # Arrange
     installed = {"igraph": None, "python-igraph": None}
@@ -549,6 +583,33 @@ def test_requirements_pins_tested_igraph_version_commented() -> None:
 
     # Assert: comentada, porque o igraph é opcional
     assert f"# igraph=={doctor.IGRAPH_TESTED_VERSION}" in lines
+
+
+def test_requirements_notes_tested_versions_in_comment() -> None:
+    # Arrange
+    lines = doctor.REQUIREMENTS_FILE.read_text(encoding="utf-8").splitlines()
+
+    # Act
+    notes = {
+        name: [line for line in lines if line.startswith(f"{name}>=")]
+        for name in doctor.TESTED_VERSIONS
+    }
+
+    # Assert: o piso continua ativo e a versão testada fica no comentário
+    for name, tested in doctor.TESTED_VERSIONS.items():
+        assert len(notes[name]) == 1
+        assert notes[name][0].endswith(f"# testada: {tested.version}")
+
+
+def test_tested_versions_warn_only_steps_that_use_the_package() -> None:
+    # Act
+    pairs = {name: tested.steps for name, tested in doctor.TESTED_VERSIONS.items()}
+
+    # Assert
+    assert set(pairs) == {"scikit-learn", "wordcloud"}
+    for name, steps in pairs.items():
+        assert steps
+        assert set(steps) <= set(doctor.PYTHON_PACKAGE_STEPS[name])
 
 
 def test_fallback_dirs_match_scripts() -> None:
