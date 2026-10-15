@@ -122,3 +122,53 @@ def test_afc_skip_reason_with_two_classes_returns_none() -> None:
 
     # Assert
     assert reason is None
+
+
+#: Saída do pacote ca do R para uma tabela de três colunas: dois eixos.
+R_EIG_TWO_AXES = "eixo;autovalor;inercia_pct\n1;0.2;60\n2;0.1333;40\n"
+#: Arquivos que a AFC das classes grava em afc_spec/.
+CLASS_AFC_FILES = {
+    "_afc_table.csv", "afc_coords_forms.csv", "afc_coords_classes.csv",
+    "afc_inertia.csv", "afc_inertia_r.csv", "afc_plane.png",
+}
+
+
+def _fake_run_r_ca_two_axes(
+    script: str, *script_args: str,
+) -> subprocess.CompletedProcess:
+    """Imita o R: grava dois eixos do ca e não roda o textometry."""
+    if script == "afc_reference.R":
+        Path(script_args[1]).write_text(R_EIG_TWO_AXES, encoding="utf-8")
+        return subprocess.CompletedProcess([script], 0, "AFC_REFERENCE_OK", "")
+    return subprocess.CompletedProcess([script], 127, "", "")
+
+
+def _do_afc_three_classes(monkeypatch: pytest.MonkeyPatch, out_dir: Path) -> dict:
+    """Roda o do_afc sobre o estudo mínimo com três classes e o R imitado."""
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+    dtm = np.array(DTM_ROWS, dtype=np.int8)
+    return run_afc_spec.do_afc(dtm, FORMS, np.array([1, 2, 3, 3]), 3, out_dir)
+
+
+def test_do_afc_with_three_classes_writes_outputs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _do_afc_three_classes(monkeypatch, tmp_path)
+
+    # Assert
+    assert {p.name for p in tmp_path.iterdir()} == CLASS_AFC_FILES
+
+
+def test_do_afc_with_r_reference_merges_r_inertia(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    afc_cmp = _do_afc_three_classes(monkeypatch, tmp_path)
+
+    # Assert
+    inertia = pd.read_csv(tmp_path / "afc_inertia.csv", sep=";")
+    assert list(inertia.columns) == [
+        "eixo", "autovalor_py", "inercia_pct_py", "autovalor_r", "inercia_pct_r",
+    ]
+    assert afc_cmp["inertia_pct_r"] == [60.0, 40.0]

@@ -85,36 +85,75 @@ def run_r(script: str, *script_args: str) -> subprocess.CompletedProcess:
 
 def do_afc(dtm, forms, assignments, n_classes, out_dir) -> dict:
     table, row_labels = class_form_table(dtm.astype(float), assignments, forms, n_classes)
-    keep = table.sum(axis=1) > 0
-    table, row_labels = table[keep], [f for f, k in zip(forms, keep) if k]
     col_labels = [f"classe{c}" for c in range(1, n_classes + 1)]
+    return _run_afc(table, row_labels, col_labels, out_dir, prefix="afc",
+                    col_kind="classes", title="AFC das classes (formas + classes)")
+
+
+def _run_afc(
+    table: np.ndarray,
+    row_labels: list[str],
+    col_labels: list[str],
+    out_dir: Path,
+    prefix: str,
+    col_kind: str,
+    title: str,
+) -> dict:
+    """Roda a AFC de uma tabela formas x colunas e grava as saídas.
+
+    Grava em ``out_dir`` as coordenadas das formas e das colunas, a inércia
+    conferida com o pacote ``ca`` do R e o plano fatorial, todos com o nome
+    começado por ``prefix``.
+
+    Args:
+        table: contagens formas x colunas (classes ou modalidades).
+        row_labels: formas, na ordem das linhas.
+        col_labels: rótulos das colunas.
+        out_dir: pasta de saída.
+        prefix: início do nome dos arquivos (ex.: ``afc``).
+        col_kind: nome das colunas no arquivo de coordenadas (ex.: ``classes``).
+        title: título do plano fatorial.
+
+    Returns:
+        A inércia total e o % por eixo do Python e, quando o R roda, o % do R
+        e a maior diferença entre os dois.
+    """
+    keep = table.sum(axis=1) > 0
+    table, row_labels = table[keep], [f for f, k in zip(row_labels, keep) if k]
     res = correspondence_analysis(table, row_labels, col_labels)
 
-    def _points_table(labels, coords, cor, ctr, mass):
-        """Coordenadas + COR (qualidade, cos^2) + CTR (contribuição) + massa."""
-        k = min(3, res.n_axes)
-        data = {}
-        for i in range(k):
-            data[f"eixo{i+1}"] = np.round(coords[:, i], 4)
-        for i in range(k):
-            data[f"cor{i+1}"] = np.round(cor[:, i], 4)        # qualidade no eixo i
-        for i in range(k):
-            data[f"ctr{i+1}"] = np.round(ctr[:, i], 4)        # contribuição ao eixo i
-        data["massa"] = np.round(mass, 5)
-        data["qualidade_2d"] = np.round(cor[:, :2].sum(axis=1), 4)  # COR nos eixos 1+2
-        return pd.DataFrame(data, index=labels)
-
-    _points_table(row_labels, res.row_coords, res.row_cor, res.row_contrib,
-                  res.row_mass).to_csv(out_dir / "afc_coords_forms.csv",
+    _points_table(res, row_labels, res.row_coords, res.row_cor, res.row_contrib,
+                  res.row_mass).to_csv(out_dir / f"{prefix}_coords_forms.csv",
                                        sep=";", encoding="utf-8")
-    _points_table(col_labels, res.col_coords, res.col_cor, res.col_contrib,
-                  res.col_mass).to_csv(out_dir / "afc_coords_classes.csv",
+    _points_table(res, col_labels, res.col_coords, res.col_cor, res.col_contrib,
+                  res.col_mass).to_csv(out_dir / f"{prefix}_coords_{col_kind}.csv",
                                        sep=";", encoding="utf-8")
 
-    # cruzamento com o pacote 'ca' do R
-    table_path = out_dir / "_afc_table.csv"
-    write_table_csv(table, row_labels, col_labels, table_path)
-    eig_r_path = out_dir / "afc_inertia_r.csv"
+    afc_cmp = _compare_inertia_with_r(res, table, out_dir, prefix)
+    _plot_plane(res, out_dir / f"{prefix}_plane.png", title)
+    return afc_cmp
+
+
+def _points_table(res, labels, coords, cor, ctr, mass) -> pd.DataFrame:
+    """Coordenadas + COR (qualidade, cos^2) + CTR (contribuição) + massa."""
+    k = min(3, res.n_axes)
+    data = {}
+    for i in range(k):
+        data[f"eixo{i+1}"] = np.round(coords[:, i], 4)
+    for i in range(k):
+        data[f"cor{i+1}"] = np.round(cor[:, i], 4)        # qualidade no eixo i
+    for i in range(k):
+        data[f"ctr{i+1}"] = np.round(ctr[:, i], 4)        # contribuição ao eixo i
+    data["massa"] = np.round(mass, 5)
+    data["qualidade_2d"] = np.round(cor[:, :2].sum(axis=1), 4)  # COR nos eixos 1+2
+    return pd.DataFrame(data, index=labels)
+
+
+def _compare_inertia_with_r(res, table: np.ndarray, out_dir: Path, prefix: str) -> dict:
+    """Grava a inércia do Python ao lado da do pacote ``ca`` do R."""
+    table_path = out_dir / f"_{prefix}_table.csv"
+    write_table_csv(table, res.row_labels, res.col_labels, table_path)
+    eig_r_path = out_dir / f"{prefix}_inertia_r.csv"
     proc = run_r("afc_reference.R", table_path, eig_r_path)
     print(proc.stdout.strip() or proc.stderr.strip()[:300])
 
@@ -135,13 +174,13 @@ def do_afc(dtm, forms, assignments, n_classes, out_dir) -> dict:
         afc_cmp["max_abs_diff_inertia_pct"] = round(
             float(np.nanmax(np.abs(inertia["inercia_pct_py"] - inertia["inercia_pct_r"]))), 4
         )
-    inertia.to_csv(out_dir / "afc_inertia.csv", sep=";", index=False, encoding="utf-8")
-
-    _plot_plane(res, assignments, n_classes, out_dir / "afc_plane.png")
+    inertia.to_csv(out_dir / f"{prefix}_inertia.csv", sep=";", index=False,
+                   encoding="utf-8")
     return afc_cmp
 
 
-def _plot_plane(res, assignments, n_classes, path):
+def _plot_plane(res, path: Path, title: str) -> None:
+    """Desenha o plano dos eixos 1 e 2: formas em cinza, colunas em estrela."""
     if res.n_axes < 2:
         return
     fig, ax = plt.subplots(figsize=(8, 7))
@@ -152,15 +191,16 @@ def _plot_plane(res, assignments, n_classes, path):
     for i in top:
         ax.annotate(res.row_labels[i], (res.row_coords[i, 0], res.row_coords[i, 1]),
                     fontsize=7, color="dimgray")
-    colors = plt.cm.tab10(np.linspace(0, 1, n_classes))
-    for c in range(n_classes):
+    n_cols = len(res.col_labels)
+    colors = plt.cm.tab10(np.linspace(0, 1, n_cols))
+    for c in range(n_cols):
         ax.scatter(res.col_coords[c, 0], res.col_coords[c, 1], s=180,
                    marker="*", color=colors[c], edgecolor="black", zorder=5,
                    label=res.col_labels[c])
     ax.axhline(0, color="black", lw=0.5); ax.axvline(0, color="black", lw=0.5)
     ax.set_xlabel(f"Eixo 1 ({res.inertia_pct[0]:.1f}%)")
     ax.set_ylabel(f"Eixo 2 ({res.inertia_pct[1]:.1f}%)")
-    ax.set_title("AFC das classes (formas + classes)")
+    ax.set_title(title)
     ax.legend(loc="best", fontsize=8)
     fig.tight_layout(); fig.savefig(path, dpi=300); plt.close(fig)
 
