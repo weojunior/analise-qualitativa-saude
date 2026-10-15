@@ -126,7 +126,13 @@ Na CHD (`run_chd.py`):
 - Fase de **realocação** ligada por padrão (mais fiel ao IRaMuTeQ); `--no-relocate` desliga.
 - `--stability` estima a estabilidade das classes por subamostragem.
 - Gera `typical_segments.csv` (trechos reais mais representativos de cada classe) e
-  **avisos** (classes pequenas, qui-quadrado com célula esperada <5).
+  **avisos** (classes pequenas, qui-quadrado com célula esperada <5, classe que não
+  pôde ser dividida, UCEs que saíram da classificação).
+- A CHD segue o `CHD.R` do IRaMuTeQ: corte livre, sem tamanho mínimo de classe.
+  `--min-class-size N` só define o aviso de classe pequena (menos de 2N UCEs).
+  A UCE que fica sem forma no subconjunto sai da classificação e recebe a classe 0
+  em `chd_classes.csv`. Quando o melhor corte isolaria uma única UCE, caso em que o
+  `CHD.R` quebra, a classe não é dividida e o console avisa.
 - A mesma configuração de pré-processamento da preparação é reusada em KWIC,
   sentimento, LDA e extras (consistência garantida).
 
@@ -215,7 +221,9 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 
 ## Estado de validação (corpus sintético com 3 classes plantadas)
 
-- CHD: Rand ajustado Python x CHD.R = 1,0 (partições idênticas).
+- CHD: Rand ajustado Python x CHD.R = 1,0 (partições idênticas) de 2 a 6 classes no
+  corpus sintético e numa matriz aleatória com temas plantados
+  (`tests/fixtures/synth`).
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
@@ -251,16 +259,20 @@ fora do CI, porque os Rscripts não são redistribuídos.
 - Tokenização única Unicode (sem o defeito `[À-ÿ]` que incluía × e ÷).
 - Classificação ativo/suplementar robusta (conjunção `conj`/`con` não vaza mais).
 - AFC: % de inércia sobre a inércia total (não sobre eixos truncados).
-- Qui-quadrado sem correção de Yates (convenção IRaMuTeQ), limiar 3,84.
+- Formas características por qui-quadrado sem correção de Yates (convenção
+  IRaMuTeQ), limiar 3,84. Dentro da CHD, a eliminação das formas sub-representadas
+  da linhagem mantém o limiar adaptativo e o Yates do `CHD.R`, porque deles depende
+  a partição.
 - Similitude: célula `d = nrow` (UCEs), matriz binarizada.
 - Sentimento: tratamento de negação; léxico embutido e editável (sem download
   remoto não verificado).
 
 ## Limitações conhecidas (ler antes de publicar)
 
-- A CHD canônica do IRaMuTeQ inclui uma fase de **realocação** de UCEs; verifique
-  o `comparison.json` da Parte 2 a cada corpus para ver o grau de concordância
-  com o `CHD.R`.
+- A CHD replica o `CHD.R`, inclusive a fase de **realocação** de UCEs. No empate
+  entre duas classes do mesmo tamanho, a escolha depende do sinal do eixo que o SVD
+  devolve, e o próprio `CHD.R` pode mudar de partição entre máquinas. Verifique o
+  `comparison.json` da Parte 2 a cada corpus para ver a concordância com o `CHD.R`.
 - A **LDA é estocástica** e sensível ao tamanho do documento; rode várias
   sementes e compare. A baixa concordância Python x R é um alerta de instabilidade.
 - O **sentimento** é um baseline lexical, não validado clinicamente; amplie o
