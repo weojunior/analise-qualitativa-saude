@@ -911,6 +911,22 @@ def exit_code(checks: Iterable[Check]) -> int:
     return EXIT_FAIL if any(c.level is Level.FAIL for c in checks) else EXIT_OK
 
 
+def blocking_checks(checks: Iterable[Check]) -> list[Check]:
+    """Separa as FALHAs que impedem o run_all.py de começar o estudo.
+
+    As FALHAs do grupo R (Rscript ausente, syuzhet ausente) não entram: sem
+    o R, o run_all.py segue só em Python e as etapas que dependem do R
+    terminam com a própria mensagem, como sem a checagem.
+
+    Args:
+        checks: verificações do diagnóstico.
+
+    Returns:
+        As FALHAs fora do grupo R, na ordem recebida.
+    """
+    return [c for c in checks if c.level is Level.FAIL and c.group != GROUP_R]
+
+
 def format_report(checks: list[Check]) -> str:
     """Monta o relatório em texto, por grupo, com o resumo por etapa no fim.
 

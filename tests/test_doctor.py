@@ -532,6 +532,51 @@ def test_exit_code_is_one_only_with_failure(levels: list[Level], expected: int) 
     assert doctor.exit_code(checks) == expected
 
 
+@pytest.mark.parametrize(
+    ("check", "blocks"),
+    [
+        (Check(doctor.GROUP_PACKAGES, Level.FAIL, "scikit-learn ausente",
+               steps=("chd", "lda")), True),
+        (Check(doctor.GROUP_OUTPUT, Level.FAIL, "Fora do .gitignore."), True),
+        (Check(doctor.GROUP_PACKAGES, Level.FAIL, "yake ausente",
+               steps=("extras_yake",)), True),
+        (Check(doctor.GROUP_R, Level.FAIL, "Rscript não encontrado",
+               steps=("labbe", "emocoes")), False),
+        (Check(doctor.GROUP_PACKAGES, Level.WARN, "outra versão",
+               steps=("lda",)), False),
+        (Check(doctor.GROUP_CORPUS, Level.NOT_VERIFIED, "zip não aberto"), False),
+    ],
+    ids=["falha_de_pacote", "falha_sem_etapa", "falha_de_uma_etapa",
+         "falha_do_r", "aviso", "nao_verificado"],
+)
+def test_blocking_checks_keeps_failures_outside_r(check: Check, blocks: bool) -> None:
+    # Act
+    blocking = doctor.blocking_checks([check])
+
+    # Assert
+    assert blocking == ([check] if blocks else [])
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        RFacts(rscript=None, version_output=None, packages=None),
+        RFacts(RSCRIPT, R_OK_VERSION, {**_all_r_packages(), "syuzhet": None}),
+    ],
+    ids=["sem_rscript", "sem_syuzhet"],
+)
+def test_blocking_checks_r_failures_do_not_block(facts: RFacts) -> None:
+    # Arrange
+    checks = doctor.check_r(facts)
+
+    # Act
+    blocking = doctor.blocking_checks(checks)
+
+    # Assert
+    assert any(c.level is Level.FAIL for c in checks)
+    assert blocking == []
+
+
 def test_format_report_groups_checks_and_ends_with_summary() -> None:
     # Arrange
     checks = [
