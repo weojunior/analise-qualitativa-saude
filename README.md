@@ -90,7 +90,7 @@ $PY run_sentiment.py --prepared output/MEU --level uci
 # Parte 8. Emoções NRC (8 categorias, via syuzhet)
 $PY run_emotions.py --prepared output/MEU --variables grupo
 
-# Parte 4 com layout Gephi + GEXF (abre no Gephi)
+# Parte 4 com layout Gephi + GEXF (abre no Gephi com a disposição do PNG)
 $PY run_simi.py --prepared output/MEU --layout fa2   # gera simi_graph.gexf
 
 # Parte 9. Complementares
@@ -100,6 +100,14 @@ $PY run_extras.py --prepared output/MEU --what wordtree --query criança --direc
 $PY run_extras.py --prepared output/MEU --what heatmap
 $PY run_extras.py --prepared output/MEU --what yake --n 3
 ```
+
+O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
+(`--layout fa2` ou `spring`), na área que o Gephi usa (de -500 a 500, com duas
+casas), e o Gephi abre a rede com a disposição do PNG. Como o PNG, o GEXF é
+figura: sai igual entre rodadas na mesma máquina, mas não há garantia de igualdade
+byte a byte em outra máquina ou com outra versão do numpy, porque o layout amplia
+diferenças nas últimas casas. Para comparar estudos entre máquinas, use os CSV e o
+`simi_comparison.json`.
 
 ## Opções de qualidade (melhorias de pré-processamento e robustez)
 

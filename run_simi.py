@@ -8,7 +8,10 @@ Saídas em OUT_DIR/simi/:
     simi_nodes.csv     forma, frequência, comunidade (vazia sem o python-igraph)
     simi_edges.csv     forma_i, forma_j, coocorrência, phi
     simi_graph.png     árvore máxima de similitude (cor = comunidade)
-    simi_graph.gexf    a mesma árvore para o Gephi, sem a data do dia no <meta>
+    simi_graph.gexf    a mesma árvore para o Gephi, com as posições do PNG e sem
+                       a data do dia no <meta>; como o PNG, é figura: igual
+                       entre rodadas na mesma máquina, sem garantia entre
+                       máquinas (compare os CSV e o JSON)
     simi_comparison.json   cruzamento Python x R + demonstração do bug do simi.R
                            + comunidades (algoritmo, reinícios, modularidade,
                            estabilidade, aviso de igraph ausente)
@@ -43,6 +46,12 @@ R_DIR = Path(__file__).resolve().parent / "r"
 #: Data do dia que o networkx grava no <meta> do GEXF. O atributo é opcional no
 #: esquema GEXF 1.2 e o Gephi não o lê; sem ele, o arquivo só muda com a rede.
 _GEXF_DATE_RE = re.compile(rb' lastmodifieddate="[^"]*"')
+#: Sem posições no GEXF, o Gephi sorteia cada nó entre -500 e 500 (tamanho 10).
+#: O layout sai entre -1 e 1 e vai para essa mesma área.
+GEXF_POSITION_SCALE = 500.0
+#: 0,01 unidade do Gephi, abaixo do que se vê na tela. Arredondar reduz, sem
+#: eliminar, a diferença que outra máquina dá nas últimas casas do layout.
+GEXF_POSITION_DECIMALS = 2
 
 
 def load_dtm(path: Path):
@@ -90,6 +99,28 @@ def plot_graph(graph, g, pos, freq, communities, out_path):
     ax.set_title(title)
     ax.axis("off")
     fig.tight_layout(); fig.savefig(out_path, dpi=300); plt.close(fig)
+
+
+def gexf_positions(pos) -> dict[int, dict[str, dict[str, float]]]:
+    """Atributo viz de cada nó, com a posição do layout para o Gephi.
+
+    Args:
+        pos: posição (x, y) de cada nó, entre -1 e 1, a mesma do PNG.
+
+    Returns:
+        {nó: {"position": {"x", "y", "z"}}}, na escala do Gephi, com duas
+        casas e z = 0 (o networkx grava "None" quando falta o z).
+    """
+    return {
+        node: {"position": {"x": _gexf_coordinate(x), "y": _gexf_coordinate(y),
+                            "z": 0.0}}
+        for node, (x, y) in pos.items()
+    }
+
+
+def _gexf_coordinate(value: float) -> float:
+    """Coordenada na escala do Gephi; o + 0.0 troca o -0.0 do round por 0.0."""
+    return round(float(value) * GEXF_POSITION_SCALE, GEXF_POSITION_DECIMALS) + 0.0
 
 
 def write_gexf_without_date(g, out_path: Path) -> None:
@@ -156,7 +187,9 @@ def main() -> int:
     g = build_nx_graph(graph)
     pos = compute_positions(graph, g, args.layout)
     plot_graph(graph, g, pos, graph.frequency, graph.communities, out_dir / "simi_graph.png")
-    # GEXF para abrir no Gephi (atributos: forma, frequência, comunidade; peso nas arestas)
+    # GEXF para abrir no Gephi (atributos: forma, frequência, comunidade; peso
+    # nas arestas; posição do PNG em viz)
+    nx.set_node_attributes(g, gexf_positions(pos), "viz")
     write_gexf_without_date(g, out_dir / "simi_graph.gexf")
     print(f"GEXF para o Gephi: {out_dir / 'simi_graph.gexf'} (layout '{args.layout}')")
 

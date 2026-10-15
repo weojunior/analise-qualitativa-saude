@@ -1,11 +1,12 @@
-"""Testes do run_simi.py: comunidades ausentes sem o python-igraph e GEXF sem data.
+"""Testes do run_simi.py: comunidades sem o python-igraph e o GEXF do Gephi.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
 simi_comparison.json, com a coluna de comunidade vazia no simi_nodes.csv.
+O GEXF sai sem a data do dia e com as posições do layout do PNG.
 O Rscript fica fora do teste. O networkx também, porque o python3 do sistema
 não o tem: o módulo falso guarda os atributos que o run_simi.py passa a cada
-nó e grava esses atributos no GEXF, depois do cabeçalho que o networkx 3.6.1
-grava, com a data do dia no <meta>.
+nó, inclusive os de set_node_attributes, e grava esses atributos no GEXF,
+depois do cabeçalho que o networkx 3.6.1 grava, com a data do dia no <meta>.
 """
 
 from __future__ import annotations
@@ -83,6 +84,14 @@ def _fake_networkx() -> types.ModuleType:
                  "draw_networkx_labels"):
         setattr(fake, name, lambda *args, **kwargs: None)
     fake.spring_layout = lambda g, **kwargs: {n: (0.0, 0.0) for n in g.nodes()}
+
+    def set_node_attributes(g: _FakeGraph, values: dict[int, object],
+                            name: str) -> None:
+        """Como o networkx: values[nó] vira o atributo name do nó."""
+        for node, value in values.items():
+            g.attrs[node][name] = value
+
+    fake.set_node_attributes = set_node_attributes
 
     def write_gexf(g: _FakeGraph, path: Path | BinaryIO) -> None:
         """Como o networkx: aceita caminho ou arquivo binário aberto."""
@@ -242,3 +251,56 @@ def test_main_writes_same_gexf_on_different_days(
 
     # Assert
     assert gexfs[0] == gexfs[1]
+
+
+def _gexf_node_attrs(gexf: str) -> dict[str, dict[str, object]]:
+    """Atributos dos nós que o networkx falso grava depois do <meta>."""
+    return json.loads(gexf.split("  </meta>\n", 1)[1])
+
+
+@pytest.mark.parametrize("pos", [
+    {0: (1.0, -0.5), 1: (0.123456, 0.0)},
+    {0: np.array([1.0, -0.5]), 1: np.array([0.123456, 0.0])},   # spring
+])
+def test_gexf_positions_scales_to_gephi_area_with_two_decimals(
+    run_simi: types.ModuleType, pos: dict[int, object],
+) -> None:
+    # Act
+    viz = run_simi.gexf_positions(pos)
+
+    # Assert: [-1, 1] vai para [-500, 500], a área que o Gephi sorteia
+    assert viz == {
+        0: {"position": {"x": 500.0, "y": -250.0, "z": 0.0}},
+        1: {"position": {"x": 61.73, "y": 0.0, "z": 0.0}},
+    }
+
+
+def test_gexf_positions_writes_negative_zero_as_zero(
+    run_simi: types.ModuleType,
+) -> None:
+    # Act: -0,000001 x 500 arredonda para -0.0
+    viz = run_simi.gexf_positions({0: (-0.000001, 0.5)})
+
+    # Assert: o networkx grava str(x) no GEXF
+    assert str(viz[0]["position"]["x"]) == "0.0"
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_writes_png_layout_positions_to_gexf(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange: guarda as posições que vão para o PNG
+    plotted: dict[int, tuple[float, float]] = {}
+    monkeypatch.setattr(run_simi, "plot_graph",
+                        lambda graph, g, pos, *args: plotted.update(pos))
+
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert: cada nó do GEXF tem a posição do PNG na escala do Gephi
+    attrs = _gexf_node_attrs(
+        (simi / "simi_graph.gexf").read_text(encoding="utf-8"))
+    assert len(plotted) == len(attrs) == 4
+    for node, (x, y) in plotted.items():
+        assert attrs[str(node)]["viz"] == {"position": {
+            "x": round(x * 500, 2), "y": round(y * 500, 2), "z": 0.0}}
