@@ -44,7 +44,8 @@ class PreprocessConfig:
     adverbs_active: bool = True
     unknown_active: bool = True
     min_token_len: int = 1
-    anon_prefix: str | None = None  # tokens com este prefixo (marcadores) viram suplementares
+    #: Tokens fora do léxico com este prefixo (marcadores) viram suplementares.
+    anon_prefix: str | None = None
 
     # ---------------------------------------------------------- carregadores
     @staticmethod
@@ -157,7 +158,8 @@ class Preprocessor:
         return lem
 
     def is_active(self, token: str) -> bool:
-        if self.cfg.anon_prefix and token.startswith(self.cfg.anon_prefix):
+        prefix = self.cfg.anon_prefix
+        if prefix and token.startswith(prefix) and not self.lex.is_known(token):
             return False                       # marcador de anonimização
         if token in self._expr_values:        # expressão preservada = conteúdo
             return True

@@ -5,9 +5,6 @@ entram no CI. Cada forma leva o lema e o tipo que tem no ``lexique_pt`` do
 labiia_lex 1.0.9 (conferido em 15/10/2026), e as chaves seguem o ``key.cfg``.
 Por isso "pós" vira o lema "pó", "estar" é suplementar e as letras soltas
 "h" e "x" também.
-
-Os casos marcados com ``xfail`` estrito descrevem o comportamento desejado para
-os defeitos achados em 15/10/2026. A correção remove a marca.
 """
 
 from __future__ import annotations
@@ -74,10 +71,6 @@ USER_EXPRESSIONS: dict[tuple[str, ...], str] = {
     ("dor", "abdominal", "aguda"): "dor_abdominal_aguda",
 }
 
-ANON_REASON = (
-    "Defeito: o prefixo de anonimização torna suplementares palavras do "
-    "léxico, como 'anonimato'."
-)
 
 
 @pytest.fixture
@@ -275,13 +268,20 @@ def test_active_lemmas_anon_prefix_drops_markers(
     assert lemmas == expected
 
 
-@pytest.mark.xfail(strict=True, reason=ANON_REASON)
 def test_active_lemmas_anon_prefix_keeps_lexicon_words(lexique: Lexique) -> None:
     # Act
     lemmas = _active(lexique, "o anonimato e a anonmae", anon_prefix="anon")
 
     # Assert
     assert lemmas == ["anonimato"]
+
+
+def test_active_lemmas_anon_prefix_drops_underscore_marker(lexique: Lexique) -> None:
+    # Act
+    lemmas = _active(lexique, "anon_mae falou", anon_prefix="anon")
+
+    # Assert
+    assert lemmas == ["falar"]
 
 
 # ------------------------------------------------------------ carregadores
