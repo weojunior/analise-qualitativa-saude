@@ -50,6 +50,11 @@ Python, sem o cruzamento com o `CHD.R`, e a distância de Labbé é pulada com
 aviso. Se o corpus não tiver uma variável de grupo no metadata, a etapa de Labbé
 também é pulada com aviso, sem quebrar o fluxo.
 
+Os Rscripts só rodam com o R instalado. Com a pasta encontrada e sem o `Rscript`
+no `PATH`, a CHD também roda só em Python, e a distância de Labbé termina com
+mensagem de falha em vez de ser pulada. O efeito nas demais etapas está no
+`README.md`, na seção "Atalho: pipeline completo num comando".
+
 ## Verificação
 
 Um teste de fumaça com o corpus sintético que acompanha o repositório:
