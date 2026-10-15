@@ -6,7 +6,8 @@ estrutura lexical estabiliza, e compara com a saturação temática declarada.
 
 Indicadores por passo k (primeiros k grupos):
   - proporção de formas ativas NOVAS (estabilização do vocabulário relevante);
-  - estabilidade da CHD: índice de Rand ajustado entre o passo k-1 e o k, nas UCEs comuns;
+  - estabilidade da CHD: índice de Rand ajustado entre o passo k-1 e o k, nas UCEs
+    classificadas nos dois passos (a classe 0 fica fora);
   - sobreposição (Jaccard) das principais formas características entre k-1 e k;
   - cobertura das categorias temáticas (sementes editáveis abaixo).
 
@@ -49,6 +50,8 @@ CATEGORIAS = {
 THR_NEW_RATIO = 0.05
 THR_ARI = 0.80
 THR_JACCARD = 0.80
+# Menor número de UCEs comuns para o Rand da CHD entre dois passos
+MIN_COMMON_UCES = 5
 
 
 def load(prepared: Path):
@@ -86,6 +89,28 @@ def step_state(matrix, forms, uce_ids, groups, chosen, min_freq, n_classes, topn
     return vocab, assign, charset
 
 
+def _chd_ari(prev_assign: dict[str, int], assign: dict[str, int]) -> float:
+    """Rand ajustado da CHD entre dois passos, nas UCEs classificadas nos dois.
+
+    A classe 0 (UCE sem forma, fora da classificação) não é classe, e a UCE que
+    está nela em um dos passos fica fora da comparação.
+
+    Args:
+        prev_assign: classe de cada UCE no passo anterior.
+        assign: classe de cada UCE no passo atual.
+
+    Returns:
+        O Rand ajustado em 4 casas, ou NaN com menos de ``MIN_COMMON_UCES``
+        UCEs classificadas nos dois passos.
+    """
+    common = [u for u, c in prev_assign.items() if c > 0 and assign.get(u, 0) > 0]
+    if len(common) < MIN_COMMON_UCES:
+        return np.nan
+    a = [prev_assign[u] for u in common]
+    b = [assign[u] for u in common]
+    return round(float(adjusted_rand_score(a, b)), 4)
+
+
 def metrics_for_ordering(matrix, forms, uce_ids, groups, order, min_freq, n_classes, topn):
     rows = []
     prev = None
@@ -103,11 +128,7 @@ def metrics_for_ordering(matrix, forms, uce_ids, groups, order, min_freq, n_clas
             new = vocab - prev["vocab_set"]
             rec["novas"] = len(new)
             rec["new_ratio"] = round(len(new) / max(len(vocab), 1), 4)
-            common = [u for u in prev["assign"] if u in assign]
-            if len(common) >= 5 and prev["assign"] and assign:
-                a = [prev["assign"][u] for u in common]
-                b = [assign[u] for u in common]
-                rec["chd_ari"] = round(float(adjusted_rand_score(a, b)), 4)
+            rec["chd_ari"] = _chd_ari(prev["assign"], assign)
             if prev["charset"] and charset:
                 inter = len(prev["charset"] & charset)
                 union = len(prev["charset"] | charset)

@@ -522,6 +522,8 @@ def chd_stability(
     Roda a CHD em ``n_runs`` subamostras e mede com que frequência pares de UCEs
     da MESMA classe de referência continuam juntos (within) versus pares de
     classes diferentes (between). within alto e between baixo => classes estáveis.
+    A classe 0 (UCE sem forma, fora da classificação) não é classe: a UCE nela
+    fica fora dos pares na referência e na rodada em que saiu.
     """
     rng = np.random.RandomState(seed)
     n = dtm.shape[0]
@@ -532,20 +534,21 @@ def chd_stability(
         idx = np.sort(rng.choice(n, size=min(size, n), replace=False))
         res = run_chd(dtm[idx], forms, [uce_ids[i] for i in idx],
                       n_classes=n_classes, relocate=True)
-        present = np.zeros(n, dtype=bool)
-        present[idx] = True
         labels = np.full(n, -1)
         labels[idx] = res.assignments
-        po = np.outer(present, present)
+        classified = labels > 0  # na subamostra e fora da classe 0
+        po = np.outer(classified, classified)
         copresent += po
         coassoc += ((labels[:, None] == labels[None, :]) & po).astype(np.float32)
 
     triu = np.triu_indices(n, 1)
     with np.errstate(divide="ignore", invalid="ignore"):
         rates = np.where(copresent > 0, coassoc / np.maximum(copresent, 1), np.nan)
-    same = assignments[:, None] == assignments[None, :]
-    within = float(np.nanmean(rates[triu][same[triu]]))
-    between = float(np.nanmean(rates[triu][~same[triu]]))
+    same = (assignments[:, None] == assignments[None, :])[triu]
+    in_reference = assignments > 0
+    compared = np.outer(in_reference, in_reference)[triu]
+    within = float(np.nanmean(rates[triu][same & compared]))
+    between = float(np.nanmean(rates[triu][~same & compared]))
     return {
         "n_runs": n_runs,
         "subsample": subsample,
