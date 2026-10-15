@@ -1,6 +1,7 @@
-"""Testes do run_afc_spec.py: especificidades sem forma específica e AFC pulada.
+"""Testes do run_afc_spec.py: especificidades, AFC das classes e AFC por variável.
 
-A AFC é pulada quando a CHD fica com uma classe.
+A AFC das classes é pulada quando a CHD fica com uma classe. A AFC por
+variável roda sempre e pula a variável com menos de 3 modalidades.
 """
 
 from __future__ import annotations
@@ -57,17 +58,23 @@ def _fake_run_r_ca_one_class(
     return subprocess.CompletedProcess([script], 127, "", "")
 
 
-def _write_prepared(prepared: Path, classes: list[int]) -> None:
+def _write_prepared(
+    prepared: Path,
+    classes: list[int],
+    forms: list[str] = FORMS,
+    rows: list[list[int]] = DTM_ROWS,
+    temas: list[str] = TEMAS,
+) -> None:
     """Grava o dtm.csv e o chd/chd_classes.csv de um estudo mínimo."""
-    uce_ids = [f"G{i:02d}__uce0000" for i in range(len(DTM_ROWS))]
-    lines = [";".join(["uce_id", *FORMS])]
-    lines += [";".join([u, *map(str, row)]) for u, row in zip(uce_ids, DTM_ROWS)]
+    uce_ids = [f"G{i:02d}__uce0000" for i in range(len(rows))]
+    lines = [";".join(["uce_id", *forms])]
+    lines += [";".join([u, *map(str, row)]) for u, row in zip(uce_ids, rows)]
     (prepared / "dtm.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
     chd = prepared / "chd"
     chd.mkdir()
     meta = ["uce_id;uci_id;tema;n_tokens;n_active;classe_py;classe_r"]
     meta += [f"{u};{u[:3]};{t};10;5;{c};{c}"
-             for u, t, c in zip(uce_ids, TEMAS, classes)]
+             for u, t, c in zip(uce_ids, temas, classes)]
     (chd / "chd_classes.csv").write_text("\n".join(meta) + "\n", encoding="utf-8")
 
 
@@ -172,3 +179,167 @@ def test_do_afc_with_r_reference_merges_r_inertia(
         "eixo", "autovalor_py", "inercia_pct_py", "autovalor_r", "inercia_pct_r",
     ]
     assert afc_cmp["inertia_pct_r"] == [60.0, 40.0]
+
+
+#: Estudo mínimo com a variável tema em três modalidades.
+VAR_FORMS = ["comida", "enjoo", "sonda", "familia"]
+VAR_DTM_ROWS = [
+    [1, 0, 1, 0], [1, 0, 0, 0], [0, 1, 0, 0],
+    [0, 1, 1, 0], [0, 0, 0, 1], [1, 0, 0, 1],
+]
+VAR_TEMAS = ["alimentacao", "alimentacao", "sintomas", "sintomas",
+             "familia", "familia"]
+FULL_PLANE_WARNING = "o plano explica 100% por construção (3 modalidades)"
+#: Arquivos que a AFC por variável grava em afc_spec/ para a variável tema.
+VAR_AFC_FILES = {
+    "_afc_var_tema_table.csv", "afc_var_tema_coords_forms.csv",
+    "afc_var_tema_coords_modalidades.csv", "afc_var_tema_inertia.csv",
+    "afc_var_tema_inertia_r.csv", "afc_var_tema_plane.png",
+}
+
+
+def test_afc_var_skip_reason_with_two_modalities_returns_reason() -> None:
+    # Act
+    reason = run_afc_spec.afc_var_skip_reason(["A", "A", "B", "B"])
+
+    # Assert
+    assert reason is not None
+    assert "pelo menos 3" in reason
+
+
+def test_afc_var_skip_reason_with_three_modalities_returns_none() -> None:
+    # Act
+    reason = run_afc_spec.afc_var_skip_reason(VAR_TEMAS)
+
+    # Assert
+    assert reason is None
+
+
+@pytest.mark.parametrize(
+    ("n_modalities", "expected"), [(3, FULL_PLANE_WARNING), (4, None)],
+    ids=["tres_modalidades", "quatro_modalidades"],
+)
+def test_afc_var_warning_flags_only_three_modalities(
+    n_modalities: int, expected: str | None,
+) -> None:
+    # Act
+    warning = run_afc_spec.afc_var_warning(n_modalities)
+
+    # Assert
+    assert warning == expected
+
+
+def _do_afc_by_variable(
+    monkeypatch: pytest.MonkeyPatch, out_dir: Path, meta: pd.DataFrame,
+) -> dict:
+    """Roda o do_afc_by_variable sobre o estudo de três modalidades."""
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+    dtm = np.array(VAR_DTM_ROWS, dtype=np.int8)
+    return run_afc_spec.do_afc_by_variable(
+        dtm, VAR_FORMS, meta, list(meta.columns), out_dir)
+
+
+def test_do_afc_by_variable_with_three_modalities_writes_outputs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _do_afc_by_variable(monkeypatch, tmp_path, pd.DataFrame({"tema": VAR_TEMAS}))
+
+    # Assert
+    assert {p.name for p in tmp_path.iterdir()} == VAR_AFC_FILES
+
+
+def test_do_afc_by_variable_writes_modality_coordinates(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _do_afc_by_variable(monkeypatch, tmp_path, pd.DataFrame({"tema": VAR_TEMAS}))
+
+    # Assert
+    coords = pd.read_csv(tmp_path / "afc_var_tema_coords_modalidades.csv",
+                         sep=";", index_col=0)
+    assert sorted(coords.index) == ["alimentacao", "familia", "sintomas"]
+
+
+def test_do_afc_by_variable_compares_inertia_with_r(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    cmp = _do_afc_by_variable(
+        monkeypatch, tmp_path, pd.DataFrame({"tema": VAR_TEMAS}))
+
+    # Assert
+    assert cmp["tema"]["inertia_pct_r"] == [60.0, 40.0]
+
+
+def test_do_afc_by_variable_with_three_modalities_records_warning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    cmp = _do_afc_by_variable(
+        monkeypatch, tmp_path, pd.DataFrame({"tema": VAR_TEMAS}))
+
+    # Assert
+    assert cmp["tema"]["aviso"] == FULL_PLANE_WARNING
+
+
+def test_do_afc_by_variable_with_two_modalities_records_skip(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    meta = pd.DataFrame({"lote": ["A", "A", "A", "B", "B", "B"]})
+
+    # Act
+    cmp = _do_afc_by_variable(monkeypatch, tmp_path, meta)
+
+    # Assert
+    assert cmp["lote"]["pulada"] is True
+    assert "2 modalidades" in cmp["lote"]["motivo"]
+
+
+def test_do_afc_by_variable_with_two_modalities_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    meta = pd.DataFrame({"lote": ["A", "A", "A", "B", "B", "B"]})
+
+    # Act
+    _do_afc_by_variable(monkeypatch, tmp_path, meta)
+
+    # Assert
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.fixture
+def one_class_three_modalities(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> Path:
+    """Estudo de uma classe na CHD, tema com três modalidades e o R imitado."""
+    _write_prepared(tmp_path, classes=[1] * len(VAR_DTM_ROWS), forms=VAR_FORMS,
+                    rows=VAR_DTM_ROWS, temas=VAR_TEMAS)
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+    monkeypatch.setattr(sys, "argv",
+                        ["run_afc_spec.py", "--prepared", str(tmp_path)])
+    return tmp_path
+
+
+def test_main_with_one_class_runs_afc_by_variable(
+    one_class_three_modalities: Path,
+) -> None:
+    # Act
+    run_afc_spec.main()
+
+    # Assert
+    out_dir = one_class_three_modalities / "afc_spec"
+    cmp = json.loads((out_dir / "afc_spec_comparison.json").read_text(encoding="utf-8"))
+    assert "inertia_pct_py" in cmp["afc_por_variavel"]["tema"]
+
+
+def test_main_with_three_modalities_prints_full_plane_warning(
+    one_class_three_modalities: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    run_afc_spec.main()
+
+    # Assert
+    assert FULL_PLANE_WARNING in capsys.readouterr().out

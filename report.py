@@ -2,8 +2,9 @@
 """Gera um relatório HTML consolidado a partir da pasta de saída de um estudo.
 
 Reúne diagnóstico, CHD (classes, palavras características, segmentos típicos),
-AFC, especificidades, similitude, LDA, emoções, nuvem, n-gramas, YAKE e KWIC,
-com as figuras embutidas (base64). Seções sem arquivos são omitidas.
+AFC, especificidades, AFC por variável, similitude, LDA, emoções, nuvem,
+n-gramas, YAKE e KWIC, com as figuras embutidas (base64). Seções sem arquivos
+são omitidas.
 
 Uso: python report.py --prepared OUT_DIR
 """
@@ -118,9 +119,11 @@ def build_report(out_dir: Path) -> Path:
     afc = out_dir / "afc_spec"
     specs = [s for s in sorted(afc.glob("specificities_*.csv"))
              if not s.name.endswith("_r.csv")]
-    afc_skip = ((_read_json(afc / "afc_spec_comparison.json") or {})
-                .get("afc", {}).get("motivo"))
-    if (afc / "afc_inertia.csv").exists() or specs:
+    afc_cmp = _read_json(afc / "afc_spec_comparison.json") or {}
+    afc_skip = afc_cmp.get("afc", {}).get("motivo")
+    var_afcs = {var: c for var, c in afc_cmp.get("afc_por_variavel", {}).items()
+                if not c.get("pulada")}
+    if (afc / "afc_inertia.csv").exists() or specs or var_afcs:
         parts.append("<h2>3. Análise Fatorial de Correspondência e especificidades</h2>")
         if afc_skip:
             parts.append(f"<p class='warn'>AFC não calculada: {afc_skip}.</p>")
@@ -132,6 +135,16 @@ def build_report(out_dir: Path) -> Path:
         for spec in specs:
             parts.append(f"<h3>Especificidades: {spec.stem.replace('specificities_','')}</h3>")
             parts.append(_table(spec, maxrows=40))
+        for var, c in var_afcs.items():
+            prefix = f"afc_var_{var}"
+            parts.append(f"<h3>AFC por variável: {var}</h3>")
+            if c.get("aviso"):
+                parts.append(f"<p class='warn'>Aviso: {c['aviso']}.</p>")
+            parts.append(_table(afc / f"{prefix}_inertia.csv"))
+            parts.append(_img(afc / f"{prefix}_plane.png", f"plano fatorial de {var}"))
+            parts.append(_table(
+                afc / f"{prefix}_coords_modalidades.csv", maxrows=20,
+                query=lambda df: df.rename(columns={df.columns[0]: "modalidade"})))
 
     # --- similitude ---
     simi = out_dir / "simi"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Parte 3: AFC (classes x formas) + especificidades por variável, Python x R.
+"""Parte 3: AFC (classes x formas), especificidades e AFC por variável, Python x R.
 
 Pré-requisito: ter rodado a Parte 2 (run_chd.py) -- usa chd/chd_classes.csv.
 
@@ -11,10 +11,18 @@ Saídas em OUT_DIR/afc_spec/:
     afc_inertia.csv                                 autovalores e % de inércia (Py x R)
     afc_plane.png                                   plano fatorial (classes + formas)
     specificities_<var>.csv                         especificidades por modalidade (Py)
+    afc_var_<var>_coords_forms.csv /
+    afc_var_<var>_coords_modalidades.csv            AFC formas x modalidades
+    afc_var_<var>_inertia.csv                       autovalores e % de inércia (Py x R)
+    afc_var_<var>_plane.png                         plano (modalidades + formas)
     afc_spec_comparison.json                        cruzamento Python x R
 
-Com menos de 2 classes na CHD, a AFC é pulada (o motivo vai para o
-afc_spec_comparison.json) e só as especificidades são calculadas.
+Com menos de 2 classes na CHD, a AFC das classes é pulada (o motivo vai para o
+afc_spec_comparison.json) e as outras análises seguem. A AFC por variável usa
+as mesmas variáveis das especificidades, roda qualquer que seja o número de
+classes e pula a variável com menos de 3 modalidades. Com exatamente 3, o
+plano dos eixos 1 e 2 explica 100% da inércia por construção, e o aviso sai no
+console e no json.
 """
 
 from __future__ import annotations
@@ -47,6 +55,12 @@ R_DIR = Path(__file__).resolve().parent / "r"
 META_NON_VARS = {"uce_id", "uci_id", "n_tokens", "n_active", "classe_py", "classe_r"}
 #: A AFC de k classes tem no máximo k - 1 eixos: com uma classe não há eixo.
 MIN_CLASSES_AFC = 2
+#: Com 2 modalidades a AFC por variável tem um eixo só e não forma plano.
+MIN_MODALITIES_AFC_VAR = 3
+#: Com 3 modalidades há 2 eixos, e o plano guarda toda a inércia.
+FULL_PLANE_MODALITIES = 3
+FULL_PLANE_WARNING = (f"o plano explica 100% por construção "
+                      f"({FULL_PLANE_MODALITIES} modalidades)")
 
 
 def afc_skip_reason(assignments: np.ndarray) -> str | None:
@@ -64,6 +78,39 @@ def afc_skip_reason(assignments: np.ndarray) -> str | None:
         return None
     return (f"a CHD tem {n_present} classe, e a AFC precisa de pelo menos "
             f"{MIN_CLASSES_AFC}")
+
+
+def afc_var_skip_reason(labels: list[str]) -> str | None:
+    """Diz por que a AFC de uma variável não pode rodar.
+
+    Args:
+        labels: modalidade da variável em cada UCE.
+
+    Returns:
+        O motivo, quando a variável tem menos de ``MIN_MODALITIES_AFC_VAR``
+        modalidades; senão None.
+    """
+    n_modalities = len(set(labels))
+    if n_modalities >= MIN_MODALITIES_AFC_VAR:
+        return None
+    noun = "modalidade" if n_modalities == 1 else "modalidades"
+    return (f"a variável tem {n_modalities} {noun}, e a AFC por variável "
+            f"precisa de pelo menos {MIN_MODALITIES_AFC_VAR}")
+
+
+def afc_var_warning(n_modalities: int) -> str | None:
+    """Avisa quando o plano fatorial guarda toda a inércia por construção.
+
+    Args:
+        n_modalities: número de modalidades da variável.
+
+    Returns:
+        ``FULL_PLANE_WARNING`` com exatamente ``FULL_PLANE_MODALITIES``
+        modalidades; senão None.
+    """
+    if n_modalities == FULL_PLANE_MODALITIES:
+        return FULL_PLANE_WARNING
+    return None
 
 
 def load_dtm(path: Path):
@@ -88,6 +135,48 @@ def do_afc(dtm, forms, assignments, n_classes, out_dir) -> dict:
     col_labels = [f"classe{c}" for c in range(1, n_classes + 1)]
     return _run_afc(table, row_labels, col_labels, out_dir, prefix="afc",
                     col_kind="classes", title="AFC das classes (formas + classes)")
+
+
+def do_afc_by_variable(
+    dtm: np.ndarray,
+    forms: list[str],
+    meta: pd.DataFrame,
+    variables: list[str],
+    out_dir: Path,
+) -> dict:
+    """Roda a AFC formas x modalidades de cada variável.
+
+    A variável com menos de ``MIN_MODALITIES_AFC_VAR`` modalidades é pulada e
+    fica só nas especificidades.
+
+    Args:
+        dtm: matriz UCE x formas.
+        forms: formas, na ordem das colunas da ``dtm``.
+        meta: uma coluna por variável, com as UCEs na ordem das linhas da ``dtm``.
+        variables: variáveis a analisar.
+        out_dir: pasta de saída.
+
+    Returns:
+        Por variável, a inércia conferida com o R, o número de modalidades e
+        o aviso do plano, ou o motivo de a variável ter sido pulada.
+    """
+    cmp: dict = {}
+    for var in variables:
+        labels = meta[var].astype(str).tolist()
+        skip_reason = afc_var_skip_reason(labels)
+        if skip_reason:
+            cmp[var] = {"pulada": True, "motivo": skip_reason}
+            continue
+        table, parts = build_form_part_table(dtm.astype(float), labels, forms)
+        var_cmp = _run_afc(table, forms, parts, out_dir, prefix=f"afc_var_{var}",
+                           col_kind="modalidades",
+                           title=f"AFC por variável: {var} (formas + modalidades)")
+        var_cmp["n_modalidades"] = len(parts)
+        warning = afc_var_warning(len(parts))
+        if warning:
+            var_cmp["aviso"] = warning
+        cmp[var] = var_cmp
+    return cmp
 
 
 def _run_afc(
@@ -242,6 +331,22 @@ def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
     return cmp
 
 
+def _print_afc_by_variable(var_afc_cmp: dict) -> None:
+    """Mostra no console a inércia, o aviso ou o motivo de cada variável."""
+    for var, c in var_afc_cmp.items():
+        if c.get("pulada"):
+            print(f">>> AFC por variável pulada em {var}: {c['motivo']}. "
+                  f"A variável fica só nas especificidades.")
+            continue
+        print(f"  {var}: {c['n_modalidades']} modalidades, "
+              f"inércia % Python {c['inertia_pct_py']}")
+        if "inertia_pct_r" in c:
+            print(f"    inércia % R(ca) {c['inertia_pct_r']} "
+                  f"(maior diferença {c['max_abs_diff_inertia_pct']} pp)")
+        if "aviso" in c:
+            print(f"    Aviso: {c['aviso']}.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="AFC + especificidades (Python x R)")
     parser.add_argument("--prepared", required=True)
@@ -283,8 +388,13 @@ def main() -> int:
         print(f"  {var}: correlação Py x R = {c['pearson_py_vs_r']}, "
               f"concordância de sinal = {c['sign_agreement']} (n={c['n_compared']})")
 
+    print(f"AFC por variável (formas x modalidades): {var_cols}")
+    var_afc_cmp = do_afc_by_variable(dtm_vals, forms, meta, var_cols, out_dir)
+    _print_afc_by_variable(var_afc_cmp)
+
     (out_dir / "afc_spec_comparison.json").write_text(
-        json.dumps({"afc": afc_cmp, "specificities": spec_cmp}, ensure_ascii=False, indent=2),
+        json.dumps({"afc": afc_cmp, "specificities": spec_cmp,
+                    "afc_por_variavel": var_afc_cmp}, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     print(f"\nResultados em {out_dir}/")
