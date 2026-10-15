@@ -62,7 +62,8 @@ def do_ngrams(prepared, out_dir, lexique, ucis, info, n):
     rows = [{"ngrama": " ".join(g), "frequencia": c} for g, c in counts.most_common(200)]
     label = {2: "bigramas", 3: "trigramas"}.get(n, f"{n}-gramas")
     path = out_dir / f"{label}.csv"
-    pd.DataFrame(rows).to_csv(path, sep=";", index=False, encoding="utf-8")
+    pd.DataFrame(rows, columns=["ngrama", "frequencia"]).to_csv(
+        path, sep=";", index=False, encoding="utf-8")
     print(f"{label.capitalize()} -> {path}")
     for r in rows[:12]:
         print(f"  {r['frequencia']:4d}  {r['ngrama']}")
@@ -110,7 +111,8 @@ def do_yake(prepared, out_dir, processor, ucis, info, n):
                                  stopwords=surface_stops)
     rows = [{"expressao": k, "score_yake": round(s, 4)} for k, s in kws]
     path = out_dir / "yake_keyphrases.csv"
-    pd.DataFrame(rows).to_csv(path, sep=";", index=False, encoding="utf-8")
+    pd.DataFrame(rows, columns=["expressao", "score_yake"]).to_csv(
+        path, sep=";", index=False, encoding="utf-8")
     print(f"YAKE (menor score = mais relevante) -> {path}")
     for r in rows[:15]:
         print(f"  {r['score_yake']:.4f}  {r['expressao']}")
