@@ -30,6 +30,9 @@ from labiialex_pipeline import extras  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.tokenize import tokenize  # noqa: E402
 
+#: Com menos de 2 colunas a figura do heatmap fica mais estreita que o título.
+HEATMAP_MIN_COLUMNS = 2
+
 
 def _load(prepared: Path):
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
@@ -91,7 +94,8 @@ def do_heatmap(prepared, out_dir, top):
     assignments = np.array([int(meta.loc[u, "classe_py"]) for u in uce_ids])
     n_classes = int(assignments.max())
     mat, rows, cols = extras.form_class_proportions(dtm, assignments, forms, n_classes, top=top)
-    fig, ax = plt.subplots(figsize=(1.4 * n_classes + 2, 0.32 * len(rows) + 1))
+    width = 1.4 * max(n_classes, HEATMAP_MIN_COLUMNS) + 2
+    fig, ax = plt.subplots(figsize=(width, 0.32 * len(rows) + 1))
     im = ax.imshow(mat, aspect="auto", cmap="YlOrRd")
     ax.set_xticks(range(n_classes)); ax.set_xticklabels(cols)
     ax.set_yticks(range(len(rows))); ax.set_yticklabels(rows, fontsize=8)

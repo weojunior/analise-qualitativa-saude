@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -216,3 +217,29 @@ def test_build_report_with_class_afc_names_class_column(tmp_path: Path) -> None:
     section = html.split(CLASSES_HEADING, 1)[1]
     assert "<th>classe</th>" in section
     assert "Unnamed" not in section
+
+
+REPO_ROOT = Path(report.__file__).resolve().parent
+
+
+def _footer(out_dir: Path) -> str:
+    """Devolve o último parágrafo do relatório, que é o rodapé."""
+    html = report.build_report(out_dir).read_text(encoding="utf-8")
+    return html.rsplit("<p", 1)[1]
+
+
+def test_build_report_footer_points_to_existing_guide(tmp_path: Path) -> None:
+    # Act
+    guides = re.findall(r"[\w-]+\.md", _footer(tmp_path))
+
+    # Assert
+    assert guides
+    assert all((REPO_ROOT / g).exists() for g in guides), guides
+
+
+def test_build_report_footer_names_pipeline(tmp_path: Path) -> None:
+    # Act
+    footer = _footer(tmp_path)
+
+    # Assert
+    assert "pipeline análise-qualitativa-saúde" in footer

@@ -38,6 +38,10 @@ _FALLBACK_RSCRIPTS = (
 )
 DEFAULT_RSCRIPTS = Path(os.environ.get("LABIIALEX_RSCRIPTS", str(_FALLBACK_RSCRIPTS)))
 R_DRIVER = Path(__file__).resolve().parent / "r" / "chd_reference.R"
+#: O CHD.R do IRaMuTeQ faz ao menos uma divisão: não devolve menos de 2 classes.
+MIN_CLASSES_R_REFERENCE = 2
+#: A estabilidade compara pares de UCEs de classes diferentes: precisa de 2.
+MIN_CLASSES_STABILITY = 2
 
 
 def load_dtm(dtm_path: Path) -> tuple[sparse.csr_matrix, list[str], list[str]]:
@@ -47,6 +51,38 @@ def load_dtm(dtm_path: Path) -> tuple[sparse.csr_matrix, list[str], list[str]]:
     forms = list(frame.columns[1:])
     values = frame.iloc[:, 1:].to_numpy(dtype=np.int8)
     return sparse.csr_matrix(values), forms, uce_ids
+
+
+def r_reference_skip_reason(n_classes: int) -> str | None:
+    """Diz por que a CHD de referência do R não serve para o alvo pedido.
+
+    Args:
+        n_classes: número de classes pedido em ``--n-classes``.
+
+    Returns:
+        O motivo, quando o alvo tem menos de ``MIN_CLASSES_R_REFERENCE``
+        classes; senão None.
+    """
+    if n_classes >= MIN_CLASSES_R_REFERENCE:
+        return None
+    return (f"o alvo é {n_classes} classe, e o CHD.R do IRaMuTeQ divide o corpus "
+            f"em pelo menos {MIN_CLASSES_R_REFERENCE}")
+
+
+def stability_skip_reason(n_classes: int) -> str | None:
+    """Diz por que a estabilidade da CHD não pode ser medida.
+
+    Args:
+        n_classes: número de classes que a CHD em Python formou.
+
+    Returns:
+        O motivo, quando há menos de ``MIN_CLASSES_STABILITY`` classes;
+        senão None.
+    """
+    if n_classes >= MIN_CLASSES_STABILITY:
+        return None
+    return (f"a CHD tem {n_classes} classe, e a estabilidade compara pares de "
+            f"classes diferentes, o que pede pelo menos {MIN_CLASSES_STABILITY}")
 
 
 def run_r_reference(
@@ -98,8 +134,12 @@ def main() -> int:
     )
     print(f"[Python] {result.n_classes} classes: {result.class_sizes}")
 
-    print("[R] CHD.R canônico do IRaMuTeQ (referência) ...")
-    r_map = run_r_reference(Path(args.rscripts), dtm_path, args.n_classes, out_dir)
+    r_skip = r_reference_skip_reason(args.n_classes)
+    r_map = None
+    if r_skip is None:
+        print("[R] CHD.R canônico do IRaMuTeQ (referência) ...")
+        r_map = run_r_reference(Path(args.rscripts), dtm_path, args.n_classes,
+                                out_dir)
 
     # ----- tabela de classes (join com metadados) -----
     meta_path = prepared / "uce_meta.csv"
@@ -166,6 +206,11 @@ def main() -> int:
     # ----- comparação Python x R -----
     # ----- avisos estatísticos -----
     warnings: list[str] = []
+    if r_skip is not None:
+        warnings.append(f"Referência R pulada: {r_skip}.")
+    stab_skip = stability_skip_reason(result.n_classes) if args.stability else None
+    if stab_skip is not None:
+        warnings.append(f"Estabilidade pulada: {stab_skip}.")
     if result.n_classes < args.n_classes:
         warnings.append(f"Atingiu {result.n_classes} de {args.n_classes} classes pedidas "
                         "(as demais não eram divisíveis com o tamanho mínimo).")
@@ -205,7 +250,9 @@ def main() -> int:
     else:
         comparison["r_reference"] = None
 
-    if args.stability:
+    if stab_skip is not None:
+        comparison["stability"] = None
+    elif args.stability:
         print("[Python] Estimando estabilidade das classes por subamostragem ...")
         stab = chd_stability(dtm, forms, uce_ids, result.assignments,
                              n_classes=args.n_classes, min_class_size=args.min_class_size)
