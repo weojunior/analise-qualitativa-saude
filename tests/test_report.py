@@ -261,6 +261,19 @@ def _simi_section(out_dir: Path, nodes: str, comparison: dict) -> str:
     return section.split("<p class='muted'>Gerado", 1)[0]
 
 
+SIMI_NODES = "forma;frequencia;comunidade\ncomida;3;0\nsonda;2;1\n"
+
+
+def _louvain_comparison(modularity: float, stability: float,
+                        restarts_best: int) -> dict:
+    """Monta o simi_comparison.json de uma detecção com 20 reinícios."""
+    return {"index": "cooccurrence", "n_communities": 2,
+            "community_algorithm": "louvain", "community_restarts": 20,
+            "community_restarts_best": restarts_best,
+            "community_modularity": modularity,
+            "community_stability": stability, "community_warning": None}
+
+
 def test_build_report_without_igraph_shows_missing_communities(
     tmp_path: Path,
 ) -> None:
@@ -283,14 +296,71 @@ def test_build_report_with_communities_shows_count_and_table(
     tmp_path: Path,
 ) -> None:
     # Arrange
-    nodes = "forma;frequencia;comunidade\ncomida;3;0\nsonda;2;1\n"
-    comparison = {"index": "cooccurrence", "n_communities": 2,
-                  "community_algorithm": "louvain", "community_warning": None}
+    comparison = _louvain_comparison(0.6773, 0.65, 13)
 
     # Act
-    section = _simi_section(tmp_path, nodes, comparison)
+    section = _simi_section(tmp_path, SIMI_NODES, comparison)
 
     # Assert
     assert "2 comunidades; índice 'cooccurrence'." in section
     assert "formas (top)" in section
     assert "class='warn'" not in section
+
+
+@pytest.mark.parametrize(
+    ("modularity", "stability", "restarts_best", "expected"),
+    [(0.6773, 0.65, 13, "modularidade 0,6773, estabilidade 0,65 (13 de 20)"),
+     (0.5, 1.0, 20, "modularidade 0,5, estabilidade 1 (20 de 20)")],
+    ids=["corpus_synth", "todos_os_reinicios"],
+)
+def test_build_report_with_communities_shows_modularity_and_stability(
+    tmp_path: Path, modularity: float, stability: float, restarts_best: int,
+    expected: str,
+) -> None:
+    # Arrange
+    comparison = _louvain_comparison(modularity, stability, restarts_best)
+
+    # Act
+    section = _simi_section(tmp_path, SIMI_NODES, comparison)
+
+    # Assert
+    assert (f"<p class='muted'>Louvain, melhor de 20 reinícios: {expected}.</p>"
+            in section)
+
+
+def test_build_report_without_igraph_omits_modularity_and_stability(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    nodes = "forma;frequencia;comunidade\ncomida;3;\nsonda;2;\n"
+    comparison = {"index": "cooccurrence", "n_communities": None,
+                  "community_algorithm": "ausente", "community_restarts": 0,
+                  "community_restarts_best": 0, "community_modularity": None,
+                  "community_stability": None,
+                  "community_warning": MISSING_WARNING}
+
+    # Act
+    section = _simi_section(tmp_path, nodes, comparison)
+
+    # Assert
+    assert "modularidade" not in section
+    assert "estabilidade" not in section
+
+
+def test_build_report_without_edges_omits_modularity_and_stability(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    nodes = "forma;frequencia;comunidade\ncomida;3;0\n"
+    comparison = {"index": "cooccurrence", "n_communities": 1,
+                  "community_algorithm": "nenhum", "community_restarts": 0,
+                  "community_restarts_best": 0, "community_modularity": None,
+                  "community_stability": None, "community_warning": None}
+
+    # Act
+    section = _simi_section(tmp_path, nodes, comparison)
+
+    # Assert
+    assert "1 comunidades; índice 'cooccurrence'." in section
+    assert "modularidade" not in section
+    assert "estabilidade" not in section
