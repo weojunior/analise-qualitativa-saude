@@ -14,9 +14,13 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import sys
 from pathlib import Path
 
 import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from labiialex_pipeline.similitude import COMMUNITY_ALGORITHM  # noqa: E402
 
 CSS = """
 body{font-family:-apple-system,Helvetica,Arial,sans-serif;max-width:980px;margin:24px auto;
@@ -66,6 +70,11 @@ def _img(path: Path, alt: str = "") -> str:
         return ""
     data = base64.b64encode(path.read_bytes()).decode("ascii")
     return f'<img src="data:image/png;base64,{data}" alt="{alt}">'
+
+
+def _decimal(value: float) -> str:
+    """Escreve o número com vírgula decimal e sem zeros à direita."""
+    return f"{value:g}".replace(".", ",")
 
 
 def build_report(out_dir: Path) -> Path:
@@ -160,6 +169,14 @@ def build_report(out_dir: Path) -> Path:
         else:
             parts.append(f"<p class='muted'>{scmp.get('n_communities','?')} "
                          f"comunidades; índice '{scmp.get('index','?')}'.</p>")
+        # sem arestas ("nenhum") e sem igraph ("ausente") não há modularidade
+        if scmp.get("community_algorithm") == COMMUNITY_ALGORITHM:
+            restarts = scmp["community_restarts"]
+            parts.append(
+                f"<p class='muted'>Louvain, melhor de {restarts} reinícios: "
+                f"modularidade {_decimal(scmp['community_modularity'])}, "
+                f"estabilidade {_decimal(scmp['community_stability'])} "
+                f"({scmp['community_restarts_best']} de {restarts}).</p>")
         parts.append(_img(simi / "simi_graph.png", "rede de similitude"))
         nodes = simi / "simi_nodes.csv"
         if nodes.exists() and not warning:
