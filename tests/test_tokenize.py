@@ -4,7 +4,8 @@ Os casos registram o comportamento atual de ``tokenize``, ``split_sentences`` e
 ``strip_accents``. Onde o pipeline difere do IRaMuTeQ, a referência é a limpeza
 do IRaMuTeQ 0.8a7 reproduzida no modo estrito do labiia_lex 1.0.9: hífen e
 apóstrofo viram espaço nos dois, mas o IRaMuTeQ mantém dígitos e sublinhado.
-A remoção de dígitos é escolha declarada desta reimplementação.
+A remoção de dígitos é escolha declarada desta reimplementação. O texto
+passa por NFKC antes da tokenização.
 
 Os casos marcados com ``xfail`` estrito descrevem o comportamento desejado para
 os defeitos achados em 15/10/2026. A correção remove a marca.
@@ -12,14 +13,12 @@ os defeitos achados em 15/10/2026. A correção remove a marca.
 
 from __future__ import annotations
 
+import unicodedata
+
 import pytest
 
 from labiialex_pipeline.tokenize import split_sentences, strip_accents, tokenize
 
-NFKC_REASON = (
-    "Defeito: o texto não passa por NFKC antes da tokenização, e acento "
-    "decomposto, ligadura, ordinal e sobrescrito viram tokens errados."
-)
 UNDERSCORE_REASON = (
     "Defeito: o sublinhado divide a palavra, mas o IRaMuTeQ e as expressões "
     "do pipeline mantêm 'bem_estar' inteiro."
@@ -54,16 +53,20 @@ def _defect(case_id: str, text: str, expected: list[str], reason: str) -> object
 
 #: Texto e tokens desejados para os defeitos, ainda não atendidos.
 TOKENIZE_DEFECTS = [
-    _defect("nfd-palavra", "cafe\u0301", ["café"], NFKC_REASON),
-    _defect("nfd-par-minimo", "e\u0301 e", ["é", "e"], NFKC_REASON),
-    _defect("ligadura", "\ufb01lho \ufb02or", ["filho", "flor"], NFKC_REASON),
-    _defect("ordinal", "1ª consulta", ["a", "consulta"], NFKC_REASON),
-    _defect("numero-sinal", "nº 5", ["no"], NFKC_REASON),
-    _defect("sobrescrito", "10 m²", ["m"], NFKC_REASON),
-    _defect("fracao", "½ copo", ["copo"], NFKC_REASON),
     _defect("sublinhado", "bem_estar", ["bem_estar"], UNDERSCORE_REASON),
     _defect("marcador-sublinhado", "anon_mae falou", ["anon_mae", "falou"],
             UNDERSCORE_REASON),
+]
+
+#: Texto e tokens esperados depois da normalização NFKC.
+NFKC_CASES = [
+    pytest.param("cafe\u0301", ["café"], id="nfd-palavra"),
+    pytest.param("e\u0301 e", ["é", "e"], id="nfd-par-minimo"),
+    pytest.param("\ufb01lho \ufb02or", ["filho", "flor"], id="ligadura"),
+    pytest.param("1ª consulta", ["a", "consulta"], id="ordinal"),
+    pytest.param("nº 5", ["no"], id="numero-sinal"),
+    pytest.param("10 m²", ["m"], id="sobrescrito"),
+    pytest.param("½ copo", ["copo"], id="fracao"),
 ]
 
 #: Texto e sentenças esperadas.
@@ -103,6 +106,28 @@ def test_tokenize_defects_desired_behavior(text: str, expected: list[str]) -> No
 
     # Assert
     assert tokens == expected
+
+
+@pytest.mark.parametrize(("text", "expected"), NFKC_CASES)
+def test_tokenize_normalizes_unicode_nfkc(text: str, expected: list[str]) -> None:
+    # Act
+    tokens = tokenize(text)
+
+    # Assert
+    assert tokens == expected
+
+
+def test_tokenize_same_tokens_for_composed_and_decomposed_text() -> None:
+    # Arrange
+    composed = "Está esta, é e, só so, pôde pode"
+    decomposed = unicodedata.normalize("NFD", composed)
+
+    # Act
+    tokens = tokenize(decomposed)
+
+    # Assert
+    assert decomposed != composed
+    assert tokens == tokenize(composed)
 
 
 def test_tokenize_keeps_accented_minimal_pairs_apart() -> None:

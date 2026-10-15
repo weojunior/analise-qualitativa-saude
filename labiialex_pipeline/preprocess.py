@@ -20,7 +20,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .lexique import Lexique
-from .tokenize import tokenize
+from .tokenize import normalize_text, tokenize
+
+
+def _read_config(path: str | Path) -> str:
+    """Lê um arquivo de configuração e o normaliza como o texto do corpus."""
+    return normalize_text(Path(path).read_text(encoding="utf-8"))
 
 
 @dataclass
@@ -37,7 +42,7 @@ class PreprocessConfig:
     @staticmethod
     def load_stopwords(path: Path) -> frozenset[str]:
         words = set()
-        for line in Path(path).read_text(encoding="utf-8").splitlines():
+        for line in _read_config(path).splitlines():
             w = line.strip().lower()
             if w and not w.startswith("#"):
                 words.add(w)
@@ -47,7 +52,7 @@ class PreprocessConfig:
     def load_synonyms(path: Path) -> dict[str, str]:
         """CSV/TSV com colunas 'variante' e 'canonico' (ou duas colunas)."""
         out: dict[str, str] = {}
-        text = Path(path).read_text(encoding="utf-8")
+        text = _read_config(path)
         delimiter = "\t" if "\t" in text.splitlines()[0] else ","
         reader = csv.reader(text.splitlines(), delimiter=delimiter)
         rows = list(reader)
@@ -62,7 +67,7 @@ class PreprocessConfig:
     def load_expressions(path: Path) -> dict[tuple[str, ...], str]:
         """Uma expressão por linha ('dor abdominal'); vira token 'dor_abdominal'."""
         out: dict[tuple[str, ...], str] = {}
-        for line in Path(path).read_text(encoding="utf-8").splitlines():
+        for line in _read_config(path).splitlines():
             line = line.strip().lower()
             if not line or line.startswith("#"):
                 continue

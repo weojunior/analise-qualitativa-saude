@@ -74,9 +74,6 @@ USER_EXPRESSIONS: dict[tuple[str, ...], str] = {
     ("dor", "abdominal", "aguda"): "dor_abdominal_aguda",
 }
 
-NFKC_REASON = (
-    "Defeito: a configuração não passa pela mesma normalização NFKC do texto."
-)
 BOM_REASON = (
     "Defeito: o BOM gruda na primeira linha da configuração, mas os leitores "
     "do corpus já usam utf-8-sig."
@@ -322,24 +319,27 @@ def test_load_stopwords_lowercases_and_skips_comments(tmp_path: Path) -> None:
     assert words == frozenset({"dor", "remédio"})
 
 
-@pytest.mark.parametrize(
-    ("content", "expected"),
-    [
-        _defect("bom", "\ufeffdor\nremédio\n", {"dor", "remédio"}, reason=BOM_REASON),
-        _defect("nfd", "cafe\u0301\n", {"café"}, reason=NFKC_REASON),
-    ],
-)
-def test_load_stopwords_defects_desired_behavior(
-    tmp_path: Path, content: str, expected: set[str]
-) -> None:
+def test_load_stopwords_normalizes_like_text(tmp_path: Path) -> None:
     # Arrange
-    path = _write(tmp_path / "stop.txt", content)
+    path = _write(tmp_path / "stop.txt", "cafe\u0301\n\ufb01lho\n")
 
     # Act
     words = PreprocessConfig.load_stopwords(path)
 
     # Assert
-    assert words == frozenset(expected)
+    assert words == frozenset({"café", "filho"})
+
+
+@pytest.mark.xfail(strict=True, reason=BOM_REASON)
+def test_load_stopwords_ignores_bom(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "stop.txt", "\ufeffdor\nremédio\n")
+
+    # Act
+    words = PreprocessConfig.load_stopwords(path)
+
+    # Assert
+    assert words == frozenset({"dor", "remédio"})
 
 
 @pytest.mark.parametrize(
@@ -351,9 +351,10 @@ def test_load_stopwords_defects_desired_behavior(
         "\ufeffvariante,canonico\nmedicamento,remédio\n",
         "medicamento\tremédio\n",
         "medicamento,remédio,nota\n,vazio\nsó\n",
+        "medicamento,reme\u0301dio\n",
     ],
     ids=["virgula", "canonico-acentuado", "from-to", "bom-com-cabecalho", "tab",
-         "linhas-incompletas"],
+         "linhas-incompletas", "nfd"],
 )
 def test_load_synonyms_current_behavior(tmp_path: Path, content: str) -> None:
     # Arrange
@@ -381,12 +382,6 @@ def test_load_synonyms_current_behavior(tmp_path: Path, content: str) -> None:
             "\ufeffmedicamento,remédio\n",
             {"medicamento": "remédio"},
             reason=BOM_REASON,
-        ),
-        _defect(
-            "nfd",
-            "medicamento,reme\u0301dio\n",
-            {"medicamento": "remédio"},
-            reason=NFKC_REASON,
         ),
     ],
 )
