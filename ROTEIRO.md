@@ -140,6 +140,10 @@ estabilidade, e cujas palavras e segmentos típicos sejam interpretáveis.
 - AFC: `afc_spec/afc_plane.png` (oposições entre classes e palavras).
 - Especificidades: `afc_spec/specificities_<variavel>.csv` (o que distingue cada
   grupo ou modalidade).
+- AFC por variável: `afc_spec/afc_var_<variavel>_plane.png` (oposições entre as
+  modalidades e as palavras). Roda para toda variável com 3 ou mais modalidades,
+  qualquer que seja o número de classes da CHD. Com 3 modalidades, o plano explica
+  100% da inércia por construção, e o relatório avisa.
 - Similitude: `simi/simi_graph.png` e `simi/simi_graph.gexf` (rede temática; o
   GEXF abre no Gephi).
 - LDA: tópicos no terminal e em `lda/`.

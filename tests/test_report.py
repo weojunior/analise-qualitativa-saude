@@ -90,3 +90,101 @@ def test_build_report_with_skipped_afc_shows_reason(tmp_path: Path) -> None:
 
     # Assert
     assert f"<p class='warn'>AFC não calculada: {SKIP_REASON}.</p>" in html
+
+
+FULL_PLANE_WARNING = "o plano explica 100% por construção (3 modalidades)"
+VAR_SKIP_REASON = ("a variável tem 2 modalidades, e a AFC por variável "
+                   "precisa de pelo menos 3")
+
+
+def _write_afc_by_variable(out_dir: Path, var_cmp: dict) -> None:
+    """Grava a pasta afc_spec com a AFC das classes pulada e a AFC de tema."""
+    afc = out_dir / "afc_spec"
+    afc.mkdir(parents=True)
+    (afc / "afc_var_tema_inertia.csv").write_text(
+        "eixo;autovalor_py;inercia_pct_py\n1;0.2;60.0\n2;0.1333;40.0\n",
+        encoding="utf-8")
+    (afc / "afc_var_tema_coords_modalidades.csv").write_text(
+        ";eixo1;eixo2\nalimentacao;0.5;0.1\nsintomas;-0.4;0.3\nfamilia;-0.1;-0.4\n",
+        encoding="utf-8")
+    (afc / "afc_spec_comparison.json").write_text(
+        json.dumps({"afc": {"pulada": True, "motivo": SKIP_REASON},
+                    "specificities": {}, "afc_por_variavel": var_cmp}),
+        encoding="utf-8")
+
+
+def test_build_report_with_afc_by_variable_shows_subsection(tmp_path: Path) -> None:
+    # Arrange
+    _write_afc_by_variable(tmp_path, {"tema": {"n_modalidades": 3}})
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "<h3>AFC por variável: tema</h3>" in html
+
+
+def test_build_report_with_afc_by_variable_shows_modalities(tmp_path: Path) -> None:
+    # Arrange
+    _write_afc_by_variable(tmp_path, {"tema": {"n_modalidades": 3}})
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    section = html.split("<h3>AFC por variável: tema</h3>", 1)[1]
+    assert "<td>alimentacao</td>" in section
+
+
+def test_build_report_with_three_modalities_shows_full_plane_warning(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _write_afc_by_variable(
+        tmp_path, {"tema": {"n_modalidades": 3, "aviso": FULL_PLANE_WARNING}})
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert f"<p class='warn'>Aviso: {FULL_PLANE_WARNING}.</p>" in html
+
+
+def test_build_report_without_warning_omits_full_plane_warning(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _write_afc_by_variable(tmp_path, {"tema": {"n_modalidades": 4}})
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "100% por construção" not in html
+
+
+def test_build_report_with_skipped_variable_omits_subsection(tmp_path: Path) -> None:
+    # Arrange
+    _write_afc_by_variable(
+        tmp_path, {"lote": {"pulada": True, "motivo": VAR_SKIP_REASON}})
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "AFC por variável: lote" not in html
+
+
+def test_build_report_with_afc_by_variable_names_modality_column(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _write_afc_by_variable(tmp_path, {"tema": {"n_modalidades": 3}})
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    section = html.split("<h3>AFC por variável: tema</h3>", 1)[1]
+    assert "<th>modalidade</th>" in section
+    assert "Unnamed" not in section
