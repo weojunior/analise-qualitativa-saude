@@ -26,6 +26,10 @@ from .tokenize import normalize_text, tokenize
 #: Bloco de Notas e o Excel gravam no começo do arquivo.
 CONFIG_ENCODING: str = "utf-8-sig"
 
+#: Separadores aceitos no arquivo de sinônimos, em ordem de preferência. O
+#: ponto e vírgula é o separador do CSV que o Excel grava em português.
+SYNONYM_DELIMITERS: tuple[str, ...] = ("\t", ";", ",")
+
 
 def _read_config(path: str | Path) -> str:
     """Lê um arquivo de configuração e o normaliza como o texto do corpus."""
@@ -54,12 +58,17 @@ class PreprocessConfig:
 
     @staticmethod
     def load_synonyms(path: Path) -> dict[str, str]:
-        """CSV/TSV com colunas 'variante' e 'canonico' (ou duas colunas)."""
+        """CSV/TSV com colunas 'variante' e 'canonico' (ou duas colunas).
+
+        O separador (tab, ponto e vírgula ou vírgula) sai da primeira linha.
+        Arquivo vazio devolve dicionário vazio.
+        """
         out: dict[str, str] = {}
-        text = _read_config(path)
-        delimiter = "\t" if "\t" in text.splitlines()[0] else ","
-        reader = csv.reader(text.splitlines(), delimiter=delimiter)
-        rows = list(reader)
+        lines = _read_config(path).splitlines()
+        if not lines:
+            return out
+        delimiter = next((d for d in SYNONYM_DELIMITERS if d in lines[0]), ",")
+        rows = list(csv.reader(lines, delimiter=delimiter))
         header = [h.strip().lower() for h in rows[0]] if rows else []
         start = 1 if set(header) & {"variante", "canonico", "canônico", "from", "to"} else 0
         for row in rows[start:]:

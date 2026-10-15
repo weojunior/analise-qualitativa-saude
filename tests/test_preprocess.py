@@ -74,10 +74,6 @@ USER_EXPRESSIONS: dict[tuple[str, ...], str] = {
     ("dor", "abdominal", "aguda"): "dor_abdominal_aguda",
 }
 
-EMPTY_REASON = "Defeito: arquivo de sinônimos vazio quebra com IndexError."
-SEMICOLON_REASON = (
-    "Defeito: o separador ';' do CSV do Excel em português devolve vazio."
-)
 EXPRESSION_REASON = (
     "Defeito: a frase da expressão não passa pelo tokenize, e a que tem hífen "
     "nunca casa com os tokens."
@@ -86,15 +82,6 @@ ANON_REASON = (
     "Defeito: o prefixo de anonimização torna suplementares palavras do "
     "léxico, como 'anonimato'."
 )
-
-
-def _defect(case_id: str, *values: object, reason: str, **xfail: object) -> object:
-    """Caso de defeito: o comportamento desejado, marcado como xfail estrito."""
-    return pytest.param(
-        *values,
-        id=case_id,
-        marks=pytest.mark.xfail(strict=True, reason=reason, **xfail),
-    )
 
 
 @pytest.fixture
@@ -348,9 +335,10 @@ def test_load_stopwords_ignores_bom(tmp_path: Path) -> None:
         "medicamento,remédio,nota\n,vazio\nsó\n",
         "medicamento,reme\u0301dio\n",
         "\ufeffmedicamento,remédio\n",
+        "variante;canonico\nmedicamento;remédio\n",
     ],
     ids=["virgula", "canonico-acentuado", "from-to", "bom-com-cabecalho", "tab",
-         "linhas-incompletas", "nfd", "bom-sem-cabecalho"],
+         "linhas-incompletas", "nfd", "bom-sem-cabecalho", "ponto-e-virgula"],
 )
 def test_load_synonyms_current_behavior(tmp_path: Path, content: str) -> None:
     # Arrange
@@ -363,29 +351,15 @@ def test_load_synonyms_current_behavior(tmp_path: Path, content: str) -> None:
     assert synonyms == {"medicamento": "remédio"}
 
 
-@pytest.mark.parametrize(
-    ("content", "expected"),
-    [
-        _defect("vazio", "", {}, reason=EMPTY_REASON, raises=IndexError),
-        _defect(
-            "ponto-e-virgula",
-            "variante;canonico\nmedicamento;remédio\n",
-            {"medicamento": "remédio"},
-            reason=SEMICOLON_REASON,
-        ),
-    ],
-)
-def test_load_synonyms_defects_desired_behavior(
-    tmp_path: Path, content: str, expected: dict[str, str]
-) -> None:
+def test_load_synonyms_empty_file_returns_empty(tmp_path: Path) -> None:
     # Arrange
-    path = _write(tmp_path / "syn.csv", content)
+    path = _write(tmp_path / "syn.csv", "")
 
     # Act
     synonyms = PreprocessConfig.load_synonyms(path)
 
     # Assert
-    assert synonyms == expected
+    assert synonyms == {}
 
 
 @pytest.mark.parametrize(
