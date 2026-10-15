@@ -116,16 +116,20 @@ def build_report(out_dir: Path) -> Path:
 
     # --- AFC + especificidades ---
     afc = out_dir / "afc_spec"
-    if (afc / "afc_inertia.csv").exists():
+    specs = [s for s in sorted(afc.glob("specificities_*.csv"))
+             if not s.name.endswith("_r.csv")]
+    afc_skip = ((_read_json(afc / "afc_spec_comparison.json") or {})
+                .get("afc", {}).get("motivo"))
+    if (afc / "afc_inertia.csv").exists() or specs:
         parts.append("<h2>3. Análise Fatorial de Correspondência e especificidades</h2>")
+        if afc_skip:
+            parts.append(f"<p class='warn'>AFC não calculada: {afc_skip}.</p>")
         parts.append(_table(afc / "afc_inertia.csv"))
         parts.append(_img(afc / "afc_plane.png", "plano fatorial"))
         if (afc / "afc_coords_classes.csv").exists():
             parts.append("<h3>Classes no plano (coordenadas, COR=qualidade, CTR=contribuição)</h3>")
             parts.append(_table(afc / "afc_coords_classes.csv", maxrows=20))
-        for spec in sorted(afc.glob("specificities_*.csv")):
-            if spec.name.endswith("_r.csv"):
-                continue
+        for spec in specs:
             parts.append(f"<h3>Especificidades: {spec.stem.replace('specificities_','')}</h3>")
             parts.append(_table(spec, maxrows=40))
 

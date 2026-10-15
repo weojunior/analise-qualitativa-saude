@@ -12,6 +12,9 @@ Saídas em OUT_DIR/afc_spec/:
     afc_plane.png                                   plano fatorial (classes + formas)
     specificities_<var>.csv                         especificidades por modalidade (Py)
     afc_spec_comparison.json                        cruzamento Python x R
+
+Com menos de 2 classes na CHD, a AFC é pulada (o motivo vai para o
+afc_spec_comparison.json) e só as especificidades são calculadas.
 """
 
 from __future__ import annotations
@@ -42,6 +45,25 @@ from labiialex_pipeline.specificities import (  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 META_NON_VARS = {"uce_id", "uci_id", "n_tokens", "n_active", "classe_py", "classe_r"}
+#: A AFC de k classes tem no máximo k - 1 eixos: com uma classe não há eixo.
+MIN_CLASSES_AFC = 2
+
+
+def afc_skip_reason(assignments: np.ndarray) -> str | None:
+    """Diz por que a AFC das classes não pode rodar.
+
+    Args:
+        assignments: classe da CHD de cada UCE.
+
+    Returns:
+        O motivo, quando há menos de ``MIN_CLASSES_AFC`` classes com UCE;
+        senão None.
+    """
+    n_present = np.unique(assignments).size
+    if n_present >= MIN_CLASSES_AFC:
+        return None
+    return (f"a CHD tem {n_present} classe, e a AFC precisa de pelo menos "
+            f"{MIN_CLASSES_AFC}")
 
 
 def load_dtm(path: Path):
@@ -200,8 +222,13 @@ def main() -> int:
     assignments = meta["classe_py"].astype(int).to_numpy()
     n_classes = args.n_classes or int(assignments.max())
 
-    print(f"AFC sobre {dtm_vals.shape[1]} formas x {n_classes} classes ...")
-    afc_cmp = do_afc(dtm_vals, forms, assignments, n_classes, out_dir)
+    skip_reason = afc_skip_reason(assignments)
+    if skip_reason:
+        print(f">>> AFC pulada: {skip_reason}. Seguindo para as especificidades.")
+        afc_cmp = {"pulada": True, "motivo": skip_reason}
+    else:
+        print(f"AFC sobre {dtm_vals.shape[1]} formas x {n_classes} classes ...")
+        afc_cmp = do_afc(dtm_vals, forms, assignments, n_classes, out_dir)
     if "inertia_pct_r" in afc_cmp:
         print(f"  Inércia %% Python: {afc_cmp['inertia_pct_py']}")
         print(f"  Inércia %% R(ca): {afc_cmp['inertia_pct_r']}  "
