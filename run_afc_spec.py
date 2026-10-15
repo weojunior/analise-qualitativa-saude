@@ -32,6 +32,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline.afc import class_form_table, correspondence_analysis  # noqa: E402
+from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.specificities import (  # noqa: E402
     build_form_part_table,
     specificities,
@@ -55,10 +56,7 @@ def write_table_csv(table: np.ndarray, rows: list[str], cols: list[str], path: P
 
 
 def run_r(script: str, *script_args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["Rscript", str(R_DIR / script), *map(str, script_args)],
-        capture_output=True, text=True, encoding="utf-8",
-    )
+    return run_rscript(R_DIR / script, *script_args)
 
 
 def do_afc(dtm, forms, assignments, n_classes, out_dir) -> dict:

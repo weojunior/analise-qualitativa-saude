@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -30,6 +29,7 @@ from scipy import sparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline.reinert import chd_stability, run_chd  # noqa: E402
 from labiialex_pipeline.dendrogram import render_dendrogram  # noqa: E402
+from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
 #: Rscripts do IRaMuTeQ (CHD.R e anacor.R). Não redistribuídos; defina o caminho
 #: por LABIIALEX_RSCRIPTS ou --rscripts. O fallback só serve com a extração local.
@@ -55,12 +55,8 @@ def run_r_reference(
     """Roda o CHD.R canônico; retorna {uce_id: classe} ou None se falhar."""
     out_csv = out_dir / "chd_classes_r.csv"
     log = out_dir / "chd_reference_R.log"
-    proc = subprocess.run(
-        [
-            "Rscript", str(R_DRIVER), str(rscripts_dir), str(dtm_path),
-            str(n_classes), str(out_csv), str(log),
-        ],
-        capture_output=True, text=True, encoding="utf-8",
+    proc = run_rscript(
+        R_DRIVER, rscripts_dir, dtm_path, str(n_classes), out_csv, log,
     )
     print(proc.stdout.strip())
     if proc.returncode != 0 or not out_csv.exists():

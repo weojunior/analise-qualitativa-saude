@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -24,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import Lexique, import_directory, segment_uces  # noqa: E402
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
+from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 
@@ -89,10 +89,8 @@ def main() -> int:
     counts_path = out_dir / "_counts.csv"
     pd.DataFrame(counts, index=doc_ids, columns=forms).to_csv(counts_path, sep=";", encoding="utf-8")
     r_out = out_dir / "lda_topics_r.csv"
-    proc = subprocess.run(
-        ["Rscript", str(R_DIR / "lda_reference.R"), str(counts_path), str(args.k),
-         str(r_out), str(args.seed + 1), str(args.n_terms)],
-        capture_output=True, text=True, encoding="utf-8")
+    proc = run_rscript(R_DIR / "lda_reference.R", counts_path, str(args.k),
+                       r_out, str(args.seed + 1), str(args.n_terms))
     print(proc.stdout.strip() or proc.stderr.strip()[:300])
 
     comparison: dict = {"k": args.k, "level": args.level, "n_docs": int(counts.shape[0])}
@@ -141,10 +139,8 @@ def main() -> int:
     if args.ktuning:
         print(f"\n[k-tuning] ldatuning (Gibbs), k={args.k_min}..{args.k_max} ...")
         kt_out = out_dir / "lda_ktuning.csv"
-        kp = subprocess.run(
-            ["Rscript", str(R_DIR / "lda_ktuning.R"), str(counts_path),
-             str(args.k_min), str(args.k_max), str(kt_out), str(args.seed + 1), "Gibbs"],
-            capture_output=True, text=True, encoding="utf-8")
+        kp = run_rscript(R_DIR / "lda_ktuning.R", counts_path, str(args.k_min),
+                         str(args.k_max), kt_out, str(args.seed + 1), "Gibbs")
         print(kp.stdout.strip() or kp.stderr.strip()[:300])
         if kt_out.exists():
             kt = pd.read_csv(kt_out, sep=";").sort_values("topics")
