@@ -1,0 +1,47 @@
+# Suíte do pytest em Python 3.12, sem R. Os testes que chamam o R são pulados
+# aqui e rodam no referencia-r.yml.
+#
+# Cada ação de terceiros fica fixada pelo SHA do commit, com a versão ao lado.
+# Para atualizar, conferir a release nova e trocar o SHA e o comentário.
+
+name: testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pytest:
+    name: pytest (Python 3.12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar o Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalar as dependências
+        run: python -m pip install -r requirements.txt pytest==9.0.3
+
+      - name: Registrar as versões instaladas
+        run: python -m pip freeze
+
+      - name: Rodar a suíte
+        run: python -m pytest -ra
