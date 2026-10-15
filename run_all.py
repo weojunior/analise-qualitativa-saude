@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
 """Orquestrador: roda o pipeline inteiro sobre uma pasta de corpus e gera o relatório.
 
-Executa, em sequência: preparação, CHD, AFC + especificidades, similitude, LDA,
-emoções, complementares (nuvem, n-gramas, heatmap, YAKE), KWIC (opcional) e o
-relatório HTML consolidado. Cada etapa que falhar é registrada e o fluxo continua.
-Termina com código 1 se alguma etapa falhar, para que quem chama o script perceba.
+Antes de abrir o corpus, confere o ambiente: o diagnóstico do run_doctor.py e
+a paridade com o R local, que refaz as saídas do ca e do textometry gravadas em
+tests/fixtures/synth. Para sem rodar nenhuma etapa quando há FALHA fora do
+grupo R, quando o R dá números diferentes dos gravados ou quando o R não roda
+os scripts de referência. Sem o R, avisa e segue só em Python. O resultado fica
+em checagem_ambiente.json, na pasta de saída. A opção --sem-checagem pula a
+checagem, e o registro diz que ela foi pulada.
+
+Depois executa, em sequência: preparação, CHD, AFC + especificidades,
+similitude, LDA, emoções, complementares (nuvem, n-gramas, heatmap, YAKE), KWIC
+(opcional) e o relatório HTML consolidado. Cada etapa que falhar é registrada e
+o fluxo continua. Termina com código 1 se a checagem parar o estudo ou se
+alguma etapa falhar, para que quem chama o script perceba.
 
 Exemplo:
     python run_all.py --corpus meu_corpus --out pipeline/output/estudo8 \
@@ -15,12 +24,44 @@ Exemplo:
 from __future__ import annotations
 
 import argparse
+import platform
+import shlex
 import subprocess
 import sys
+import tempfile
+import textwrap
+from datetime import datetime
 from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import run_doctor
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
+
+CHECK_TITLE = "checagem do ambiente"
+INDENT = "  "
+MSG_BLOCKED = (
+    "\nA checagem encontrou FALHA que impede o estudo (itens acima). Nenhuma "
+    "etapa rodou. Corrija e rode de novo. O diagnóstico completo, com a "
+    "evidência de cada item, sai com:\n  {command}"
+)
+MSG_DIVERGENT = (
+    "\nO R deste computador deu números diferentes dos gravados em "
+    "tests/fixtures/synth (itens acima). Nenhuma etapa rodou. Não rode o "
+    "estudo com este R. Instale as versões que geraram os fixtures, listadas "
+    "em tests/fixtures/synth/README.md. Para adotar o R novo, a paridade do "
+    "Python com ele precisa ser revista antes, como diz o mesmo README."
+)
+MSG_R_ERROR = (
+    "\nO R está no PATH, mas não rodou os scripts de referência (erro acima). "
+    "Nenhuma etapa rodou. Para repetir só a conferência do R:\n  {command}"
+)
+MSG_NO_R = (
+    "  Aviso: sem o R, o ca ou o textometry, a paridade não foi conferida. O "
+    "estudo segue só em Python nas etapas que usam o R."
+)
 
 
 def run_step(name: str, script: str, script_args: list[str], log_dir: Path) -> bool:
@@ -44,6 +85,54 @@ def run_step(name: str, script: str, script_args: list[str], log_dir: Path) -> b
     return True
 
 
+def run_preflight(
+    corpus: str, out: str, doctor: ModuleType, preflight: ModuleType,
+) -> tuple[bool, dict[str, Any]]:
+    """Confere o ambiente antes do estudo: diagnóstico e paridade com o R.
+
+    Args:
+        corpus: pasta do corpus.
+        out: pasta de saída do estudo.
+        doctor: módulo labiialex_pipeline/doctor.py.
+        preflight: módulo labiialex_pipeline/preflight.py.
+
+    Returns:
+        Se o estudo pode começar e o registro da checagem. O estudo para com
+        FALHA fora do grupo R, paridade divergente, erro do R ou diagnóstico
+        que não terminou.
+    """
+    print(f"\n=== {CHECK_TITLE} ===", flush=True)
+    try:
+        checks = doctor.run_checks(corpus=corpus, out=out)
+        with tempfile.TemporaryDirectory() as work_dir:
+            parity = preflight.run_parity(Path(work_dir))
+    except OSError as exc:
+        print(f"{INDENT}[FALHA] O diagnóstico não terminou: {exc}")
+        return False, {}
+    summary = doctor.record_summary(checks)
+    for item in summary["itens"]:
+        print(f"{INDENT}[{item['nivel']}] {item['mensagem']}")
+    totals = ", ".join(f"{n} {label}" for label, n in summary["totais"].items())
+    print(f"{INDENT}Diagnóstico: {totals}.")
+    print(textwrap.indent(preflight.format_parity(parity), INDENT))
+    record = preflight.build_record(
+        datetime.now().astimezone(), platform.python_version(), summary, parity,
+    )
+    doctor_command = [PY, str(HERE / "run_doctor.py")]
+    blocked = bool(doctor.blocking_checks(checks))
+    if blocked:
+        print(MSG_BLOCKED.format(command=shlex.join(
+            [*doctor_command, "--corpus", corpus, "--out", out],
+        )))
+    if parity.status is preflight.ParityStatus.DIVERGENT:
+        print(MSG_DIVERGENT)
+    elif parity.status is preflight.ParityStatus.ERROR:
+        print(MSG_R_ERROR.format(command=shlex.join([*doctor_command, "--paridade"])))
+    elif parity.status is preflight.ParityStatus.UNAVAILABLE:
+        print(MSG_NO_R)
+    return not blocked and not parity.blocks, record
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description="Pipeline completo + relatório")
     p.add_argument("--corpus", required=True)
@@ -62,12 +151,29 @@ def main() -> int:
                    help="prefixo dos marcadores de anonimização a ignorar (ex.: anon)")
     p.add_argument("--drop-speakers", default=None,
                    help="falantes a remover (regex por vírgula); padrão do run_prepare se omitido")
+    p.add_argument("--sem-checagem", action="store_true",
+                   help="pula a checagem do ambiente (diagnóstico e paridade com o "
+                        "R). O registro diz que ela foi pulada")
     args = p.parse_args()
+
+    preflight = run_doctor.load_preflight()
+    if args.sem_checagem:
+        print(f"\n=== {CHECK_TITLE}: pulada (--sem-checagem) ===", flush=True)
+        record = preflight.build_skipped_record(
+            datetime.now().astimezone(), platform.python_version(),
+        )
+    else:
+        ok, record = run_preflight(
+            args.corpus, args.out, run_doctor.load_doctor(), preflight,
+        )
+        if not ok:
+            return 1
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     logs = out / "logs"
     logs.mkdir(exist_ok=True)
+    print(f"{INDENT}Registro: {preflight.write_record(out, record)}")
 
     prep_args = ["--corpus", args.corpus, "--out", args.out, "--lang", args.lang,
                  "--uce-size", str(args.uce_size), "--min-freq", str(args.min_freq)]

@@ -911,6 +911,48 @@ def exit_code(checks: Iterable[Check]) -> int:
     return EXIT_FAIL if any(c.level is Level.FAIL for c in checks) else EXIT_OK
 
 
+def blocking_checks(checks: Iterable[Check]) -> list[Check]:
+    """Separa as FALHAs que impedem o run_all.py de começar o estudo.
+
+    As FALHAs do grupo R (Rscript ausente, syuzhet ausente) não entram: sem
+    o R, o run_all.py segue só em Python e as etapas que dependem do R
+    terminam com a própria mensagem, como sem a checagem.
+
+    Args:
+        checks: verificações do diagnóstico.
+
+    Returns:
+        As FALHAs fora do grupo R, na ordem recebida.
+    """
+    return [c for c in checks if c.level is Level.FAIL and c.group != GROUP_R]
+
+
+def record_summary(checks: list[Check]) -> dict[str, object]:
+    """Resume o diagnóstico para o registro gravado na pasta do estudo.
+
+    Args:
+        checks: verificações do diagnóstico.
+
+    Returns:
+        ``totais`` com a contagem por nível, do mais grave ao OK, e ``itens``
+        com cada verificação diferente de OK (nível, grupo, mensagem,
+        evidência e etapas).
+    """
+    return {
+        "totais": {
+            level.value: sum(1 for c in checks if c.level is level)
+            for level in LEVEL_ORDER
+        },
+        "itens": [
+            {
+                "nivel": c.level.value, "grupo": c.group, "mensagem": c.message,
+                "evidencia": c.evidence, "etapas": list(c.steps),
+            }
+            for c in checks if c.level is not Level.OK
+        ],
+    }
+
+
 def format_report(checks: list[Check]) -> str:
     """Monta o relatório em texto, por grupo, com o resumo por etapa no fim.
 

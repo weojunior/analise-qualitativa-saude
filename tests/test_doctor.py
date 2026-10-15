@@ -8,10 +8,13 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from labiialex_pipeline import doctor
+import run_doctor
+
+from labiialex_pipeline import doctor, preflight
 from labiialex_pipeline.doctor import (
     ALL_STEPS,
     ORIGIN_FALLBACK,
@@ -532,6 +535,74 @@ def test_exit_code_is_one_only_with_failure(levels: list[Level], expected: int) 
     assert doctor.exit_code(checks) == expected
 
 
+@pytest.mark.parametrize(
+    ("check", "blocks"),
+    [
+        (Check(doctor.GROUP_PACKAGES, Level.FAIL, "scikit-learn ausente",
+               steps=("chd", "lda")), True),
+        (Check(doctor.GROUP_OUTPUT, Level.FAIL, "Fora do .gitignore."), True),
+        (Check(doctor.GROUP_PACKAGES, Level.FAIL, "yake ausente",
+               steps=("extras_yake",)), True),
+        (Check(doctor.GROUP_R, Level.FAIL, "Rscript não encontrado",
+               steps=("labbe", "emocoes")), False),
+        (Check(doctor.GROUP_PACKAGES, Level.WARN, "outra versão",
+               steps=("lda",)), False),
+        (Check(doctor.GROUP_CORPUS, Level.NOT_VERIFIED, "zip não aberto"), False),
+    ],
+    ids=["falha_de_pacote", "falha_sem_etapa", "falha_de_uma_etapa",
+         "falha_do_r", "aviso", "nao_verificado"],
+)
+def test_blocking_checks_keeps_failures_outside_r(check: Check, blocks: bool) -> None:
+    # Act
+    blocking = doctor.blocking_checks([check])
+
+    # Assert
+    assert blocking == ([check] if blocks else [])
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        RFacts(rscript=None, version_output=None, packages=None),
+        RFacts(RSCRIPT, R_OK_VERSION, {**_all_r_packages(), "syuzhet": None}),
+    ],
+    ids=["sem_rscript", "sem_syuzhet"],
+)
+def test_blocking_checks_r_failures_do_not_block(facts: RFacts) -> None:
+    # Arrange
+    checks = doctor.check_r(facts)
+
+    # Act
+    blocking = doctor.blocking_checks(checks)
+
+    # Assert
+    assert any(c.level is Level.FAIL for c in checks)
+    assert blocking == []
+
+
+def test_record_summary_counts_levels_and_lists_non_ok() -> None:
+    # Arrange
+    checks = [
+        Check("Python", Level.OK, "Python 3.12.13", "/x/python"),
+        Check("R", Level.FAIL, "Rscript não encontrado.", "PATH", ("labbe",)),
+        Check("Saída", Level.WARN, "A pasta já tem 3 item(ns)."),
+    ]
+
+    # Act
+    summary = doctor.record_summary(checks)
+
+    # Assert
+    assert summary["totais"] == {
+        "FALHA": 1, "AVISO": 1, "NÃO VERIFICADO": 0, "OK": 1,
+    }
+    assert summary["itens"] == [
+        {"nivel": "FALHA", "grupo": "R", "mensagem": "Rscript não encontrado.",
+         "evidencia": "PATH", "etapas": ["labbe"]},
+        {"nivel": "AVISO", "grupo": "Saída",
+         "mensagem": "A pasta já tem 3 item(ns).", "evidencia": "", "etapas": []},
+    ]
+
+
 def test_format_report_groups_checks_and_ends_with_summary() -> None:
     # Arrange
     checks = [
@@ -663,10 +734,11 @@ def test_doctor_imports_only_standard_library() -> None:
     assert modules <= set(sys.stdlib_module_names) | {"__future__"}
 
 
-def test_run_doctor_loads_without_package_init() -> None:
+@pytest.mark.parametrize("loader", ["load_doctor", "load_preflight"])
+def test_run_doctor_loads_without_package_init(loader: str) -> None:
     # Arrange
     code = (
-        "import sys, run_doctor; run_doctor.load_doctor(); "
+        f"import sys, run_doctor; run_doctor.{loader}(); "
         "print('labiialex_pipeline' in sys.modules)"
     )
 
@@ -696,3 +768,65 @@ def test_run_doctor_without_dictionaries_exits_one(tmp_path: Path) -> None:
     assert proc.returncode == 1, proc.stderr
     assert "lexique_pt.txt não encontrado" in proc.stdout
     assert "Resumo por etapa" in proc.stdout
+
+
+def _stub_doctor(code: int) -> SimpleNamespace:
+    return SimpleNamespace(
+        run_checks=lambda **kwargs: [],
+        format_report=lambda checks: "relatório do doctor",
+        exit_code=lambda checks: code,
+    )
+
+
+def _stub_preflight(status: preflight.ParityStatus) -> SimpleNamespace:
+    result = preflight.ParityResult(
+        status, {"R": "4.4.3", "ca": "0.71.1", "textometry": "0.1.7"},
+        ("spec_uci_r.csv: coluna score: diferença máxima 1.00e+00",)
+        if status is preflight.ParityStatus.DIVERGENT else (),
+    )
+    return SimpleNamespace(
+        run_parity=lambda work_dir: result, format_parity=preflight.format_parity,
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (preflight.ParityStatus.OK, 0),
+        (preflight.ParityStatus.UNAVAILABLE, 0),
+        (preflight.ParityStatus.DIVERGENT, 1),
+        (preflight.ParityStatus.ERROR, 1),
+    ],
+)
+def test_run_doctor_parity_sets_exit_code(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    status: preflight.ParityStatus, expected: int,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(run_doctor, "load_doctor", lambda: _stub_doctor(0))
+    monkeypatch.setattr(run_doctor, "load_preflight", lambda: _stub_preflight(status))
+
+    # Act
+    code = run_doctor.main(["--paridade"])
+
+    # Assert
+    assert code == expected
+    assert f"Paridade com o R local: {status.value}" in capsys.readouterr().out
+
+
+def test_run_doctor_without_parity_option_does_not_run_r(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    def fail() -> None:
+        raise AssertionError("a paridade só roda com --paridade")
+
+    monkeypatch.setattr(run_doctor, "load_doctor", lambda: _stub_doctor(0))
+    monkeypatch.setattr(run_doctor, "load_preflight", fail)
+
+    # Act
+    code = run_doctor.main([])
+
+    # Assert
+    assert code == 0
+    assert "Paridade" not in capsys.readouterr().out

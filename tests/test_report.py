@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 import report
+from labiialex_pipeline import preflight
+from labiialex_pipeline.preflight import ParityResult, ParityStatus
 
 HEADER = "uci_id;tema;esquerda;palavra;direita\n"
 NO_OCCURRENCE = "Nenhuma ocorrência"
@@ -364,3 +367,44 @@ def test_build_report_without_edges_omits_modularity_and_stability(
     assert "1 comunidades; índice 'cooccurrence'." in section
     assert "modularidade" not in section
     assert "estabilidade" not in section
+
+
+# ------------------------------------------------------- checagem do ambiente
+
+CHECK_TIME = datetime(2026, 10, 15, 21, 30, tzinfo=timezone(timedelta(hours=-3)))
+CLEAN_DIAGNOSIS = {"totais": {"FALHA": 0, "AVISO": 2, "NÃO VERIFICADO": 0, "OK": 29}}
+
+
+@pytest.mark.parametrize(
+    ("record", "css_class"),
+    [
+        (preflight.build_record(
+            CHECK_TIME, "3.12.13", CLEAN_DIAGNOSIS,
+            ParityResult(ParityStatus.OK, {"R": "4.4.3", "ca": "0.71.1",
+                                           "textometry": "0.1.7"}),
+        ), "muted"),
+        (preflight.build_skipped_record(CHECK_TIME, "3.12.13"), "warn"),
+    ],
+    ids=["conferido", "pulada"],
+)
+def test_build_report_cites_check_record(
+    tmp_path: Path, record: dict[str, object], css_class: str,
+) -> None:
+    # Arrange
+    preflight.write_record(tmp_path, record)
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    line = f"<p class='{css_class}'>{preflight.describe_record(record)}</p>"
+    assert line in html
+    assert html.index(line) < html.index("</body>")
+
+
+def test_build_report_without_check_record_omits_line(tmp_path: Path) -> None:
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert preflight.RECORD_NAME not in html

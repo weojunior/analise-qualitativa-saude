@@ -35,6 +35,10 @@ Resolva as linhas FALHA antes de seguir. Um AVISO não impede a análise, mas
 indica uma etapa que roda sem a referência R ou com um recurso a menos. Os
 detalhes estão no README, na seção "Conferir o ambiente antes de analisar".
 
+O `run_all.py` repete essa conferência antes de cada estudo e acrescenta a
+paridade com o R deste computador. Para conferir a paridade sem começar um
+estudo, use `$PY run_doctor.py --paridade`.
+
 ## Passo 0. Anonimização (antes de tudo)
 
 Anonimize os arquivos originais. Substitua nomes de pessoas, da criança,
@@ -100,9 +104,13 @@ $PY run_all.py --corpus meu_corpus --out output/ESTUDO \
     --n-classes 4 --k 4 --top 80 --kwic sonda,querer,suplemento
 ```
 
-Roda preparação, CHD, AFC e especificidades, similitude, LDA, emoções,
-complementares (nuvem, n-gramas, heatmap, YAKE), KWIC dos termos indicados e
-gera `output/ESTUDO/report.html`, um relatório único com as figuras.
+Começa pela checagem do ambiente (diagnóstico e paridade com o R) e para,
+sem rodar nenhuma etapa, se ela encontrar FALHA fora do grupo R ou números do
+R diferentes dos gravados. Depois roda preparação, CHD, AFC e especificidades,
+similitude, LDA, emoções, complementares (nuvem, n-gramas, heatmap, YAKE), KWIC
+dos termos indicados e gera `output/ESTUDO/report.html`, um relatório único
+com as figuras. O resultado da checagem fica em
+`output/ESTUDO/checagem_ambiente.json` e é citado no topo do relatório.
 
 ### Opção B: passo a passo (para interpretar com calma)
 

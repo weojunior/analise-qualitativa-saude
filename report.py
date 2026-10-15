@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Gera um relatório HTML consolidado a partir da pasta de saída de um estudo.
 
-Reúne diagnóstico, CHD (classes, palavras características, segmentos típicos),
-AFC, especificidades, AFC por variável, similitude, LDA, emoções, nuvem,
-n-gramas, YAKE e KWIC, com as figuras embutidas (base64). Seções sem arquivos
-são omitidas.
+Reúne a checagem do ambiente (checagem_ambiente.json, gravado pelo run_all.py),
+diagnóstico, CHD (classes, palavras características, segmentos típicos), AFC,
+especificidades, AFC por variável, similitude, LDA, emoções, nuvem, n-gramas,
+YAKE e KWIC, com as figuras embutidas (base64). Seções sem arquivos são
+omitidas.
 
 Uso: python report.py --prepared OUT_DIR
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import html
 import json
 import sys
 from pathlib import Path
@@ -20,6 +22,11 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from labiialex_pipeline.preflight import (  # noqa: E402
+    RECORD_NAME,
+    describe_record,
+    record_is_clean,
+)
 from labiialex_pipeline.similitude import COMMUNITY_ALGORITHM  # noqa: E402
 
 CSS = """
@@ -88,6 +95,11 @@ def build_report(out_dir: Path) -> Path:
     parts.append(f"<p class='muted'>Corpus: {info.get('n_uci','?')} documentos, "
                  f"{diag.get('n_uce','?')} UCE, {info.get('n_active_forms','?')} formas ativas. "
                  f"Língua: {info.get('lang','?')}.</p>")
+    check = _read_json(out_dir / RECORD_NAME)
+    if check:
+        css = "muted" if record_is_clean(check) else "warn"
+        parts.append(f"<p class='{css}'>"
+                     f"{html.escape(describe_record(check), quote=False)}</p>")
 
     # --- diagnóstico ---
     if diag:

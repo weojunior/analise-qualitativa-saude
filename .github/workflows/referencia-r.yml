@@ -1,10 +1,15 @@
 # Refaz as saídas do R gravadas em tests/fixtures/synth (AFC pelo pacote ca,
 # especificidades pelo textometry) e compara com os CSVs, pelo
-# tests/test_r_reference.py. Roda em duas versões:
+# tests/test_r_reference.py. Serve para mudanças no código: roda em PR que mexe
+# nos scripts de r/, nos fixtures ou na comparação, e sob demanda. A conferência
+# que vale para cada estudo é a do Mac, que o run_all.py faz antes de abrir o
+# corpus, com o R que produz os resultados.
+#
+# Roda em duas versões:
 #
 # - fixada: R 4.4.3 e CRAN congelado em 10/09/2026 (ca 0.71.1, textometry
 #   0.1.7), as versões que geraram os fixtures. Se ela falhar, algo mudou no
-#   repositório (script de r/ ou fixture).
+#   repositório (script de r/, fixture ou a comparação).
 # - atual: R e pacotes do dia. Se só ela falhar, quem mudou foi o R ou um
 #   pacote, e a paridade com o Python precisa ser revista.
 #
@@ -14,8 +19,6 @@
 name: referencia-r
 
 on:
-  schedule:
-    - cron: "17 9 * * 1"  # segunda, 06:17 em Brasília
   workflow_dispatch:
   pull_request:
     paths:
@@ -23,6 +26,7 @@ on:
       - r/specif_reference.R
       - tests/fixtures/synth/**
       - tests/test_r_reference.py
+      - labiialex_pipeline/preflight.py
       - .github/workflows/referencia-r.yml
 
 permissions:
