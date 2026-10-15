@@ -1,7 +1,8 @@
-"""Testes do report.py: seção KWIC de termo com e sem ocorrências."""
+"""Testes do report.py: seção KWIC sem ocorrências e seção da AFC pulada."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -51,3 +52,41 @@ def test_build_report_kwic_with_rows_shows_table(tmp_path: Path) -> None:
     # Assert
     assert "<td>comida</td>" in section
     assert NO_OCCURRENCE not in section
+
+
+SKIP_REASON = "a CHD tem 1 classe, e a AFC precisa de pelo menos 2"
+
+
+def _write_skipped_afc(out_dir: Path) -> None:
+    """Grava a pasta afc_spec de uma AFC pulada, só com especificidades."""
+    afc = out_dir / "afc_spec"
+    afc.mkdir(parents=True)
+    (afc / "specificities_tema.csv").write_text(
+        "form;part;score;sign;observed;expected\n"
+        "sonda;alimentacao;3.2;+;9;4.1\n", encoding="utf-8")
+    (afc / "afc_spec_comparison.json").write_text(
+        json.dumps({"afc": {"pulada": True, "motivo": SKIP_REASON},
+                    "specificities": {}}), encoding="utf-8")
+
+
+def test_build_report_with_skipped_afc_shows_specificities(tmp_path: Path) -> None:
+    # Arrange
+    _write_skipped_afc(tmp_path)
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "Especificidades: tema" in html
+    assert "<td>sonda</td>" in html
+
+
+def test_build_report_with_skipped_afc_shows_reason(tmp_path: Path) -> None:
+    # Arrange
+    _write_skipped_afc(tmp_path)
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert f"<p class='warn'>AFC não calculada: {SKIP_REASON}.</p>" in html
