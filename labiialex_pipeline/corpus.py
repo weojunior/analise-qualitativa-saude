@@ -259,13 +259,18 @@ def import_directory(
     return ucis
 
 
+def _star_part(text: str) -> str:
+    """Chave ou valor da linha de estrelas, sem espaço (o IRaMuTeQ separa nele)."""
+    return str(text).strip().replace(" ", "-")
+
+
 def export_iramuteq_corpus(ucis: list[Uci], path: str | Path) -> Path:
     """Exporta o corpus limpo no formato de texto do IRaMuTeQ (linhas ****)."""
     path = Path(path)
     with path.open("w", encoding="utf-8") as handle:
         for uci in ucis:
             stars = " ".join(
-                f"*{key}_{str(value).strip().replace(' ', '-')}"
+                f"*{_star_part(key)}_{_star_part(value)}"
                 for key, value in uci.variables.items() if str(value).strip()
             )
             handle.write(f"**** {stars}\n".rstrip() + "\n")

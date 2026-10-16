@@ -39,11 +39,6 @@ DECOUPERLIST_CUTS = Path(__file__).parent / "fixtures" / "decouperlist" / "corte
 #: Texto de cada unidade da fixture de cortes: palavra e número.
 CUT_UNIT_TEXT = {"w": "criança", "0": "7"}
 
-EXPORT_KEY_REASON = (
-    "Defeito 13: a chave da variável com espaço quebra a linha de estrelas do "
-    "IRaMuTeQ, porque só o valor troca espaço por hífen."
-)
-
 
 @pytest.fixture
 def lexique() -> Lexique:
@@ -687,10 +682,9 @@ def test_export_iramuteq_corpus_writes_star_lines(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason=EXPORT_KEY_REASON)
 def test_export_iramuteq_corpus_replaces_space_in_key(tmp_path: Path) -> None:
-    # Arrange
-    ucis = [Uci("a", {"faixa etaria": "30 a 40"}, "Texto.")]
+    # Arrange: espaço nas bordas da chave sai, como no valor
+    ucis = [Uci("a", {" faixa etaria ": "30 a 40"}, "Texto.")]
 
     # Act
     path = export_iramuteq_corpus(ucis, tmp_path / "corpus.txt")
