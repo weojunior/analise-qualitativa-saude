@@ -28,6 +28,7 @@ from .readers import (
     SINGLE_DOC_SUFFIXES,
     SPREADSHEET_SUFFIXES,
     clean_transcription_artifacts,
+    decode_text,
     expand_archive,
     filter_speaker_turns,
     is_metadata_file,
@@ -119,11 +120,12 @@ class Uci:
 
 def _load_metadata(corpus_dir: Path) -> dict[str, dict[str, str]]:
     """Lê metadata.csv tolerando o que apps de planilha costumam fazer:
-    separador vírgula ou ponto e vírgula e linhas-lixo antes do cabeçalho."""
+    separador vírgula ou ponto e vírgula, linhas-lixo antes do cabeçalho e as
+    codificações dos .txt (cp1252 do Excel no Windows, UTF-16 com BOM)."""
     meta_path = corpus_dir / "metadata.csv"
     if not meta_path.exists():
         return {}
-    text = meta_path.read_text(encoding="utf-8-sig")
+    text = decode_text(meta_path.read_bytes(), meta_path.name)
     delimiter = ";" if text.count(";") >= text.count(",") else ","
     rows = [r for r in csv.reader(text.splitlines(), delimiter=delimiter)]
     header_idx = next(

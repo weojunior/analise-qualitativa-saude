@@ -39,10 +39,6 @@ DECOUPERLIST_CUTS = Path(__file__).parent / "fixtures" / "decouperlist" / "corte
 #: Texto de cada unidade da fixture de cortes: palavra e número.
 CUT_UNIT_TEXT = {"w": "criança", "0": "7"}
 
-CP1252_METADATA_REASON = (
-    "Defeito 9: o metadata.csv salvo pelo Excel em cp1252 quebra com "
-    "UnicodeDecodeError, embora os .txt aceitem cp1252."
-)
 EXPORT_KEY_REASON = (
     "Defeito 13: a chave da variável com espaço quebra a linha de estrelas do "
     "IRaMuTeQ, porque só o valor troca espaço por hífen."
@@ -290,7 +286,6 @@ def test_import_directory_metadata_delimiter_follows_majority(
         import_directory(folder)
 
 
-@pytest.mark.xfail(strict=True, reason=CP1252_METADATA_REASON)
 def test_import_directory_reads_cp1252_metadata(tmp_path: Path) -> None:
     # Arrange
     meta = "file;grupo\na.txt;mães\n".encode("cp1252")
@@ -301,6 +296,28 @@ def test_import_directory_reads_cp1252_metadata(tmp_path: Path) -> None:
 
     # Assert
     assert ucis[0].variables == {"grupo": "mães"}
+
+
+def test_import_directory_reads_utf16_metadata(tmp_path: Path) -> None:
+    # Arrange
+    meta = "file;grupo\r\na.txt;mães\r\n".encode("utf-16")
+    folder = _corpus(tmp_path / "c", {"a.txt": "Um.", "metadata.csv": meta})
+
+    # Act
+    ucis = import_directory(folder)
+
+    # Assert
+    assert ucis[0].variables == {"grupo": "mães"}
+
+
+def test_import_directory_metadata_with_null_bytes_raises(tmp_path: Path) -> None:
+    # Arrange
+    meta = "file;grupo\na.txt;G1\n".encode("utf-16-le")
+    folder = _corpus(tmp_path / "c", {"a.txt": "Um.", "metadata.csv": meta})
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match=r"metadata\.csv tem bytes nulos"):
+        import_directory(folder)
 
 
 # ------------------------------------------------------------------ defeitos

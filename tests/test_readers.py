@@ -11,6 +11,7 @@ os defeitos achados em 16/10/2026. A correção remove a marca.
 
 from __future__ import annotations
 
+import codecs
 import zipfile
 from pathlib import Path
 
@@ -19,14 +20,6 @@ import pytest
 from labiialex_pipeline import readers
 from labiialex_pipeline.errors import CorpusImportError
 
-UTF16_REASON = (
-    "Defeito 8: texto em UTF-16 passa como cp1252 e vira bytes nulos, e o erro "
-    "de decodificação nunca dispara, porque o latin-1 aceita qualquer byte."
-)
-CP1252_CSV_REASON = (
-    "Defeito 9: planilha .csv em cp1252 quebra com UnicodeDecodeError, embora "
-    "os .txt aceitem cp1252."
-)
 MARKDOWN_UNDERSCORE_REASON = (
     "Defeito 10: o markdown tira o sublinhado no meio da palavra, contra o PR "
     "#30, que manteve 'bem_estar' inteiro."
@@ -233,7 +226,6 @@ def test_read_single_document_reads_mac_roman_as_cp1252(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("encoding", ["utf-16", "utf-32"])
-@pytest.mark.xfail(strict=True, reason=UTF16_REASON)
 def test_read_single_document_decodes_utf16_and_utf32_by_bom(
     tmp_path: Path, encoding: str
 ) -> None:
@@ -244,7 +236,26 @@ def test_read_single_document_decodes_utf16_and_utf32_by_bom(
     assert readers.read_single_document(path) == "a mãe comeu"
 
 
-@pytest.mark.xfail(strict=True, reason=UTF16_REASON)
+@pytest.mark.parametrize(
+    ("bom", "encoding"),
+    [
+        (codecs.BOM_UTF16_LE, "utf-16-le"),
+        (codecs.BOM_UTF16_BE, "utf-16-be"),
+        (codecs.BOM_UTF32_LE, "utf-32-le"),
+        (codecs.BOM_UTF32_BE, "utf-32-be"),
+    ],
+    ids=["utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"],
+)
+def test_read_single_document_decodes_both_byte_orders(
+    tmp_path: Path, bom: bytes, encoding: str
+) -> None:
+    # Arrange: o BOM do UTF-32 LE começa com o do UTF-16 LE
+    path = _write(tmp_path / "a.txt", bom + "a mãe\r\ncomeu".encode(encoding))
+
+    # Act / Assert: a quebra de linha \r\n vira \n, como no UTF-8
+    assert readers.read_single_document(path) == "a mãe\ncomeu"
+
+
 def test_read_single_document_rejects_null_bytes_without_bom(tmp_path: Path) -> None:
     # Arrange
     path = _write(tmp_path / "a.txt", "a mãe".encode("utf-16-le"))
@@ -252,6 +263,23 @@ def test_read_single_document_rejects_null_bytes_without_bom(tmp_path: Path) -> 
     # Act / Assert
     with pytest.raises(CorpusImportError, match="a.txt"):
         readers.read_single_document(path)
+
+
+def test_read_single_document_truncated_utf16_raises(tmp_path: Path) -> None:
+    # Arrange: BOM do UTF-16 com número ímpar de bytes depois dele
+    path = _write(tmp_path / "a.txt", codecs.BOM_UTF16_LE + b"a\x00m")
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="a.txt"):
+        readers.read_single_document(path)
+
+
+def test_read_single_document_translates_line_endings(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "a.txt", b"um\r\ndois\rtres\n")
+
+    # Act / Assert
+    assert readers.read_single_document(path) == "um\ndois\ntres\n"
 
 
 def test_read_single_document_strips_markdown(tmp_path: Path) -> None:
@@ -528,13 +556,41 @@ def test_read_spreadsheet_header_only_raises(tmp_path: Path) -> None:
         readers.read_spreadsheet(path)
 
 
-@pytest.mark.xfail(strict=True, reason=CP1252_CSV_REASON)
 def test_read_spreadsheet_reads_cp1252_csv(tmp_path: Path) -> None:
     # Arrange
     path = _write(tmp_path / "r.csv", "id;texto\nr1;mãe comeu\n", encoding="cp1252")
 
     # Act / Assert
     assert readers.read_spreadsheet(path) == [("r1", {}, "mãe comeu")]
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-8-sig"])
+def test_read_spreadsheet_reads_csv_with_bom(tmp_path: Path, encoding: str) -> None:
+    # Arrange: "Texto Unicode" do Excel grava UTF-16 com BOM e tab
+    content = "id\ttexto\r\nr1\t\"mãe\r\ncomeu\"\r\n"
+    path = _write(tmp_path / "r.tsv", content, encoding=encoding)
+
+    # Act / Assert: a quebra de linha dentro das aspas fica como está
+    assert readers.read_spreadsheet(path) == [("r1", {}, "mãe\r\ncomeu")]
+
+
+def test_read_spreadsheet_reads_csv_with_cr_line_endings(tmp_path: Path) -> None:
+    # Arrange: o "CSV (Macintosh)" do Excel termina as linhas só com \r
+    path = _write(tmp_path / "r.csv", b"id,texto\rr1,\"ela\rcomeu\"\rr2,oi\r")
+
+    # Act / Assert
+    assert readers.read_spreadsheet(path) == [
+        ("r1", {}, "ela\rcomeu"), ("r2", {}, "oi"),
+    ]
+
+
+def test_read_spreadsheet_csv_with_null_bytes_raises(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "r.csv", "id;texto\nr1;oi\n".encode("utf-16-le"))
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="r.csv"):
+        readers.read_spreadsheet(path)
 
 
 # ------------------------------------------------------------ expand_archive

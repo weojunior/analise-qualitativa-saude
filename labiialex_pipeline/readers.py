@@ -6,6 +6,8 @@ expandem uma linha por documento, com as demais colunas viram variáveis.
 
 from __future__ import annotations
 
+import codecs
+import io
 import re
 import zipfile
 from pathlib import Path
@@ -28,8 +30,21 @@ MACOS_ARCHIVE_DIR: str = "__MACOSX"
 #: Começo do nome dos arquivos de variáveis, que não são documento do corpus.
 METADATA_PREFIX: str = "metadata"
 
-#: Codificações tentadas em arquivos de texto.
+#: Codificações tentadas em arquivos de texto sem BOM.
 _ENCODINGS: tuple[str, ...] = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
+
+#: BOM e codificação que o lê. O do UTF-32 LE começa com o do UTF-16 LE, por
+#: isso o UTF-32 vem antes.
+_BOM_ENCODINGS: tuple[tuple[bytes, str], ...] = (
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF8, "utf-8-sig"),
+    (codecs.BOM_UTF16_LE, "utf-16"),
+    (codecs.BOM_UTF16_BE, "utf-16"),
+)
+
+#: Byte que não aparece em texto de 8 bits, só em UTF-16 e UTF-32.
+_NULL_BYTE: bytes = b"\x00"
 
 #: Nomes prováveis de coluna de texto em planilhas (minúsculo).
 _TEXT_COLUMN_HINTS = ("texto", "text", "conteudo", "conteúdo", "transcricao",
@@ -137,13 +152,50 @@ def _unreadable(path: Path, exc: BaseException) -> CorpusImportError:
     )
 
 
-def _read_plain(path: Path) -> str:
+def decode_text(data: bytes, name: str) -> str:
+    """Decodifica os bytes de um arquivo de texto, sem mexer nas quebras de linha.
+
+    Com BOM, vale a codificação dele (UTF-8, UTF-16 ou UTF-32). Sem BOM, o byte
+    nulo só aparece em UTF-16 ou UTF-32, que não dá para ler com segurança.
+    Os demais seguem a cadeia UTF-8, cp1252 e latin-1. O Mac Roman passa como
+    cp1252, porque não há detecção segura.
+
+    Args:
+        data: Conteúdo do arquivo.
+        name: Nome do arquivo, para a mensagem de erro.
+
+    Returns:
+        O texto, sem o BOM.
+
+    Raises:
+        CorpusImportError: com byte nulo sem BOM ou com bytes que não formam o
+            texto da codificação do BOM.
+    """
+    for bom, encoding in _BOM_ENCODINGS:
+        if data.startswith(bom):
+            try:
+                return data.decode(encoding)
+            except UnicodeDecodeError as exc:
+                raise CorpusImportError(
+                    f"Não foi possível decodificar {name} como {encoding}: {exc}"
+                ) from exc
+    if _NULL_BYTE in data:
+        raise CorpusImportError(
+            f"{name} tem bytes nulos e nenhum BOM, sinal de UTF-16 ou UTF-32 sem "
+            "marca. Salve o arquivo de novo como UTF-8."
+        )
     for encoding in _ENCODINGS:
         try:
-            return path.read_text(encoding=encoding)
-        except (UnicodeDecodeError, UnicodeError):
+            return data.decode(encoding)
+        except UnicodeDecodeError:
             continue
-    raise CorpusImportError(f"Não foi possível decodificar {path}")
+    raise CorpusImportError(f"Não foi possível decodificar {name}")
+
+
+def _read_plain(path: Path) -> str:
+    # \r\n e \r viram \n, como na leitura em modo texto do Python
+    text = decode_text(path.read_bytes(), path.name)
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _strip_markdown(text: str) -> str:
@@ -231,7 +283,10 @@ def read_spreadsheet(
             raise _unreadable(path, exc) from exc
     else:
         sep = "\t" if suffix == ".tsv" else None
-        frame = pd.read_csv(path, dtype=str, sep=sep, engine="python", encoding="utf-8-sig")
+        text = decode_text(path.read_bytes(), path.name)
+        # newline="" deixa o csv ver \r, \n e \r\n, como o pandas abre o arquivo
+        buffer = io.StringIO(text, newline="")
+        frame = pd.read_csv(buffer, dtype=str, sep=sep, engine="python")
     frame = frame.fillna("")
     if frame.empty:
         raise CorpusImportError(f"Planilha vazia: {path}")
