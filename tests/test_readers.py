@@ -20,10 +20,6 @@ import pytest
 from labiialex_pipeline import readers
 from labiialex_pipeline.errors import CorpusImportError
 
-SPEAKER_LABEL_REASON = (
-    "Defeito 16: qualquer começo de linha com até 39 letras e ': ' vira rótulo "
-    "de falante, e as palavras antes dos dois-pontos somem do texto."
-)
 DOCX_TABLE_REASON = (
     "Defeito 17: o texto das tabelas do .docx some sem aviso. O .odt lê tabela."
 )
@@ -128,6 +124,49 @@ def test_split_turns_ignores_non_labels(line: str) -> None:
     assert readers.split_turns(line) == [(None, line)]
 
 
+@pytest.mark.parametrize(
+    ("line", "patterns", "expected"),
+    [
+        ("Pesquisadora Ana: oi", ("pesquisador",), [("Pesquisadora Ana", "oi")]),
+        ("Pesquisadora Ana: oi", None, [(None, "Pesquisadora Ana: oi")]),
+        ("Mãe de G2: oi", None, [("Mãe de G2", "oi")]),
+        ("Ela me disse: come tudo.", ("moderador",),
+         [(None, "Ela me disse: come tudo.")]),
+        ("Dr.: oi", None, [("Dr.", "oi")]),
+    ],
+    ids=["varias-palavras-a-descartar", "varias-palavras-sem-padrao", "com-numero",
+         "fala-relatada", "uma-palavra"],
+)
+def test_split_turns_label_needs_one_word_number_or_pattern(
+    line: str, patterns: tuple[str, ...] | None,
+    expected: list[tuple[str | None, str]],
+) -> None:
+    # Act / Assert
+    assert readers.split_turns(line, patterns) == expected
+
+
+def test_filter_speaker_turns_drops_multiword_speaker_to_drop() -> None:
+    # Arrange
+    text = "Pesquisadora Ana: Como foi?\nMãe: Ela me disse: come tudo."
+
+    # Act
+    result = readers.filter_speaker_turns(text, readers.DEFAULT_DROP_SPEAKERS)
+
+    # Assert
+    assert result == ("Ela me disse: come tudo.", 1)
+
+
+def test_filter_speaker_turns_multiword_label_joins_previous_turn() -> None:
+    # Arrange: "Dona Maria" tem duas palavras, sem número e fora da lista
+    text = "Moderador: Como foi?\nDona Maria: Bem.\nMãe: Ótimo."
+
+    # Act
+    result = readers.filter_speaker_turns(text, readers.DEFAULT_DROP_SPEAKERS)
+
+    # Assert: a linha não abre turno e sai junto com o turno do moderador
+    assert result == ("Ótimo.", 1)
+
+
 def test_filter_speaker_turns_drops_default_speakers() -> None:
     # Arrange
     text = (
@@ -186,7 +225,6 @@ def test_filter_speaker_turns_pattern_dot_is_literal() -> None:
     assert result == ("Tudo bem.\noi", 1)
 
 
-@pytest.mark.xfail(strict=True, reason=SPEAKER_LABEL_REASON)
 def test_filter_speaker_turns_keeps_reported_speech() -> None:
     # Arrange
     text = "Participante 1: Foi bom.\nEla me disse: come tudo."

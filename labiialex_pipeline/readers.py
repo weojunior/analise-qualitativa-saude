@@ -57,7 +57,8 @@ DEFAULT_DROP_SPEAKERS: tuple[str, ...] = (
     "facilitador", "pesquisador", "coordenador", "apresentador",
 )
 
-#: Rótulo de falante no início de um parágrafo ("Participante 6:", "Moderador:", ...).
+#: Candidato a rótulo de falante no início de um parágrafo ("Participante 6:",
+#: "Moderador:", ...). Só vira rótulo pelo critério de ``_is_speaker_label``.
 _SPEAKER_RE = re.compile(r"^\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ.\d ]{0,38}?)\s*:\s", re.UNICODE)
 
 
@@ -79,14 +80,50 @@ def clean_transcription_artifacts(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", text)
 
 
-def split_turns(text: str) -> list[tuple[str | None, str]]:
-    """Divide um texto em turnos (falante, fala) pelos rótulos no início de linha."""
+def _speaker_regex(
+    patterns: list[str] | tuple[str, ...] | None,
+) -> re.Pattern[str] | None:
+    """Expressão que casa o começo do rótulo com um dos falantes, como texto."""
+    if not patterns:
+        return None
+    alternatives = "|".join(re.escape(pattern) for pattern in patterns)
+    return re.compile(r"(?i)^\s*(?:" + alternatives + r")")
+
+
+def _is_speaker_label(label: str, drop_re: re.Pattern[str] | None) -> bool:
+    """Rótulo de falante: uma palavra, com número ou um falante a descartar."""
+    return (
+        " " not in label
+        or any(char.isdigit() for char in label)
+        or (drop_re is not None and drop_re.match(label) is not None)
+    )
+
+
+def split_turns(
+    text: str, drop_patterns: list[str] | tuple[str, ...] | None = None
+) -> list[tuple[str | None, str]]:
+    """Divide um texto em turnos (falante, fala) pelos rótulos no início de linha.
+
+    Um começo de linha "Nome: " só é rótulo quando tem uma palavra
+    ("Moderador:", "Mãe:"), tem número ("Participante 6:") ou casa com um dos
+    ``drop_patterns`` ("Pesquisadora Ana:" com "pesquisador"). Assim a fala
+    relatada ("Ela me disse: come tudo.") fica inteira no texto.
+
+    Args:
+        text: Texto do documento.
+        drop_patterns: Falantes a descartar, como em ``filter_speaker_turns``.
+
+    Returns:
+        Os turnos na ordem do texto. O trecho antes do primeiro rótulo vem com
+        falante None.
+    """
+    drop_re = _speaker_regex(drop_patterns)
     turns: list[tuple[str | None, str]] = []
     speaker: str | None = None
     buf: list[str] = []
     for line in text.splitlines():
         match = _SPEAKER_RE.match(line)
-        if match:
+        if match and _is_speaker_label(match.group(1).strip(), drop_re):
             if buf or speaker is not None:
                 turns.append((speaker, "\n".join(buf)))
             speaker = match.group(1).strip()
@@ -107,11 +144,10 @@ def filter_speaker_turns(
     caixa ("moderador" casa com "Moderadora 2"). Se nenhum falante for
     detectado no texto, devolve o texto original intacto.
     """
-    if not drop_patterns:
+    drop_re = _speaker_regex(drop_patterns)
+    if drop_re is None:
         return text, 0
-    alternatives = "|".join(re.escape(pattern) for pattern in drop_patterns)
-    drop_re = re.compile(r"(?i)^\s*(?:" + alternatives + r")")
-    turns = split_turns(text)
+    turns = split_turns(text, drop_patterns)
     if not any(spk for spk, _ in turns):
         return text, 0
     kept, dropped = [], 0
