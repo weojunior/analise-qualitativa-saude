@@ -11,6 +11,8 @@ UCE x forma ativa. A cada passo:
    forma sai da classificação e recebe a classe 0.
 3. Ordena as UCEs pelo 1.º fator da AFC, calculado como o ``boostana``.
 4. Busca o corte livre que maximiza o qui-quadrado de inércia (``find.max``).
+   Os termos são somados com ``math.fsum``, para que dois cortes empatados
+   recebam o mesmo valor, como no ``sum()`` do R x86_64.
 5. Realoca UCEs entre as duas filhas (``reclassement des individus``).
 6. Registra em cada filha as formas sub-representadas, que saem das divisões
    seguintes da linhagem (``listcol``), com o limiar adaptativo
@@ -28,6 +30,7 @@ corte de qui-quadrado positivo, classe com menos de duas formas), a classe não
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -158,14 +161,31 @@ def _boostana_first_axis(sub: np.ndarray) -> np.ndarray:
 
 
 def _chi2_2xV(left: np.ndarray, right: np.ndarray, col_tot: np.ndarray, n: float) -> float:
-    """Qui-quadrado de inércia de uma bipartição 2xV (mesmo critério do MyChiSq)."""
+    """Qui-quadrado de inércia de uma bipartição 2xV (mesmo critério do MyChiSq).
+
+    Os termos ``(x - E)^2 / E`` saem iguais aos do R e são somados com
+    ``math.fsum``, que arredonda a soma exata uma vez. O ``sum()`` do R x86_64
+    acumula em long double e dá o mesmo double a dois cortes empatados. A soma
+    em double do numpy pode deixar um deles um ulp acima e mudar o corte do
+    ``find.max`` ou a realocação.
+
+    Args:
+        left: contagem de cada forma no lado baixo.
+        right: contagem de cada forma no lado alto.
+        col_tot: total de cada forma.
+        n: total da tabela.
+
+    Returns:
+        O qui-quadrado, ou 0.0 quando um dos lados ou a tabela está vazio.
+    """
     sr = np.array([left.sum(), right.sum()])
     if sr[0] <= 0 or sr[1] <= 0 or n <= 0:
         return 0.0
     expected = np.outer(sr, col_tot) / n
     obs = np.vstack([left, right])
     mask = expected > 0
-    return float(np.sum((obs[mask] - expected[mask]) ** 2 / expected[mask]))
+    terms = (obs[mask] - expected[mask]) ** 2 / expected[mask]
+    return math.fsum(terms.tolist())
 
 
 def _best_inertia_cut(ordered: np.ndarray) -> tuple[int, float]:

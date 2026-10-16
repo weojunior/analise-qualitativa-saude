@@ -1,9 +1,10 @@
 """Testes de caracterização da CHD de Reinert (labiialex_pipeline.reinert).
 
-Duas entradas congeladas. A matriz do corpus sintético (60 UCEs, 50 formas,
-três temas plantados de 20 UCEs) e uma matriz aleatória com temas plantados
-(59 UCEs, 47 formas, ``gerar_aleat.py``). A referência é a partição do CHD.R do
-IRaMuTeQ gravada em ``fixtures/synth``, de 2 a 6 classes.
+Três entradas congeladas. A matriz do corpus sintético (60 UCEs, 50 formas,
+três temas plantados de 20 UCEs), uma matriz aleatória com temas plantados
+(59 UCEs, 47 formas, ``gerar_aleat.py``) e a matriz pequena p35 (22 UCEs, 43
+formas), que tem um empate exato de qui-quadrado no ``find.max``. A referência é
+a partição do CHD.R do IRaMuTeQ gravada em ``fixtures/synth``, de 2 a 6 classes.
 
 A CHD em Python replica oito comportamentos do CHD.R, cada um com teste
 próprio abaixo: limiar de colunas no subconjunto, raiz só sem colunas vazias,
@@ -58,6 +59,19 @@ TWO_BLOCKS = np.array([[1, 0], [1, 0], [1, 0], [0, 1], [0, 1], [0, 1]])
 ONE_AGAINST_FIVE = np.array([[1, 0], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1]])
 #: Somas das formas numa classe: vazia, 1, 3 (até o limiar), 4 e 7.
 FORM_SUMS = np.array([0, 1, 3, 4, 7])
+#: Divisão 5 da matriz p35 (rótulo 4): UCEs u019, u016, u015, u017, u011 e
+#: u020 na ordem do 1.º fator, formas f15, f17, f22, f30 e f38. Os cortes 2 e 4
+#: empatam em 3,225 e o ``find.max`` do CHD.R fica com o 2.
+P35_DIVISION_FIVE = np.array([
+    [1, 1, 0, 1, 0],
+    [1, 1, 1, 1, 0],
+    [0, 1, 1, 1, 1],
+    [1, 1, 0, 0, 1],
+    [1, 0, 1, 1, 1],
+    [1, 0, 1, 0, 1],
+])
+#: Qui-quadrado de inércia dos dois cortes empatados da divisão 5 da p35.
+P35_TIED_CHI2 = 3.225
 
 
 def _adjusted_rand_index(labels_a: list, labels_b: list) -> float:
@@ -179,6 +193,22 @@ def test_run_chd_aleat_six_classes_unclassifies_same_uce_as_chd_r(
     py_unclassified = {u for u, c in zip(uce_ids, result.assignments) if c == 0}
     assert py_unclassified == r_unclassified == {"u057"}
     assert result.n_classes == 6
+
+
+@pytest.mark.parametrize("n_classes", TARGETS)
+def test_run_chd_p35_class_numbers_match_r_driver(
+    p35_dtm: tuple, p35_r_partitions: pd.DataFrame, n_classes: int
+) -> None:
+    # Arrange: em 6 classes a divisão 5 tem dois cortes com o mesmo
+    # qui-quadrado, e o CHD.R fica com o primeiro.
+    _, _, uce_ids = p35_dtm
+    r_partition = p35_r_partitions.set_index("uce_id")[f"k{n_classes}"]
+
+    # Act
+    result = _run(p35_dtm, n_classes)
+
+    # Assert
+    assert result.assignments.tolist() == r_partition[uce_ids].tolist()
 
 
 # ------------------------------------------------- resultado no fixture
@@ -460,6 +490,31 @@ def test_best_inertia_cut_without_positive_chi2_returns_no_cut() -> None:
 
     # Assert
     assert (cut, chi2) == (0, 0.0)
+
+
+def test_chi2_2xV_gives_same_double_to_cuts_tied_in_exact_arithmetic() -> None:
+    # Arrange: lado baixo dos cortes 2 e 4 da divisão 5 da p35.
+    ordered = P35_DIVISION_FIVE.astype(float)
+    col_tot = ordered.sum(axis=0)
+    left_two, left_four = ordered[:2].sum(axis=0), ordered[:4].sum(axis=0)
+
+    # Act
+    chi2_two = reinert._chi2_2xV(left_two, col_tot - left_two, col_tot, col_tot.sum())
+    chi2_four = reinert._chi2_2xV(
+        left_four, col_tot - left_four, col_tot, col_tot.sum()
+    )
+
+    # Assert
+    assert chi2_two == chi2_four == P35_TIED_CHI2
+
+
+def test_best_inertia_cut_keeps_first_of_tied_cuts_like_find_max() -> None:
+    # Act
+    cut, chi2 = reinert._best_inertia_cut(P35_DIVISION_FIVE)
+
+    # Assert
+    assert cut == 2
+    assert chi2 == P35_TIED_CHI2
 
 
 def test_run_chd_synth_five_classes_accepts_class_below_five_uces(

@@ -68,6 +68,23 @@ def aleat_r_partitions() -> pd.DataFrame:
 
 
 @pytest.fixture(scope="session")
+def p35_dtm() -> tuple[np.ndarray, list[str], list[str]]:
+    """Matriz pequena com empate exato de qui-quadrado no ``find.max``.
+
+    Returns:
+        A matriz binária (22 UCEs x 43 formas), as formas e os IDs das UCEs.
+    """
+    return _read_dtm("p35_dtm.csv")
+
+
+@pytest.fixture(scope="session")
+def p35_r_partitions() -> pd.DataFrame:
+    """Partições do CHD.R da matriz p35 para 2 a 6 classes, numeradas como no
+    ``chd_reference.R``."""
+    return _read_csv("p35_chd_r_partitions.csv", dtype={"uce_id": str})
+
+
+@pytest.fixture(scope="session")
 def synth_meta() -> pd.DataFrame:
     """Metadados das UCEs do corpus sintético: entrevista (UCI) e tema."""
     return _read_csv("uce_meta.csv", dtype=str)
