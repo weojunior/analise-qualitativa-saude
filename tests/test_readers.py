@@ -20,10 +20,6 @@ import pytest
 from labiialex_pipeline import readers
 from labiialex_pipeline.errors import CorpusImportError
 
-SPEAKER_PATTERN_REASON = (
-    "Defeito 14: o padrão de --drop-speakers não é escapado, e caractere de "
-    "expressão regular quebra com re.error."
-)
 SPEAKER_LABEL_REASON = (
     "Defeito 16: qualquer começo de linha com até 39 letras e ': ' vira rótulo "
     "de falante, e as palavras antes dos dois-pontos somem do texto."
@@ -171,13 +167,23 @@ def test_default_drop_speakers() -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason=SPEAKER_PATTERN_REASON)
 def test_filter_speaker_turns_escapes_pattern() -> None:
     # Act
     result = readers.filter_speaker_turns("Mãe: oi", ["Dr.(a"])
 
     # Assert
     assert result == ("oi", 0)
+
+
+def test_filter_speaker_turns_pattern_dot_is_literal() -> None:
+    # Arrange
+    text = "Dr.: Bom dia.\nDra: Tudo bem.\nMãe: oi"
+
+    # Act
+    result = readers.filter_speaker_turns(text, ["dr."])
+
+    # Assert: o ponto casa só com ponto, e "Dra" fica
+    assert result == ("Tudo bem.\noi", 1)
 
 
 @pytest.mark.xfail(strict=True, reason=SPEAKER_LABEL_REASON)

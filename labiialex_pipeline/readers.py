@@ -103,11 +103,14 @@ def filter_speaker_turns(
 ) -> tuple[str, int]:
     """Remove turnos cujo falante casa com ``drop_patterns``; retorna (texto, n_removidos).
 
-    Se nenhum falante for detectado no texto, devolve o texto original intacto.
+    Cada padrão é texto literal e casa com o começo do rótulo, sem diferenciar
+    caixa ("moderador" casa com "Moderadora 2"). Se nenhum falante for
+    detectado no texto, devolve o texto original intacto.
     """
     if not drop_patterns:
         return text, 0
-    drop_re = re.compile(r"(?i)^\s*(?:" + "|".join(drop_patterns) + r")")
+    alternatives = "|".join(re.escape(pattern) for pattern in drop_patterns)
+    drop_re = re.compile(r"(?i)^\s*(?:" + alternatives + r")")
     turns = split_turns(text)
     if not any(spk for spk, _ in turns):
         return text, 0

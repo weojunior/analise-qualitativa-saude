@@ -160,7 +160,8 @@ def main() -> int:
     p.add_argument("--anon-prefix", default=None,
                    help="prefixo dos marcadores de anonimização a ignorar (ex.: anon)")
     p.add_argument("--drop-speakers", default=None,
-                   help="falantes a remover (regex por vírgula); padrão do run_prepare se omitido")
+                   help="falantes a remover, separados por vírgula (começo do "
+                        "rótulo, sem caixa); padrão do run_prepare se omitido")
     p.add_argument("--sem-checagem", action="store_true",
                    help="pula a checagem do ambiente (diagnóstico e paridade com o "
                         "R). O registro diz que ela foi pulada")

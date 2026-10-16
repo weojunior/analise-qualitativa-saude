@@ -90,8 +90,9 @@ def main() -> int:
     parser.add_argument("--anon-prefix", default="anon",
                         help="prefixo dos marcadores de anonimização a ignorar (ex.: anonmae)")
     parser.add_argument("--drop-speakers", default=None,
-                        help="falantes a remover (regex separados por vírgula); "
-                             "padrão: moderador,palestrante, etc.")
+                        help="falantes a remover, separados por vírgula; cada um "
+                             "casa com o começo do rótulo, sem diferenciar caixa "
+                             "(padrão: moderador,palestrante, etc.)")
     parser.add_argument("--keep-all-speakers", action="store_true",
                         help="não filtra turnos por falante")
     args = parser.parse_args()
