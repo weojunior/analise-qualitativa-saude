@@ -31,7 +31,9 @@ def corpus_diagnostics(
     forms_per_retained_uce = [n for n in forms_per_uce if n > 0]
     nonempty = len(forms_per_retained_uce)
 
-    uci_uce_counts = Counter(u.uci_id for u in uces)
+    # documento sem UCE (texto vazio) conta com zero, e não some da conta
+    uci_uce_counts: Counter[str] = Counter({uci.uci_id: 0 for uci in ucis})
+    uci_uce_counts.update(u.uci_id for u in uces)
 
     diag = {
         "n_uci": len(ucis),
