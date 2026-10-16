@@ -39,10 +39,6 @@ DECOUPERLIST_CUTS = Path(__file__).parent / "fixtures" / "decouperlist" / "corte
 #: Texto de cada unidade da fixture de cortes: palavra e número.
 CUT_UNIT_TEXT = {"w": "criança", "0": "7"}
 
-DUPLICATE_ID_REASON = (
-    "Defeito 4: arquivos com o mesmo nome base viram UCIs com o mesmo id, e o "
-    "R para no row.names duplicado do dtm.csv."
-)
 CP1252_METADATA_REASON = (
     "Defeito 9: o metadata.csv salvo pelo Excel em cp1252 quebra com "
     "UnicodeDecodeError, embora os .txt aceitem cp1252."
@@ -318,9 +314,11 @@ def test_import_directory_reads_cp1252_metadata(tmp_path: Path) -> None:
         pytest.param({}, {"a/g1.txt": "Um.", "b/g1.txt": "Dois."},
                      id="subpastas-do-zip"),
         pytest.param({"g1; mães.txt": "Um."}, None, id="ponto-e-virgula"),
+        pytest.param({"g1\nmães.txt": "Um."}, None, id="quebra-de-linha"),
+        pytest.param({"g1.txt": "Um.", "r.csv": "id;texto\ng1;Dois.\n"}, None,
+                     id="linha-de-planilha"),
     ],
 )
-@pytest.mark.xfail(strict=True, reason=DUPLICATE_ID_REASON)
 def test_import_directory_rejects_ambiguous_document_ids(
     tmp_path: Path, files: dict[str, str], zip_members: dict[str, str] | None
 ) -> None:
@@ -402,6 +400,23 @@ def test_import_directory_ignores_metadata_inside_zip(
 
     # Assert
     assert [uci.uci_id for uci in ucis] == ["g1"]
+
+
+def test_import_directory_repeated_id_lists_every_source(tmp_path: Path) -> None:
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"g1.txt": "Um.", "g2.txt": "Dois."})
+    _zip(folder / "lote.zip", {"sub/g1.md": "Três.", "g3.txt": "Quatro."})
+
+    # Act
+    with pytest.raises(CorpusImportError) as caught:
+        import_directory(folder)
+
+    # Assert: só o id repetido aparece, com os dois arquivos
+    message = str(caught.value)
+    assert "g1.txt" in message
+    assert "lote.zip/sub/g1.md" in message
+    assert "g2" not in message
+    assert "g3" not in message
 
 
 # ------------------------------------------------------------- segment_uces
