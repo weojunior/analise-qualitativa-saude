@@ -17,3 +17,7 @@ class LexiqueError(PipelineError):
 
 class MatrixError(PipelineError):
     """Falha ao construir a matriz UCE x formas (corpus pequeno demais, etc.)."""
+
+
+class ChdError(PipelineError):
+    """Falha na CHD (nenhuma classe atinge o mínimo da seleção do IRaMuTeQ)."""

@@ -16,6 +16,12 @@ aleatória, o limiar, a raiz, a linhagem, a realocação e a UCE vazia.
 
 Os valores em Python que o R não devolve (qui-quadrado das divisões, termos
 característicos, árvore e estabilidade) fixam o comportamento da porta.
+
+A seleção de classes do modo padrão do IRaMuTeQ tem testes de cada ramo do
+``find.terminales`` em árvores montadas à mão, a comparação com a seleção do
+CHD.R gravada para as matrizes sintética e aleatória, a equivalência do modo K
+(``nbcl_p1 = K`` e ``mincl = 1`` dão a CHD com K classes) e o caso em que a CHD
+não completa as divisões, como na p35.
 """
 
 from __future__ import annotations
@@ -28,6 +34,7 @@ from scipy.special import comb
 from scipy.stats import chi2_contingency
 
 from labiialex_pipeline import reinert
+from labiialex_pipeline.errors import ChdError
 
 #: Alvos comparados com o CHD.R nos dois fixtures.
 TARGETS = [2, 3, 4, 5, 6]
@@ -684,3 +691,448 @@ def test_signed_chi2_terms_matches_scipy_without_yates(synth_dtm: tuple) -> None
         table = [[a, int(in_class.sum()) - a], [b, int((~in_class).sum()) - b]]
         expected = chi2_contingency(table, correction=False)[0]
         assert term.chi2 == pytest.approx(expected)
+
+
+# ------------------------------------- seleção de classes do modo padrão do IRaMuTeQ
+#: Matrizes congeladas com a seleção do CHD.R gravada (nbcl_p1 10, mincl 6).
+SELECTION_FIXTURES = [
+    ("synth_dtm", "synth_r_selection"),
+    ("aleat_dtm", "aleat_r_selection"),
+]
+#: Matrizes usadas na equivalência do modo K (nbcl_p1 = K e mincl = 1).
+EQUIVALENCE_MATRICES = ["synth_dtm", "aleat_dtm"]
+#: Classes da seleção em cada uma das 8 subamostras do corpus sintético.
+SELECTION_CLASSES_BY_RUN = [7, 6, 7, 6, 7, 6, 7, 6]
+#: Índice de estabilidade da seleção no corpus sintético (0,70 no relatório da
+#: investigação de 16/10/2026).
+SELECTION_STABILITY = 0.7011
+
+
+def _hand_tree(
+    daughters: dict[int, list[int]], leaf_sizes: dict[int, int]
+) -> tuple[np.ndarray, dict[int, int], dict[int, int], dict[int, list[int]]]:
+    """Árvore do CHD.R montada à mão, sem classe 0.
+
+    Args:
+        daughters: filhas de cada rótulo dividido.
+        leaf_sizes: UCEs de cada classe final.
+
+    Returns:
+        O rótulo da classe final de cada UCE, o tamanho de cada rótulo ao
+        nascer, a mãe de cada rótulo e as filhas de cada rótulo dividido.
+    """
+    mothers = {child: mother for mother, pair in daughters.items() for child in pair}
+
+    def size(label: int) -> int:
+        if label in leaf_sizes:
+            return leaf_sizes[label]
+        return sum(size(child) for child in daughters[label])
+
+    sizes = {label: size(label) for label in [reinert.ROOT_LABEL, *mothers]}
+    leaf_of_uce = np.repeat(list(leaf_sizes), list(leaf_sizes.values()))
+    return leaf_of_uce, sizes, mothers, daughters
+
+
+def _select(
+    dtm: tuple[np.ndarray, list[str], list[str]], **kwargs: object
+) -> reinert.ClassSelection:
+    """Roda a seleção sobre uma matriz congelada, com a base do mincl nas linhas."""
+    matrix, forms, uce_ids = dtm
+    kwargs.setdefault("n_uce_total", matrix.shape[0])
+    return reinert.select_classes(
+        sparse.csr_matrix(matrix), forms, uce_ids, **kwargs
+    )
+
+
+@pytest.mark.parametrize(
+    ("n_uce_total", "expected"),
+    [(60, 6), (59, 6), (381, 38), (555, 56), (545, 54)],
+    ids=["synth", "aleat", "estudo7", "meio_para_cima", "meio_para_baixo"],
+)
+def test_mincl_auto_rounds_half_to_even_like_r(n_uce_total: int, expected: int) -> None:
+    # Act
+    mincl = reinert.mincl_auto(n_uce_total, reinert.NBCL_P1)
+
+    # Assert
+    assert mincl == expected
+
+
+def test_find_terminals_keeps_classes_with_at_least_mincl() -> None:
+    # Arrange
+    tree = _hand_tree({1: [2, 3]}, {2: 6, 3: 5})
+
+    # Act
+    terminals = reinert._find_terminals(*tree, mincl=5)
+
+    # Assert
+    assert terminals == [2, 3]
+
+
+def test_find_terminals_small_daughter_of_root_leaves() -> None:
+    # Arrange
+    tree = _hand_tree({1: [2, 3]}, {2: 10, 3: 3})
+
+    # Act
+    terminals = reinert._find_terminals(*tree, mincl=5)
+
+    # Assert
+    assert terminals == [2]
+
+
+def test_find_terminals_small_class_with_terminal_sister_leaves() -> None:
+    # Arrange: a classe 5 é pequena e a irmã 4 já é terminal
+    tree = _hand_tree({1: [2, 3], 2: [4, 5]}, {4: 8, 5: 2, 3: 10})
+
+    # Act
+    terminals = reinert._find_terminals(*tree, mincl=5)
+
+    # Assert
+    assert terminals == [3, 4]
+
+
+def test_find_terminals_small_class_with_small_mother_leaves() -> None:
+    # Arrange: as filhas 4 e 5 são pequenas, e a mãe 2 nasceu com 6 UCEs
+    tree = _hand_tree({1: [2, 3], 2: [4, 5]}, {4: 3, 5: 3, 3: 20})
+
+    # Act
+    terminals = reinert._find_terminals(*tree, mincl=7)
+
+    # Assert
+    assert terminals == [3]
+
+
+def test_find_terminals_two_small_daughters_turn_mother_terminal() -> None:
+    # Arrange: a filha 4 põe a mãe na fila, e a irmã 5 a torna terminal
+    tree = _hand_tree({1: [2, 3], 2: [4, 5]}, {4: 4, 5: 6, 3: 12})
+
+    # Act
+    terminals = reinert._find_terminals(*tree, mincl=7)
+
+    # Assert
+    assert terminals == [3, 2]
+
+
+def test_find_terminals_mother_in_queue_is_checked_on_next_pass() -> None:
+    # Arrange: a classe 6 põe a mãe 3 na fila, as netas 14 e 15 tornam a 7
+    # terminal, e a 3 sai na volta seguinte porque é filha da raiz
+    tree = _hand_tree(
+        {1: [2, 3], 3: [6, 7], 7: [14, 15]}, {2: 20, 6: 3, 14: 4, 15: 5}
+    )
+
+    # Act
+    terminals = reinert._find_terminals(*tree, mincl=8)
+
+    # Assert
+    assert terminals == [2, 7]
+
+
+def test_find_terminals_without_class_reaching_mincl_returns_empty() -> None:
+    # Arrange
+    tree = _hand_tree({1: [2, 3]}, {2: 4, 3: 4})
+
+    # Act
+    terminals = reinert._find_terminals(*tree, mincl=5)
+
+    # Assert
+    assert terminals == []
+
+
+def test_find_terminals_leaves_class_zero_out() -> None:
+    # Arrange: 9 UCEs na classe 0, acima do mincl
+    leaf_of_uce, sizes, mothers, daughters = _hand_tree({1: [2, 3]}, {2: 6, 3: 6})
+    leaf_of_uce = np.concatenate([leaf_of_uce, np.zeros(9, dtype=int)])
+
+    # Act
+    terminals = reinert._find_terminals(leaf_of_uce, sizes, mothers, daughters, mincl=5)
+
+    # Assert
+    assert terminals == [2, 3]
+
+
+def test_make_classes_numbers_terminals_and_merges_daughters() -> None:
+    # Arrange
+    leaf_of_uce, _, _, daughters = _hand_tree(
+        {1: [2, 3], 2: [4, 5]}, {4: 4, 5: 6, 3: 12}
+    )
+
+    # Act
+    classes = reinert._make_classes([3, 2], leaf_of_uce, daughters)
+
+    # Assert
+    assert classes.tolist() == [2] * 10 + [1] * 12
+
+
+def test_make_classes_leaves_unselected_uces_in_class_zero() -> None:
+    # Arrange
+    leaf_of_uce, _, _, daughters = _hand_tree(
+        {1: [2, 3], 3: [6, 7], 7: [14, 15]}, {2: 20, 6: 3, 14: 4, 15: 5}
+    )
+
+    # Act
+    classes = reinert._make_classes([2, 7], leaf_of_uce, daughters)
+
+    # Assert
+    assert classes.tolist() == [1] * 20 + [0] * 3 + [2] * 9
+
+
+def test_chd_r_tree_labels_daughters_of_division_i_as_2i_and_2i_plus_1(
+    synth_dtm: tuple,
+) -> None:
+    # Arrange
+    phase1 = _run(synth_dtm, reinert.NBCL_P1)
+
+    # Act
+    leaf_of_uce, sizes, mothers, daughters = reinert._chd_r_tree(phase1)
+
+    # Assert
+    assert sorted(daughters) == sorted(set(mothers.values()))
+    for mother, pair in daughters.items():
+        division = pair[0] // 2
+        assert pair == [2 * division, 2 * division + 1]
+        assert sizes[mother] == sizes[pair[0]] + sizes[pair[1]]
+    assert len(set(leaf_of_uce.tolist())) == reinert.NBCL_P1
+
+
+@pytest.mark.parametrize(("dtm_name", "r_name"), SELECTION_FIXTURES)
+def test_select_classes_matches_chd_r_selection(
+    request: pytest.FixtureRequest, dtm_name: str, r_name: str
+) -> None:
+    # Arrange
+    dtm = request.getfixturevalue(dtm_name)
+    r_selection = request.getfixturevalue(r_name).set_index("uce_id")["classe"]
+    r_classes = r_selection[dtm[2]].tolist()
+
+    # Act
+    selection = _select(dtm)
+
+    # Assert
+    classes = selection.result.assignments.tolist()
+    assert selection.mincl == 6
+    assert _adjusted_rand_index(classes, r_classes) == pytest.approx(1.0)
+    assert [c == 0 for c in classes] == [c == 0 for c in r_classes]
+
+
+@pytest.mark.parametrize(("dtm_name", "r_name"), SELECTION_FIXTURES)
+def test_select_classes_numbers_classes_by_size(
+    request: pytest.FixtureRequest, dtm_name: str, r_name: str
+) -> None:
+    # Act
+    selection = _select(request.getfixturevalue(dtm_name))
+
+    # Assert
+    sizes = selection.result.class_sizes
+    assert list(sizes) == list(range(1, len(sizes) + 1))
+    assert list(sizes.values()) == sorted(sizes.values(), reverse=True)
+
+
+@pytest.mark.parametrize("n_classes", TARGETS)
+@pytest.mark.parametrize("dtm_name", EQUIVALENCE_MATRICES)
+def test_select_classes_with_mincl_one_equals_run_chd_with_k(
+    request: pytest.FixtureRequest, dtm_name: str, n_classes: int
+) -> None:
+    # Arrange
+    dtm = request.getfixturevalue(dtm_name)
+    expected = _run(dtm, n_classes)
+
+    # Act
+    selection = _select(dtm, nbcl_p1=n_classes, mincl=1)
+
+    # Assert
+    result = selection.result
+    assert result.assignments.tolist() == expected.assignments.tolist()
+    assert result.class_sizes == expected.class_sizes
+    assert result.characteristic_terms == expected.characteristic_terms
+
+
+def test_select_classes_characteristic_terms_use_only_classified_uces(
+    synth_dtm: tuple,
+) -> None:
+    # Arrange
+    matrix, forms, _ = synth_dtm
+
+    # Act
+    selection = _select(synth_dtm)
+
+    # Assert
+    assignments = selection.result.assignments
+    classified = assignments > 0
+    expected = reinert._signed_chi2_terms(
+        matrix[classified], assignments[classified] == 1, forms,
+        reinert.CHI2_THRESHOLD,
+    )
+    assert selection.result.characteristic_terms[1] == expected
+
+
+def test_select_classes_tree_keeps_only_selected_classes(synth_dtm: tuple) -> None:
+    # Act
+    selection = _select(synth_dtm)
+
+    # Assert
+    result = selection.result
+    leaves = [node for node in result.tree if node["children"] is None]
+    internal = [node for node in result.tree if node["children"] is not None]
+    assert {node["label"]: node["size"] for node in leaves} == result.class_sizes
+    assert sorted(node["order"] for node in internal) == list(
+        range(1, result.n_classes))
+
+
+def test_select_classes_counts_all_uces_in_mincl_base(synth_dtm: tuple) -> None:
+    # Act: 75 UCEs no corpus, 60 delas com forma na matriz
+    selection = _select(synth_dtm, n_uce_total=75)
+
+    # Assert
+    assert selection.mincl == 8
+    assert min(selection.result.class_sizes.values()) >= 8
+
+
+def test_select_classes_explicit_mincl_replaces_automatic(synth_dtm: tuple) -> None:
+    # Act
+    selection = _select(synth_dtm, mincl=10)
+
+    # Assert
+    assert selection.mincl == 10
+    assert min(selection.result.class_sizes.values()) >= 10
+
+
+def test_select_classes_keeps_phase1_with_nbcl_p1_classes(synth_dtm: tuple) -> None:
+    # Act
+    selection = _select(synth_dtm)
+
+    # Assert
+    assert selection.nbcl_p1 == reinert.NBCL_P1
+    assert selection.phase1.n_classes == reinert.NBCL_P1
+
+
+def test_select_classes_without_class_reaching_mincl_raises(synth_dtm: tuple) -> None:
+    # Act / Assert
+    with pytest.raises(ChdError, match="mincl"):
+        _select(synth_dtm, mincl=100)
+
+
+def test_select_classes_incomplete_phase1_warns_iramuteq_has_no_result() -> None:
+    # Arrange
+    forms = ["f0", "f1"]
+    uce_ids = [f"u{i}" for i in range(ONE_AGAINST_FIVE.shape[0])]
+
+    # Act
+    selection = reinert.select_classes(
+        sparse.csr_matrix(ONE_AGAINST_FIVE), forms, uce_ids, n_uce_total=6)
+
+    # Assert
+    assert selection.result.class_sizes == {1: 6}
+    assert any("O IRaMuTeQ não teria resultado" in w
+               for w in selection.result.warnings)
+
+
+def test_select_classes_p35_warns_where_chd_r_breaks(p35_dtm: tuple) -> None:
+    # Act
+    selection = _select(p35_dtm)
+
+    # Assert
+    assert selection.phase1.n_undivided > 0
+    assert any("O IRaMuTeQ não teria resultado" in w
+               for w in selection.result.warnings)
+
+
+def test_select_classes_complete_phase1_has_no_iramuteq_warning(
+    synth_dtm: tuple,
+) -> None:
+    # Act
+    selection = _select(synth_dtm)
+
+    # Assert
+    assert not any("IRaMuTeQ" in w for w in selection.result.warnings)
+
+
+def test_run_chd_counts_undivided_classes() -> None:
+    # Act
+    result = _run_matrix(ONE_AGAINST_FIVE, 2)
+
+    # Assert
+    assert result.n_undivided == 1
+
+
+def test_run_chd_synth_has_no_undivided_class(synth_dtm: tuple) -> None:
+    # Act
+    result = _run(synth_dtm, 6)
+
+    # Assert
+    assert result.n_undivided == 0
+
+
+# ------------------------------------------- estabilidade com a seleção do IRaMuTeQ
+def _fake_selection(labels: list[int]) -> reinert.ClassSelection:
+    """Seleção fixada no teste, com as classes dadas por UCE."""
+    assignments = np.array(labels)
+    n_classes = int(assignments.max())
+    result = reinert.ChdResult(
+        n_classes=n_classes, assignments=assignments, uce_ids=[],
+        class_sizes={c: int((assignments == c).sum()) for c in range(1, n_classes + 1)},
+        characteristic_terms={c: [] for c in range(1, n_classes + 1)},
+    )
+    return reinert.ClassSelection(result, result, reinert.NBCL_P1, 1, [])
+
+
+def test_chd_stability_with_selection_records_classes_by_run(synth_dtm: tuple) -> None:
+    # Arrange
+    matrix, forms, uce_ids = synth_dtm
+    assignments = _select(synth_dtm).result.assignments
+
+    # Act
+    stability = reinert.chd_stability(
+        sparse.csr_matrix(matrix), forms, uce_ids, assignments,
+        n_classes=reinert.NBCL_P1, selection=True,
+    )
+
+    # Assert
+    assert stability["n_classes_by_run"] == SELECTION_CLASSES_BY_RUN
+    assert stability["stability"] == SELECTION_STABILITY
+
+
+def test_chd_stability_with_selection_uses_subsample_as_mincl_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: com 6 UCEs a subamostra tem todas (piso de 11)
+    calls: list[dict] = []
+
+    def fake_select(dtm, forms, uce_ids, **kwargs) -> reinert.ClassSelection:
+        calls.append(kwargs)
+        return _fake_selection([1, 1, 1, 2, 2, 2])
+
+    monkeypatch.setattr(reinert, "select_classes", fake_select)
+
+    # Act
+    reinert.chd_stability(
+        sparse.csr_matrix(np.ones((6, 2))), ["f0", "f1"],
+        [f"u{i}" for i in range(6)], np.array([1, 1, 1, 2, 2, 2]),
+        n_classes=reinert.NBCL_P1, n_runs=1, selection=True, nbcl_p1=8, mincl=3,
+    )
+
+    # Assert
+    assert calls == [{"n_uce_total": 6, "nbcl_p1": 8, "mincl": 3}]
+
+
+def test_chd_stability_with_selection_counts_run_without_classes_as_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: a primeira rodada não tem classe acima do mincl
+    outcomes = iter([ChdError("sem classes"), _fake_selection([1, 1, 1, 2, 2, 2])])
+
+    def fake_select(dtm, forms, uce_ids, **kwargs) -> reinert.ClassSelection:
+        outcome = next(outcomes)
+        if isinstance(outcome, ChdError):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(reinert, "select_classes", fake_select)
+
+    # Act
+    stability = reinert.chd_stability(
+        sparse.csr_matrix(np.ones((6, 2))), ["f0", "f1"],
+        [f"u{i}" for i in range(6)], np.array([1, 1, 1, 2, 2, 2]),
+        n_classes=reinert.NBCL_P1, n_runs=2, selection=True,
+    )
+
+    # Assert
+    assert stability["n_classes_by_run"] == [0, 2]
+    assert stability["stability"] == 1.0

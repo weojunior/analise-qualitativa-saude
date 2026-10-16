@@ -84,6 +84,31 @@ def _decimal(value: float) -> str:
     return f"{value:g}".replace(".", ",")
 
 
+def _percent(value: float) -> str:
+    """Percentual com uma casa e vírgula decimal (88,5)."""
+    return f"{value:.1f}".replace(".", ",")
+
+
+def _selection_line(selection: dict, n_classes: object) -> str:
+    """Frase das classes e das UCEs classificadas da CHD.
+
+    Args:
+        selection: bloco ``selecao`` do comparison.json.
+        n_classes: número de classes formadas.
+
+    Returns:
+        No modo k, as classes pedidas. No modo iramuteq, as classes da seleção
+        com os parâmetros. Nos dois, "N de M UCEs classificadas (P%)".
+    """
+    classified = (f"{selection['classificadas']} de {selection['n_uce_total']} "
+                  f"UCEs classificadas ({_percent(selection['percentual'])}%).")
+    if selection.get("modo") == "iramuteq":
+        return (f"{n_classes} classes pela seleção do IRaMuTeQ "
+                f"({selection['nbcl_p1']} classes terminais na fase 1, mínimo de "
+                f"{selection['mincl']} UCEs por classe). {classified}")
+    return f"{selection['n_classes_pedido']} classes pedidas. {classified}"
+
+
 def build_report(out_dir: Path) -> Path:
     out_dir = Path(out_dir)
     parts: list[str] = ["<html><head><meta charset='utf-8'>",
@@ -117,6 +142,9 @@ def build_report(out_dir: Path) -> Path:
     if cmp:
         parts.append("<h2>2. Classificação Hierárquica Descendente (Reinert)</h2>")
         py = cmp.get("python", {})
+        if cmp.get("selecao"):
+            line = _selection_line(cmp["selecao"], py.get("n_classes", "?"))
+            parts.append(f"<p>{line}</p>")
         parts.append(f"<p>{py.get('n_classes','?')} classes, tamanhos "
                      f"{py.get('class_sizes',{})}.</p>")
         if cmp.get("r_reference"):
@@ -124,9 +152,12 @@ def build_report(out_dir: Path) -> Path:
                          f"{cmp['r_reference'].get('adjusted_rand_index_vs_python','?')}.</p>")
         if cmp.get("stability"):
             s = cmp["stability"]
+            by_run = s.get("n_classes_by_run")
+            runs = (" Classes da seleção nas subamostras: "
+                    f"{', '.join(str(k) for k in by_run)}." if by_run else "")
             parts.append(f"<p class='muted'>Estabilidade: índice {s.get('stability','?')} "
                          f"(within {s.get('within_class_coassoc','?')}, "
-                         f"between {s.get('between_class_coassoc','?')}).</p>")
+                         f"between {s.get('between_class_coassoc','?')}).{runs}</p>")
         for w in cmp.get("warnings", []):
             parts.append(f"<p class='warn'>Aviso: {w}</p>")
         if (chd / "dendrogram.png").exists():

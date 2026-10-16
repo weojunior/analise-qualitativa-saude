@@ -1,8 +1,14 @@
 #!/usr/bin/env Rscript
 # Referencia canonica: roda o CHD.R original do IRaMuTeQ sobre dtm.csv.
-# Uso: Rscript chd_reference.R <rscripts_dir> <dtm.csv> <n_classes> <out_csv> [log]
+# Uso: Rscript chd_reference.R <rscripts_dir> <dtm.csv> <n_classes> <out_csv> [log] [mincl]
 #
 # Saida: CSV uce_id;classe (particao final do CHD canonico).
+#
+# Com mincl > 0, faz a selecao do modo padrao do IRaMuTeQ (PrintRScript.py:206-222):
+# n_classes e' o nbcl_p1 (n_classes - 1 divisoes), o find.terminales do chdtxt.R
+# escolhe as classes com pelo menos mincl UCEs, as classes sao montadas como no
+# make.classes e a UCE que sai fica na classe 0. O mincl vem calculado do Python,
+# porque a base dele inclui as UCEs sem forma, que o dtm.csv nao tem.
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 4) {
@@ -13,6 +19,7 @@ dtm_path     <- args[[2]]
 n_classes    <- as.integer(args[[3]])
 out_csv      <- args[[4]]
 log_path     <- if (length(args) >= 5) args[[5]] else tempfile(fileext = ".log")
+mincl        <- if (length(args) >= 6) as.integer(args[[6]]) else 0L
 
 # O CHD.R original e' verboso (muitos print); redireciona o ruido para um log.
 log_con <- file(log_path, open = "wt")
@@ -23,6 +30,31 @@ ok <- TRUE
 err_msg <- ""
 result_classes <- NULL
 uce_ids <- NULL
+
+# Selecao do modo padrao do IRaMuTeQ sobre o resultado do CHD: classes do
+# find.terminales numeradas na ordem dele, como o make.classes (sem a arvore do
+# ape), e 0 para a UCE que sai da classificacao.
+select_terminals <- function(res, mincl) {
+  src <- function(f) source(file.path(rscripts_dir, f))
+  src("chdtxt.R")
+  term <- find.terminales(res$n1, res$list_mere, res$list_fille, mincl)
+  if (identical(term, "no clusters")) {
+    stop(sprintf("nenhuma classe com pelo menos %d UCEs (no clusters)", mincl))
+  }
+  final_col <- res$n1[, ncol(res$n1)]
+  present <- unique(final_col)
+  classes <- rep(0L, length(final_col))
+  for (i in seq_along(term)) {
+    if (term[i] %in% present) {
+      classes[which(final_col == term[i])] <- i
+    } else {
+      for (cl in intersect(getfille(res$list_fille, as.numeric(term[i]), NULL), present)) {
+        classes[which(final_col == cl)] <- i
+      }
+    }
+  }
+  matrix(classes, ncol = 1, dimnames = list(rownames(res$n1), NULL))
+}
 
 try_run <- function() {
   src <- function(f) source(file.path(rscripts_dir, f))
@@ -44,6 +76,7 @@ try_run <- function() {
   x <- max(1L, n_classes - 1L)
   res <- CHD(m, x = x, svd.method = "svdR")
   dout <- res$n1
+  if (mincl > 0) dout <- select_terminals(res, mincl)
   if (is.null(dim(dout))) {
     part <- as.integer(dout)
     surv <- if (!is.null(names(dout))) as.integer(names(dout)) else seq_along(part)

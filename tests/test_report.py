@@ -422,3 +422,80 @@ def test_build_report_without_check_record_omits_line(tmp_path: Path) -> None:
 
     # Assert
     assert preflight.RECORD_NAME not in html
+
+
+# ------------------------------------------------------- CHD: UCEs classificadas
+#: Bloco selecao do modo K, com os números do estudo7.
+SELECTION_K = {"modo": "k", "n_classes_pedido": 3, "n_uce_total": 381,
+               "classificadas": 378, "percentual": 99.2, "fora_mincl": 0,
+               "fora_falta_de_forma": 3}
+#: Bloco selecao do modo iramuteq, com os números do meu_corpus fiel sem o
+#: config_med.
+SELECTION_IRAMUTEQ = {"modo": "iramuteq", "nbcl_p1": 10, "mincl": 56,
+                      "mincl_automatico": True, "n_uce_total": 555,
+                      "classificadas": 491, "percentual": 88.5, "fora_mincl": 64,
+                      "fora_falta_de_forma": 0}
+
+
+def _chd_section(out_dir: Path, comparison: dict) -> str:
+    chd = out_dir / "chd"
+    chd.mkdir(parents=True)
+    (chd / "comparison.json").write_text(json.dumps(comparison), encoding="utf-8")
+    html = report.build_report(out_dir).read_text(encoding="utf-8")
+    return html.split("<h2>2. ", 1)[1].split("<h2>", 1)[0]
+
+
+def test_build_report_in_k_mode_shows_classified_line(tmp_path: Path) -> None:
+    # Arrange
+    comparison = {"python": {"n_classes": 3, "class_sizes": {"1": 189}},
+                  "selecao": SELECTION_K}
+
+    # Act
+    section = _chd_section(tmp_path, comparison)
+
+    # Assert
+    assert ("<p>3 classes pedidas. 378 de 381 UCEs classificadas (99,2%).</p>"
+            in section)
+
+
+def test_build_report_in_iramuteq_mode_shows_selection_line(tmp_path: Path) -> None:
+    # Arrange
+    comparison = {"python": {"n_classes": 5, "class_sizes": {"1": 132}},
+                  "selecao": SELECTION_IRAMUTEQ}
+
+    # Act
+    section = _chd_section(tmp_path, comparison)
+
+    # Assert
+    assert ("<p>5 classes pela seleção do IRaMuTeQ (10 classes terminais na fase 1, "
+            "mínimo de 56 UCEs por classe). 491 de 555 UCEs classificadas "
+            "(88,5%).</p>") in section
+
+
+def test_build_report_without_selection_block_omits_classified_line(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    comparison = {"python": {"n_classes": 3, "class_sizes": {"1": 20}}}
+
+    # Act
+    section = _chd_section(tmp_path, comparison)
+
+    # Assert
+    assert "classificadas" not in section
+
+
+def test_build_report_with_classes_by_run_lists_them(tmp_path: Path) -> None:
+    # Arrange
+    stability = {"stability": 0.7011, "within_class_coassoc": 0.7137,
+                 "between_class_coassoc": 0.0126,
+                 "n_classes_by_run": [7, 6, 7, 6]}
+    comparison = {"python": {"n_classes": 6, "class_sizes": {"1": 10}},
+                  "selecao": SELECTION_IRAMUTEQ, "stability": stability}
+
+    # Act
+    section = _chd_section(tmp_path, comparison)
+
+    # Assert
+    assert ("Classes da seleção nas subamostras: 7, 6, 7, 6.</p>"
+            in section)

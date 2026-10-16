@@ -168,8 +168,23 @@ Rode a CHD para alguns valores e compare tamanhos das classes, concordância
 Python versus R e estabilidade:
 
 ```
-for k in 2 3 4 5; do $PY run_chd.py --prepared output/ESTUDO --n-classes $k --stability 2>&1 | grep -E "classes:|Rand|Estabilidade"; done
+for k in 2 3 4 5; do $PY run_chd.py --prepared output/ESTUDO --n-classes $k --stability 2>&1 | grep -E "classes:|classificadas|Rand|Estabilidade"; done
 ```
+
+A seleção de classes do modo padrão do IRaMuTeQ entra como mais uma candidata:
+
+```
+$PY run_chd.py --prepared output/ESTUDO --selecao iramuteq --stability 2>&1 | grep -E "classes:|classificadas|Rand|Estabilidade|subamostra"
+```
+
+Ela não pede K. Faz 9 divisões, fica com as classes de pelo menos n/10 UCEs e
+tira as demais UCEs da classificação. Compare o número de classes, a linha "N
+de M UCEs classificadas" e a estabilidade com as das soluções com K. Na
+investigação de 16/10/2026, a seleção refeita em cada subamostra ficou menos
+estável que o K fixo com o mesmo número de classes em 6 de 8 casos, porque o
+número de classes muda entre subamostras. O modo K continua o padrão e
+equivale, no IRaMuTeQ, a K classes terminais na fase 1 com mínimo de 1 UCE por
+classe. No método, registre o modo usado e o percentual de UCEs classificadas.
 
 Prefira a solução com classes não minúsculas, maior concordância com o R e maior
 estabilidade, e cujas palavras e segmentos típicos sejam interpretáveis.

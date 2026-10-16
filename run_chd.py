@@ -4,9 +4,18 @@
 Uso:
     python run_chd.py --prepared OUT_DIR_DA_PARTE1 --n-classes 3 \
         [--rscripts EXTRACTED/internal/Rscripts] [--min-class-size 5]
+    python run_chd.py --prepared OUT_DIR_DA_PARTE1 --selecao iramuteq \
+        [--nbcl-p1 10] [--mincl 0]
 
 Lê dtm.csv/uce_meta.csv da Parte 1, roda a CHD em Python (motor canônico limpo)
 e roda o CHD.R original do IRaMuTeQ como referência, comparando as partições.
+
+Com --selecao k (padrão), a CHD forma as K classes pedidas em --n-classes. Com
+--selecao iramuteq, faz a seleção do modo padrão do IRaMuTeQ: nbcl_p1 - 1
+divisões, mínimo de mincl UCEs por classe (0 = automático, n / nbcl_p1 sobre
+todas as UCEs do corpus) e classe 0 para a UCE que sai. Nos dois modos, o
+console, o comparison.json (bloco selecao) e o relatório trazem quantas UCEs
+do corpus ficaram classificadas.
 
 Saídas em OUT_DIR/chd/:
     chd_classes.csv          uce_id, uci_id, variáveis, classe_py, classe_r
@@ -27,7 +36,10 @@ import pandas as pd
 from scipy import sparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline.reinert import chd_stability, run_chd  # noqa: E402
+from labiialex_pipeline.errors import ChdError  # noqa: E402
+from labiialex_pipeline.reinert import (  # noqa: E402
+    MINCL_AUTO, NBCL_P1, chd_stability, mincl_auto, run_chd, select_classes,
+)
 from labiialex_pipeline.dendrogram import render_dendrogram  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
@@ -42,6 +54,13 @@ R_DRIVER = Path(__file__).resolve().parent / "r" / "chd_reference.R"
 MIN_CLASSES_R_REFERENCE = 2
 #: A estabilidade compara pares de UCEs de classes diferentes: precisa de 2.
 MIN_CLASSES_STABILITY = 2
+#: Modos de escolha das classes: K pedido ou seleção do padrão do IRaMuTeQ.
+SELECTION_K = "k"
+SELECTION_IRAMUTEQ = "iramuteq"
+#: A janela do IRaMuTeQ aceita classes terminais da fase 1 a partir de 2.
+MIN_NBCL_P1 = 2
+#: Casas decimais do percentual de UCEs classificadas.
+PERCENT_DIGITS = 1
 
 
 def load_dtm(dtm_path: Path) -> tuple[sparse.csr_matrix, list[str], list[str]]:
@@ -85,14 +104,73 @@ def stability_skip_reason(n_classes: int) -> str | None:
             f"classes diferentes, o que pede pelo menos {MIN_CLASSES_STABILITY}")
 
 
+def selection_summary(
+    n_uce_total: int,
+    assignments: np.ndarray,
+    phase1_assignments: np.ndarray | None = None,
+) -> dict:
+    """Conta as UCEs do corpus classificadas e as que ficaram fora da CHD.
+
+    Args:
+        n_uce_total: UCEs do corpus, inclusive as sem forma ativa, que a
+            matriz não tem.
+        assignments: classe de cada UCE da matriz, 0 para a que saiu.
+        phase1_assignments: na seleção do IRaMuTeQ, as classes da fase 1;
+            None no modo K.
+
+    Returns:
+        ``n_uce_total``, ``classificadas``, ``percentual`` (uma casa),
+        ``fora_mincl`` (classificadas na fase 1 que a seleção tirou) e
+        ``fora_falta_de_forma`` (sem forma na matriz ou no subconjunto da CHD).
+    """
+    classified = int((assignments > 0).sum())
+    before = (classified if phase1_assignments is None
+              else int((phase1_assignments > 0).sum()))
+    percent = (round(100 * classified / n_uce_total, PERCENT_DIGITS)
+               if n_uce_total else 0.0)
+    return {
+        "n_uce_total": n_uce_total,
+        "classificadas": classified,
+        "percentual": percent,
+        "fora_mincl": before - classified,
+        "fora_falta_de_forma": n_uce_total - before,
+    }
+
+
+def classified_line(summary: dict, mode: str) -> str:
+    """Frase das UCEs classificadas para o console.
+
+    Args:
+        summary: saída de ``selection_summary``.
+        mode: ``SELECTION_K`` ou ``SELECTION_IRAMUTEQ``.
+
+    Returns:
+        "N de M UCEs classificadas (P%)." e, na seleção do IRaMuTeQ, quantas
+        saíram pelo mincl e quantas por falta de forma.
+    """
+    percent = f"{summary['percentual']:.{PERCENT_DIGITS}f}".replace(".", ",")
+    line = (f"{summary['classificadas']} de {summary['n_uce_total']} UCEs "
+            f"classificadas ({percent}%).")
+    if mode == SELECTION_IRAMUTEQ:
+        line += (f" {summary['fora_mincl']} saíram pelo mincl e "
+                 f"{summary['fora_falta_de_forma']} por falta de forma.")
+    return line
+
+
 def run_r_reference(
-    rscripts_dir: Path, dtm_path: Path, n_classes: int, out_dir: Path
+    rscripts_dir: Path, dtm_path: Path, n_classes: int, out_dir: Path,
+    mincl: int | None = None,
 ) -> dict[str, str] | None:
-    """Roda o CHD.R canônico; retorna {uce_id: classe} ou None se falhar."""
+    """Roda o CHD.R canônico; retorna {uce_id: classe} ou None se falhar.
+
+    Com ``mincl``, ``n_classes`` é o ``nbcl_p1`` e o driver faz a seleção do
+    IRaMuTeQ (``find.terminales``) com esse mínimo de UCEs por classe.
+    """
     out_csv = out_dir / "chd_classes_r.csv"
     log = out_dir / "chd_reference_R.log"
+    extra = [] if mincl is None else [str(mincl)]
     proc = run_rscript(
-        R_DRIVER, rscripts_dir, dtm_path, str(n_classes), out_csv, log,
+        R_DRIVER, rscripts_dir, dtm_path, str(n_classes), out_csv, log, *extra,
     )
     print(proc.stdout.strip())
     if proc.returncode != 0 or not out_csv.exists():
@@ -108,7 +186,18 @@ def run_r_reference(
 def main() -> int:
     parser = argparse.ArgumentParser(description="CHD de Reinert (Python x R)")
     parser.add_argument("--prepared", required=True, help="diretório da Parte 1")
-    parser.add_argument("--n-classes", type=int, default=3)
+    parser.add_argument("--n-classes", type=int, default=3,
+                        help="classes pedidas no modo k (ignorado no modo iramuteq)")
+    parser.add_argument("--selecao", choices=(SELECTION_K, SELECTION_IRAMUTEQ),
+                        default=SELECTION_K,
+                        help="k: as K classes de --n-classes (padrão). iramuteq: "
+                             "seleção do modo padrão do IRaMuTeQ")
+    parser.add_argument("--nbcl-p1", type=int, default=NBCL_P1,
+                        help="classes terminais da fase 1 no modo iramuteq "
+                             "(nbcl_p1 - 1 divisões)")
+    parser.add_argument("--mincl", type=int, default=MINCL_AUTO,
+                        help="mínimo de UCEs por classe no modo iramuteq "
+                             "(0 = automático, n / nbcl_p1 sobre todas as UCEs)")
     parser.add_argument("--min-class-size", type=int, default=5,
                         help="limiar do aviso de classe pequena (a CHD aceita "
                              "classes de qualquer tamanho, como o CHD.R)")
@@ -118,6 +207,11 @@ def main() -> int:
                         help="estima estabilidade das classes por subamostragem")
     parser.add_argument("--rscripts", default=str(DEFAULT_RSCRIPTS))
     args = parser.parse_args()
+    if args.nbcl_p1 < MIN_NBCL_P1:
+        parser.error(f"--nbcl-p1 precisa ser pelo menos {MIN_NBCL_P1}")
+    if args.mincl < MINCL_AUTO:
+        parser.error("--mincl precisa ser 0 (automático) ou positivo")
+    iramuteq = args.selecao == SELECTION_IRAMUTEQ
 
     prepared = Path(args.prepared)
     out_dir = prepared / "chd"
@@ -127,24 +221,57 @@ def main() -> int:
     dtm, forms, uce_ids = load_dtm(dtm_path)
     print(f"Matriz: {dtm.shape[0]} UCEs x {dtm.shape[1]} formas ativas.")
 
-    print(f"[Python] CHD de Reinert (alvo {args.n_classes} classes"
-          f"{'' if not args.no_relocate else ', sem realocação'}) ...")
-    result = run_chd(
-        dtm, forms, uce_ids,
-        n_classes=args.n_classes, relocate=not args.no_relocate,
-    )
-    print(f"[Python] {result.n_classes} classes: {result.class_sizes}")
+    meta_path = prepared / "uce_meta.csv"
+    meta = pd.read_csv(meta_path, sep=";", dtype=str, encoding="utf-8")
+    n_uce_total = len(meta)
+    relocation = ", sem realocação" if args.no_relocate else ""
 
-    r_skip = r_reference_skip_reason(args.n_classes)
+    if iramuteq:
+        mincl = args.mincl or mincl_auto(n_uce_total, args.nbcl_p1)
+        kind = "automático " if args.mincl == MINCL_AUTO else ""
+        print(f"[Python] CHD de Reinert, seleção do IRaMuTeQ ({args.nbcl_p1} "
+              f"classes terminais na fase 1, mincl {kind}{mincl}{relocation}) ...")
+        try:
+            selection = select_classes(
+                dtm, forms, uce_ids, n_uce_total=n_uce_total,
+                nbcl_p1=args.nbcl_p1, mincl=mincl, relocate=not args.no_relocate,
+            )
+        except ChdError as exc:
+            print(f"[erro] {exc}")
+            return 1
+        result = selection.result
+        summary = selection_summary(n_uce_total, result.assignments,
+                                    selection.phase1.assignments)
+        selection_block = {
+            "modo": SELECTION_IRAMUTEQ, "nbcl_p1": args.nbcl_p1, "mincl": mincl,
+            "mincl_automatico": args.mincl == MINCL_AUTO, **summary,
+            "classes_fase1": selection.phase1.class_sizes,
+        }
+        r_target, r_mincl = args.nbcl_p1, mincl
+    else:
+        print(f"[Python] CHD de Reinert (alvo {args.n_classes} classes"
+              f"{relocation}) ...")
+        result = run_chd(
+            dtm, forms, uce_ids,
+            n_classes=args.n_classes, relocate=not args.no_relocate,
+        )
+        summary = selection_summary(n_uce_total, result.assignments)
+        selection_block = {"modo": SELECTION_K, "n_classes_pedido": args.n_classes,
+                           **summary}
+        r_target, r_mincl = args.n_classes, None
+    print(f"[Python] {result.n_classes} classes: {result.class_sizes}")
+    print(f"[Python] {classified_line(summary, args.selecao)}")
+
+    r_skip = r_reference_skip_reason(r_target)
     r_map = None
     if r_skip is None:
         print("[R] CHD.R canônico do IRaMuTeQ (referência) ...")
-        r_map = run_r_reference(Path(args.rscripts), dtm_path, args.n_classes,
-                                out_dir)
+        r_args = [Path(args.rscripts), dtm_path, r_target, out_dir]
+        if r_mincl is not None:
+            r_args.append(r_mincl)
+        r_map = run_r_reference(*r_args)
 
     # ----- tabela de classes (join com metadados) -----
-    meta_path = prepared / "uce_meta.csv"
-    meta = pd.read_csv(meta_path, sep=";", dtype=str, encoding="utf-8")
     py_map = {uid: int(c) for uid, c in zip(result.uce_ids, result.assignments)}
     meta = meta[meta["uce_id"].isin(py_map)].copy()
     meta["classe_py"] = meta["uce_id"].map(py_map)
@@ -213,7 +340,7 @@ def main() -> int:
     stab_skip = stability_skip_reason(result.n_classes) if args.stability else None
     if stab_skip is not None:
         warnings.append(f"Estabilidade pulada: {stab_skip}.")
-    if result.n_classes < args.n_classes:
+    if not iramuteq and result.n_classes < args.n_classes:
         warnings.append(f"Atingiu {result.n_classes} de {args.n_classes} classes pedidas "
                         "(as demais classes não puderam ser divididas).")
     small = [c for c, s in result.class_sizes.items() if s < 2 * args.min_class_size]
@@ -235,6 +362,7 @@ def main() -> int:
         "n_uce": int(dtm.shape[0]),
         "n_forms": int(dtm.shape[1]),
         "python": {"n_classes": result.n_classes, "class_sizes": result.class_sizes},
+        "selecao": selection_block,
         "warnings": warnings,
     }
     if r_map is not None:
@@ -256,11 +384,15 @@ def main() -> int:
     elif args.stability:
         print("[Python] Estimando estabilidade das classes por subamostragem ...")
         stab = chd_stability(dtm, forms, uce_ids, result.assignments,
-                             n_classes=args.n_classes)
+                             n_classes=args.n_classes, selection=iramuteq,
+                             nbcl_p1=args.nbcl_p1, mincl=args.mincl)
         comparison["stability"] = stab
         print(f">>> Estabilidade: within={stab['within_class_coassoc']} "
               f"between={stab['between_class_coassoc']} (índice {stab['stability']}; "
               "perto de 1 = classes muito estáveis)")
+        if iramuteq:
+            print(f">>> Classes da seleção em cada subamostra: "
+                  f"{stab['n_classes_by_run']}")
 
     (out_dir / "comparison.json").write_text(
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8"

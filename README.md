@@ -89,6 +89,9 @@ $PY run_prepare.py --corpus corpus_synth --out output/MEU --uce-size 40 --min-fr
 # Parte 2. CHD de Reinert (classes lexicais), cruzamento Python x CHD.R canônico
 $PY run_chd.py --prepared output/MEU --n-classes 4
 
+# Parte 2 com a seleção de classes do modo padrão do IRaMuTeQ (ver abaixo)
+$PY run_chd.py --prepared output/MEU --selecao iramuteq
+
 # Parte 3. AFC + especificidades (Python x ca / textometry)
 $PY run_afc_spec.py --prepared output/MEU --variables grupo,papel
 
@@ -151,6 +154,9 @@ Na preparação (`run_prepare.py`):
 - Exporta os textos das UCEs (`uce_texts.csv`) para os segmentos típicos.
 
 Na CHD (`run_chd.py`):
+- `--selecao iramuteq` troca as K classes de `--n-classes` pela seleção de
+  classes do modo padrão do IRaMuTeQ, com `--nbcl-p1` e `--mincl` (ver
+  "Seleção de classes da CHD (Parte 2)").
 - Fase de **realocação** ligada por padrão (mais fiel ao IRaMuTeQ); `--no-relocate` desliga.
 - `--stability` estima a estabilidade das classes por subamostragem. A UCE na
   classe 0 fica fora dos pares comparados, na referência e na subamostra em que
@@ -205,6 +211,71 @@ cada UCE, e a CHD tende a formar classes de 2 ou 3 UCEs ou a não dividir a
 raiz. O pipeline não fixa um limiar. No `corpus_synth` a mediana é 17 sem
 lista de stopwords e 12 com `config_med/stopwords.txt`. A leitura está no
 passo 2 do `ROTEIRO.md`.
+
+## Seleção de classes da CHD (Parte 2)
+
+O `run_chd.py` escolhe as classes de dois modos. O modo `k`, padrão, faz K
+menos 1 divisões e entrega as K classes de `--n-classes`. No IRaMuTeQ 0.8a7,
+ele corresponde a pôr K em "Number of terminal clusters on phase 1" e 1 em
+"Minimum frequency of text segments by clusters". Com esses dois valores, a
+seleção do IRaMuTeQ deu a partição do modo `k` em 180 de 180 combinações na
+investigação de 16/10/2026 (36 matrizes, K de 2 a 6), e os testes conferem a
+mesma equivalência nas matrizes congeladas.
+
+O padrão do `reinert.cfg` do IRaMuTeQ é outro: `classif_mode = 1`,
+`nbcl_p1 = 10`, `mincl = 0` e `svdmethod = irlba`. O modo `iramuteq`
+(`--selecao iramuteq`) reproduz esse padrão, com o `svdR` no lugar do `irlba`.
+
+- A CHD faz `--nbcl-p1` menos 1 divisões, 9 no padrão.
+- O mínimo de UCEs por classe é o `--mincl`. Com 0, o padrão, vale
+  `round(n / nbcl_p1)`, e n conta todas as UCEs do `uce_meta.csv`, inclusive
+  as sem forma ativa que a matriz descarta, como no IRaMuTeQ. O arredondamento
+  leva o meio para o par, como o `round` do R (555 UCEs dão 56).
+- As classes saem do `find.terminales` do `chdtxt.R`. Fica a classe final com
+  pelo menos `mincl` UCEs. A classe menor sobe para a mãe quando a mãe nasceu
+  com pelo menos `mincl` UCEs e nenhuma outra classe abaixo dela ficou
+  terminal. As UCEs das demais vão para a classe 0 do `chd_classes.csv`.
+- As formas características e os segmentos típicos saem só das UCEs
+  classificadas. As classes são numeradas por tamanho, e o dendrograma mostra
+  só as selecionadas.
+- Onde a CHD não completa as divisões, vale a regra da CHD (a classe não é
+  dividida e o console avisa), e um segundo aviso diz que o IRaMuTeQ não teria
+  resultado, porque o `CHD.R` para com erro nesse ponto. Com 9 divisões, isso
+  aparece em corpus pequeno.
+- Sem nenhuma classe com `mincl` UCEs, o `run_chd.py` termina com código 1 e
+  diz o que mudar.
+- Com `--stability`, a seleção é refeita em cada subamostra, com o `mincl`
+  calculado sobre as UCEs dela, e o `comparison.json` grava o número de
+  classes de cada rodada em `n_classes_by_run`.
+- A referência R roda o `find.terminales` sobre o `CHD.R`, com o mesmo `mincl`.
+
+No `corpus_synth`, com os parâmetros do fluxo acima, a seleção dá 7 classes
+com `mincl` 7 e classifica 62 de 71 UCEs (87,3%). Cada um dos três temas
+plantados vira duas ou três classes, e nenhuma classe mistura dois temas. O
+modo `k` com 4 classes classifica as 71.
+
+O `irlba` parte de um vetor aleatório. O pipeline e o `chd_reference.R` usam o
+`svdR`, que não depende de semente. Na investigação de 16/10/2026, com 3
+sementes do `irlba` nas 8 matrizes principais, 20 de 21 rodadas com resultado
+deram a mesma partição do `svdR`. A exceção foi um empate que o sinal do eixo
+decide.
+
+Nos dois modos, o console, o bloco `selecao` do `comparison.json` e a seção 2
+do `report.html` dizem quantas UCEs do corpus ficaram classificadas, como a
+linha "N segments classified on M" do IRaMuTeQ, com M igual a todas as UCEs.
+No `corpus_synth`, o console mostra, no modo `k` e no modo `iramuteq`:
+
+```
+[Python] 71 de 71 UCEs classificadas (100,0%).
+[Python] 62 de 71 UCEs classificadas (87,3%). 9 saíram pelo mincl e 0 por falta de forma.
+```
+
+O bloco `selecao` tem `modo`, `n_uce_total`, `classificadas`, `percentual`,
+`fora_mincl` e `fora_falta_de_forma`. No modo `k` traz também
+`n_classes_pedido`. No modo `iramuteq` traz `nbcl_p1`, `mincl`,
+`mincl_automatico` e os tamanhos das classes da fase 1 (`classes_fase1`). A
+UCE fora por falta de forma é a que a matriz descarta ou a que fica sem forma
+num subconjunto da CHD.
 
 ## Comunidades da similitude (Parte 4)
 
@@ -270,7 +341,9 @@ opção `--sem-checagem` pula a conferência, e o registro e o relatório dizem 
 ela foi pulada.
 
 Depois da checagem, o comando roda todas as etapas e gera
-`output/ESTUDO/report.html` (relatório único com as figuras embutidas). Cada
+`output/ESTUDO/report.html` (relatório único com as figuras embutidas). A
+opção `--selecao iramuteq` passa ao `run_chd.py` e troca as classes de
+`--n-classes` pela seleção do IRaMuTeQ. Cada
 etapa que falhar é registrada em `ESTUDO/logs/` e o
 fluxo continua. Se alguma etapa falhou, o comando termina com código 1. A
 distância de Labbé exige `LABIIALEX_RSCRIPTS` e uma variável de grupo no
@@ -317,6 +390,10 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - CHD: Rand ajustado Python x CHD.R = 1,0 (partições idênticas) de 2 a 6 classes no
   corpus sintético, numa matriz aleatória com temas plantados e numa matriz
   pequena com dois cortes empatados no qui-quadrado (`tests/fixtures/synth`).
+- Seleção de classes do IRaMuTeQ: partição e classe 0 iguais às do
+  `find.terminales` do `CHD.R`, com 9 divisões, no corpus sintético e na
+  matriz aleatória. Com `nbcl_p1 = K` e `mincl = 1`, a seleção dá a CHD do
+  modo `k` de 2 a 6 classes.
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
@@ -399,6 +476,11 @@ reproduzir uma análise anterior, rode o commit em que ela foi feita.
   4.4.3 x86_64, cujo `sum()` acumula em long double: com `math.fsum`, 206 de 206
   cortes iguais aos do `find.max`. Um R que some em double pode decidir de outro
   jeito o mesmo empate.
+- A seleção do modo `iramuteq` foi conferida contra o `find.terminales` sobre
+  as matrizes do pipeline. A saída do próprio IRaMuTeQ, com a lematização e a
+  matriz dele, não foi conferida. O número de classes da seleção pode mudar
+  entre subcorpora e entre subamostras. O `run_saturation.py` usa só o modo
+  `k`.
 - A **LDA é estocástica** e sensível ao tamanho do documento; rode várias
   sementes e compare. A baixa concordância Python x R é um alerta de instabilidade.
 - O **sentimento** é um baseline lexical, não validado clinicamente; amplie o

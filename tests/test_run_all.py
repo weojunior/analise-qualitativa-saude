@@ -249,3 +249,35 @@ def test_run_preflight_unfinished_diagnosis_stops(
     # Assert
     assert ok is False
     assert "O diagnóstico não terminou" in capsys.readouterr().out
+
+
+def _capture_chd_args(calls: dict[str, list[str]]) -> Callable[..., bool]:
+    """Devolve um run_step que guarda os argumentos de cada etapa."""
+
+    def fake(name: str, script: str, script_args: list[str], log_dir: Path) -> bool:
+        calls[name] = script_args
+        return True
+
+    return fake
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [([], "k"), (["--selecao", "iramuteq"], "iramuteq")],
+    ids=["padrao_k", "iramuteq"],
+)
+def test_main_passes_selection_to_chd(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
+    preflight_ok: None, extra: list[str], expected: str,
+) -> None:
+    # Arrange
+    calls: dict[str, list[str]] = {}
+    monkeypatch.setattr(sys, "argv", [*run_all_args, *extra])
+    monkeypatch.setattr(run_all, "run_step", _capture_chd_args(calls))
+
+    # Act
+    run_all.main()
+
+    # Assert
+    chd_args = calls["chd"]
+    assert chd_args[chd_args.index("--selecao") + 1] == expected

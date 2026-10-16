@@ -85,6 +85,26 @@ def p35_r_partitions() -> pd.DataFrame:
 
 
 @pytest.fixture(scope="session")
+def synth_r_selection() -> pd.DataFrame:
+    """Seleção de classes do IRaMuTeQ no CHD.R sobre a matriz do corpus sintético.
+
+    Saída do ``chd_reference.R`` com ``nbcl_p1`` 10 e ``mincl`` 6, classes
+    numeradas por tamanho e 0 para a UCE que saiu da classificação.
+    """
+    return _read_csv("chd_r_selecao.csv", dtype={"uce_id": str})
+
+
+@pytest.fixture(scope="session")
+def aleat_r_selection() -> pd.DataFrame:
+    """Seleção de classes do IRaMuTeQ no CHD.R sobre a matriz aleatória.
+
+    Saída do ``chd_reference.R`` com ``nbcl_p1`` 10 e ``mincl`` 6, classes
+    numeradas por tamanho e 0 para a UCE que saiu da classificação.
+    """
+    return _read_csv("aleat_chd_r_selecao.csv", dtype={"uce_id": str})
+
+
+@pytest.fixture(scope="session")
 def synth_meta() -> pd.DataFrame:
     """Metadados das UCEs do corpus sintético: entrevista (UCI) e tema."""
     return _read_csv("uce_meta.csv", dtype=str)
