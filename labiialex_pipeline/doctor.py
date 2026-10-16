@@ -68,7 +68,6 @@ ACCEPTED_SUFFIXES = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES + ARCHIVE_SUFFIXE
 METADATA_PREFIX = "metadata"
 
 RTF_MAGIC = b"{\\rtf"
-UTF8_BOM = b"\xef\xbb\xbf"
 
 GROUP_PYTHON = "Python"
 GROUP_PACKAGES = "Pacotes Python"
@@ -715,7 +714,8 @@ def check_config(contents: Mapping[str, bytes]) -> list[Check]:
         contents: bytes de cada arquivo, pelo nome.
 
     Returns:
-        FALHA para RTF ou bytes fora do UTF-8, AVISO para BOM, OK nos demais.
+        FALHA para RTF ou bytes fora do UTF-8, OK nos demais. O BOM passa,
+        porque o preprocess.py lê a configuração com utf-8-sig.
     """
     if not contents:
         return [Check(
@@ -743,15 +743,7 @@ def check_config(contents: Mapping[str, bytes]) -> list[Check]:
                 evidence, ("preparacao",),
             ))
             continue
-        if data.startswith(UTF8_BOM):
-            checks.append(Check(
-                GROUP_CONFIG, Level.WARN,
-                f"{name} começa com BOM. A primeira linha ganha um caractere "
-                "invisível e deixa de bater com a forma.",
-                f"{evidence}, preprocess.py:40", ("preparacao",),
-            ))
-        else:
-            checks.append(Check(GROUP_CONFIG, Level.OK, f"{name} em UTF-8", evidence))
+        checks.append(Check(GROUP_CONFIG, Level.OK, f"{name} em UTF-8", evidence))
     return checks
 
 

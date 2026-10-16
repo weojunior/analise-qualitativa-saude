@@ -417,7 +417,7 @@ def test_check_resources_chd_scripts_from_env_var_do_not_warn() -> None:
     [
         (b"{\\rtf1\\ansi achar}", Level.FAIL),
         ("ação\n".encode("latin-1"), Level.FAIL),
-        (b"\xef\xbb\xbfachar\n", Level.WARN),
+        (b"\xef\xbb\xbfachar\n", Level.OK),
         ("ação\nachar\n".encode("utf-8"), Level.OK),
     ],
 )

@@ -5,9 +5,6 @@ entram no CI. Cada forma leva o lema e o tipo que tem no ``lexique_pt`` do
 labiia_lex 1.0.9 (conferido em 15/10/2026), e as chaves seguem o ``key.cfg``.
 Por isso "pós" vira o lema "pó", "estar" é suplementar e as letras soltas
 "h" e "x" também.
-
-Os casos marcados com ``xfail`` estrito descrevem o comportamento desejado para
-os defeitos achados em 15/10/2026. A correção remove a marca.
 """
 
 from __future__ import annotations
@@ -74,34 +71,6 @@ USER_EXPRESSIONS: dict[tuple[str, ...], str] = {
     ("dor", "abdominal", "aguda"): "dor_abdominal_aguda",
 }
 
-NFKC_REASON = (
-    "Defeito: a configuração não passa pela mesma normalização NFKC do texto."
-)
-BOM_REASON = (
-    "Defeito: o BOM gruda na primeira linha da configuração, mas os leitores "
-    "do corpus já usam utf-8-sig."
-)
-EMPTY_REASON = "Defeito: arquivo de sinônimos vazio quebra com IndexError."
-SEMICOLON_REASON = (
-    "Defeito: o separador ';' do CSV do Excel em português devolve vazio."
-)
-EXPRESSION_REASON = (
-    "Defeito: a frase da expressão não passa pelo tokenize, e a que tem hífen "
-    "nunca casa com os tokens."
-)
-ANON_REASON = (
-    "Defeito: o prefixo de anonimização torna suplementares palavras do "
-    "léxico, como 'anonimato'."
-)
-
-
-def _defect(case_id: str, *values: object, reason: str, **xfail: object) -> object:
-    """Caso de defeito: o comportamento desejado, marcado como xfail estrito."""
-    return pytest.param(
-        *values,
-        id=case_id,
-        marks=pytest.mark.xfail(strict=True, reason=reason, **xfail),
-    )
 
 
 @pytest.fixture
@@ -299,13 +268,20 @@ def test_active_lemmas_anon_prefix_drops_markers(
     assert lemmas == expected
 
 
-@pytest.mark.xfail(strict=True, reason=ANON_REASON)
 def test_active_lemmas_anon_prefix_keeps_lexicon_words(lexique: Lexique) -> None:
     # Act
     lemmas = _active(lexique, "o anonimato e a anonmae", anon_prefix="anon")
 
     # Assert
     assert lemmas == ["anonimato"]
+
+
+def test_active_lemmas_anon_prefix_drops_underscore_marker(lexique: Lexique) -> None:
+    # Act
+    lemmas = _active(lexique, "anon_mae falou", anon_prefix="anon")
+
+    # Assert
+    assert lemmas == ["falar"]
 
 
 # ------------------------------------------------------------ carregadores
@@ -322,24 +298,26 @@ def test_load_stopwords_lowercases_and_skips_comments(tmp_path: Path) -> None:
     assert words == frozenset({"dor", "remédio"})
 
 
-@pytest.mark.parametrize(
-    ("content", "expected"),
-    [
-        _defect("bom", "\ufeffdor\nremédio\n", {"dor", "remédio"}, reason=BOM_REASON),
-        _defect("nfd", "cafe\u0301\n", {"café"}, reason=NFKC_REASON),
-    ],
-)
-def test_load_stopwords_defects_desired_behavior(
-    tmp_path: Path, content: str, expected: set[str]
-) -> None:
+def test_load_stopwords_normalizes_like_text(tmp_path: Path) -> None:
     # Arrange
-    path = _write(tmp_path / "stop.txt", content)
+    path = _write(tmp_path / "stop.txt", "cafe\u0301\n\ufb01lho\n")
 
     # Act
     words = PreprocessConfig.load_stopwords(path)
 
     # Assert
-    assert words == frozenset(expected)
+    assert words == frozenset({"café", "filho"})
+
+
+def test_load_stopwords_ignores_bom(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "stop.txt", "\ufeffdor\nremédio\n")
+
+    # Act
+    words = PreprocessConfig.load_stopwords(path)
+
+    # Assert
+    assert words == frozenset({"dor", "remédio"})
 
 
 @pytest.mark.parametrize(
@@ -351,9 +329,12 @@ def test_load_stopwords_defects_desired_behavior(
         "\ufeffvariante,canonico\nmedicamento,remédio\n",
         "medicamento\tremédio\n",
         "medicamento,remédio,nota\n,vazio\nsó\n",
+        "medicamento,reme\u0301dio\n",
+        "\ufeffmedicamento,remédio\n",
+        "variante;canonico\nmedicamento;remédio\n",
     ],
     ids=["virgula", "canonico-acentuado", "from-to", "bom-com-cabecalho", "tab",
-         "linhas-incompletas"],
+         "linhas-incompletas", "nfd", "bom-sem-cabecalho", "ponto-e-virgula"],
 )
 def test_load_synonyms_current_behavior(tmp_path: Path, content: str) -> None:
     # Arrange
@@ -366,41 +347,15 @@ def test_load_synonyms_current_behavior(tmp_path: Path, content: str) -> None:
     assert synonyms == {"medicamento": "remédio"}
 
 
-@pytest.mark.parametrize(
-    ("content", "expected"),
-    [
-        _defect("vazio", "", {}, reason=EMPTY_REASON, raises=IndexError),
-        _defect(
-            "ponto-e-virgula",
-            "variante;canonico\nmedicamento;remédio\n",
-            {"medicamento": "remédio"},
-            reason=SEMICOLON_REASON,
-        ),
-        _defect(
-            "bom-sem-cabecalho",
-            "\ufeffmedicamento,remédio\n",
-            {"medicamento": "remédio"},
-            reason=BOM_REASON,
-        ),
-        _defect(
-            "nfd",
-            "medicamento,reme\u0301dio\n",
-            {"medicamento": "remédio"},
-            reason=NFKC_REASON,
-        ),
-    ],
-)
-def test_load_synonyms_defects_desired_behavior(
-    tmp_path: Path, content: str, expected: dict[str, str]
-) -> None:
+def test_load_synonyms_empty_file_returns_empty(tmp_path: Path) -> None:
     # Arrange
-    path = _write(tmp_path / "syn.csv", content)
+    path = _write(tmp_path / "syn.csv", "")
 
     # Act
     synonyms = PreprocessConfig.load_synonyms(path)
 
     # Assert
-    assert synonyms == expected
+    assert synonyms == {}
 
 
 @pytest.mark.parametrize(
@@ -428,7 +383,6 @@ def test_load_expressions_current_behavior(
     assert expressions == expected
 
 
-@pytest.mark.xfail(strict=True, reason=EXPRESSION_REASON)
 def test_load_expressions_tokenizes_phrase_like_text(tmp_path: Path) -> None:
     # Arrange
     path = _write(tmp_path / "expr.txt", "pós-operatório imediato\n")
@@ -442,7 +396,6 @@ def test_load_expressions_tokenizes_phrase_like_text(tmp_path: Path) -> None:
     }
 
 
-@pytest.mark.xfail(strict=True, reason=EXPRESSION_REASON)
 def test_build_preprocessor_hyphenated_expression_matches_text(
     lexique: Lexique, tmp_path: Path
 ) -> None:

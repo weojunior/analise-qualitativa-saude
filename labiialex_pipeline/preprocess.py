@@ -20,7 +20,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .lexique import Lexique
-from .tokenize import tokenize
+from .tokenize import normalize_text, tokenize
+
+#: Codificação dos arquivos de configuração. O "-sig" descarta o BOM que o
+#: Bloco de Notas e o Excel gravam no começo do arquivo.
+CONFIG_ENCODING: str = "utf-8-sig"
+
+#: Separadores aceitos no arquivo de sinônimos, em ordem de preferência. O
+#: ponto e vírgula é o separador do CSV que o Excel grava em português.
+SYNONYM_DELIMITERS: tuple[str, ...] = ("\t", ";", ",")
+
+
+def _read_config(path: str | Path) -> str:
+    """Lê um arquivo de configuração e o normaliza como o texto do corpus."""
+    return normalize_text(Path(path).read_text(encoding=CONFIG_ENCODING))
 
 
 @dataclass
@@ -31,13 +44,14 @@ class PreprocessConfig:
     adverbs_active: bool = True
     unknown_active: bool = True
     min_token_len: int = 1
-    anon_prefix: str | None = None  # tokens com este prefixo (marcadores) viram suplementares
+    #: Tokens fora do léxico com este prefixo (marcadores) viram suplementares.
+    anon_prefix: str | None = None
 
     # ---------------------------------------------------------- carregadores
     @staticmethod
     def load_stopwords(path: Path) -> frozenset[str]:
         words = set()
-        for line in Path(path).read_text(encoding="utf-8").splitlines():
+        for line in _read_config(path).splitlines():
             w = line.strip().lower()
             if w and not w.startswith("#"):
                 words.add(w)
@@ -45,12 +59,17 @@ class PreprocessConfig:
 
     @staticmethod
     def load_synonyms(path: Path) -> dict[str, str]:
-        """CSV/TSV com colunas 'variante' e 'canonico' (ou duas colunas)."""
+        """CSV/TSV com colunas 'variante' e 'canonico' (ou duas colunas).
+
+        O separador (tab, ponto e vírgula ou vírgula) sai da primeira linha.
+        Arquivo vazio devolve dicionário vazio.
+        """
         out: dict[str, str] = {}
-        text = Path(path).read_text(encoding="utf-8")
-        delimiter = "\t" if "\t" in text.splitlines()[0] else ","
-        reader = csv.reader(text.splitlines(), delimiter=delimiter)
-        rows = list(reader)
+        lines = _read_config(path).splitlines()
+        if not lines:
+            return out
+        delimiter = next((d for d in SYNONYM_DELIMITERS if d in lines[0]), ",")
+        rows = list(csv.reader(lines, delimiter=delimiter))
         header = [h.strip().lower() for h in rows[0]] if rows else []
         start = 1 if set(header) & {"variante", "canonico", "canônico", "from", "to"} else 0
         for row in rows[start:]:
@@ -60,18 +79,22 @@ class PreprocessConfig:
 
     @staticmethod
     def load_expressions(path: Path) -> dict[tuple[str, ...], str]:
-        """Uma expressão por linha ('dor abdominal'); vira token 'dor_abdominal'."""
+        """Uma expressão por linha ('dor abdominal'); vira token 'dor_abdominal'.
+
+        A frase passa pelo mesmo ``tokenize`` do texto. Assim 'pós-operatório
+        imediato' casa com os tokens pós, operatório e imediato.
+        """
         out: dict[tuple[str, ...], str] = {}
-        for line in Path(path).read_text(encoding="utf-8").splitlines():
+        for line in _read_config(path).splitlines():
             line = line.strip().lower()
             if not line or line.startswith("#"):
                 continue
             if "\t" in line:
                 phrase, repl = line.split("\t", 1)
-                parts = tuple(phrase.split())
+                parts = tuple(tokenize(phrase))
                 replacement = repl.strip()
             else:
-                parts = tuple(line.split())
+                parts = tuple(tokenize(line))
                 replacement = "_".join(parts)
             if len(parts) >= 2:
                 out[parts] = replacement
@@ -135,7 +158,8 @@ class Preprocessor:
         return lem
 
     def is_active(self, token: str) -> bool:
-        if self.cfg.anon_prefix and token.startswith(self.cfg.anon_prefix):
+        prefix = self.cfg.anon_prefix
+        if prefix and token.startswith(prefix) and not self.lex.is_known(token):
             return False                       # marcador de anonimização
         if token in self._expr_values:        # expressão preservada = conteúdo
             return True

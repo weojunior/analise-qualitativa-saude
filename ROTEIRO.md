@@ -46,8 +46,9 @@ profissionais, instituições, cidades e datas que identifiquem, por marcadores
 que comecem com `anon` e contenham só letras (sem números, espaços, colchetes
 ou parênteses): por exemplo `anonmae`, `anonpai`, `anoncrianca`, `anonmedico`,
 `anonhospital`, `anoncidade`. O pipeline ignora automaticamente qualquer token
-iniciado por `anon`. Guarde a chave (marcador para nome real) em arquivo
-separado e seguro, fora da pasta do corpus.
+iniciado por `anon` que não seja palavra do dicionário. Por isso "anonimato"
+continua na análise e não serve de marcador. Guarde a chave (marcador para
+nome real) em arquivo separado e seguro, fora da pasta do corpus.
 
 ## Passo 1. Montar o corpus
 
