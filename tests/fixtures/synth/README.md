@@ -8,6 +8,8 @@ A matriz fica congelada de propósito. Os testes do núcleo recebem sempre a mes
 
 Gerados em 15/10/2026 a partir da main 06c5739, com Python 3.12.13, R 4.4.3, ca 0.71.1, textometry 0.1.7 e o CHD.R do IRaMuTeQ extraído do labiia_lex 1.0.9 (SHA-256 `31454693d7ab7bb33c7051c7dea77da3a5d799cda54f638782f5726993bd4bfd`). Até a main c575313 nenhum módulo que os produz mudou. A matriz aleatória e a partição dela foram gravadas no mesmo dia, sobre a main bef6c68, com o mesmo R e o mesmo CHD.R. A matriz p35 e a partição dela também, sobre a main d3363b9.
 
+Os arquivos que derivam do `corpus_synth` saíram da segmentação da época, que juntava sentenças até passar de 40 tokens e dava 60 UCEs. Desde 16/10/2026 a preparação corta como o IRaMuTeQ e dá 71 UCEs para o mesmo corpus. Os arquivos continuam como foram gerados, porque os testes do núcleo precisam de uma entrada fixa. A segmentação tem testes próprios em `tests/test_corpus.py`, com os cortes congelados em `tests/fixtures/decouperlist`.
+
 | Arquivo | Conteúdo | Como foi gerado |
 | --- | --- | --- |
 | `dtm.csv` | matriz binária UCE x forma ativa (60 UCEs, 50 formas) | `run_prepare.py --corpus corpus_synth` com os parâmetros padrão |

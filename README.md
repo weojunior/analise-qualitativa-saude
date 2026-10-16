@@ -143,8 +143,11 @@ Na preparação (`run_prepare.py`):
 - `--no-adverbs` tratar advérbios como suplementares
 - `--unknown-supplementary` ignorar formas fora do léxico
 - `--min-token-len N` tamanho mínimo de token
-- Imprime um **diagnóstico** (nº de UCEs, % de formas ativas, hapax, % retido) com
-  sugestões de parâmetros, e salva `prepared_diagnostics.json` e `uce_sizes.png`.
+- Segmenta cada documento em UCEs como o IRaMuTeQ (ver "Segmentação em UCEs
+  (Parte 1)").
+- Imprime um **diagnóstico** (nº de UCEs, % de formas ativas, hapax, % retido,
+  mediana de formas retidas por UCE) com sugestões de parâmetros, e salva
+  `prepared_diagnostics.json` e `uce_sizes.png`.
 - Exporta os textos das UCEs (`uce_texts.csv`) para os segmentos típicos.
 
 Na CHD (`run_chd.py`):
@@ -167,6 +170,41 @@ Na CHD (`run_chd.py`):
   sentimento, LDA e extras (consistência garantida).
 
 Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre sementes.
+
+## Segmentação em UCEs (Parte 1)
+
+O `run_prepare.py` corta cada documento em UCEs como o `make_uces` do IRaMuTeQ
+0.8a7 no modo padrão (`ucemethod = 1`, `douce = 1`). O algoritmo foi conferido
+no fonte oficial (`corpus.py`, `decouperlist`) e é igual ao do labiia_lex 1.0.9.
+
+- Palavra, número, expressão e cada sinal `. ? ! : ; ,` contam uma unidade.
+- A UCE tem no máximo `--uce-size` + 15 unidades. Dentro desse teto, o corte
+  fica no separador de maior peso dividido pela distância ao alvo. O peso é 6
+  para `. ? !`, 5 para `:`, 4 para `;`, 1 para a vírgula e 0,01 entre duas
+  palavras. No empate fica o separador mais adiante.
+- Documento que cabe no teto vira uma UCE só.
+- A quebra de linha não separa, porque o IRaMuTeQ junta as linhas do texto com
+  espaço. As reticências não contam.
+- As expressões do léxico e do `--expressions` são fundidas antes do corte e
+  nunca ficam partidas entre duas UCEs. Separador e número interrompem a
+  expressão, como no IRaMuTeQ, então "dor, abdominal" não vira
+  `dor_abdominal`.
+- O texto da UCE, em `uce_texts.csv` e nos segmentos típicos, é o trecho do
+  documento normalizado em NFKC. Trecho só de pontuação não vira UCE e fica no
+  texto da UCE anterior (da seguinte, no começo do documento). Trecho só de
+  números vira UCE sem forma, que a matriz descarta.
+
+No `corpus_synth`, com os parâmetros do fluxo acima, saem 71 UCEs de 13 a 43
+tokens (mediana 35). A segmentação anterior juntava sentenças até passar de
+40 tokens, sem teto, e dava 60 UCEs de 13 a 47 tokens.
+
+O diagnóstico registra a mediana de formas ativas retidas por UCE
+(`mediana_formas_retidas_por_uce`), contada nas UCEs que entram na matriz. Com
+UCEs desse tamanho, uma lista de stopwords agressiva deixa poucas formas em
+cada UCE, e a CHD tende a formar classes de 2 ou 3 UCEs ou a não dividir a
+raiz. O pipeline não fixa um limiar. No `corpus_synth` a mediana é 17 sem
+lista de stopwords e 12 com `config_med/stopwords.txt`. A leitura está no
+passo 2 do `ROTEIRO.md`.
 
 ## Comunidades da similitude (Parte 4)
 
@@ -196,9 +234,10 @@ Sem detecção, `community_modularity` e `community_stability` ficam `null`. Sem
 python-igraph, `n_communities` também fica `null`, a coluna `comunidade` do
 `simi_nodes.csv` sai vazia e o aviso aparece no console e no `report.html`.
 
-No `corpus_synth`, a partição escolhida tem 5 comunidades e modularidade 0,6773.
-Treze dos 20 reinícios chegam a ela (estabilidade 0,65), e os outros 7 dão 4
-comunidades com modularidade 0,6675. A leitura da estabilidade está no passo 5
+No `corpus_synth`, com o comando da seção seguinte, a partição escolhida tem
+6 comunidades e modularidade 0,6903. Nove dos 20 reinícios chegam a ela
+(estabilidade 0,45), e os outros 11 dão partições de 5 ou 6 comunidades, com
+modularidade entre 0,6815 e 0,6866. A leitura da estabilidade está no passo 5
 do `ROTEIRO.md`.
 
 ## Atalho: pipeline completo num comando
@@ -340,11 +379,15 @@ aparecem como pulados quando o pacote falta.
 - Similitude: célula `d = nrow` (UCEs), matriz binarizada.
 - Sentimento: tratamento de negação; léxico embutido e editável (sem download
   remoto não verificado).
+- Segmentação em UCEs com o corte do IRaMuTeQ (ver "Segmentação em UCEs
+  (Parte 1)"). Antes, as sentenças se juntavam até passar de `--uce-size` tokens, sem
+  teto, e texto sem pontuação virava uma UCE só.
 
 As correções de tokenização de outubro de 2026 (NFKC, sublinhado, arquivos de
 configuração e prefixo de anonimização) mudam o resultado de corpus que tenha
-esses casos. Para reproduzir uma análise anterior, rode o commit em que ela foi
-feita.
+esses casos. A segmentação de 16/10/2026 muda as UCEs de qualquer corpus e,
+com elas, a CHD, a AFC, as especificidades, a similitude, a LDA e a nuvem. Para
+reproduzir uma análise anterior, rode o commit em que ela foi feita.
 
 ## Limitações conhecidas (ler antes de publicar)
 
@@ -367,10 +410,14 @@ feita.
   ("pós_operatório"). Diferente do IRaMuTeQ, o pipeline descarta os dígitos:
   "10h" vira "h", que o léxico trata como suplementar, e "covid19" vira
   "covid".
-- A **segmentação** junta sentenças até passar de `--uce-size` tokens e não
-  corta dentro da sentença. Texto sem pontuação vira uma UCE só, e duas frases
-  de 30 tokens dão uma UCE de 60. O IRaMuTeQ corta no melhor separador até
-  `--uce-size` + 15 tokens. Confira o `uce_sizes.png` da preparação.
+- A **segmentação** reproduz o corte do IRaMuTeQ, mas sobre a tokenização do
+  pipeline. O IRaMuTeQ mantém letras e dígitos juntos numa forma, então
+  "covid19" conta uma unidade lá e duas aqui, e troca por espaço as letras
+  fora do `keep_caract` do `corpus.cfg`. O número de UCEs que o próprio
+  IRaMuTeQ gera para o mesmo corpus não foi conferido.
+- Com a segmentação do IRaMuTeQ, uma lista de stopwords agressiva pode
+  colapsar a CHD (ver o passo 2 do `ROTEIRO.md`). Confira a
+  `mediana_formas_retidas_por_uce` e os tamanhos das classes.
 
 ## Licença e créditos
 

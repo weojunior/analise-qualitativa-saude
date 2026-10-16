@@ -89,8 +89,37 @@ transcrição, muletas da fala, verbos de baixo conteúdo e termos ubíquos que 
 diferenciam (por exemplo, num grupo de mães, `mãe` e `filho`). Re-rode a
 preparação e repita até a lista das formas frequentes ficar temática.
 
+### Stopwords e a CHD
+
+A segmentação segue o IRaMuTeQ: cada UCE tem no máximo `--uce-size` + 15
+unidades, contando palavras-ferramenta, números e pontuação. Uma lista de
+stopwords agressiva deixa poucas formas em cada UCE, e a CHD colapsa. Poucas
+UCEs com formas raras em comum formam classes de 2 ou 3 UCEs, ou a raiz nem se
+divide. Num corpus de sete grupos focais usado no desenvolvimento, com o
+`config_med`, sobraram 5 formas por UCE (mediana) e a CHD em 3 classes deu 539,
+3 e 3 UCEs. Só com o léxico do IRaMuTeQ, sem o `config_med`, a mediana foi 12
+e a CHD não colapsou no corpus completo nem nos sete subcorpora com um grupo
+de fora.
+
+O diagnóstico traz essa mediana na linha "formas retidas por UCE (mediana)" e
+no campo `mediana_formas_retidas_por_uce` do `prepared_diagnostics.json`. O
+pipeline não fixa um limiar. Para a CHD, use uma lista mais leve que a da
+similitude, da nuvem e da LDA: prepare uma pasta só para ela, sem `--stopwords`
+ou com uma lista curta (marcações de transcrição e muletas da fala), e rode a
+CHD e a AFC sobre essa pasta.
+
+```
+$PY run_prepare.py --corpus meu_corpus --out output/ESTUDO_CHD
+$PY run_chd.py     --prepared output/ESTUDO_CHD --n-classes 4 --stability
+$PY run_afc_spec.py --prepared output/ESTUDO_CHD
+```
+
+Compare a mediana das duas preparações e confira os tamanhos das classes no
+passo 4.
+
 Parâmetros úteis do `run_prepare`:
-`--uce-size` (tamanho do segmento, padrão 40), `--min-freq` (frequência mínima,
+`--uce-size` (tamanho-alvo do segmento em unidades, padrão 40, com teto de
+`--uce-size` + 15), `--min-freq` (frequência mínima,
 padrão 3), `--no-adverbs` (advérbios como suplementares), `--synonyms arq.csv`
 (unificar variantes), `--expressions arq.txt` (preservar expressões multipalavra),
 `--keep-all-speakers` (não filtrar turnos, ver adaptação adiante).
@@ -112,6 +141,9 @@ similitude, LDA, emoções, complementares (nuvem, n-gramas, heatmap, YAKE), KWI
 dos termos indicados e gera `output/ESTUDO/report.html`, um relatório único
 com as figuras. O resultado da checagem fica em
 `output/ESTUDO/checagem_ambiente.json` e é citado no topo do relatório.
+
+O comando único usa a mesma lista de stopwords em todas as etapas. Para rodar a
+CHD com uma lista mais leve, ver "Stopwords e a CHD" no passo 2.
 
 ### Opção B: passo a passo (para interpretar com calma)
 
@@ -177,10 +209,12 @@ quase todos os reinícios chegam à mesma partição. Estabilidade baixa indica 
 a árvore admite outra partição de modularidade próxima, e os limites entre as
 comunidades ficam incertos. Ela não quer dizer que a partição escolhida esteja
 errada, pois o pipeline fica sempre com a de maior modularidade. No
-`corpus_synth`, 13 dos 20 reinícios chegam a 5 comunidades (modularidade 0,6773,
-estabilidade 0,65). Os outros 7 dão 4 comunidades (modularidade 0,6675), em que
-as formas da comunidade 0 (hospital, período, alimentar, prato) se repartem
-entre as comunidades 1 e 4.
+`corpus_synth`, com o comando do README, 9 dos 20 reinícios chegam a 6
+comunidades (modularidade 0,6903, estabilidade 0,45). Outros 6 dão 6
+comunidades com modularidade 0,6866, em que nutricionista passa da comunidade
+2 (apetite, fome, nutrição) para a 0 (comida, prato, sabor). Em 4 reinícios
+essas duas comunidades se juntam e sobram 5 (modularidade 0,6815), e 1 dá
+outra partição de 5 comunidades (modularidade 0,6852).
 
 O pipeline não fixa um corte para estabilidade baixa. Com estabilidade baixa,
 leia as comunidades com cautela e não trate o número de comunidades como
@@ -206,9 +240,9 @@ repositório.
 
 - Triangulação: confie mais nos achados que aparecem em vários métodos
   (similitude, LDA, KWIC) do que em uma única partição.
-- A CHD é sensível ao pré-processamento. Para a CHD, uma lista de stopwords mais
-  leve costuma dar classes mais ricas; para similitude, nuvem e LDA, uma limpeza
-  mais agressiva ajuda.
+- A CHD é sensível ao pré-processamento. Com as UCEs do tamanho do IRaMuTeQ,
+  uma lista de stopwords agressiva colapsa a CHD (ver "Stopwords e a CHD" no
+  passo 2). Para similitude, nuvem e LDA, uma limpeza mais agressiva ajuda.
 - LDA, emoções e sentimento são exploratórios; emoções pelo léxico NRC são
   traduzidas automaticamente.
 - Em corpora pequenos e homogêneos, espere classes da CHD menos estáveis;
