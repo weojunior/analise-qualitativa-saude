@@ -20,10 +20,6 @@ import pytest
 from labiialex_pipeline import readers
 from labiialex_pipeline.errors import CorpusImportError
 
-MARKDOWN_UNDERSCORE_REASON = (
-    "Defeito 10: o markdown tira o sublinhado no meio da palavra, contra o PR "
-    "#30, que manteve 'bem_estar' inteiro."
-)
 SPEAKER_PATTERN_REASON = (
     "Defeito 14: o padrão de --drop-speakers não é escapado, e caractere de "
     "expressão regular quebra com re.error."
@@ -298,13 +294,32 @@ def test_read_single_document_strips_markdown(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason=MARKDOWN_UNDERSCORE_REASON)
 def test_read_single_document_keeps_underscore_inside_word(tmp_path: Path) -> None:
     # Arrange
     path = _write(tmp_path / "a.markdown", "O bem_estar da _criança_.")
 
     # Act / Assert
     assert readers.read_single_document(path) == "O bem_estar da criança."
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("__forte__ e _leve_", "forte e leve"),
+        ("bem_ estar e bem _estar", "bem estar e bem estar"),
+        ("dose_2 e dupla__junção", "dose_2 e dupla__junção"),
+        ("_a_b_", "a_b"),
+    ],
+    ids=["enfase", "borda-de-palavra", "meio-da-palavra", "enfase-com-meio"],
+)
+def test_read_single_document_drops_only_emphasis_underscores(
+    tmp_path: Path, text: str, expected: str
+) -> None:
+    # Arrange
+    path = _write(tmp_path / "a.md", text)
+
+    # Act / Assert: a sequência de sublinhados sai inteira ou fica inteira
+    assert readers.read_single_document(path) == expected
 
 
 def test_read_single_document_reads_docx_paragraphs(tmp_path: Path) -> None:

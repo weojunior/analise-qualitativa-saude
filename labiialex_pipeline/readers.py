@@ -204,7 +204,9 @@ def _strip_markdown(text: str) -> str:
     text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)              # imagens
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)           # links -> texto
     text = re.sub(r"^[#>\-\*\+\s]+", "", text, flags=re.MULTILINE)  # marcadores
-    text = re.sub(r"[*_~#]+", "", text)                            # ênfase
+    text = re.sub(r"[*~#]+", "", text)                             # ênfase
+    # sublinhado de ênfase sai, e o do meio da palavra fica, como no tokenize
+    text = re.sub(r"(?<![^\W_])(?<!_)_+|_+(?!_)(?![^\W_])", "", text)
     return text
 
 
