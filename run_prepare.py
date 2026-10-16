@@ -161,7 +161,8 @@ def main() -> int:
           f"| ativos: {diag['proporcao_ativos']*100:.0f}%")
     print(f"  Vocabulário ativo: {diag['vocabulario_ativo']} | hapax: {diag['hapax_pct']}% "
           f"| formas retidas (min_freq {args.min_freq}): {diag['formas_retidas_min_freq']}")
-    print(f"  UCEs retidas: {diag['uces_retidas_pct']}%")
+    print(f"  UCEs retidas: {diag['uces_retidas_pct']}% | formas retidas por UCE "
+          f"(mediana): {diag['mediana_formas_retidas_por_uce']}")
     for note in notes:
         print(f"  • {note}")
 

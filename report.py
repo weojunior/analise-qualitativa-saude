@@ -105,7 +105,8 @@ def build_report(out_dir: Path) -> Path:
     if diag:
         parts.append("<h2>1. Diagnóstico da preparação</h2>")
         rows = {k: diag[k] for k in ("n_uci", "n_uce", "tokens_ativos", "proporcao_ativos",
-                "vocabulario_ativo", "hapax_pct", "formas_retidas_min_freq", "uces_retidas_pct")
+                "vocabulario_ativo", "hapax_pct", "formas_retidas_min_freq",
+                "uces_retidas_pct", "mediana_formas_retidas_por_uce")
                 if k in diag}
         parts.append("<table>" + "".join(
             f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows.items()) + "</table>")
