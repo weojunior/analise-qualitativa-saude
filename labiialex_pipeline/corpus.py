@@ -1,8 +1,9 @@
 """Importação do corpus e segmentação UCI/UCE (terminologia IRaMuTeQ).
 
 * UCI  -- unidade de contexto inicial: cada arquivo (uma entrevista/grupo focal).
-* UCE  -- unidade de contexto elementar: segmento de ~``uce_size`` tokens,
-  respeitando limites de sentença. É a unidade de análise da CHD de Reinert.
+* UCE  -- unidade de contexto elementar: segmento de ~``uce_size`` unidades,
+  cortado no melhor separador como no IRaMuTeQ 0.8a7. É a unidade de análise
+  da CHD de Reinert.
 
 Metadados (variáveis) por arquivo: opcional ``metadata.csv`` no diretório do
 corpus, com uma coluna ``file`` (nome do arquivo) e demais colunas como
@@ -12,10 +13,12 @@ variáveis (ex.: grupo, sexo, idade). Sem ele, cria-se a variável ``source``.
 from __future__ import annotations
 
 import csv
+import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from .errors import CorpusImportError
 from .lexique import Lexique
@@ -30,10 +33,41 @@ from .readers import (
     read_single_document,
     read_spreadsheet,
 )
-from .tokenize import split_sentences, tokenize
+from .tokenize import normalize_text, tokenize
 
-#: Tamanho-alvo de uma UCE em número de tokens (padrão do IRaMuTeQ/config).
+#: Tamanho-alvo de uma UCE em número de unidades (padrão do IRaMuTeQ/config).
 DEFAULT_UCE_SIZE: int = 40
+
+#: Folga acima do alvo: a UCE tem no máximo ``uce_size + 15`` unidades
+#: (make_uces do IRaMuTeQ 0.8a7, corpus.py:1658-1673).
+UCE_SIZE_SLACK: int = 15
+
+#: Peso de cada separador no corte da UCE (decouperlist, corpus.py:1202-1256).
+SEPARATOR_WEIGHTS: dict[str, float] = {
+    ".": 6.0, "?": 6.0, "!": 6.0, ":": 5.0, ";": 4.0, ",": 1.0,
+}
+
+#: Peso do corte depois de uma palavra ou de um número.
+WORD_CUT_WEIGHT: float = 0.01
+
+#: Marcador de fim de texto acrescentado à lista de unidades (prep_txtlist).
+_END_MARK: str = "$"
+
+#: Rótulo de palavra, número ou expressão na lista de unidades do corte. Só o
+#: separador leva o próprio sinal como rótulo.
+_WORD_LABEL: str = ""
+
+#: Unidades do corte, sobre o texto em NFKC: palavra (a mesma expressão do
+#: ``tokenize``), número, reticências e separador. O IRaMuTeQ apaga as
+#: reticências antes do corte (``£$£`` fora do ``keep_caract``), então elas não
+#: contam. O NFKC já trocou ``…`` por três pontos.
+_UNIT_RE = re.compile(
+    r"(?P<word>[^\W\d_]+(?:_[^\W\d_]+)*)"
+    r"|(?P<number>\d+)"
+    r"|(?P<ellipsis>\.\.\.)"
+    r"|(?P<separator>[.?!:;,])",
+    re.UNICODE,
+)
 
 #: Extensões de arquivo aceitas como documentos do corpus.
 TEXT_SUFFIXES: tuple[str, ...] = (".txt", ".text")
@@ -56,6 +90,15 @@ class Uce:
     @property
     def uce_id(self) -> str:
         return f"{self.uci_id}__uce{self.index:04d}"
+
+
+class _Unit(NamedTuple):
+    """Unidade do corte: posição no texto e token (só de palavra e expressão)."""
+
+    label: str
+    start: int
+    end: int
+    token: str | None
 
 
 @dataclass
@@ -178,47 +221,171 @@ def export_iramuteq_corpus(ucis: list[Uci], path: str | Path) -> Path:
     return path
 
 
+def _cut_units(
+    chain: list[str], max_len: int, target: int
+) -> tuple[bool, list[str], list[str]]:
+    """Corta o começo da lista de unidades, como o ``decouperlist`` do IRaMuTeQ.
+
+    Transcrição de ``decouperlist`` (IRaMuTeQ 0.8a7, corpus.py:1202-1256). Se o
+    marcador de fim cabe na janela de ``max_len + 1`` unidades, o resto inteiro
+    é a última UCE. Senão, de trás para a frente, fica a posição de maior peso
+    dividido por ``abs(target - posição) + 1``, com desigualdade estrita.
+
+    Args:
+        chain: Rótulos das unidades restantes, terminados pelo marcador de fim.
+        max_len: Tamanho máximo da UCE (``uce_size + 15``).
+        target: Tamanho-alvo da UCE.
+
+    Returns:
+        Se houve corte, as unidades da UCE cortada e as que sobram.
+    """
+    found = False
+    cut = 0
+    max_len = min(max_len, len(chain) - 1)
+    window = chain[: max_len + 1]
+    if _END_MARK in window:
+        found = True
+        cut = window.index(_END_MARK) - 1
+    else:
+        best_weight, best_pos = 0.0, 0
+        for pos in range(max_len, -1, -1):
+            weight = SEPARATOR_WEIGHTS.get(window[pos], WORD_CUT_WEIGHT)
+            best_score = best_weight / (abs(target - best_pos) + 1)
+            if weight / (abs(target - pos) + 1) > best_score:
+                best_weight, best_pos = weight, pos
+                found = True
+                cut = pos
+    if found:
+        piece = window[: cut + 1]
+        return len(piece) > 0, piece, chain[cut + 1 :]
+    return False, chain, []
+
+
+def _piece_lengths(labels: list[str], uce_size: int) -> list[int]:
+    """Número de unidades de cada UCE, pelo laço do ``make_uces`` do IRaMuTeQ.
+
+    Args:
+        labels: Rótulos das unidades do texto, sem o marcador de fim.
+        uce_size: Tamanho-alvo da UCE.
+
+    Returns:
+        Quantas unidades cada corte consome, na ordem. A soma é ``len(labels)``.
+    """
+    lengths: list[int] = []
+    max_len = uce_size + UCE_SIZE_SLACK
+    found, piece, rest = _cut_units(labels + [_END_MARK], max_len, uce_size)
+    while found:
+        lengths.append(len(piece))
+        found, piece, rest = _cut_units(rest, max_len, uce_size)
+    last = [label for label in piece if label != _END_MARK]
+    if last:
+        lengths.append(len(last))
+    return lengths
+
+
+def _text_units(text: str, pre: Preprocessor) -> list[_Unit]:
+    """Unidades do texto, com as expressões já fundidas em uma unidade cada.
+
+    Palavra e número contam uma unidade, e cada sinal separador conta outra. A
+    quebra de linha não separa, porque o IRaMuTeQ junta as linhas do texto com
+    espaço. As expressões são fundidas antes do corte, como o
+    ``make_expression`` do IRaMuTeQ, e por isso nunca ficam partidas entre duas
+    UCEs. Separador e número interrompem a expressão.
+
+    Args:
+        text: Texto da UCI, já em NFKC.
+        pre: Pré-processador com as expressões do léxico e do usuário.
+
+    Returns:
+        As unidades, na ordem do texto.
+    """
+    units: list[_Unit] = []
+    run: list[_Unit] = []
+
+    def flush() -> None:
+        if not run:
+            return
+        merged, sizes = pre.apply_expressions_grouped([u.token for u in run])
+        k = 0
+        for token, size in zip(merged, sizes):
+            units.append(
+                _Unit(_WORD_LABEL, run[k].start, run[k + size - 1].end, token)
+            )
+            k += size
+        run.clear()
+
+    for match in _UNIT_RE.finditer(text):
+        kind = match.lastgroup
+        if kind == "word":
+            run.extend(
+                _Unit(_WORD_LABEL, match.start(), match.end(), token)
+                for token in tokenize(match.group())
+            )
+        elif kind == "number":
+            flush()
+            units.append(_Unit(_WORD_LABEL, match.start(), match.end(), None))
+        elif kind == "separator":
+            flush()
+            units.append(_Unit(match.group(), match.start(), match.end(), None))
+    flush()
+    return units
+
+
 def segment_uces(
     uci: Uci, processor: "Preprocessor | Lexique", uce_size: int = DEFAULT_UCE_SIZE
 ) -> list[Uce]:
-    """Segmenta uma UCI em UCEs de ~``uce_size`` tokens (limites de sentença).
+    """Segmenta uma UCI em UCEs como o IRaMuTeQ 0.8a7 (ocorrências, ``douce``).
+
+    Porta do ``make_uces`` com o ``decouperlist``. Palavra, número, expressão e
+    cada sinal separador contam uma unidade. A UCE corta no separador de maior
+    peso (. ? ! 6, : 5, ; 4, , 1, entre palavras 0,01) dividido pela distância
+    ao alvo, e nunca passa de ``uce_size + 15`` unidades. Texto que cabe nesse
+    teto vira uma UCE só. A quebra de linha não separa, e as reticências não
+    contam. Trecho só de pontuação não vira UCE, e o texto dele fica na UCE
+    vizinha.
 
     ``processor`` pode ser um ``Preprocessor`` (com configuração de domínio) ou
     um ``Lexique`` simples (configuração padrão, comportamento original).
+
+    Args:
+        uci: Documento a segmentar. Recebe as UCEs em ``uci.uces``.
+        processor: Léxico ou pré-processador que funde expressões e escolhe as
+            formas ativas.
+        uce_size: Tamanho-alvo da UCE, em unidades.
+
+    Returns:
+        As UCEs, com o texto de cada uma recortado do texto em NFKC.
     """
     pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
-    sentences = split_sentences(uci.text)
+    text = normalize_text(uci.text)
+    units = _text_units(text, pre)
+    pieces: list[tuple[int, int, list[str]]] = []
+    start = 0
+    pos = 0
+    for n_units in _piece_lengths([u.label for u in units], uce_size):
+        chunk = units[pos : pos + n_units]
+        pos += n_units
+        if all(u.label in SEPARATOR_WEIGHTS for u in chunk):
+            # o make_uces descarta a UCE só de pontuação; o texto vai à anterior
+            if pieces:
+                pieces[-1] = (pieces[-1][0], chunk[-1].end, pieces[-1][2])
+                start = chunk[-1].end
+            continue
+        tokens = [u.token for u in chunk if u.token is not None]
+        pieces.append((start, chunk[-1].end, tokens))
+        start = chunk[-1].end
     uces: list[Uce] = []
-    buffer_sentences: list[str] = []
-    buffer_count = 0
-    index = 0
-
-    def flush() -> None:
-        nonlocal buffer_sentences, buffer_count, index
-        if not buffer_sentences:
-            return
-        seg_text = " ".join(buffer_sentences)
-        tokens = pre.apply_expressions(tokenize(seg_text))
-        active = [pre.lemma(tok) for tok in tokens if pre.is_active(tok)]
+    for index, (begin, end, tokens) in enumerate(pieces):
+        if index == len(pieces) - 1:
+            end = len(text)  # o que vem depois da última unidade fica na última UCE
         uces.append(
             Uce(
                 uci_id=uci.uci_id,
                 index=index,
-                text=seg_text,
+                text=text[begin:end].strip(),
                 tokens=tokens,
-                active_lemmas=active,
+                active_lemmas=[pre.lemma(t) for t in tokens if pre.is_active(t)],
             )
         )
-        index += 1
-        buffer_sentences = []
-        buffer_count = 0
-
-    for sentence in sentences:
-        n_tokens = len(tokenize(sentence))
-        buffer_sentences.append(sentence)
-        buffer_count += n_tokens
-        if buffer_count >= uce_size:
-            flush()
-    flush()
     uci.uces = uces
     return uces
