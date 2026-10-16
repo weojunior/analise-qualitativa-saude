@@ -258,14 +258,50 @@ def _read_pdf(path: Path) -> str:
         raise _unreadable(path, exc) from exc
 
 
+def _docx_table_lines(table) -> list[str]:
+    """Uma linha por linha da tabela, com as células separadas por espaço.
+
+    O ``row.cells`` repete a célula mesclada em cada coluna e linha que ela
+    ocupa. Aqui ela entra uma vez, na primeira, pela identidade do ``w:tc``.
+
+    Args:
+        table: Tabela do python-docx.
+
+    Returns:
+        O texto de cada linha da tabela. Os parágrafos de uma célula ficam
+        separados por espaço, e célula vazia não deixa espaço duplo.
+    """
+    seen: set[object] = set()
+    lines: list[str] = []
+    for row in table.rows:
+        texts: list[str] = []
+        for cell in row.cells:
+            if cell._tc in seen:
+                continue
+            seen.add(cell._tc)
+            text = " ".join(cell.text.splitlines())
+            if text:
+                texts.append(text)
+        lines.append(" ".join(texts))
+    return lines
+
+
 def _read_docx(path: Path) -> str:
     import docx
     from docx.opc.exceptions import OpcError
+    from docx.table import Table
     try:
         document = docx.Document(str(path))
     except (OpcError, KeyError, zipfile.BadZipFile) as exc:
         raise _unreadable(path, exc) from exc
-    return "\n".join(p.text for p in document.paragraphs)
+    # parágrafos e tabelas na ordem do documento (iter_inner_content, >= 1.1)
+    lines: list[str] = []
+    for block in document.iter_inner_content():
+        if isinstance(block, Table):
+            lines.extend(_docx_table_lines(block))
+        else:
+            lines.append(block.text)
+    return "\n".join(lines)
 
 
 def _read_odt(path: Path) -> str:

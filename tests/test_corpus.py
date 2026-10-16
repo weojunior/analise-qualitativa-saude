@@ -163,6 +163,32 @@ def test_import_directory_cleans_artifacts_and_filters_speakers(
     assert unfiltered[0].text == " : Como foi?\n : Foi bom .\n"
 
 
+@pytest.mark.parametrize(
+    ("name_cell", "expected"),
+    [("Mãe 1:", "Comeu bem."), ("Mãe 1", "")],
+    ids=["nome-com-dois-pontos", "so-o-nome"],
+)
+def test_import_directory_speaker_filter_inside_docx_table(
+    tmp_path: Path, name_cell: str, expected: str
+) -> None:
+    # Arrange: a fala da mãe está numa tabela depois da pergunta do moderador
+    import docx
+
+    folder = _corpus(tmp_path / "c", {})
+    document = docx.Document()
+    document.add_paragraph("Moderador: Como foi?")
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = name_cell
+    table.cell(0, 1).text = "Comeu bem."
+    document.save(folder / "g1.docx")
+
+    # Act
+    ucis = import_directory(folder, drop_speakers=["moderador"])
+
+    # Assert: sem os dois-pontos, a linha fica no turno do moderador e sai junto
+    assert ucis[0].text == expected
+
+
 def test_import_directory_expands_zip_recursively(tmp_path: Path) -> None:
     # Arrange
     folder = _corpus(tmp_path / "c", {})

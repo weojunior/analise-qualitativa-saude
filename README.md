@@ -500,6 +500,13 @@ reproduzir uma análise anterior, rode o commit em que ela foi feita.
 - Com a segmentação do IRaMuTeQ, uma lista de stopwords agressiva pode
   colapsar a CHD (ver o passo 2 do `ROTEIRO.md`). Confira a
   `mediana_formas_retidas_por_uce` e os tamanhos das classes.
+- O texto de tabela do .docx entra na ordem do documento, uma linha de
+  texto por linha da tabela, com as células separadas por espaço. O filtro de
+  turnos só vê o falante da tabela quando a célula do nome termina em
+  dois-pontos ("Mãe 1:"). Com uma coluna só com o nome ("Mãe 1"), a linha da
+  tabela fica no turno anterior e sai junto com ele quando esse turno é de um
+  falante a descartar. Confira as transcrições em tabela ou prepare-as com
+  `--keep-all-speakers`.
 
 ## Licença e créditos
 

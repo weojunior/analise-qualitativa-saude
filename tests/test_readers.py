@@ -20,9 +20,6 @@ import pytest
 from labiialex_pipeline import readers
 from labiialex_pipeline.errors import CorpusImportError
 
-DOCX_TABLE_REASON = (
-    "Defeito 17: o texto das tabelas do .docx some sem aviso. O .odt lê tabela."
-)
 
 
 def _write(path: Path, content: str | bytes, encoding: str = "utf-8") -> Path:
@@ -383,7 +380,6 @@ def test_read_single_document_reads_docx_paragraphs(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason=DOCX_TABLE_REASON)
 def test_read_single_document_reads_docx_tables_in_order(tmp_path: Path) -> None:
     # Arrange
     import docx
@@ -399,6 +395,26 @@ def test_read_single_document_reads_docx_tables_in_order(tmp_path: Path) -> None
     # Act / Assert
     assert readers.read_single_document(tmp_path / "a.docx") == (
         "Antes.\nMãe 1 Ela comeu bem.\nDepois."
+    )
+
+
+def test_read_single_document_reads_docx_merged_cells_once(tmp_path: Path) -> None:
+    # Arrange: célula mesclada na horizontal e na vertical, célula com dois
+    # parágrafos e célula vazia
+    import docx
+
+    document = docx.Document()
+    table = document.add_table(rows=2, cols=3)
+    table.cell(0, 0).merge(table.cell(0, 1)).text = "Mãe 1"
+    table.cell(0, 2).merge(table.cell(1, 2)).text = "lateral"
+    table.cell(1, 0).text = ""
+    table.cell(1, 1).text = "comeu"
+    table.cell(1, 1).add_paragraph("bem.")
+    document.save(tmp_path / "a.docx")
+
+    # Act / Assert: cada célula uma vez, na primeira linha que ocupa
+    assert readers.read_single_document(tmp_path / "a.docx") == (
+        "Mãe 1 lateral\ncomeu bem."
     )
 
 
