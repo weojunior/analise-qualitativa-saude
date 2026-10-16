@@ -1,0 +1,485 @@
+"""Testes de caracterização dos leitores de corpus (readers.py).
+
+Os arquivos são gerados no próprio teste: .docx pelo python-docx, .odt pelo
+odfpy, .xlsx pelo pandas com openpyxl e .pdf escrito à mão, com uma página e
+fonte Helvetica. Os leitores opcionais são pulados quando o pacote falta. O CI
+instala os três.
+
+Os casos marcados com ``xfail`` estrito descrevem o comportamento desejado para
+os defeitos achados em 16/10/2026. A correção remove a marca.
+"""
+
+from __future__ import annotations
+
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from labiialex_pipeline import readers
+from labiialex_pipeline.errors import CorpusImportError
+
+UTF16_REASON = (
+    "Defeito 8: texto em UTF-16 passa como cp1252 e vira bytes nulos, e o erro "
+    "de decodificação nunca dispara, porque o latin-1 aceita qualquer byte."
+)
+CP1252_CSV_REASON = (
+    "Defeito 9: planilha .csv em cp1252 quebra com UnicodeDecodeError, embora "
+    "os .txt aceitem cp1252."
+)
+MARKDOWN_UNDERSCORE_REASON = (
+    "Defeito 10: o markdown tira o sublinhado no meio da palavra, contra o PR "
+    "#30, que manteve 'bem_estar' inteiro."
+)
+SPEAKER_PATTERN_REASON = (
+    "Defeito 14: o padrão de --drop-speakers não é escapado, e caractere de "
+    "expressão regular quebra com re.error."
+)
+SPEAKER_LABEL_REASON = (
+    "Defeito 16: qualquer começo de linha com até 39 letras e ': ' vira rótulo "
+    "de falante, e as palavras antes dos dois-pontos somem do texto."
+)
+DOCX_TABLE_REASON = (
+    "Defeito 17: o texto das tabelas do .docx some sem aviso. O .odt lê tabela."
+)
+
+
+def _write(path: Path, content: str | bytes, encoding: str = "utf-8") -> Path:
+    """Grava texto ou bytes e devolve o caminho."""
+    if isinstance(content, bytes):
+        path.write_bytes(content)
+    else:
+        path.write_text(content, encoding=encoding)
+    return path
+
+
+def _pdf_bytes(text: str) -> bytes:
+    """PDF de uma página com ``text`` em Helvetica (WinAnsiEncoding)."""
+    literal = text.encode("cp1252").replace(b"\\", b"\\\\")
+    literal = literal.replace(b"(", b"\\(").replace(b")", b"\\)")
+    stream = b"BT /F1 12 Tf 10 50 Td (" + literal + b") Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+        b"/Encoding /WinAnsiEncoding >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\n" % (len(objects) + 1)
+    out += b"startxref\n%d\n%%%%EOF\n" % xref
+    return bytes(out)
+
+
+# ----------------------------------------------------- limpeza da transcrição
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Foi bom (risos) e [inaudível] ok.", "Foi bom e ok."),
+        ("Entrevistadora 2 perguntou inaudível", " perguntou "),
+        ("um\t\t dois", "um dois"),
+        ("Dei o remédio (dipirona) hoje.", "Dei o remédio hoje."),
+        ("a participante disse e as participantes riram",
+         "a disse e as participantes riram"),
+        ("texto (aberto e [misto) fim", "texto fim"),
+    ],
+    ids=["anotacoes", "rotulo-residual", "espacos", "parentese-de-conteudo",
+         "palavra-participante", "parenteses-misturados"],
+)
+def test_clean_transcription_artifacts_removes_annotations(
+    text: str, expected: str
+) -> None:
+    # Act / Assert: parêntese de conteúdo e "participante" somem por escolha
+    assert readers.clean_transcription_artifacts(text) == expected
+
+
+# ------------------------------------------------------------------- turnos
+
+
+def test_split_turns_by_speaker_label() -> None:
+    # Arrange
+    text = (
+        "Abertura\nModerador: Como foi?\nParticipante 1: Foi bom.\n"
+        "continua\nMãe: ok"
+    )
+
+    # Act
+    turns = readers.split_turns(text)
+
+    # Assert
+    assert turns == [
+        (None, "Abertura"),
+        ("Moderador", "Como foi?"),
+        ("Participante 1", "Foi bom.\ncontinua"),
+        ("Mãe", "ok"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "00:01:02 Moderador: oi",
+        "Mãe-2: oi",
+        "Moderador:sem espaço",
+        "Um rótulo comprido demais para ser falante: oi",
+        "sem rótulo nenhum",
+    ],
+    ids=["timestamp", "hifen", "sem-espaco", "longo", "texto"],
+)
+def test_split_turns_ignores_non_labels(line: str) -> None:
+    # Act / Assert
+    assert readers.split_turns(line) == [(None, line)]
+
+
+def test_filter_speaker_turns_drops_default_speakers() -> None:
+    # Arrange
+    text = (
+        "Moderadora: Como foi?\nParticipante 1: Foi bom.\n"
+        "Pesquisadora 2: E depois?\nMãe: Melhorou."
+    )
+
+    # Act
+    kept, dropped = readers.filter_speaker_turns(text, readers.DEFAULT_DROP_SPEAKERS)
+
+    # Assert: o padrão casa pelo começo e sem caixa
+    assert (kept, dropped) == ("Foi bom.\nMelhorou.", 2)
+
+
+def test_filter_speaker_turns_without_patterns_returns_text() -> None:
+    # Arrange
+    text = "Moderador: oi\nMãe: tudo"
+
+    # Act / Assert
+    assert readers.filter_speaker_turns(text, None) == (text, 0)
+    assert readers.filter_speaker_turns(text, []) == (text, 0)
+
+
+def test_filter_speaker_turns_without_labels_returns_text() -> None:
+    # Arrange
+    text = "Ninguém fala com rótulo aqui.\nNem aqui."
+
+    # Act / Assert
+    assert readers.filter_speaker_turns(text, ["moderador"]) == (text, 0)
+
+
+def test_default_drop_speakers() -> None:
+    # Assert
+    assert readers.DEFAULT_DROP_SPEAKERS == (
+        "moderador", "mediador", "palestrante", "entrevistador",
+        "facilitador", "pesquisador", "coordenador", "apresentador",
+    )
+
+
+@pytest.mark.xfail(strict=True, reason=SPEAKER_PATTERN_REASON)
+def test_filter_speaker_turns_escapes_pattern() -> None:
+    # Act
+    result = readers.filter_speaker_turns("Mãe: oi", ["Dr.(a"])
+
+    # Assert
+    assert result == ("oi", 0)
+
+
+@pytest.mark.xfail(strict=True, reason=SPEAKER_LABEL_REASON)
+def test_filter_speaker_turns_keeps_reported_speech() -> None:
+    # Arrange
+    text = "Participante 1: Foi bom.\nEla me disse: come tudo."
+
+    # Act
+    result = readers.filter_speaker_turns(text, readers.DEFAULT_DROP_SPEAKERS)
+
+    # Assert
+    assert result == ("Foi bom.\nEla me disse: come tudo.", 0)
+
+
+# ------------------------------------------------------ read_single_document
+
+
+@pytest.mark.parametrize(
+    ("encoding", "text"),
+    [
+        ("utf-8", "a mãe comeu feijão"),
+        ("utf-8-sig", "a mãe comeu feijão"),
+        ("cp1252", "a mãe comeu feijão"),
+    ],
+)
+def test_read_single_document_decodes_text(
+    tmp_path: Path, encoding: str, text: str
+) -> None:
+    # Arrange
+    path = _write(tmp_path / "a.txt", text, encoding=encoding)
+
+    # Act / Assert: o BOM do utf-8-sig sai
+    assert readers.read_single_document(path) == text
+
+
+def test_read_single_document_reads_mac_roman_as_cp1252(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "a.txt", "a mãe".encode("mac_roman"))
+
+    # Act / Assert: não há detecção segura do Mac Roman
+    assert readers.read_single_document(path) == "a m‹e"
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-32"])
+@pytest.mark.xfail(strict=True, reason=UTF16_REASON)
+def test_read_single_document_decodes_utf16_and_utf32_by_bom(
+    tmp_path: Path, encoding: str
+) -> None:
+    # Arrange: o codec grava o BOM
+    path = _write(tmp_path / "a.txt", "a mãe comeu".encode(encoding))
+
+    # Act / Assert
+    assert readers.read_single_document(path) == "a mãe comeu"
+
+
+@pytest.mark.xfail(strict=True, reason=UTF16_REASON)
+def test_read_single_document_rejects_null_bytes_without_bom(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "a.txt", "a mãe".encode("utf-16-le"))
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="a.txt"):
+        readers.read_single_document(path)
+
+
+def test_read_single_document_strips_markdown(tmp_path: Path) -> None:
+    # Arrange
+    text = (
+        "# Título\n\n> citação\n- item um\n* item dois\n```\ncodigo\n```\n"
+        "Ver `x` e ![img](a.png) e [site](http://a.b).\n"
+        "**negrito** e _itálico_ e ~~riscado~~.\n"
+    )
+    path = _write(tmp_path / "a.md", text)
+
+    # Act / Assert
+    assert readers.read_single_document(path) == (
+        "Título\ncitação\nitem um\nitem dois\nVer   e   e site.\n"
+        "negrito e itálico e riscado.\n"
+    )
+
+
+@pytest.mark.xfail(strict=True, reason=MARKDOWN_UNDERSCORE_REASON)
+def test_read_single_document_keeps_underscore_inside_word(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "a.markdown", "O bem_estar da _criança_.")
+
+    # Act / Assert
+    assert readers.read_single_document(path) == "O bem_estar da criança."
+
+
+def test_read_single_document_reads_docx_paragraphs(tmp_path: Path) -> None:
+    # Arrange
+    import docx
+
+    document = docx.Document()
+    document.add_paragraph("Primeiro parágrafo.")
+    paragraph = document.add_paragraph("linha um")
+    paragraph.add_run().add_break()
+    paragraph.add_run("linha dois")
+    document.save(tmp_path / "a.docx")
+
+    # Act / Assert: a quebra de linha manual vira \n
+    assert readers.read_single_document(tmp_path / "a.docx") == (
+        "Primeiro parágrafo.\nlinha um\nlinha dois"
+    )
+
+
+@pytest.mark.xfail(strict=True, reason=DOCX_TABLE_REASON)
+def test_read_single_document_reads_docx_tables_in_order(tmp_path: Path) -> None:
+    # Arrange
+    import docx
+
+    document = docx.Document()
+    document.add_paragraph("Antes.")
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "Mãe 1"
+    table.cell(0, 1).text = "Ela comeu bem."
+    document.add_paragraph("Depois.")
+    document.save(tmp_path / "a.docx")
+
+    # Act / Assert
+    assert readers.read_single_document(tmp_path / "a.docx") == (
+        "Antes.\nMãe 1 Ela comeu bem.\nDepois."
+    )
+
+
+def test_read_single_document_reads_odt_paragraphs_and_tables(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    pytest.importorskip("odf")
+    from odf.opendocument import OpenDocumentText
+    from odf.table import Table, TableCell, TableColumn, TableRow
+    from odf.text import H, P
+
+    document = OpenDocumentText()
+    document.text.addElement(H(outlinelevel=1, text="Título"))
+    document.text.addElement(P(text="Primeiro parágrafo."))
+    table = Table()
+    table.addElement(TableColumn())
+    row = TableRow()
+    cell = TableCell()
+    cell.addElement(P(text="Célula da tabela."))
+    row.addElement(cell)
+    table.addElement(row)
+    document.text.addElement(table)
+    document.save(str(tmp_path / "a.odt"))
+
+    # Act / Assert: o título (text:h) fica fora, a célula entra
+    assert readers.read_single_document(tmp_path / "a.odt") == (
+        "Primeiro parágrafo.\nCélula da tabela."
+    )
+
+
+def test_read_single_document_reads_pdf_text(tmp_path: Path) -> None:
+    # Arrange
+    pytest.importorskip("pdfminer")
+    path = _write(tmp_path / "a.pdf", _pdf_bytes("A mãe comeu (bem)."))
+
+    # Act
+    text = readers.read_single_document(path)
+
+    # Assert
+    assert text.strip() == "A mãe comeu (bem)."
+
+
+def test_read_single_document_unsupported_suffix_raises(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "a.rtf", "{\\rtf1 oi}")
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="não suportado"):
+        readers.read_single_document(path)
+
+
+# ----------------------------------------------------------- read_spreadsheet
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("r.csv", "ID;Grupo;Texto\nr1;A;ela comeu\nr2;B;ele não comeu\n"),
+        ("r.csv", "File,Grupo,Texto\nr1,A,ela comeu\nr2,B,ele não comeu\n"),
+        ("r.tsv", "doc_id\tGrupo\tTexto\nr1\tA\tela comeu\nr2\tB\tele não comeu\n"),
+    ],
+    ids=["ponto-e-virgula", "virgula", "tsv"],
+)
+def test_read_spreadsheet_reads_rows(tmp_path: Path, name: str, content: str) -> None:
+    # Arrange
+    path = _write(tmp_path / name, content)
+
+    # Act
+    rows = readers.read_spreadsheet(path)
+
+    # Assert
+    assert rows == [
+        ("r1", {"Grupo": "A"}, "ela comeu"),
+        ("r2", {"Grupo": "B"}, "ele não comeu"),
+    ]
+
+
+def test_read_spreadsheet_reads_xlsx(tmp_path: Path) -> None:
+    # Arrange
+    pytest.importorskip("openpyxl")
+    import pandas as pd
+
+    frame = pd.DataFrame({"Documento": ["r1", "r2"], "idade": [30, None],
+                          "resposta": ["comeu bem", "não comeu"]})
+    frame.to_excel(tmp_path / "r.xlsx", index=False)
+
+    # Act
+    rows = readers.read_spreadsheet(tmp_path / "r.xlsx")
+
+    # Assert: célula vazia vira texto vazio
+    assert rows == [
+        ("r1", {"idade": "30"}, "comeu bem"),
+        ("r2", {"idade": ""}, "não comeu"),
+    ]
+
+
+def test_read_spreadsheet_without_id_numbers_rows(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "resp.csv", "grupo;fala\nA;oi\nB;tchau\n")
+
+    # Act
+    rows = readers.read_spreadsheet(path)
+
+    # Assert
+    assert [row[0] for row in rows] == ["resp_lin0001", "resp_lin0002"]
+
+
+def test_read_spreadsheet_guesses_longest_column(tmp_path: Path) -> None:
+    # Arrange: nenhuma coluna tem nome de texto
+    content = "cod;relato\nA;comeu bem hoje\nB;não comeu nada\n"
+    path = _write(tmp_path / "r.csv", content)
+
+    # Act
+    rows = readers.read_spreadsheet(path)
+
+    # Assert
+    assert [(row[1], row[2]) for row in rows] == [
+        ({"cod": "A"}, "comeu bem hoje"),
+        ({"cod": "B"}, "não comeu nada"),
+    ]
+
+
+def test_read_spreadsheet_text_column_is_case_sensitive(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "r.csv", "ID;Texto\nr1;oi\n")
+
+    # Act / Assert
+    assert readers.read_spreadsheet(path, "Texto") == [("r1", {}, "oi")]
+    with pytest.raises(CorpusImportError, match="Coluna de texto 'texto'"):
+        readers.read_spreadsheet(path, "texto")
+
+
+def test_read_spreadsheet_header_only_raises(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "r.csv", "id;texto\n")
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="Planilha vazia"):
+        readers.read_spreadsheet(path)
+
+
+@pytest.mark.xfail(strict=True, reason=CP1252_CSV_REASON)
+def test_read_spreadsheet_reads_cp1252_csv(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "r.csv", "id;texto\nr1;mãe comeu\n", encoding="cp1252")
+
+    # Act / Assert
+    assert readers.read_spreadsheet(path) == [("r1", {}, "mãe comeu")]
+
+
+# ------------------------------------------------------------ expand_archive
+
+
+def test_expand_archive_returns_supported_files_sorted(tmp_path: Path) -> None:
+    # Arrange
+    archive = tmp_path / "lote.zip"
+    with zipfile.ZipFile(archive, "w") as handle:
+        for name in ("b.txt", "a/c.docx", "d.doc", "metadata.csv", "e/metadata.csv",
+                     "f.xlsx"):
+            handle.writestr(name, "x")
+    dest = tmp_path / "dest"
+    dest.mkdir()
+
+    # Act
+    files = readers.expand_archive(archive, dest)
+
+    # Assert: metadata.csv fica fora em qualquer subpasta
+    assert [path.relative_to(dest).as_posix() for path in files] == [
+        "a/c.docx", "b.txt", "f.xlsx",
+    ]

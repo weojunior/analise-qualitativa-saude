@@ -314,6 +314,10 @@ python3 -m pytest tests/test_r_reference.py -v
 Sem o R, esses quatro testes aparecem como pulados. O CHD.R do IRaMuTeQ fica
 fora do CI, porque os Rscripts não são redistribuídos.
 
+Os testes dos leitores de .odt, .xlsx e .pdf precisam do `odfpy`, do
+`openpyxl` e do `pdfminer.six`. O `testes.yml` instala os três, e no Mac eles
+aparecem como pulados quando o pacote falta.
+
 ## Correções aplicadas em relação ao código original
 
 - Tokenização única Unicode (sem o defeito `[À-ÿ]` que incluía × e ÷).
@@ -363,6 +367,10 @@ feita.
   ("pós_operatório"). Diferente do IRaMuTeQ, o pipeline descarta os dígitos:
   "10h" vira "h", que o léxico trata como suplementar, e "covid19" vira
   "covid".
+- A **segmentação** junta sentenças até passar de `--uce-size` tokens e não
+  corta dentro da sentença. Texto sem pontuação vira uma UCE só, e duas frases
+  de 30 tokens dão uma UCE de 60. O IRaMuTeQ corta no melhor separador até
+  `--uce-size` + 15 tokens. Confira o `uce_sizes.png` da preparação.
 
 ## Licença e créditos
 
