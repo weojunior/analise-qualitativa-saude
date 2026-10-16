@@ -213,9 +213,9 @@ DICT_RESOURCES: tuple[Dependency, ...] = (
         "Ver SETUP_DICIONARIOS.md.",
     ),
     Dependency(
-        "key.cfg", Level.WARN, ("preparacao",),
-        "Toda classe gramatical recebe a chave padrão 1 (lexique.py:25) e muda "
-        "a separação entre formas ativas e suplementares.",
+        "key.cfg", Level.FAIL, ALL_STEPS,
+        "A preparação para com LexiqueError e o run_all.py aborta. O key.cfg "
+        "separa as formas ativas das suplementares.",
     ),
     Dependency(
         f"expression_{LANG}.txt", Level.WARN, ("preparacao",),

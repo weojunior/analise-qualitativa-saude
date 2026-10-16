@@ -353,10 +353,13 @@ def _rscript_hashes(**overrides: str | None) -> dict[str, str | None]:
     return hashes
 
 
-def test_check_resources_missing_lexique_fails_every_step() -> None:
-    # Arrange
+@pytest.mark.parametrize("name", ["lexique_pt.txt", "key.cfg"])
+def test_check_resources_missing_required_dictionary_fails_every_step(
+    name: str,
+) -> None:
+    # Arrange: o Lexique.load para sem qualquer um dos dois
     folder = ResolvedDir(Path("/d"), "LABIIALEX_DICT")
-    hashes = _dict_hashes(**{"lexique_pt.txt": None})
+    hashes = _dict_hashes(**{name: None})
 
     # Act
     checks = doctor.check_resources(
@@ -366,9 +369,7 @@ def test_check_resources_missing_lexique_fails_every_step() -> None:
 
     # Assert
     failed = [c for c in checks if c.level is Level.FAIL]
-    assert [(c.message.split()[0], c.steps) for c in failed] == [
-        ("lexique_pt.txt", ALL_STEPS),
-    ]
+    assert [(c.message.split()[0], c.steps) for c in failed] == [(name, ALL_STEPS)]
 
 
 def test_check_resources_missing_folder_marks_every_file() -> None:

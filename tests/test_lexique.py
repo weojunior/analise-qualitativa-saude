@@ -77,10 +77,6 @@ EXPRESSION_TOKENIZE_REASON = (
     "Defeito 2: a frase do expression_<lang>.txt não passa pelo tokenize, então "
     "hífen, apóstrofo e aspas impedem o casamento. Correção no PR C."
 )
-KEY_CFG_REASON = (
-    "Defeito 3: sem key.cfg o léxico carrega em silêncio e o fallback torna "
-    "ativos adj_num e sw, que o key.cfg marca como suplementares."
-)
 
 
 def _write_dictionaries(
@@ -197,7 +193,6 @@ def test_load_key_cfg_without_keys_section_uses_family_fallback(
     assert lexique.lookup("a").key == 2
 
 
-@pytest.mark.xfail(strict=True, reason=KEY_CFG_REASON)
 def test_load_without_key_cfg_raises_lexique_error(tmp_path: Path) -> None:
     # Arrange
     folder = _write_dictionaries(tmp_path / "dic", key_cfg=None)
