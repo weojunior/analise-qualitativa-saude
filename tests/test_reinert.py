@@ -701,6 +701,11 @@ SELECTION_FIXTURES = [
 ]
 #: Matrizes usadas na equivalência do modo K (nbcl_p1 = K e mincl = 1).
 EQUIVALENCE_MATRICES = ["synth_dtm", "aleat_dtm"]
+#: Classes da seleção em cada uma das 8 subamostras do corpus sintético.
+SELECTION_CLASSES_BY_RUN = [7, 6, 7, 6, 7, 6, 7, 6]
+#: Índice de estabilidade da seleção no corpus sintético (0,70 no relatório da
+#: investigação de 16/10/2026).
+SELECTION_STABILITY = 0.7011
 
 
 def _hand_tree(
@@ -1053,3 +1058,81 @@ def test_run_chd_synth_has_no_undivided_class(synth_dtm: tuple) -> None:
 
     # Assert
     assert result.n_undivided == 0
+
+
+# ------------------------------------------- estabilidade com a seleção do IRaMuTeQ
+def _fake_selection(labels: list[int]) -> reinert.ClassSelection:
+    """Seleção fixada no teste, com as classes dadas por UCE."""
+    assignments = np.array(labels)
+    n_classes = int(assignments.max())
+    result = reinert.ChdResult(
+        n_classes=n_classes, assignments=assignments, uce_ids=[],
+        class_sizes={c: int((assignments == c).sum()) for c in range(1, n_classes + 1)},
+        characteristic_terms={c: [] for c in range(1, n_classes + 1)},
+    )
+    return reinert.ClassSelection(result, result, reinert.NBCL_P1, 1, [])
+
+
+def test_chd_stability_with_selection_records_classes_by_run(synth_dtm: tuple) -> None:
+    # Arrange
+    matrix, forms, uce_ids = synth_dtm
+    assignments = _select(synth_dtm).result.assignments
+
+    # Act
+    stability = reinert.chd_stability(
+        sparse.csr_matrix(matrix), forms, uce_ids, assignments,
+        n_classes=reinert.NBCL_P1, selection=True,
+    )
+
+    # Assert
+    assert stability["n_classes_by_run"] == SELECTION_CLASSES_BY_RUN
+    assert stability["stability"] == SELECTION_STABILITY
+
+
+def test_chd_stability_with_selection_uses_subsample_as_mincl_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: com 6 UCEs a subamostra tem todas (piso de 11)
+    calls: list[dict] = []
+
+    def fake_select(dtm, forms, uce_ids, **kwargs) -> reinert.ClassSelection:
+        calls.append(kwargs)
+        return _fake_selection([1, 1, 1, 2, 2, 2])
+
+    monkeypatch.setattr(reinert, "select_classes", fake_select)
+
+    # Act
+    reinert.chd_stability(
+        sparse.csr_matrix(np.ones((6, 2))), ["f0", "f1"],
+        [f"u{i}" for i in range(6)], np.array([1, 1, 1, 2, 2, 2]),
+        n_classes=reinert.NBCL_P1, n_runs=1, selection=True, nbcl_p1=8, mincl=3,
+    )
+
+    # Assert
+    assert calls == [{"n_uce_total": 6, "nbcl_p1": 8, "mincl": 3}]
+
+
+def test_chd_stability_with_selection_counts_run_without_classes_as_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: a primeira rodada não tem classe acima do mincl
+    outcomes = iter([ChdError("sem classes"), _fake_selection([1, 1, 1, 2, 2, 2])])
+
+    def fake_select(dtm, forms, uce_ids, **kwargs) -> reinert.ClassSelection:
+        outcome = next(outcomes)
+        if isinstance(outcome, ChdError):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(reinert, "select_classes", fake_select)
+
+    # Act
+    stability = reinert.chd_stability(
+        sparse.csr_matrix(np.ones((6, 2))), ["f0", "f1"],
+        [f"u{i}" for i in range(6)], np.array([1, 1, 1, 2, 2, 2]),
+        n_classes=reinert.NBCL_P1, n_runs=2, selection=True,
+    )
+
+    # Assert
+    assert stability["n_classes_by_run"] == [0, 2]
+    assert stability["stability"] == 1.0

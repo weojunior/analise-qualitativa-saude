@@ -931,6 +931,9 @@ def chd_stability(
     n_runs: int = 8,
     subsample: float = 0.85,
     seed: int = 0,
+    selection: bool = False,
+    nbcl_p1: int = NBCL_P1,
+    mincl: int = MINCL_AUTO,
 ) -> dict:
     """Estabilidade da CHD por subamostragem: co-classificação de pares de UCEs.
 
@@ -939,18 +942,31 @@ def chd_stability(
     classes diferentes (between). within alto e between baixo => classes estáveis.
     A classe 0 (UCE sem forma, fora da classificação) não é classe: a UCE nela
     fica fora dos pares na referência e na rodada em que saiu.
+
+    Com ``selection``, cada rodada refaz a seleção do IRaMuTeQ
+    (``select_classes`` com ``nbcl_p1`` e ``mincl``) em vez da CHD com
+    ``n_classes``. O ``mincl`` automático usa as UCEs da subamostra, e o
+    resultado ganha ``n_classes_by_run``. A rodada sem classe acima do ``mincl``
+    conta com 0 classes e deixa todas as UCEs fora dos pares.
     """
     rng = np.random.RandomState(seed)
     n = dtm.shape[0]
     coassoc = np.zeros((n, n), dtype=np.float32)
     copresent = np.zeros((n, n), dtype=np.float32)
     size = max(int(subsample * n), MIN_SUBSAMPLE_UCES)
+    classes_by_run: list[int] = []
     for r in range(n_runs):
         idx = np.sort(rng.choice(n, size=min(size, n), replace=False))
-        res = run_chd(dtm[idx], forms, [uce_ids[i] for i in idx],
-                      n_classes=n_classes, relocate=True)
+        sub_ids = [uce_ids[i] for i in idx]
+        if selection:
+            run_labels, run_classes = _selection_labels(
+                dtm[idx], forms, sub_ids, nbcl_p1, mincl)
+            classes_by_run.append(run_classes)
+        else:
+            run_labels = run_chd(dtm[idx], forms, sub_ids,
+                                 n_classes=n_classes, relocate=True).assignments
         labels = np.full(n, -1)
-        labels[idx] = res.assignments
+        labels[idx] = run_labels
         classified = labels > 0  # na subamostra e fora da classe 0
         po = np.outer(classified, classified)
         copresent += po
@@ -964,10 +980,38 @@ def chd_stability(
     compared = np.outer(in_reference, in_reference)[triu]
     within = float(np.nanmean(rates[triu][same & compared]))
     between = float(np.nanmean(rates[triu][~same & compared]))
-    return {
+    out = {
         "n_runs": n_runs,
         "subsample": subsample,
         "within_class_coassoc": round(within, 4),
         "between_class_coassoc": round(between, 4),
         "stability": round(within - between, 4),
     }
+    if selection:
+        out["n_classes_by_run"] = classes_by_run
+    return out
+
+
+def _selection_labels(
+    dtm: sparse.csr_matrix, forms: list[str], uce_ids: list[str],
+    nbcl_p1: int, mincl: int,
+) -> tuple[np.ndarray, int]:
+    """Classes da seleção do IRaMuTeQ numa subamostra da estabilidade.
+
+    Args:
+        dtm: matriz da subamostra.
+        forms: formas, na ordem das colunas.
+        uce_ids: IDs das UCEs da subamostra.
+        nbcl_p1: classes terminais da fase 1.
+        mincl: mínimo de UCEs por classe, ``MINCL_AUTO`` para o automático.
+
+    Returns:
+        A classe de cada UCE e o número de classes. Sem classe acima do
+        ``mincl``, todas as UCEs na classe 0 e 0 classes.
+    """
+    try:
+        selection = select_classes(dtm, forms, uce_ids, n_uce_total=dtm.shape[0],
+                                   nbcl_p1=nbcl_p1, mincl=mincl)
+    except ChdError:
+        return np.zeros(dtm.shape[0], dtype=int), 0
+    return selection.result.assignments, selection.result.n_classes
