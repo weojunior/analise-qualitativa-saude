@@ -1,13 +1,17 @@
-"""Testes do run_chd.py: Rscripts, referência R ausente e CHD sem divisão."""
+"""Testes do run_chd.py: Rscripts, referência R ausente, CHD sem divisão,
+seleção de classes do IRaMuTeQ e linha de UCEs classificadas."""
 
 from __future__ import annotations
 
 import importlib
 import json
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pytest
 
 import run_chd
@@ -269,3 +273,306 @@ def test_stability_skip_reason_with_two_classes_returns_none() -> None:
 
     # Assert
     assert reason is None
+
+
+# ------------------------------------------- seleção do IRaMuTeQ e UCEs classificadas
+#: Matriz congelada do corpus sintético (60 UCEs com forma).
+SYNTH_DTM = Path(__file__).resolve().parent / "fixtures" / "synth" / "dtm.csv"
+SYNTH_META = Path(__file__).resolve().parent / "fixtures" / "synth" / "uce_meta.csv"
+#: UCEs sem forma ativa, que a preparação grava no uce_meta.csv e tira da matriz.
+UCES_WITHOUT_FORM = ["SEM01__uce0000", "SEM01__uce0001"]
+
+
+def _write_synth_prepared(prepared: Path) -> None:
+    """Grava a matriz sintética e um uce_meta.csv com 2 UCEs sem forma a mais."""
+    (prepared / "dtm.csv").write_text(
+        SYNTH_DTM.read_text(encoding="utf-8"), encoding="utf-8")
+    extra = "".join(f"{u};SEM01;alimentacao;3;0\n" for u in UCES_WITHOUT_FORM)
+    (prepared / "uce_meta.csv").write_text(
+        SYNTH_META.read_text(encoding="utf-8") + extra, encoding="utf-8")
+
+
+def _run_synth(
+    monkeypatch: pytest.MonkeyPatch, prepared: Path, *extra: str,
+    r_reference: object = None,
+) -> int:
+    """Roda o main do run_chd na matriz sintética, com o R imitado."""
+    _write_synth_prepared(prepared)
+    fake = r_reference if r_reference is not None else (lambda *args: None)
+    monkeypatch.setattr(run_chd, "run_r_reference", fake)
+    monkeypatch.setattr(sys, "argv", [
+        "run_chd.py", "--prepared", str(prepared), *extra,
+    ])
+    return run_chd.main()
+
+
+def _comparison(prepared: Path) -> dict:
+    return json.loads(
+        (prepared / "chd" / "comparison.json").read_text(encoding="utf-8"))
+
+
+def test_selection_summary_in_k_mode_counts_uces_without_form() -> None:
+    # Act
+    summary = run_chd.selection_summary(6, np.array([1, 1, 2, 0]))
+
+    # Assert
+    assert summary == {"n_uce_total": 6, "classificadas": 3, "percentual": 50.0,
+                       "fora_mincl": 0, "fora_falta_de_forma": 3}
+
+
+def test_selection_summary_in_iramuteq_mode_splits_mincl_and_missing_form() -> None:
+    # Act
+    summary = run_chd.selection_summary(
+        8, np.array([1, 0, 2, 0, 0]), np.array([1, 2, 3, 4, 0]))
+
+    # Assert
+    assert summary == {"n_uce_total": 8, "classificadas": 2, "percentual": 25.0,
+                       "fora_mincl": 2, "fora_falta_de_forma": 4}
+
+
+def test_classified_line_in_k_mode_uses_decimal_comma() -> None:
+    # Arrange
+    summary = {"n_uce_total": 381, "classificadas": 378, "percentual": 99.2,
+               "fora_mincl": 0, "fora_falta_de_forma": 3}
+
+    # Act
+    line = run_chd.classified_line(summary, run_chd.SELECTION_K)
+
+    # Assert
+    assert line == "378 de 381 UCEs classificadas (99,2%)."
+
+
+def test_classified_line_in_iramuteq_mode_tells_why_uces_left() -> None:
+    # Arrange
+    summary = {"n_uce_total": 555, "classificadas": 491, "percentual": 88.5,
+               "fora_mincl": 64, "fora_falta_de_forma": 0}
+
+    # Act
+    line = run_chd.classified_line(summary, run_chd.SELECTION_IRAMUTEQ)
+
+    # Assert
+    assert line == ("491 de 555 UCEs classificadas (88,5%). 64 saíram pelo mincl "
+                    "e 0 por falta de forma.")
+
+
+def test_main_in_iramuteq_mode_writes_selection_block(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--selecao", "iramuteq")
+
+    # Assert
+    selection = _comparison(tmp_path)["selecao"]
+    phase1 = selection.pop("classes_fase1")
+    assert selection == {
+        "modo": "iramuteq", "nbcl_p1": 10, "mincl": 6, "mincl_automatico": True,
+        "n_uce_total": 62, "classificadas": 47, "percentual": 75.8,
+        "fora_mincl": 13, "fora_falta_de_forma": 2,
+    }
+    assert len(phase1) == 10
+    assert sum(phase1.values()) == 60
+
+
+def test_main_in_k_mode_writes_selection_block(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    # Assert
+    assert _comparison(tmp_path)["selecao"] == {
+        "modo": "k", "n_classes_pedido": 3, "n_uce_total": 62,
+        "classificadas": 60, "percentual": 96.8, "fora_mincl": 0,
+        "fora_falta_de_forma": 2,
+    }
+
+
+def test_main_in_iramuteq_mode_prints_classified_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--selecao", "iramuteq")
+
+    # Assert
+    out = capsys.readouterr().out
+    assert ("[Python] CHD de Reinert, seleção do IRaMuTeQ (10 classes terminais "
+            "na fase 1, mincl automático 6) ...") in out
+    assert ("[Python] 47 de 62 UCEs classificadas (75,8%). 13 saíram pelo mincl "
+            "e 2 por falta de forma.") in out
+
+
+def test_main_in_k_mode_prints_classified_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    # Assert
+    assert "[Python] 60 de 62 UCEs classificadas (96,8%)." in capsys.readouterr().out
+
+
+def test_main_in_iramuteq_mode_writes_selected_classes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--selecao", "iramuteq")
+
+    # Assert
+    classes = pd.read_csv(tmp_path / "chd" / "chd_classes.csv", sep=";")
+    cmp = _comparison(tmp_path)
+    assert cmp["python"]["n_classes"] == 6
+    assert int((classes["classe_py"] == 0).sum()) == 13
+
+
+def test_main_in_iramuteq_mode_with_explicit_mincl_uses_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--selecao", "iramuteq", "--mincl", "10")
+
+    # Assert
+    selection = _comparison(tmp_path)["selecao"]
+    assert selection["mincl"] == 10
+    assert selection["mincl_automatico"] is False
+
+
+def test_main_in_iramuteq_mode_without_class_reaching_mincl_returns_1(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    code = _run_synth(monkeypatch, tmp_path, "--selecao", "iramuteq",
+                      "--mincl", "100")
+
+    # Assert
+    assert code == 1
+    assert "Nenhuma classe da fase 1 tem 100 UCEs" in capsys.readouterr().out
+
+
+def test_main_in_iramuteq_mode_passes_nbcl_p1_and_mincl_to_r(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    calls: list[tuple] = []
+
+    def fake_r(*args: object) -> None:
+        calls.append(args)
+
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--selecao", "iramuteq",
+               r_reference=fake_r)
+
+    # Assert
+    assert len(calls) == 1
+    assert calls[0][2:] == (10, tmp_path / "chd", 6)
+
+
+def test_main_in_k_mode_calls_r_without_mincl(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    calls: list[tuple] = []
+
+    def fake_r(*args: object) -> None:
+        calls.append(args)
+
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3", r_reference=fake_r)
+
+    # Assert
+    assert calls[0][2:] == (3, tmp_path / "chd")
+
+
+def test_run_r_reference_with_mincl_passes_it_to_driver(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    calls: list[tuple] = []
+
+    def fake_rscript(*args: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 1, "", "")
+
+    monkeypatch.setattr(run_chd, "run_rscript", fake_rscript)
+
+    # Act
+    run_chd.run_r_reference(tmp_path, tmp_path / "dtm.csv", 10, tmp_path, 6)
+
+    # Assert
+    assert calls[0][3] == "10"
+    assert calls[0][-1] == "6"
+
+
+def test_run_r_reference_without_mincl_keeps_driver_arguments(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    calls: list[tuple] = []
+
+    def fake_rscript(*args: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 1, "", "")
+
+    monkeypatch.setattr(run_chd, "run_rscript", fake_rscript)
+
+    # Act
+    run_chd.run_r_reference(tmp_path, tmp_path / "dtm.csv", 3, tmp_path)
+
+    # Assert
+    assert len(calls[0]) == 6
+
+
+@pytest.mark.parametrize(
+    "extra", [("--nbcl-p1", "1"), ("--mincl", "-1")],
+    ids=["nbcl_p1_abaixo_de_2", "mincl_negativo"],
+)
+def test_main_rejects_invalid_selection_arguments(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, extra: tuple[str, str],
+) -> None:
+    # Act / Assert
+    with pytest.raises(SystemExit):
+        _run_synth(monkeypatch, tmp_path, "--selecao", "iramuteq", *extra)
+
+
+def test_main_in_iramuteq_mode_draws_only_selected_classes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    drawn: list[object] = []
+
+    def fake_render(result: object, path: Path) -> Path:
+        drawn.append(result)
+        return path
+
+    monkeypatch.setattr(run_chd, "render_dendrogram", fake_render)
+
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--selecao", "iramuteq")
+
+    # Assert
+    leaves = [n for n in drawn[0].tree if n["children"] is None]
+    assert sorted(n["label"] for n in leaves) == [1, 2, 3, 4, 5, 6]
+
+
+def test_main_in_iramuteq_mode_stability_records_classes_by_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--selecao", "iramuteq", "--stability")
+
+    # Assert
+    stability = _comparison(tmp_path)["stability"]
+    assert stability["n_classes_by_run"] == [7, 6, 7, 6, 7, 6, 7, 6]
+
+
+def test_main_in_iramuteq_mode_has_no_requested_classes_warning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--selecao", "iramuteq")
+
+    # Assert
+    assert not any(w.startswith("Atingiu")
+                   for w in _comparison(tmp_path)["warnings"])

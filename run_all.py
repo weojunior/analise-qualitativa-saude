@@ -19,6 +19,9 @@ Exemplo:
     python run_all.py --corpus meu_corpus --out pipeline/output/estudo8 \
         --stopwords pipeline/config_med/stopwords.txt --n-classes 4 \
         --kwic sonda,querer,suplemento
+
+Com --selecao iramuteq, a CHD usa a seleção de classes do modo padrão do
+IRaMuTeQ no lugar das classes de --n-classes.
 """
 
 from __future__ import annotations
@@ -39,6 +42,10 @@ import run_doctor
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
+
+#: Modos de escolha das classes da CHD, repassados ao run_chd.py.
+SELECTION_MODES = ("k", "iramuteq")
+DEFAULT_SELECTION = "k"
 
 CHECK_TITLE = "checagem do ambiente"
 INDENT = "  "
@@ -144,6 +151,9 @@ def main() -> int:
     p.add_argument("--synonyms", default=None)
     p.add_argument("--expressions", default=None)
     p.add_argument("--n-classes", type=int, default=4)
+    p.add_argument("--selecao", choices=SELECTION_MODES, default=DEFAULT_SELECTION,
+                   help="classes da CHD: k (as de --n-classes, padrão) ou iramuteq "
+                        "(seleção do modo padrão do IRaMuTeQ)")
     p.add_argument("--top", type=int, default=60, help="formas na similitude")
     p.add_argument("--k", type=int, default=4, help="tópicos do LDA")
     p.add_argument("--kwic", default="", help="termos para KWIC, separados por vírgula")
@@ -189,7 +199,8 @@ def main() -> int:
         print("\nPreparação falhou; abortando."); return 1
 
     results["chd"] = run_step("chd", "run_chd.py",
-        ["--prepared", args.out, "--n-classes", str(args.n_classes), "--stability"], logs)
+        ["--prepared", args.out, "--n-classes", str(args.n_classes),
+         "--selecao", args.selecao, "--stability"], logs)
     results["afc_especificidades"] = run_step("afc_especificidades", "run_afc_spec.py",
         ["--prepared", args.out], logs)
     results["similitude"] = run_step("similitude", "run_simi.py",
