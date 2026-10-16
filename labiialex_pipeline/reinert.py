@@ -26,6 +26,14 @@ limiar 3.84, sem Yates), calculado só entre as UCEs classificadas.
 Onde o CHD.R quebra ou não tem resultado (corte que isola uma UCE, classe sem
 corte de qui-quadrado positivo, classe com menos de duas formas), a classe não
 é dividida, vira classe final e o resultado traz um aviso.
+
+``select_classes`` faz a seleção de classes do modo padrão do IRaMuTeQ 0.8a7
+(``reinert.cfg``: ``nbcl_p1`` 10 e ``mincl`` 0). Roda a CHD com ``nbcl_p1``
+classes, calcula ``mincl = round(n / nbcl_p1)`` sobre todas as UCEs do corpus e
+transcreve o ``find.terminales`` e o ``make.classes`` do ``chdtxt.R``: fica a
+classe final com pelo menos ``mincl`` UCEs, a menor sobe para a mãe quando a
+mãe cabe, e as demais UCEs vão para a classe 0. O ``run_chd`` com K classes é a
+mesma seleção com ``nbcl_p1 = K`` e ``mincl = 1``.
 """
 
 from __future__ import annotations
@@ -35,6 +43,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from scipy import sparse
+
+from .errors import ChdError
 
 #: Limiar de qui-quadrado (df=1, p~0.05) para forma característica.
 CHI2_THRESHOLD: float = 3.84
@@ -66,6 +76,12 @@ MIN_FORMS_TO_SPLIT: int = 2
 #: Menor subamostra da estabilidade (2 x 5 + 1 UCEs, como no motor anterior).
 MIN_SUBSAMPLE_UCES: int = 11
 
+#: Classes terminais da fase 1 no padrão do IRaMuTeQ (``nbcl_p1`` do
+#: ``reinert.cfg``): a CHD faz ``nbcl_p1 - 1`` divisões.
+NBCL_P1: int = 10
+#: ``mincl = 0`` no ``reinert.cfg``: o mínimo de UCEs por classe é automático.
+MINCL_AUTO: int = 0
+
 
 @dataclass
 class CharacteristicTerm:
@@ -94,6 +110,23 @@ class ChdResult:
     tree: list[dict] = field(default_factory=list)
     #: avisos para o console: classe que não foi dividida e UCEs sem classe
     warnings: list[str] = field(default_factory=list)
+    #: classes que a CHD não conseguiu dividir (onde o CHD.R para com erro)
+    n_undivided: int = 0
+
+
+@dataclass
+class ClassSelection:
+    """Classes escolhidas pela seleção do modo padrão do IRaMuTeQ."""
+
+    #: classes selecionadas (1..K por tamanho), 0 para a UCE que saiu, e a
+    #: árvore só com as classes selecionadas
+    result: ChdResult
+    #: CHD com ``nbcl_p1`` classes, antes da seleção
+    phase1: ChdResult
+    nbcl_p1: int
+    mincl: int
+    #: rótulos do CHD.R das classes terminais, na ordem do ``find.terminales``
+    terminals: list[int]
 
 
 @dataclass
@@ -505,16 +538,8 @@ def run_chd(
             f"{n_unclassified} UCE(s) ficaram sem forma no subconjunto e saíram da "
             "classificação (classe 0), como no CHD.R.")
 
-    # formas características só entre as UCEs classificadas
-    classified = assignments > 0
-    characteristic: dict[int, list[CharacteristicTerm]] = {}
-    class_sizes: dict[int, int] = {}
-    for new_id in range(1, len(ordered_labels) + 1):
-        in_class = assignments[classified] == new_id
-        class_sizes[new_id] = int(in_class.sum())
-        characteristic[new_id] = _signed_chi2_terms(
-            matrix[classified], in_class, forms, chi2_threshold
-        )
+    class_sizes, characteristic = _class_profiles(
+        matrix, assignments, len(ordered_labels), forms, chi2_threshold)
     return ChdResult(
         n_classes=len(ordered_labels),
         assignments=assignments,
@@ -524,7 +549,377 @@ def run_chd(
         split_chi2=split_chi2,
         tree=tree,
         warnings=warnings,
+        n_undivided=len(undivisible),
     )
+
+
+def _class_profiles(
+    matrix: np.ndarray,
+    assignments: np.ndarray,
+    n_classes: int,
+    forms: list[str],
+    chi2_threshold: float,
+) -> tuple[dict[int, int], dict[int, list[CharacteristicTerm]]]:
+    """Tamanho e formas características de cada classe, só entre as classificadas.
+
+    Args:
+        matrix: matriz UCE x forma completa.
+        assignments: classe de cada UCE, 0 para a que saiu da classificação.
+        n_classes: número de classes, numeradas de 1 a ``n_classes``.
+        forms: formas, na ordem das colunas.
+        chi2_threshold: limiar das formas características.
+
+    Returns:
+        O número de UCEs de cada classe e as formas características dela.
+    """
+    classified = assignments > 0
+    class_sizes: dict[int, int] = {}
+    characteristic: dict[int, list[CharacteristicTerm]] = {}
+    for class_id in range(1, n_classes + 1):
+        in_class = assignments[classified] == class_id
+        class_sizes[class_id] = int(in_class.sum())
+        characteristic[class_id] = _signed_chi2_terms(
+            matrix[classified], in_class, forms, chi2_threshold
+        )
+    return class_sizes, characteristic
+
+
+def mincl_auto(n_uce_total: int, nbcl_p1: int = NBCL_P1) -> int:
+    """Mínimo de UCEs por classe do IRaMuTeQ com ``mincl = 0``.
+
+    É o ``round(nrow(n1) / (nbt + 1))`` do ``PrintRScript.py``, com
+    ``nbt = nbcl_p1 - 1``. O ``round`` do Python leva o meio para o par, como o
+    do R (555 UCEs dão 55,5 e 56).
+
+    Args:
+        n_uce_total: UCEs do corpus, inclusive as que ficaram sem forma ativa.
+        nbcl_p1: classes terminais da fase 1.
+
+    Returns:
+        O mínimo de UCEs por classe.
+    """
+    return round(n_uce_total / nbcl_p1)
+
+
+def _chd_r_tree(
+    result: ChdResult,
+) -> tuple[np.ndarray, dict[int, int], dict[int, int], dict[int, list[int]]]:
+    """Rótulos do CHD.R na árvore da CHD: 1 na raiz, ``2i`` e ``2i+1`` nas filhas
+    da divisão ``i``.
+
+    Args:
+        result: CHD com a árvore em ``tree``.
+
+    Returns:
+        O rótulo da classe final de cada UCE (0 para a classe 0), o tamanho de
+        cada rótulo ao nascer, a mãe de cada rótulo e as filhas de cada rótulo
+        dividido.
+    """
+    tree = result.tree
+    label_of_node = {0: ROOT_LABEL}
+    sizes = {ROOT_LABEL: tree[0]["size"]}
+    mothers: dict[int, int] = {}
+    daughters: dict[int, list[int]] = {}
+    pending = [0]
+    while pending:
+        node = pending.pop()
+        children = tree[node]["children"]
+        if not children:
+            continue
+        division = tree[node]["order"]
+        pair = [2 * division, 2 * division + 1]
+        daughters[label_of_node[node]] = pair
+        for child, label in zip(children, pair):
+            label_of_node[child] = label
+            mothers[label] = label_of_node[node]
+            sizes[label] = tree[child]["size"]
+            pending.append(child)
+    leaf_of_uce = np.zeros(len(result.assignments), dtype=int)
+    for node, data in enumerate(tree):
+        if not data["children"]:
+            leaf_of_uce[result.assignments == data["label"]] = label_of_node[node]
+    return leaf_of_uce, sizes, mothers, daughters
+
+
+def _descendants(daughters: dict[int, list[int]], label: int) -> list[int]:
+    """Filhas, netas e demais descendentes de um rótulo (``getfille`` do chdtxt.R).
+
+    Args:
+        daughters: filhas de cada rótulo dividido.
+        label: rótulo do CHD.R.
+
+    Returns:
+        Os descendentes, cada filha seguida dos descendentes dela.
+    """
+    out: list[int] = []
+    for child in daughters.get(label, []):
+        out.append(child)
+        out.extend(_descendants(daughters, child))
+    return out
+
+
+def _find_terminals(
+    leaf_of_uce: np.ndarray,
+    sizes: dict[int, int],
+    mothers: dict[int, int],
+    daughters: dict[int, list[int]],
+    mincl: int,
+) -> list[int]:
+    """Classes terminais da seleção (``find.terminales`` do chdtxt.R).
+
+    A classe final com pelo menos ``mincl`` UCEs é terminal. A menor sobe para
+    a mãe quando a mãe nasceu com ``mincl`` UCEs ou mais e nenhuma outra
+    descendente dela é terminal ou está na fila. Com descendente na fila, a mãe
+    entra na fila. Nos outros casos, e quando a mãe é a raiz, a classe sai. A
+    transcrição mantém a semântica do R: cada volta percorre a fila como estava
+    no início dela, e a fila e as terminais aceitam rótulos repetidos.
+
+    Args:
+        leaf_of_uce: rótulo do CHD.R da classe final de cada UCE, 0 para a
+            classe 0.
+        sizes: tamanho de cada rótulo ao nascer.
+        mothers: mãe de cada rótulo.
+        daughters: filhas de cada rótulo dividido.
+        mincl: mínimo de UCEs por classe.
+
+    Returns:
+        Os rótulos das classes terminais, na ordem em que entraram. Lista vazia
+        quando nenhuma classe final tem ``mincl`` UCEs.
+    """
+    labels, counts = np.unique(leaf_of_uce, return_counts=True)
+    names = [int(label) for label in labels]
+    terminals = [label for label, n in zip(names, counts) if n >= mincl]
+    pending = [label for label in names if label not in terminals]
+    terminals = [label for label in terminals if label != 0]
+    if not terminals:
+        return []
+    pending = [label for label in pending if label != 0]
+    while pending:
+        for label in list(pending):
+            mother = mothers[label]
+            if mother == ROOT_LABEL:
+                pending = [p for p in pending if p != label]
+                continue
+            others = [d for d in _descendants(daughters, mother) if d != label]
+            other_pending = any(d in pending for d in others)
+            other_terminal = any(d in terminals for d in others)
+            mother_fits = sizes[mother] >= mincl
+            if mother_fits and not other_pending and not other_terminal:
+                terminals.append(mother)
+                for done in [*others, label, mother]:
+                    pending = [p for p in pending if p != done]
+            elif mother_fits and not other_terminal:
+                pending = [mother] + [p for p in pending if p != label]
+            else:
+                pending = [p for p in pending if p != label]
+    return terminals
+
+
+def _make_classes(
+    terminals: list[int], leaf_of_uce: np.ndarray, daughters: dict[int, list[int]]
+) -> np.ndarray:
+    """Classe de cada UCE pelas terminais (``make.classes`` do chdtxt.R).
+
+    A terminal ``i`` (a partir de 1) recebe as UCEs da classe final de mesmo
+    rótulo ou, quando é uma mãe, as das classes finais descendentes dela. Uma
+    terminal posterior sobrescreve uma anterior, como no R.
+
+    Args:
+        terminals: rótulos do CHD.R, na ordem do ``find.terminales``.
+        leaf_of_uce: rótulo do CHD.R da classe final de cada UCE.
+        daughters: filhas de cada rótulo dividido.
+
+    Returns:
+        O número da terminal de cada UCE, 0 para a UCE que saiu.
+    """
+    present = set(leaf_of_uce.tolist())
+    classes = np.zeros(len(leaf_of_uce), dtype=int)
+    for number, label in enumerate(terminals, start=1):
+        if label in present:
+            leaves = [label]
+        else:
+            leaves = [d for d in _descendants(daughters, label) if d in present]
+        for leaf in leaves:
+            classes[leaf_of_uce == leaf] = number
+    return classes
+
+
+def _renumber_by_size(classes: np.ndarray, terminals: list[int]) -> np.ndarray:
+    """Numera as classes de 1 a K por tamanho, como o ``run_chd``.
+
+    Args:
+        classes: número da terminal de cada UCE, 0 para a que saiu.
+        terminals: rótulo do CHD.R de cada terminal, na ordem dos números.
+
+    Returns:
+        A classe de cada UCE. No empate de tamanho, vem antes o menor rótulo
+        do CHD.R. Terminal sem UCE não vira classe.
+    """
+    counts = np.bincount(classes, minlength=len(terminals) + 1)
+    numbers = [n for n in range(1, len(terminals) + 1) if counts[n] > 0]
+    numbers.sort(key=lambda n: (-counts[n], terminals[n - 1]))
+    renumbered = np.zeros_like(classes)
+    for new_id, number in enumerate(numbers, start=1):
+        renumbered[classes == number] = new_id
+    return renumbered
+
+
+def _leaf_classes(phase1: ChdResult, assignments: np.ndarray) -> dict[int, int]:
+    """Classe selecionada de cada classe final da fase 1.
+
+    Args:
+        phase1: CHD da fase 1.
+        assignments: classe selecionada de cada UCE, 0 para a que saiu.
+
+    Returns:
+        A classe selecionada pelo índice do nó da folha em ``phase1.tree``. As
+        UCEs de uma folha vão todas para a mesma classe.
+    """
+    out: dict[int, int] = {}
+    for node, data in enumerate(phase1.tree):
+        if data["children"] is None:
+            rows = np.flatnonzero(phase1.assignments == data["label"])
+            out[node] = int(assignments[rows[0]])
+    return out
+
+
+def _selected_tree(
+    tree: list[dict], leaf_class: dict[int, int], class_sizes: dict[int, int]
+) -> list[dict]:
+    """Árvore só com as classes selecionadas, como o ``tree.cut1`` do IRaMuTeQ.
+
+    A classe final que saiu some, o ramo com uma única classe vira folha e o nó
+    com uma só filha dá lugar a ela. As divisões que sobram são renumeradas de 1
+    em diante, na ordem original.
+
+    Args:
+        tree: árvore da fase 1.
+        leaf_class: classe selecionada de cada folha da fase 1, 0 para a que
+            saiu.
+        class_sizes: UCEs de cada classe selecionada.
+
+    Returns:
+        A árvore no formato de ``ChdResult.tree``, com a raiz no nó 0.
+    """
+    def classes_under(node: int) -> set[int]:
+        data = tree[node]
+        if data["children"] is None:
+            return {leaf_class[node]} - {0}
+        return set().union(*(classes_under(c) for c in data["children"]))
+
+    def build(node: int) -> dict | None:
+        data = tree[node]
+        under = classes_under(node)
+        if not under:
+            return None
+        if len(under) == 1:
+            label = under.pop()
+            return {"children": None, "chi2": None, "size": class_sizes[label],
+                    "order": data["order"], "label": label}
+        kept = [b for b in (build(c) for c in data["children"]) if b is not None]
+        if len(kept) == 1:
+            return kept[0]
+        return {"children": kept, "chi2": data["chi2"], "size": data["size"],
+                "order": data["order"]}
+
+    root = build(0)
+    divisions = sorted(_internal_orders(root))
+    rank = {order: i for i, order in enumerate(divisions, start=1)}
+    flat: list[dict] = []
+
+    def flatten(node: dict, parent_rank: int) -> int:
+        index = len(flat)
+        flat.append(dict(node))
+        if node["children"] is None:
+            flat[index]["order"] = parent_rank
+            return index
+        own = rank[node["order"]]
+        flat[index]["order"] = own
+        flat[index]["children"] = [flatten(c, own) for c in node["children"]]
+        return index
+
+    flatten(root, 0)
+    return flat
+
+
+def _internal_orders(node: dict) -> list[int]:
+    """Ordem de divisão de cada nó interno de uma árvore aninhada."""
+    if node["children"] is None:
+        return []
+    out = [node["order"]]
+    for child in node["children"]:
+        out.extend(_internal_orders(child))
+    return out
+
+
+def select_classes(
+    dtm: sparse.csr_matrix,
+    forms: list[str],
+    uce_ids: list[str],
+    n_uce_total: int,
+    nbcl_p1: int = NBCL_P1,
+    mincl: int = MINCL_AUTO,
+    chi2_threshold: float = CHI2_THRESHOLD,
+    relocate: bool = True,
+) -> ClassSelection:
+    """Seleção de classes do modo padrão do IRaMuTeQ sobre a CHD.
+
+    Args:
+        dtm: matriz binária UCE x forma ativa.
+        forms: formas, na ordem das colunas.
+        uce_ids: IDs das UCEs, na ordem das linhas.
+        n_uce_total: UCEs do corpus, base do ``mincl`` automático. Inclui as
+            UCEs sem forma ativa, que a matriz não tem, como no IRaMuTeQ.
+        nbcl_p1: classes terminais da fase 1 (``nbcl_p1 - 1`` divisões).
+        mincl: mínimo de UCEs por classe. ``MINCL_AUTO`` calcula pelo
+            ``mincl_auto``.
+        chi2_threshold: limiar das formas características.
+        relocate: liga a realocação depois de cada corte.
+
+    Returns:
+        A seleção, com as classes numeradas por tamanho e 0 para a UCE que
+        saiu, as formas características calculadas só entre as classificadas e
+        a árvore só com as classes selecionadas.
+
+    Raises:
+        ChdError: quando nenhuma classe da fase 1 tem ``mincl`` UCEs.
+    """
+    phase1 = run_chd(dtm, forms, uce_ids, n_classes=nbcl_p1,
+                     chi2_threshold=chi2_threshold, relocate=relocate)
+    minimum = mincl if mincl > MINCL_AUTO else mincl_auto(n_uce_total, nbcl_p1)
+    leaf_of_uce, sizes, mothers, daughters = _chd_r_tree(phase1)
+    terminals = _find_terminals(leaf_of_uce, sizes, mothers, daughters, minimum)
+    if not terminals:
+        raise ChdError(
+            f"Nenhuma classe da fase 1 tem {minimum} UCEs ou mais (mincl). O "
+            "IRaMuTeQ termina sem classes neste caso. Reduza o --mincl ou o "
+            "--nbcl-p1, ou use --selecao k.")
+    assignments = _renumber_by_size(
+        _make_classes(terminals, leaf_of_uce, daughters), terminals)
+    n_classes = int(assignments.max())
+    matrix = np.asarray(dtm.todense(), dtype=float)
+    class_sizes, characteristic = _class_profiles(
+        matrix, assignments, n_classes, forms, chi2_threshold)
+    warnings = list(phase1.warnings)
+    if phase1.n_undivided:
+        warnings.append(
+            f"Na fase 1 da seleção, {phase1.n_undivided} classe(s) não puderam ser "
+            f"divididas, e a CHD fez {len(phase1.split_chi2)} de {nbcl_p1 - 1} "
+            "divisões com as demais. O IRaMuTeQ não teria resultado neste "
+            "corpus, porque o CHD.R para com erro na classe que não divide.")
+    result = ChdResult(
+        n_classes=n_classes,
+        assignments=assignments,
+        uce_ids=uce_ids,
+        class_sizes=class_sizes,
+        characteristic_terms=characteristic,
+        split_chi2=list(phase1.split_chi2),
+        tree=_selected_tree(
+            phase1.tree, _leaf_classes(phase1, assignments), class_sizes),
+        warnings=warnings,
+        n_undivided=phase1.n_undivided,
+    )
+    return ClassSelection(result, phase1, nbcl_p1, minimum, terminals)
 
 
 def chd_stability(
