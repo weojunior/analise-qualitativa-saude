@@ -103,7 +103,8 @@ def test_corpus_diagnostics_matches_build_dtm() -> None:
     uces = [
         _uce("a", i, 5, lemmas)
         for i, lemmas in enumerate(
-            [["dor", "febre"], ["dor"], ["raro"], ["febre", "dor"], [], ["sono"]]
+            [["dor", "febre"], ["dor"], ["raro"], ["febre", "dor"], [], ["sono"],
+             ["febre"]]
         )
     ]
 

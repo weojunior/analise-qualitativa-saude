@@ -25,10 +25,6 @@ from labiialex_pipeline.matrix import (
     export_for_r,
 )
 
-MIN_UCES_REASON = (
-    "Defeito 11: MIN_UCES é conferido antes de tirar as UCEs vazias, e a matriz "
-    "sai com menos linhas que o mínimo."
-)
 
 
 def _uces(*lemmas: list[str], uci_id: str = "g1") -> list[Uce]:
@@ -95,14 +91,14 @@ def test_build_dtm_sorts_forms_by_code_point() -> None:
 
 def test_build_dtm_drops_empty_uces_and_keeps_ids_aligned() -> None:
     # Arrange: a UCE 1 só tem forma rara, a 3 não tem nenhuma
-    uces = _uces(["dor"], ["raro"], ["dor"], [], ["dor"])
+    uces = _uces(["dor"], ["raro"], ["dor"], [], ["dor"], ["dor"])
 
     # Act
     dtm = build_dtm(uces, min_freq=3)
 
     # Assert
-    assert dtm.uce_ids == ["g1__uce0000", "g1__uce0002", "g1__uce0004"]
-    assert dtm.matrix.toarray().tolist() == [[1], [1], [1]]
+    assert dtm.uce_ids == ["g1__uce0000", "g1__uce0002", "g1__uce0004", "g1__uce0005"]
+    assert dtm.matrix.toarray().tolist() == [[1], [1], [1], [1]]
 
 
 def test_build_dtm_too_few_uces_raises() -> None:
@@ -128,13 +124,21 @@ def test_build_dtm_defaults() -> None:
     assert (DEFAULT_MIN_FREQ, MIN_UCES) == (3, 4)
 
 
-@pytest.mark.xfail(strict=True, reason=MIN_UCES_REASON)
 def test_build_dtm_checks_minimum_after_dropping_empty_uces() -> None:
     # Arrange: quatro UCEs, duas sem forma ativa
     uces = _uces(["dor", "dor"], ["dor"], [], [])
 
     # Act / Assert
     with pytest.raises(MatrixError, match="mínimo 4"):
+        build_dtm(uces, min_freq=3)
+
+
+def test_build_dtm_minimum_counts_uces_without_retained_form() -> None:
+    # Arrange: a forma "rara" não chega a min_freq e deixa a UCE vazia
+    uces = _uces(["dor"], ["dor"], ["dor"], ["rara"], ["rara"])
+
+    # Act / Assert
+    with pytest.raises(MatrixError, match=r"Apenas 3 UCEs com forma retida \(de 5\)"):
         build_dtm(uces, min_freq=3)
 
 

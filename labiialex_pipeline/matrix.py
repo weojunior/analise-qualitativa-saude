@@ -76,7 +76,14 @@ def build_dtm(uces: list[Uce], min_freq: int = DEFAULT_MIN_FREQ) -> DocTermMatri
     )
 
     # Remove UCEs vazias (sem nenhuma forma ativa retida): degenerariam a CHD.
+    # O mínimo vale para as UCEs que ficam na matriz.
     nonempty = np.asarray(matrix.sum(axis=1)).ravel() > 0
+    n_kept = int(nonempty.sum())
+    if n_kept < MIN_UCES:
+        raise MatrixError(
+            f"Apenas {n_kept} UCEs com forma retida (de {len(uces)}); mínimo "
+            f"{MIN_UCES}. Reduza min_freq ou amplie o corpus."
+        )
     if not nonempty.all():
         matrix = matrix[nonempty]
     kept_ids = [u.uce_id for u, keep in zip(uces, nonempty) if keep]
