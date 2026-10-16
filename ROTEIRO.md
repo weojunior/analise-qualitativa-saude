@@ -66,6 +66,25 @@ Sem `metadata.csv`, cada arquivo recebe a variável `source` igual ao nome do
 arquivo, útil para comparar documentos. O repositório traz o corpus sintético
 `corpus_synth` para teste.
 
+Cuidados com os arquivos:
+
+- Não repita o nome de arquivo, nem com outra extensão, e não use `;` no nome.
+  O nome sem a extensão identifica o documento, e `grupo1.txt` junto de
+  `grupo1.docx` para a preparação.
+- Salve os textos em UTF-8 sempre que puder. O pipeline também lê o cp1252 do
+  Excel no Windows e o UTF-16 com BOM, mas lê o Mac Roman com os acentos
+  trocados.
+- Arquivos ocultos, a pasta `__MACOSX` do .zip e a trava `~$` do Word ficam
+  fora da leitura sem que você precise apagá-los.
+- Escreva o rótulo de quem fala no começo da linha, com uma palavra ou com
+  número: "Moderador:", "Participante 3:", "Mãe 2:". Um rótulo de duas palavras
+  sem número ("Dona Maria:") só é reconhecido se estiver na lista de falantes a
+  descartar. Fora dela, a linha fica no turno anterior e sai junto com ele
+  quando esse turno é do moderador. Numere esses rótulos ("Dona Maria 1:").
+- Transcrição em tabela do Word: o filtro de turnos só vê o falante quando a
+  célula do nome termina em dois-pontos (ver "Limitações conhecidas" no
+  README).
+
 ## Passo 2. Preparar e curar as stopwords
 
 Rode a preparação:
