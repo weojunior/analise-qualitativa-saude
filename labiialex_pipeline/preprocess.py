@@ -19,7 +19,7 @@ import csv
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .lexique import Lexique
+from .lexique import Lexique, merge_expressions
 from .tokenize import normalize_text, tokenize
 
 #: Codificação dos arquivos de configuração. O "-sig" descarta o BOM que o
@@ -126,28 +126,28 @@ class Preprocessor:
     # ------------------------------------------------------------ operações
     def apply_expressions(self, tokens: list[str]) -> list[str]:
         """Funde expressões do usuário (primeiro) e depois as do léxico."""
-        tokens = self._apply_user_expressions(tokens)
-        return self.lex.apply_expressions(tokens)
+        return self.apply_expressions_grouped(tokens)[0]
 
-    def _apply_user_expressions(self, tokens: list[str]) -> list[str]:
-        if self._max_user_expr < 2:
-            return tokens
-        out: list[str] = []
-        i, n = 0, len(tokens)
-        while i < n:
-            matched = False
-            for length in range(min(self._max_user_expr, n - i), 1, -1):
-                window = tuple(tokens[i: i + length])
-                repl = self.cfg.user_expressions.get(window)
-                if repl is not None:
-                    out.append(repl)
-                    i += length
-                    matched = True
-                    break
-            if not matched:
-                out.append(tokens[i])
-                i += 1
-        return out
+    def apply_expressions_grouped(
+        self, tokens: list[str]
+    ) -> tuple[list[str], list[int]]:
+        """Funde as expressões e conta quantos tokens cada grupo reúne.
+
+        Os tokens saem iguais aos de ``apply_expressions``. A segmentação em
+        UCEs usa a contagem para tratar a expressão como uma unidade só, como o
+        IRaMuTeQ, sem perder a posição no texto.
+
+        Args:
+            tokens: Tokens de um trecho do texto, na ordem.
+
+        Returns:
+            Os tokens fundidos e, para cada um, quantos tokens da entrada ele
+            reúne. A soma das contagens é ``len(tokens)``.
+        """
+        merged, sizes = merge_expressions(
+            tokens, [1] * len(tokens), self.cfg.user_expressions, self._max_user_expr
+        )
+        return self.lex.apply_expressions_grouped(merged, sizes)
 
     def lemma(self, token: str) -> str:
         lem = self.lex.lookup(token).lemme

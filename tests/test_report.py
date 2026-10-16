@@ -1,4 +1,4 @@
-"""Testes do report.py: seção KWIC sem ocorrências e seção da AFC pulada."""
+"""Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
 
@@ -26,6 +26,20 @@ def _write_kwic(out_dir: Path, term: str, content: str) -> None:
 def _kwic_section(out_dir: Path, term: str) -> str:
     html = report.build_report(out_dir).read_text(encoding="utf-8")
     return html.split(f"<h3>{term}</h3>", 1)[1]
+
+
+def test_build_report_diagnostics_shows_median_forms_per_uce(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "prepared_diagnostics.json").write_text(
+        json.dumps({"n_uce": 71, "mediana_formas_retidas_por_uce": 7.0}),
+        encoding="utf-8",
+    )
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "<tr><th>mediana_formas_retidas_por_uce</th><td>7.0</td></tr>" in html
 
 
 @pytest.mark.parametrize(

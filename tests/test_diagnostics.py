@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from labiialex_pipeline.corpus import Uce, Uci
@@ -69,6 +70,7 @@ def test_corpus_diagnostics_reports_counts(sample: tuple[list[Uci], list[Uce]]) 
         "formas_retidas_min_freq": 1,
         "uces_nao_vazias": 2,
         "uces_retidas_pct": 50.0,
+        "mediana_formas_retidas_por_uce": 1.0,
         "uci_com_uma_uce": 1,
         "top_formas": [("dor", 3), ("febre", 1), ("sono", 1), ("raro", 1)],
     }
@@ -83,6 +85,17 @@ def test_corpus_diagnostics_without_uces_reports_zeros() -> None:
     assert (diag["n_uce"], diag["proporcao_ativos"], diag["uces_retidas_pct"]) == (
         0, 0.0, 0.0,
     )
+    assert diag["mediana_formas_retidas_por_uce"] == 0.0
+
+
+def test_corpus_diagnostics_median_counts_distinct_forms_of_retained_uces(
+    sample: tuple[list[Uci], list[Uce]],
+) -> None:
+    # Act: com min_freq 1, a UCE de "b" continua sem forma e fica de fora
+    diag = corpus_diagnostics(*sample, min_freq=1)
+
+    # Assert: "dor" repetida conta uma vez, então as UCEs levam 2, 2 e 1
+    assert diag["mediana_formas_retidas_por_uce"] == 2.0
 
 
 def test_corpus_diagnostics_matches_build_dtm() -> None:
@@ -101,6 +114,9 @@ def test_corpus_diagnostics_matches_build_dtm() -> None:
     # Assert
     assert diag["uces_nao_vazias"] == dtm.shape[0]
     assert diag["formas_retidas_min_freq"] == dtm.shape[1]
+    assert diag["mediana_formas_retidas_por_uce"] == float(
+        np.median(np.asarray(dtm.matrix.sum(axis=1)).ravel())
+    )
 
 
 @pytest.mark.xfail(strict=True, reason=EMPTY_DOCUMENT_REASON)

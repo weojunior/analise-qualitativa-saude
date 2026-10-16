@@ -1,9 +1,11 @@
 """Testes de caracterização da importação e da segmentação do corpus (corpus.py).
 
 Os corpora são sintéticos e ficam em ``tmp_path``. O léxico é montado em
-memória. A segmentação de referência é a do IRaMuTeQ 0.8a7 reproduzida no
-labiia_lex 1.0.9 (``core/corpus.py``, ``decouperlist``), que corta no melhor
-separador até ``uce_size + 15`` tokens. Não foi conferida no fonte do IRaMuTeQ.
+memória. A segmentação de referência é a do IRaMuTeQ 0.8a7 (``make_uces`` com o
+``decouperlist``), que corta no melhor separador até ``uce_size + 15``
+unidades. O algoritmo foi conferido no fonte oficial em 16/10/2026 e é igual ao
+do clone do labiia_lex 1.0.9, de onde saem os cortes congelados em
+``tests/fixtures/decouperlist``.
 
 Os casos marcados com ``xfail`` estrito descrevem o comportamento desejado para
 os defeitos achados em 16/10/2026. A correção remove a marca.
@@ -11,6 +13,7 @@ os defeitos achados em 16/10/2026. A correção remove a marca.
 
 from __future__ import annotations
 
+import json
 import zipfile
 from pathlib import Path
 
@@ -29,6 +32,12 @@ from labiialex_pipeline.preprocess import PreprocessConfig, Preprocessor
 
 #: Folga do IRaMuTeQ acima do tamanho-alvo da UCE (max_len = ucesize + 15).
 IRAMUTEQ_UCE_SLACK = 15
+
+#: Cortes do decouperlist do clone do labiia_lex (origem no README da pasta).
+DECOUPERLIST_CUTS = Path(__file__).parent / "fixtures" / "decouperlist" / "cortes.json"
+
+#: Texto de cada unidade da fixture de cortes: palavra e número.
+CUT_UNIT_TEXT = {"w": "criança", "0": "7"}
 
 DUPLICATE_ID_REASON = (
     "Defeito 4: arquivos com o mesmo nome base viram UCIs com o mesmo id, e o "
@@ -53,10 +62,6 @@ CP1252_METADATA_REASON = (
 EXPORT_KEY_REASON = (
     "Defeito 13: a chave da variável com espaço quebra a linha de estrelas do "
     "IRaMuTeQ, porque só o valor troca espaço por hífen."
-)
-SEGMENT_CAP_REASON = (
-    "Defeito 15: a UCE não tem teto. O IRaMuTeQ corta no melhor separador até "
-    "uce_size + 15 tokens. Correção em sessão própria (porta do decouperlist)."
 )
 
 
@@ -421,18 +426,23 @@ def _words(n: int, word: str = "criança") -> str:
     return " ".join([word] * n)
 
 
-def test_segment_uces_groups_sentences_until_target(lexique: Lexique) -> None:
-    # Arrange
-    uci = Uci("g1", {}, "A criança comeu. De repente comeu. A criança. Comeu.")
+def _token_counts(text: str, lexique: Lexique, uce_size: int = 40) -> list[int]:
+    """Número de tokens de cada UCE do texto."""
+    return [len(u.tokens) for u in segment_uces(Uci("g1", {}, text), lexique, uce_size)]
+
+
+def test_segment_uces_text_within_cap_is_one_uce(lexique: Lexique) -> None:
+    # Arrange: 10 unidades, abaixo do teto de 40 + 15
+    uci = Uci("g1", {}, "A criança comeu. De repente comeu.\nA criança.")
 
     # Act
     uces = segment_uces(uci, lexique, uce_size=4)
 
     # Assert
-    assert [(u.uce_id, u.tokens, u.active_lemmas) for u in uces] == [
-        ("g1__uce0000", ["a", "criança", "comeu", "de_repente", "comeu"],
-         ["criança", "comer", "de_repente", "comer"]),
-        ("g1__uce0001", ["a", "criança", "comeu"], ["criança", "comer"]),
+    assert [(u.uce_id, u.text, u.tokens, u.active_lemmas) for u in uces] == [
+        ("g1__uce0000", "A criança comeu. De repente comeu.\nA criança.",
+         ["a", "criança", "comeu", "de_repente", "comeu", "a", "criança"],
+         ["criança", "comer", "de_repente", "comer", "criança"]),
     ]
     assert uci.uces == uces
 
@@ -457,23 +467,147 @@ def test_segment_uces_empty_text_has_no_uces(lexique: Lexique) -> None:
     assert uces == []
 
 
-def test_segment_uces_zero_size_makes_one_uce_per_sentence(lexique: Lexique) -> None:
-    # Act
-    uces = segment_uces(Uci("g1", {}, "A. Criança. Comeu."), lexique, uce_size=0)
-
-    # Assert
-    assert [u.text for u in uces] == ["A.", "Criança.", "Comeu."]
-
-
-def test_segment_uces_last_sentence_overshoots_target(lexique: Lexique) -> None:
-    # Arrange: duas frases de 30 tokens com alvo de 40
+def test_segment_uces_cuts_at_best_separator(lexique: Lexique) -> None:
+    # Arrange: o ponto na posição 30 vale 6 / 11 e vence qualquer palavra
     text = f"{_words(30)}. {_words(30)}."
 
     # Act
     uces = segment_uces(Uci("g1", {}, text), lexique, uce_size=40)
 
     # Assert
-    assert [len(u.tokens) for u in uces] == [60]
+    assert [u.text for u in uces] == [f"{_words(30)}.", f"{_words(30)}."]
+
+
+def test_segment_uces_without_punctuation_cuts_at_target(lexique: Lexique) -> None:
+    # Act
+    counts = _token_counts(_words(200), lexique)
+
+    # Assert: corta depois da unidade 40 (alvo), e o resto de 36 cabe no teto
+    assert counts == [41, 41, 41, 41, 36]
+
+
+def test_segment_uces_weighs_separator_by_distance(lexique: Lexique) -> None:
+    # Arrange: vírgula no alvo (1 / 1) contra ponto a 10 unidades (6 / 11)
+    text = f"{_words(30)}. {_words(9)}, {_words(30)}"
+
+    # Act
+    counts = _token_counts(text, lexique)
+
+    # Assert
+    assert counts == [39, 30]
+
+
+def test_segment_uces_tie_keeps_later_separator(lexique: Lexique) -> None:
+    # Arrange: pontos a 5 unidades do alvo, antes e depois
+    text = f"{_words(35)}. {_words(9)}. {_words(20)}"
+
+    # Act
+    counts = _token_counts(text, lexique)
+
+    # Assert
+    assert counts == [44, 20]
+
+
+def test_segment_uces_numbers_count_as_units(lexique: Lexique) -> None:
+    # Arrange: 50 palavras e 10 números passam do teto de 55 unidades
+    text = f"{_words(50)} {' '.join(['7'] * 10)}"
+
+    # Act
+    counts = _token_counts(text, lexique)
+
+    # Assert
+    assert counts == [41, 9]
+
+
+def test_segment_uces_keeps_number_only_uce(lexique: Lexique) -> None:
+    # Arrange
+    numbers = " ".join(["7"] * 20)
+
+    # Act
+    uces = segment_uces(Uci("g1", {}, f"{_words(40)}. {numbers}"), lexique)
+
+    # Assert
+    assert [(len(u.tokens), u.text) for u in uces] == [
+        (40, f"{_words(40)}."), (0, numbers),
+    ]
+
+
+def test_segment_uces_line_break_does_not_separate(lexique: Lexique) -> None:
+    # Act
+    counts = _token_counts(f"{_words(30)}\n{_words(30)}", lexique)
+
+    # Assert
+    assert counts == [41, 19]
+
+
+@pytest.mark.parametrize("ellipsis", ["...", "\u2026"], ids=["tres-pontos", "unicode"])
+def test_segment_uces_ellipsis_is_not_a_unit(lexique: Lexique, ellipsis: str) -> None:
+    # Act
+    counts = _token_counts(f"{_words(30)}{ellipsis} {_words(30)}", lexique)
+
+    # Assert
+    assert counts == [41, 19]
+
+
+def test_segment_uces_never_splits_expression(lexique: Lexique) -> None:
+    # Arrange: "de repente" ocupa as unidades 40 e 41 antes da fusão
+    text = f"{_words(40)} de repente {_words(20)}"
+
+    # Act
+    uces = segment_uces(Uci("g1", {}, text), lexique)
+
+    # Assert
+    assert [len(u.tokens) for u in uces] == [41, 20]
+    assert uces[0].tokens[-1] == "de_repente"
+
+
+@pytest.mark.parametrize(
+    "text", ["De, repente.", "De 3 repente."], ids=["virgula", "numero"]
+)
+def test_segment_uces_separator_or_number_breaks_expression(
+    lexique: Lexique, text: str
+) -> None:
+    # Act
+    uces = segment_uces(Uci("g1", {}, text), lexique)
+
+    # Assert
+    assert uces[0].tokens == ["de", "repente"]
+
+
+def test_segment_uces_text_is_nfkc(lexique: Lexique) -> None:
+    # Act
+    uces = segment_uces(Uci("g1", {}, "A \ufb01lha comeu."), lexique)
+
+    # Assert
+    assert (uces[0].text, uces[0].tokens) == ("A filha comeu.", ["a", "filha", "comeu"])
+
+
+def test_segment_uces_texts_cover_whole_text(lexique: Lexique) -> None:
+    # Arrange
+    text = (
+        f"{_words(25)}, {_words(20)}! «{_words(30)}» {_words(12)}? 3,5 "
+        f"{_words(50)}; {_words(5)}: fim"
+    )
+
+    # Act
+    uces = segment_uces(Uci("g1", {}, text), lexique)
+
+    # Assert
+    assert len(uces) > 1
+    assert "".join("".join(u.text.split()) for u in uces) == "".join(text.split())
+
+
+def test_segment_uces_punctuation_only_piece_joins_previous_uce(
+    lexique: Lexique,
+) -> None:
+    # Arrange: o corte cai no primeiro "!" e sobram 19 sinais sozinhos
+    text = _words(40) + " !" * 20
+
+    # Act
+    uces = segment_uces(Uci("g1", {}, text), lexique)
+
+    # Assert
+    assert [(len(u.tokens), u.text) for u in uces] == [(40, text.strip())]
 
 
 def test_segment_uces_default_target_is_forty() -> None:
@@ -488,13 +622,31 @@ def test_segment_uces_default_target_is_forty() -> None:
         pytest.param(f"{_words(30)}. {_words(30)}.", id="duas-frases-de-30"),
     ],
 )
-@pytest.mark.xfail(strict=True, reason=SEGMENT_CAP_REASON)
 def test_segment_uces_never_exceed_iramuteq_cap(lexique: Lexique, text: str) -> None:
     # Act
     uces = segment_uces(Uci("g1", {}, text), lexique, uce_size=40)
 
     # Assert
     assert max(len(u.tokens) for u in uces) <= 40 + IRAMUTEQ_UCE_SLACK
+
+
+def test_segment_uces_matches_frozen_decouperlist_cuts(lexique: Lexique) -> None:
+    # Arrange
+    cases = json.loads(DECOUPERLIST_CUTS.read_text(encoding="utf-8"))
+
+    # Act
+    mismatches = [
+        i for i, case in enumerate(cases)
+        if _token_counts(
+            " ".join(CUT_UNIT_TEXT.get(u, u) for u in case["unidades"].split()),
+            lexique,
+            case["uce_size"],
+        ) != case["palavras_por_uce"]
+    ]
+
+    # Assert
+    assert len(cases) == 300
+    assert mismatches == []
 
 
 # ---------------------------------------------------- export_iramuteq_corpus

@@ -24,9 +24,12 @@ def corpus_diagnostics(
     vocab = len(global_freq)
     hapax = sum(1 for c in global_freq.values() if c == 1)
     retained_forms = sum(1 for c in global_freq.values() if c >= min_freq)
-    # UCEs que sobrevivem ao filtro (têm ao menos uma forma retida)
+    # UCEs que sobrevivem ao filtro (têm ao menos uma forma retida) e quantas
+    # formas retidas distintas cada uma leva (a soma da linha na matriz)
     retained = {f for f, c in global_freq.items() if c >= min_freq}
-    nonempty = sum(1 for u in uces if retained.intersection(u.active_lemmas))
+    forms_per_uce = [len(retained.intersection(u.active_lemmas)) for u in uces]
+    forms_per_retained_uce = [n for n in forms_per_uce if n > 0]
+    nonempty = len(forms_per_retained_uce)
 
     uci_uce_counts = Counter(u.uci_id for u in uces)
 
@@ -46,6 +49,9 @@ def corpus_diagnostics(
         "formas_retidas_min_freq": retained_forms,
         "uces_nao_vazias": nonempty,
         "uces_retidas_pct": round(100 * nonempty / len(uces), 1) if uces else 0.0,
+        "mediana_formas_retidas_por_uce": (
+            float(np.median(forms_per_retained_uce)) if forms_per_retained_uce else 0.0
+        ),
         "uci_com_uma_uce": sum(1 for c in uci_uce_counts.values() if c <= 1),
         "top_formas": global_freq.most_common(15),
     }

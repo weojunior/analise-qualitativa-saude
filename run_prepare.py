@@ -29,7 +29,7 @@ from labiialex_pipeline import (
     import_directory,
     segment_uces,
 )
-from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE
+from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE, UCE_SIZE_SLACK
 from labiialex_pipeline.matrix import DEFAULT_MIN_FREQ
 from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
 
@@ -129,7 +129,8 @@ def main() -> int:
     corpus_export = export_iramuteq_corpus(ucis, out_dir / "corpus_iramuteq.txt")
     print(f"      corpus limpo exportado p/ IRaMuTeQ: {corpus_export}")
 
-    print(f"[3/4] Segmentando em UCEs (alvo {args.uce_size} tokens) ...")
+    print(f"[3/4] Segmentando em UCEs (alvo {args.uce_size} unidades, teto "
+          f"{args.uce_size + UCE_SIZE_SLACK}) ...")
     all_uces = []
     for uci in ucis:
         all_uces.extend(segment_uces(uci, processor, uce_size=args.uce_size))
@@ -160,7 +161,8 @@ def main() -> int:
           f"| ativos: {diag['proporcao_ativos']*100:.0f}%")
     print(f"  Vocabulário ativo: {diag['vocabulario_ativo']} | hapax: {diag['hapax_pct']}% "
           f"| formas retidas (min_freq {args.min_freq}): {diag['formas_retidas_min_freq']}")
-    print(f"  UCEs retidas: {diag['uces_retidas_pct']}%")
+    print(f"  UCEs retidas: {diag['uces_retidas_pct']}% | formas retidas por UCE "
+          f"(mediana): {diag['mediana_formas_retidas_por_uce']}")
     for note in notes:
         print(f"  • {note}")
 
