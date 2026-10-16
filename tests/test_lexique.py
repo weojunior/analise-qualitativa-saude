@@ -304,6 +304,31 @@ def test_apply_expressions_ignores_single_token_expression() -> None:
     assert tokens == ["hoje"]
 
 
+def test_apply_expressions_grouped_sums_input_sizes() -> None:
+    # Arrange: "dor_de" já reúne dois tokens de uma fusão anterior
+    lexique = Lexique({}, {}, {("dor_de", "cabeça"): "dor_de_cabeça"})
+
+    # Act
+    tokens, sizes = lexique.apply_expressions_grouped(
+        ["dor_de", "cabeça", "e", "cabeça"], [2, 1, 1, 1]
+    )
+
+    # Assert
+    assert tokens == ["dor_de_cabeça", "e", "cabeça"]
+    assert sizes == [3, 1, 1]
+
+
+def test_apply_expressions_grouped_without_expressions_keeps_sizes() -> None:
+    # Arrange
+    lexique = Lexique({}, {}, {})
+
+    # Act
+    tokens, sizes = lexique.apply_expressions_grouped(["a", "b"], [1, 3])
+
+    # Assert
+    assert (tokens, sizes) == (["a", "b"], [1, 3])
+
+
 @pytest.mark.parametrize(
     ("lang", "line", "phrase", "replacement"),
     [

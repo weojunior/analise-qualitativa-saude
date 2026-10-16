@@ -55,6 +55,46 @@ class LexEntry:
         return self.key == ACTIVE_KEY
 
 
+def merge_expressions(
+    tokens: list[str],
+    sizes: list[int],
+    expressions: dict[tuple[str, ...], str],
+    max_len: int,
+) -> tuple[list[str], list[int]]:
+    """Funde expressões compostas e soma o tamanho de cada grupo.
+
+    O casamento é guloso, da esquerda para a direita, com a expressão mais
+    longa primeiro.
+
+    Args:
+        tokens: Tokens a fundir.
+        sizes: Quantas unidades do texto cada token já cobre, na mesma ordem.
+        expressions: Sequência de tokens e o token único que a substitui.
+        max_len: Comprimento da maior expressão, em tokens.
+
+    Returns:
+        Os tokens fundidos e, para cada um, a soma dos tamanhos que ele reúne.
+    """
+    if max_len < 2:
+        return tokens, sizes
+    out_tokens: list[str] = []
+    out_sizes: list[int] = []
+    i, n = 0, len(tokens)
+    while i < n:
+        for length in range(min(max_len, n - i), 1, -1):
+            replacement = expressions.get(tuple(tokens[i : i + length]))
+            if replacement is not None:
+                out_tokens.append(replacement)
+                out_sizes.append(sum(sizes[i : i + length]))
+                i += length
+                break
+        else:
+            out_tokens.append(tokens[i])
+            out_sizes.append(sizes[i])
+            i += 1
+    return out_tokens, out_sizes
+
+
 class Lexique:
     """Léxico de um idioma carregado em memória."""
 
@@ -169,25 +209,21 @@ class Lexique:
 
     def apply_expressions(self, tokens: list[str]) -> list[str]:
         """Funde expressões compostas (greedy, casamento mais longo primeiro)."""
-        if self._max_expr_len < 2:
-            return tokens
-        out: list[str] = []
-        i = 0
-        n = len(tokens)
-        while i < n:
-            matched = False
-            for length in range(min(self._max_expr_len, n - i), 1, -1):
-                window = tuple(tokens[i : i + length])
-                replacement = self._expressions.get(window)
-                if replacement is not None:
-                    out.append(replacement)
-                    i += length
-                    matched = True
-                    break
-            if not matched:
-                out.append(tokens[i])
-                i += 1
-        return out
+        return self.apply_expressions_grouped(tokens, [1] * len(tokens))[0]
+
+    def apply_expressions_grouped(
+        self, tokens: list[str], sizes: list[int]
+    ) -> tuple[list[str], list[int]]:
+        """Funde as expressões do léxico e soma o tamanho de cada grupo.
+
+        Args:
+            tokens: Tokens a fundir.
+            sizes: Quantas unidades do texto cada token já cobre.
+
+        Returns:
+            Os tokens fundidos e o tamanho de cada um (ver ``merge_expressions``).
+        """
+        return merge_expressions(tokens, sizes, self._expressions, self._max_expr_len)
 
     @property
     def size(self) -> int:

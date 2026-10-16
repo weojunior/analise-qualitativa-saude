@@ -237,6 +237,47 @@ def test_apply_expressions_user_before_lexicon(lexique: Lexique) -> None:
     assert tokens == ["dor_abdominal", "de_repente"]
 
 
+def test_apply_expressions_grouped_counts_tokens_per_group(lexique: Lexique) -> None:
+    # Arrange
+    processor = Preprocessor(
+        lexique, PreprocessConfig(user_expressions=USER_EXPRESSIONS)
+    )
+    tokens = ["dor", "abdominal", "aguda", "e", "de", "repente", "dor"]
+
+    # Act
+    merged, sizes = processor.apply_expressions_grouped(tokens)
+
+    # Assert
+    assert merged == ["dor_abdominal_aguda", "e", "de_repente", "dor"]
+    assert sizes == [3, 1, 2, 1]
+
+
+@pytest.mark.parametrize(
+    "tokens",
+    [
+        [],
+        ["criança"],
+        ["dor", "abdominal", "de", "repente"],
+        ["de", "de", "repente", "dor", "abdominal", "aguda", "dor"],
+    ],
+    ids=["vazio", "sem-expressao", "usuario-e-lexico", "sobreposicao"],
+)
+def test_apply_expressions_grouped_matches_apply_expressions(
+    lexique: Lexique, tokens: list[str]
+) -> None:
+    # Arrange
+    processor = Preprocessor(
+        lexique, PreprocessConfig(user_expressions=USER_EXPRESSIONS)
+    )
+
+    # Act
+    merged, sizes = processor.apply_expressions_grouped(tokens)
+
+    # Assert
+    assert merged == processor.apply_expressions(tokens)
+    assert sum(sizes) == len(tokens)
+
+
 def test_active_lemmas_user_expression_beats_stopword_and_length(
     lexique: Lexique,
 ) -> None:
