@@ -30,6 +30,8 @@ from .readers import (
     clean_transcription_artifacts,
     expand_archive,
     filter_speaker_turns,
+    is_metadata_file,
+    is_system_file,
     read_single_document,
     read_spreadsheet,
 )
@@ -153,7 +155,9 @@ def import_directory(
     Cada .txt/.md/.pdf/.docx/.odt vira uma UCI; cada linha de planilha
     (.csv/.xlsx/.tsv) vira uma UCI; arquivos .zip são extraídos e seu conteúdo
     incorporado. O ``metadata.csv`` (se houver) atribui variáveis aos arquivos
-    de documento único pelo nome de arquivo.
+    de documento único pelo nome de arquivo. Arquivos ``metadata*`` e os do
+    sistema (ocultos, ``._nome`` do macOS, trava ``~$`` do Word) ficam fora, no
+    topo e dentro do .zip.
 
     ``drop_speakers``: se informado, remove dos documentos de texto os turnos
     cujo falante casa com esses padrões (ex.: moderador, palestrante).
@@ -163,10 +167,9 @@ def import_directory(
         raise CorpusImportError(f"Diretório de corpus inexistente: {corpus_dir}")
 
     metadata = _load_metadata(corpus_dir)
-    # ignora qualquer arquivo "metadata*" (config, não documento do corpus)
     top_files = sorted(
         p for p in corpus_dir.iterdir()
-        if p.is_file() and not p.name.lower().startswith("metadata")
+        if p.is_file() and not is_metadata_file(p.name) and not is_system_file(p.name)
     )
 
     worklist: list[Path] = []

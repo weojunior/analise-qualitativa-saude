@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import zipfile
 from pathlib import Path
+from xml.sax import SAXException
 
 from .errors import CorpusImportError
 
@@ -18,6 +19,14 @@ SINGLE_DOC_SUFFIXES: tuple[str, ...] = (".txt", ".text", ".md", ".markdown", ".p
 SPREADSHEET_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".xlsx", ".xls")
 #: Extensões compactadas.
 ARCHIVE_SUFFIXES: tuple[str, ...] = (".zip",)
+
+#: Começo do nome dos arquivos que o sistema cria e que nunca são documento:
+#: ocultos (inclusive os ._nome do macOS) e a trava do Word (~$nome.docx).
+SYSTEM_FILE_PREFIXES: tuple[str, ...] = (".", "~$")
+#: Pasta que o Finder acrescenta ao .zip com os metadados do macOS.
+MACOS_ARCHIVE_DIR: str = "__MACOSX"
+#: Começo do nome dos arquivos de variáveis, que não são documento do corpus.
+METADATA_PREFIX: str = "metadata"
 
 #: Codificações tentadas em arquivos de texto.
 _ENCODINGS: tuple[str, ...] = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
@@ -96,6 +105,38 @@ def filter_speaker_turns(
     return "\n".join(kept), dropped
 
 
+def is_system_file(name: str) -> bool:
+    """Indica se o arquivo é do sistema (oculto ou trava do Word).
+
+    Args:
+        name: Nome do arquivo, sem a pasta.
+
+    Returns:
+        True para nome que começa com ponto ou com ``~$``.
+    """
+    return name.startswith(SYSTEM_FILE_PREFIXES)
+
+
+def is_metadata_file(name: str) -> bool:
+    """Indica se o arquivo é de variáveis (``metadata*``, sem diferenciar caixa).
+
+    Args:
+        name: Nome do arquivo, sem a pasta.
+
+    Returns:
+        True para nome que começa com ``metadata``.
+    """
+    return name.lower().startswith(METADATA_PREFIX)
+
+
+def _unreadable(path: Path, exc: BaseException) -> CorpusImportError:
+    """Erro do projeto para um arquivo que o leitor não conseguiu abrir."""
+    return CorpusImportError(
+        f"Não foi possível ler {path.name} ({type(exc).__name__}: {exc}). "
+        "Confira se o arquivo abre no editor e se não é cópia temporária."
+    )
+
+
 def _read_plain(path: Path) -> str:
     for encoding in _ENCODINGS:
         try:
@@ -117,19 +158,31 @@ def _strip_markdown(text: str) -> str:
 
 def _read_pdf(path: Path) -> str:
     from pdfminer.high_level import extract_text
-    return extract_text(str(path)) or ""
+    from pdfminer.psparser import PSException
+    try:
+        return extract_text(str(path)) or ""
+    except PSException as exc:
+        raise _unreadable(path, exc) from exc
 
 
 def _read_docx(path: Path) -> str:
     import docx
-    return "\n".join(p.text for p in docx.Document(str(path)).paragraphs)
+    from docx.opc.exceptions import OpcError
+    try:
+        document = docx.Document(str(path))
+    except (OpcError, KeyError, zipfile.BadZipFile) as exc:
+        raise _unreadable(path, exc) from exc
+    return "\n".join(p.text for p in document.paragraphs)
 
 
 def _read_odt(path: Path) -> str:
     from odf.opendocument import load
     from odf.text import P
     from odf import teletype
-    doc = load(str(path))
+    try:
+        doc = load(str(path))
+    except (KeyError, zipfile.BadZipFile, SAXException) as exc:
+        raise _unreadable(path, exc) from exc
     return "\n".join(teletype.extractText(p) for p in doc.getElementsByType(P))
 
 
@@ -172,7 +225,10 @@ def read_spreadsheet(
 
     suffix = path.suffix.lower()
     if suffix in (".xlsx", ".xls"):
-        frame = pd.read_excel(path, dtype=str)
+        try:
+            frame = pd.read_excel(path, dtype=str)
+        except (ValueError, KeyError, zipfile.BadZipFile) as exc:
+            raise _unreadable(path, exc) from exc
     else:
         sep = "\t" if suffix == ".tsv" else None
         frame = pd.read_csv(path, dtype=str, sep=sep, engine="python", encoding="utf-8-sig")
@@ -194,13 +250,44 @@ def read_spreadsheet(
     return out
 
 
+def _is_ignored_member(relative: Path) -> bool:
+    """Membro do .zip que não é documento: do sistema, do Finder ou metadata*."""
+    if is_metadata_file(relative.name):
+        return True
+    return any(
+        is_system_file(part) or part == MACOS_ARCHIVE_DIR for part in relative.parts
+    )
+
+
 def expand_archive(path: Path, dest_dir: Path) -> list[Path]:
-    """Extrai um .zip e devolve os arquivos suportados de dentro dele."""
+    """Extrai um .zip e devolve os documentos suportados de dentro dele.
+
+    Ficam fora os arquivos ``metadata*`` e os do sistema, pelo mesmo critério
+    do topo da pasta do corpus, e tudo o que está em pasta oculta ou na
+    ``__MACOSX`` do Finder.
+
+    Args:
+        path: Arquivo .zip.
+        dest_dir: Pasta vazia onde o conteúdo é extraído.
+
+    Returns:
+        Os arquivos suportados, em ordem de caminho.
+
+    Raises:
+        CorpusImportError: se o .zip não abre.
+    """
     extracted: list[Path] = []
-    with zipfile.ZipFile(path) as archive:
-        archive.extractall(dest_dir)
+    try:
+        with zipfile.ZipFile(path) as archive:
+            archive.extractall(dest_dir)
+    except zipfile.BadZipFile as exc:
+        raise _unreadable(path, exc) from exc
     supported = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES
     for item in sorted(dest_dir.rglob("*")):
-        if item.is_file() and item.suffix.lower() in supported and item.name != "metadata.csv":
+        if (
+            item.is_file()
+            and item.suffix.lower() in supported
+            and not _is_ignored_member(item.relative_to(dest_dir))
+        ):
             extracted.append(item)
     return extracted

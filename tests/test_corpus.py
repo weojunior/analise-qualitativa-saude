@@ -43,18 +43,6 @@ DUPLICATE_ID_REASON = (
     "Defeito 4: arquivos com o mesmo nome base viram UCIs com o mesmo id, e o "
     "R para no row.names duplicado do dtm.csv."
 )
-MACOS_FILES_REASON = (
-    "Defeito 5: os arquivos ._ e a pasta __MACOSX que o Mac cria entram como "
-    "documentos de bytes binários."
-)
-WORD_LOCK_REASON = (
-    "Defeito 6: o arquivo de trava do Word (~$) derruba a importação com "
-    "exceção do python-docx, fora da exceção do projeto."
-)
-ZIP_METADATA_REASON = (
-    "Defeito 7: dentro do .zip só 'metadata.csv' exato fica fora, e outro "
-    "metadata* vira documento. No topo, qualquer metadata* fica fora."
-)
 CP1252_METADATA_REASON = (
     "Defeito 9: o metadata.csv salvo pelo Excel em cp1252 quebra com "
     "UnicodeDecodeError, embora os .txt aceitem cp1252."
@@ -354,9 +342,10 @@ def test_import_directory_rejects_ambiguous_document_ids(
         pytest.param({"g1.txt": "Um.", "._g1.txt": b"\x00\x05\x16\x07\x00"}, None,
                      id="appledouble-no-topo"),
         pytest.param({"g1.txt": "Um.", ".oculto.txt": "Lixo."}, None, id="oculto"),
+        pytest.param({"g1.txt": "Um."}, {".git/x.txt": "Lixo."},
+                     id="pasta-oculta-no-zip"),
     ],
 )
-@pytest.mark.xfail(strict=True, reason=MACOS_FILES_REASON)
 def test_import_directory_ignores_macos_files(
     tmp_path: Path, files: dict[str, str | bytes], zip_members: dict[str, bytes] | None
 ) -> None:
@@ -373,7 +362,6 @@ def test_import_directory_ignores_macos_files(
 
 
 @pytest.mark.parametrize("inside_zip", [False, True], ids=["topo", "zip"])
-@pytest.mark.xfail(strict=True, reason=WORD_LOCK_REASON)
 def test_import_directory_ignores_word_lock_file(
     tmp_path: Path, inside_zip: bool
 ) -> None:
@@ -392,7 +380,6 @@ def test_import_directory_ignores_word_lock_file(
     assert [uci.uci_id for uci in ucis] == ["g1"]
 
 
-@pytest.mark.xfail(strict=True, reason=WORD_LOCK_REASON)
 def test_import_directory_corrupt_docx_raises_corpus_error(tmp_path: Path) -> None:
     # Arrange
     folder = _corpus(tmp_path / "c", {"g1.docx": b"isto nao e um docx"})
@@ -403,7 +390,6 @@ def test_import_directory_corrupt_docx_raises_corpus_error(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize("name", ["METADATA.csv", "metadata_v2.csv"])
-@pytest.mark.xfail(strict=True, reason=ZIP_METADATA_REASON)
 def test_import_directory_ignores_metadata_inside_zip(
     tmp_path: Path, name: str
 ) -> None:

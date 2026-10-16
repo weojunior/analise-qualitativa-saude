@@ -355,6 +355,80 @@ def test_read_single_document_reads_pdf_text(tmp_path: Path) -> None:
     assert text.strip() == "A mãe comeu (bem)."
 
 
+@pytest.mark.parametrize(
+    ("suffix", "module"),
+    [(".docx", "docx"), (".odt", "odf"), (".pdf", "pdfminer")],
+)
+@pytest.mark.parametrize(
+    "content",
+    [b"isto nao e um documento", b"", b"PK\x03\x04 truncado"],
+    ids=["texto", "vazio", "zip-truncado"],
+)
+def test_read_single_document_corrupt_file_raises_corpus_error(
+    tmp_path: Path, suffix: str, module: str, content: bytes
+) -> None:
+    # Arrange
+    pytest.importorskip(module)
+    path = _write(tmp_path / f"g1{suffix}", content)
+
+    # Act / Assert: a exceção do leitor vira a do projeto, com o nome do arquivo
+    with pytest.raises(CorpusImportError, match=f"g1\\{suffix}"):
+        readers.read_single_document(path)
+
+
+def test_read_single_document_docx_without_document_part_raises(
+    tmp_path: Path,
+) -> None:
+    # Arrange: .zip válido sem as partes de um .docx
+    path = tmp_path / "g1.docx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("x.txt", "oi")
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="g1.docx"):
+        readers.read_single_document(path)
+
+
+@pytest.mark.parametrize(
+    "content", [b"isto nao e uma planilha", b""], ids=["texto", "vazio"]
+)
+def test_read_spreadsheet_corrupt_xlsx_raises_corpus_error(
+    tmp_path: Path, content: bytes
+) -> None:
+    # Arrange
+    pytest.importorskip("openpyxl")
+    path = _write(tmp_path / "r.xlsx", content)
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="r.xlsx"):
+        readers.read_spreadsheet(path)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("g1.txt", False),
+        (".oculto.txt", True),
+        ("._g1.txt", True),
+        ("~$g1.docx", True),
+        ("g1~$.docx", False),
+    ],
+)
+def test_is_system_file(name: str, expected: bool) -> None:
+    # Act / Assert
+    assert readers.is_system_file(name) is expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("metadata.csv", True), ("METADATA.csv", True), ("metadata_v2.xlsx", True),
+     ("metadados.csv", False), ("g1_metadata.csv", False)],
+)
+def test_is_metadata_file(name: str, expected: bool) -> None:
+    # Act / Assert
+    assert readers.is_metadata_file(name) is expected
+
+
 def test_read_single_document_unsupported_suffix_raises(tmp_path: Path) -> None:
     # Arrange
     path = _write(tmp_path / "a.rtf", "{\\rtf1 oi}")
@@ -471,7 +545,8 @@ def test_expand_archive_returns_supported_files_sorted(tmp_path: Path) -> None:
     archive = tmp_path / "lote.zip"
     with zipfile.ZipFile(archive, "w") as handle:
         for name in ("b.txt", "a/c.docx", "d.doc", "metadata.csv", "e/metadata.csv",
-                     "f.xlsx"):
+                     "f.xlsx", "e/Metadata_v2.csv", "__MACOSX/a/._c.docx",
+                     "~$b.docx", ".x/g.txt", "a/.h.txt"):
             handle.writestr(name, "x")
     dest = tmp_path / "dest"
     dest.mkdir()
@@ -479,7 +554,18 @@ def test_expand_archive_returns_supported_files_sorted(tmp_path: Path) -> None:
     # Act
     files = readers.expand_archive(archive, dest)
 
-    # Assert: metadata.csv fica fora em qualquer subpasta
+    # Assert: metadata* e arquivos do sistema ficam fora em qualquer subpasta
     assert [path.relative_to(dest).as_posix() for path in files] == [
         "a/c.docx", "b.txt", "f.xlsx",
     ]
+
+
+def test_expand_archive_corrupt_zip_raises_corpus_error(tmp_path: Path) -> None:
+    # Arrange
+    archive = _write(tmp_path / "lote.zip", b"PK\x03\x04 truncado")
+    dest = tmp_path / "dest"
+    dest.mkdir()
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="lote.zip"):
+        readers.expand_archive(archive, dest)
