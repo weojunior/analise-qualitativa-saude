@@ -14,7 +14,7 @@ import numpy as np
 from .corpus import Uce
 from .lexique import Lexique
 from .preprocess import Preprocessor
-from .tokenize import tokenize
+from .tokenize import normalize_text, tokenize
 
 
 # --------------------------------------------------------------- n-gramas
@@ -42,7 +42,7 @@ def word_tree(
 ) -> WordTreeNode:
     """Árvore de palavras: o que segue (right) ou precede (left) a palavra-chave."""
     pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
-    target = pre.lemma(query.lower().strip())
+    target = pre.lemma(normalize_text(query).lower().strip())
     root = WordTreeNode(word=query, count=0)
     step = 1 if direction == "right" else -1
     for uci in ucis:
