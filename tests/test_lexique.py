@@ -69,10 +69,6 @@ LEXIQUE_LINES = [
     "linha\tquebrada",
 ]
 
-EXPRESSION_COLUMN_REASON = (
-    "Defeito 1: com tab, a forma única é a segunda coluna, mas o leitor pega a "
-    "última. Afeta expression_de, _ro e _fr, não o pt. Correção no PR C."
-)
 EXPRESSION_TOKENIZE_REASON = (
     "Defeito 2: a frase do expression_<lang>.txt não passa pelo tokenize, então "
     "hífen, apóstrofo e aspas impedem o casamento. Correção no PR C."
@@ -327,6 +323,8 @@ def test_apply_expressions_grouped_without_expressions_keeps_sizes() -> None:
 @pytest.mark.parametrize(
     ("lang", "line", "phrase", "replacement"),
     [
+        pytest.param("it", "a causa\ta_causa\r\n",
+                     ("a", "causa"), "a_causa", id="duas-colunas"),
         pytest.param("ro", "pune la cale\tpune_la_cale\tver\n",
                      ("pune", "la", "cale"), "pune_la_cale", id="tres-colunas"),
         pytest.param("fr",
@@ -334,7 +332,6 @@ def test_apply_expressions_grouped_without_expressions_keeps_sizes() -> None:
                      ("a", "cappella"), "a_cappella", id="dez-colunas"),
     ],
 )
-@pytest.mark.xfail(strict=True, reason=EXPRESSION_COLUMN_REASON)
 def test_load_tab_expression_uses_second_column(
     tmp_path: Path, lang: str, line: str, phrase: tuple[str, ...], replacement: str
 ) -> None:
@@ -346,6 +343,20 @@ def test_load_tab_expression_uses_second_column(
 
     # Assert
     assert tokens == [replacement]
+
+
+def test_load_tab_expression_without_second_column_is_ignored(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a segunda coluna vazia não vira forma única, nem o tipo no lugar dela
+    line = "a cappella\t\tADV\r\n"
+    folder = _write_dictionaries(tmp_path / "dic", lang="fr", expressions=line)
+
+    # Act
+    tokens = Lexique.load(folder, lang="fr").apply_expressions(["a", "cappella"])
+
+    # Assert
+    assert tokens == ["a", "cappella"]
 
 
 @pytest.mark.parametrize(

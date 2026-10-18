@@ -5,7 +5,9 @@ O IRaMuTeQ usa três recursos por idioma (diretório ``dictionaries``):
 * ``lexique_<lang>.txt`` -- tab-separado, três colunas: ``forma  lema  tipo``.
 * ``key.cfg`` -- mapeia cada ``tipo`` para 1 (forma ativa: substantivo, verbo,
   adjetivo, advérbio) ou 2 (forma suplementar: artigos, preposições, pronomes).
-* ``expression_<lang>.txt`` -- tab-separado: ``expressão composta  forma_unica``.
+* ``expression_<lang>.txt`` -- tab-separado: ``expressão composta  forma_unica``,
+  e as colunas seguintes (tipo, frequências) não entram. O ``expression_pt``
+  separa por espaço, com a forma única no último campo.
 
 O léxico e o ``key.cfg`` são obrigatórios. O arquivo de expressões é opcional.
 
@@ -171,17 +173,33 @@ class Lexique:
 
     @staticmethod
     def _load_expressions(path: Path) -> dict[tuple[str, ...], str]:
+        """Lê as expressões compostas do ``expression_<lang>.txt``.
+
+        Com tab, a expressão é a primeira coluna e a forma única a segunda, como
+        no ``ReadDicoAsDico`` do IRaMuTeQ. As colunas seguintes (tipo e
+        frequências, no fr) ficam de fora. Sem tab, como no ``expression_pt``, a
+        forma única é o último campo separado por espaço.
+
+        Args:
+            path: Caminho do ``expression_<lang>.txt``.
+
+        Returns:
+            Sequência de tokens da expressão e a forma única que a substitui.
+        """
         expressions: dict[tuple[str, ...], str] = {}
         with path.open("r", encoding="utf-8", errors="replace") as handle:
             for raw in handle:
                 line = raw.rstrip("\n").rstrip("\r")
                 if not line:
                     continue
-                parts = line.split("\t") if "\t" in line else line.split()
-                if len(parts) < 2:
-                    continue
-                phrase = tuple(parts[:-1]) if "\t" not in line else tuple(parts[0].split())
-                replacement = parts[-1]
+                if "\t" in line:
+                    fields = line.split("\t")
+                    phrase, replacement = tuple(fields[0].split()), fields[1]
+                else:
+                    fields = line.split()
+                    if len(fields) < 2:
+                        continue
+                    phrase, replacement = tuple(fields[:-1]), fields[-1]
                 if phrase and replacement:
                     expressions[tuple(t.lower() for t in phrase)] = replacement
         return expressions
