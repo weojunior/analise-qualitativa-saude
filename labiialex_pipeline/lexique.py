@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import LexiqueError
+from .tokenize import tokenize
 
 #: Chave atribuída a um tipo gramatical desconhecido no key.cfg.
 #: Tipos não listados são tratados como ativos (chave 1), seguindo a convenção
@@ -180,6 +181,11 @@ class Lexique:
         frequências, no fr) ficam de fora. Sem tab, como no ``expression_pt``, a
         forma única é o último campo separado por espaço.
 
+        As aspas dos campos saem, como no ``ReadDicoAsDico``, e a expressão
+        passa pelo mesmo ``tokenize`` do texto. Assim "after-shave" e "aren't"
+        casam com os tokens do corpus. A forma única fica como está no arquivo,
+        porque é ela que se procura depois no ``lexique_<lang>.txt``.
+
         Args:
             path: Caminho do ``expression_<lang>.txt``.
 
@@ -189,19 +195,20 @@ class Lexique:
         expressions: dict[tuple[str, ...], str] = {}
         with path.open("r", encoding="utf-8", errors="replace") as handle:
             for raw in handle:
-                line = raw.rstrip("\n").rstrip("\r")
+                line = raw.rstrip("\n").rstrip("\r").replace('"', "")
                 if not line:
                     continue
                 if "\t" in line:
                     fields = line.split("\t")
-                    phrase, replacement = tuple(fields[0].split()), fields[1]
+                    phrase, replacement = fields[0], fields[1].strip()
                 else:
                     fields = line.split()
                     if len(fields) < 2:
                         continue
-                    phrase, replacement = tuple(fields[:-1]), fields[-1]
-                if phrase and replacement:
-                    expressions[tuple(t.lower() for t in phrase)] = replacement
+                    phrase, replacement = " ".join(fields[:-1]), fields[-1]
+                tokens = tuple(tokenize(phrase))
+                if len(tokens) >= 2 and replacement:
+                    expressions[tokens] = replacement
         return expressions
 
     # --------------------------------------------------------------- queries
