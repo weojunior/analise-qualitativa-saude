@@ -430,6 +430,115 @@ def test_check_config_detects_encoding_problems(data: bytes, level: Level) -> No
     assert [c.level for c in checks] == [level]
 
 
+@pytest.mark.parametrize(
+    ("synonyms", "expected"),
+    [
+        ({"a": "b", "b": "a"}, [("a", "b")]),
+        ({"c": "a", "a": "b", "b": "a"}, [("a", "b")]),
+        ({"x": "c", "c": "b", "b": "a", "a": "c"}, [("a", "c", "b")]),
+        ({"a": "b", "b": "a", "d": "e", "e": "d"}, [("a", "b"), ("d", "e")]),
+        ({"a": "b", "b": "c"}, []),
+        ({"a": "a"}, []),
+        ({}, []),
+    ],
+    ids=["dois", "entrada-no-ciclo", "tres", "dois-ciclos", "cadeia",
+         "aponta-para-si", "vazio"],
+)
+def test_find_synonym_cycles_reports_each_cycle_once(
+    synonyms: dict[str, str], expected: list[tuple[str, ...]],
+) -> None:
+    # Act
+    cycles = doctor.find_synonym_cycles(synonyms)
+
+    # Assert
+    assert cycles == expected
+
+
+def test_check_config_warns_synonym_cycle() -> None:
+    # Arrange
+    data = "variante,canonico\nmedicamento,remédio\nremédio,medicamento\n".encode()
+
+    # Act
+    checks = doctor.check_config({doctor.SYNONYMS_FILE: data})
+
+    # Assert
+    assert [c.level for c in checks] == [Level.OK, Level.WARN]
+    warning = checks[1]
+    assert "medicamento → remédio → medicamento" in warning.message
+    assert warning.evidence == f"config_med/{doctor.SYNONYMS_FILE}"
+    assert warning.steps == ("preparacao",)
+
+
+def test_check_config_without_synonym_cycle_only_checks_encoding() -> None:
+    # Arrange
+    data = "variante,canonico\nmedicamento,remédio\nremédios,remédio\n".encode()
+
+    # Act
+    checks = doctor.check_config({doctor.SYNONYMS_FILE: data})
+
+    # Assert
+    assert [c.level for c in checks] == [Level.OK]
+
+
+def test_check_config_looks_for_cycles_only_in_synonyms_file() -> None:
+    # Arrange
+    data = "medicamento,remédio\nremédio,medicamento\n".encode()
+
+    # Act
+    checks = doctor.check_config({"stopwords.txt": data})
+
+    # Assert
+    assert [c.level for c in checks] == [Level.OK]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "variante,canonico\nMedicamento,Remédio\n",
+        "variante,canônico\nmedicamento,remédio\n",
+        "from,to\nmedicamento,remédio\n",
+        "﻿variante,canonico\nmedicamento,remédio\n",
+        "medicamento\tremédio\n",
+        "medicamento,remédio,nota\n,vazio\nsó\n",
+        "medicamento,remédio\n",
+        "﻿medicamento,remédio\n",
+        "variante;canonico\nmedicamento;remédio\n",
+        "medicamento,remédio\r\nremédio,medicamento\r\n",
+        "",
+    ],
+    ids=["virgula", "canonico-acentuado", "from-to", "bom-com-cabecalho", "tab",
+         "linhas-incompletas", "nfd", "bom-sem-cabecalho", "ponto-e-virgula",
+         "crlf-com-ciclo", "vazio"],
+)
+def test_parse_synonyms_matches_preprocess(tmp_path: Path, content: str) -> None:
+    # Arrange
+    from labiialex_pipeline.preprocess import PreprocessConfig
+
+    path = tmp_path / "synonyms.csv"
+    path.write_bytes(content.encode("utf-8"))
+
+    # Act
+    parsed = doctor.parse_synonyms(path.read_bytes())
+
+    # Assert
+    assert parsed == PreprocessConfig.load_synonyms(path)
+
+
+def test_synonym_cycle_members_keep_own_lemma_in_preprocess() -> None:
+    # Arrange
+    from labiialex_pipeline.lexique import Lexique
+    from labiialex_pipeline.preprocess import PreprocessConfig, Preprocessor
+
+    synonyms = {"x": "c", "c": "b", "b": "a", "a": "c"}
+    processor = Preprocessor(Lexique({}, {}, {}), PreprocessConfig(synonyms=synonyms))
+
+    # Act
+    cycle = doctor.find_synonym_cycles(synonyms)[0]
+
+    # Assert
+    assert [processor.lemma(form) for form in cycle] == list(cycle)
+
+
 # ------------------------------------------------------------- corpus e saída
 
 
@@ -661,6 +770,17 @@ def test_corpus_file_criteria_match_readers() -> None:
     # Assert
     assert doctor.SYSTEM_FILE_PREFIXES == readers.SYSTEM_FILE_PREFIXES
     assert doctor.METADATA_PREFIX == readers.METADATA_PREFIX
+
+
+def test_config_med_synonyms_have_no_cycle() -> None:
+    # Arrange
+    data = (doctor.CONFIG_DIR / doctor.SYNONYMS_FILE).read_bytes()
+
+    # Act
+    cycles = doctor.find_synonym_cycles(doctor.parse_synonyms(data))
+
+    # Assert
+    assert cycles == []
 
 
 def test_requirements_packages_match_package_steps() -> None:
