@@ -22,6 +22,7 @@ funções auxiliares com underscore, chamadas por ``run_checks``.
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import importlib.metadata
 import os
@@ -29,6 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
@@ -70,6 +72,21 @@ SYSTEM_FILE_PREFIXES: tuple[str, ...] = (".", "~$")
 METADATA_PREFIX = "metadata"
 
 RTF_MAGIC = b"{\\rtf"
+
+#: Arquivo de sinônimos de config_med, o único em que se procuram ciclos.
+SYNONYMS_FILE = "synonyms.csv"
+#: Cópias de preprocess.py e tokenize.py, que não podem ser importados aqui sem
+#: numpy. O teste test_parse_synonyms_matches_preprocess impede que divirjam.
+CONFIG_ENCODING = "utf-8-sig"
+NORMAL_FORM = "NFKC"
+SYNONYM_DELIMITERS: tuple[str, ...] = ("\t", ";", ",")
+DEFAULT_SYNONYM_DELIMITER = ","
+SYNONYM_HEADERS: frozenset[str] = frozenset(
+    {"variante", "canonico", "canônico", "from", "to"},
+)
+#: Ciclo de uma forma só (a -> a) não muda nada e não gera aviso.
+MIN_CYCLE_LEN = 2
+CYCLE_ARROW = " → "
 
 GROUP_PYTHON = "Python"
 GROUP_PACKAGES = "Pacotes Python"
@@ -711,14 +728,15 @@ def check_resources(
 
 
 def check_config(contents: Mapping[str, bytes]) -> list[Check]:
-    """Confere se os arquivos de config_med estão em UTF-8 e fora do RTF.
+    """Confere os arquivos de config_med: UTF-8, fora do RTF e sinônimos sem ciclo.
 
     Args:
         contents: bytes de cada arquivo, pelo nome.
 
     Returns:
         FALHA para RTF ou bytes fora do UTF-8, OK nos demais. O BOM passa,
-        porque o preprocess.py lê a configuração com utf-8-sig.
+        porque o preprocess.py lê a configuração com utf-8-sig. No
+        synonyms.csv em UTF-8, também um AVISO por ciclo de sinônimos.
     """
     if not contents:
         return [Check(
@@ -747,7 +765,99 @@ def check_config(contents: Mapping[str, bytes]) -> list[Check]:
             ))
             continue
         checks.append(Check(GROUP_CONFIG, Level.OK, f"{name} em UTF-8", evidence))
+        if name == SYNONYMS_FILE:
+            checks += check_synonym_cycles(name, parse_synonyms(data), evidence)
     return checks
+
+
+def parse_synonyms(data: bytes) -> dict[str, str]:
+    """Lê o arquivo de sinônimos como o ``PreprocessConfig.load_synonyms``.
+
+    Args:
+        data: bytes do arquivo, em UTF-8, com ou sem BOM.
+
+    Returns:
+        Forma canônica de cada variante, em minúsculas e em NFKC. O separador
+        (tab, ponto e vírgula ou vírgula) sai da primeira linha, e o cabeçalho
+        é pulado quando traz um dos nomes de coluna aceitos.
+    """
+    text = unicodedata.normalize(NORMAL_FORM, data.decode(CONFIG_ENCODING))
+    lines = text.splitlines()
+    if not lines:
+        return {}
+    delimiter = next(
+        (d for d in SYNONYM_DELIMITERS if d in lines[0]), DEFAULT_SYNONYM_DELIMITER,
+    )
+    rows = list(csv.reader(lines, delimiter=delimiter))
+    header = {cell.strip().lower() for cell in rows[0]} if rows else set()
+    start = 1 if header & SYNONYM_HEADERS else 0
+    synonyms: dict[str, str] = {}
+    for row in rows[start:]:
+        if len(row) >= 2 and row[0].strip() and row[1].strip():
+            synonyms[row[0].strip().lower()] = row[1].strip().lower()
+    return synonyms
+
+
+def find_synonym_cycles(synonyms: Mapping[str, str]) -> list[tuple[str, ...]]:
+    """Acha os ciclos de sinônimos, como medicamento -> remédio -> medicamento.
+
+    O ``Preprocessor`` segue cada cadeia até repetir uma forma. Num ciclo, cada
+    forma volta a si mesma e fica com o próprio lema, sem unificação.
+
+    Args:
+        synonyms: forma canônica de cada variante.
+
+    Returns:
+        Cada ciclo uma vez, a partir da menor forma e na ordem das setas. A
+        forma que aponta para si mesma não conta.
+    """
+    cycles: list[tuple[str, ...]] = []
+    in_cycle: set[str] = set()
+    for start in sorted(synonyms):
+        path: list[str] = []
+        position: dict[str, int] = {}
+        current = start
+        while (
+            current in synonyms and current not in position
+            and current not in in_cycle
+        ):
+            position[current] = len(path)
+            path.append(current)
+            current = synonyms[current]
+        if current not in position:
+            continue
+        cycle = path[position[current]:]
+        in_cycle.update(cycle)
+        if len(cycle) >= MIN_CYCLE_LEN:
+            first = cycle.index(min(cycle))
+            cycles.append(tuple(cycle[first:] + cycle[:first]))
+    return sorted(cycles)
+
+
+def check_synonym_cycles(
+    name: str, synonyms: Mapping[str, str], evidence: str,
+) -> list[Check]:
+    """Avisa quando os sinônimos formam ciclo, que o pipeline não unifica.
+
+    Args:
+        name: nome do arquivo de sinônimos, para a mensagem.
+        synonyms: forma canônica de cada variante, como em ``parse_synonyms``.
+        evidence: caminho exibido como evidência.
+
+    Returns:
+        Um AVISO por ciclo. Lista vazia quando não há ciclo.
+    """
+    return [
+        Check(
+            GROUP_CONFIG, Level.WARN,
+            f"{name}: os sinônimos formam ciclo "
+            f"({CYCLE_ARROW.join((*cycle, cycle[0]))}). O pipeline não unifica "
+            "as formas do ciclo. Escolha uma forma canônica e aponte as outras "
+            "para ela.",
+            evidence, ("preparacao",),
+        )
+        for cycle in find_synonym_cycles(synonyms)
+    ]
 
 
 def check_corpus(facts: CorpusFacts | None) -> list[Check]:

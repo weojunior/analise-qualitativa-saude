@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from .corpus import Uci
 from .lexique import Lexique
 from .preprocess import Preprocessor
-from .tokenize import tokenize
+from .tokenize import normalize_text, tokenize
 
 #: Janela de contexto (tokens à esquerda/direita) padrão.
 DEFAULT_WINDOW: int = 6
@@ -41,7 +41,7 @@ def concordance(
     mode='exact'  -> casa a forma exata (minúscula, com acento).
     """
     pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
-    query_norm = query.lower().strip()
+    query_norm = normalize_text(query).lower().strip()
     target = pre.lemma(query_norm) if mode == "lemma" else query_norm
 
     lines: list[KwicLine] = []

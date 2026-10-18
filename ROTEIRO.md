@@ -142,6 +142,9 @@ Parâmetros úteis do `run_prepare`:
 padrão 3), `--no-adverbs` (advérbios como suplementares), `--synonyms arq.csv`
 (unificar variantes), `--expressions arq.txt` (preservar expressões multipalavra),
 `--keep-all-speakers` (não filtrar turnos, ver adaptação adiante).
+As formas de um ciclo de sinônimos (medicamento→remédio→medicamento) ficam
+separadas. O `run_doctor.py` e a checagem do `run_all.py` avisam quando o
+`config_med/synonyms.csv` tem um.
 
 ## Passo 3. Rodar a análise
 

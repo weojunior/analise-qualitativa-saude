@@ -159,7 +159,9 @@ sem convergir. Quando isso acontece, o console e o `simi_comparison.json`
 
 Na preparação (`run_prepare.py`):
 - `--stopwords arq.txt` lista própria de palavras a ignorar (uma por linha)
-- `--synonyms arq.csv` unificar variantes (`variante,canonico`; ex.: medicamento→remédio)
+- `--synonyms arq.csv` unificar variantes (`variante,canonico`; ex.: medicamento→remédio).
+  As formas de um ciclo (medicamento→remédio→medicamento) ficam separadas, e o
+  `run_doctor.py` avisa quando o `config_med/synonyms.csv` tem um.
 - `--expressions arq.txt` preservar expressões multipalavra (ex.: `dor abdominal`)
 - `--no-adverbs` tratar advérbios como suplementares
 - `--unknown-supplementary` ignorar formas fora do léxico
@@ -468,7 +470,9 @@ aparecem como pulados quando o pacote falta.
 - Tokenização única Unicode (sem o defeito `[À-ÿ]` que incluía × e ÷).
 - Texto e arquivos de configuração normalizados em NFKC antes da tokenização.
   Acento decomposto, ligadura de PDF ("ﬁ"), ordinal ("1ª") e sobrescrito
-  ("m²") deixam de gerar formas falsas.
+  ("m²") deixam de gerar formas falsas. A consulta do KWIC e da árvore de
+  palavras e o léxico do `--lexicon` do sentimento passam pela mesma
+  normalização.
 - Palavras unidas por sublinhado no corpus ("bem_estar") ficam inteiras, como
   no IRaMuTeQ.
 - Arquivos de configuração: BOM ignorado, sinônimos com ponto e vírgula (CSV
@@ -506,7 +510,9 @@ aparecem como pulados quando o pacote falta.
 
 As correções de tokenização de outubro de 2026 (NFKC, sublinhado, arquivos de
 configuração e prefixo de anonimização) mudam o resultado de corpus que tenha
-esses casos. A segmentação de 16/10/2026 muda as UCEs de qualquer corpus e,
+esses casos. A mesma normalização na consulta do KWIC e da árvore de palavras e
+no léxico do sentimento muda só consulta ou léxico com esses caracteres. A
+segmentação de 16/10/2026 muda as UCEs de qualquer corpus e,
 com elas, a CHD, a AFC, as especificidades, a similitude, a LDA e a nuvem. As
 correções da leitura do corpus não mudam o resultado de corpus que já era lido
 sem erro, salvo em três casos: o .docx com tabela ganha o texto dela, o .md com
