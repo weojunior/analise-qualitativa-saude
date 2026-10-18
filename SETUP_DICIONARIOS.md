@@ -29,6 +29,10 @@ Se nem a variável nem a flag forem definidas, o pipeline procura em
 `../extracted/internal/dictionaries` relativo ao script, e falha com
 `LexiqueError` se não encontrar.
 
+O `lexique_<lang>.txt` e o `key.cfg` são obrigatórios, e sem qualquer um dos
+dois a preparação para com `LexiqueError`. Sem o `expression_<lang>.txt`, as
+expressões multipalavra do IRaMuTeQ não são aplicadas, e o diagnóstico avisa.
+
 ## Rscripts do IRaMuTeQ (CHD e distância de Labbé)
 
 Duas etapas reaproveitam scripts R do IRaMuTeQ, que ficam na pasta `Rscripts` da

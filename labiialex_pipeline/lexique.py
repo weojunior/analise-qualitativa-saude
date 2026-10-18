@@ -7,6 +7,8 @@ O IRaMuTeQ usa três recursos por idioma (diretório ``dictionaries``):
   adjetivo, advérbio) ou 2 (forma suplementar: artigos, preposições, pronomes).
 * ``expression_<lang>.txt`` -- tab-separado: ``expressão composta  forma_unica``.
 
+O léxico e o ``key.cfg`` são obrigatórios. O arquivo de expressões é opcional.
+
 A Classificação Hierárquica Descendente de Reinert e a AFC operam apenas sobre
 as formas ATIVAS (chave 1), acima de uma frequência mínima.
 """
@@ -112,13 +114,24 @@ class Lexique:
     # ------------------------------------------------------------------ load
     @classmethod
     def load(cls, dictionaries_dir: Path, lang: str = "pt") -> "Lexique":
-        """Carrega lexique_<lang>.txt, key.cfg e expression_<lang>.txt."""
+        """Carrega lexique_<lang>.txt, key.cfg e expression_<lang>.txt.
+
+        Raises:
+            LexiqueError: sem o léxico, com o léxico vazio ou sem o key.cfg.
+                Sem o key.cfg, o fallback por família tornaria ativos tipos que
+                ele marca como suplementares (adj_num, sw).
+        """
         dictionaries_dir = Path(dictionaries_dir)
         lex_path = dictionaries_dir / f"lexique_{lang}.txt"
         key_path = dictionaries_dir / "key.cfg"
         expr_path = dictionaries_dir / f"expression_{lang}.txt"
         if not lex_path.exists():
             raise LexiqueError(f"Léxico não encontrado: {lex_path}")
+        if not key_path.exists():
+            raise LexiqueError(
+                f"key.cfg não encontrado: {key_path}. Ele separa as formas "
+                "ativas das suplementares."
+            )
 
         forms = cls._load_forms(lex_path)
         keys = cls._load_keys(key_path)
@@ -145,8 +158,6 @@ class Lexique:
 
     @staticmethod
     def _load_keys(path: Path) -> dict[str, int]:
-        if not path.exists():
-            return {}
         parser = configparser.ConfigParser()
         parser.read(path, encoding="utf-8")
         keys: dict[str, int] = {}

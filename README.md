@@ -74,6 +74,24 @@ file,grupo,papel
 G1_mae01.txt,G1,mae
 ```
 
+O nome do arquivo sem a extensão identifica o documento e começa o id de cada
+UCE. Dois arquivos com o mesmo nome base (`g1.txt` e `g1.md`, ou um no topo e
+outro dentro do .zip) e nome com `;` ou quebra de linha param a preparação com
+a lista dos arquivos a renomear. Na planilha, vale o mesmo para a coluna de id.
+
+Ficam fora da leitura, no topo da pasta e dentro do .zip, os arquivos
+`metadata*` e os que o sistema cria. São os ocultos, como os `._nome` que o
+macOS grava em pendrive e a pasta `__MACOSX` do .zip, e a trava `~$nome.docx`
+que o Word mantém enquanto o documento está aberto. Um arquivo que o leitor
+não abre, como um .docx corrompido, para a preparação com o nome dele.
+
+Os .txt e .md, o `metadata.csv` e as planilhas .csv e .tsv podem estar em
+UTF-8, em cp1252 (Excel no Windows) ou em UTF-16 e UTF-32 com BOM ("Texto
+Unicode" do Excel). Arquivo com bytes nulos e sem BOM para a preparação, e
+basta salvá-lo de novo em UTF-8. O Mac Roman é lido como cp1252 e troca os
+acentos, então salve esses arquivos em UTF-8. No .docx, o texto das tabelas
+entra na ordem do documento (ver "Limitações conhecidas").
+
 O repositório traz o corpus sintético `corpus_synth` (três classes plantadas) para
 teste. A preparação também exporta o corpus limpo em `corpus_iramuteq.txt`, no
 formato de texto do IRaMuTeQ (linhas `**** *variavel_modalidade`).
@@ -146,6 +164,17 @@ Na preparação (`run_prepare.py`):
 - `--no-adverbs` tratar advérbios como suplementares
 - `--unknown-supplementary` ignorar formas fora do léxico
 - `--min-token-len N` tamanho mínimo de token
+- O filtro de turnos vem ligado e tira as falas de moderador, mediador,
+  palestrante, entrevistador, facilitador, pesquisador, coordenador e
+  apresentador. `--drop-speakers` troca a lista (nomes separados por vírgula,
+  que casam com o começo do rótulo sem diferenciar caixa) e
+  `--keep-all-speakers` desliga o filtro. Um começo de linha "Nome: " só é
+  rótulo quando tem uma palavra ("Mãe:"), tem número ("Participante 6:") ou
+  casa com um falante da lista ("Pesquisadora Ana:"). A fala relatada ("Ela me
+  disse: come tudo.") fica no texto. O rótulo de várias palavras sem número e
+  fora da lista ("Dona Maria:") também não abre turno, então a linha fica no
+  turno anterior e sai junto com ele quando esse turno é de um falante a
+  descartar. Numere esses rótulos ("Dona Maria 1:") ou ponha-os na lista.
 - Segmenta cada documento em UCEs como o IRaMuTeQ (ver "Segmentação em UCEs
   (Parte 1)").
 - Imprime um **diagnóstico** (nº de UCEs, % de formas ativas, hapax, % retido,
@@ -459,12 +488,25 @@ aparecem como pulados quando o pacote falta.
 - Segmentação em UCEs com o corte do IRaMuTeQ (ver "Segmentação em UCEs
   (Parte 1)"). Antes, as sentenças se juntavam até passar de `--uce-size` tokens, sem
   teto, e texto sem pontuação virava uma UCE só.
+- Leitura do corpus, corrigida na parte 4 dos testes do núcleo. O `key.cfg`
+  passa a ser obrigatório. Os arquivos do sistema e os `metadata*` ficam fora
+  também no .zip, e nome base repetido para a preparação. UTF-16 e UTF-32 são
+  lidos pelo BOM, e o cp1252 vale também no `metadata.csv` e nas planilhas. O
+  Markdown mantém o sublinhado no meio da palavra, e as tabelas do .docx entram
+  no texto. O mínimo de 4 UCEs vale depois de tirar as vazias, a chave com
+  espaço sai com hífen no `corpus_iramuteq.txt`, e os nomes de
+  `--drop-speakers` são lidos como texto, não como expressão regular.
 
 As correções de tokenização de outubro de 2026 (NFKC, sublinhado, arquivos de
 configuração e prefixo de anonimização) mudam o resultado de corpus que tenha
 esses casos. A segmentação de 16/10/2026 muda as UCEs de qualquer corpus e,
-com elas, a CHD, a AFC, as especificidades, a similitude, a LDA e a nuvem. Para
-reproduzir uma análise anterior, rode o commit em que ela foi feita.
+com elas, a CHD, a AFC, as especificidades, a similitude, a LDA e a nuvem. As
+correções da leitura do corpus não mudam o resultado de corpus que já era lido
+sem erro, salvo em três casos: o .docx com tabela ganha o texto dela, o .md com
+sublinhado no meio da palavra mantém a palavra inteira, e a linha que começa
+com várias palavras sem número e dois-pontos (fala relatada, ou rótulo como
+"Dona Maria:") deixa de abrir turno e passa a fazer parte do turno anterior.
+Para reproduzir uma análise anterior, rode o commit em que ela foi feita.
 
 ## Limitações conhecidas (ler antes de publicar)
 
@@ -500,6 +542,13 @@ reproduzir uma análise anterior, rode o commit em que ela foi feita.
 - Com a segmentação do IRaMuTeQ, uma lista de stopwords agressiva pode
   colapsar a CHD (ver o passo 2 do `ROTEIRO.md`). Confira a
   `mediana_formas_retidas_por_uce` e os tamanhos das classes.
+- O texto de tabela do .docx entra na ordem do documento, uma linha de
+  texto por linha da tabela, com as células separadas por espaço. O filtro de
+  turnos só vê o falante da tabela quando a célula do nome termina em
+  dois-pontos ("Mãe 1:"). Com uma coluna só com o nome ("Mãe 1"), a linha da
+  tabela fica no turno anterior e sai junto com ele quando esse turno é de um
+  falante a descartar. Confira as transcrições em tabela ou prepare-as com
+  `--keep-all-speakers`.
 
 ## Licença e créditos
 

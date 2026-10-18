@@ -39,31 +39,6 @@ DECOUPERLIST_CUTS = Path(__file__).parent / "fixtures" / "decouperlist" / "corte
 #: Texto de cada unidade da fixture de cortes: palavra e número.
 CUT_UNIT_TEXT = {"w": "criança", "0": "7"}
 
-DUPLICATE_ID_REASON = (
-    "Defeito 4: arquivos com o mesmo nome base viram UCIs com o mesmo id, e o "
-    "R para no row.names duplicado do dtm.csv."
-)
-MACOS_FILES_REASON = (
-    "Defeito 5: os arquivos ._ e a pasta __MACOSX que o Mac cria entram como "
-    "documentos de bytes binários."
-)
-WORD_LOCK_REASON = (
-    "Defeito 6: o arquivo de trava do Word (~$) derruba a importação com "
-    "exceção do python-docx, fora da exceção do projeto."
-)
-ZIP_METADATA_REASON = (
-    "Defeito 7: dentro do .zip só 'metadata.csv' exato fica fora, e outro "
-    "metadata* vira documento. No topo, qualquer metadata* fica fora."
-)
-CP1252_METADATA_REASON = (
-    "Defeito 9: o metadata.csv salvo pelo Excel em cp1252 quebra com "
-    "UnicodeDecodeError, embora os .txt aceitem cp1252."
-)
-EXPORT_KEY_REASON = (
-    "Defeito 13: a chave da variável com espaço quebra a linha de estrelas do "
-    "IRaMuTeQ, porque só o valor troca espaço por hífen."
-)
-
 
 @pytest.fixture
 def lexique() -> Lexique:
@@ -188,6 +163,32 @@ def test_import_directory_cleans_artifacts_and_filters_speakers(
     assert unfiltered[0].text == " : Como foi?\n : Foi bom .\n"
 
 
+@pytest.mark.parametrize(
+    ("name_cell", "expected"),
+    [("Mãe 1:", "Comeu bem."), ("Mãe 1", "")],
+    ids=["nome-com-dois-pontos", "so-o-nome"],
+)
+def test_import_directory_speaker_filter_inside_docx_table(
+    tmp_path: Path, name_cell: str, expected: str
+) -> None:
+    # Arrange: a fala da mãe está numa tabela depois da pergunta do moderador
+    import docx
+
+    folder = _corpus(tmp_path / "c", {})
+    document = docx.Document()
+    document.add_paragraph("Moderador: Como foi?")
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = name_cell
+    table.cell(0, 1).text = "Comeu bem."
+    document.save(folder / "g1.docx")
+
+    # Act
+    ucis = import_directory(folder, drop_speakers=["moderador"])
+
+    # Assert: sem os dois-pontos, a linha fica no turno do moderador e sai junto
+    assert ucis[0].text == expected
+
+
 def test_import_directory_expands_zip_recursively(tmp_path: Path) -> None:
     # Arrange
     folder = _corpus(tmp_path / "c", {})
@@ -306,7 +307,6 @@ def test_import_directory_metadata_delimiter_follows_majority(
         import_directory(folder)
 
 
-@pytest.mark.xfail(strict=True, reason=CP1252_METADATA_REASON)
 def test_import_directory_reads_cp1252_metadata(tmp_path: Path) -> None:
     # Arrange
     meta = "file;grupo\na.txt;mães\n".encode("cp1252")
@@ -317,6 +317,28 @@ def test_import_directory_reads_cp1252_metadata(tmp_path: Path) -> None:
 
     # Assert
     assert ucis[0].variables == {"grupo": "mães"}
+
+
+def test_import_directory_reads_utf16_metadata(tmp_path: Path) -> None:
+    # Arrange
+    meta = "file;grupo\r\na.txt;mães\r\n".encode("utf-16")
+    folder = _corpus(tmp_path / "c", {"a.txt": "Um.", "metadata.csv": meta})
+
+    # Act
+    ucis = import_directory(folder)
+
+    # Assert
+    assert ucis[0].variables == {"grupo": "mães"}
+
+
+def test_import_directory_metadata_with_null_bytes_raises(tmp_path: Path) -> None:
+    # Arrange
+    meta = "file;grupo\na.txt;G1\n".encode("utf-16-le")
+    folder = _corpus(tmp_path / "c", {"a.txt": "Um.", "metadata.csv": meta})
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match=r"metadata\.csv tem bytes nulos"):
+        import_directory(folder)
 
 
 # ------------------------------------------------------------------ defeitos
@@ -330,9 +352,11 @@ def test_import_directory_reads_cp1252_metadata(tmp_path: Path) -> None:
         pytest.param({}, {"a/g1.txt": "Um.", "b/g1.txt": "Dois."},
                      id="subpastas-do-zip"),
         pytest.param({"g1; mães.txt": "Um."}, None, id="ponto-e-virgula"),
+        pytest.param({"g1\nmães.txt": "Um."}, None, id="quebra-de-linha"),
+        pytest.param({"g1.txt": "Um.", "r.csv": "id;texto\ng1;Dois.\n"}, None,
+                     id="linha-de-planilha"),
     ],
 )
-@pytest.mark.xfail(strict=True, reason=DUPLICATE_ID_REASON)
 def test_import_directory_rejects_ambiguous_document_ids(
     tmp_path: Path, files: dict[str, str], zip_members: dict[str, str] | None
 ) -> None:
@@ -354,9 +378,10 @@ def test_import_directory_rejects_ambiguous_document_ids(
         pytest.param({"g1.txt": "Um.", "._g1.txt": b"\x00\x05\x16\x07\x00"}, None,
                      id="appledouble-no-topo"),
         pytest.param({"g1.txt": "Um.", ".oculto.txt": "Lixo."}, None, id="oculto"),
+        pytest.param({"g1.txt": "Um."}, {".git/x.txt": "Lixo."},
+                     id="pasta-oculta-no-zip"),
     ],
 )
-@pytest.mark.xfail(strict=True, reason=MACOS_FILES_REASON)
 def test_import_directory_ignores_macos_files(
     tmp_path: Path, files: dict[str, str | bytes], zip_members: dict[str, bytes] | None
 ) -> None:
@@ -373,7 +398,6 @@ def test_import_directory_ignores_macos_files(
 
 
 @pytest.mark.parametrize("inside_zip", [False, True], ids=["topo", "zip"])
-@pytest.mark.xfail(strict=True, reason=WORD_LOCK_REASON)
 def test_import_directory_ignores_word_lock_file(
     tmp_path: Path, inside_zip: bool
 ) -> None:
@@ -392,7 +416,6 @@ def test_import_directory_ignores_word_lock_file(
     assert [uci.uci_id for uci in ucis] == ["g1"]
 
 
-@pytest.mark.xfail(strict=True, reason=WORD_LOCK_REASON)
 def test_import_directory_corrupt_docx_raises_corpus_error(tmp_path: Path) -> None:
     # Arrange
     folder = _corpus(tmp_path / "c", {"g1.docx": b"isto nao e um docx"})
@@ -403,7 +426,6 @@ def test_import_directory_corrupt_docx_raises_corpus_error(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize("name", ["METADATA.csv", "metadata_v2.csv"])
-@pytest.mark.xfail(strict=True, reason=ZIP_METADATA_REASON)
 def test_import_directory_ignores_metadata_inside_zip(
     tmp_path: Path, name: str
 ) -> None:
@@ -416,6 +438,23 @@ def test_import_directory_ignores_metadata_inside_zip(
 
     # Assert
     assert [uci.uci_id for uci in ucis] == ["g1"]
+
+
+def test_import_directory_repeated_id_lists_every_source(tmp_path: Path) -> None:
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"g1.txt": "Um.", "g2.txt": "Dois."})
+    _zip(folder / "lote.zip", {"sub/g1.md": "Três.", "g3.txt": "Quatro."})
+
+    # Act
+    with pytest.raises(CorpusImportError) as caught:
+        import_directory(folder)
+
+    # Assert: só o id repetido aparece, com os dois arquivos
+    message = str(caught.value)
+    assert "g1.txt" in message
+    assert "lote.zip/sub/g1.md" in message
+    assert "g2" not in message
+    assert "g3" not in message
 
 
 # ------------------------------------------------------------- segment_uces
@@ -669,10 +708,9 @@ def test_export_iramuteq_corpus_writes_star_lines(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason=EXPORT_KEY_REASON)
 def test_export_iramuteq_corpus_replaces_space_in_key(tmp_path: Path) -> None:
-    # Arrange
-    ucis = [Uci("a", {"faixa etaria": "30 a 40"}, "Texto.")]
+    # Arrange: espaço nas bordas da chave sai, como no valor
+    ucis = [Uci("a", {" faixa etaria ": "30 a 40"}, "Texto.")]
 
     # Act
     path = export_iramuteq_corpus(ucis, tmp_path / "corpus.txt")

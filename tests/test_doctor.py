@@ -353,10 +353,13 @@ def _rscript_hashes(**overrides: str | None) -> dict[str, str | None]:
     return hashes
 
 
-def test_check_resources_missing_lexique_fails_every_step() -> None:
-    # Arrange
+@pytest.mark.parametrize("name", ["lexique_pt.txt", "key.cfg"])
+def test_check_resources_missing_required_dictionary_fails_every_step(
+    name: str,
+) -> None:
+    # Arrange: o Lexique.load para sem qualquer um dos dois
     folder = ResolvedDir(Path("/d"), "LABIIALEX_DICT")
-    hashes = _dict_hashes(**{"lexique_pt.txt": None})
+    hashes = _dict_hashes(**{name: None})
 
     # Act
     checks = doctor.check_resources(
@@ -366,9 +369,7 @@ def test_check_resources_missing_lexique_fails_every_step() -> None:
 
     # Assert
     failed = [c for c in checks if c.level is Level.FAIL]
-    assert [(c.message.split()[0], c.steps) for c in failed] == [
-        ("lexique_pt.txt", ALL_STEPS),
-    ]
+    assert [(c.message.split()[0], c.steps) for c in failed] == [(name, ALL_STEPS)]
 
 
 def test_check_resources_missing_folder_marks_every_file() -> None:
@@ -434,17 +435,36 @@ def test_check_config_detects_encoding_problems(data: bytes, level: Level) -> No
 
 def test_collect_corpus_counts_by_format_without_reading(tmp_path: Path) -> None:
     # Arrange
-    for name in ("a.txt", "b.docx", "c.xyz", "metadata.csv", ".DS_Store", "._a.txt"):
+    names = ("a.txt", "b.docx", "c.xyz", "metadata.csv", ".DS_Store", "._a.txt",
+             "~$b.docx")
+    for name in names:
         (tmp_path / name).write_bytes(b"")
     (tmp_path / "sub").mkdir()
 
     # Act
     facts = doctor._collect_corpus(tmp_path)
 
-    # Assert
-    assert facts.suffix_counts == {".txt": 2, ".docx": 1}
-    assert (facts.unsupported, facts.hidden_accepted, facts.subdirs) == (1, 1, 1)
+    # Assert: os arquivos do sistema não contam como documento
+    assert facts.suffix_counts == {".txt": 1, ".docx": 1}
+    assert (facts.unsupported, facts.system_accepted, facts.subdirs) == (1, 2, 1)
     assert facts.has_metadata
+
+
+def test_check_corpus_system_files_will_be_ignored(tmp_path: Path) -> None:
+    # Arrange
+    facts = CorpusFacts(
+        tmp_path, exists=True, is_dir=True, suffix_counts={".txt": 1},
+        system_accepted=2,
+    )
+
+    # Act
+    checks = doctor.check_corpus(facts)
+
+    # Assert
+    warned = [c.message for c in checks if c.level is Level.WARN]
+    assert len(warned) == 1
+    assert "2 arquivo(s) do sistema" in warned[0]
+    assert "serão ignorados" in warned[0]
 
 
 def test_check_corpus_without_accepted_files_fails(tmp_path: Path) -> None:
@@ -632,6 +652,15 @@ def test_suffixes_match_readers() -> None:
     assert doctor.SINGLE_DOC_SUFFIXES == readers.SINGLE_DOC_SUFFIXES
     assert doctor.SPREADSHEET_SUFFIXES == readers.SPREADSHEET_SUFFIXES
     assert doctor.ARCHIVE_SUFFIXES == readers.ARCHIVE_SUFFIXES
+
+
+def test_corpus_file_criteria_match_readers() -> None:
+    # Arrange
+    from labiialex_pipeline import readers
+
+    # Assert
+    assert doctor.SYSTEM_FILE_PREFIXES == readers.SYSTEM_FILE_PREFIXES
+    assert doctor.METADATA_PREFIX == readers.METADATA_PREFIX
 
 
 def test_requirements_packages_match_package_steps() -> None:

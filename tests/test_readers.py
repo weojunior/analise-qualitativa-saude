@@ -11,6 +11,7 @@ os defeitos achados em 16/10/2026. A correção remove a marca.
 
 from __future__ import annotations
 
+import codecs
 import zipfile
 from pathlib import Path
 
@@ -19,29 +20,6 @@ import pytest
 from labiialex_pipeline import readers
 from labiialex_pipeline.errors import CorpusImportError
 
-UTF16_REASON = (
-    "Defeito 8: texto em UTF-16 passa como cp1252 e vira bytes nulos, e o erro "
-    "de decodificação nunca dispara, porque o latin-1 aceita qualquer byte."
-)
-CP1252_CSV_REASON = (
-    "Defeito 9: planilha .csv em cp1252 quebra com UnicodeDecodeError, embora "
-    "os .txt aceitem cp1252."
-)
-MARKDOWN_UNDERSCORE_REASON = (
-    "Defeito 10: o markdown tira o sublinhado no meio da palavra, contra o PR "
-    "#30, que manteve 'bem_estar' inteiro."
-)
-SPEAKER_PATTERN_REASON = (
-    "Defeito 14: o padrão de --drop-speakers não é escapado, e caractere de "
-    "expressão regular quebra com re.error."
-)
-SPEAKER_LABEL_REASON = (
-    "Defeito 16: qualquer começo de linha com até 39 letras e ': ' vira rótulo "
-    "de falante, e as palavras antes dos dois-pontos somem do texto."
-)
-DOCX_TABLE_REASON = (
-    "Defeito 17: o texto das tabelas do .docx some sem aviso. O .odt lê tabela."
-)
 
 
 def _write(path: Path, content: str | bytes, encoding: str = "utf-8") -> Path:
@@ -143,6 +121,49 @@ def test_split_turns_ignores_non_labels(line: str) -> None:
     assert readers.split_turns(line) == [(None, line)]
 
 
+@pytest.mark.parametrize(
+    ("line", "patterns", "expected"),
+    [
+        ("Pesquisadora Ana: oi", ("pesquisador",), [("Pesquisadora Ana", "oi")]),
+        ("Pesquisadora Ana: oi", None, [(None, "Pesquisadora Ana: oi")]),
+        ("Mãe de G2: oi", None, [("Mãe de G2", "oi")]),
+        ("Ela me disse: come tudo.", ("moderador",),
+         [(None, "Ela me disse: come tudo.")]),
+        ("Dr.: oi", None, [("Dr.", "oi")]),
+    ],
+    ids=["varias-palavras-a-descartar", "varias-palavras-sem-padrao", "com-numero",
+         "fala-relatada", "uma-palavra"],
+)
+def test_split_turns_label_needs_one_word_number_or_pattern(
+    line: str, patterns: tuple[str, ...] | None,
+    expected: list[tuple[str | None, str]],
+) -> None:
+    # Act / Assert
+    assert readers.split_turns(line, patterns) == expected
+
+
+def test_filter_speaker_turns_drops_multiword_speaker_to_drop() -> None:
+    # Arrange
+    text = "Pesquisadora Ana: Como foi?\nMãe: Ela me disse: come tudo."
+
+    # Act
+    result = readers.filter_speaker_turns(text, readers.DEFAULT_DROP_SPEAKERS)
+
+    # Assert
+    assert result == ("Ela me disse: come tudo.", 1)
+
+
+def test_filter_speaker_turns_multiword_label_joins_previous_turn() -> None:
+    # Arrange: "Dona Maria" tem duas palavras, sem número e fora da lista
+    text = "Moderador: Como foi?\nDona Maria: Bem.\nMãe: Ótimo."
+
+    # Act
+    result = readers.filter_speaker_turns(text, readers.DEFAULT_DROP_SPEAKERS)
+
+    # Assert: a linha não abre turno e sai junto com o turno do moderador
+    assert result == ("Ótimo.", 1)
+
+
 def test_filter_speaker_turns_drops_default_speakers() -> None:
     # Arrange
     text = (
@@ -182,7 +203,6 @@ def test_default_drop_speakers() -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason=SPEAKER_PATTERN_REASON)
 def test_filter_speaker_turns_escapes_pattern() -> None:
     # Act
     result = readers.filter_speaker_turns("Mãe: oi", ["Dr.(a"])
@@ -191,7 +211,17 @@ def test_filter_speaker_turns_escapes_pattern() -> None:
     assert result == ("oi", 0)
 
 
-@pytest.mark.xfail(strict=True, reason=SPEAKER_LABEL_REASON)
+def test_filter_speaker_turns_pattern_dot_is_literal() -> None:
+    # Arrange
+    text = "Dr.: Bom dia.\nDra: Tudo bem.\nMãe: oi"
+
+    # Act
+    result = readers.filter_speaker_turns(text, ["dr."])
+
+    # Assert: o ponto casa só com ponto, e "Dra" fica
+    assert result == ("Tudo bem.\noi", 1)
+
+
 def test_filter_speaker_turns_keeps_reported_speech() -> None:
     # Arrange
     text = "Participante 1: Foi bom.\nEla me disse: come tudo."
@@ -233,7 +263,6 @@ def test_read_single_document_reads_mac_roman_as_cp1252(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("encoding", ["utf-16", "utf-32"])
-@pytest.mark.xfail(strict=True, reason=UTF16_REASON)
 def test_read_single_document_decodes_utf16_and_utf32_by_bom(
     tmp_path: Path, encoding: str
 ) -> None:
@@ -244,7 +273,26 @@ def test_read_single_document_decodes_utf16_and_utf32_by_bom(
     assert readers.read_single_document(path) == "a mãe comeu"
 
 
-@pytest.mark.xfail(strict=True, reason=UTF16_REASON)
+@pytest.mark.parametrize(
+    ("bom", "encoding"),
+    [
+        (codecs.BOM_UTF16_LE, "utf-16-le"),
+        (codecs.BOM_UTF16_BE, "utf-16-be"),
+        (codecs.BOM_UTF32_LE, "utf-32-le"),
+        (codecs.BOM_UTF32_BE, "utf-32-be"),
+    ],
+    ids=["utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"],
+)
+def test_read_single_document_decodes_both_byte_orders(
+    tmp_path: Path, bom: bytes, encoding: str
+) -> None:
+    # Arrange: o BOM do UTF-32 LE começa com o do UTF-16 LE
+    path = _write(tmp_path / "a.txt", bom + "a mãe\r\ncomeu".encode(encoding))
+
+    # Act / Assert: a quebra de linha \r\n vira \n, como no UTF-8
+    assert readers.read_single_document(path) == "a mãe\ncomeu"
+
+
 def test_read_single_document_rejects_null_bytes_without_bom(tmp_path: Path) -> None:
     # Arrange
     path = _write(tmp_path / "a.txt", "a mãe".encode("utf-16-le"))
@@ -252,6 +300,23 @@ def test_read_single_document_rejects_null_bytes_without_bom(tmp_path: Path) -> 
     # Act / Assert
     with pytest.raises(CorpusImportError, match="a.txt"):
         readers.read_single_document(path)
+
+
+def test_read_single_document_truncated_utf16_raises(tmp_path: Path) -> None:
+    # Arrange: BOM do UTF-16 com número ímpar de bytes depois dele
+    path = _write(tmp_path / "a.txt", codecs.BOM_UTF16_LE + b"a\x00m")
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="a.txt"):
+        readers.read_single_document(path)
+
+
+def test_read_single_document_translates_line_endings(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "a.txt", b"um\r\ndois\rtres\n")
+
+    # Act / Assert
+    assert readers.read_single_document(path) == "um\ndois\ntres\n"
 
 
 def test_read_single_document_strips_markdown(tmp_path: Path) -> None:
@@ -270,13 +335,32 @@ def test_read_single_document_strips_markdown(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason=MARKDOWN_UNDERSCORE_REASON)
 def test_read_single_document_keeps_underscore_inside_word(tmp_path: Path) -> None:
     # Arrange
     path = _write(tmp_path / "a.markdown", "O bem_estar da _criança_.")
 
     # Act / Assert
     assert readers.read_single_document(path) == "O bem_estar da criança."
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("__forte__ e _leve_", "forte e leve"),
+        ("bem_ estar e bem _estar", "bem estar e bem estar"),
+        ("dose_2 e dupla__junção", "dose_2 e dupla__junção"),
+        ("_a_b_", "a_b"),
+    ],
+    ids=["enfase", "borda-de-palavra", "meio-da-palavra", "enfase-com-meio"],
+)
+def test_read_single_document_drops_only_emphasis_underscores(
+    tmp_path: Path, text: str, expected: str
+) -> None:
+    # Arrange
+    path = _write(tmp_path / "a.md", text)
+
+    # Act / Assert: a sequência de sublinhados sai inteira ou fica inteira
+    assert readers.read_single_document(path) == expected
 
 
 def test_read_single_document_reads_docx_paragraphs(tmp_path: Path) -> None:
@@ -296,7 +380,6 @@ def test_read_single_document_reads_docx_paragraphs(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason=DOCX_TABLE_REASON)
 def test_read_single_document_reads_docx_tables_in_order(tmp_path: Path) -> None:
     # Arrange
     import docx
@@ -312,6 +395,26 @@ def test_read_single_document_reads_docx_tables_in_order(tmp_path: Path) -> None
     # Act / Assert
     assert readers.read_single_document(tmp_path / "a.docx") == (
         "Antes.\nMãe 1 Ela comeu bem.\nDepois."
+    )
+
+
+def test_read_single_document_reads_docx_merged_cells_once(tmp_path: Path) -> None:
+    # Arrange: célula mesclada na horizontal e na vertical, célula com dois
+    # parágrafos e célula vazia
+    import docx
+
+    document = docx.Document()
+    table = document.add_table(rows=2, cols=3)
+    table.cell(0, 0).merge(table.cell(0, 1)).text = "Mãe 1"
+    table.cell(0, 2).merge(table.cell(1, 2)).text = "lateral"
+    table.cell(1, 0).text = ""
+    table.cell(1, 1).text = "comeu"
+    table.cell(1, 1).add_paragraph("bem.")
+    document.save(tmp_path / "a.docx")
+
+    # Act / Assert: cada célula uma vez, na primeira linha que ocupa
+    assert readers.read_single_document(tmp_path / "a.docx") == (
+        "Mãe 1 lateral\ncomeu bem."
     )
 
 
@@ -353,6 +456,80 @@ def test_read_single_document_reads_pdf_text(tmp_path: Path) -> None:
 
     # Assert
     assert text.strip() == "A mãe comeu (bem)."
+
+
+@pytest.mark.parametrize(
+    ("suffix", "module"),
+    [(".docx", "docx"), (".odt", "odf"), (".pdf", "pdfminer")],
+)
+@pytest.mark.parametrize(
+    "content",
+    [b"isto nao e um documento", b"", b"PK\x03\x04 truncado"],
+    ids=["texto", "vazio", "zip-truncado"],
+)
+def test_read_single_document_corrupt_file_raises_corpus_error(
+    tmp_path: Path, suffix: str, module: str, content: bytes
+) -> None:
+    # Arrange
+    pytest.importorskip(module)
+    path = _write(tmp_path / f"g1{suffix}", content)
+
+    # Act / Assert: a exceção do leitor vira a do projeto, com o nome do arquivo
+    with pytest.raises(CorpusImportError, match=f"g1\\{suffix}"):
+        readers.read_single_document(path)
+
+
+def test_read_single_document_docx_without_document_part_raises(
+    tmp_path: Path,
+) -> None:
+    # Arrange: .zip válido sem as partes de um .docx
+    path = tmp_path / "g1.docx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("x.txt", "oi")
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="g1.docx"):
+        readers.read_single_document(path)
+
+
+@pytest.mark.parametrize(
+    "content", [b"isto nao e uma planilha", b""], ids=["texto", "vazio"]
+)
+def test_read_spreadsheet_corrupt_xlsx_raises_corpus_error(
+    tmp_path: Path, content: bytes
+) -> None:
+    # Arrange
+    pytest.importorskip("openpyxl")
+    path = _write(tmp_path / "r.xlsx", content)
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="r.xlsx"):
+        readers.read_spreadsheet(path)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("g1.txt", False),
+        (".oculto.txt", True),
+        ("._g1.txt", True),
+        ("~$g1.docx", True),
+        ("g1~$.docx", False),
+    ],
+)
+def test_is_system_file(name: str, expected: bool) -> None:
+    # Act / Assert
+    assert readers.is_system_file(name) is expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("metadata.csv", True), ("METADATA.csv", True), ("metadata_v2.xlsx", True),
+     ("metadados.csv", False), ("g1_metadata.csv", False)],
+)
+def test_is_metadata_file(name: str, expected: bool) -> None:
+    # Act / Assert
+    assert readers.is_metadata_file(name) is expected
 
 
 def test_read_single_document_unsupported_suffix_raises(tmp_path: Path) -> None:
@@ -454,13 +631,41 @@ def test_read_spreadsheet_header_only_raises(tmp_path: Path) -> None:
         readers.read_spreadsheet(path)
 
 
-@pytest.mark.xfail(strict=True, reason=CP1252_CSV_REASON)
 def test_read_spreadsheet_reads_cp1252_csv(tmp_path: Path) -> None:
     # Arrange
     path = _write(tmp_path / "r.csv", "id;texto\nr1;mãe comeu\n", encoding="cp1252")
 
     # Act / Assert
     assert readers.read_spreadsheet(path) == [("r1", {}, "mãe comeu")]
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-8-sig"])
+def test_read_spreadsheet_reads_csv_with_bom(tmp_path: Path, encoding: str) -> None:
+    # Arrange: "Texto Unicode" do Excel grava UTF-16 com BOM e tab
+    content = "id\ttexto\r\nr1\t\"mãe\r\ncomeu\"\r\n"
+    path = _write(tmp_path / "r.tsv", content, encoding=encoding)
+
+    # Act / Assert: a quebra de linha dentro das aspas fica como está
+    assert readers.read_spreadsheet(path) == [("r1", {}, "mãe\r\ncomeu")]
+
+
+def test_read_spreadsheet_reads_csv_with_cr_line_endings(tmp_path: Path) -> None:
+    # Arrange: o "CSV (Macintosh)" do Excel termina as linhas só com \r
+    path = _write(tmp_path / "r.csv", b"id,texto\rr1,\"ela\rcomeu\"\rr2,oi\r")
+
+    # Act / Assert
+    assert readers.read_spreadsheet(path) == [
+        ("r1", {}, "ela\rcomeu"), ("r2", {}, "oi"),
+    ]
+
+
+def test_read_spreadsheet_csv_with_null_bytes_raises(tmp_path: Path) -> None:
+    # Arrange
+    path = _write(tmp_path / "r.csv", "id;texto\nr1;oi\n".encode("utf-16-le"))
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="r.csv"):
+        readers.read_spreadsheet(path)
 
 
 # ------------------------------------------------------------ expand_archive
@@ -471,7 +676,8 @@ def test_expand_archive_returns_supported_files_sorted(tmp_path: Path) -> None:
     archive = tmp_path / "lote.zip"
     with zipfile.ZipFile(archive, "w") as handle:
         for name in ("b.txt", "a/c.docx", "d.doc", "metadata.csv", "e/metadata.csv",
-                     "f.xlsx"):
+                     "f.xlsx", "e/Metadata_v2.csv", "__MACOSX/a/._c.docx",
+                     "~$b.docx", ".x/g.txt", "a/.h.txt"):
             handle.writestr(name, "x")
     dest = tmp_path / "dest"
     dest.mkdir()
@@ -479,7 +685,18 @@ def test_expand_archive_returns_supported_files_sorted(tmp_path: Path) -> None:
     # Act
     files = readers.expand_archive(archive, dest)
 
-    # Assert: metadata.csv fica fora em qualquer subpasta
+    # Assert: metadata* e arquivos do sistema ficam fora em qualquer subpasta
     assert [path.relative_to(dest).as_posix() for path in files] == [
         "a/c.docx", "b.txt", "f.xlsx",
     ]
+
+
+def test_expand_archive_corrupt_zip_raises_corpus_error(tmp_path: Path) -> None:
+    # Arrange
+    archive = _write(tmp_path / "lote.zip", b"PK\x03\x04 truncado")
+    dest = tmp_path / "dest"
+    dest.mkdir()
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="lote.zip"):
+        readers.expand_archive(archive, dest)

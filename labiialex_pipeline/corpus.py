@@ -28,8 +28,11 @@ from .readers import (
     SINGLE_DOC_SUFFIXES,
     SPREADSHEET_SUFFIXES,
     clean_transcription_artifacts,
+    decode_text,
     expand_archive,
     filter_speaker_turns,
+    is_metadata_file,
+    is_system_file,
     read_single_document,
     read_spreadsheet,
 )
@@ -76,6 +79,10 @@ DOCX_SUFFIXES: tuple[str, ...] = (".docx",)
 #: Codificações tentadas ao ler .txt, em ordem.
 _ENCODINGS: tuple[str, ...] = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
 
+#: Caracteres que quebram o dtm.csv (separador e fim de linha) se entram no id
+#: do documento, que é o começo do id de cada UCE.
+_FORBIDDEN_ID_CHARS: tuple[str, ...] = (";", "\n", "\r")
+
 
 @dataclass
 class Uce:
@@ -113,11 +120,12 @@ class Uci:
 
 def _load_metadata(corpus_dir: Path) -> dict[str, dict[str, str]]:
     """Lê metadata.csv tolerando o que apps de planilha costumam fazer:
-    separador vírgula ou ponto e vírgula e linhas-lixo antes do cabeçalho."""
+    separador vírgula ou ponto e vírgula, linhas-lixo antes do cabeçalho e as
+    codificações dos .txt (cp1252 do Excel no Windows, UTF-16 com BOM)."""
     meta_path = corpus_dir / "metadata.csv"
     if not meta_path.exists():
         return {}
-    text = meta_path.read_text(encoding="utf-8-sig")
+    text = decode_text(meta_path.read_bytes(), meta_path.name)
     delimiter = ";" if text.count(";") >= text.count(",") else ","
     rows = [r for r in csv.reader(text.splitlines(), delimiter=delimiter)]
     header_idx = next(
@@ -143,6 +151,37 @@ def _load_metadata(corpus_dir: Path) -> dict[str, dict[str, str]]:
     return out
 
 
+def _check_document_ids(ids_and_sources: list[tuple[str, str]]) -> None:
+    """Confere se cada id de documento é único e cabe no dtm.csv.
+
+    O id da UCI é o começo do id de cada UCE, que o ``chd_reference.R`` lê como
+    ``row.names`` do dtm.csv. Id repetido para o R, e ``;`` ou quebra de linha
+    desalinham as colunas.
+
+    Args:
+        ids_and_sources: Id de cada UCI e o arquivo de onde veio, na ordem.
+
+    Raises:
+        CorpusImportError: com cada id problemático e os arquivos dele.
+    """
+    sources: dict[str, list[str]] = {}
+    for uci_id, source in ids_and_sources:
+        sources.setdefault(uci_id, []).append(source)
+    problems: list[str] = []
+    for uci_id, files in sources.items():
+        listed = ", ".join(sorted(set(files)))
+        if any(char in uci_id for char in _FORBIDDEN_ID_CHARS):
+            problems.append(f"  {uci_id!r} tem ';' ou quebra de linha: {listed}")
+        if len(files) > 1:
+            problems.append(f"  {uci_id!r} se repete: {listed}")
+    if problems:
+        raise CorpusImportError(
+            "O nome base de cada documento vira o id das UCEs e precisa ser "
+            "único, sem ';' nem quebra de linha. Renomeie os arquivos (ou, na "
+            "planilha, os valores da coluna de id):\n" + "\n".join(problems)
+        )
+
+
 def import_directory(
     corpus_dir: str | Path,
     text_column: str | None = None,
@@ -153,41 +192,52 @@ def import_directory(
     Cada .txt/.md/.pdf/.docx/.odt vira uma UCI; cada linha de planilha
     (.csv/.xlsx/.tsv) vira uma UCI; arquivos .zip são extraídos e seu conteúdo
     incorporado. O ``metadata.csv`` (se houver) atribui variáveis aos arquivos
-    de documento único pelo nome de arquivo.
+    de documento único pelo nome de arquivo. Arquivos ``metadata*`` e os do
+    sistema (ocultos, ``._nome`` do macOS, trava ``~$`` do Word) ficam fora, no
+    topo e dentro do .zip.
 
     ``drop_speakers``: se informado, remove dos documentos de texto os turnos
     cujo falante casa com esses padrões (ex.: moderador, palestrante).
+
+    Levanta ``CorpusImportError`` quando dois documentos têm o mesmo id (nome
+    base do arquivo ou id da linha da planilha) ou quando o id tem ``;`` ou
+    quebra de linha.
     """
     corpus_dir = Path(corpus_dir)
     if not corpus_dir.is_dir():
         raise CorpusImportError(f"Diretório de corpus inexistente: {corpus_dir}")
 
     metadata = _load_metadata(corpus_dir)
-    # ignora qualquer arquivo "metadata*" (config, não documento do corpus)
     top_files = sorted(
         p for p in corpus_dir.iterdir()
-        if p.is_file() and not p.name.lower().startswith("metadata")
+        if p.is_file() and not is_metadata_file(p.name) and not is_system_file(p.name)
     )
 
-    worklist: list[Path] = []
+    # cada arquivo com o rótulo que aparece nas mensagens de erro
+    worklist: list[tuple[Path, str]] = []
     tmp_dirs: list[Path] = []
     for path in top_files:
         if path.suffix.lower() in ARCHIVE_SUFFIXES:
             tmp = Path(tempfile.mkdtemp(prefix="labiialex_zip_"))
             tmp_dirs.append(tmp)
-            worklist.extend(expand_archive(path, tmp))
+            worklist.extend(
+                (member, f"{path.name}/{member.relative_to(tmp).as_posix()}")
+                for member in expand_archive(path, tmp)
+            )
         else:
-            worklist.append(path)
+            worklist.append((path, path.name))
 
     ucis: list[Uci] = []
+    sources: list[str] = []
     try:
-        for path in worklist:
+        for path, source in worklist:
             suffix = path.suffix.lower()
             if suffix in SPREADSHEET_SUFFIXES:
                 for doc_id, variables, text in read_spreadsheet(path, text_column):
                     ucis.append(Uci(uci_id=doc_id,
                                     variables=variables or {"source": doc_id},
                                     text=text))
+                    sources.append(source)
             elif suffix in SINGLE_DOC_SUFFIXES:
                 text = read_single_document(path)
                 if drop_speakers:
@@ -195,6 +245,7 @@ def import_directory(
                 text = clean_transcription_artifacts(text)
                 variables = dict(metadata.get(path.name, {})) or {"source": path.stem}
                 ucis.append(Uci(uci_id=path.stem, variables=variables, text=text))
+                sources.append(source)
     finally:
         for tmp in tmp_dirs:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -204,7 +255,13 @@ def import_directory(
             f"Nenhum documento suportado em {corpus_dir} "
             "(.txt/.md/.pdf/.docx/.odt/.csv/.xlsx/.zip)."
         )
+    _check_document_ids([(uci.uci_id, src) for uci, src in zip(ucis, sources)])
     return ucis
+
+
+def _star_part(text: str) -> str:
+    """Chave ou valor da linha de estrelas, sem espaço (o IRaMuTeQ separa nele)."""
+    return str(text).strip().replace(" ", "-")
 
 
 def export_iramuteq_corpus(ucis: list[Uci], path: str | Path) -> Path:
@@ -213,7 +270,7 @@ def export_iramuteq_corpus(ucis: list[Uci], path: str | Path) -> Path:
     with path.open("w", encoding="utf-8") as handle:
         for uci in ucis:
             stars = " ".join(
-                f"*{key}_{str(value).strip().replace(' ', '-')}"
+                f"*{_star_part(key)}_{_star_part(value)}"
                 for key, value in uci.variables.items() if str(value).strip()
             )
             handle.write(f"**** {stars}\n".rstrip() + "\n")

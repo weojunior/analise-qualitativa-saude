@@ -22,11 +22,6 @@ from labiialex_pipeline.diagnostics import (
 )
 from labiialex_pipeline.matrix import build_dtm
 
-EMPTY_DOCUMENT_REASON = (
-    "Defeito 12: documento sem UCE não entra em uci_com_uma_uce, embora a "
-    "conta use '<= 1', porque o Counter só vê UCIs que têm UCE."
-)
-
 #: Mensagem quando nenhum limiar dispara.
 ADEQUATE_NOTE = "Parâmetros parecem adequados para este corpus."
 
@@ -103,7 +98,8 @@ def test_corpus_diagnostics_matches_build_dtm() -> None:
     uces = [
         _uce("a", i, 5, lemmas)
         for i, lemmas in enumerate(
-            [["dor", "febre"], ["dor"], ["raro"], ["febre", "dor"], [], ["sono"]]
+            [["dor", "febre"], ["dor"], ["raro"], ["febre", "dor"], [], ["sono"],
+             ["febre"]]
         )
     ]
 
@@ -119,7 +115,6 @@ def test_corpus_diagnostics_matches_build_dtm() -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason=EMPTY_DOCUMENT_REASON)
 def test_corpus_diagnostics_counts_document_without_uce() -> None:
     # Arrange: "b" ficou sem UCE (texto vazio ou só tabela no .docx)
     ucis = [Uci("a", {}, ""), Uci("b", {}, ""), Uci("c", {}, "")]

@@ -6,9 +6,12 @@ expandem uma linha por documento, com as demais colunas viram variáveis.
 
 from __future__ import annotations
 
+import codecs
+import io
 import re
 import zipfile
 from pathlib import Path
+from xml.sax import SAXException
 
 from .errors import CorpusImportError
 
@@ -19,8 +22,29 @@ SPREADSHEET_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".xlsx", ".xls")
 #: Extensões compactadas.
 ARCHIVE_SUFFIXES: tuple[str, ...] = (".zip",)
 
-#: Codificações tentadas em arquivos de texto.
+#: Começo do nome dos arquivos que o sistema cria e que nunca são documento:
+#: ocultos (inclusive os ._nome do macOS) e a trava do Word (~$nome.docx).
+SYSTEM_FILE_PREFIXES: tuple[str, ...] = (".", "~$")
+#: Pasta que o Finder acrescenta ao .zip com os metadados do macOS.
+MACOS_ARCHIVE_DIR: str = "__MACOSX"
+#: Começo do nome dos arquivos de variáveis, que não são documento do corpus.
+METADATA_PREFIX: str = "metadata"
+
+#: Codificações tentadas em arquivos de texto sem BOM.
 _ENCODINGS: tuple[str, ...] = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
+
+#: BOM e codificação que o lê. O do UTF-32 LE começa com o do UTF-16 LE, por
+#: isso o UTF-32 vem antes.
+_BOM_ENCODINGS: tuple[tuple[bytes, str], ...] = (
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF8, "utf-8-sig"),
+    (codecs.BOM_UTF16_LE, "utf-16"),
+    (codecs.BOM_UTF16_BE, "utf-16"),
+)
+
+#: Byte que não aparece em texto de 8 bits, só em UTF-16 e UTF-32.
+_NULL_BYTE: bytes = b"\x00"
 
 #: Nomes prováveis de coluna de texto em planilhas (minúsculo).
 _TEXT_COLUMN_HINTS = ("texto", "text", "conteudo", "conteúdo", "transcricao",
@@ -33,7 +57,8 @@ DEFAULT_DROP_SPEAKERS: tuple[str, ...] = (
     "facilitador", "pesquisador", "coordenador", "apresentador",
 )
 
-#: Rótulo de falante no início de um parágrafo ("Participante 6:", "Moderador:", ...).
+#: Candidato a rótulo de falante no início de um parágrafo ("Participante 6:",
+#: "Moderador:", ...). Só vira rótulo pelo critério de ``_is_speaker_label``.
 _SPEAKER_RE = re.compile(r"^\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ.\d ]{0,38}?)\s*:\s", re.UNICODE)
 
 
@@ -55,14 +80,50 @@ def clean_transcription_artifacts(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", text)
 
 
-def split_turns(text: str) -> list[tuple[str | None, str]]:
-    """Divide um texto em turnos (falante, fala) pelos rótulos no início de linha."""
+def _speaker_regex(
+    patterns: list[str] | tuple[str, ...] | None,
+) -> re.Pattern[str] | None:
+    """Expressão que casa o começo do rótulo com um dos falantes, como texto."""
+    if not patterns:
+        return None
+    alternatives = "|".join(re.escape(pattern) for pattern in patterns)
+    return re.compile(r"(?i)^\s*(?:" + alternatives + r")")
+
+
+def _is_speaker_label(label: str, drop_re: re.Pattern[str] | None) -> bool:
+    """Rótulo de falante: uma palavra, com número ou um falante a descartar."""
+    return (
+        " " not in label
+        or any(char.isdigit() for char in label)
+        or (drop_re is not None and drop_re.match(label) is not None)
+    )
+
+
+def split_turns(
+    text: str, drop_patterns: list[str] | tuple[str, ...] | None = None
+) -> list[tuple[str | None, str]]:
+    """Divide um texto em turnos (falante, fala) pelos rótulos no início de linha.
+
+    Um começo de linha "Nome: " só é rótulo quando tem uma palavra
+    ("Moderador:", "Mãe:"), tem número ("Participante 6:") ou casa com um dos
+    ``drop_patterns`` ("Pesquisadora Ana:" com "pesquisador"). Assim a fala
+    relatada ("Ela me disse: come tudo.") fica inteira no texto.
+
+    Args:
+        text: Texto do documento.
+        drop_patterns: Falantes a descartar, como em ``filter_speaker_turns``.
+
+    Returns:
+        Os turnos na ordem do texto. O trecho antes do primeiro rótulo vem com
+        falante None.
+    """
+    drop_re = _speaker_regex(drop_patterns)
     turns: list[tuple[str | None, str]] = []
     speaker: str | None = None
     buf: list[str] = []
     for line in text.splitlines():
         match = _SPEAKER_RE.match(line)
-        if match:
+        if match and _is_speaker_label(match.group(1).strip(), drop_re):
             if buf or speaker is not None:
                 turns.append((speaker, "\n".join(buf)))
             speaker = match.group(1).strip()
@@ -79,12 +140,14 @@ def filter_speaker_turns(
 ) -> tuple[str, int]:
     """Remove turnos cujo falante casa com ``drop_patterns``; retorna (texto, n_removidos).
 
-    Se nenhum falante for detectado no texto, devolve o texto original intacto.
+    Cada padrão é texto literal e casa com o começo do rótulo, sem diferenciar
+    caixa ("moderador" casa com "Moderadora 2"). Se nenhum falante for
+    detectado no texto, devolve o texto original intacto.
     """
-    if not drop_patterns:
+    drop_re = _speaker_regex(drop_patterns)
+    if drop_re is None:
         return text, 0
-    drop_re = re.compile(r"(?i)^\s*(?:" + "|".join(drop_patterns) + r")")
-    turns = split_turns(text)
+    turns = split_turns(text, drop_patterns)
     if not any(spk for spk, _ in turns):
         return text, 0
     kept, dropped = [], 0
@@ -96,13 +159,82 @@ def filter_speaker_turns(
     return "\n".join(kept), dropped
 
 
-def _read_plain(path: Path) -> str:
+def is_system_file(name: str) -> bool:
+    """Indica se o arquivo é do sistema (oculto ou trava do Word).
+
+    Args:
+        name: Nome do arquivo, sem a pasta.
+
+    Returns:
+        True para nome que começa com ponto ou com ``~$``.
+    """
+    return name.startswith(SYSTEM_FILE_PREFIXES)
+
+
+def is_metadata_file(name: str) -> bool:
+    """Indica se o arquivo é de variáveis (``metadata*``, sem diferenciar caixa).
+
+    Args:
+        name: Nome do arquivo, sem a pasta.
+
+    Returns:
+        True para nome que começa com ``metadata``.
+    """
+    return name.lower().startswith(METADATA_PREFIX)
+
+
+def _unreadable(path: Path, exc: BaseException) -> CorpusImportError:
+    """Erro do projeto para um arquivo que o leitor não conseguiu abrir."""
+    return CorpusImportError(
+        f"Não foi possível ler {path.name} ({type(exc).__name__}: {exc}). "
+        "Confira se o arquivo abre no editor e se não é cópia temporária."
+    )
+
+
+def decode_text(data: bytes, name: str) -> str:
+    """Decodifica os bytes de um arquivo de texto, sem mexer nas quebras de linha.
+
+    Com BOM, vale a codificação dele (UTF-8, UTF-16 ou UTF-32). Sem BOM, o byte
+    nulo só aparece em UTF-16 ou UTF-32, que não dá para ler com segurança.
+    Os demais seguem a cadeia UTF-8, cp1252 e latin-1. O Mac Roman passa como
+    cp1252, porque não há detecção segura.
+
+    Args:
+        data: Conteúdo do arquivo.
+        name: Nome do arquivo, para a mensagem de erro.
+
+    Returns:
+        O texto, sem o BOM.
+
+    Raises:
+        CorpusImportError: com byte nulo sem BOM ou com bytes que não formam o
+            texto da codificação do BOM.
+    """
+    for bom, encoding in _BOM_ENCODINGS:
+        if data.startswith(bom):
+            try:
+                return data.decode(encoding)
+            except UnicodeDecodeError as exc:
+                raise CorpusImportError(
+                    f"Não foi possível decodificar {name} como {encoding}: {exc}"
+                ) from exc
+    if _NULL_BYTE in data:
+        raise CorpusImportError(
+            f"{name} tem bytes nulos e nenhum BOM, sinal de UTF-16 ou UTF-32 sem "
+            "marca. Salve o arquivo de novo como UTF-8."
+        )
     for encoding in _ENCODINGS:
         try:
-            return path.read_text(encoding=encoding)
-        except (UnicodeDecodeError, UnicodeError):
+            return data.decode(encoding)
+        except UnicodeDecodeError:
             continue
-    raise CorpusImportError(f"Não foi possível decodificar {path}")
+    raise CorpusImportError(f"Não foi possível decodificar {name}")
+
+
+def _read_plain(path: Path) -> str:
+    # \r\n e \r viram \n, como na leitura em modo texto do Python
+    text = decode_text(path.read_bytes(), path.name)
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _strip_markdown(text: str) -> str:
@@ -111,25 +243,75 @@ def _strip_markdown(text: str) -> str:
     text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)              # imagens
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)           # links -> texto
     text = re.sub(r"^[#>\-\*\+\s]+", "", text, flags=re.MULTILINE)  # marcadores
-    text = re.sub(r"[*_~#]+", "", text)                            # ênfase
+    text = re.sub(r"[*~#]+", "", text)                             # ênfase
+    # sublinhado de ênfase sai, e o do meio da palavra fica, como no tokenize
+    text = re.sub(r"(?<![^\W_])(?<!_)_+|_+(?!_)(?![^\W_])", "", text)
     return text
 
 
 def _read_pdf(path: Path) -> str:
     from pdfminer.high_level import extract_text
-    return extract_text(str(path)) or ""
+    from pdfminer.psparser import PSException
+    try:
+        return extract_text(str(path)) or ""
+    except PSException as exc:
+        raise _unreadable(path, exc) from exc
+
+
+def _docx_table_lines(table) -> list[str]:
+    """Uma linha por linha da tabela, com as células separadas por espaço.
+
+    O ``row.cells`` repete a célula mesclada em cada coluna e linha que ela
+    ocupa. Aqui ela entra uma vez, na primeira, pela identidade do ``w:tc``.
+
+    Args:
+        table: Tabela do python-docx.
+
+    Returns:
+        O texto de cada linha da tabela. Os parágrafos de uma célula ficam
+        separados por espaço, e célula vazia não deixa espaço duplo.
+    """
+    seen: set[object] = set()
+    lines: list[str] = []
+    for row in table.rows:
+        texts: list[str] = []
+        for cell in row.cells:
+            if cell._tc in seen:
+                continue
+            seen.add(cell._tc)
+            text = " ".join(cell.text.splitlines())
+            if text:
+                texts.append(text)
+        lines.append(" ".join(texts))
+    return lines
 
 
 def _read_docx(path: Path) -> str:
     import docx
-    return "\n".join(p.text for p in docx.Document(str(path)).paragraphs)
+    from docx.opc.exceptions import OpcError
+    from docx.table import Table
+    try:
+        document = docx.Document(str(path))
+    except (OpcError, KeyError, zipfile.BadZipFile) as exc:
+        raise _unreadable(path, exc) from exc
+    # parágrafos e tabelas na ordem do documento (iter_inner_content, >= 1.1)
+    lines: list[str] = []
+    for block in document.iter_inner_content():
+        if isinstance(block, Table):
+            lines.extend(_docx_table_lines(block))
+        else:
+            lines.append(block.text)
+    return "\n".join(lines)
 
 
 def _read_odt(path: Path) -> str:
     from odf.opendocument import load
     from odf.text import P
     from odf import teletype
-    doc = load(str(path))
+    try:
+        doc = load(str(path))
+    except (KeyError, zipfile.BadZipFile, SAXException) as exc:
+        raise _unreadable(path, exc) from exc
     return "\n".join(teletype.extractText(p) for p in doc.getElementsByType(P))
 
 
@@ -172,10 +354,16 @@ def read_spreadsheet(
 
     suffix = path.suffix.lower()
     if suffix in (".xlsx", ".xls"):
-        frame = pd.read_excel(path, dtype=str)
+        try:
+            frame = pd.read_excel(path, dtype=str)
+        except (ValueError, KeyError, zipfile.BadZipFile) as exc:
+            raise _unreadable(path, exc) from exc
     else:
         sep = "\t" if suffix == ".tsv" else None
-        frame = pd.read_csv(path, dtype=str, sep=sep, engine="python", encoding="utf-8-sig")
+        text = decode_text(path.read_bytes(), path.name)
+        # newline="" deixa o csv ver \r, \n e \r\n, como o pandas abre o arquivo
+        buffer = io.StringIO(text, newline="")
+        frame = pd.read_csv(buffer, dtype=str, sep=sep, engine="python")
     frame = frame.fillna("")
     if frame.empty:
         raise CorpusImportError(f"Planilha vazia: {path}")
@@ -194,13 +382,44 @@ def read_spreadsheet(
     return out
 
 
+def _is_ignored_member(relative: Path) -> bool:
+    """Membro do .zip que não é documento: do sistema, do Finder ou metadata*."""
+    if is_metadata_file(relative.name):
+        return True
+    return any(
+        is_system_file(part) or part == MACOS_ARCHIVE_DIR for part in relative.parts
+    )
+
+
 def expand_archive(path: Path, dest_dir: Path) -> list[Path]:
-    """Extrai um .zip e devolve os arquivos suportados de dentro dele."""
+    """Extrai um .zip e devolve os documentos suportados de dentro dele.
+
+    Ficam fora os arquivos ``metadata*`` e os do sistema, pelo mesmo critério
+    do topo da pasta do corpus, e tudo o que está em pasta oculta ou na
+    ``__MACOSX`` do Finder.
+
+    Args:
+        path: Arquivo .zip.
+        dest_dir: Pasta vazia onde o conteúdo é extraído.
+
+    Returns:
+        Os arquivos suportados, em ordem de caminho.
+
+    Raises:
+        CorpusImportError: se o .zip não abre.
+    """
     extracted: list[Path] = []
-    with zipfile.ZipFile(path) as archive:
-        archive.extractall(dest_dir)
+    try:
+        with zipfile.ZipFile(path) as archive:
+            archive.extractall(dest_dir)
+    except zipfile.BadZipFile as exc:
+        raise _unreadable(path, exc) from exc
     supported = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES
     for item in sorted(dest_dir.rglob("*")):
-        if item.is_file() and item.suffix.lower() in supported and item.name != "metadata.csv":
+        if (
+            item.is_file()
+            and item.suffix.lower() in supported
+            and not _is_ignored_member(item.relative_to(dest_dir))
+        ):
             extracted.append(item)
     return extracted

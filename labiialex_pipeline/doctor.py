@@ -65,6 +65,8 @@ SINGLE_DOC_SUFFIXES: tuple[str, ...] = (
 SPREADSHEET_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".xlsx", ".xls")
 ARCHIVE_SUFFIXES: tuple[str, ...] = (".zip",)
 ACCEPTED_SUFFIXES = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES + ARCHIVE_SUFFIXES
+#: Cópias dos critérios de readers.py (test_corpus_file_criteria_match_readers).
+SYSTEM_FILE_PREFIXES: tuple[str, ...] = (".", "~$")
 METADATA_PREFIX = "metadata"
 
 RTF_MAGIC = b"{\\rtf"
@@ -213,9 +215,9 @@ DICT_RESOURCES: tuple[Dependency, ...] = (
         "Ver SETUP_DICIONARIOS.md.",
     ),
     Dependency(
-        "key.cfg", Level.WARN, ("preparacao",),
-        "Toda classe gramatical recebe a chave padrão 1 (lexique.py:25) e muda "
-        "a separação entre formas ativas e suplementares.",
+        "key.cfg", Level.FAIL, ALL_STEPS,
+        "A preparação para com LexiqueError e o run_all.py aborta. O key.cfg "
+        "separa as formas ativas das suplementares.",
     ),
     Dependency(
         f"expression_{LANG}.txt", Level.WARN, ("preparacao",),
@@ -304,8 +306,9 @@ class CorpusFacts:
         is_dir: se o caminho é pasta.
         suffix_counts: número de arquivos por sufixo aceito.
         unsupported: arquivos visíveis em formato não aceito.
-        hidden_accepted: arquivos ocultos com sufixo aceito, que o
-            import_directory também lê.
+        system_accepted: arquivos do sistema com sufixo aceito (ocultos, como
+            os ._nome do macOS, e a trava ~$ do Word), que o import_directory
+            ignora.
         subdirs: subpastas, que o import_directory não lê.
         has_metadata: se há arquivo metadata* na pasta.
     """
@@ -315,7 +318,7 @@ class CorpusFacts:
     is_dir: bool
     suffix_counts: dict[str, int] = field(default_factory=dict)
     unsupported: int = 0
-    hidden_accepted: int = 0
+    system_accepted: int = 0
     subdirs: int = 0
     has_metadata: bool = False
 
@@ -755,7 +758,7 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
 
     Returns:
         Lista vazia sem corpus. FALHA se a pasta não existe ou não tem arquivo
-        aceito. AVISO para arquivos ignorados, ocultos ou em subpastas.
+        aceito. AVISO para arquivos ignorados, do sistema ou em subpastas.
     """
     if facts is None:
         return []
@@ -795,12 +798,12 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
             f"{facts.unsupported} arquivo(s) em formato não aceito serão ignorados.",
             evidence, ("preparacao",),
         ))
-    if facts.hidden_accepted:
+    if facts.system_accepted:
         checks.append(Check(
             GROUP_CORPUS, Level.WARN,
-            f"{facts.hidden_accepted} arquivo(s) oculto(s) com formato aceito "
-            "serão lidos como documento, por exemplo os ._nome.txt que o macOS "
-            "cria em pendrive.",
+            f"{facts.system_accepted} arquivo(s) do sistema com formato aceito "
+            "serão ignorados, por exemplo os ._nome.txt que o macOS cria em "
+            "pendrive e o ~$nome.docx do Word aberto.",
             evidence, ("preparacao",),
         ))
     if facts.subdirs:
@@ -1134,14 +1137,14 @@ def _read_config(directory: Path) -> dict[str, bytes]:
 
 
 def _collect_corpus(path: Path) -> CorpusFacts:
-    # Mesmo critério do import_directory (corpus.py:124): só o primeiro nível,
-    # arquivos metadata* fora, sufixo decide o leitor. O conteúdo não é lido.
+    # Mesmo critério do import_directory: só o primeiro nível, arquivos
+    # metadata* e do sistema fora, sufixo decide o leitor. O conteúdo não é lido.
     if not path.exists():
         return CorpusFacts(path, exists=False, is_dir=False)
     if not path.is_dir():
         return CorpusFacts(path, exists=True, is_dir=False)
     counts: dict[str, int] = {}
-    unsupported = hidden_accepted = subdirs = 0
+    unsupported = system_accepted = subdirs = 0
     has_metadata = False
     for entry in path.iterdir():
         name = entry.name
@@ -1152,13 +1155,15 @@ def _collect_corpus(path: Path) -> CorpusFacts:
             has_metadata = True
             continue
         suffix = entry.suffix.lower()
-        if suffix in ACCEPTED_SUFFIXES:
+        system = name.startswith(SYSTEM_FILE_PREFIXES)
+        if suffix in ACCEPTED_SUFFIXES and system:
+            system_accepted += 1
+        elif suffix in ACCEPTED_SUFFIXES:
             counts[suffix] = counts.get(suffix, 0) + 1
-            hidden_accepted += 1 if name.startswith(".") else 0
-        elif not name.startswith("."):
+        elif not system:
             unsupported += 1
     return CorpusFacts(
-        path, True, True, counts, unsupported, hidden_accepted, subdirs, has_metadata,
+        path, True, True, counts, unsupported, system_accepted, subdirs, has_metadata,
     )
 
 
