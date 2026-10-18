@@ -2,14 +2,11 @@
 
 Os arquivos do léxico são sintéticos e ficam em ``tmp_path``, porque os
 dicionários do IRaMuTeQ não entram no CI. O formato imita o do labiia_lex 1.0.9
-(conferido em 16/10/2026): o ``lexique_pt.txt`` tem três colunas separadas por
+(conferido em 16 e 18/10/2026): o ``lexique_pt.txt`` tem três colunas separadas por
 tab e linhas terminadas em ``\\r\\r\\n``, o ``key.cfg`` tem a seção ``[KEYS]`` e o
 ``expression_pt.txt`` tem uma linha separada por espaço. Os ``expression_*``
-de outros idiomas têm tab e três colunas (de, ro) ou dez (fr), e o de alemão
-põe aspas nos campos.
-
-Os casos marcados com ``xfail`` estrito descrevem o comportamento desejado para
-os defeitos achados em 16/10/2026. A correção remove a marca.
+de outros idiomas têm tab e duas colunas (en, gl, it), três (de, ro) ou dez
+(fr). O de alemão põe aspas nos campos, e o de galego começa com BOM.
 """
 
 from __future__ import annotations
@@ -68,16 +65,6 @@ LEXIQUE_LINES = [
     "sem_lema\t\tver",
     "linha\tquebrada",
 ]
-
-EXPRESSION_COLUMN_REASON = (
-    "Defeito 1: com tab, a forma única é a segunda coluna, mas o leitor pega a "
-    "última. Afeta expression_de, _ro e _fr, não o pt. Correção no PR C."
-)
-EXPRESSION_TOKENIZE_REASON = (
-    "Defeito 2: a frase do expression_<lang>.txt não passa pelo tokenize, então "
-    "hífen, apóstrofo e aspas impedem o casamento. Correção no PR C."
-)
-
 
 def _write_dictionaries(
     folder: Path,
@@ -327,6 +314,8 @@ def test_apply_expressions_grouped_without_expressions_keeps_sizes() -> None:
 @pytest.mark.parametrize(
     ("lang", "line", "phrase", "replacement"),
     [
+        pytest.param("it", "a causa\ta_causa\r\n",
+                     ("a", "causa"), "a_causa", id="duas-colunas"),
         pytest.param("ro", "pune la cale\tpune_la_cale\tver\n",
                      ("pune", "la", "cale"), "pune_la_cale", id="tres-colunas"),
         pytest.param("fr",
@@ -334,7 +323,6 @@ def test_apply_expressions_grouped_without_expressions_keeps_sizes() -> None:
                      ("a", "cappella"), "a_cappella", id="dez-colunas"),
     ],
 )
-@pytest.mark.xfail(strict=True, reason=EXPRESSION_COLUMN_REASON)
 def test_load_tab_expression_uses_second_column(
     tmp_path: Path, lang: str, line: str, phrase: tuple[str, ...], replacement: str
 ) -> None:
@@ -348,6 +336,20 @@ def test_load_tab_expression_uses_second_column(
     assert tokens == [replacement]
 
 
+def test_load_tab_expression_without_second_column_is_ignored(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a segunda coluna vazia não vira forma única, nem o tipo no lugar dela
+    line = "a cappella\t\tADV\r\n"
+    folder = _write_dictionaries(tmp_path / "dic", lang="fr", expressions=line)
+
+    # Act
+    tokens = Lexique.load(folder, lang="fr").apply_expressions(["a", "cappella"])
+
+    # Assert
+    assert tokens == ["a", "cappella"]
+
+
 @pytest.mark.parametrize(
     ("lang", "line", "text", "expected"),
     [
@@ -355,9 +357,17 @@ def test_load_tab_expression_uses_second_column(
                      ["they", "are_not", "here"], id="apostrofo"),
         pytest.param("de", '"et al."\t"et_al"\t"sw"\r\n', "Müller et al.",
                      ["müller", "et_al"], id="aspas"),
+        pytest.param("fr",
+                     "after-shave\tafter_shave\tNOM\t\t\t0.07\t0.2\t0.07\t0.2\t\r\n",
+                     "Un after-shave", ["un", "after_shave"], id="hifen"),
+        pytest.param("gl", "\ufeffa balavento\ta_balavento\r\n", "a balavento",
+                     ["a_balavento"], id="bom-na-primeira-linha"),
+        pytest.param("ro", "de-a dreptul\tde-a_dreptul\tadv\r\n", "de-a dreptul",
+                     ["de-a_dreptul"], id="hifen-na-forma-unica"),
+        pytest.param("pt", "a contrario  a_contrario\r\n", "Foi a contrario.",
+                     ["foi", "a_contrario"], id="pt-separado-por-espaco"),
     ],
 )
-@pytest.mark.xfail(strict=True, reason=EXPRESSION_TOKENIZE_REASON)
 def test_load_expression_phrase_matches_tokens(
     tmp_path: Path, lang: str, line: str, text: str, expected: list[str]
 ) -> None:

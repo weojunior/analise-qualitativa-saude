@@ -32,6 +32,9 @@ Se nem a variável nem a flag forem definidas, o pipeline procura em
 O `lexique_<lang>.txt` e o `key.cfg` são obrigatórios, e sem qualquer um dos
 dois a preparação para com `LexiqueError`. Sem o `expression_<lang>.txt`, as
 expressões multipalavra do IRaMuTeQ não são aplicadas, e o diagnóstico avisa.
+Nesse arquivo, a primeira coluna é a expressão e a segunda a forma única que a
+substitui, separadas por tab, e as colunas seguintes não entram. O de português
+separa por espaço, com a forma única no fim da linha.
 
 ## Rscripts do IRaMuTeQ (CHD e distância de Labbé)
 

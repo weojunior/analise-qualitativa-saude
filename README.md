@@ -496,6 +496,13 @@ aparecem como pulados quando o pacote falta.
   no texto. O mínimo de 4 UCEs vale depois de tirar as vazias, a chave com
   espaço sai com hífen no `corpus_iramuteq.txt`, e os nomes de
   `--drop-speakers` são lidos como texto, não como expressão regular.
+- Expressões do léxico de outros idiomas, também da parte 4. No
+  `expression_<lang>.txt` com tab, a forma única é a segunda coluna, como no
+  IRaMuTeQ. Antes, o leitor pegava a última, as expressões do romeno viravam
+  o tipo gramatical ("ver", "adj"), e nenhuma do alemão ou do francês casava
+  com o texto. As aspas dos campos saem, e a expressão passa pelo mesmo
+  `tokenize` do texto, então hífen e apóstrofo ("after-shave", "aren't")
+  casam com o corpus.
 
 As correções de tokenização de outubro de 2026 (NFKC, sublinhado, arquivos de
 configuração e prefixo de anonimização) mudam o resultado de corpus que tenha
@@ -506,7 +513,9 @@ sem erro, salvo em três casos: o .docx com tabela ganha o texto dela, o .md com
 sublinhado no meio da palavra mantém a palavra inteira, e a linha que começa
 com várias palavras sem número e dois-pontos (fala relatada, ou rótulo como
 "Dona Maria:") deixa de abrir turno e passa a fazer parte do turno anterior.
-Para reproduzir uma análise anterior, rode o commit em que ela foi feita.
+As correções das expressões do léxico mudam só corpus em outro idioma
+(`--lang` diferente de `pt`). Para reproduzir uma análise anterior, rode o
+commit em que ela foi feita.
 
 ## Limitações conhecidas (ler antes de publicar)
 

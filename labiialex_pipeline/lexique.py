@@ -5,7 +5,9 @@ O IRaMuTeQ usa três recursos por idioma (diretório ``dictionaries``):
 * ``lexique_<lang>.txt`` -- tab-separado, três colunas: ``forma  lema  tipo``.
 * ``key.cfg`` -- mapeia cada ``tipo`` para 1 (forma ativa: substantivo, verbo,
   adjetivo, advérbio) ou 2 (forma suplementar: artigos, preposições, pronomes).
-* ``expression_<lang>.txt`` -- tab-separado: ``expressão composta  forma_unica``.
+* ``expression_<lang>.txt`` -- tab-separado: ``expressão composta  forma_unica``,
+  e as colunas seguintes (tipo, frequências) não entram. O ``expression_pt``
+  separa por espaço, com a forma única no último campo.
 
 O léxico e o ``key.cfg`` são obrigatórios. O arquivo de expressões é opcional.
 
@@ -20,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import LexiqueError
+from .tokenize import tokenize
 
 #: Chave atribuída a um tipo gramatical desconhecido no key.cfg.
 #: Tipos não listados são tratados como ativos (chave 1), seguindo a convenção
@@ -171,19 +174,41 @@ class Lexique:
 
     @staticmethod
     def _load_expressions(path: Path) -> dict[tuple[str, ...], str]:
+        """Lê as expressões compostas do ``expression_<lang>.txt``.
+
+        Com tab, a expressão é a primeira coluna e a forma única a segunda, como
+        no ``ReadDicoAsDico`` do IRaMuTeQ. As colunas seguintes (tipo e
+        frequências, no fr) ficam de fora. Sem tab, como no ``expression_pt``, a
+        forma única é o último campo separado por espaço.
+
+        As aspas dos campos saem, como no ``ReadDicoAsDico``, e a expressão
+        passa pelo mesmo ``tokenize`` do texto. Assim "after-shave" e "aren't"
+        casam com os tokens do corpus. A forma única fica como está no arquivo,
+        porque é ela que se procura depois no ``lexique_<lang>.txt``.
+
+        Args:
+            path: Caminho do ``expression_<lang>.txt``.
+
+        Returns:
+            Sequência de tokens da expressão e a forma única que a substitui.
+        """
         expressions: dict[tuple[str, ...], str] = {}
         with path.open("r", encoding="utf-8", errors="replace") as handle:
             for raw in handle:
-                line = raw.rstrip("\n").rstrip("\r")
+                line = raw.rstrip("\n").rstrip("\r").replace('"', "")
                 if not line:
                     continue
-                parts = line.split("\t") if "\t" in line else line.split()
-                if len(parts) < 2:
-                    continue
-                phrase = tuple(parts[:-1]) if "\t" not in line else tuple(parts[0].split())
-                replacement = parts[-1]
-                if phrase and replacement:
-                    expressions[tuple(t.lower() for t in phrase)] = replacement
+                if "\t" in line:
+                    fields = line.split("\t")
+                    phrase, replacement = fields[0], fields[1].strip()
+                else:
+                    fields = line.split()
+                    if len(fields) < 2:
+                        continue
+                    phrase, replacement = " ".join(fields[:-1]), fields[-1]
+                tokens = tuple(tokenize(phrase))
+                if len(tokens) >= 2 and replacement:
+                    expressions[tokens] = replacement
         return expressions
 
     # --------------------------------------------------------------- queries
