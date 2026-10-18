@@ -28,13 +28,14 @@ from labiialex_pipeline.sentiment import (  # noqa: E402
     label_for,
     score_text,
 )
+from labiialex_pipeline.tokenize import normalize_text  # noqa: E402
 
 
 def load_extra_lexicon(path: Path, processor):
     pos, neg = set(SEED_POSITIVE), set(SEED_NEGATIVE)
     frame = pd.read_csv(path, dtype=str).fillna("")
     for _, row in frame.iterrows():
-        lemma = processor.lemma(str(row["forma"]).lower().strip())
+        lemma = processor.lemma(normalize_text(str(row["forma"])).lower().strip())
         if str(row["polaridade"]).lower().startswith("p"):
             pos.add(lemma)
         elif str(row["polaridade"]).lower().startswith("n"):
