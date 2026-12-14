@@ -248,6 +248,62 @@ raiz. O pipeline não fixa um limiar. No `corpus_synth` a mediana é 17 sem
 lista de stopwords e 12 com `config_med/stopwords.txt`. A leitura está no
 passo 2 do `ROTEIRO.md`.
 
+## Estado ativo ou suplementar pelo lema (Parte 1)
+
+Como no IRaMuTeQ 0.8a7, o estado ativo ou suplementar é do lema, e não de
+cada forma. O lema recebe a classe gramatical da primeira forma dele encontrada
+no corpus, e todas as formas do lema ficam com esse estado e contam na
+frequência dele. A ordem é a das UCIs da importação (arquivos por nome,
+planilha linha a linha) e, dentro de cada uma, a do texto depois da
+tokenização e da fusão das expressões. Lema que começa e termina com
+sublinhado (`_x_`) é suplementar, qualquer que seja a classe. O lema é o do
+dicionário, antes dos sinônimos do `--synonyms`.
+
+Fonte oficial, `corpus.py` do IRaMuTeQ 0.8 alpha 7:
+
+- `Corpus.add_word`, linhas 88 a 110: cada forma entra no dicionário de formas
+  na primeira ocorrência, e o Python 3 guarda essa ordem.
+- `Corpus.make_lems_from_dict`, linhas 372 a 394: percorre as formas nessa
+  ordem e cria cada lema com a primeira forma dele. Forma fora do dicionário
+  tem lema igual a ela mesma.
+- Classe `Lem`, linhas 1190 a 1199: o lema guarda a classe da forma que o cria,
+  e `add_forme` só soma a frequência.
+- `Corpus.parse_active`, linhas 755 a 768: lema entre sublinhados é
+  suplementar, e os demais seguem a chave da classe no `key.cfg`.
+
+No pipeline, `build_lemma_states` (`labiialex_pipeline/corpus.py`) monta o
+mapa de lema para estado numa passada sobre o corpus inteiro, antes da
+segmentação. A preparação, a LDA, os n-gramas, o YAKE e o sentimento por UCE
+refazem o mapa pela mesma função, então usam o mesmo estado da matriz. O mapa
+não é gravado na pasta preparada. Os filtros do usuário continuam por forma e
+vêm antes do estado do lema: prefixo de anonimização, expressão do usuário,
+`--min-token-len`, stopword, `--no-adverbs` e `--unknown-supplementary`. No
+YAKE, que lê o texto sem fundir as expressões, a forma que só aparece dentro de
+uma expressão fica fora do mapa e usa a classe dela mesma.
+
+Com o dicionário padrão (o `lexique_pt` do labiia_lex 1.0.9, igual ao oficial
+da 0.8a7) o resultado não muda, salvo um caso raro. Nenhum lema tem formas de
+classes com estados diferentes, e nenhum lema fica entre sublinhados. As 79
+saídas do `run_all` no `corpus_synth` são iguais às de antes da regra. A regra
+muda o resultado com um dicionário que tenha lema misto, como o do labiia_lex
+1.20.1.
+
+O caso raro é a forma fora do dicionário com a grafia de um lema que não é
+forma dele. Como no IRaMuTeQ, ela entra nesse lema. No dicionário padrão são 5
+lemas (`embalador`, `nônuplo`, `sestro`, `seteiro` e `sétuplo`), todos com
+formas suplementares. Se uma dessas formas aparece no corpus antes da grafia do
+lema, a grafia do lema passa a suplementar. Antes, ela era ativa.
+
+Duas diferenças com o IRaMuTeQ ficam como estavam:
+
+- Classe ausente do `key.cfg`: o IRaMuTeQ dá act 0, e a forma fica fora da
+  análise. O pipeline segue o fallback por família de `Lexique._resolve_key`.
+  No dicionário padrão são três classes: `conj` (17 formas, suplementar pelo
+  alias `con`), `pro_int` (1 forma, suplementar pela família `pro`) e `adj `
+  com espaço no fim (35 formas, ativa pela família `adj`).
+- Forma fora do dicionário: o IRaMuTeQ dá a classe `nr`, e o pipeline dá `nom`.
+  Com o `key.cfg` padrão as duas são ativas.
+
 ## Seleção de classes da CHD (Parte 2)
 
 O `run_chd.py` escolhe as classes de dois modos. O modo `k`, padrão, faz K
@@ -530,6 +586,9 @@ aparecem como pulados quando o pacote falta.
 - O prefixo de anonimização não descarta mais palavras do léxico
   ("anonimato").
 - Classificação ativo/suplementar robusta (conjunção `conj`/`con` não vaza mais).
+- Estado ativo ou suplementar decidido pelo lema, pela classe da primeira forma
+  dele no corpus, como no IRaMuTeQ 0.8a7 (ver "Estado ativo ou suplementar
+  pelo lema (Parte 1)"). Antes, cada forma tinha o estado da própria classe.
 - AFC: % de inércia sobre a inércia total (não sobre eixos truncados).
 - Formas características por qui-quadrado sem correção de Yates (convenção
   IRaMuTeQ), limiar 3,84. Dentro da CHD, a eliminação das formas sub-representadas
@@ -570,7 +629,9 @@ sublinhado no meio da palavra mantém a palavra inteira, e a linha que começa
 com várias palavras sem número e dois-pontos (fala relatada, ou rótulo como
 "Dona Maria:") deixa de abrir turno e passa a fazer parte do turno anterior.
 As correções das expressões do léxico mudam só corpus em outro idioma
-(`--lang` diferente de `pt`). Para reproduzir uma análise anterior, rode o
+(`--lang` diferente de `pt`). O estado pelo lema não muda o resultado com o
+dicionário padrão, salvo a forma fora do dicionário com a grafia de um dos 5
+lemas listados na seção dele. Para reproduzir uma análise anterior, rode o
 commit em que ela foi feita.
 
 ## Limitações conhecidas (ler antes de publicar)

@@ -147,6 +147,22 @@ As formas de um ciclo de sinônimos (medicamento→remédio→medicamento) ficam
 separadas. O `run_doctor.py` e a checagem do `run_all.py` avisam quando o
 `config_med/synonyms.csv` tem um.
 
+### Formas ativas e o lema
+
+O estado ativo ou suplementar é do lema, como no IRaMuTeQ 0.8a7
+(`corpus.py`, `make_lems_from_dict` nas linhas 372 a 394 e `parse_active` nas
+linhas 755 a 768). O lema recebe a classe da primeira forma dele no corpus, e
+todas as formas do lema seguem esse estado. Com o dicionário padrão isso não
+muda o resultado, porque nenhum lema mistura classes ativas e suplementares. A
+exceção rara, a forma fora do dicionário com a grafia de um lema, está no
+README.
+Com outro dicionário, a ordem dos documentos pode decidir o estado de um lema
+misto. As stopwords, os sinônimos, as expressões e as opções `--no-adverbs` e
+`--unknown-supplementary` continuam valendo por forma, antes do estado do lema.
+As classes que faltam no `key.cfg` seguem a família da classe, e não ficam fora
+da análise como no IRaMuTeQ. Os detalhes estão no README, seção "Estado ativo
+ou suplementar pelo lema (Parte 1)".
+
 ## Passo 3. Rodar a análise
 
 ### Opção A: um comando (recomendado depois de calibrar)
