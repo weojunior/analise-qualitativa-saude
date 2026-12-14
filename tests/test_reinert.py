@@ -521,6 +521,7 @@ def test_chi2_2xV_gives_same_double_to_cuts_tied_in_exact_arithmetic() -> None:
 
 
 def test_best_inertia_cut_keeps_first_of_tied_cuts_like_find_max() -> None:
+    """RN-03 Em corte empatado vale o primeiro, como o ``find.max`` do R."""
     # Act
     cut, chi2 = reinert._best_inertia_cut(P35_DIVISION_FIVE)
 
