@@ -12,7 +12,8 @@ export LABIIALEX_RSCRIPTS=/caminho/para/Rscripts
 ```
 
 Ver `SETUP_DICIONARIOS.md` para obter os dicionários e os Rscripts do IRaMuTeQ.
-Os Rscripts servem à referência R da CHD e à distância de Labbé.
+Os Rscripts servem à referência R da CHD. A distância de Labbé roda em Python,
+sem os Rscripts.
 
 ## Visão geral do fluxo
 

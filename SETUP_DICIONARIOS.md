@@ -36,31 +36,32 @@ Nesse arquivo, a primeira coluna é a expressão e a segunda a forma única que 
 substitui, separadas por tab, e as colunas seguintes não entram. O de português
 separa por espaço, com a forma única no fim da linha.
 
-## Rscripts do IRaMuTeQ (CHD e distância de Labbé)
+## Rscripts do IRaMuTeQ (CHD)
 
-Duas etapas reaproveitam scripts R do IRaMuTeQ, que ficam na pasta `Rscripts` da
-mesma extração. A CHD (`run_chd.py`) usa o `CHD.R` e o `anacor.R` como
-referência canônica para comparar com o motor Python. A distância de Labbé
-(`run_labbe.py`) usa o `distance-labbe.R`. Aponte a pasta por variável de
-ambiente ou por flag:
+A CHD (`run_chd.py`) reaproveita o `CHD.R` e o `anacor.R` do IRaMuTeQ, que
+ficam na pasta `Rscripts` da mesma extração, como referência canônica para
+comparar com o motor Python. Aponte a pasta por variável de ambiente ou por
+flag:
 
 ```
 export LABIIALEX_RSCRIPTS=/caminho/para/Rscripts
 ```
 
-A flag `--rscripts` vale sobre a variável nos dois scripts. Se nem a variável nem
-a flag forem definidas, os dois procuram em `../extracted/internal/Rscripts`
-relativo ao script.
+A flag `--rscripts` vale sobre a variável. Se nem a variável nem a flag forem
+definidas, o script procura em `../extracted/internal/Rscripts` relativo a ele.
 
-Sem esses arquivos, as demais etapas funcionam normalmente. A CHD roda só em
-Python, sem o cruzamento com o `CHD.R`, e a distância de Labbé é pulada com
-aviso. Se o corpus não tiver uma variável de grupo no metadata, a etapa de Labbé
-também é pulada com aviso, sem quebrar o fluxo.
+Sem esses arquivos, as demais etapas funcionam normalmente, e a CHD roda só em
+Python, sem o cruzamento com o `CHD.R`. Os Rscripts só rodam com o R instalado.
+Com a pasta encontrada e sem o `Rscript` no `PATH`, a CHD também roda só em
+Python. O efeito nas demais etapas está no `README.md`, na seção "Atalho:
+pipeline completo num comando".
 
-Os Rscripts só rodam com o R instalado. Com a pasta encontrada e sem o `Rscript`
-no `PATH`, a CHD também roda só em Python, e a distância de Labbé termina com
-mensagem de falha em vez de ser pulada. O efeito nas demais etapas está no
-`README.md`, na seção "Atalho: pipeline completo num comando".
+A distância de Labbé (`run_labbe.py`) não usa os Rscripts nem o R. Ela roda o
+port em Python do `distance-labbe.R` do IRaMuTeQ 0.8 alpha 7 (ver a seção
+"Distância de Labbé entre grupos" do `README.md`). O `distance-labbe.R` só é
+necessário para regenerar o fixture `tests/fixtures/labbe`, como descreve o
+`README.md` da pasta. Se o corpus não tiver uma variável de grupo no metadata,
+a etapa de Labbé é pulada com aviso, sem quebrar o fluxo.
 
 ## Verificação
 

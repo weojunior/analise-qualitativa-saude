@@ -8,12 +8,12 @@ os do IRaMuTeQ.
 
 Para um par de textos (colunas da tabela forma x texto) com totais N1 e N2:
 
-* o maior texto é reescalado por U = N_menor / N_maior. No empate (N1 == N2)
-  o texto 2 é tratado como o maior, como no script;
-* numerador: soma de |menor - maior reescalado| sobre três grupos de formas,
+* O maior texto é reescalado por U = N_menor / N_maior. No empate (N1 == N2)
+  o texto 2 é tratado como o maior, como no script.
+* Numerador: soma de |menor - maior reescalado| sobre três grupos de formas,
   as comuns (contagem > 0 nos dois, sem piso), as só do menor (maior
-  reescalado exatamente igual a zero) e as só do maior com reescalado >= 1;
-* denominador: total do menor mais a soma dos valores reescalados do maior
+  reescalado exatamente igual a zero) e as só do maior com reescalado >= 1.
+* Denominador: total do menor mais a soma dos valores reescalados do maior
   que são >= 1.
 
 Os limiares do numerador e do denominador são diferentes: uma forma comum com

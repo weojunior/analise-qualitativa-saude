@@ -22,5 +22,10 @@ Questionnaires, base metodológica do método Reinert, distribuído sob GPL.
 Método Reinert
 Max Reinert, classificação hierárquica descendente de segmentos de texto.
 
+Distância de Labbé
+O cálculo de labiialex_pipeline/labbe.py foi reescrito em Python a partir do
+script Rscripts/distance-labbe.R do IRaMuTeQ 0.8 alpha 7 (Pierre Ratinaud,
+Copyright (c) 2008-2020, GNU GPL). O código R não é redistribuído aqui.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.
