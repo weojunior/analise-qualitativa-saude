@@ -1,3 +1,4 @@
+# Requisitos: RN-04, RN-05
 """Testes que refazem as saídas do R gravadas em ``tests/fixtures/synth``.
 
 Rodam o ``r/afc_reference.R`` (pacote ca) e o ``r/specif_reference.R`` (pacote
@@ -40,6 +41,7 @@ def r_available() -> None:
 def test_r_reference_matches_recorded_output(
     r_available: None, tmp_path: Path, case: ParityCase,
 ) -> None:
+    """RN-04 e RN-05 O R refaz as saídas gravadas de ca e textometry."""
     # Act
     problems = preflight.check_case(case, tmp_path)
 

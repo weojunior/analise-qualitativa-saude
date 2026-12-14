@@ -1,3 +1,4 @@
+# Requisitos: RN-09
 """Testes da distância de Labbé portada do script oficial do IRaMuTeQ 0.8a7.
 
 O fixture ``tests/fixtures/labbe`` traz uma tabela forma x texto sintética e a
@@ -64,7 +65,7 @@ def matriz_fixture() -> pd.DataFrame:
 def test_distancia_labbe_coincide_com_o_script_oficial(
     matriz_fixture: pd.DataFrame, linha: str, coluna: str
 ) -> None:
-    """Cada par do fixture coincide com o ``distance-labbe.R`` 0.8a7 até 1e-12."""
+    """RN-09 Cada par do fixture coincide com o ``distance-labbe.R`` até 1e-12."""
     # Arrange
     esperado = _ler_esperado("esperado_oficial.csv")
 
@@ -208,7 +209,7 @@ def test_distancia_labbe_par_no_empate_o_texto_2_e_o_maior() -> None:
 
 
 def test_distancia_labbe_par_comum_abaixo_de_1_entra_so_no_numerador() -> None:
-    """Forma comum com reescalado entre 0 e 1 entra no numerador, não no denominador.
+    """RN-09 Forma comum com reescalado entre 0 e 1 entra só no numerador.
 
     Maior = [1, 7] (N = 8), menor = [2, 2] (N = 4), U = 1/2, maior reescalado
     = [0,5, 3,5]. Numerador |2 - 0,5| + |2 - 3,5| = 3. Denominador 4 + 3,5 =
@@ -247,7 +248,7 @@ def test_distancia_labbe_par_so_do_maior_igual_a_1_entra_nos_dois(
 
 
 def test_distancia_labbe_par_so_do_maior_abaixo_de_1_fica_fora() -> None:
-    """Forma só do maior com reescalado abaixo de 1 fica fora dos dois termos.
+    """RN-09 Forma só do maior com reescalado abaixo de 1 fica fora dos dois termos.
 
     Maior = [1, 7] (N = 8), menor = [0, 4] (N = 4), maior reescalado =
     [0,5, 3,5]. Numerador só |4 - 3,5| = 0,5, denominador 4 + 3,5 = 7,5,

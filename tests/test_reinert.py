@@ -1,3 +1,4 @@
+# Requisitos: RN-03
 """Testes de caracterização da CHD de Reinert (labiialex_pipeline.reinert).
 
 Três entradas congeladas. A matriz do corpus sintético (60 UCEs, 50 formas,
@@ -127,6 +128,7 @@ def _run_matrix(matrix: np.ndarray, n_classes: int) -> reinert.ChdResult:
 def test_run_chd_synth_matches_chd_r_partition(
     synth_dtm: tuple, synth_r_partitions: pd.DataFrame, n_classes: int
 ) -> None:
+    """RN-03 A partição coincide com a do CHD.R no corpus sintético."""
     # Arrange
     _, _, uce_ids = synth_dtm
     r_partition = synth_r_partitions.set_index("uce_id")[f"k{n_classes}"]
@@ -173,6 +175,7 @@ def test_run_chd_aleat_class_numbers_match_r_driver(
 def test_run_chd_aleat_matches_chd_r_partition(
     aleat_dtm: tuple, aleat_r_partitions: pd.DataFrame, n_classes: int
 ) -> None:
+    """RN-03 A partição coincide com a do CHD.R na matriz aleatória."""
     # Arrange
     _, _, uce_ids = aleat_dtm
     r_partition = aleat_r_partitions.set_index("uce_id")[f"k{n_classes}"]
@@ -206,6 +209,7 @@ def test_run_chd_aleat_six_classes_unclassifies_same_uce_as_chd_r(
 def test_run_chd_p35_class_numbers_match_r_driver(
     p35_dtm: tuple, p35_r_partitions: pd.DataFrame, n_classes: int
 ) -> None:
+    """RN-03 Os números de classe coincidem com os do CHD.R na matriz de empates."""
     # Arrange: em 6 classes a divisão 5 tem dois cortes com o mesmo
     # qui-quadrado, e o CHD.R fica com o primeiro.
     _, _, uce_ids = p35_dtm
@@ -500,6 +504,7 @@ def test_best_inertia_cut_without_positive_chi2_returns_no_cut() -> None:
 
 
 def test_chi2_2xV_gives_same_double_to_cuts_tied_in_exact_arithmetic() -> None:
+    """RN-03 Cortes empatados na aritmética exata recebem o mesmo valor."""
     # Arrange: lado baixo dos cortes 2 e 4 da divisão 5 da p35.
     ordered = P35_DIVISION_FIVE.astype(float)
     col_tot = ordered.sum(axis=0)
@@ -897,6 +902,7 @@ def test_chd_r_tree_labels_daughters_of_division_i_as_2i_and_2i_plus_1(
 def test_select_classes_matches_chd_r_selection(
     request: pytest.FixtureRequest, dtm_name: str, r_name: str
 ) -> None:
+    """RN-03 A seleção de classes coincide com o find.terminales do CHD.R."""
     # Arrange
     dtm = request.getfixturevalue(dtm_name)
     r_selection = request.getfixturevalue(r_name).set_index("uce_id")["classe"]

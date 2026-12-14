@@ -1,3 +1,4 @@
+# Requisitos: RN-01
 """Testes de caracterização do tokenizador e da segmentação em sentenças.
 
 Os casos registram o comportamento atual de ``tokenize``, ``split_sentences`` e
@@ -69,6 +70,7 @@ STRIP_ACCENTS_CASES = [
 
 @pytest.mark.parametrize(("text", "expected"), TOKENIZE_CASES)
 def test_tokenize_current_behavior(text: str, expected: list[str]) -> None:
+    """RN-01 O tokenizador devolve os tokens esperados em cada caso."""
     # Act
     tokens = tokenize(text)
 
@@ -78,6 +80,7 @@ def test_tokenize_current_behavior(text: str, expected: list[str]) -> None:
 
 @pytest.mark.parametrize(("text", "expected"), NFKC_CASES)
 def test_tokenize_normalizes_unicode_nfkc(text: str, expected: list[str]) -> None:
+    """RN-01 O texto passa por NFKC antes da tokenização."""
     # Act
     tokens = tokenize(text)
 
@@ -99,6 +102,7 @@ def test_tokenize_same_tokens_for_composed_and_decomposed_text() -> None:
 
 
 def test_tokenize_keeps_accented_minimal_pairs_apart() -> None:
+    """RN-01 Pares mínimos acentuados continuam distintos."""
     # Act
     tokens = tokenize("Está esta, é e, só so, pôde pode")
 
