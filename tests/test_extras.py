@@ -301,7 +301,8 @@ def test_word_tree_with_unknown_direction_raises_value_error(
     reason="D20: o empate no corte das formas mais frequentes segue o índice",
 )
 def test_form_class_proportions_breaks_a_tie_by_the_form_alphabetically() -> None:
-    # Arrange: as quatro formas aparecem em duas UCEs cada uma
+    # Arrange: as quatro formas aparecem em duas UCEs cada uma, e as colunas
+    # ficam numa ordem em que nem o índice crescente nem o decrescente dá a, b
     dtm = np.array([
         [1, 0, 0, 0], [1, 0, 0, 0], [0, 1, 0, 0], [0, 1, 0, 0],
         [0, 0, 1, 0], [0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 1],
@@ -310,7 +311,7 @@ def test_form_class_proportions_breaks_a_tie_by_the_form_alphabetically() -> Non
 
     # Act
     _, rows, _ = form_class_proportions(
-        dtm, assignments, ["a", "b", "c", "d"], 2, top=2,
+        dtm, assignments, ["c", "a", "d", "b"], 2, top=2,
     )
 
     # Assert
