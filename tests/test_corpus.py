@@ -28,6 +28,7 @@ from labiialex_pipeline.corpus import (
     build_lemma_states,
     export_iramuteq_corpus,
     import_directory,
+    import_prepared,
     segment_uces,
 )
 from labiialex_pipeline.errors import CorpusImportError
@@ -891,3 +892,44 @@ def test_export_iramuteq_corpus_replaces_space_in_key(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8").splitlines()[0] == (
         "**** *faixa-etaria_30-a-40"
     )
+
+
+# ---------------------------------------------- import_prepared (D2)
+
+
+def _sheet_corpus(tmp_path: Path) -> Path:
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "sheet.csv").write_text(
+        "id,depoimento,observacao_longa\n"
+        "P1,comida fria,barulho barulho barulho barulho barulho barulho\n",
+        encoding="utf-8",
+    )
+    return corpus
+
+
+def test_import_prepared_uses_the_text_column_of_the_preparation(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    info = {"corpus_dir": str(_sheet_corpus(tmp_path)),
+            "text_column": "depoimento", "turn_filter": None}
+
+    # Act
+    ucis = import_prepared(info)
+
+    # Assert
+    assert [uci.text for uci in ucis] == ["comida fria"]
+
+
+def test_import_prepared_without_the_text_column_picks_it_automatically(
+    tmp_path: Path,
+) -> None:
+    # Arrange: prepared.json de versão anterior, sem a chave
+    info = {"corpus_dir": str(_sheet_corpus(tmp_path))}
+
+    # Act
+    ucis = import_prepared(info)
+
+    # Assert
+    assert ucis[0].text.startswith("barulho")

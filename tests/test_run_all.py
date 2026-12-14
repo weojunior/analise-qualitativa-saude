@@ -548,10 +548,6 @@ def test_main_without_config_files_leaves_the_options_out_of_the_preparation(
     assert "--text-column" not in calls["preparacao"]
 
 
-@pytest.mark.xfail(
-    strict=True, raises=SystemExit,
-    reason="D2: o run_all.py não tem --text-column e não o repassa ao run_prepare",
-)
 def test_main_passes_the_text_column_to_the_preparation(
     monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
     preflight_ok: None,

@@ -34,7 +34,11 @@ from labiialex_pipeline import (
     manifesto,
     segment_uces,
 )
-from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE, UCE_SIZE_SLACK
+from labiialex_pipeline.corpus import (
+    DEFAULT_UCE_SIZE,
+    PREPARED_TEXT_COLUMN,
+    UCE_SIZE_SLACK,
+)
 from labiialex_pipeline.argtypes import non_negative_int, positive_int
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError
 from labiialex_pipeline.matrix import DEFAULT_MIN_FREQ
@@ -205,6 +209,7 @@ def _executar(args: argparse.Namespace) -> int:
         "min_freq": args.min_freq,
         "lang": args.lang,
         "corpus_dir": str(Path(args.corpus).resolve()),
+        PREPARED_TEXT_COLUMN: args.text_column,
         "dictionaries": str(Path(args.dictionaries).resolve()),
         "turn_filter": drop_speakers,
         "preprocess": {
@@ -217,6 +222,8 @@ def _executar(args: argparse.Namespace) -> int:
             "anon_prefix": args.anon_prefix or None,
         },
         "outputs": {k: str(v) for k, v in {**paths, "uce_meta": meta_path}.items()},
+        # o hash de cada arquivo deixa as etapas avisarem se o corpus mudar
+        manifesto.CHAVE_HASHES_CORPUS: manifesto.hashes_do_corpus(args.corpus),
     }
     (out_dir / "prepared.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -227,7 +234,8 @@ def _executar(args: argparse.Namespace) -> int:
         out_dir, comparar=False,
     )
     print("\nResumo:")
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    resumo = {k: v for k, v in summary.items() if k != manifesto.CHAVE_HASHES_CORPUS}
+    print(json.dumps(resumo, ensure_ascii=False, indent=2))
     for linha in linhas:
         print(linha)
     return codigo

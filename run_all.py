@@ -220,6 +220,9 @@ def main() -> int:
     p.add_argument("--lang", default="pt")
     p.add_argument("--uce-size", type=positive_int, default=40)
     p.add_argument("--min-freq", type=positive_int, default=3)
+    p.add_argument("--text-column", default=None,
+                   help="coluna de texto das planilhas (.csv/.xlsx); automática "
+                        "se omitida")
     p.add_argument("--stopwords", default=None)
     p.add_argument("--synonyms", default=None)
     p.add_argument("--expressions", default=None)
@@ -267,7 +270,8 @@ def main() -> int:
 
     prep_args = ["--corpus", args.corpus, "--out", args.out, "--lang", args.lang,
                  "--uce-size", str(args.uce_size), "--min-freq", str(args.min_freq)]
-    for flag, val in (("--stopwords", args.stopwords), ("--synonyms", args.synonyms),
+    for flag, val in (("--text-column", args.text_column),
+                      ("--stopwords", args.stopwords), ("--synonyms", args.synonyms),
                       ("--expressions", args.expressions), ("--anon-prefix", args.anon_prefix),
                       ("--drop-speakers", args.drop_speakers)):
         if val:

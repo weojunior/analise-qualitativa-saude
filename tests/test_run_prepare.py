@@ -13,11 +13,14 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
+import run_extras
 import run_kwic
 import run_prepare
+import run_sentiment
 from labiialex_pipeline import manifesto
 from labiialex_pipeline.errors import ManifestoError, PipelineError
 
@@ -323,10 +326,6 @@ def test_run_prepare_text_column_escolhe_a_coluna_de_texto_da_planilha(
     assert "barulho" not in formas
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D2: a coluna de texto não vai para o prepared.json e o KWIC relê outra",
-)
 @pytest.mark.parametrize(
     ("termo", "esperado"), [("comida", True), ("barulho", False)],
     ids=["palavra-do-depoimento", "palavra-da-observacao"],
@@ -352,10 +351,6 @@ def test_kwic_depois_da_preparacao_le_a_coluna_de_texto_escolhida(
     assert (_ocorrencias(capsys.readouterr().out) > 0) is esperado
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D2: o corpus mudado depois da preparação não gera aviso",
-)
 def test_kwic_avisa_quando_um_arquivo_do_corpus_mudou_depois_da_preparacao(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -461,3 +456,58 @@ def test_run_prepare_com_numero_invalido_para_no_argparse(
     # Assert
     assert parada.value.code == 2
     assert opcao in capsys.readouterr().err
+
+
+def test_run_prepare_grava_a_coluna_de_texto_e_o_hash_de_cada_arquivo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    corpus = _planilha(tmp_path)
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus, "--text-column", "depoimento")
+
+    # Assert
+    info = _json(tmp_path / "saida" / "prepared.json")
+    assert info["text_column"] == "depoimento"
+    assert info["corpus_sha256"] == {
+        "planilha.csv": manifesto.sha256_arquivo(corpus / "planilha.csv"),
+    }
+
+
+def test_run_prepare_sem_text_column_grava_null(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Act
+    saida = _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    info = _json(saida / "prepared.json")
+    assert info["text_column"] is None
+    assert len(info["corpus_sha256"]) == N_ARQUIVOS_DO_CORPUS
+
+
+@pytest.mark.parametrize("script", [run_sentiment, run_extras],
+                         ids=["sentimento", "complementares"])
+def test_etapas_que_releem_o_corpus_avisam_quando_ele_mudou(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], script: ModuleType,
+) -> None:
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    arquivo = next((tmp_path / "corpus").glob("*.txt"))
+    arquivo.write_text("outra coisa inteira\n", encoding="utf-8")
+    capsys.readouterr()
+    extras = ["--what", "ngrams"] if script is run_extras else []
+    monkeypatch.setattr(sys, "argv", [
+        f"{script.__name__}.py", "--prepared", str(saida), *extras,
+    ])
+
+    # Act
+    codigo = script.main()
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if ">>> AVISO" in linha and arquivo.name in linha]
+    assert codigo == 0
+    assert len(avisos) == 1

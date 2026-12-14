@@ -924,3 +924,48 @@ def test_o_aviso_nao_tem_travessao() -> None:
     ]
 
     assert not any("—" in m for m in mensagens)
+
+
+# ------------------------------------------- avisos do corpus mudado (D2)
+
+
+def _info_preparada(corpus: Path) -> dict[str, object]:
+    return {
+        "corpus_dir": str(corpus),
+        manifesto.CHAVE_HASHES_CORPUS: manifesto.hashes_do_corpus(corpus),
+    }
+
+
+def test_avisos_corpus_sem_mudanca_nao_avisa(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "a.txt").write_text("um", encoding="utf-8")
+    info = _info_preparada(tmp_path)
+
+    # Act / Assert
+    assert manifesto.avisos_corpus(info) == []
+
+
+def test_avisos_corpus_lista_alterados_novos_e_removidos_num_aviso(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    for nome in ("a.txt", "b.txt"):
+        (tmp_path / nome).write_text(nome, encoding="utf-8")
+    info = _info_preparada(tmp_path)
+    (tmp_path / "a.txt").write_text("mudou", encoding="utf-8")
+    (tmp_path / "b.txt").unlink()
+    (tmp_path / "c.txt").write_text("novo", encoding="utf-8")
+
+    # Act
+    avisos = manifesto.avisos_corpus(info)
+
+    # Assert
+    assert len(avisos) == 1
+    assert "alterados: a.txt; novos: c.txt; removidos: b.txt" in avisos[0]
+
+
+def test_avisos_corpus_da_preparacao_antiga_sem_hashes_nao_avisa(
+    tmp_path: Path,
+) -> None:
+    # Act / Assert
+    assert manifesto.avisos_corpus({"corpus_dir": str(tmp_path)}) == []

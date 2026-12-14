@@ -18,7 +18,8 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import Lexique, import_directory, manifesto  # noqa: E402
+from labiialex_pipeline import Lexique, manifesto  # noqa: E402
+from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
 from labiialex_pipeline.kwic import concordance  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
@@ -62,7 +63,9 @@ def _executar(args: argparse.Namespace) -> int:
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
-    ucis = import_directory(info["corpus_dir"], drop_speakers=info.get("turn_filter"))
+    ucis = import_prepared(info)
+    for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
+        print(linha)
 
     lines = concordance(ucis, processor, args.query, window=args.window, mode=args.mode)
     out_dir = prepared / "kwic"

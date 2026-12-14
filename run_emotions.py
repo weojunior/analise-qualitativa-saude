@@ -30,7 +30,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import import_directory, manifesto  # noqa: E402
+from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.emotions import (  # noqa: E402
     EMOCOES,
     NOMES_PT,
@@ -128,7 +129,9 @@ def _executar(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / NOME_DOCS_LEGADO).unlink(missing_ok=True)
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
-    ucis = import_directory(info["corpus_dir"], drop_speakers=info.get("turn_filter"))
+    ucis = import_prepared(info)
+    for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
+        print(linha)
 
     var_names: list[str] = []
     rows = []

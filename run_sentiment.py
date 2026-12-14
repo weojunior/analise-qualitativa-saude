@@ -26,10 +26,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import (  # noqa: E402
     Lexique,
     build_lemma_states,
-    import_directory,
     manifesto,
     segment_uces,
 )
+from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.preprocess import (  # noqa: E402
     SYNONYM_DELIMITERS,
     Preprocessor,
@@ -149,7 +149,9 @@ def _executar(args: argparse.Namespace) -> int:
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
-    ucis = import_directory(info["corpus_dir"], drop_speakers=info.get("turn_filter"))
+    ucis = import_prepared(info)
+    for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
+        print(linha)
 
     positive, negative = SEED_POSITIVE, SEED_NEGATIVE
     if args.lexicon:

@@ -28,9 +28,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import (  # noqa: E402
     Lexique,
     build_lemma_states,
-    import_directory,
     segment_uces,
 )
+from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline import extras, manifesto  # noqa: E402
 from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
@@ -49,7 +49,9 @@ def _load(prepared: Path):
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
-    ucis = import_directory(info["corpus_dir"], drop_speakers=info.get("turn_filter"))
+    ucis = import_prepared(info)
+    for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
+        print(linha)
     # o mesmo estado do lema da preparação, para n-gramas e YAKE (RN-11)
     processor.set_lemma_states(build_lemma_states(ucis, processor))
     return info, processor, ucis
