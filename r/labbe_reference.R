@@ -3,6 +3,8 @@
 # uma tabela forma x texto. Reaproveita distance-labbe.R do Ratinaud.
 # Uso: Rscript labbe_reference.R <rscripts_dir> <table.csv> <out_matrix.csv>
 # table.csv: ; separado, 1a coluna = formas (row names), colunas = textos/grupos.
+# O pipeline nao chama este script. Serve para comparar com uma pasta local de
+# Rscripts do IRaMuTeQ. O fixture vem de tests/fixtures/labbe/gerar_esperado.R.
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 3)
