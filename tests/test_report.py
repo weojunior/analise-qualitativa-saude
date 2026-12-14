@@ -74,6 +74,25 @@ def test_build_report_kwic_with_rows_shows_table(tmp_path: Path) -> None:
     assert NO_OCCURRENCE not in section
 
 
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError,
+    reason="D14: o título da seção sai do nome do arquivo e leva o modo junto",
+)
+def test_build_report_kwic_title_drops_the_mode_of_the_file_name(
+    tmp_path: Path,
+) -> None:
+    # Arrange: o CSV do KWIC passa a se chamar kwic_<consulta>_<modo>.csv
+    _write_kwic(tmp_path, "comida_lemma",
+                HEADER + "ALI01;alimentacao;muitas vezes;comida;fome\n")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "<h3>comida</h3>" in html
+    assert "<h3>comida_lemma</h3>" not in html
+
+
 SKIP_REASON = "a CHD tem 1 classe, e a AFC precisa de pelo menos 2"
 
 

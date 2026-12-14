@@ -3,15 +3,24 @@
 
 from __future__ import annotations
 
+import inspect
 import sys
 import types
+import unicodedata
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from random import Random
 
+import matplotlib.pyplot as plt
+import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
 import run_extras
 from labiialex_pipeline.corpus import Uce
+
+#: Guarda o ``plt.close`` verdadeiro, para fechar as figuras capturadas.
+_REAL_CLOSE = plt.close
 
 
 @pytest.mark.parametrize(("n", "name"), [(2, "bigramas"), (3, "trigramas")])
@@ -123,3 +132,195 @@ def test_do_wordcloud_repeats_same_image(
     # Assert
     first = (first_dir / "wordcloud.png").read_bytes()
     assert first == (second_dir / "wordcloud.png").read_bytes()
+
+
+# ------------------------------------------------- heatmap com duas classes
+
+
+@pytest.fixture
+def figures(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Figure]]:
+    """Guarda as figuras que o ``do_heatmap`` fecharia no fim."""
+    caught: list[Figure] = []
+    monkeypatch.setattr(run_extras.plt, "close", caught.append)
+    yield caught
+    for fig in caught:
+        _REAL_CLOSE(fig)
+
+
+def _write_study(
+    prepared: Path, forms: list[str], rows: list[tuple[list[int], int]],
+) -> None:
+    """Grava o dtm.csv e o chd/chd_classes.csv de um estudo mínimo.
+
+    Args:
+        prepared: pasta preparada.
+        forms: formas, na ordem das colunas do dtm.csv.
+        rows: presença de cada forma e classe de cada UCE.
+    """
+    uce_ids = [f"ALI01__uce{i:04d}" for i in range(len(rows))]
+    (prepared / "dtm.csv").write_text(
+        "uce_id;" + ";".join(forms) + "\n"
+        + "".join(f"{u};" + ";".join(map(str, present)) + "\n"
+                  for u, (present, _) in zip(uce_ids, rows)),
+        encoding="utf-8")
+    (prepared / "chd").mkdir()
+    (prepared / "chd" / "chd_classes.csv").write_text(
+        "uce_id;classe_py\n"
+        + "".join(f"{u};{cls}\n" for u, (_, cls) in zip(uce_ids, rows)),
+        encoding="utf-8")
+
+
+def test_do_heatmap_with_two_classes_shows_the_share_of_uces_per_class(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    # Arrange: "comida" em todas as UCEs, "sonda" só em 2 das 3 da classe 2
+    _write_study(tmp_path, ["comida", "sonda"], [
+        ([1, 0], 1), ([1, 0], 1), ([1, 1], 2), ([1, 1], 2), ([1, 0], 2),
+    ])
+
+    # Act
+    run_extras.do_heatmap(tmp_path, tmp_path, 30)
+
+    # Assert
+    ax = figures[0].axes[0]
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["classe1", "classe2"]
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["comida", "sonda"]
+    assert np.asarray(ax.images[0].get_array()) == pytest.approx(
+        np.array([[1.0, 1.0], [0.0, 2 / 3]]))
+    assert (tmp_path / "heatmap_forms_classes.png").is_file()
+
+
+def test_do_heatmap_without_the_chd_prints_a_notice_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    run_extras.do_heatmap(tmp_path, tmp_path, 30)
+
+    # Assert
+    assert "Heatmap requer a Parte 2" in capsys.readouterr().out
+    assert not (tmp_path / "heatmap_forms_classes.png").exists()
+
+
+# ------------------------------------------------------- main() do wordtree
+
+
+def test_main_wordtree_without_query_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "wordtree")
+
+    # Assert
+    assert code == 2
+    assert "Informe --query" in capsys.readouterr().out
+
+
+def test_main_wordtree_writes_the_tree_named_after_query_and_direction(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "wordtree",
+                 "--query", "comida", "--direction", "left")
+
+    # Assert
+    tree = preparada / "extras" / "wordtree_comida_left.txt"
+    assert code == 0
+    assert tree.read_text(encoding="utf-8").startswith("[comida] (")
+
+
+# ------------------------------------------------ D14: nome do arquivo da árvore
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError,
+    reason="D14: o nome da árvore sai da consulta crua (NFD vira alimentac_a_o)",
+)
+def test_main_wordtree_names_the_file_after_the_query_in_nfc(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange: a consulta chega em NFD
+    query = unicodedata.normalize("NFD", "alimentação")
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "wordtree",
+          "--query", query)
+
+    # Assert
+    files = (preparada / "extras").glob("wordtree_*.txt")
+    assert {unicodedata.normalize("NFC", p.name) for p in files} == {
+        "wordtree_alimentação_right.txt",
+    }
+
+
+# -------------------------------------------- D18: argumento inválido na CLI
+
+
+@pytest.mark.xfail(
+    strict=True, raises=pytest.fail.Exception,
+    reason="D18: --n e --depth inválidos passam sem erro (devia ser argparse)",
+)
+@pytest.mark.parametrize(
+    ("args", "option"),
+    [
+        (["--what", "ngrams", "--n", "0"], "--n"),
+        (["--what", "ngrams", "--n", "-1"], "--n"),
+        (["--what", "wordtree", "--query", "comida", "--depth", "-1"], "--depth"),
+    ],
+    ids=["n-zero", "n-negativo", "depth-negativo"],
+)
+def test_main_with_invalid_number_stops_at_argparse(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], args: list[str], option: str,
+) -> None:
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        rodar(run_extras, "--prepared", str(preparada), *args)
+
+    # Assert
+    assert stop.value.code == 2
+    assert option in capsys.readouterr().err
+
+
+# ------------------------------------------------- D20: empate no heatmap
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError,
+    reason="D20: o empate no corte das formas mais frequentes segue o índice",
+)
+def test_do_heatmap_breaks_a_tie_by_the_form_alphabetically(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    # Arrange: as quatro formas aparecem em duas UCEs cada uma, e as colunas
+    # ficam numa ordem em que nem o índice crescente nem o decrescente dá a, b
+    _write_study(tmp_path, ["c", "a", "d", "b"], [
+        ([1, 0, 0, 0], 1), ([1, 0, 0, 0], 1), ([0, 1, 0, 0], 1), ([0, 1, 0, 0], 1),
+        ([0, 0, 1, 0], 2), ([0, 0, 1, 0], 2), ([0, 0, 0, 1], 2), ([0, 0, 0, 1], 2),
+    ])
+
+    # Act
+    run_extras.do_heatmap(tmp_path, tmp_path, 2)
+
+    # Assert
+    labels = [t.get_text() for t in figures[0].axes[0].get_yticklabels()]
+    assert labels == ["a", "b"]
+
+
+# --------------------------------------------- D21: nome do parâmetro do dicionário
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError,
+    reason="D21: o parâmetro que recebe o Preprocessor se chama lexique",
+)
+@pytest.mark.parametrize("function", ["do_ngrams", "do_wordtree"])
+def test_do_functions_name_the_preprocessor_parameter_processor(
+    function: str,
+) -> None:
+    # Act
+    parameters = inspect.signature(getattr(run_extras, function)).parameters
+
+    # Assert
+    assert "processor" in parameters
+    assert "lexique" not in parameters
