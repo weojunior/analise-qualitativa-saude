@@ -38,8 +38,13 @@ on:
       - tests/conftest.py
       - labiialex_pipeline/preflight.py
       - labiialex_pipeline/emotions.py
+      - labiialex_pipeline/errors.py
+      - labiialex_pipeline/rscript.py
+      - labiialex_pipeline/corpus.py
+      - labiialex_pipeline/readers.py
       - labiialex_pipeline/tokenize.py
       - run_emotions.py
+      - requirements.txt
       - .github/workflows/referencia-r.yml
 
 permissions:
