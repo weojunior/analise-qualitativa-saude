@@ -22,7 +22,8 @@ package "Etapas run_*.py" {
   [run_afc_spec.py] as afcspec
   [run_simi.py] as simi
   [run_labbe.py] as labbe
-  [run_lda.py\nrun_emotions.py\nrun_extras.py\nrun_kwic.py] as outras
+  [run_lda.py] as lda
+  [run_emotions.py\nrun_extras.py\nrun_kwic.py] as outras
 }
 
 package "labiialex_pipeline/ (Python 3.12, P-01)" {
@@ -38,13 +39,15 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix, extras, kwic] as demais
 }
 
-package "Referência R (r/, R 4.4.3, P-02)" {
+package "Referência R (r/, P-02). CI: R 4.4.3 (fixada) e R release (atual)" {
   [afc_reference.R\nca 0.71.1\nRNF-03] as rafc
   [specif_reference.R\ntextometry 0.1.7\nRNF-03] as rspec
-  [chd_reference.R e outros\nscripts de conferência\nRNF-03] as routros
+  [chd_reference.R\nRNF-03] as routros
+  [simi_reference.R] as rsimi
+  [lda_reference.R\nlda_ktuning.R] as rlda
 }
 
-package "Saídas (--out, fora do Git, RNF-04)" {
+package "Saídas (--out, fora do Git, RN-10)" {
   [Preparação, CHD, AFC,\nespecificidades, similitude,\nLabbé, extras] as saidas
   [checagem_ambiente.json\nlogs/] as checagem
   [Relatório do report.py] as relatorio
@@ -59,6 +62,7 @@ runall --> chd
 runall --> afcspec
 runall --> simi
 runall --> labbe
+runall --> lda
 runall --> outras
 rundoctor --> preflight
 preflight --> rafc
@@ -77,6 +81,8 @@ afcspec --> rafc
 afcspec --> rspec
 simi --> simil
 simi --> layout
+simi --> rsimi
+lda --> rlda
 labbe --> labbepy
 outras --> demais
 
@@ -85,6 +91,7 @@ chd --> saidas
 afcspec --> saidas
 simi --> saidas
 labbe --> saidas
+lda --> saidas
 outras --> saidas
 saidas --> relatorio
 
