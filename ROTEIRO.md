@@ -299,8 +299,14 @@ dali:
   sinônimos (`configuracao`).
 
 Confira o campo `avisos` de cada manifesto antes de escrever. Uma linha ali
-diz que o dicionário em uso não é o da preparação. Nesse caso, refaça a
-preparação antes de citar o dicionário. A linha logo abaixo da checagem no
+diz uma de quatro coisas: o `lexique` em uso difere do da preparação, o
+arquivo do `lexique` sumiu, a pasta preparada não tem um
+`manifesto_prepare.json` legível (preparada por versão anterior) ou o
+manifesto da preparação não registra o hash do `lexique`. Nos quatro casos,
+refaça a preparação antes de citar o dicionário. Só as etapas que recarregam o
+dicionário (LDA, n-gramas, árvore de palavras, YAKE, KWIC e sentimento) geram
+aviso. As demais copiam o dicionário da preparação (`dicionario.fonte` igual a
+`preparação`). A linha logo abaixo da checagem no
 `report.html` também aponta o manifesto e o hash do dicionário. Para
 `commit_sujo` verdadeiro, o código tinha alteração fora do Git, e o `commit`
 sozinho não reproduz a rodada.

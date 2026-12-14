@@ -522,11 +522,15 @@ compartilhe o manifesto.
 | `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3` e `wordtree_<termo>_<direção>`. |
 | `kwic/manifesto_kwic_<termo>.json` | Um por termo do `run_kwic.py`, com o termo escrito como nome de arquivo. |
 
-O manifesto de uma etapa só é gravado quando a etapa termina com código 0. O
-JSON sai com as chaves em ordem, UTF-8 e recuo de 2 espaços. Os campos são:
+O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
+manifesto não puder ser gravado ou um arquivo não puder ser lido para o hash, a
+etapa termina com código 4 e escreve uma linha `>>> [FALHOU] manifesto`, que diz
+que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com as chaves em ordem, UTF-8 e recuo de 2 espaços. Os campos são:
 
 - `etapa` e `parametros`: os parâmetros efetivos, ou seja, os da linha de
-  comando depois dos padrões. Caminhos de entrada e de saída não entram.
+  comando depois dos padrões. Caminhos de entrada e de saída não entram. Os
+  rótulos de `--drop-speakers` também não, porque podem ser nomes de pessoas:
+  o manifesto guarda só a quantidade e o SHA-256 da lista.
 - `commit` e `commit_sujo`: o `git rev-parse HEAD` da pasta do pipeline e se há
   arquivo versionado alterado. Fora de um clone, os dois ficam `null`.
   `versao_pipeline` fica `null` até o pipeline ter número de versão.
@@ -536,13 +540,20 @@ JSON sai com as chaves em ordem, UTF-8 e recuo de 2 espaços. Os campos são:
   `checagem_ambiente.json` quando ele existe. O manifesto não chama o R. Sem
   esse registro, ou com `--sem-checagem`, o campo fica `null`.
 - `corpus`: nome, tamanho e SHA-256 de cada arquivo, mais um hash agregado.
-  Entram os arquivos do primeiro nível da pasta, como no importador. Arquivos
+  Entram os arquivos do primeiro nível da pasta, inclusive o `metadata.csv`,
+  que define as variáveis e por isso conta. Como no importador, arquivos
   ocultos, travas `~$` do Word e subpastas ficam de fora. O agregado é o
   SHA-256 das linhas `<sha256>  <nome>` em ordem de nome, então renomear um
   arquivo também o muda.
 - `dicionario`: nome, tamanho e SHA-256 do `lexique_<lang>.txt`, do `key.cfg` e
   do `expression_<lang>.txt`. O `lexique` leva também o hash normalizado e a
-  origem, quando o hash é de um dicionário conhecido.
+  origem, quando o hash é de um dicionário conhecido. O campo `fonte` diz de
+  onde vem a descrição. Na preparação e nas etapas que recarregam o dicionário
+  (LDA, n-gramas, árvore de palavras, YAKE, KWIC e sentimento), `fonte` é
+  `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
+  similitude, Labbé, emoções, saturação, nuvem e mapa de calor), o campo copia
+  o que o `manifesto_prepare.json` registrou e `fonte` é `preparação`, porque
+  essas etapas não usam o dicionário que está no disco agora.
 - `configuracao`: nome, tamanho e SHA-256 dos arquivos de stopwords, sinônimos
   e expressões, e do léxico extra do `run_sentiment.py`.
 - `data`: a única chave com data e hora. As demais não mudam entre duas
@@ -570,9 +581,10 @@ hash. Os dois hashes conhecidos do `lexique_pt.txt`, conferidos em 14/12/2026:
 
 ### Aviso quando o dicionário muda
 
-Cada etapa que lê uma pasta preparada compara o hash normalizado do `lexique`
+Cada etapa que recarrega o dicionário compara o hash normalizado do `lexique`
 que ela usa (o do caminho gravado em `prepared.json`) com o registrado em
-`manifesto_prepare.json`. Se os hashes diferem, ou se o arquivo sumiu, a etapa
+`manifesto_prepare.json`. As etapas que só leem a matriz da preparação não
+comparam, porque seguem com o dicionário da preparação. Se os hashes diferem, ou se o arquivo sumiu, a etapa
 escreve uma linha `>>> AVISO` no console, que o `run_all.py` repassa, e grava o
 texto no campo `avisos` do manifesto dela. A rodada segue. Pasta preparada sem
 `manifesto_prepare.json`, feita por versão anterior do pipeline, também gera
