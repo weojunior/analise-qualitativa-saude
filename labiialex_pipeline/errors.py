@@ -25,3 +25,7 @@ class ChdError(PipelineError):
 
 class LabbeError(PipelineError):
     """Falha na distância de Labbé (menos de dois textos, texto vazio, etc.)."""
+
+
+class ManifestoError(PipelineError):
+    """Falha ao ler um arquivo para o hash ou ao gravar o manifesto da rodada."""
