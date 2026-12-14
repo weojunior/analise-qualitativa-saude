@@ -332,7 +332,7 @@ def test_main_round_manifest_points_to_the_step_manifest_that_exists(
     def passo(name: str, script: str, script_args: list[str], log_dir: Path) -> bool:
         if name == "kwic_comida":
             (out_dir / "kwic").mkdir()
-            (out_dir / "kwic" / "manifesto_kwic_comida.json").write_text(
+            (out_dir / "kwic" / "manifesto_kwic_comida_lemma.json").write_text(
                 json.dumps({"avisos": ["aviso de teste"]}), encoding="utf-8",
             )
         return True
@@ -345,7 +345,7 @@ def test_main_round_manifest_points_to_the_step_manifest_that_exists(
 
     # Assert
     por_nome = {e["etapa"]: e for e in _etapas_do_manifesto(out_dir)}
-    assert por_nome["kwic_comida"]["manifesto"] == "kwic/manifesto_kwic_comida.json"
+    assert por_nome["kwic_comida"]["manifesto"] == "kwic/manifesto_kwic_comida_lemma.json"
     assert por_nome["kwic_enjoo"]["manifesto"] is None
     assert por_nome["relatorio"]["manifesto"] is None
     dados = json.loads((out_dir / "manifesto.json").read_text(encoding="utf-8"))
@@ -480,7 +480,7 @@ def test_main_round_manifest_failure_returns_1(
         ("extras_ngrams3", "extras", "ngrams_n3"),
         ("extras_heatmap", "extras", "heatmap"),
         ("extras_yake", "extras", "yake_n3"),
-        ("kwic_comida", "kwic", "comida"),
+        ("kwic_comida", "kwic", "comida_lemma"),
         ("relatorio", None, None),
     ],
 )

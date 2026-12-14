@@ -144,13 +144,13 @@ def _variante(args: argparse.Namespace) -> str:
         args: argumentos da linha de comando.
 
     Returns:
-        O subcomando, com o n nos n-gramas e no YAKE e com o termo e a direção
-        na árvore de palavras.
+        O subcomando, com o n nos n-gramas e no YAKE e com o termo em NFC e a
+        direção na árvore de palavras, como no nome do arquivo da árvore.
     """
     if args.what in ("ngrams", "yake"):
         return f"{args.what}_n{args.n}"
     if args.what == "wordtree":
-        return f"wordtree_{args.query}_{args.direction}"
+        return f"wordtree_{query_file_stem(args.query)}_{args.direction}"
     return args.what
 
 

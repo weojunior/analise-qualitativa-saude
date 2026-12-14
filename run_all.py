@@ -47,6 +47,7 @@ import run_doctor
 from labiialex_pipeline import manifesto
 from labiialex_pipeline.argtypes import positive_int
 from labiialex_pipeline.errors import ManifestoError
+from labiialex_pipeline.kwic import DEFAULT_KWIC_MODE, kwic_variant
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
@@ -129,7 +130,8 @@ def manifesto_da_etapa(passo: str) -> tuple[str, str | None] | None:
         quando o passo não grava manifesto (o relatório).
     """
     if passo.startswith(PREFIXO_KWIC):
-        return "kwic", passo.removeprefix(PREFIXO_KWIC)
+        termo = passo.removeprefix(PREFIXO_KWIC)
+        return "kwic", kwic_variant(termo, DEFAULT_KWIC_MODE)
     return MANIFESTO_DO_PASSO.get(passo)
 
 

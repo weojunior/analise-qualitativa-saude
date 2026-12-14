@@ -20,7 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import Lexique, manifesto  # noqa: E402
 from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
-from labiialex_pipeline.kwic import concordance, kwic_file_name  # noqa: E402
+from labiialex_pipeline.kwic import (  # noqa: E402
+    DEFAULT_KWIC_MODE, KWIC_MODES, concordance, kwic_file_name, kwic_variant,
+)
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
@@ -52,7 +54,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Concordâncias KWIC")
     parser.add_argument("--prepared", required=True)
     parser.add_argument("--query", required=True)
-    parser.add_argument("--mode", choices=["lemma", "exact"], default="lemma")
+    parser.add_argument("--mode", choices=KWIC_MODES, default=DEFAULT_KWIC_MODE)
     parser.add_argument("--window", type=non_negative_int, default=6)
     parser.add_argument("--max", type=non_negative_int, default=40,
                         help="linhas mostradas no terminal")
@@ -65,7 +67,8 @@ def main() -> int:
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
-            "kwic", args, Path(args.prepared), variante=args.query,
+            "kwic", args, Path(args.prepared),
+            variante=kwic_variant(args.query, args.mode),
         )
         for linha in linhas:
             print(linha)

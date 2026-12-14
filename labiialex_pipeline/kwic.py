@@ -25,6 +25,9 @@ DEFAULT_WINDOW: int = 6
 #: Modos de casamento aceitos pela concordância.
 KWIC_MODES: tuple[str, ...] = ("lemma", "exact")
 
+#: Modo de casamento padrão do ``run_kwic.py`` e do ``run_all.py``.
+DEFAULT_KWIC_MODE: str = "lemma"
+
 #: Forma normal da consulta no nome do arquivo. Em NFC, a consulta digitada em
 #: NFD (teclado do macOS, texto colado de PDF) dá o mesmo nome que em NFC.
 QUERY_FILE_FORM: str = "NFC"
@@ -56,7 +59,20 @@ def kwic_file_name(query: str, mode: str) -> str:
     Returns:
         O nome do arquivo. Os dois modos da mesma consulta dão nomes distintos.
     """
-    return f"{KWIC_FILE_PREFIX}{query_file_stem(query)}_{mode}.csv"
+    return f"{KWIC_FILE_PREFIX}{kwic_variant(query, mode)}.csv"
+
+
+def kwic_variant(query: str, mode: str) -> str:
+    """Parte variável do nome do CSV e do manifesto: ``<consulta NFC>_<modo>``.
+
+    Args:
+        query: Consulta como veio da linha de comando.
+        mode: Modo de casamento, um de ``KWIC_MODES``.
+
+    Returns:
+        A consulta em NFC, como em ``query_file_stem``, seguida do modo.
+    """
+    return f"{query_file_stem(query)}_{mode}"
 
 
 @dataclass
