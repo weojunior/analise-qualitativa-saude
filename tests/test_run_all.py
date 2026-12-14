@@ -1,4 +1,4 @@
-# Requisitos: RNF-05, RNF-06
+# Requisitos: RNF-05, RNF-06, RNF-07
 """Testes do orquestrador (run_all.py): código de saída e checagem do ambiente."""
 
 from __future__ import annotations
@@ -552,6 +552,7 @@ def test_main_passes_the_text_column_to_the_preparation(
     monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
     preflight_ok: None,
 ) -> None:
+    """RNF-07 o run_all repassa a coluna de texto à preparação."""
     # Arrange
     calls: dict[str, list[str]] = {}
     monkeypatch.setattr(sys, "argv", [*run_all_args, "--text-column", "depoimento"])
@@ -568,6 +569,7 @@ def test_main_passes_the_text_column_to_the_preparation(
 def test_main_passes_the_config_files_to_the_check(
     monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
 ) -> None:
+    """RNF-05 os arquivos do estudo chegam à checagem."""
     # Arrange: o diagnóstico e a paridade são trocados, e as etapas também
     received: list[object] = []
 

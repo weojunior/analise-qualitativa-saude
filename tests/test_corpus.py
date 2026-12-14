@@ -1,4 +1,4 @@
-# Requisitos: RN-02, RN-11
+# Requisitos: RN-02, RN-11, RNF-07
 """Testes de caracterização da importação e da segmentação do corpus (corpus.py).
 
 Os corpora são sintéticos e ficam em ``tmp_path``. O léxico é montado em
@@ -911,6 +911,7 @@ def _sheet_corpus(tmp_path: Path) -> Path:
 def test_import_prepared_uses_the_text_column_of_the_preparation(
     tmp_path: Path,
 ) -> None:
+    """RNF-07 a etapa relê a planilha pela coluna da preparação."""
     # Arrange
     info = {"corpus_dir": str(_sheet_corpus(tmp_path)),
             "text_column": "depoimento", "turn_filter": None}
@@ -925,6 +926,7 @@ def test_import_prepared_uses_the_text_column_of_the_preparation(
 def test_import_prepared_without_the_text_column_picks_it_automatically(
     tmp_path: Path,
 ) -> None:
+    """RNF-07 pasta preparada sem a coluna volta à escolha automática."""
     # Arrange: prepared.json de versão anterior, sem a chave
     info = {"corpus_dir": str(_sheet_corpus(tmp_path))}
 

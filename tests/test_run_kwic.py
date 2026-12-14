@@ -1,3 +1,4 @@
+# Requisitos: RNF-08
 """Testes do run_kwic.py: CSV de termo com e sem ocorrências."""
 
 from __future__ import annotations
@@ -283,6 +284,7 @@ def test_main_with_negative_window_stops_at_argparse(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-08 janela negativa para no argparse."""
     # Arrange
     out = _make_study(monkeypatch, tmp_path, "a comida chegou fria")
 

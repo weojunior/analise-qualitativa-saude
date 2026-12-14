@@ -1,4 +1,4 @@
-# Requisitos: RNF-01
+# Requisitos: RNF-01, RNF-08
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -265,6 +265,7 @@ def test_main_with_invalid_number_stops_at_argparse(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str], args: list[str], option: str,
 ) -> None:
+    """RNF-08 --n e --depth inválidos param no argparse."""
     # Act
     with pytest.raises(SystemExit) as stop:
         rodar(run_extras, "--prepared", str(preparada), *args)

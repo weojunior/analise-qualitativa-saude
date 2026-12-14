@@ -1,4 +1,4 @@
-# Requisitos: RN-11
+# Requisitos: RN-11, RNF-08
 """Testes de caracterização do pré-processamento configurável.
 
 O léxico é sintético e fica em memória, porque os dicionários do IRaMuTeQ não
@@ -764,6 +764,7 @@ _LOADERS = {
 def test_config_loaders_reject_rtf_and_non_utf8_with_a_pipeline_error(
     tmp_path: Path, loader: str, data: bytes,
 ) -> None:
+    """RNF-08 configuração em RTF ou fora do UTF-8 para com erro do pipeline."""
     # Arrange
     path = tmp_path / "config.txt"
     path.write_bytes(data)
@@ -777,6 +778,7 @@ def test_config_loaders_reject_rtf_and_non_utf8_with_a_pipeline_error(
 def test_config_loaders_raise_config_error_naming_the_file(
     tmp_path: Path, data: bytes,
 ) -> None:
+    """RNF-08 a ConfigError cita o arquivo."""
     # Arrange
     path = tmp_path / "stopwords_do_estudo.txt"
     path.write_bytes(data)
@@ -787,6 +789,7 @@ def test_config_loaders_raise_config_error_naming_the_file(
 
 
 def test_config_loader_with_missing_file_raises_config_error(tmp_path: Path) -> None:
+    """RNF-08 arquivo de configuração ausente para com ConfigError."""
     # Act / Assert
     with pytest.raises(ConfigError, match="nao_existe.txt"):
         PreprocessConfig.load_expressions(tmp_path / "nao_existe.txt")

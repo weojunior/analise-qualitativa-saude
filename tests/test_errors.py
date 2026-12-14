@@ -1,4 +1,4 @@
-# Requisitos: RNF-06
+# Requisitos: RNF-06, RNF-08
 """Testes das exceções do pacote (labiialex_pipeline/errors.py).
 
 Toda exceção esperada do pipeline herda de ``PipelineError``, para o ``main()``
@@ -53,6 +53,7 @@ def test_pipeline_error_is_caught_with_the_message_of_a_subclass() -> None:
 
 
 def test_config_error_inherits_from_pipeline_error() -> None:
+    """RNF-08 a ConfigError é capturada como PipelineError."""
     # Act
     config_error = errors.ConfigError
 
@@ -93,6 +94,7 @@ def test_main_of_each_script_prints_the_pipeline_error_and_returns_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], nome: str, extras: list[str],
 ) -> None:
+    """RNF-08 cada script sai com ERRO no stderr e código 2."""
     # Arrange
     script = importlib.import_module(nome)
 

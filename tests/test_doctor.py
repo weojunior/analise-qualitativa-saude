@@ -997,6 +997,7 @@ RTF_BYTES = rb"{\rtf1\ansi\deff0 {\fonttbl{\f0 Helvetica;}} \f0 uma\par comida\p
 
 
 def test_run_doctor_parser_accepts_the_config_file_options() -> None:
+    """RNF-05 o diagnóstico aceita os arquivos de configuração do estudo."""
     # Act
     args = run_doctor.build_parser().parse_args([
         "--stopwords", "sw.txt", "--synonyms", "sin.csv",
@@ -1011,6 +1012,7 @@ def test_run_doctor_parser_accepts_the_config_file_options() -> None:
 def test_run_doctor_passes_the_config_files_to_run_checks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RNF-05 os arquivos do estudo chegam às verificações."""
     # Arrange
     received: list[object] = []
 
@@ -1035,6 +1037,7 @@ def test_run_doctor_passes_the_config_files_to_run_checks(
 def test_run_doctor_fails_on_a_stopwords_file_in_rtf(
     tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-05 stopwords do estudo em RTF dão FALHA."""
     # Arrange
     rtf = tmp_path / "stopwords_do_estudo.txt"
     rtf.write_bytes(RTF_BYTES)
@@ -1050,6 +1053,7 @@ def test_run_doctor_fails_on_a_stopwords_file_in_rtf(
 def test_run_doctor_warns_about_a_synonym_cycle_in_the_study_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-05 ciclo no arquivo de sinônimos do estudo dá AVISO."""
     # Arrange
     synonyms = tmp_path / "sinonimos_do_estudo.csv"
     synonyms.write_text(
@@ -1064,6 +1068,7 @@ def test_run_doctor_warns_about_a_synonym_cycle_in_the_study_file(
 
 
 def test_check_study_config_fails_on_a_missing_file(tmp_path: Path) -> None:
+    """RNF-05 arquivo do estudo ausente dá FALHA."""
     # Arrange
     missing = tmp_path / "expressoes_do_estudo.txt"
 
@@ -1080,6 +1085,7 @@ def test_check_study_config_fails_on_a_missing_file(tmp_path: Path) -> None:
 def test_check_study_config_looks_for_cycles_only_in_the_synonyms_option(
     tmp_path: Path,
 ) -> None:
+    """RNF-05 o ciclo só é procurado no arquivo de sinônimos."""
     # Arrange: o mesmo ciclo no arquivo de stopwords não é sinônimo
     path = tmp_path / "lista.csv"
     path.write_text("a,b\nb,a\n", encoding="utf-8")

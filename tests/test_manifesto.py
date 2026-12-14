@@ -1,4 +1,4 @@
-# Requisitos: RNF-06
+# Requisitos: RNF-06, RNF-07
 """Testes do manifesto da rodada (labiialex_pipeline/manifesto.py).
 
 O manifesto registra, sem caminho absoluto e sem texto do corpus, o que a
@@ -937,6 +937,7 @@ def _info_preparada(corpus: Path) -> dict[str, object]:
 
 
 def test_avisos_corpus_sem_mudanca_nao_avisa(tmp_path: Path) -> None:
+    """RNF-07 corpus igual ao da preparação não gera aviso."""
     # Arrange
     (tmp_path / "a.txt").write_text("um", encoding="utf-8")
     info = _info_preparada(tmp_path)
@@ -948,6 +949,7 @@ def test_avisos_corpus_sem_mudanca_nao_avisa(tmp_path: Path) -> None:
 def test_avisos_corpus_lista_alterados_novos_e_removidos_num_aviso(
     tmp_path: Path,
 ) -> None:
+    """RNF-07 um aviso só, com os arquivos alterados, novos e removidos."""
     # Arrange
     for nome in ("a.txt", "b.txt"):
         (tmp_path / nome).write_text(nome, encoding="utf-8")
@@ -967,5 +969,6 @@ def test_avisos_corpus_lista_alterados_novos_e_removidos_num_aviso(
 def test_avisos_corpus_da_preparacao_antiga_sem_hashes_nao_avisa(
     tmp_path: Path,
 ) -> None:
+    """RNF-07 pasta preparada sem os hashes não gera aviso."""
     # Act / Assert
     assert manifesto.avisos_corpus({"corpus_dir": str(tmp_path)}) == []

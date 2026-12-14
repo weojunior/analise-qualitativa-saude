@@ -1,4 +1,4 @@
-# Requisitos: RNF-06, RN-10, RN-11
+# Requisitos: RNF-06, RN-10, RN-11, RNF-07, RNF-08
 """Testes do run_prepare.py: as saídas, o prepared.json e o manifesto.
 
 Usa o dicionário e o corpus sintéticos de ``tests/fixtures/lema``, copiados
@@ -334,6 +334,7 @@ def test_kwic_depois_da_preparacao_le_a_coluna_de_texto_escolhida(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], termo: str, esperado: bool,
 ) -> None:
+    """RNF-07 o KWIC relê a planilha pela coluna da preparação."""
     # Arrange
     _preparar(tmp_path, monkeypatch, _planilha(tmp_path),
               "--text-column", "depoimento")
@@ -355,6 +356,7 @@ def test_kwic_avisa_quando_um_arquivo_do_corpus_mudou_depois_da_preparacao(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-07 o KWIC avisa o arquivo mudado e segue."""
     # Arrange
     saida = _rodar(tmp_path, monkeypatch)
     corpus = tmp_path / "corpus"
@@ -385,6 +387,7 @@ def test_run_prepare_com_entrada_invalida_sai_com_erro_e_codigo_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], caso: str,
 ) -> None:
+    """RNF-08 entrada inválida sai com ERRO e código 2."""
     # Arrange
     dicionario = _copiar_dicionario(tmp_path)
     corpus = tmp_path / "corpus"
@@ -416,6 +419,7 @@ def test_kwic_com_o_corpus_apagado_sai_com_erro_e_codigo_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-08 corpus apagado sai com ERRO e código 2."""
     # Arrange
     saida = _rodar(tmp_path, monkeypatch)
     shutil.rmtree(tmp_path / "corpus")
@@ -449,6 +453,7 @@ def test_run_prepare_com_numero_invalido_para_no_argparse(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], opcao: str, valor: str,
 ) -> None:
+    """RNF-08 número inválido para no argparse."""
     # Act
     with pytest.raises(SystemExit) as parada:
         _rodar(tmp_path, monkeypatch, opcao, valor)
@@ -461,6 +466,7 @@ def test_run_prepare_com_numero_invalido_para_no_argparse(
 def test_run_prepare_grava_a_coluna_de_texto_e_o_hash_de_cada_arquivo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RNF-07 o prepared.json grava a coluna e os hashes."""
     # Arrange
     corpus = _planilha(tmp_path)
 
@@ -478,6 +484,7 @@ def test_run_prepare_grava_a_coluna_de_texto_e_o_hash_de_cada_arquivo(
 def test_run_prepare_sem_text_column_grava_null(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RNF-07 sem --text-column a coluna fica null."""
     # Act
     saida = _rodar(tmp_path, monkeypatch)
 
@@ -493,6 +500,7 @@ def test_etapas_que_releem_o_corpus_avisam_quando_ele_mudou(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], script: ModuleType,
 ) -> None:
+    """RNF-07 sentimento e complementares avisam o corpus mudado."""
     # Arrange
     saida = _rodar(tmp_path, monkeypatch)
     arquivo = next((tmp_path / "corpus").glob("*.txt"))
