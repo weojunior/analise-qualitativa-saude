@@ -28,7 +28,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline.errors import LabbeError  # noqa: E402
-from labiialex_pipeline.labbe import distancia_labbe  # noqa: E402
+from labiialex_pipeline.labbe import MIN_TEXTOS, distancia_labbe  # noqa: E402
 
 #: Código de saída quando a distância não pode ser calculada.
 CODIGO_FALHA = 3
@@ -93,6 +93,12 @@ def main() -> int:
         print(f"Variável de grupo detectada automaticamente: '{by}'")
 
     table = aggregate_form_by_group(prepared, by)
+    if table.shape[1] < MIN_TEXTOS:
+        grupos = ", ".join(table.columns) or "nenhum"
+        print(f"[pulado] distância de Labbé: a variável '{by}' tem "
+              f"{table.shape[1]} grupo(s) ({grupos}); são precisos pelo menos "
+              f"{MIN_TEXTOS} para haver um par.")
+        return 0
     table_path = out_dir / "_labbe_table.csv"
     table.to_csv(table_path, sep=";", encoding="utf-8")
     print(f"Tabela forma × {by}: {table.shape[0]} formas × {table.shape[1]} grupos")

@@ -23,6 +23,9 @@ META_CSV = "uce_id;uci_id;grupo\n1;1;grupo_a\n2;2;grupo_b\n3;3;grupo_c\n"
 META_UM_GRUPO_CSV = "uce_id;uci_id;grupo\n1;1;grupo_a\n2;2;grupo_a\n3;3;grupo_a\n"
 #: Sem variável de grupo no metadata.
 META_SEM_GRUPO_CSV = "uce_id;uci_id\n1;1\n2;2\n3;3\n"
+#: grupo_a = [2, 3] e grupo_z = [0, 0]: um grupo sem nenhuma ocorrência.
+DTM_TOTAL_ZERO_CSV = "uce_id;forma_a;forma_b\n1;2;0\n2;0;3\n3;0;0\n"
+META_TOTAL_ZERO_CSV = "uce_id;uci_id;grupo\n1;1;grupo_a\n2;2;grupo_a\n3;3;grupo_z\n"
 
 
 def _write_prepared(folder: Path, meta_csv: str = META_CSV) -> Path:
@@ -99,12 +102,12 @@ def test_main_grava_a_tabela_forma_por_grupo(
     assert tabela.loc["forma_b"].tolist() == [0, 3, 1]
 
 
-def test_main_com_um_grupo_so_falha_com_codigo_3(
+def test_main_com_um_grupo_so_pula_com_aviso(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Com um grupo só não há par: a etapa termina com falha (código 3)."""
+    """Com um grupo só não há par: a etapa é pulada com aviso e código 0."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prepared", META_UM_GRUPO_CSV)
 
@@ -112,9 +115,32 @@ def test_main_com_um_grupo_so_falha_com_codigo_3(
     code = _run_main(monkeypatch, prepared)
 
     # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert "[pulado]" in saida
+    assert "grupo_a" in saida
+    assert not (prepared / "labbe" / "labbe_distance.csv").exists()
+
+
+def test_main_com_grupo_de_total_zero_falha_com_codigo_3(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Um grupo sem nenhuma ocorrência não pode ser reescalado: código 3."""
+    # Arrange
+    folder = tmp_path / "prepared"
+    folder.mkdir()
+    (folder / "dtm.csv").write_text(DTM_TOTAL_ZERO_CSV, encoding="utf-8")
+    (folder / "uce_meta.csv").write_text(META_TOTAL_ZERO_CSV, encoding="utf-8")
+
+    # Act
+    code = _run_main(monkeypatch, folder)
+
+    # Assert
     assert code == 3
     assert "Falha ao calcular a distância de Labbé" in capsys.readouterr().out
-    assert not (prepared / "labbe" / "labbe_distance.csv").exists()
+    assert not (folder / "labbe" / "labbe_distance.csv").exists()
 
 
 def test_main_sem_variavel_de_grupo_pula_com_aviso(
