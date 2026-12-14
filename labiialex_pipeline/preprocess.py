@@ -32,6 +32,10 @@ from .tokenize import normalize_text, tokenize
 #: Bloco de Notas e o Excel gravam no começo do arquivo.
 CONFIG_ENCODING: str = "utf-8-sig"
 
+#: Começo de todo arquivo RTF, o formato que o TextEdit grava por padrão. A
+#: cópia em doctor.py é conferida por test_rtf_magic_matches_doctor.
+RTF_MAGIC: bytes = b"{\\rtf"
+
 #: Separadores aceitos no arquivo de sinônimos, em ordem de preferência. O
 #: ponto e vírgula é o separador do CSV que o Excel grava em português.
 SYNONYM_DELIMITERS: tuple[str, ...] = ("\t", ";", ",")
@@ -73,13 +77,26 @@ def read_config_text(path: str | Path) -> str:
         O texto do arquivo em NFKC.
 
     Raises:
-        ConfigError: se o arquivo não existe ou não pode ser lido.
+        ConfigError: se o arquivo não existe, não pode ser lido, está em RTF ou
+            traz bytes fora do UTF-8.
     """
     try:
-        raw = Path(path).read_text(encoding=CONFIG_ENCODING)
+        data = Path(path).read_bytes()
     except OSError as exc:
         raise ConfigError(
             f"Arquivo de configuração ilegível ou inexistente: {path} ({exc})"
+        ) from exc
+    if data.startswith(RTF_MAGIC):
+        raise ConfigError(
+            f"{path} está em RTF, o formato do TextEdit. Salve como texto puro "
+            "(UTF-8) no VS Code ou no nano."
+        )
+    try:
+        raw = data.decode(CONFIG_ENCODING)
+    except UnicodeDecodeError as exc:
+        raise ConfigError(
+            f"{path} não está em UTF-8 (byte inválido na posição {exc.start}). "
+            "Salve o arquivo em UTF-8."
         ) from exc
     return normalize_text(raw)
 

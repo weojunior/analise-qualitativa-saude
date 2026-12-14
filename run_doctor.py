@@ -37,6 +37,14 @@ PREFLIGHT_MODULE_NAME = "labiialex_preflight"
 EXIT_FAIL = 1
 EXIT_ERROR = 2
 
+#: Opções dos arquivos de configuração do estudo, com o que cada um traz. O
+#: nome é o do parâmetro de ``doctor.run_checks`` e o do run_prepare.py.
+CONFIG_FILE_OPTIONS: tuple[tuple[str, str], ...] = (
+    ("stopwords", "stopwords"),
+    ("synonyms", "sinônimos"),
+    ("expressions", "expressões"),
+)
+
 
 def load_module(path: Path, module_name: str) -> ModuleType:
     """Carrega um módulo do pacote pelo caminho, sem o __init__ do pacote.
@@ -89,7 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Monta o parser da linha de comando.
 
     Returns:
-        O parser com as cinco opções do diagnóstico.
+        O parser com as opções do diagnóstico.
     """
     parser = argparse.ArgumentParser(
         description="Diagnóstico somente leitura do ambiente do pipeline",
@@ -111,6 +119,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Rscripts do IRaMuTeQ. Padrão: LABIIALEX_RSCRIPTS ou "
              "../extracted/internal/Rscripts",
     )
+    for option, what in CONFIG_FILE_OPTIONS:
+        parser.add_argument(
+            f"--{option}", default=None,
+            help=f"arquivo de {what} do estudo. Confere RTF e UTF-8, como no "
+                 "config_med",
+        )
     parser.add_argument(
         "--paridade", action="store_true",
         help="refaz as saídas do ca e do textometry com o R local, numa pasta "
@@ -135,6 +149,7 @@ def main(argv: list[str] | None = None) -> int:
         checks = doctor.run_checks(
             corpus=args.corpus, out=args.out,
             dictionaries=args.dictionaries, rscripts=args.rscripts,
+            **{option: getattr(args, option) for option, _ in CONFIG_FILE_OPTIONS},
         )
     except OSError as exc:
         print(f"[FALHA] O diagnóstico não terminou: {exc}", file=sys.stderr)

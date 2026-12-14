@@ -996,10 +996,6 @@ def test_run_doctor_without_parity_option_does_not_run_r(
 RTF_BYTES = rb"{\rtf1\ansi\deff0 {\fonttbl{\f0 Helvetica;}} \f0 uma\par comida\par }"
 
 
-@pytest.mark.xfail(
-    strict=True, raises=SystemExit,
-    reason="D16: o run_doctor.py não aceita --stopwords, --synonyms nem --expressions",
-)
 def test_run_doctor_parser_accepts_the_config_file_options() -> None:
     # Act
     args = run_doctor.build_parser().parse_args([
@@ -1012,10 +1008,6 @@ def test_run_doctor_parser_accepts_the_config_file_options() -> None:
         "sw.txt", "sin.csv", "expr.txt")
 
 
-@pytest.mark.xfail(
-    strict=True, raises=SystemExit,
-    reason="D16: o diagnóstico não recebe os arquivos de configuração do estudo",
-)
 def test_run_doctor_passes_the_config_files_to_run_checks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1040,10 +1032,6 @@ def test_run_doctor_passes_the_config_files_to_run_checks(
     assert {"sw.txt", "sin.csv", "expr.txt"} <= {str(v) for v in received}
 
 
-@pytest.mark.xfail(
-    strict=True, raises=SystemExit,
-    reason="D16: o RTF passado em --stopwords não é conferido pelo diagnóstico",
-)
 def test_run_doctor_fails_on_a_stopwords_file_in_rtf(
     tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1059,10 +1047,6 @@ def test_run_doctor_fails_on_a_stopwords_file_in_rtf(
     assert f"{rtf.name} está em RTF" in capsys.readouterr().out
 
 
-@pytest.mark.xfail(
-    strict=True, raises=SystemExit,
-    reason="D16: o ciclo de sinônimos do arquivo do estudo não é conferido",
-)
 def test_run_doctor_warns_about_a_synonym_cycle_in_the_study_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1077,3 +1061,33 @@ def test_run_doctor_warns_about_a_synonym_cycle_in_the_study_file(
 
     # Assert
     assert "medicamento → remédio → medicamento" in capsys.readouterr().out
+
+
+def test_check_study_config_fails_on_a_missing_file(tmp_path: Path) -> None:
+    # Arrange
+    missing = tmp_path / "expressoes_do_estudo.txt"
+
+    # Act
+    checks = doctor.check_study_config({"expressions": missing})
+
+    # Assert
+    assert [(c.group, c.level) for c in checks] == [
+        (doctor.GROUP_STUDY_CONFIG, Level.FAIL),
+    ]
+    assert "expressoes_do_estudo.txt não encontrado" in checks[0].message
+
+
+def test_check_study_config_looks_for_cycles_only_in_the_synonyms_option(
+    tmp_path: Path,
+) -> None:
+    # Arrange: o mesmo ciclo no arquivo de stopwords não é sinônimo
+    path = tmp_path / "lista.csv"
+    path.write_text("a,b\nb,a\n", encoding="utf-8")
+
+    # Act
+    as_stopwords = doctor.check_study_config({"stopwords": path})
+    as_synonyms = doctor.check_study_config({"synonyms": path})
+
+    # Assert
+    assert [c.level for c in as_stopwords] == [Level.OK]
+    assert [c.level for c in as_synonyms] == [Level.OK, Level.WARN]

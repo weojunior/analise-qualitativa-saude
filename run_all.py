@@ -164,6 +164,7 @@ def gravar_manifesto_da_rodada(
 
 def run_preflight(
     corpus: str, out: str, doctor: ModuleType, preflight: ModuleType,
+    config_files: dict[str, str] | None = None,
 ) -> tuple[bool, dict[str, Any]]:
     """Confere o ambiente antes do estudo: diagnóstico e paridade com o R.
 
@@ -172,6 +173,8 @@ def run_preflight(
         out: pasta de saída do estudo.
         doctor: módulo labiialex_pipeline/doctor.py.
         preflight: módulo labiialex_pipeline/preflight.py.
+        config_files: arquivos de configuração do estudo (stopwords,
+            sinônimos, expressões), pela opção sem os hifens.
 
     Returns:
         Se o estudo pode começar e o registro da checagem. O estudo para com
@@ -180,7 +183,7 @@ def run_preflight(
     """
     print(f"\n=== {CHECK_TITLE} ===", flush=True)
     try:
-        checks = doctor.run_checks(corpus=corpus, out=out)
+        checks = doctor.run_checks(corpus=corpus, out=out, **(config_files or {}))
         with tempfile.TemporaryDirectory() as work_dir:
             parity = preflight.run_parity(Path(work_dir))
     except OSError as exc:
@@ -244,8 +247,14 @@ def main() -> int:
             datetime.now().astimezone(), platform.python_version(),
         )
     else:
+        config_files = {
+            option: getattr(args, option)
+            for option, _ in run_doctor.CONFIG_FILE_OPTIONS
+            if getattr(args, option)
+        }
         ok, record = run_preflight(
             args.corpus, args.out, run_doctor.load_doctor(), preflight,
+            config_files,
         )
         if not ok:
             return 1

@@ -569,10 +569,6 @@ def test_main_passes_the_text_column_to_the_preparation(
     assert prep_args[prep_args.index("--text-column") + 1] == "depoimento"
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D16: o run_all.py chama o diagnóstico sem os arquivos do estudo",
-)
 def test_main_passes_the_config_files_to_the_check(
     monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
 ) -> None:
