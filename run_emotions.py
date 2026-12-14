@@ -41,7 +41,12 @@ from labiialex_pipeline.emotions import (  # noqa: E402
     contar_documentos,
     ler_lexico,
 )
-from labiialex_pipeline.errors import EmotionsError, RscriptError  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    EmotionsError,
+    PipelineError,
+    RscriptError,
+)
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
@@ -79,7 +84,8 @@ def main() -> int:
 
     Returns:
         0 com sucesso, ``CODIGO_FALHA_R`` se o R falha ou o léxico exportado é
-        inválido (com "ERRO: ..." no stderr), ou o código do manifesto.
+        inválido, ``EXIT_PIPELINE_ERROR`` para outra ``PipelineError`` (as duas
+        com "ERRO: ..." no stderr), ou o código do manifesto.
     """
     parser = argparse.ArgumentParser(description="Emoções NRC (léxico do syuzhet)")
     parser.add_argument("--prepared", required=True)
@@ -91,6 +97,9 @@ def main() -> int:
     except (RscriptError, EmotionsError) as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return CODIGO_FALHA_R
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "emotions", args, Path(args.prepared),

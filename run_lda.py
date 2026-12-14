@@ -30,6 +30,7 @@ from labiialex_pipeline import (  # noqa: E402
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 
@@ -53,7 +54,11 @@ def main() -> int:
     parser.add_argument("--k-max", type=int, default=10)
     args = parser.parse_args()
 
-    codigo = _executar(args)
+    try:
+        codigo = _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "lda", args, Path(args.prepared),

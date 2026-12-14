@@ -34,6 +34,7 @@ from labiialex_pipeline import (  # noqa: E402
 from labiialex_pipeline import extras, manifesto  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.tokenize import tokenize  # noqa: E402
+from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 #: Subcomandos que carregam o dicionário. Os outros leem só a matriz da preparação.
 LEEM_O_DICIONARIO = ("ngrams", "wordtree", "yake")
@@ -163,7 +164,11 @@ def main() -> int:
     p.add_argument("--top", type=int, default=30, help="formas no heatmap")
     args = p.parse_args()
 
-    codigo = _executar(args)
+    try:
+        codigo = _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "extras", args, Path(args.prepared), variante=_variante(args),

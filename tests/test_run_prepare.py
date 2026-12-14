@@ -383,10 +383,6 @@ def test_kwic_avisa_quando_um_arquivo_do_corpus_mudou_depois_da_preparacao(
 # --------------------------------------------- D17: erro esperado sem traceback
 
 
-@pytest.mark.xfail(
-    strict=True, raises=(PipelineError, FileNotFoundError),
-    reason="D17: erro de configuração ou de corpus sai como traceback",
-)
 @pytest.mark.parametrize(
     "caso", ["corpus-inexistente", "dicionario-sem-lexico", "expressoes-inexistente"],
 )
@@ -421,10 +417,6 @@ def test_run_prepare_com_entrada_invalida_sai_com_erro_e_codigo_2(
     assert "Traceback" not in captured.err + captured.out
 
 
-@pytest.mark.xfail(
-    strict=True, raises=PipelineError,
-    reason="D17: o KWIC com o corpus apagado sai como traceback",
-)
 def test_kwic_com_o_corpus_apagado_sai_com_erro_e_codigo_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

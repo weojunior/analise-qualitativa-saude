@@ -35,6 +35,7 @@ from labiialex_pipeline.sentiment import (  # noqa: E402
     score_text,
 )
 from labiialex_pipeline.tokenize import normalize_text  # noqa: E402
+from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 
 def load_extra_lexicon(path: Path, processor):
@@ -56,7 +57,11 @@ def main() -> int:
     parser.add_argument("--lexicon", default="")
     args = parser.parse_args()
 
-    codigo = _executar(args)
+    try:
+        codigo = _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "sentiment", args, Path(args.prepared),

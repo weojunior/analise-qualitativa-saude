@@ -40,6 +40,7 @@ from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.similitude import build_similitude  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 #: Data do dia que o networkx grava no <meta> do GEXF. O atributo é opcional no
@@ -169,7 +170,11 @@ def main() -> int:
                         help="fa2 = ForceAtlas2 (Gephi); spring = Fruchterman-Reingold")
     args = parser.parse_args()
 
-    codigo = _executar(args)
+    try:
+        codigo = _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "simi", args, Path(args.prepared),

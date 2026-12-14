@@ -24,6 +24,7 @@ import csv
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .errors import ConfigError
 from .lexique import LexEntry, Lexique, merge_expressions
 from .tokenize import normalize_text, tokenize
 
@@ -63,8 +64,24 @@ def lemma_state_from_form(entry: LexEntry) -> bool:
 
 
 def _read_config(path: str | Path) -> str:
-    """Lê um arquivo de configuração e o normaliza como o texto do corpus."""
-    return normalize_text(Path(path).read_text(encoding=CONFIG_ENCODING))
+    """Lê um arquivo de configuração e o normaliza como o texto do corpus.
+
+    Args:
+        path: Caminho do arquivo de stopwords, sinônimos ou expressões.
+
+    Returns:
+        O texto do arquivo em NFKC.
+
+    Raises:
+        ConfigError: se o arquivo não existe ou não pode ser lido.
+    """
+    try:
+        raw = Path(path).read_text(encoding=CONFIG_ENCODING)
+    except OSError as exc:
+        raise ConfigError(
+            f"Arquivo de configuração ilegível ou inexistente: {path} ({exc})"
+        ) from exc
+    return normalize_text(raw)
 
 
 @dataclass

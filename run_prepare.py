@@ -20,6 +20,7 @@ import argparse
 import csv
 import json
 import os
+import sys
 from pathlib import Path
 
 from labiialex_pipeline import (
@@ -34,6 +35,7 @@ from labiialex_pipeline import (
     segment_uces,
 )
 from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE, UCE_SIZE_SLACK
+from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError
 from labiialex_pipeline.matrix import DEFAULT_MIN_FREQ
 from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
 
@@ -101,6 +103,25 @@ def main() -> int:
                         help="não filtra turnos por falante")
     args = parser.parse_args()
 
+    try:
+        return _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
+
+
+def _executar(args: argparse.Namespace) -> int:
+    """Prepara o corpus e grava as saídas da preparação e o manifesto.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        O código de saída do manifesto.
+
+    Raises:
+        PipelineError: corpus, dicionário ou arquivo de configuração inválido.
+    """
     if args.keep_all_speakers:
         drop_speakers = None
     elif args.drop_speakers:

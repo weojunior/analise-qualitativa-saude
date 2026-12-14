@@ -7,6 +7,10 @@ de cada script capturar uma classe só e sair com mensagem em vez de traceback.
 
 from __future__ import annotations
 
+import importlib
+import sys
+from pathlib import Path
+
 import pytest
 
 from labiialex_pipeline import errors
@@ -48,10 +52,6 @@ def test_pipeline_error_is_caught_with_the_message_of_a_subclass() -> None:
     assert isinstance(info.value, LexiqueError)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AttributeError,
-    reason="D17: errors.py não tem classe de configuração inválida (ConfigError)",
-)
 def test_config_error_inherits_from_pipeline_error() -> None:
     # Act
     config_error = errors.ConfigError
@@ -66,3 +66,49 @@ def test_rscript_error_inherits_from_pipeline_error() -> None:
 
     # Assert
     assert issubclass(rscript_error, PipelineError)
+
+
+# -------------------------------------------- D17: main() de cada script
+
+
+#: Script e argumentos obrigatórios da linha de comando, além de --prepared.
+SCRIPTS_COM_PREPARED: list[tuple[str, list[str]]] = [
+    ("run_afc_spec", []),
+    ("run_chd", []),
+    ("run_emotions", []),
+    ("run_extras", ["--what", "ngrams"]),
+    ("run_kwic", ["--query", "comida"]),
+    ("run_labbe", []),
+    ("run_lda", []),
+    ("run_sentiment", []),
+    ("run_simi", []),
+]
+
+
+@pytest.mark.parametrize(
+    ("nome", "extras"), SCRIPTS_COM_PREPARED,
+    ids=[nome for nome, _ in SCRIPTS_COM_PREPARED],
+)
+def test_main_of_each_script_prints_the_pipeline_error_and_returns_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], nome: str, extras: list[str],
+) -> None:
+    # Arrange
+    script = importlib.import_module(nome)
+
+    def _falhar(args: object) -> int:
+        raise errors.ConfigError("arquivo de teste inválido")
+
+    monkeypatch.setattr(script, "_executar", _falhar)
+    monkeypatch.setattr(sys, "argv", [
+        f"{nome}.py", "--prepared", str(tmp_path), *extras,
+    ])
+
+    # Act
+    codigo = script.main()
+
+    # Assert
+    captured = capsys.readouterr()
+    assert codigo == errors.EXIT_PIPELINE_ERROR == 2
+    assert "ERRO: arquivo de teste inválido" in captured.err
+    assert "Traceback" not in captured.err + captured.out

@@ -37,7 +37,11 @@ from scipy import sparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
-from labiialex_pipeline.errors import ChdError  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    ChdError,
+    PipelineError,
+)
 from labiialex_pipeline.reinert import (  # noqa: E402
     MINCL_AUTO, NBCL_P1, chd_stability, mincl_auto, run_chd, select_classes,
 )
@@ -213,7 +217,11 @@ def main() -> int:
     if args.mincl < MINCL_AUTO:
         parser.error("--mincl precisa ser 0 (automático) ou positivo")
 
-    codigo = _executar(args)
+    try:
+        codigo = _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "chd", args, Path(args.prepared),

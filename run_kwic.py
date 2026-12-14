@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import Lexique, import_directory, manifesto  # noqa: E402
 from labiialex_pipeline.kwic import concordance  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
+from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 
 def main() -> int:
@@ -32,7 +33,11 @@ def main() -> int:
     parser.add_argument("--max", type=int, default=40, help="linhas mostradas no terminal")
     args = parser.parse_args()
 
-    codigo = _executar(args)
+    try:
+        codigo = _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "kwic", args, Path(args.prepared), variante=args.query,

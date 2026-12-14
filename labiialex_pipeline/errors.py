@@ -37,3 +37,12 @@ class EmotionsError(PipelineError):
 
 class RscriptError(PipelineError):
     """Falha do R: código de saída diferente de zero ou saída esperada ausente."""
+
+
+class ConfigError(PipelineError):
+    """Arquivo de configuração ou argumento inválido (ausente, RTF, não UTF-8)."""
+
+
+#: Código de saída do ``main()`` de cada script quando a execução para numa
+#: ``PipelineError``. A mensagem sai no stderr, com "ERRO: ...", sem traceback.
+EXIT_PIPELINE_ERROR: int = 2
