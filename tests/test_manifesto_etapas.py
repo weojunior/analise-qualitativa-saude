@@ -285,7 +285,7 @@ def test_etapa_com_lexique_trocado_avisa_no_console_e_no_manifesto(
     saida = capsys.readouterr().out
     dados = _ler(preparada / "kwic" / "manifesto_kwic_comida.json")
     assert codigo == 0
-    assert (preparada / "kwic" / "kwic_comida.csv").is_file()
+    assert (preparada / "kwic" / "kwic_comida_lemma.csv").is_file()
     assert len(dados["avisos"]) == 1
     assert f">>> AVISO: {dados['avisos'][0]}" in saida
     assert "difere" in dados["avisos"][0]
@@ -395,7 +395,7 @@ def _emocoes_falso(monkeypatch: pytest.MonkeyPatch) -> None:
         (run_labbe, [], "labbe/labbe_distance.csv"),
         (run_emotions, [], "emotions/emotions_overall.csv"),
         (run_extras, ["--what", "wordcloud"], "extras/wordcloud.png"),
-        (run_kwic, ["--query", "comida"], "kwic/kwic_comida.csv"),
+        (run_kwic, ["--query", "comida"], "kwic/kwic_comida_lemma.csv"),
         (run_saturation, ["--runs", "2"], "saturation/saturation_summary.json"),
         (run_sentiment, [], "sentiment/sentiment_uci.csv"),
     ],

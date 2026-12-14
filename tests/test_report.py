@@ -19,10 +19,12 @@ HEADER = "uci_id;tema;esquerda;palavra;direita\n"
 NO_OCCURRENCE = "Nenhuma ocorrência"
 
 
-def _write_kwic(out_dir: Path, term: str, content: str) -> None:
+def _write_kwic(
+    out_dir: Path, term: str, content: str, mode: str = "lemma",
+) -> None:
     kwic = out_dir / "kwic"
-    kwic.mkdir(parents=True)
-    (kwic / f"kwic_{term}.csv").write_text(content, encoding="utf-8")
+    kwic.mkdir(parents=True, exist_ok=True)
+    (kwic / f"kwic_{term}_{mode}.csv").write_text(content, encoding="utf-8")
 
 
 def _kwic_section(out_dir: Path, term: str) -> str:
@@ -74,15 +76,11 @@ def test_build_report_kwic_with_rows_shows_table(tmp_path: Path) -> None:
     assert NO_OCCURRENCE not in section
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D14: o título da seção sai do nome do arquivo e leva o modo junto",
-)
 def test_build_report_kwic_title_drops_the_mode_of_the_file_name(
     tmp_path: Path,
 ) -> None:
-    # Arrange: o CSV do KWIC passa a se chamar kwic_<consulta>_<modo>.csv
-    _write_kwic(tmp_path, "comida_lemma",
+    # Arrange: o CSV do KWIC se chama kwic_<consulta>_<modo>.csv
+    _write_kwic(tmp_path, "comida",
                 HEADER + "ALI01;alimentacao;muitas vezes;comida;fome\n")
 
     # Act
@@ -91,6 +89,35 @@ def test_build_report_kwic_title_drops_the_mode_of_the_file_name(
     # Assert
     assert "<h3>comida</h3>" in html
     assert "<h3>comida_lemma</h3>" not in html
+
+
+def test_build_report_kwic_title_marks_the_exact_mode(tmp_path: Path) -> None:
+    # Arrange: as duas concordâncias da mesma consulta
+    row = HEADER + "ALI01;alimentacao;muitas vezes;comida;fome\n"
+    _write_kwic(tmp_path, "comida", row)
+    _write_kwic(tmp_path, "comida", row, mode="exact")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert html.count("<h3>comida</h3>") == 1
+    assert html.count("<h3>comida (forma exata)</h3>") == 1
+
+
+def test_build_report_kwic_title_of_an_old_file_name_is_the_query(
+    tmp_path: Path,
+) -> None:
+    # Arrange: pasta de versão anterior, sem o modo no nome
+    kwic = tmp_path / "kwic"
+    kwic.mkdir()
+    (kwic / "kwic_sonda.csv").write_text(HEADER, encoding="utf-8")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "<h3>sonda</h3>" in html
 
 
 SKIP_REASON = "a CHD tem 1 classe, e a AFC precisa de pelo menos 2"

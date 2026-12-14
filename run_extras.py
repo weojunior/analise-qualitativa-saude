@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -32,6 +31,7 @@ from labiialex_pipeline import (  # noqa: E402
 )
 from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline import extras, manifesto  # noqa: E402
+from labiialex_pipeline.kwic import query_file_stem  # noqa: E402
 from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.tokenize import tokenize  # noqa: E402
@@ -91,8 +91,7 @@ def do_ngrams(prepared, out_dir, lexique, ucis, info, n):
 def do_wordtree(prepared, out_dir, lexique, ucis, query, direction, depth):
     tree = extras.word_tree(ucis, lexique, query, direction=direction, depth=depth)
     lines = extras.render_word_tree(tree)
-    safe = re.sub(r"[^\w]+", "_", query)
-    path = out_dir / f"wordtree_{safe}_{direction}.txt"
+    path = out_dir / f"wordtree_{query_file_stem(query)}_{direction}.txt"
     path.write_text("\n".join(lines), encoding="utf-8")
     print(f"Árvore de palavras ('{query}', {direction}) -> {path}\n")
     print("\n".join(lines[:25]))

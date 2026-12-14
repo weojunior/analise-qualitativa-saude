@@ -4,14 +4,13 @@
 Uso:
     python run_kwic.py --prepared OUT_DIR --query alimentação [--mode lemma] [--window 6]
 
-Saída: OUT_DIR/kwic/kwic_<query>.csv  e amostra no terminal.
+Saída: OUT_DIR/kwic/kwic_<consulta em NFC>_<modo>.csv e amostra no terminal.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -21,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import Lexique, manifesto  # noqa: E402
 from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
-from labiialex_pipeline.kwic import concordance  # noqa: E402
+from labiialex_pipeline.kwic import concordance, kwic_file_name  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
@@ -70,13 +69,12 @@ def _executar(args: argparse.Namespace) -> int:
     lines = concordance(ucis, processor, args.query, window=args.window, mode=args.mode)
     out_dir = prepared / "kwic"
     out_dir.mkdir(parents=True, exist_ok=True)
-    safe = re.sub(r"[^\w]+", "_", args.query)
     rows = [{"uci_id": kl.uci_id, **kl.variables, "esquerda": kl.left,
              "palavra": kl.keyword, "direita": kl.right} for kl in lines]
     # Colunas tiradas do corpus, para o CSV ter cabeçalho mesmo sem ocorrências.
     variables = list(dict.fromkeys(k for uci in ucis for k in uci.variables))
     columns = ["uci_id", *variables, "esquerda", "palavra", "direita"]
-    out_path = out_dir / f"kwic_{safe}.csv"
+    out_path = out_dir / kwic_file_name(args.query, args.mode)
     pd.DataFrame(rows, columns=columns).to_csv(out_path, sep=";", index=False,
                                                encoding="utf-8")
 

@@ -232,10 +232,6 @@ def test_main_wordtree_writes_the_tree_named_after_query_and_direction(
 # ------------------------------------------------ D14: nome do arquivo da árvore
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D14: o nome da árvore sai da consulta crua (NFD vira alimentac_a_o)",
-)
 def test_main_wordtree_names_the_file_after_the_query_in_nfc(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
