@@ -116,19 +116,19 @@ unidades, contando palavras-ferramenta, números e pontuação. Uma lista de
 stopwords agressiva deixa poucas formas em cada UCE, e a CHD colapsa. Poucas
 UCEs com formas raras em comum formam classes de 2 ou 3 UCEs, ou a raiz nem se
 divide. Num corpus de sete grupos focais usado no desenvolvimento, com o
-`config_med`, sobraram 5 formas por UCE (mediana) e a CHD em 3 classes deu 539,
+`config_med`, sobraram 5 formas por UCE (mediana) e a CHD em 3 classes deu 536,
 3 e 3 UCEs. Só com o léxico do IRaMuTeQ, sem o `config_med`, a mediana foi 12
 e a CHD não colapsou no corpus completo nem nos sete subcorpora com um grupo
 de fora.
 
-O dicionário também pesa, e o efeito aparece na mesma pasta de stopwords. No
+O dicionário também pesa, e o efeito aparece na pasta preparada com o `config_med`. No
 mesmo corpus de sete grupos focais, com o `config_med`, o dicionário atual dá 4
 classes (314, 222, 3 e 3 UCEs) e o dicionário do labiia_lex 1.20.1 não divide a
 raiz. Sem stopwords e com K=4, os dois dão 4 classes. O Rand ajustado entre as
-duas partições é 0,64, e a estabilidade é 0,42 (atual) e 0,41 (novo). Em cada
-dicionário o Python coincide com o `CHD.R` (Rand ajustado 1,0). Na seleção de
+duas partições é 0,64, e a estabilidade é 0,42 (atual) e 0,41 (novo). Em toda
+rodada que dividiu, o Python coincide com o `CHD.R` (Rand ajustado 1,0). Na seleção de
 classes do IRaMuTeQ sem stopwords, os dois dão 5 classes, com 88,5% das UCEs
-classificadas no atual e 89,5% no novo. Nos dois dicionários, a CHD do estudo
+classificadas no atual e 89,5% no novo. Nos dois dicionários, a CHD deste corpus
 depende da pasta sem stopwords recomendada acima.
 
 O diagnóstico traz essa mediana na linha "formas retidas por UCE (mediana)" e
@@ -159,10 +159,10 @@ separadas. O `run_doctor.py` e a checagem do `run_all.py` avisam quando o
 
 ### Qual dicionário foi usado
 
-Dois `lexique_pt.txt` são conhecidos: o atual (labiia_lex 1.0.9, igual ao do
-IRaMuTeQ 0.8 alpha 7 oficial) e o do labiia_lex 1.20.1, que afirma vir do
-IRaMuTeQ sem informar a versão. Eles diferem em 4.153 formas de classe e em 107
-lemas mistos no novo. O padrão continua o atual, e a escolha do padrão é uma
+Dois `lexique_pt.txt` são conhecidos: o atual (labiia_lex 1.0.9, com o mesmo
+hash normalizado do IRaMuTeQ 0.8 alpha 7 oficial) e o do labiia_lex 1.20.1, que afirma vir do
+IRaMuTeQ sem informar a versão. Entre eles, 4.153 formas mudam de classe, e o
+novo tem 107 lemas mistos. O padrão continua o atual, e a escolha do padrão é uma
 decisão pendente do Dr. Wilson. O `README.md` (seção "Dicionários do lexique") e
 o `SETUP_DICIONARIOS.md` trazem a origem, os hashes e a troca por
 `LABIIALEX_DICT`.
@@ -171,7 +171,7 @@ Para o método do artigo, o `manifesto_prepare.json` grava o dicionário da
 preparação em `dicionario.lexique`: o hash normalizado e a origem ("IRaMuTeQ 0.8
 alpha 7" ou "labiia_lex 1.20.1"). Escreva a origem e o hash no texto, por
 exemplo "lexique_pt do IRaMuTeQ 0.8 alpha 7 (hash normalizado 0ac982b1...)". Se
-o campo `origem` não existir, o dicionário não é um dos dois conhecidos, e vale
+o campo `origem` vier `null`, o dicionário não é um dos dois conhecidos, e vale
 descrever de onde ele veio e citar o hash normalizado. Rodadas com dicionários
 diferentes não se comparam sem dizer isso.
 
