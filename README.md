@@ -565,6 +565,8 @@ commit em que ela foi feita.
   falante a descartar. Confira as transcrições em tabela ou prepare-as com
   `--keep-all-speakers`.
 
+## Documentação
+
 A especificação da versão 1.0.0 está em `docs/SPEC_v1.0.0.md`.
 
 ## Licença e créditos
