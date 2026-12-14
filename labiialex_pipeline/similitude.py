@@ -263,29 +263,3 @@ def build_similitude(
         mst_edges=edges, communities=detection.membership, index=index,
         detection=detection,
     )
-
-
-def phi_buggy_vs_correct(
-    cooc: np.ndarray, frequency: np.ndarray, n_uce: int, n_forms: int
-) -> dict:
-    """Demonstra o bug do simi.R: d = nº de formas (errado) vs N de UCEs (correto)."""
-    a = cooc.astype(float)
-    b = frequency[:, None] - a
-    c = frequency[None, :] - a
-
-    def phi(d):
-        with np.errstate(divide="ignore", invalid="ignore"):
-            num = a * d - b * c
-            den = np.sqrt((a + b) * (c + d) * (a + c) * (b + d))
-            return np.nan_to_num(num / den, nan=0.0, posinf=0.0, neginf=0.0)
-
-    correct = phi(n_uce - a - b - c)        # d com nrow (UCEs) -- correto
-    buggy = phi(n_forms - a - b - c)        # d com ncol (formas) -- bug original
-    off = np.triu_indices_from(a, k=1)
-    diff = np.abs(correct[off] - buggy[off])
-    n_neg_buggy = int(np.sum((n_forms - a - b - c)[off] < 0))
-    return {
-        "max_abs_diff_phi": round(float(diff.max()) if diff.size else 0.0, 4),
-        "mean_abs_diff_phi": round(float(diff.mean()) if diff.size else 0.0, 4),
-        "n_pairs_d_negative_no_bug": n_neg_buggy,
-    }

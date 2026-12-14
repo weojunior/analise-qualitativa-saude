@@ -330,6 +330,21 @@ def test_main_records_converged_layout_in_json(
 
 
 @pytest.mark.usefixtures("with_communities")
+def test_main_does_not_write_bug_demo_in_json(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verifica que o simi_comparison.json e o console não trazem a demonstração
+    do defeito do simi.R (d com ncol), que não descreve resultado do IRaMuTeQ."""
+    # Act
+    comparison = _read_comparison(_run(run_simi, monkeypatch, tmp_path))
+
+    # Assert
+    assert "bug_demo" not in comparison
+    assert "Bug simi.R" not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("with_communities")
 def test_main_warns_when_layout_stops_at_iteration_cap(
     run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
