@@ -988,3 +988,92 @@ def test_run_doctor_without_parity_option_does_not_run_r(
     # Assert
     assert code == 0
     assert "Paridade" not in capsys.readouterr().out
+
+
+# ------------------------- D16: arquivos de configuração do estudo no diagnóstico
+
+#: Texto de uma stopword no formato RTF do TextEdit, com a extensão ``.txt``.
+RTF_BYTES = rb"{\rtf1\ansi\deff0 {\fonttbl{\f0 Helvetica;}} \f0 uma\par comida\par }"
+
+
+@pytest.mark.xfail(
+    strict=True, raises=SystemExit,
+    reason="D16: o run_doctor.py não aceita --stopwords, --synonyms nem --expressions",
+)
+def test_run_doctor_parser_accepts_the_config_file_options() -> None:
+    # Act
+    args = run_doctor.build_parser().parse_args([
+        "--stopwords", "sw.txt", "--synonyms", "sin.csv",
+        "--expressions", "expr.txt",
+    ])
+
+    # Assert
+    assert (args.stopwords, args.synonyms, args.expressions) == (
+        "sw.txt", "sin.csv", "expr.txt")
+
+
+@pytest.mark.xfail(
+    strict=True, raises=SystemExit,
+    reason="D16: o diagnóstico não recebe os arquivos de configuração do estudo",
+)
+def test_run_doctor_passes_the_config_files_to_run_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    received: list[object] = []
+
+    def run_checks(*args: object, **kwargs: object) -> list[Check]:
+        received.extend([*args, *kwargs.values()])
+        return []
+
+    stub = _stub_doctor(0)
+    stub.run_checks = run_checks
+    monkeypatch.setattr(run_doctor, "load_doctor", lambda: stub)
+
+    # Act
+    run_doctor.main([
+        "--stopwords", "sw.txt", "--synonyms", "sin.csv",
+        "--expressions", "expr.txt",
+    ])
+
+    # Assert: afirma pelos valores, não pelos nomes dos parâmetros
+    assert {"sw.txt", "sin.csv", "expr.txt"} <= {str(v) for v in received}
+
+
+@pytest.mark.xfail(
+    strict=True, raises=SystemExit,
+    reason="D16: o RTF passado em --stopwords não é conferido pelo diagnóstico",
+)
+def test_run_doctor_fails_on_a_stopwords_file_in_rtf(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    rtf = tmp_path / "stopwords_do_estudo.txt"
+    rtf.write_bytes(RTF_BYTES)
+
+    # Act
+    code = run_doctor.main(["--stopwords", str(rtf)])
+
+    # Assert
+    assert code == 1
+    assert f"{rtf.name} está em RTF" in capsys.readouterr().out
+
+
+@pytest.mark.xfail(
+    strict=True, raises=SystemExit,
+    reason="D16: o ciclo de sinônimos do arquivo do estudo não é conferido",
+)
+def test_run_doctor_warns_about_a_synonym_cycle_in_the_study_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    synonyms = tmp_path / "sinonimos_do_estudo.csv"
+    synonyms.write_text(
+        "variante,canonico\nmedicamento,remédio\nremédio,medicamento\n",
+        encoding="utf-8")
+
+    # Act
+    run_doctor.main(["--synonyms", str(synonyms)])
+
+    # Assert
+    assert "medicamento → remédio → medicamento" in capsys.readouterr().out
