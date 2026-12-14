@@ -36,6 +36,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [layout.py\nRN-08, RNF-01] as layout
   [labbe.py\nRN-09] as labbepy
   [preflight.py e doctor.py\nRNF-05] as preflight
+  [manifesto.py\nRNF-06] as manif
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix, extras, kwic] as demais
 }
 
@@ -50,6 +51,7 @@ package "Referência R (r/, P-02). CI: R 4.4.3 (fixada) e R release (atual)" {
 package "Saídas (--out, fora do Git, RN-10)" {
   [Preparação, CHD, AFC,\nespecificidades, similitude,\nLabbé, extras] as saidas
   [checagem_ambiente.json\nlogs/] as checagem
+  [manifesto.json e\nmanifesto_<etapa>.json\nRNF-06] as manifestos
   [Relatório do report.py] as relatorio
 }
 
@@ -94,5 +96,17 @@ labbe --> saidas
 lda --> saidas
 outras --> saidas
 saidas --> relatorio
+
+runall --> manif
+prep --> manif
+chd --> manif
+afcspec --> manif
+simi --> manif
+labbe --> manif
+lda --> manif
+outras --> manif
+manif --> manifestos
+checagem --> manif
+manifestos --> relatorio
 
 @enduml
