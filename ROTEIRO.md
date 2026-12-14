@@ -281,6 +281,30 @@ interpretação, e uma comunidade sem esse apoio fica como achado exploratório.
 Registre no método a modularidade e a estabilidade, junto do commit do
 repositório.
 
+### Registrar a rodada no método do artigo
+
+Cada rodada deixa manifestos em JSON na pasta de saída. O `manifesto.json` da
+raiz (rodada do `run_all.py`) lista as etapas e aponta o manifesto de cada uma.
+O `manifesto_prepare.json` traz o que a preparação usou. Para o método, copie
+dali:
+
+- a versão do Python, dos pacotes e do R (campos `python`, `pacotes` e `r`) e o
+  `commit`, para outra pessoa refazer a rodada.
+- o SHA-256 agregado do corpus (`corpus.sha256_agregado`), que prova qual
+  conjunto de arquivos foi analisado sem expor texto.
+- o hash normalizado e a origem do dicionário (`dicionario.lexique`), por
+  exemplo "lexique do IRaMuTeQ 0.8 alpha 7".
+- os parâmetros efetivos de cada etapa (`parametros`), como o número de classes,
+  o tamanho da UCE e a frequência mínima, e os hashes das stopwords e dos
+  sinônimos (`configuracao`).
+
+Confira o campo `avisos` de cada manifesto antes de escrever. Uma linha ali
+diz que o dicionário em uso não é o da preparação. Nesse caso, refaça a
+preparação antes de citar o dicionário. A linha logo abaixo da checagem no
+`report.html` também aponta o manifesto e o hash do dicionário. Para
+`commit_sujo` verdadeiro, o código tinha alteração fora do Git, e o `commit`
+sozinho não reproduz a rodada.
+
 ## Adaptar para outros textos qualitativos
 
 - Textos sem marcação de quem fala (respostas abertas, documentos): use
@@ -304,4 +328,5 @@ repositório.
 - Em corpora pequenos e homogêneos, espere classes da CHD menos estáveis;
   registre a estabilidade e trate como exploratório.
 - A validação cruzada Python versus R fica em cada `*_comparison.json`.
-- Reprodutibilidade: a configuração de cada estudo fica em `prepared.json`.
+- Reprodutibilidade: a configuração de cada estudo fica em `prepared.json`, e
+  o que a rodada usou (versões, commit e hashes) fica nos manifestos.
