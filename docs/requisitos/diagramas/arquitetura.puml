@@ -28,7 +28,7 @@ package "Etapas run_*.py" {
 
 package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [tokenize.py\nRN-01] as tok
-  [corpus.py\nRN-02] as corp
+  [corpus.py\nRN-02, RN-11] as corp
   [reinert.py\nRN-03] as reinert
   [afc.py\nRN-04] as afc
   [specificities.py\nRN-05] as spec

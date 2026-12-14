@@ -10,6 +10,7 @@ from __future__ import annotations
 from .corpus import (
     Uce,
     Uci,
+    build_lemma_states,
     export_iramuteq_corpus,
     import_directory,
     segment_uces,
@@ -31,6 +32,7 @@ __all__ = [
     "import_directory",
     "export_iramuteq_corpus",
     "segment_uces",
+    "build_lemma_states",
     "Lexique",
     "DocTermMatrix",
     "build_dtm",

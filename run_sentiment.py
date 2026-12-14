@@ -20,7 +20,12 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import Lexique, import_directory, segment_uces  # noqa: E402
+from labiialex_pipeline import (  # noqa: E402
+    Lexique,
+    build_lemma_states,
+    import_directory,
+    segment_uces,
+)
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.sentiment import (  # noqa: E402
     SEED_NEGATIVE,
@@ -69,6 +74,8 @@ def main() -> int:
                          "score": score, "n_pos": npos, "n_neg": nneg,
                          "rotulo": label_for(score)})
     else:
+        # o mesmo estado do lema da preparação (RN-11); o escore não o usa
+        processor.set_lemma_states(build_lemma_states(ucis, processor))
         for uci in ucis:
             for uce in segment_uces(uci, processor, uce_size=info.get("uce_size_target", 40)):
                 score, npos, nneg = score_text(uce.text, processor, positive, negative)

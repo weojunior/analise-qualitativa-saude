@@ -1,4 +1,4 @@
-# Requisitos: RN-02
+# Requisitos: RN-02, RN-11
 """Testes de caracterização da importação e da segmentação do corpus (corpus.py).
 
 Os corpora são sintéticos e ficam em ``tmp_path``. O léxico é montado em
@@ -14,8 +14,10 @@ os defeitos achados em 16/10/2026. A correção remove a marca.
 
 from __future__ import annotations
 
+import csv
 import json
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -23,6 +25,7 @@ import pytest
 from labiialex_pipeline.corpus import (
     DEFAULT_UCE_SIZE,
     Uci,
+    build_lemma_states,
     export_iramuteq_corpus,
     import_directory,
     segment_uces,
@@ -39,6 +42,21 @@ DECOUPERLIST_CUTS = Path(__file__).parent / "fixtures" / "decouperlist" / "corte
 
 #: Texto de cada unidade da fixture de cortes: palavra e número.
 CUT_UNIT_TEXT = {"w": "criança", "0": "7"}
+
+#: Fixture do estado do lema, com a saída do IRaMuTeQ 0.8a7 (README da pasta).
+LEMMA_FIXTURE = Path(__file__).parent / "fixtures" / "lema"
+
+#: Ordens do corpus do fixture do lema.
+LEMMA_ORDERS = ("a", "b")
+
+#: Começo da linha de cabeçalho de texto no formato do IRaMuTeQ.
+STAR_LINE_PREFIX = "****"
+
+#: Valor de ``act`` do IRaMuTeQ para lema ativo.
+IRAMUTEQ_ACTIVE_ACT = "1"
+
+#: Raiz do repositório, onde ficam os scripts ``run_*.py``.
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture
@@ -692,6 +710,154 @@ def test_segment_uces_matches_frozen_decouperlist_cuts(lexique: Lexique) -> None
     # Assert
     assert len(cases) == 300
     assert mismatches == []
+
+
+# ------------------------------------------------------- build_lemma_states
+
+
+def _star_corpus(path: Path) -> list[Uci]:
+    """Uma UCI por texto de um corpus no formato do IRaMuTeQ (linhas ``****``)."""
+    ucis: list[Uci] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith(STAR_LINE_PREFIX):
+            ucis.append(Uci(f"t{len(ucis) + 1}", {}, ""))
+        elif line.strip():
+            ucis[-1].text += line + "\n"
+    return ucis
+
+
+def _reference(order: str) -> list[dict[str, str]]:
+    """Linhas do estado esperado do IRaMuTeQ para a ordem dada."""
+    path = LEMMA_FIXTURE / f"esperado_ordem_{order}.csv"
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle, delimiter=";"))
+
+
+@pytest.fixture
+def lemma_lexique() -> Lexique:
+    """Mini dicionário do fixture do estado do lema."""
+    return Lexique.load(LEMMA_FIXTURE)
+
+
+@pytest.mark.parametrize("order", LEMMA_ORDERS)
+def test_build_lemma_states_matches_iramuteq_reference(
+    lemma_lexique: Lexique, order: str
+) -> None:
+    """RN-11 O estado de cada lema é o do IRaMuTeQ 0.8a7 para a mesma ordem."""
+    # Arrange
+    ucis = _star_corpus(LEMMA_FIXTURE / f"corpus_ordem_{order}.txt")
+    expected = {
+        row["lema"]: row["act"] == IRAMUTEQ_ACTIVE_ACT for row in _reference(order)
+    }
+
+    # Act
+    states = build_lemma_states(ucis, lemma_lexique)
+
+    # Assert
+    assert states == expected
+
+
+@pytest.mark.parametrize("order", LEMMA_ORDERS)
+def test_segment_uces_with_lemma_states_counts_every_form_of_active_lemma(
+    lemma_lexique: Lexique, order: str
+) -> None:
+    """RN-11 Todas as formas do lema ativo contam na frequência do lema."""
+    # Arrange
+    ucis = _star_corpus(LEMMA_FIXTURE / f"corpus_ordem_{order}.txt")
+    processor = Preprocessor(lemma_lexique)
+    processor.set_lemma_states(build_lemma_states(ucis, processor))
+    expected = {
+        row["lema"]: int(row["freq"])
+        for row in _reference(order)
+        if row["act"] == IRAMUTEQ_ACTIVE_ACT
+    }
+
+    # Act
+    uces = [uce for uci in ucis for uce in segment_uces(uci, processor)]
+
+    # Assert
+    assert Counter(lem for uce in uces for lem in uce.active_lemmas) == expected
+
+
+def test_build_lemma_states_follows_order_of_ucis(lemma_lexique: Lexique) -> None:
+    """RN-11 A primeira UCI do corpus decide o lema, e a ordem das UCIs conta."""
+    # Arrange
+    first = Uci("t1", {}, "faum fadois")
+    second = Uci("t2", {}, "fadois faum")
+
+    # Act
+    forward = build_lemma_states([first, second], lemma_lexique)
+    backward = build_lemma_states([second, first], lemma_lexique)
+
+    # Assert
+    assert (forward["lemaum"], backward["lemaum"]) == (True, False)
+
+
+def test_build_lemma_states_reads_tokens_after_expression_fusion() -> None:
+    """RN-11 A ordem é a do texto depois da fusão das expressões."""
+    # Arrange: "fa um" vira "faum" (nom) antes de "fadois" (pre)
+    forms = {"faum": ("lemaum", "nom"), "fadois": ("lemaum", "pre")}
+    lexique = Lexique(forms, {"nom": 1, "pre": 2}, {("fa", "um"): "faum"})
+
+    # Act
+    states = build_lemma_states([Uci("t1", {}, "fa um fadois")], lexique)
+
+    # Assert
+    assert states == {"lemaum": True}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("lemasup fasup", True), ("fasup lemasup", False)],
+    ids=["desconhecida-primeiro", "forma-do-dicionario-primeiro"],
+)
+def test_build_lemma_states_unknown_form_joins_lemma_with_same_spelling(
+    lemma_lexique: Lexique, text: str, expected: bool
+) -> None:
+    """RN-11 Forma desconhecida com a grafia de um lema entra nesse lema."""
+    # Act
+    states = build_lemma_states([Uci("t1", {}, text)], lemma_lexique)
+
+    # Assert
+    assert states == {"lemasup": expected}
+
+
+def test_build_lemma_states_keys_are_dictionary_lemmas_before_synonyms(
+    lemma_lexique: Lexique,
+) -> None:
+    """RN-11 O mapa usa o lema do dicionário, antes dos sinônimos do usuário."""
+    # Arrange
+    processor = Preprocessor(
+        lemma_lexique, PreprocessConfig(synonyms={"lemaum": "outro"})
+    )
+
+    # Act
+    states = build_lemma_states([Uci("t1", {}, "fadois faum")], processor)
+
+    # Assert
+    assert states == {"lemaum": False}
+
+
+def test_production_callers_of_segment_uces_build_lemma_states() -> None:
+    """RN-11 Todo script que segmenta o corpus monta o mapa do lema antes.
+
+    Preparação, LDA, extras e sentimento refazem a segmentação. Se um deles
+    não montasse o mapa, a matriz e a etapa usariam estados diferentes.
+    """
+    # Arrange
+    scripts = sorted(REPO_ROOT.glob("run_*.py"))
+
+    # Act
+    missing = [
+        path.name
+        for path in scripts
+        if "segment_uces(" in (text := path.read_text(encoding="utf-8"))
+        and "build_lemma_states(" not in text
+    ]
+
+    # Assert
+    assert len(scripts) > 0
+    assert missing == []
 
 
 # ---------------------------------------------------- export_iramuteq_corpus
