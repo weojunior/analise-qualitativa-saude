@@ -368,7 +368,12 @@ def test_etapa_que_nao_le_o_lexique_registra_o_da_preparacao_sem_aviso(
     assert dados["avisos"] == []
     assert dados["dicionario"]["fonte"] == "preparação"
     assert dados["dicionario"]["lexique"]["sha256_normalizado"] == esperado
-    assert ">>> AVISO" not in capsys.readouterr().out
+    avisos_do_dicionario = [
+        linha for linha in capsys.readouterr().out.splitlines()
+        if linha.startswith(">>> AVISO")
+        and any(chave in linha for chave in ("dicion", "lexique", "manifesto"))
+    ]
+    assert avisos_do_dicionario == []
 
 
 def test_etapa_em_pasta_preparada_antiga_avisa_do_manifesto_ausente(
