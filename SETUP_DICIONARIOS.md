@@ -36,8 +36,11 @@ O que muda entre eles:
   ou suplementar pelo lema (Parte 1)") dá ao lema a classe da primeira forma
   dele no corpus, então a ordem dos documentos pode decidir o estado de um
   lema misto com o dicionário novo.
-- O `key.cfg` e o `expression_pt.txt` do 1.20.1 têm SHA-256 diferente dos do
-  1.0.9. A diferença de conteúdo deles não foi analisada.
+- O `key.cfg` e o `expression_pt.txt` do 1.20.1 e do 1.0.9 diferem só nos
+  terminadores de linha. Com o mesmo comando do hash normalizado
+  (`tr -d '\r' < arquivo | grep -v '^$' | LC_ALL=C sort -u | shasum -a 256`),
+  os dois pacotes dão o mesmo hash: `ccdd6d344058b5b6385bc477c02286be6c9ca787fc526bc6ac4c72caa588d6ea` para o `key.cfg` e
+  `927e3f861a95235bdd193a0f372f50a2a0795a474af9e7750bb7f01af14705a8` para o `expression_pt.txt`.
 
 O padrão continua o dicionário atual. A escolha do dicionário padrão é uma
 decisão pendente do Dr. Wilson. O efeito em um corpus real está em números

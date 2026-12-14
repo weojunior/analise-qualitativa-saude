@@ -59,8 +59,10 @@ nenhum. A regra do lema (ver "Estado ativo ou suplementar pelo lema (Parte 1)",
 RN-11) resolve o lema misto pela primeira forma dele no corpus, como o
 IRaMuTeQ 0.8a7. Por isso a ordem dos documentos pode decidir o estado de um
 lema misto com o dicionário novo, e com o atual isso não acontece. Os arquivos
-`key.cfg` e `expression_pt.txt` do pacote 1.20.1 também têm SHA-256 diferente
-dos do 1.0.9. A diferença de conteúdo deles não foi analisada.
+`key.cfg` e `expression_pt.txt` dos pacotes 1.0.9 e 1.20.1 diferem só nos
+terminadores de linha. Com o comando do hash normalizado, os dois pacotes dão o
+mesmo hash: `ccdd6d344058b5b6385bc477c02286be6c9ca787fc526bc6ac4c72caa588d6ea` para o `key.cfg` e
+`927e3f861a95235bdd193a0f372f50a2a0795a474af9e7750bb7f01af14705a8` para o `expression_pt.txt`.
 
 O efeito na CHD de um corpus real está em números agregados no `ROTEIRO.md`,
 seção "Stopwords e a CHD".
