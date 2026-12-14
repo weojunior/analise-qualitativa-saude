@@ -624,6 +624,8 @@ commit em que ela foi feita.
 
 A especificação da versão 1.0.0 está em `docs/SPEC_v1.0.0.md`.
 
+O catálogo de requisitos (versão reduzida), o registro de mudanças e o diagrama de arquitetura estão em `docs/requisitos/`.
+
 ## Licença e créditos
 
 GPL v3, por herança do labiia_lex e do IRaMuTeQ. Ver `LICENSE` e `NOTICE`. Ao usar

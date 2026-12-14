@@ -1,3 +1,4 @@
+# Requisitos: RN-02
 """Testes de caracterização da importação e da segmentação do corpus (corpus.py).
 
 Os corpora são sintéticos e ficam em ``tmp_path``. O léxico é montado em
@@ -507,6 +508,7 @@ def test_segment_uces_empty_text_has_no_uces(lexique: Lexique) -> None:
 
 
 def test_segment_uces_cuts_at_best_separator(lexique: Lexique) -> None:
+    """RN-02 O corte cai no melhor separador."""
     # Arrange: o ponto na posição 30 vale 6 / 11 e vence qualquer palavra
     text = f"{_words(30)}. {_words(30)}."
 
@@ -537,6 +539,7 @@ def test_segment_uces_weighs_separator_by_distance(lexique: Lexique) -> None:
 
 
 def test_segment_uces_tie_keeps_later_separator(lexique: Lexique) -> None:
+    """RN-02 No empate de separadores vale o último."""
     # Arrange: pontos a 5 unidades do alvo, antes e depois
     text = f"{_words(35)}. {_words(9)}. {_words(20)}"
 
@@ -650,6 +653,7 @@ def test_segment_uces_punctuation_only_piece_joins_previous_uce(
 
 
 def test_segment_uces_default_target_is_forty() -> None:
+    """RN-02 O alvo padrão da UCE é de 40 unidades."""
     # Assert
     assert DEFAULT_UCE_SIZE == 40
 
@@ -662,6 +666,7 @@ def test_segment_uces_default_target_is_forty() -> None:
     ],
 )
 def test_segment_uces_never_exceed_iramuteq_cap(lexique: Lexique, text: str) -> None:
+    """RN-02 Nenhuma UCE passa do alvo mais a folga do IRaMuTeQ."""
     # Act
     uces = segment_uces(Uci("g1", {}, text), lexique, uce_size=40)
 
@@ -670,6 +675,7 @@ def test_segment_uces_never_exceed_iramuteq_cap(lexique: Lexique, text: str) -> 
 
 
 def test_segment_uces_matches_frozen_decouperlist_cuts(lexique: Lexique) -> None:
+    """RN-02 Os cortes coincidem com os congelados do decouperlist oficial."""
     # Arrange
     cases = json.loads(DECOUPERLIST_CUTS.read_text(encoding="utf-8"))
 

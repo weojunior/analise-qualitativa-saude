@@ -1,0 +1,98 @@
+@startuml arquitetura
+!include _estilo.iuml
+left to right direction
+
+title Arquitetura do analise-qualitativa-saude (linha de base 1.0)
+
+package "Entradas (fora do Git, exceto o corpus sintético)" {
+  [corpus/ e metadata.csv\ncorpus_synth/ no repositório] as corpus
+  [config_med/\nsinônimos, expressões, stopwords] as config
+  [Dicionários do IRaMuTeQ\nLABIIALEX_DICT (P-03)] as dicts
+  [Rscripts do IRaMuTeQ 0.8a7\nLABIIALEX_RSCRIPTS (P-03)] as rscripts
+}
+
+package "Orquestração" {
+  [run_all.py\nRNF-02\nchecagem antes do corpus] as runall
+  [run_doctor.py\nRNF-05] as rundoctor
+}
+
+package "Etapas run_*.py" {
+  [run_prepare.py] as prep
+  [run_chd.py] as chd
+  [run_afc_spec.py] as afcspec
+  [run_simi.py] as simi
+  [run_labbe.py] as labbe
+  [run_lda.py] as lda
+  [run_emotions.py\nrun_extras.py\nrun_kwic.py] as outras
+}
+
+package "labiialex_pipeline/ (Python 3.12, P-01)" {
+  [tokenize.py\nRN-01] as tok
+  [corpus.py\nRN-02] as corp
+  [reinert.py\nRN-03] as reinert
+  [afc.py\nRN-04] as afc
+  [specificities.py\nRN-05] as spec
+  [similitude.py\nRN-06, RN-07, RNF-01] as simil
+  [layout.py\nRN-08, RNF-01] as layout
+  [labbe.py\nRN-09] as labbepy
+  [preflight.py e doctor.py\nRNF-05] as preflight
+  [Demais módulos\nreaders, lexique, preprocess,\nmatrix, extras, kwic] as demais
+}
+
+package "Referência R (r/, P-02). CI: R 4.4.3 (fixada) e R release (atual)" {
+  [afc_reference.R\nca 0.71.1\nRNF-03] as rafc
+  [specif_reference.R\ntextometry 0.1.7\nRNF-03] as rspec
+  [chd_reference.R\nRNF-03] as routros
+  [simi_reference.R] as rsimi
+  [lda_reference.R\nlda_ktuning.R] as rlda
+}
+
+package "Saídas (--out, fora do Git, RN-10)" {
+  [Preparação, CHD, AFC,\nespecificidades, similitude,\nLabbé, extras] as saidas
+  [checagem_ambiente.json\nlogs/] as checagem
+  [Relatório do report.py] as relatorio
+}
+
+corpus --> prep
+config --> prep
+dicts --> prep
+runall --> rundoctor
+runall --> prep
+runall --> chd
+runall --> afcspec
+runall --> simi
+runall --> labbe
+runall --> lda
+runall --> outras
+rundoctor --> preflight
+preflight --> rafc
+preflight --> rspec
+preflight --> checagem
+
+prep --> tok
+prep --> corp
+prep --> demais
+chd --> reinert
+chd --> routros
+rscripts ..> routros
+afcspec --> afc
+afcspec --> spec
+afcspec --> rafc
+afcspec --> rspec
+simi --> simil
+simi --> layout
+simi --> rsimi
+lda --> rlda
+labbe --> labbepy
+outras --> demais
+
+prep --> saidas
+chd --> saidas
+afcspec --> saidas
+simi --> saidas
+labbe --> saidas
+lda --> saidas
+outras --> saidas
+saidas --> relatorio
+
+@enduml

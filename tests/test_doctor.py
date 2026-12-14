@@ -1,3 +1,4 @@
+# Requisitos: RNF-05
 """Testes do diagnóstico somente leitura (labiialex_pipeline/doctor.py)."""
 
 from __future__ import annotations
@@ -690,6 +691,7 @@ def test_exit_code_is_one_only_with_failure(levels: list[Level], expected: int) 
          "falha_do_r", "aviso", "nao_verificado"],
 )
 def test_blocking_checks_keeps_failures_outside_r(check: Check, blocks: bool) -> None:
+    """RNF-05 Falhas fora do R continuam bloqueando."""
     # Act
     blocking = doctor.blocking_checks([check])
 
@@ -908,6 +910,7 @@ def test_run_doctor_loads_without_package_init(loader: str) -> None:
 
 
 def test_run_doctor_without_dictionaries_exits_one(tmp_path: Path) -> None:
+    """RNF-05 Sem dicionários o diagnóstico termina com código 1."""
     # Arrange
     missing = str(tmp_path / "nada")
 

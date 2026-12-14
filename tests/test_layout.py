@@ -1,3 +1,4 @@
+# Requisitos: RNF-01
 """Testes do layout.py: o ForceAtlas2 converge e não depende do último bit.
 
 Com passo fixo, o laço antigo ficava num vai e vem sem fim nas árvores de
@@ -110,6 +111,7 @@ def test_force_atlas2_fits_positions_in_unit_square() -> None:
 
 
 def test_force_atlas2_repeats_bytes_on_second_call() -> None:
+    """RNF-01 Duas chamadas com a mesma entrada dão posições idênticas."""
     # Act
     first = layout.force_atlas2(60, _heavy_tree()).positions
     second = layout.force_atlas2(60, _heavy_tree()).positions

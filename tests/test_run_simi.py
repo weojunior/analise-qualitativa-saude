@@ -1,3 +1,4 @@
+# Requisitos: RNF-01
 """Testes do run_simi.py: comunidades sem o igraph, GEXF do Gephi e layout.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
@@ -240,6 +241,7 @@ def test_main_writes_gexf_without_date_keeping_creator(
 def test_main_writes_same_gexf_on_different_days(
     run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
+    """RNF-01 O GEXF gravado em dias diferentes é idêntico."""
     # Arrange
     gexfs = []
 
