@@ -4,8 +4,10 @@
 Uso:
     python run_sentiment.py --prepared OUT_DIR [--level uci] [--lexicon meu_lexico.csv]
 
---lexicon (opcional): CSV com colunas 'forma,polaridade' (polaridade = pos|neg)
-para ampliar o léxico-semente com termos do seu domínio.
+--lexicon (opcional): CSV com colunas 'forma' e 'polaridade' (pos, neg ou neu)
+para ampliar o léxico-semente com termos do seu domínio. O separador (tab,
+ponto e vírgula ou vírgula) sai da primeira linha. Polaridade desconhecida para
+com erro e o número da linha.
 
 Saída: OUT_DIR/sentiment/sentiment_<level>.csv + resumo por variável.
 """
@@ -13,6 +15,7 @@ Saída: OUT_DIR/sentiment/sentiment_<level>.csv + resumo por variável.
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import sys
 from pathlib import Path
@@ -27,25 +30,86 @@ from labiialex_pipeline import (  # noqa: E402
     manifesto,
     segment_uces,
 )
-from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
+from labiialex_pipeline.preprocess import (  # noqa: E402
+    SYNONYM_DELIMITERS,
+    Preprocessor,
+    load_preprocessor,
+    read_config_text,
+)
 from labiialex_pipeline.sentiment import (  # noqa: E402
     SEED_NEGATIVE,
     SEED_POSITIVE,
     label_for,
     score_text,
 )
-from labiialex_pipeline.tokenize import normalize_text  # noqa: E402
-from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    ConfigError,
+    PipelineError,
+)
+
+#: Colunas do léxico do usuário (--lexicon).
+COL_FORMA = "forma"
+COL_POLARIDADE = "polaridade"
+#: Polaridades aceitas no léxico do usuário.
+POLARIDADE_POSITIVA = "pos"
+POLARIDADE_NEGATIVA = "neg"
+POLARIDADE_NEUTRA = "neu"
+POLARIDADES: tuple[str, ...] = (
+    POLARIDADE_POSITIVA, POLARIDADE_NEGATIVA, POLARIDADE_NEUTRA,
+)
 
 
-def load_extra_lexicon(path: Path, processor):
+def load_extra_lexicon(
+    path: Path, processor: Preprocessor,
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Acrescenta ao léxico semente os termos do arquivo do usuário.
+
+    O arquivo tem as colunas ``forma`` e ``polaridade``. O separador (tab,
+    ponto e vírgula ou vírgula) sai da primeira linha, como nos sinônimos. A
+    polaridade é ``pos``, ``neg`` ou ``neu``, sem diferenciar caixa. O termo
+    ``neu`` não entra em nenhum dos dois conjuntos.
+
+    Args:
+        path: Caminho do CSV do léxico do usuário.
+        processor: Pré-processador da preparação, que dá o lema de cada forma.
+
+    Returns:
+        Os conjuntos de lemas positivos e negativos.
+
+    Raises:
+        ConfigError: se o arquivo não pode ser lido, se falta a coluna
+            ``forma`` ou ``polaridade``, ou se uma linha traz polaridade
+            desconhecida (a mensagem dá o número da linha).
+    """
     pos, neg = set(SEED_POSITIVE), set(SEED_NEGATIVE)
-    frame = pd.read_csv(path, dtype=str).fillna("")
-    for _, row in frame.iterrows():
-        lemma = processor.lemma(normalize_text(str(row["forma"])).lower().strip())
-        if str(row["polaridade"]).lower().startswith("p"):
+    lines = read_config_text(path).splitlines()
+    if not lines:
+        return frozenset(pos), frozenset(neg)
+    delimiter = next((d for d in SYNONYM_DELIMITERS if d in lines[0]), ",")
+    reader = csv.DictReader(lines, delimiter=delimiter)
+    header = [h.strip().lower() for h in reader.fieldnames or []]
+    missing = [c for c in (COL_FORMA, COL_POLARIDADE) if c not in header]
+    if missing:
+        raise ConfigError(
+            f"Léxico {path}: falta a coluna {', '.join(missing)} no cabeçalho "
+            f"(esperado {COL_FORMA}{delimiter}{COL_POLARIDADE})."
+        )
+    reader.fieldnames = header
+    for row in reader:
+        form = (row.get(COL_FORMA) or "").lower().strip()
+        polarity = (row.get(COL_POLARIDADE) or "").lower().strip()
+        if not form:
+            continue
+        if polarity not in POLARIDADES:
+            raise ConfigError(
+                f"Léxico {path}, linha {reader.line_num}: polaridade "
+                f"desconhecida {polarity!r}; use {', '.join(POLARIDADES)}."
+            )
+        lemma = processor.lemma(form)
+        if polarity == POLARIDADE_POSITIVA:
             pos.add(lemma)
-        elif str(row["polaridade"]).lower().startswith("n"):
+        elif polarity == POLARIDADE_NEGATIVA:
             neg.add(lemma)
     return frozenset(pos), frozenset(neg)
 

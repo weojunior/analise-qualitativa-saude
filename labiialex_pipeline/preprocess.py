@@ -63,7 +63,7 @@ def lemma_state_from_form(entry: LexEntry) -> bool:
     return entry.is_active
 
 
-def _read_config(path: str | Path) -> str:
+def read_config_text(path: str | Path) -> str:
     """Lê um arquivo de configuração e o normaliza como o texto do corpus.
 
     Args:
@@ -99,7 +99,7 @@ class PreprocessConfig:
     @staticmethod
     def load_stopwords(path: Path) -> frozenset[str]:
         words = set()
-        for line in _read_config(path).splitlines():
+        for line in read_config_text(path).splitlines():
             w = line.strip().lower()
             if w and not w.startswith("#"):
                 words.add(w)
@@ -113,7 +113,7 @@ class PreprocessConfig:
         Arquivo vazio devolve dicionário vazio.
         """
         out: dict[str, str] = {}
-        lines = _read_config(path).splitlines()
+        lines = read_config_text(path).splitlines()
         if not lines:
             return out
         delimiter = next((d for d in SYNONYM_DELIMITERS if d in lines[0]), ",")
@@ -133,7 +133,7 @@ class PreprocessConfig:
         imediato' casa com os tokens pós, operatório e imediato.
         """
         out: dict[tuple[str, ...], str] = {}
-        for line in _read_config(path).splitlines():
+        for line in read_config_text(path).splitlines():
             line = line.strip().lower()
             if not line or line.startswith("#"):
                 continue

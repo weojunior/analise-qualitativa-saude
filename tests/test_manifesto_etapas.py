@@ -233,7 +233,7 @@ def test_sentiment_grava_o_manifesto_com_o_lexico_extra(
 ) -> None:
     # Arrange
     lexico = tmp_path / "meu_lexico.csv"
-    lexico.write_text("forma,polaridade\nbom,p\nruim,n\n", encoding="utf-8")
+    lexico.write_text("forma,polaridade\nbom,pos\nruim,neg\n", encoding="utf-8")
 
     # Act
     codigo = _rodar(run_sentiment, monkeypatch, "--prepared", str(preparada),
