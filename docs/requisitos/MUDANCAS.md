@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.1, 2026-12-14
+Origem: decisão do Dr. Wilson de 14/12/2026 sobre a distância de Labbé (spec 1.0.0, seção 8): manter os limiares do script oficial e pular a etapa com um grupo só.
+Criados: nenhum. Alterados: RN-09. Substituídos: nenhum.
+Impacto: nenhum. O texto de RN-09 registra a decisão; o comportamento já era esse desde o B0-3.
+
 ## v1.0, 2026-12-14
 Origem: linha de base retroativa (especificação 1.0.0, B0-4)
 Criados: P-01, P-02, P-03, RN-01, RN-02, RN-03, RN-04, RN-05, RN-06, RN-07, RN-08, RN-09, RN-10, RNF-01, RNF-02, RNF-03, RNF-05. Alterados: nenhum. Substituídos: nenhum.
