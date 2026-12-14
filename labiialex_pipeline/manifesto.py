@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import json
+import platform
 import re
 import shutil
 import subprocess
@@ -103,8 +104,38 @@ ORIGENS_LEXIQUE: dict[str, str] = {
 PREFIXOS_DE_SISTEMA = (".", "~$")
 GIT = "git"
 GIT_TEMPO_LIMITE_S = 10
+#: Raiz do pipeline, onde o Git é consultado.
+RAIZ_PIPELINE = Path(__file__).resolve().parents[1]
+CONFIGURACAO_DO_PREPARO = ("stopwords", "synonyms", "expressions")
 #: Troca qualquer sequência fora de letra, dígito e sublinhado, como o run_kwic.
 _FORA_DO_NOME = re.compile(r"[^\w]+")
+
+
+MSG_SEM_PREPARED = (
+    "A pasta preparada não tem o prepared.json. Não dá para registrar o "
+    "dicionário nem conferir se é o da preparação."
+)
+MSG_MANIFESTO_AUSENTE = (
+    "A pasta preparada não tem um {nome} legível (preparada por versão "
+    "anterior do pipeline). Não dá para conferir se o dicionário em uso é o "
+    "da preparação."
+)
+MSG_MANIFESTO_SEM_LEXIQUE = (
+    "O {nome} não registra o hash do {lexique}. Não dá para conferir se o "
+    "dicionário em uso é o da preparação."
+)
+MSG_LEXIQUE_SUMIU = (
+    "O {lexique} não existe no dicionário em uso. A preparação usou o de "
+    "SHA-256 normalizado {anterior} ({origem_anterior})."
+)
+MSG_LEXIQUE_DIFERE = (
+    "O {lexique} em uso (SHA-256 normalizado {atual}, {origem_atual}) difere do "
+    "usado na preparação ({anterior}, {origem_anterior}). A etapa roda com o "
+    "dicionário em uso. Refaça a preparação para as etapas partirem do mesmo "
+    "dicionário."
+)
+ORIGEM_DESCONHECIDA = "origem desconhecida"
+PREFIXO_AVISO = ">>> AVISO: "
 
 
 # ----------------------------------------------------------------------- hashes
@@ -572,3 +603,172 @@ def agora_iso(agora: datetime | None = None) -> str:
     """
     instante = agora or datetime.now().astimezone()
     return instante.isoformat(timespec="seconds")
+
+
+# --------------------------------------------------------------- aviso e registro
+def ler_json(caminho: str | Path) -> dict[str, Any] | None:
+    """Lê um arquivo JSON de objeto, sem falhar quando ele não serve.
+
+    Args:
+        caminho: arquivo JSON.
+
+    Returns:
+        O objeto, ou None se o arquivo não existe, não é JSON ou não é um
+        objeto.
+    """
+    try:
+        dados = json.loads(Path(caminho).read_text(encoding=CODIFICACAO))
+    except (OSError, ValueError):
+        return None
+    return dados if isinstance(dados, dict) else None
+
+
+def avisos_dicionario(
+    preparada: str | Path, dicionario: Mapping[str, Any] | None,
+) -> list[str]:
+    """Confere se o ``lexique`` em uso é o da preparação.
+
+    Compara o SHA-256 normalizado do ``lexique`` que a etapa lê (o do caminho
+    de ``prepared.json``) com o registrado no ``manifesto_prepare.json``. O
+    aviso não para a rodada.
+
+    Args:
+        preparada: pasta preparada, com o ``manifesto_prepare.json``.
+        dicionario: descrição do dicionário em uso (``descrever_dicionario``),
+            ou None quando não há como descrevê-lo.
+
+    Returns:
+        Os avisos, vazia quando os dois ``lexique`` coincidem. Há aviso quando
+        a pasta não tem manifesto da preparação (preparada por versão
+        anterior), quando o manifesto não registra o hash, quando o arquivo
+        sumiu e quando o hash difere. Nenhum aviso traz caminho.
+    """
+    if dicionario is None:
+        return []
+    atual = dicionario["lexique"]
+    nome = atual["nome"]
+    registrado = ler_json(Path(preparada) / NOME_MANIFESTO_PREPARACAO)
+    if registrado is None:
+        return [MSG_MANIFESTO_AUSENTE.format(nome=NOME_MANIFESTO_PREPARACAO)]
+    anterior = (registrado.get("dicionario") or {}).get("lexique") or {}
+    hash_anterior = anterior.get("sha256_normalizado")
+    if not hash_anterior:
+        return [MSG_MANIFESTO_SEM_LEXIQUE.format(
+            nome=NOME_MANIFESTO_PREPARACAO, lexique=nome,
+        )]
+    origem_anterior = anterior.get("origem") or ORIGEM_DESCONHECIDA
+    if atual.get("ausente"):
+        return [MSG_LEXIQUE_SUMIU.format(
+            lexique=nome, anterior=hash_anterior, origem_anterior=origem_anterior,
+        )]
+    if atual["sha256_normalizado"] == hash_anterior:
+        return []
+    return [MSG_LEXIQUE_DIFERE.format(
+        lexique=nome,
+        atual=atual["sha256_normalizado"],
+        origem_atual=atual.get("origem") or ORIGEM_DESCONHECIDA,
+        anterior=hash_anterior,
+        origem_anterior=origem_anterior,
+    )]
+
+
+def formatar_avisos(avisos: Sequence[str]) -> list[str]:
+    """Põe em cada aviso o marcador ``>>>`` que o ``run_all.py`` repassa.
+
+    Args:
+        avisos: textos dos avisos.
+
+    Returns:
+        As linhas para o console, uma por aviso.
+    """
+    return [f"{PREFIXO_AVISO}{aviso}" for aviso in avisos]
+
+
+def _configuracao(
+    info: Mapping[str, Any], arquivos: Mapping[str, str | Path | None],
+) -> dict[str, Any] | None:
+    """Descreve os arquivos de configuração do usuário da preparação e extras."""
+    preparo = info.get("preprocess")
+    if not isinstance(preparo, Mapping) and not arquivos:
+        return None
+    preparo = preparo if isinstance(preparo, Mapping) else {}
+    descricoes: dict[str, Any] = {
+        chave: descrever_arquivo(preparo.get(chave))
+        for chave in CONFIGURACAO_DO_PREPARO
+    }
+    descricoes.update({chave: descrever_arquivo(c) for chave, c in arquivos.items()})
+    return descricoes
+
+
+def registrar_etapa(
+    etapa: str,
+    argumentos: Mapping[str, Any] | Any,
+    preparada: str | Path,
+    *,
+    variante: str | None = None,
+    comparar: bool = True,
+    arquivos: Mapping[str, str | Path | None] | None = None,
+    raiz: str | Path = RAIZ_PIPELINE,
+    agora: datetime | None = None,
+) -> tuple[Path, list[str]]:
+    """Grava o manifesto de uma etapa na pasta da saída dela.
+
+    O dicionário, o corpus e a configuração saem do ``prepared.json``, ou seja,
+    o que a etapa de fato lê. As versões do R vêm do ``checagem_ambiente.json``
+    da pasta, quando existe.
+
+    Args:
+        etapa: nome da etapa, uma chave de ``PASTA_DA_ETAPA``.
+        argumentos: parâmetros da linha de comando, já com os padrões.
+        preparada: pasta preparada (a saída da preparação).
+        variante: separa chamadas que gravam na mesma pasta.
+        comparar: se confere o ``lexique`` com o da preparação. A própria
+            preparação passa False, porque é ela que registra.
+        arquivos: arquivos de configuração além dos da preparação (por exemplo
+            ``{"lexicon": caminho}``), descritos por nome e hash.
+        raiz: pasta do pipeline, onde o Git é consultado.
+        agora: instante do registro, ou None para o relógio.
+
+    Returns:
+        O caminho do manifesto e os avisos da etapa, que também ficam no campo
+        ``avisos`` do arquivo.
+
+    Raises:
+        ManifestoError: se um arquivo não pode ser lido ou o manifesto não pode
+            ser gravado.
+    """
+    pasta = Path(preparada)
+    info = ler_json(pasta / NOME_PREPARED)
+    avisos: list[str] = []
+    dicionario = corpus = None
+    if info is None:
+        avisos.append(MSG_SEM_PREPARED)
+        info = {}
+    else:
+        if "dictionaries" in info:
+            dicionario = descrever_dicionario(
+                info["dictionaries"], info.get("lang", LINGUA_PADRAO),
+            )
+        if "corpus_dir" in info:
+            corpus = descrever_pasta(info["corpus_dir"])
+        if comparar:
+            avisos.extend(avisos_dicionario(pasta, dicionario))
+    commit, sujo = commit_git(raiz)
+    dados = montar_manifesto(
+        etapa=etapa,
+        parametros=parametros_efetivos(argumentos),
+        data=agora_iso(agora),
+        python=platform.python_version(),
+        pacotes=versoes_pacotes(),
+        r=versoes_r_do_registro(ler_json(pasta / NOME_REGISTRO_AMBIENTE)),
+        commit=commit,
+        commit_sujo=sujo,
+        corpus=corpus,
+        dicionario=dicionario,
+        configuracao=_configuracao(info, arquivos or {}),
+        avisos=avisos,
+    )
+    caminho = gravar_manifesto(
+        pasta / PASTA_DA_ETAPA[etapa], nome_manifesto(etapa, variante), dados,
+    )
+    return caminho, avisos

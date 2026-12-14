@@ -16,6 +16,8 @@ import importlib.metadata
 import json
 import shutil
 import subprocess
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -501,3 +503,338 @@ def test_data_so_aparece_na_chave_data() -> None:
     texto = json.dumps(resultado, sort_keys=True)
     assert texto.count("2026-12-14") == 1
     assert resultado["data"] == "2026-12-14T10:00:00-03:00"
+
+
+# ------------------------------------------------------------ pasta preparada
+AGORA = datetime(2026, 12, 14, 10, 0, 0, tzinfo=timezone.utc)
+
+
+def _preparar(tmp_path: Path, nome: str = "saida") -> Path:
+    """Monta uma pasta preparada mínima, com dicionário e corpus no disco.
+
+    O dicionário é o fixture sintético de lema, copiado para ``tmp_path`` e
+    apontado por caminho absoluto em ``prepared.json``, como a preparação faz.
+    """
+    dicionario = tmp_path / "dicionario"
+    dicionario.mkdir(exist_ok=True)
+    for arquivo in ("lexique_pt.txt", "key.cfg"):
+        shutil.copy(FIXTURE_LEMA / arquivo, dicionario / arquivo)
+    corpus = tmp_path / "corpus"
+    corpus.mkdir(exist_ok=True)
+    shutil.copy(FIXTURE_LEMA / "corpus_ordem_a.txt", corpus / "corpus_ordem_a.txt")
+    stopwords = tmp_path / "stopwords.txt"
+    stopwords.write_text("uma\n", encoding="utf-8")
+    preparada = tmp_path / nome
+    preparada.mkdir()
+    (preparada / "prepared.json").write_text(
+        json.dumps({
+            "lang": "pt",
+            "corpus_dir": str(corpus),
+            "dictionaries": str(dicionario),
+            "preprocess": {
+                "stopwords": str(stopwords), "synonyms": None, "expressions": None,
+            },
+        }),
+        encoding="utf-8",
+    )
+    return preparada
+
+
+def _registrar(preparada: Path, etapa: str, **opcoes: object) -> tuple[Path, list[str]]:
+    return manifesto.registrar_etapa(
+        etapa, {"n_classes": 4, "out": "/x", "prepared": "/x"}, preparada,
+        agora=AGORA, **opcoes,  # type: ignore[arg-type]
+    )
+
+
+def test_registrar_etapa_grava_na_pasta_da_etapa_com_o_conteudo_do_brief(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    preparada = _preparar(tmp_path)
+
+    # Act
+    caminho, avisos = _registrar(preparada, "chd", comparar=False)
+
+    # Assert
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert caminho == preparada / "chd" / "manifesto_chd.json"
+    assert avisos == []
+    assert dados["etapa"] == "chd"
+    assert dados["data"] == "2026-12-14T10:00:00+00:00"
+    assert dados["parametros"] == {"n_classes": 4}
+    assert dados["dicionario"]["lexique"]["sha256_normalizado"] == LEXIQUE_NORMALIZADO
+    assert dados["dicionario"]["key_cfg"]["sha256"] == KEY_CFG_BRUTO
+    assert dados["corpus"]["n_arquivos"] == 1
+    assert dados["configuracao"]["stopwords"]["nome"] == "stopwords.txt"
+    assert dados["configuracao"]["synonyms"] is None
+    assert dados["versao_pipeline"] is None
+    assert set(dados["pacotes"]) >= {"numpy", "pandas", "scipy"}
+
+
+def test_registrar_etapa_nao_grava_caminho_da_maquina_nem_texto_do_corpus(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    preparada = _preparar(tmp_path)
+
+    # Act
+    caminho, _ = _registrar(preparada, "chd", comparar=False)
+
+    # Assert
+    texto = caminho.read_text(encoding="utf-8")
+    assert str(tmp_path) not in texto
+    assert "faum" not in texto  # texto do corpus
+    assert sys.executable not in texto
+
+
+def test_registrar_etapa_repetida_grava_o_mesmo_arquivo(tmp_path: Path) -> None:
+    # Arrange
+    preparada = _preparar(tmp_path)
+    primeiro, _ = _registrar(preparada, "chd", comparar=False)
+    texto = primeiro.read_text(encoding="utf-8")
+
+    # Act
+    segundo, _ = _registrar(preparada, "chd", comparar=False)
+
+    # Assert
+    assert segundo.read_text(encoding="utf-8") == texto
+
+
+@pytest.mark.parametrize(
+    ("etapa", "variante", "relativo"),
+    [
+        ("prepare", None, "manifesto_prepare.json"),
+        ("extras", "wordcloud", "extras/manifesto_extras_wordcloud.json"),
+        ("kwic", "comida", "kwic/manifesto_kwic_comida.json"),
+    ],
+)
+def test_registrar_etapa_usa_o_nome_e_a_pasta_de_cada_etapa(
+    tmp_path: Path, etapa: str, variante: str | None, relativo: str,
+) -> None:
+    preparada = _preparar(tmp_path)
+
+    caminho, _ = _registrar(preparada, etapa, variante=variante, comparar=False)
+
+    assert caminho == preparada / relativo
+    assert manifesto.caminho_relativo_manifesto(etapa, variante) == relativo
+
+
+def test_caminho_relativo_manifesto_de_etapa_desconhecida_levanta_erro() -> None:
+    with pytest.raises(ManifestoError):
+        manifesto.caminho_relativo_manifesto("inexistente")
+
+
+def test_registrar_etapa_reaproveita_as_versoes_do_r_do_registro_da_checagem(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    preparada = _preparar(tmp_path)
+    (preparada / "checagem_ambiente.json").write_text(
+        json.dumps({"versoes": {"Python": "3.12.1", "R": "4.4.3", "ca": "0.71.1"}}),
+        encoding="utf-8",
+    )
+
+    # Act
+    caminho, _ = _registrar(preparada, "chd", comparar=False)
+
+    # Assert
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert dados["r"] == {"R": "4.4.3", "ca": "0.71.1"}
+
+
+def test_registrar_etapa_sem_registro_da_checagem_deixa_o_r_nulo(
+    tmp_path: Path,
+) -> None:
+    preparada = _preparar(tmp_path)
+
+    caminho, _ = _registrar(preparada, "chd", comparar=False)
+
+    assert json.loads(caminho.read_text(encoding="utf-8"))["r"] is None
+
+
+def test_registrar_etapa_inclui_o_arquivo_extra_de_configuracao(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    preparada = _preparar(tmp_path)
+    lexico = tmp_path / "lexico_extra.csv"
+    lexico.write_text("forma;polaridade\nbom;p\n", encoding="utf-8")
+
+    # Act
+    caminho, _ = _registrar(
+        preparada, "sentiment", comparar=False, arquivos={"lexicon": lexico},
+    )
+
+    # Assert
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert dados["configuracao"]["lexicon"]["nome"] == "lexico_extra.csv"
+    assert dados["configuracao"]["stopwords"]["nome"] == "stopwords.txt"
+
+
+def test_registrar_etapa_sem_prepared_json_avisa_e_grava_mesmo_assim(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    preparada = tmp_path / "saida"
+    preparada.mkdir()
+
+    # Act
+    caminho, avisos = _registrar(preparada, "chd")
+
+    # Assert
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert len(avisos) == 1
+    assert "prepared.json" in avisos[0]
+    assert dados["avisos"] == avisos
+    assert dados["dicionario"] is None
+    assert dados["corpus"] is None
+
+
+# ------------------------------------------------------------ aviso do dicionário
+def test_avisos_dicionario_sem_manifesto_da_preparacao_avisa_que_nao_ha(
+    tmp_path: Path,
+) -> None:
+    # Arrange: pasta preparada antiga, sem manifesto_prepare.json
+    preparada = _preparar(tmp_path)
+    dicionario = manifesto.descrever_dicionario(tmp_path / "dicionario", "pt")
+
+    # Act
+    avisos = manifesto.avisos_dicionario(preparada, dicionario)
+
+    # Assert
+    assert len(avisos) == 1
+    assert manifesto.NOME_MANIFESTO_PREPARACAO in avisos[0]
+
+
+def test_avisos_dicionario_com_o_mesmo_lexique_nao_avisa(tmp_path: Path) -> None:
+    preparada = _preparar(tmp_path)
+    _registrar(preparada, "prepare", comparar=False)
+
+    caminho, avisos = _registrar(preparada, "chd")
+
+    assert avisos == []
+    assert json.loads(caminho.read_text(encoding="utf-8"))["avisos"] == []
+
+
+def test_avisos_dicionario_com_lexique_trocado_avisa_e_nao_para_a_rodada(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a preparação usou o fixture, depois o dicionário em uso mudou
+    preparada = _preparar(tmp_path)
+    _registrar(preparada, "prepare", comparar=False)
+    lexique = tmp_path / "dicionario" / "lexique_pt.txt"
+    lexique.write_bytes(lexique.read_bytes() + b"novaforma\tnovalema\tnom\n")
+    novo = manifesto.sha256_lexique_normalizado(lexique)
+
+    # Act
+    caminho, avisos = _registrar(preparada, "chd")
+
+    # Assert
+    assert len(avisos) == 1
+    assert LEXIQUE_NORMALIZADO in avisos[0]
+    assert novo in avisos[0]
+    assert "lexique_pt.txt" in avisos[0]
+    assert str(tmp_path) not in avisos[0]
+    assert json.loads(caminho.read_text(encoding="utf-8"))["avisos"] == avisos
+
+
+def test_avisos_dicionario_com_mudanca_so_de_formato_nao_avisa(
+    tmp_path: Path,
+) -> None:
+    """RNF-06: CRLF, linha vazia e ordem diferente não mudam o dicionário."""
+    # Arrange
+    preparada = _preparar(tmp_path)
+    _registrar(preparada, "prepare", comparar=False)
+    lexique = tmp_path / "dicionario" / "lexique_pt.txt"
+    linhas = lexique.read_bytes().splitlines()
+    lexique.write_bytes(b"\r\n\r\n".join(reversed(linhas)) + b"\r\n")
+
+    # Act
+    _, avisos = _registrar(preparada, "chd")
+
+    # Assert
+    assert avisos == []
+
+
+def test_avisos_dicionario_com_lexique_sumido_avisa(tmp_path: Path) -> None:
+    # Arrange
+    preparada = _preparar(tmp_path)
+    _registrar(preparada, "prepare", comparar=False)
+    (tmp_path / "dicionario" / "lexique_pt.txt").unlink()
+
+    # Act
+    _, avisos = _registrar(preparada, "chd")
+
+    # Assert
+    assert len(avisos) == 1
+    assert "não existe" in avisos[0]
+    assert LEXIQUE_NORMALIZADO in avisos[0]
+
+
+def test_avisos_dicionario_com_manifesto_da_preparacao_sem_hash_avisa(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    preparada = _preparar(tmp_path)
+    (preparada / manifesto.NOME_MANIFESTO_PREPARACAO).write_text(
+        json.dumps({"dicionario": None}), encoding="utf-8",
+    )
+    dicionario = manifesto.descrever_dicionario(tmp_path / "dicionario", "pt")
+
+    # Act
+    avisos = manifesto.avisos_dicionario(preparada, dicionario)
+
+    # Assert
+    assert len(avisos) == 1
+    assert "não registra" in avisos[0]
+
+
+def test_avisos_dicionario_com_manifesto_ilegivel_conta_como_ausente(
+    tmp_path: Path,
+) -> None:
+    preparada = _preparar(tmp_path)
+    (preparada / manifesto.NOME_MANIFESTO_PREPARACAO).write_text("{", encoding="utf-8")
+    dicionario = manifesto.descrever_dicionario(tmp_path / "dicionario", "pt")
+
+    avisos = manifesto.avisos_dicionario(preparada, dicionario)
+
+    assert len(avisos) == 1
+    assert manifesto.NOME_MANIFESTO_PREPARACAO in avisos[0]
+
+
+def test_avisos_dicionario_cita_a_origem_conhecida(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: a preparação usou um dicionário de origem conhecida
+    preparada = _preparar(tmp_path)
+    monkeypatch.setattr(
+        manifesto, "ORIGENS_LEXIQUE", {LEXIQUE_NORMALIZADO: "labiia_lex 1.20.1"},
+    )
+    _registrar(preparada, "prepare", comparar=False)
+    lexique = tmp_path / "dicionario" / "lexique_pt.txt"
+    lexique.write_bytes(lexique.read_bytes() + b"outra\toutra\tnom\n")
+
+    # Act
+    _, avisos = _registrar(preparada, "chd")
+
+    # Assert
+    assert "labiia_lex 1.20.1" in avisos[0]
+    assert manifesto.ORIGEM_DESCONHECIDA in avisos[0]
+
+
+def test_formatar_avisos_poe_o_marcador_que_o_run_all_repassa() -> None:
+    linhas = manifesto.formatar_avisos(["um", "dois"])
+
+    assert linhas == [">>> AVISO: um", ">>> AVISO: dois"]
+    assert all(">>>" in linha for linha in linhas)
+
+
+def test_o_aviso_nao_tem_travessao() -> None:
+    mensagens = [
+        manifesto.MSG_MANIFESTO_AUSENTE, manifesto.MSG_MANIFESTO_SEM_LEXIQUE,
+        manifesto.MSG_LEXIQUE_SUMIU, manifesto.MSG_LEXIQUE_DIFERE,
+        manifesto.MSG_SEM_PREPARED,
+    ]
+
+    assert not any("—" in m for m in mensagens)
