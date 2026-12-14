@@ -1,9 +1,10 @@
 """Análise de similitude (redes de coocorrência de formas) -- método IRaMuTeQ.
 
-Correções em relação ao ``simi.R`` original:
+Escolhas de cálculo em relação ao ``simi.R`` original:
 
 * célula ``d`` da tabela 2x2 = ``N - a - b - c`` com N = nº de UCEs (``nrow``),
-  e não ``ncol`` (nº de formas), que produzia ``d`` errado/negativo;
+  como no caminho que o IRaMuTeQ executa; o trecho do ``simi.R`` que usa ``ncol``
+  (nº de formas) é código morto, que não roda;
 * a matriz de coocorrência é construída a partir da matriz BINÁRIA (presença por
   UCE), e não de contagens, evitando inflar as arestas;
 * coeficientes (jaccard, dice, cosseno, phi) bem definidos sobre a 2x2 correta.
@@ -121,7 +122,7 @@ def association_matrix(
     fj = frequency[None, :]
     b = fi - a
     c = fj - a
-    d = n_uce - a - b - c            # CORREÇÃO: N de UCEs (nrow), não nº de formas
+    d = n_uce - a - b - c            # N = nº de UCEs (nrow), como o IRaMuTeQ executa
     with np.errstate(divide="ignore", invalid="ignore"):
         if index == "cooccurrence":
             sim = a.copy()

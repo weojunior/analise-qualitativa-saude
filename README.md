@@ -155,6 +155,11 @@ em até 4 s. Com 150 formas, levou até 20 s e, numa de cinco árvores, parou no
 sem convergir. Quando isso acontece, o console e o `simi_comparison.json`
 (`layout_warning`) avisam.
 
+A gravidade do layout `fa2` é a forte do ForceAtlas2: a força sobre cada nó é
+proporcional à distância dele ao centro (`gravity * grau * posição`, com
+`gravity = 1,0`), e não a gravidade comum do Gephi, de módulo constante. O código
+não muda esse comportamento, só o descreve.
+
 ## Opções de qualidade (melhorias de pré-processamento e robustez)
 
 Na preparação (`run_prepare.py`):
@@ -486,7 +491,8 @@ aparecem como pulados quando o pacote falta.
   IRaMuTeQ), limiar 3,84. Dentro da CHD, a eliminação das formas sub-representadas
   da linhagem mantém o limiar adaptativo e o Yates do `CHD.R`, porque deles depende
   a partição.
-- Similitude: célula `d = nrow` (UCEs), matriz binarizada.
+- Similitude: célula `d = nrow` (UCEs), como no caminho que o IRaMuTeQ executa
+  (o trecho do `simi.R` com `ncol` é código morto), e matriz binarizada.
 - Sentimento: tratamento de negação; léxico embutido e editável (sem download
   remoto não verificado).
 - Segmentação em UCEs com o corte do IRaMuTeQ (ver "Segmentação em UCEs

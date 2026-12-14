@@ -3,6 +3,10 @@
 Implementação compacta para grafos pequenos/médios (sem Barnes-Hut): repulsão
 entre todos os pares, atração ao longo das arestas e gravidade ao centro.
 
+A gravidade é a forte do ForceAtlas2: a força sobre cada nó é proporcional à
+distância dele ao centro (``gravity * grau * posição``), e não a gravidade comum
+do Gephi, de módulo constante. Ela puxa mais os nós distantes.
+
 O passo de cada nó segue a velocidade adaptativa do ForceAtlas2 original
 (Jacomy M, Venturini T, Heymann S, Bastian M. PLoS ONE. 2014;9(6):e98679,
 doi:10.1371/journal.pone.0098679), na forma do goAlgo() do ForceAtlas2.java
@@ -60,7 +64,8 @@ def force_atlas2(
         n_nodes: número de nós.
         edges: arestas (i, j, peso).
         max_iterations: teto de iterações.
-        gravity: coeficiente da gravidade ao centro.
+        gravity: coeficiente da gravidade forte ao centro (força proporcional
+            à distância do nó ao centro).
         scaling: coeficiente da repulsão.
         seed: semente das posições iniciais.
 
