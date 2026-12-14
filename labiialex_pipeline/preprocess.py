@@ -11,6 +11,11 @@ Permite controlar, sem editar código:
 
 O ``Preprocessor`` encapsula o léxico do IRaMuTeQ mais essa configuração e é
 usado para extrair as formas ativas de cada UCE.
+
+O estado ativo ou suplementar é do lema, como no IRaMuTeQ 0.8a7 (RN-11): o lema
+recebe a classe da primeira forma dele no corpus, e todo token do lema fica com
+esse estado. O mapa de lema para estado sai de ``corpus.build_lemma_states`` e
+entra pelo ``Preprocessor.set_lemma_states``. Sem mapa, vale a classe da forma.
 """
 
 from __future__ import annotations
@@ -19,7 +24,7 @@ import csv
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .lexique import Lexique, merge_expressions
+from .lexique import LexEntry, Lexique, merge_expressions
 from .tokenize import normalize_text, tokenize
 
 #: Codificação dos arquivos de configuração. O "-sig" descarta o BOM que o
@@ -29,6 +34,32 @@ CONFIG_ENCODING: str = "utf-8-sig"
 #: Separadores aceitos no arquivo de sinônimos, em ordem de preferência. O
 #: ponto e vírgula é o separador do CSV que o Excel grava em português.
 SYNONYM_DELIMITERS: tuple[str, ...] = ("\t", ";", ",")
+
+#: Lema que começa e termina com esta marca é suplementar no IRaMuTeQ
+#: (``parse_active``, corpus.py:757-758 da 0.8a7), qualquer que seja a classe.
+SUPPLEMENTARY_LEMMA_MARK: str = "_"
+
+
+def lemma_state_from_form(entry: LexEntry) -> bool:
+    """Estado que o lema recebe quando esta forma é a primeira dele no corpus.
+
+    Segue o ``parse_active`` do IRaMuTeQ 0.8a7 (corpus.py:755-768): lema entre
+    sublinhados é suplementar, e os demais seguem a chave da classe da forma.
+    Classe fora do ``key.cfg`` segue o fallback por família de
+    ``Lexique._resolve_key``, e não o act 0 do IRaMuTeQ.
+
+    Args:
+        entry: Consulta da forma no léxico, com lema e chave da classe.
+
+    Returns:
+        Verdadeiro se o lema fica ativo, falso se fica suplementar.
+    """
+    lemme = entry.lemme
+    if lemme.startswith(SUPPLEMENTARY_LEMMA_MARK) and lemme.endswith(
+        SUPPLEMENTARY_LEMMA_MARK
+    ):
+        return False
+    return entry.is_active
 
 
 def _read_config(path: str | Path) -> str:
@@ -110,6 +141,23 @@ class Preprocessor:
         self._expr_values = set(self.cfg.user_expressions.values())
         self._max_user_expr = max((len(k) for k in self.cfg.user_expressions), default=0)
         self._syn = self._resolve_synonym_chains(self.cfg.synonyms)
+        self.lemma_states: dict[str, bool] | None = None
+
+    def set_lemma_states(self, states: dict[str, bool] | None) -> None:
+        """Fixa o estado de cada lema do dicionário para este corpus.
+
+        Args:
+            states: Lema do dicionário (antes dos sinônimos) e estado, como
+                devolve ``corpus.build_lemma_states``. ``None`` volta à classe
+                da própria forma.
+        """
+        self.lemma_states = states
+
+    def _lemma_state(self, entry: LexEntry) -> bool:
+        """Estado do lema da forma, ou o que a forma daria se fosse a primeira."""
+        if self.lemma_states is not None and entry.lemme in self.lemma_states:
+            return self.lemma_states[entry.lemme]
+        return lemma_state_from_form(entry)
 
     @staticmethod
     def _resolve_synonym_chains(syn: dict[str, str]) -> dict[str, str]:
@@ -158,6 +206,19 @@ class Preprocessor:
         return lem
 
     def is_active(self, token: str) -> bool:
+        """Indica se o token é forma ativa.
+
+        Os filtros do usuário valem por forma e vêm antes, nesta ordem: marcador
+        de anonimização, expressão do usuário, tamanho mínimo, stopword,
+        advérbio e forma desconhecida. Depois vale o estado do lema do
+        dicionário (RN-11), e não a classe da forma.
+
+        Args:
+            token: Forma do texto, já com as expressões fundidas.
+
+        Returns:
+            Verdadeiro se a forma entra como ativa.
+        """
         prefix = self.cfg.anon_prefix
         if prefix and token.startswith(prefix) and not self.lex.is_known(token):
             return False                       # marcador de anonimização
@@ -173,7 +234,7 @@ class Preprocessor:
             return False
         if not self.cfg.unknown_active and not self.lex.is_known(token):
             return False
-        return entry.is_active
+        return self._lemma_state(entry)
 
     def active_lemmas(self, text: str) -> list[str]:
         tokens = self.apply_expressions(tokenize(text))

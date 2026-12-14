@@ -23,6 +23,7 @@ from pathlib import Path
 from labiialex_pipeline import (
     Lexique,
     build_dtm,
+    build_lemma_states,
     build_preprocessor,
     export_for_r,
     export_iramuteq_corpus,
@@ -132,6 +133,8 @@ def main() -> int:
 
     print(f"[3/4] Segmentando em UCEs (alvo {args.uce_size} unidades, teto "
           f"{args.uce_size + UCE_SIZE_SLACK}) ...")
+    # estado de cada lema pela primeira forma no corpus (RN-11)
+    processor.set_lemma_states(build_lemma_states(ucis, processor))
     all_uces = []
     for uci in ucis:
         all_uces.extend(segment_uces(uci, processor, uce_size=args.uce_size))

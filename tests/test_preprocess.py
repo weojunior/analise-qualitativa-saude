@@ -1,3 +1,4 @@
+# Requisitos: RN-11
 """Testes de caracterização do pré-processamento configurável.
 
 O léxico é sintético e fica em memória, porque os dicionários do IRaMuTeQ não
@@ -10,6 +11,7 @@ Por isso "pós" vira o lema "pó", "estar" é suplementar e as letras soltas
 from __future__ import annotations
 
 import inspect
+import os
 from pathlib import Path
 
 import pytest
@@ -19,6 +21,7 @@ from labiialex_pipeline.preprocess import (
     PreprocessConfig,
     Preprocessor,
     build_preprocessor,
+    lemma_state_from_form,
     load_preprocessor,
 )
 
@@ -535,3 +538,200 @@ def test_build_preprocessor_defaults_match_config(name: str) -> None:
 
     # Assert
     assert default == getattr(PreprocessConfig(), name)
+
+
+# ------------------------------------------------------------ estado do lema
+
+#: Léxico sintético com um lema misto, um lema ``_x_`` e um lema homogêneo.
+LEMMA_FORMS: dict[str, tuple[str, str]] = {
+    "faum": ("lemaum", "nom"),
+    "fadois": ("lemaum", "pre"),
+    "faoito": ("_lemax_", "nom"),
+    "fadez": ("lemahom", "adj"),
+    "fadezum": ("lemahom", "ver"),
+    "fanove": ("lemaadv", "adv"),
+}
+
+#: Variável com a pasta dos dicionários reais, fora do CI.
+DICT_ENV: str = "LABIIALEX_DICT"
+
+
+@pytest.fixture
+def lemma_lexique() -> Lexique:
+    """Léxico sintético do estado do lema, com as chaves do key.cfg."""
+    return Lexique(dict(LEMMA_FORMS), dict(KEYS), {})
+
+
+def _with_states(
+    lexique: Lexique, states: dict[str, bool] | None, **config: object
+) -> Preprocessor:
+    """Pré-processador com a configuração e o mapa de estado dados."""
+    processor = Preprocessor(lexique, PreprocessConfig(**config))
+    processor.set_lemma_states(states)
+    return processor
+
+
+@pytest.mark.parametrize(
+    ("states", "token", "expected"),
+    [
+        pytest.param({"lemaum": False}, "faum", False, id="forma-ativa-lema-sup"),
+        pytest.param({"lemaum": True}, "fadois", True, id="forma-sup-lema-ativo"),
+        pytest.param({"lemaum": True}, "faum", True, id="forma-ativa-lema-ativo"),
+    ],
+)
+def test_is_active_follows_lemma_state_over_form_class(
+    lemma_lexique: Lexique, states: dict[str, bool], token: str, expected: bool
+) -> None:
+    """RN-11 Com o mapa, o token recebe o estado do lema e não o da forma."""
+    # Arrange
+    processor = _with_states(lemma_lexique, states)
+
+    # Act
+    result = processor.is_active(token)
+
+    # Assert
+    assert result is expected
+
+
+@pytest.mark.parametrize(
+    ("token", "expected"),
+    [("faum", True), ("fadois", False), ("fadez", True), ("desconhecida", True)],
+)
+def test_is_active_without_lemma_states_uses_form_class(
+    lemma_lexique: Lexique, token: str, expected: bool
+) -> None:
+    """RN-11 Sem mapa, o estado sai da classe da própria forma, como antes."""
+    # Arrange
+    processor = _with_states(lemma_lexique, None)
+
+    # Act
+    result = processor.is_active(token)
+
+    # Assert
+    assert result is expected
+
+
+def test_is_active_lemma_absent_from_states_uses_form_class(
+    lemma_lexique: Lexique,
+) -> None:
+    """RN-11 Lema fora do mapa (forma só vista sem fusão) usa a classe da forma."""
+    # Arrange
+    processor = _with_states(lemma_lexique, {"lemahom": False})
+
+    # Act
+    states = [processor.is_active("faum"), processor.is_active("fadois")]
+
+    # Assert
+    assert states == [True, False]
+
+
+@pytest.mark.parametrize("states", [None, {"_lemax_": False}], ids=["sem", "com"])
+def test_is_active_lemma_between_underscores_is_supplementary(
+    lemma_lexique: Lexique, states: dict[str, bool] | None
+) -> None:
+    """RN-11 Lema que começa e termina com sublinhado é suplementar."""
+    # Arrange
+    processor = _with_states(lemma_lexique, states)
+
+    # Act
+    result = processor.is_active("faoito")
+
+    # Assert
+    assert result is False
+
+
+@pytest.mark.parametrize(
+    ("config", "token", "expected"),
+    [
+        pytest.param({"stopwords": frozenset({"faum"})}, "faum", False, id="stopword"),
+        pytest.param({"min_token_len": 5}, "faum", False, id="tamanho-minimo"),
+        pytest.param({"adverbs_active": False}, "fanove", False, id="adverbio"),
+        pytest.param({"unknown_active": False}, "lemaum", False, id="desconhecida"),
+        pytest.param(
+            {"user_expressions": {("fa", "oito"): "faoito"}}, "faoito", True,
+            id="expressao-do-usuario",
+        ),
+    ],
+)
+def test_is_active_user_filters_keep_priority_over_lemma_state(
+    lemma_lexique: Lexique, config: dict, token: str, expected: bool
+) -> None:
+    """RN-11 Os filtros do usuário valem por forma, antes do estado do lema."""
+    # Arrange
+    states = {"lemaum": True, "lemaadv": True}
+    processor = _with_states(lemma_lexique, states, **config)
+
+    # Act
+    result = processor.is_active(token)
+
+    # Assert
+    assert result is expected
+
+
+@pytest.mark.parametrize(
+    ("form", "expected"),
+    [("faum", True), ("fadois", False), ("faoito", False), ("desconhecida", True)],
+)
+def test_lemma_state_from_form_uses_class_and_underscore_mark(
+    lemma_lexique: Lexique, form: str, expected: bool
+) -> None:
+    """RN-11 O estado que a primeira forma dá ao lema segue o parse_active."""
+    # Act
+    result = lemma_state_from_form(lemma_lexique.lookup(form))
+
+    # Assert
+    assert result is expected
+
+
+def test_active_lemmas_without_mixed_lemma_ignore_lemma_states(
+    lexique: Lexique,
+) -> None:
+    """RN-11 Sem lema misto, o mapa do lema não muda nenhuma forma ativa."""
+    # Arrange
+    text = "A criança comeu muito bem, e a mãe falou de repente com o remédio."
+    states = {
+        entry.lemme: entry.is_active
+        for entry in (lexique.lookup(form) for form in FORMS)
+    }
+    plain = Preprocessor(lexique)
+
+    # Act
+    with_map = _with_states(lexique, states).active_lemmas(text)
+
+    # Assert
+    assert with_map == plain.active_lemmas(text)
+
+
+def _dictionary_forms(folder: Path) -> list[str]:
+    """Formas da primeira coluna do lexique_pt.txt."""
+    path = folder / "lexique_pt.txt"
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return [line.split("\t")[0] for line in lines if line.count("\t") >= 2]
+
+
+@pytest.mark.skipif(
+    not os.environ.get(DICT_ENV), reason="dicionário real fora do CI"
+)
+def test_current_dictionary_has_no_mixed_lemma() -> None:
+    """RN-11 Com o dicionário padrão nenhum lema é misto, e o resultado não muda.
+
+    Toda forma do dicionário dá ao seu lema o mesmo estado que a classe dela
+    já dava. Assim, para formas do dicionário, a ordem do corpus não decide
+    nada. A exceção são as formas desconhecidas com a grafia de um lema que não
+    é forma, registradas no README.
+    """
+    # Arrange
+    folder = Path(os.environ[DICT_ENV]).expanduser()
+    lexique = Lexique.load(folder)
+    entries = [lexique.lookup(form) for form in _dictionary_forms(folder)]
+    states: dict[str, set[bool]] = {}
+
+    # Act
+    for entry in entries:
+        states.setdefault(entry.lemme, set()).add(lemma_state_from_form(entry))
+    changed = [e.forme for e in entries if lemma_state_from_form(e) != e.is_active]
+
+    # Assert
+    assert len(entries) > 0
+    assert changed == []
+    assert [lemma for lemma, found in states.items() if len(found) > 1] == []

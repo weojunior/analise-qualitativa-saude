@@ -22,7 +22,7 @@ from typing import NamedTuple
 
 from .errors import CorpusImportError
 from .lexique import Lexique
-from .preprocess import Preprocessor
+from .preprocess import Preprocessor, lemma_state_from_form
 from .readers import (
     ARCHIVE_SUFFIXES,
     SINGLE_DOC_SUFFIXES,
@@ -388,6 +388,48 @@ def _text_units(text: str, pre: Preprocessor) -> list[_Unit]:
     return units
 
 
+def build_lemma_states(
+    ucis: list[Uci], processor: "Preprocessor | Lexique"
+) -> dict[str, bool]:
+    """Estado ativo ou suplementar de cada lema do corpus, como o IRaMuTeQ 0.8a7.
+
+    O lema recebe o estado da classe da primeira forma dele encontrada no
+    corpus, e todas as formas do lema passam a ter esse estado (RN-11). A ordem
+    é a das UCIs e, dentro de cada uma, a do texto depois da tokenização e da
+    fusão das expressões. É a ordem em que o ``add_word`` do IRaMuTeQ insere as
+    formas (corpus.py:88-110), que o ``make_lems_from_dict`` percorre para criar
+    os lemas (corpus.py:372-394). O ``Lem`` guarda a classe da forma que o cria
+    (corpus.py:1190-1199), e o ``parse_active`` decide o estado por essa classe
+    (corpus.py:755-768).
+
+    O lema é o do dicionário, antes dos sinônimos do usuário. Forma fora do
+    dicionário tem lema igual a ela mesma e, como no IRaMuTeQ, entra no lema do
+    dicionário que tiver a mesma grafia. A preparação e as etapas que refazem a
+    segmentação chamam esta função sobre o corpus inteiro, para que todas usem
+    o mesmo estado.
+
+    Args:
+        ucis: Todas as UCIs do corpus, na ordem da importação.
+        processor: Pré-processador (ou léxico simples) que funde as expressões.
+
+    Returns:
+        Lema do dicionário e estado: verdadeiro se ativo, falso se suplementar.
+    """
+    pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
+    states: dict[str, bool] = {}
+    seen: set[str] = set()
+    for uci in ucis:
+        for unit in _text_units(normalize_text(uci.text), pre):
+            token = unit.token
+            if token is None or token in seen:
+                continue
+            seen.add(token)
+            entry = pre.lex.lookup(token)
+            if entry.lemme not in states:
+                states[entry.lemme] = lemma_state_from_form(entry)
+    return states
+
+
 def segment_uces(
     uci: Uci, processor: "Preprocessor | Lexique", uce_size: int = DEFAULT_UCE_SIZE
 ) -> list[Uce]:
@@ -402,7 +444,10 @@ def segment_uces(
     vizinha.
 
     ``processor`` pode ser um ``Preprocessor`` (com configuração de domínio) ou
-    um ``Lexique`` simples (configuração padrão, comportamento original).
+    um ``Lexique`` simples (configuração padrão, comportamento original). O
+    estado de cada forma vem do mapa do lema do ``Preprocessor``, montado antes
+    por ``build_lemma_states`` sobre o corpus inteiro. Sem mapa, vale a classe da
+    própria forma.
 
     Args:
         uci: Documento a segmentar. Recebe as UCEs em ``uci.uces``.
