@@ -4,7 +4,8 @@ Sem o Rscript no PATH, ``subprocess.run`` levanta ``FileNotFoundError`` antes de
 o script olhar o resultado. Aqui a ausência vira um processo com código 127, o
 mesmo do shell para comando não encontrado, e cada script segue pelo caminho que
 já trata a falha do R: CHD, AFC, similitude e LDA continuam só em Python, e
-emoções e Labbé terminam com a própria mensagem de falha.
+emoções termina com a própria mensagem de falha. A distância de Labbé não usa
+o R.
 """
 
 from __future__ import annotations
