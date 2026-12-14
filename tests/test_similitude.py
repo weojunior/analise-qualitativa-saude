@@ -1,3 +1,4 @@
+# Requisitos: RN-07, RNF-01
 """Testes da similitude: Louvain com reinícios fixos e partição reprodutível.
 
 Sem o igraph, as comunidades ficam marcadas como ausentes, nunca como 0.
@@ -71,6 +72,7 @@ def _install_fake_igraph(
 def test_build_similitude_ignores_global_random_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RN-07 e RNF-01 O sorteio do Louvain não depende do estado global do random."""
     # Arrange: com o random global em 0 o sorteio dá LOW, em 1 dá HIGH
     _install_fake_igraph(monkeypatch, [HIGH, LOW],
                          {tuple(HIGH): 0.5, tuple(LOW): 0.4})
@@ -96,6 +98,7 @@ def test_build_similitude_ignores_global_random_state(
 def test_detect_communities_picks_highest_modularity_partition(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RN-07 Vale a partição de maior modularidade entre os reinícios."""
     # Arrange: o 1º reinício (semente 0) cai em LOW; 12 dos 20 caem em HIGH
     _install_fake_igraph(monkeypatch, [HIGH, LOW],
                          {tuple(HIGH): 0.5, tuple(LOW): 0.4})
@@ -112,6 +115,7 @@ def test_detect_communities_picks_highest_modularity_partition(
 def test_detect_communities_tie_keeps_first_restart(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RN-07 No empate de modularidade vale o primeiro reinício."""
     # Arrange: modularidades iguais; o 1º reinício (semente 0) cai em TIE
     _install_fake_igraph(monkeypatch, [HIGH, TIE],
                          {tuple(HIGH): 0.5, tuple(TIE): 0.5})

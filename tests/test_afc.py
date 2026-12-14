@@ -1,3 +1,4 @@
+# Requisitos: RN-04
 """Testes de caracterização da AFC (labiialex_pipeline.afc) contra o pacote ca.
 
 Dois níveis de referência. A tabela pequena (5 formas x 4 partes) fica escrita
@@ -75,6 +76,7 @@ def _align_axis_signs(coords: np.ndarray, reference: np.ndarray) -> np.ndarray:
 
 
 def test_correspondence_analysis_small_table_matches_ca_eigenvalues() -> None:
+    """RN-04 Os autovalores coincidem com os do pacote ca."""
     # Act
     result = correspondence_analysis(SMALL_TABLE, SMALL_FORMS, SMALL_PARTS)
 
@@ -109,6 +111,7 @@ def test_correspondence_analysis_small_table_matches_ca_masses() -> None:
 def test_correspondence_analysis_small_table_matches_ca_coords_up_to_sign(
     attribute: str, reference: list[list[float]]
 ) -> None:
+    """RN-04 As coordenadas coincidem com as do pacote ca, a menos do sinal."""
     # Arrange
     expected = np.array(reference)
 
@@ -157,6 +160,7 @@ def test_correspondence_analysis_synth_table_matches_ca(
     table_name: str,
     r_name: str,
 ) -> None:
+    """RN-04 A AFC da tabela sintética coincide com a do pacote ca."""
     # Arrange
     table, forms, parts = synth_table(table_name)
     reference = synth_r_output(r_name)

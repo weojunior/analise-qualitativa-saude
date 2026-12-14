@@ -1,3 +1,4 @@
+# Requisitos: RN-05
 """Testes de caracterização das especificidades de Lafon contra o textometry.
 
 O escore do textometry é assinado: positivo quando a forma é sobre-representada
@@ -67,6 +68,7 @@ def _signed(results: list[Specificity]) -> dict[tuple[str, str], float]:
 
 
 def test_specificities_small_table_matches_textometry_scores() -> None:
+    """RN-05 Os escores coincidem com os do pacote textometry."""
     # Act
     results = specificities(SMALL_TABLE, SMALL_FORMS, SMALL_PARTS, min_score=0.0)
 
@@ -161,6 +163,7 @@ def test_specificities_synth_table_matches_textometry_scores(
     table_name: str,
     r_name: str,
 ) -> None:
+    """RN-05 Os escores da tabela sintética coincidem com os do textometry."""
     # Arrange
     table, forms, parts = synth_table(table_name)
     reference = synth_r_output(r_name)

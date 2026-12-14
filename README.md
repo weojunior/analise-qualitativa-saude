@@ -14,11 +14,10 @@ entre um motor Python próprio e o código ou pacote R canônico.
   ```
 - R 4.4 ou superior, com os 7 pacotes CRAN que os scripts de `r/` carregam:
   ca, textometry, igraph, topicmodels, slam, ldatuning e syuzhet. A referência
-  R da CHD e a distância de Labbé usam só o R base.
+  R da CHD usa só o R base. A distância de Labbé roda em Python e não usa o R.
 - Dicionários do IRaMuTeQ apontados pela variável `LABIIALEX_DICT`, e Rscripts
-  do IRaMuTeQ apontados por `LABIIALEX_RSCRIPTS` (referência R da CHD e
-  distância de Labbé). Esses recursos não são redistribuídos aqui. Ver
-  `SETUP_DICIONARIOS.md`.
+  do IRaMuTeQ apontados por `LABIIALEX_RSCRIPTS` (referência R da CHD). Esses
+  recursos não são redistribuídos aqui. Ver `SETUP_DICIONARIOS.md`.
 
 Os comandos abaixo assumem que você está na raiz do repositório e usa o Python do
 ambiente. Defina uma vez por sessão:
@@ -154,6 +153,12 @@ convergiu (`layout_converged`). Nos testes, com até 100 formas, o layout conver
 em até 4 s. Com 150 formas, levou até 20 s e, numa de cinco árvores, parou no teto
 sem convergir. Quando isso acontece, o console e o `simi_comparison.json`
 (`layout_warning`) avisam.
+
+A gravidade do layout `fa2` tem a forma da gravidade forte do ForceAtlas2: a
+força sobre cada nó é proporcional à distância dele ao centro (`gravity * massa *
+posição`, com massa = grau + 1 e `gravity = 1,0`), e não constante como na
+gravidade comum do Gephi. O código
+não muda esse comportamento, só o descreve.
 
 ## Opções de qualidade (melhorias de pré-processamento e robustez)
 
@@ -342,6 +347,49 @@ No `corpus_synth`, com o comando da seção seguinte, a partição escolhida tem
 modularidade entre 0,6815 e 0,6866. A leitura da estabilidade está no passo 5
 do `ROTEIRO.md`.
 
+## Distância de Labbé entre grupos
+
+```bash
+$PY run_labbe.py --prepared output/MEU --by grupo
+```
+
+O `run_labbe.py` soma a matriz UCE x formas por grupo (variável do metadata,
+que sem `--by` é `grupo` ou a primeira disponível) e calcula a distância
+intertextual de Labbé entre cada par de grupos. Grava em `labbe/` a tabela
+forma x grupo (`_labbe_table.csv`), a matriz simétrica com diagonal zero
+(`labbe_distance.csv`, separador `;`), o heatmap e, com três grupos ou mais, o
+dendrograma. Roda em Python, sem o R e sem os Rscripts. Sem variável de grupo,
+ou com um grupo só, não há par e a etapa é pulada com aviso (código 0). Com um
+grupo sem nenhuma ocorrência, termina com falha (código 3).
+
+O cálculo (`labiialex_pipeline/labbe.py`) é um port, reescrito em Python, do
+`distance-labbe.R` do IRaMuTeQ 0.8 alpha 7. Em cada par, o texto de total
+maior é reescalado pela razão entre os totais. No empate de totais, o segundo
+texto do par faz o papel de maior, como no script. O numerador soma a diferença
+absoluta nas formas comuns, nas formas só do texto menor e nas formas só do
+maior com valor reescalado de pelo menos 1. O denominador é o total do menor
+mais os valores reescalados do maior que chegam a 1.
+
+O cabeçalho do `distance-labbe.R` traz o aviso `NEED TEST` do autor: o próprio
+autor marcou o script como não testado. Os limiares do numerador e do
+denominador são diferentes. Uma forma comum com valor reescalado entre 0 e 1
+entra no numerador e fica fora do denominador. O port mantém esses limiares
+como no script oficial, sem ajuste, à espera da decisão do Dr. Wilson.
+
+A versão 1.0.9 do IRaMuTeQ, de onde vinham os Rscripts usados até aqui, difere
+da 0.8a7 na linha 32 do script: usa `>1` no lugar de `>=1` na soma do
+denominador quando o segundo texto do par é o maior. O port segue a 0.8a7, com
+`>=1` nos dois casos. A diferença aparece quando o segundo texto do par é o
+maior e alguma forma dele tem valor reescalado exatamente 1, comum ou só do
+maior. A 1.0.9 tira essa forma do denominador e o numerador não muda.
+
+O `tests/test_labbe.py` compara o port com a saída do script oficial gravada em
+`tests/fixtures/labbe` (tolerância 1e-12, sem R na integração contínua). O
+`README.md` da pasta traz o comando de geração e a proveniência. No
+`corpus_synth`, a matriz do port é igual, bit a bit, à do script 0.8a7 e à da
+1.0.9. Em relação ao `labbe_distance.csv` das versões anteriores, que vinha do
+R com 15 algarismos significativos, a maior diferença é 4,4e-16.
+
 ## Atalho: pipeline completo num comando
 
 ```
@@ -377,20 +425,19 @@ opção `--selecao iramuteq` passa ao `run_chd.py` e troca as classes de
 `--n-classes` pela seleção do IRaMuTeQ. Cada
 etapa que falhar é registrada em `ESTUDO/logs/` e o
 fluxo continua. Se alguma etapa falhou, o comando termina com código 1. A
-distância de Labbé exige `LABIIALEX_RSCRIPTS` e uma variável de grupo no
-metadata. Sem eles, essa etapa é pulada com aviso. Sem
-`LABIIALEX_RSCRIPTS`, a CHD roda só em Python, sem o cruzamento com o `CHD.R`.
+distância de Labbé exige uma variável de grupo no metadata com pelo menos dois
+grupos. Sem ela, ou com um grupo só, essa etapa é pulada com aviso. Sem `LABIIALEX_RSCRIPTS`, a CHD roda só em Python, sem o
+cruzamento com o `CHD.R`.
 
 Sem o `Rscript` no `PATH`, a CHD, a AFC com especificidades, a similitude e a
 LDA rodam só em Python. Os arquivos de comparação dessas etapas
 (`comparison.json` na CHD e `*_comparison.json` nas demais) saem sem o lado R,
 e o campo `r_reference` da CHD fica `null`. As emoções dependem do R e terminam
-com mensagem de falha. A distância de Labbé também termina com falha quando
-encontra os Rscripts e a variável de grupo. O `report.html` é gerado mesmo
-assim, e o comando termina com código 1. No `corpus_synth`, com
-`LABIIALEX_RSCRIPTS` definida e sem `--kwic`, o resumo final mostra 11 de 13
-etapas com sucesso (falham `labbe` e `emocoes`). O `run_doctor.py` acusa esse
-caso antes da análise. Para ter o lado R, instale o R (ver Instalação) e
+com mensagem de falha. A distância de Labbé roda em Python e não depende do
+R. O `report.html` é gerado mesmo assim, e o comando termina com código 1. No
+`corpus_synth`, com `LABIIALEX_RSCRIPTS` definida e sem `--kwic`, o resumo
+final mostra 12 de 13 etapas com sucesso (falha `emocoes`). O `run_doctor.py`
+acusa esse caso antes da análise. Para ter o lado R, instale o R (ver Instalação) e
 confira se `Rscript --version` responde no terminal.
 
 Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
@@ -428,6 +475,8 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
+- Distância de Labbé: igual, bit a bit, ao `distance-labbe.R` do IRaMuTeQ
+  0.8a7 no fixture `tests/fixtures/labbe` e no corpus sintético (R 4.4.3).
 - Sentimento: negação corrigida ("não bom" → negativo).
 
 ## Testes
@@ -486,7 +535,8 @@ aparecem como pulados quando o pacote falta.
   IRaMuTeQ), limiar 3,84. Dentro da CHD, a eliminação das formas sub-representadas
   da linhagem mantém o limiar adaptativo e o Yates do `CHD.R`, porque deles depende
   a partição.
-- Similitude: célula `d = nrow` (UCEs), matriz binarizada.
+- Similitude: célula `d = nrow` (UCEs), como no caminho que o IRaMuTeQ executa
+  (o trecho do `simi.R` com `ncol` é código morto), e matriz binarizada.
 - Sentimento: tratamento de negação; léxico embutido e editável (sem download
   remoto não verificado).
 - Segmentação em UCEs com o corte do IRaMuTeQ (ver "Segmentação em UCEs
@@ -524,6 +574,11 @@ As correções das expressões do léxico mudam só corpus em outro idioma
 commit em que ela foi feita.
 
 ## Limitações conhecidas (ler antes de publicar)
+
+- A **distância de Labbé** reproduz o `distance-labbe.R` da 0.8a7, que o autor
+  marcou como `NEED TEST`, com os limiares diferentes no numerador e no
+  denominador (ver "Distância de Labbé entre grupos"). O Dr. Wilson decidiu em
+  14/12/2026 manter esses limiares como no script oficial.
 
 - A CHD replica o `CHD.R`, inclusive a fase de **realocação** de UCEs. No empate
   entre duas classes do mesmo tamanho, a escolha depende do sinal do eixo que o SVD
@@ -564,6 +619,12 @@ commit em que ela foi feita.
   tabela fica no turno anterior e sai junto com ele quando esse turno é de um
   falante a descartar. Confira as transcrições em tabela ou prepare-as com
   `--keep-all-speakers`.
+
+## Documentação
+
+A especificação da versão 1.0.0 está em `docs/SPEC_v1.0.0.md`.
+
+O catálogo de requisitos (versão reduzida), o registro de mudanças e o diagrama de arquitetura estão em `docs/requisitos/`.
 
 ## Licença e créditos
 

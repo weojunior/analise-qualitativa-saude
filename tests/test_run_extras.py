@@ -1,3 +1,4 @@
+# Requisitos: RNF-01
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -105,6 +106,7 @@ def _install_fake_wordcloud(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_do_wordcloud_repeats_same_image(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
+    """RNF-01 A nuvem de palavras se repete igual em duas chamadas."""
     # Arrange
     _install_fake_wordcloud(monkeypatch)
     (tmp_path / "forms.csv").write_text(

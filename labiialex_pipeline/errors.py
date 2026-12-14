@@ -21,3 +21,7 @@ class MatrixError(PipelineError):
 
 class ChdError(PipelineError):
     """Falha na CHD (nenhuma classe atinge o mínimo da seleção do IRaMuTeQ)."""
+
+
+class LabbeError(PipelineError):
+    """Falha na distância de Labbé (menos de dois textos, texto vazio, etc.)."""

@@ -1,3 +1,4 @@
+# Requisitos: RNF-01
 """Testes do run_simi.py: comunidades sem o igraph, GEXF do Gephi e layout.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
@@ -240,6 +241,7 @@ def test_main_writes_gexf_without_date_keeping_creator(
 def test_main_writes_same_gexf_on_different_days(
     run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
+    """RNF-01 O GEXF gravado em dias diferentes é idêntico."""
     # Arrange
     gexfs = []
 
@@ -327,6 +329,21 @@ def test_main_records_converged_layout_in_json(
     assert 0 < comparison["layout_iterations"] < layout.MAX_ITERATIONS
     assert comparison["layout_warning"] is None
     assert "AVISO" not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("with_communities")
+def test_main_does_not_write_bug_demo_in_json(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verifica que o simi_comparison.json e o console não trazem a demonstração
+    do defeito do simi.R (d com ncol), que não descreve resultado do IRaMuTeQ."""
+    # Act
+    comparison = _read_comparison(_run(run_simi, monkeypatch, tmp_path))
+
+    # Assert
+    assert "bug_demo" not in comparison
+    assert "Bug simi.R" not in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("with_communities")

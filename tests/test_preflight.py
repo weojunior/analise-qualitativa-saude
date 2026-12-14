@@ -1,3 +1,4 @@
+# Requisitos: RNF-05
 """Testes da checagem antes do estudo (labiialex_pipeline/preflight.py).
 
 A paridade roda aqui com um ``runner`` falso, que imita o Rscript copiando ou
@@ -269,6 +270,7 @@ def test_run_parity_same_numbers_is_ok(tmp_path: Path) -> None:
 
 
 def test_run_parity_changed_number_is_divergent(tmp_path: Path) -> None:
+    """RNF-05 Número alterado na paridade com o R é divergência."""
     # Act
     result = preflight.run_parity(tmp_path, _fake_r(alter="spec_uci_r.csv"))
 
@@ -312,6 +314,7 @@ def test_run_parity_without_r_is_unavailable(
 
 
 def test_run_parity_broken_r_blocks(tmp_path: Path) -> None:
+    """RNF-05 R quebrado bloqueia a paridade."""
     # Arrange
     def broken(*args: str | Path) -> subprocess.CompletedProcess[str]:
         return _done(1, stderr="Fatal error: cannot open file")

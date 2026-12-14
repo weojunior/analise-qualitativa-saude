@@ -1,3 +1,4 @@
+# Requisitos: RNF-05
 """Testes do orquestrador (run_all.py): código de saída e checagem do ambiente."""
 
 from __future__ import annotations
@@ -89,6 +90,7 @@ def test_main_with_all_steps_ok_returns_0(
 def test_main_with_blocked_check_runs_no_step(
     monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], out_dir: Path,
 ) -> None:
+    """RNF-05 Com a checagem bloqueada nenhuma etapa roda."""
     # Arrange
     calls: list[str] = []
     monkeypatch.setattr(run_all, "run_preflight", lambda *args: (False, {}))
@@ -107,6 +109,7 @@ def test_main_writes_check_record_before_steps(
     monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], preflight_ok: None,
     out_dir: Path,
 ) -> None:
+    """RNF-05 O registro da checagem é gravado antes das etapas."""
     # Arrange
     record_path = out_dir / preflight.RECORD_NAME
     seen: list[bool] = []
@@ -180,6 +183,7 @@ def test_run_preflight_all_ok_goes_on_and_records(
 def test_run_preflight_failure_outside_r_stops(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-05 Falha da checagem fora do R interrompe a rodada."""
     # Arrange
     checks = [Check(doctor.GROUP_PACKAGES, Level.FAIL, "scikit-learn não instalado.")]
 
@@ -220,6 +224,7 @@ def test_run_preflight_r_problem_stops(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
     status: ParityStatus, hint: str,
 ) -> None:
+    """RNF-05 Problema na paridade com o R interrompe a rodada."""
     # Arrange
     checks = [Check("Python", Level.OK, "Python 3.12.13")]
 
@@ -237,6 +242,7 @@ def test_run_preflight_r_problem_stops(
 def test_run_preflight_unfinished_diagnosis_stops(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-05 Diagnóstico inacabado interrompe a rodada."""
     # Arrange
     def broken(**kwargs: object) -> list[Check]:
         raise PermissionError("sem permissão para ler a pasta")

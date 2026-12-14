@@ -2,18 +2,18 @@
 """Distância intertextual de Labbé entre os grupos (textos).
 
 Agrega o corpus em uma tabela forma × grupo e calcula a distância de Labbé
-canônica (via ``distance-labbe.R`` do IRaMuTeQ). Gera a matriz de distâncias, um
-heatmap e um agrupamento hierárquico dos grupos por proximidade lexical, o que
-complementa a análise de saturação (quais grupos se parecem entre si).
+pelo port em Python do ``distance-labbe.R`` do IRaMuTeQ 0.8 alpha 7
+(``labiialex_pipeline.labbe``), sem depender do R. Gera a matriz de distâncias,
+um heatmap e um agrupamento hierárquico dos grupos por proximidade lexical, o
+que complementa a análise de saturação (quais grupos se parecem entre si).
 
 Uso:
-    python run_labbe.py --prepared OUT_DIR [--by grupo] [--rscripts DIR]
+    python run_labbe.py --prepared OUT_DIR [--by grupo]
 """
 
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
@@ -27,16 +27,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.errors import LabbeError  # noqa: E402
+from labiialex_pipeline.labbe import MIN_TEXTOS, distancia_labbe  # noqa: E402
 
-#: Rscripts do IRaMuTeQ (distance-labbe.R). Não redistribuídos; defina o caminho
-#: por LABIIALEX_RSCRIPTS ou --rscripts. O fallback só serve com a extração local.
-_FALLBACK_RSCRIPTS = (
-    Path(__file__).resolve().parents[1] / "extracted" / "internal" / "Rscripts"
-)
-DEFAULT_RSCRIPTS = Path(os.environ.get("LABIIALEX_RSCRIPTS", str(_FALLBACK_RSCRIPTS)))
-R_DRIVER = Path(__file__).resolve().parent / "r" / "labbe_reference.R"
-LABBE_RSCRIPT = "distance-labbe.R"
+#: Código de saída quando a distância não pode ser calculada.
+CODIGO_FALHA = 3
 
 #: Colunas do uce_meta que não são variáveis de grupo (ids e contagens n_*).
 COLUNAS_NAO_VARIAVEIS = {"uce_id", "uci_id"}
@@ -77,7 +72,6 @@ def main() -> int:
     parser.add_argument("--by", default=None,
                         help="variável de grupo do metadata; se omitida, usa "
                              "'grupo' ou a primeira disponível")
-    parser.add_argument("--rscripts", default=str(DEFAULT_RSCRIPTS))
     args = parser.parse_args()
 
     prepared = Path(args.prepared)
@@ -98,32 +92,26 @@ def main() -> int:
     if not args.by and by != "grupo":
         print(f"Variável de grupo detectada automaticamente: '{by}'")
 
-    labbe_script = Path(args.rscripts) / LABBE_RSCRIPT
-    if not labbe_script.is_file():
-        print(f"[pulado] distância de Labbé: {labbe_script} não encontrado. "
-              "Defina LABIIALEX_RSCRIPTS ou --rscripts (ver SETUP_DICIONARIOS.md).")
-        return 0
-
     table = aggregate_form_by_group(prepared, by)
+    if table.shape[1] < MIN_TEXTOS:
+        grupos = ", ".join(table.columns) or "nenhum"
+        print(f"[pulado] distância de Labbé: a variável '{by}' tem "
+              f"{table.shape[1]} grupo(s) ({grupos}); são precisos pelo menos "
+              f"{MIN_TEXTOS} para haver um par.")
+        return 0
     table_path = out_dir / "_labbe_table.csv"
     table.to_csv(table_path, sep=";", encoding="utf-8")
     print(f"Tabela forma × {by}: {table.shape[0]} formas × {table.shape[1]} grupos")
 
     out_csv = out_dir / "labbe_distance.csv"
-    proc = run_rscript(R_DRIVER, args.rscripts, table_path, out_csv)
-    print(proc.stdout.strip() or proc.stderr.strip()[:400])
-    if not out_csv.exists():
-        print("Falha ao calcular a distância de Labbé."); return 3
-
-    # write.csv2 (R) grava decimais com vírgula -> ler com decimal=","
-    dist = pd.read_csv(out_csv, sep=";", index_col=0, decimal=",", encoding="utf-8")
-    dist = dist.apply(pd.to_numeric, errors="coerce").fillna(0.0)
-    m = dist.to_numpy(dtype=float)
-    m = m + m.T                      # simetriza (R preencheu só o triângulo inferior)
-    np.fill_diagonal(m, 0.0)
-    labels = [str(c) for c in dist.columns]
-    sym = pd.DataFrame(m, index=labels, columns=labels)
+    try:
+        sym = distancia_labbe(table)  # simétrica, diagonal zero
+    except LabbeError as exc:
+        print(f"Falha ao calcular a distância de Labbé: {exc}")
+        return CODIGO_FALHA
     sym.to_csv(out_csv, sep=";", encoding="utf-8")
+    m = sym.to_numpy(dtype=float)
+    labels = [str(c) for c in sym.columns]
 
     # pares mais próximos / mais distantes
     iu = np.triu_indices(len(labels), k=1)
