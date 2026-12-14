@@ -18,7 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import Lexique, import_directory  # noqa: E402
+from labiialex_pipeline import Lexique, import_directory, manifesto  # noqa: E402
 from labiialex_pipeline.kwic import concordance  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 
@@ -32,6 +32,25 @@ def main() -> int:
     parser.add_argument("--max", type=int, default=40, help="linhas mostradas no terminal")
     args = parser.parse_args()
 
+    codigo = _executar(args)
+    if codigo == 0:
+        codigo, linhas = manifesto.registrar_etapa_cli(
+            "kwic", args, Path(args.prepared), variante=args.query,
+        )
+        for linha in linhas:
+            print(linha)
+    return codigo
+
+
+def _executar(args: argparse.Namespace) -> int:
+    """Grava a concordância do termo.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        O código de saída da etapa. O manifesto só é gravado com código 0.
+    """
     prepared = Path(args.prepared)
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))

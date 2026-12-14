@@ -2,6 +2,12 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.3, 2026-12-14
+Origem: especificação 1.0.0, seção 4, Bloco 1, item B1-2: manifesto da rodada e aviso quando o dicionário muda.
+Criados: RNF-06. Alterados: nenhum. Substituídos: nenhum.
+Diagramas refeitos: arquitetura (RNF-06 no `manifesto.py` e nos manifestos de saída).
+Impacto: nenhum resultado de análise muda. As saídas ganham os arquivos de manifesto e o `report.html` ganha uma linha depois da linha da checagem. O aviso do dicionário fica no manifesto de cada etapa, e o RNF-05 e o `checagem_ambiente.json` não mudam.
+
 ## v1.2, 2026-12-14
 Origem: especificação 1.0.0, seção 4, Bloco 1, item B1-1: estado ativo ou suplementar pelo lema, como no IRaMuTeQ 0.8a7.
 Criados: RN-11. Alterados: nenhum. Substituídos: nenhum.

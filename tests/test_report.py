@@ -1,7 +1,9 @@
+# Requisitos: RNF-05, RNF-06
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
 
+import html as html_lib
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -10,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import report
-from labiialex_pipeline import preflight
+from labiialex_pipeline import manifesto, preflight
 from labiialex_pipeline.preflight import ParityResult, ParityStatus
 
 HEADER = "uci_id;tema;esquerda;palavra;direita\n"
@@ -422,6 +424,79 @@ def test_build_report_without_check_record_omits_line(tmp_path: Path) -> None:
 
     # Assert
     assert preflight.RECORD_NAME not in html
+
+
+# ------------------------------------------------------- manifesto da rodada
+HASH_LEXIQUE = "0ac982b1b66fbbf678a91dccf06f877bcee21c5d77fd1108dae2d9bb51baa596"
+
+
+def _manifesto_da_preparacao(origem: str | None) -> dict[str, object]:
+    return {"etapa": "prepare", "dicionario": {"lexique": {
+        "nome": "lexique_pt.txt", "sha256": "bruto", "origem": origem,
+        "sha256_normalizado": HASH_LEXIQUE,
+    }}}
+
+
+def test_build_report_cites_manifest_and_dictionary_hash(tmp_path: Path) -> None:
+    """RNF-06: o relatório aponta o manifesto e o hash do dicionário."""
+    # Arrange
+    (tmp_path / manifesto.NOME_MANIFESTO_PREPARACAO).write_text(
+        json.dumps(_manifesto_da_preparacao("IRaMuTeQ 0.8 alpha 7")),
+        encoding="utf-8",
+    )
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    linha = manifesto.descrever_manifesto(_manifesto_da_preparacao(
+        "IRaMuTeQ 0.8 alpha 7"))
+    assert f"<p class='muted'>{html_lib.escape(linha, quote=False)}</p>" in html
+    assert "manifesto.json" in linha
+    assert HASH_LEXIQUE in linha
+    assert "IRaMuTeQ 0.8 alpha 7" in linha
+    assert "\u2014" not in linha
+
+
+def test_build_report_puts_manifest_line_right_after_the_check_line(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    preflight.write_record(tmp_path, preflight.build_skipped_record(CHECK_TIME, "3.12"))
+    (tmp_path / manifesto.NOME_MANIFESTO_PREPARACAO).write_text(
+        json.dumps(_manifesto_da_preparacao(None)), encoding="utf-8",
+    )
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    depois_da_checagem = html.index(
+        preflight.describe_record(preflight.build_skipped_record(CHECK_TIME, "3.12"))
+    )
+    assert depois_da_checagem < html.index("Manifesto da rodada") < html.index(
+        "</body>"
+    )
+
+
+def test_describe_manifest_with_unknown_origin_says_so() -> None:
+    linha = manifesto.descrever_manifesto(_manifesto_da_preparacao(None))
+
+    assert manifesto.ORIGEM_DESCONHECIDA in linha
+
+
+def test_describe_manifest_with_missing_lexique_says_so() -> None:
+    linha = manifesto.descrever_manifesto({"dicionario": {"lexique": {
+        "nome": "lexique_pt.txt", "ausente": True}}})
+
+    assert "lexique_pt.txt" in linha
+    assert "ausente" in linha
+
+
+def test_build_report_without_manifest_omits_the_line(tmp_path: Path) -> None:
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    assert "Manifesto da rodada" not in html
 
 
 # ------------------------------------------------------- CHD: UCEs classificadas

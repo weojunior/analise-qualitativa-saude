@@ -1,8 +1,9 @@
-# Requisitos: RNF-05
+# Requisitos: RNF-05, RNF-06
 """Testes do orquestrador (run_all.py): código de saída e checagem do ambiente."""
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from collections.abc import Callable
@@ -12,8 +13,10 @@ from typing import Any
 import pytest
 
 import run_all
-from labiialex_pipeline import doctor, preflight
+import run_extras
+from labiialex_pipeline import doctor, manifesto, preflight
 from labiialex_pipeline.doctor import Check, Level
+from labiialex_pipeline.errors import ManifestoError
 from labiialex_pipeline.preflight import ParityResult, ParityStatus
 
 VERSIONS = {"R": "4.4.3", "ca": "0.71.1", "textometry": "0.1.7"}
@@ -287,3 +290,216 @@ def test_main_passes_selection_to_chd(
     # Assert
     chd_args = calls["chd"]
     assert chd_args[chd_args.index("--selecao") + 1] == expected
+
+
+# ------------------------------------------------------- manifesto da rodada
+def _etapas_do_manifesto(out_dir: Path) -> list[dict[str, Any]]:
+    dados = json.loads((out_dir / "manifesto.json").read_text(encoding="utf-8"))
+    return dados["etapas"]
+
+
+def test_main_writes_round_manifest_listing_the_steps(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], preflight_ok: None,
+    out_dir: Path,
+) -> None:
+    """RNF-06 O manifesto da raiz lista cada etapa com o resultado."""
+    # Arrange
+    calls: list[str] = []
+    monkeypatch.setattr(sys, "argv", [*run_all_args, "--kwic", "comida,enjoo"])
+    monkeypatch.setattr(run_all, "run_step", _fake_run_step("lda", calls))
+
+    # Act
+    code = run_all.main()
+
+    # Assert
+    etapas = _etapas_do_manifesto(out_dir)
+    assert code == 1
+    assert [e["etapa"] for e in etapas] == calls
+    assert {e["etapa"]: e["ok"] for e in etapas}["lda"] is False
+    assert all(e["manifesto"] is None for e in etapas)  # etapas falsas não gravam
+    dados = json.loads((out_dir / "manifesto.json").read_text(encoding="utf-8"))
+    assert dados["etapa"] == "run_all"
+
+
+def test_main_round_manifest_points_to_the_step_manifest_that_exists(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], preflight_ok: None,
+    out_dir: Path,
+) -> None:
+    """RNF-06 Cada etapa aponta o manifesto dela, relativo à pasta de saída."""
+
+    # Arrange: a etapa de KWIC grava o manifesto dela, como o run_kwic.py faz
+    def passo(name: str, script: str, script_args: list[str], log_dir: Path) -> bool:
+        if name == "kwic_comida":
+            (out_dir / "kwic").mkdir()
+            (out_dir / "kwic" / "manifesto_kwic_comida.json").write_text(
+                json.dumps({"avisos": ["aviso de teste"]}), encoding="utf-8",
+            )
+        return True
+
+    monkeypatch.setattr(sys, "argv", [*run_all_args, "--kwic", "comida,enjoo"])
+    monkeypatch.setattr(run_all, "run_step", passo)
+
+    # Act
+    run_all.main()
+
+    # Assert
+    por_nome = {e["etapa"]: e for e in _etapas_do_manifesto(out_dir)}
+    assert por_nome["kwic_comida"]["manifesto"] == "kwic/manifesto_kwic_comida.json"
+    assert por_nome["kwic_enjoo"]["manifesto"] is None
+    assert por_nome["relatorio"]["manifesto"] is None
+    dados = json.loads((out_dir / "manifesto.json").read_text(encoding="utf-8"))
+    assert dados["avisos"] == ["aviso de teste"]
+
+
+def test_main_round_manifest_records_parameters_without_paths(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], preflight_ok: None,
+    out_dir: Path, tmp_path: Path,
+) -> None:
+    """RNF-06 Parâmetros efetivos e arquivos de configuração, sem caminhos."""
+    # Arrange
+    stopwords = tmp_path / "minhas_stopwords.txt"
+    stopwords.write_text("uma\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [
+        *run_all_args, "--stopwords", str(stopwords), "--n-classes", "5",
+        "--drop-speakers", "Ana Souza, moderador",
+    ])
+    monkeypatch.setattr(run_all, "run_step", _fake_run_step(None))
+
+    # Act
+    run_all.main()
+
+    # Assert
+    texto = (out_dir / "manifesto.json").read_text(encoding="utf-8")
+    dados = json.loads(texto)
+    assert dados["parametros"]["n_classes"] == 5
+    assert dados["parametros"]["lang"] == "pt"
+    assert dados["parametros"]["drop_speakers"] == manifesto.resumir_lista(
+        ["Ana Souza", "moderador"]
+    )
+    assert "Ana" not in texto
+    assert not {"corpus", "out", "stopwords"} & set(dados["parametros"])
+    assert dados["configuracao"]["stopwords"]["nome"] == "minhas_stopwords.txt"
+    assert dados["configuracao"]["synonyms"] is None
+    assert str(tmp_path) not in texto
+
+
+def test_main_round_manifest_tolerates_a_missing_corpus(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], preflight_ok: None,
+    out_dir: Path,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(run_all, "run_step", _fake_run_step(None))
+
+    # Act
+    code = run_all.main()
+
+    # Assert
+    dados = json.loads((out_dir / "manifesto.json").read_text(encoding="utf-8"))
+    assert code == 0
+    assert dados["corpus"]["ausente"] is True
+    assert dados["dicionario"] is None
+
+
+def test_main_round_manifest_reuses_the_r_versions_of_the_check_record(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], out_dir: Path,
+) -> None:
+    """RNF-06 Sem chamar o R de novo: as versões vêm do registro da checagem."""
+    # Arrange
+    registro = {"checagem": "feita", "versoes": {"Python": "3.12.1", **VERSIONS}}
+    monkeypatch.setattr(run_all, "run_preflight", lambda *args: (True, registro))
+    monkeypatch.setattr(run_all, "run_step", _fake_run_step(None))
+
+    # Act
+    run_all.main()
+
+    # Assert
+    dados = json.loads((out_dir / "manifesto.json").read_text(encoding="utf-8"))
+    assert dados["r"] == VERSIONS
+
+
+def test_main_round_manifest_is_written_when_the_preparation_fails(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], preflight_ok: None,
+    out_dir: Path,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(run_all, "run_step", _fake_run_step("preparacao"))
+
+    # Act
+    code = run_all.main()
+
+    # Assert
+    assert code == 1
+    assert _etapas_do_manifesto(out_dir) == [
+        {"etapa": "preparacao", "ok": False, "manifesto": None},
+    ]
+
+
+def test_main_with_blocked_check_writes_no_round_manifest(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], out_dir: Path,
+) -> None:
+    monkeypatch.setattr(run_all, "run_preflight", lambda *args: (False, {}))
+    monkeypatch.setattr(run_all, "run_step", _fake_run_step(None))
+
+    run_all.main()
+
+    assert not (out_dir / "manifesto.json").exists()
+
+
+def test_main_round_manifest_failure_returns_1(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], preflight_ok: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    def falha(*args: object, **kwargs: object) -> None:
+        raise ManifestoError("sem espaço")
+
+    monkeypatch.setattr(run_all, "run_step", _fake_run_step(None))
+    monkeypatch.setattr(run_all.manifesto, "registrar_rodada", falha)
+
+    # Act
+    code = run_all.main()
+
+    # Assert
+    assert code == 1
+    assert "sem espaço" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("passo", "etapa", "variante"),
+    [
+        ("preparacao", "prepare", None),
+        ("chd", "chd", None),
+        ("afc_especificidades", "afc_spec", None),
+        ("similitude", "simi", None),
+        ("lda", "lda", None),
+        ("labbe", "labbe", None),
+        ("emocoes", "emotions", None),
+        ("extras_wordcloud", "extras", "wordcloud"),
+        ("extras_ngrams", "extras", "ngrams_n2"),
+        ("extras_ngrams3", "extras", "ngrams_n3"),
+        ("extras_heatmap", "extras", "heatmap"),
+        ("extras_yake", "extras", "yake_n3"),
+        ("kwic_comida", "kwic", "comida"),
+        ("relatorio", None, None),
+    ],
+)
+def test_manifest_of_step_maps_each_run_all_step(
+    passo: str, etapa: str | None, variante: str | None,
+) -> None:
+    assert run_all.manifesto_da_etapa(passo) == (
+        None if etapa is None else (etapa, variante)
+    )
+
+
+@pytest.mark.parametrize(
+    ("passo", "what", "n"),
+    [("extras_ngrams", "ngrams", 2), ("extras_ngrams3", "ngrams", 3),
+     ("extras_yake", "yake", 3)],
+)
+def test_manifest_variant_of_extras_matches_the_run_extras_naming(
+    passo: str, what: str, n: int,
+) -> None:
+    """RNF-06 O nome que o run_all espera é o que o run_extras grava."""
+    args = argparse.Namespace(what=what, n=n, query="", direction="right")
+
+    assert run_all.manifesto_da_etapa(passo) == ("extras", run_extras._variante(args))
