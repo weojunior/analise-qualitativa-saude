@@ -7,9 +7,12 @@ dezenas de megabytes. Cada usuário aponta o pipeline para a sua própria cópia
 
 ## Como obter
 
-Os dicionários vêm com qualquer instalação do IRaMuTeQ ou do software labiia_lex,
-na pasta `dictionaries` (subpasta `internal`). Instale o IRaMuTeQ ou extraia o
-labiia_lex e localize essa pasta.
+Os dicionários vêm com o IRaMuTeQ e com o labiia_lex, mas o conteúdo e o nome
+das pastas variam com a versão. O pacote labiia_lex 1.20.1 traz a pasta
+`dictionaries` na raiz. O código-fonte do IRaMuTeQ 0.8 alpha 7 usa a pasta
+`dictionnaires`, com o `key.cfg` em `configuration`. O `lexique_pt.txt` também
+muda de uma versão para outra (ver a seção seguinte). Localize a pasta que tem o
+`lexique_pt.txt` e o `key.cfg` e confira o hash normalizado antes de usar.
 
 ## Os dois dicionários de português conhecidos
 
