@@ -148,6 +148,13 @@ def _read_column(path: Path, column: str) -> list[str]:
     return [row[header.index(column)] for row in rows]
 
 
+def _kwic_csv(out: Path) -> Path:
+    """Localiza o único CSV do KWIC de "comida", sem fixar o nome (D14)."""
+    found = list((out / "kwic").glob("kwic_comida*.csv"))
+    assert len(found) == 1
+    return found[0]
+
+
 def test_main_without_metadata_adds_the_source_variable_as_column(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
@@ -158,7 +165,7 @@ def test_main_without_metadata_adds_the_source_variable_as_column(
     code = _run_args(monkeypatch, out, "--query", "comida", "--mode", "exact")
 
     # Assert
-    rows = _read_rows(out / "kwic" / "kwic_comida.csv")
+    rows = _read_rows(_kwic_csv(out))
     assert code == 0
     assert rows == [["uci_id", "source", "esquerda", "palavra", "direita"],
                     ["ALI01", "ALI01", "a", "comida", "chegou fria"]]
@@ -186,13 +193,12 @@ def test_main_lemma_mode_groups_the_inflected_forms(
 ) -> None:
     # Arrange
     out = _make_study(monkeypatch, tmp_path, "a comida e as comidas")
-    out_csv = out / "kwic" / "kwic_comida.csv"
 
     # Act
     _run_args(monkeypatch, out, "--query", "comida", "--mode", "lemma")
 
     # Assert
-    assert _read_column(out_csv, "palavra") == ["comida", "comidas"]
+    assert _read_column(_kwic_csv(out), "palavra") == ["comida", "comidas"]
 
 
 def test_main_window_limits_the_context_of_the_csv(
@@ -206,7 +212,7 @@ def test_main_window_limits_the_context_of_the_csv(
               "--window", "1")
 
     # Assert
-    path = out / "kwic" / "kwic_comida.csv"
+    path = _kwic_csv(out)
     assert _read_column(path, "esquerda") == ["dois"]
     assert _read_column(path, "direita") == ["três"]
 
