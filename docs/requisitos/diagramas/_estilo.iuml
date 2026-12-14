@@ -1,0 +1,7 @@
+skinparam dpi 150
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ArrowColor #333333
+skinparam BorderColor #333333
+skinparam BackgroundColor #FFFFFF
