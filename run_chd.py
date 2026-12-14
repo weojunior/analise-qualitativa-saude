@@ -215,10 +215,10 @@ def main() -> int:
 
     codigo = _executar(args)
     if codigo == 0:
-        _, avisos = manifesto.registrar_etapa(
+        codigo, linhas = manifesto.registrar_etapa_cli(
             "chd", args, Path(args.prepared),
         )
-        for linha in manifesto.formatar_avisos(avisos):
+        for linha in linhas:
             print(linha)
     return codigo
 

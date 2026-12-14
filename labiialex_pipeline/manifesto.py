@@ -134,6 +134,12 @@ MSG_LEXIQUE_DIFERE = (
 )
 ORIGEM_DESCONHECIDA = "origem desconhecida"
 PREFIXO_AVISO = ">>> AVISO: "
+#: Código de saída da etapa que terminou e gravou as saídas, mas não o manifesto.
+CODIGO_FALHA_MANIFESTO = 4
+MSG_MANIFESTO_FALHOU = (
+    ">>> [FALHOU] manifesto da etapa {etapa}: {erro}. As saídas da etapa estão "
+    "gravadas, só o manifesto falhou."
+)
 MSG_RELATORIO = (
     "Manifesto da rodada: manifesto.json na raiz da saída (rodada do run_all) e "
     "manifesto_prepare.json, com um manifesto_<etapa>.json na pasta de cada "
@@ -878,3 +884,33 @@ def descrever_manifesto(registrado: Mapping[str, Any]) -> str:
     else:
         situacao = MSG_RELATORIO_SEM_DICIONARIO
     return MSG_RELATORIO.format(lexique=nome, situacao=situacao)
+
+
+def registrar_etapa_cli(
+    etapa: str,
+    argumentos: Mapping[str, Any] | Any,
+    preparada: str | Path,
+    **opcoes: Any,
+) -> tuple[int, list[str]]:
+    """Registra a etapa para um ``run_*.py``, sem deixar o erro virar traceback.
+
+    Args:
+        etapa: nome da etapa (ver ``registrar_etapa``).
+        argumentos: parâmetros da linha de comando, já com os padrões.
+        preparada: pasta preparada.
+        **opcoes: demais opções de ``registrar_etapa``.
+
+    Returns:
+        O código de saída e as linhas para o console. Com sucesso, 0 e os
+        avisos já com o marcador ``>>>``. Se ``registrar_etapa`` levanta
+        ``ManifestoError``, ``CODIGO_FALHA_MANIFESTO`` e uma linha que diz que
+        as saídas da etapa estão gravadas e só o manifesto falhou. O
+        ``run_all.py`` repassa a linha, que começa com ``>>>``.
+    """
+    try:
+        _, avisos = registrar_etapa(etapa, argumentos, preparada, **opcoes)
+    except ManifestoError as erro:
+        return CODIGO_FALHA_MANIFESTO, [
+            MSG_MANIFESTO_FALHOU.format(etapa=etapa, erro=erro)
+        ]
+    return 0, formatar_avisos(avisos)

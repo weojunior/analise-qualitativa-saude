@@ -199,13 +199,15 @@ def main() -> int:
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     # a preparação é quem registra o dicionário, então não compara (RNF-06)
-    manifesto.registrar_etapa(
+    codigo, linhas = manifesto.registrar_etapa_cli(
         manifesto.ETAPA_PREPARACAO, {**vars(args), "drop_speakers": drop_speakers},
         out_dir, comparar=False,
     )
     print("\nResumo:")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return 0
+    for linha in linhas:
+        print(linha)
+    return codigo
 
 
 if __name__ == "__main__":

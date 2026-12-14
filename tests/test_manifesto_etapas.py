@@ -29,6 +29,7 @@ import run_saturation
 import run_sentiment
 import run_simi
 from labiialex_pipeline import manifesto, rscript
+from labiialex_pipeline.errors import ManifestoError
 
 RAIZ = Path(__file__).resolve().parents[1]
 FIXTURE_LEMA = RAIZ / "tests" / "fixtures" / "lema"
@@ -353,3 +354,57 @@ def test_manifesto_de_duas_rodadas_em_pastas_diferentes_e_igual(
 
     assert textos[0] == textos[1]
 
+
+
+# ------------------------------------------------------- falha ao gravar o manifesto
+def _emocoes_falso(monkeypatch: pytest.MonkeyPatch) -> None:
+    def falso(_script: Path, docs: Path, saida: Path) -> object:
+        ids = pd.read_csv(docs, sep=";", dtype=str)["doc_id"]
+        quadro = pd.DataFrame({"doc_id": ids, **{e: 1.0 for e in EMOCOES}})
+        quadro.to_csv(saida, sep=";", index=False, encoding="utf-8")
+        return type("P", (), {"stdout": "ok", "stderr": ""})()
+
+    monkeypatch.setattr(run_emotions, "run_rscript", falso)
+
+
+@pytest.mark.parametrize(
+    ("modulo", "argumentos", "saida_esperada"),
+    [
+        (run_chd, ["--n-classes", "3"], "chd/comparison.json"),
+        (run_afc_spec, [], "afc_spec/afc_spec_comparison.json"),
+        (run_simi, ["--top", "20", "--layout", "spring"], "simi/simi_comparison.json"),
+        (run_lda, ["--k", "2", "--level", "uce"], "lda/lda_comparison.json"),
+        (run_labbe, [], "labbe/labbe_distance.csv"),
+        (run_emotions, [], "emotions/emotions_overall.csv"),
+        (run_extras, ["--what", "wordcloud"], "extras/wordcloud.png"),
+        (run_kwic, ["--query", "comida"], "kwic/kwic_comida.csv"),
+        (run_saturation, ["--runs", "2"], "saturation/saturation_summary.json"),
+        (run_sentiment, [], "sentiment/sentiment_uci.csv"),
+    ],
+    ids=lambda v: getattr(v, "__name__", None) if not isinstance(v, (list, str)) else None,
+)
+def test_etapa_com_falha_no_manifesto_sai_com_codigo_4_e_mensagem_clara(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], modulo: ModuleType,
+    argumentos: list[str], saida_esperada: str,
+) -> None:
+    """RNF-06: o erro do manifesto não vira traceback e não esconde as saídas."""
+    # Arrange
+    _emocoes_falso(monkeypatch)
+
+    def falha(*args: object, **kwargs: object) -> None:
+        raise ManifestoError("sem permissão de leitura")
+
+    monkeypatch.setattr(manifesto, "registrar_etapa", falha)
+
+    # Act
+    codigo = _rodar(modulo, monkeypatch, "--prepared", str(preparada), *argumentos)
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert codigo == manifesto.CODIGO_FALHA_MANIFESTO == 4
+    assert (preparada / saida_esperada).exists()
+    assert ">>> [FALHOU] manifesto" in saida
+    assert "sem permissão de leitura" in saida
+    assert "saídas da etapa estão gravadas" in saida
+    assert "Traceback" not in saida

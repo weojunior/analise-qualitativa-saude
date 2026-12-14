@@ -16,6 +16,7 @@ import pytest
 
 import run_prepare
 from labiialex_pipeline import manifesto
+from labiialex_pipeline.errors import ManifestoError
 
 FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
 #: Corpus sintético do repositório: 12 documentos e o metadata.csv.
@@ -30,6 +31,7 @@ LEXIQUE_NORMALIZADO = (
 
 def _rodar(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *extras: str,
+    codigo_esperado: int = 0,
 ) -> Path:
     """Roda a preparação sobre o fixture de lema e devolve a pasta de saída."""
     dicionario = tmp_path / "dicionario"
@@ -44,7 +46,7 @@ def _rodar(
         "run_prepare.py", "--corpus", str(corpus), "--out", str(saida),
         "--dictionaries", str(dicionario), "--min-freq", "1", *extras,
     ])
-    assert run_prepare.main() == 0
+    assert run_prepare.main() == codigo_esperado
     return saida
 
 
@@ -114,3 +116,25 @@ def test_run_prepare_registra_o_arquivo_de_stopwords_por_nome_e_hash(
         "sha256": manifesto.sha256_arquivo(stopwords),
     }
     assert dados["configuracao"]["synonyms"] is None
+
+
+def test_run_prepare_com_falha_no_manifesto_sai_com_codigo_4(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06: a preparação já gravou as saídas, só o manifesto falhou."""
+    # Arrange
+    def falha(*args: object, **kwargs: object) -> None:
+        raise ManifestoError("disco cheio")
+
+    monkeypatch.setattr(manifesto, "registrar_etapa", falha)
+
+    # Act
+    saida_dir = _rodar(tmp_path, monkeypatch, codigo_esperado=4)
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert (saida_dir / "prepared.json").is_file()
+    assert ">>> [FALHOU] manifesto" in saida
+    assert "disco cheio" in saida
+    assert "saídas da etapa estão gravadas" in saida
