@@ -144,6 +144,13 @@ MSG_LEXIQUE_DIFERE = (
     "seguem com o da preparação. Refaça a preparação para todas partirem do "
     "mesmo dicionário."
 )
+MSG_CORPUS_MUDOU = (
+    "O corpus mudou depois da preparação ({arquivos}). A etapa relê o corpus "
+    "de agora, e as etapas que só leem a matriz seguem com o da preparação. "
+    "Refaça a preparação para todas partirem do mesmo corpus."
+)
+#: Chave do ``prepared.json`` com o SHA-256 de cada arquivo do corpus.
+CHAVE_HASHES_CORPUS = "corpus_sha256"
 ORIGEM_DESCONHECIDA = "origem desconhecida"
 PREFIXO_AVISO = ">>> AVISO: "
 #: Código de saída da etapa que terminou e gravou as saídas, mas não o manifesto.
@@ -390,6 +397,63 @@ def sha256_pasta(pasta: str | Path) -> str:
     if descricao.get("ausente"):
         raise ManifestoError(f"Pasta de corpus inexistente: {Path(pasta).name}")
     return descricao["sha256_agregado"]
+
+
+def hashes_do_corpus(pasta: str | Path) -> dict[str, str]:
+    """SHA-256 de cada arquivo do corpus, pelo nome, para o ``prepared.json``.
+
+    Args:
+        pasta: pasta do corpus.
+
+    Returns:
+        Nome e SHA-256 de cada arquivo que o importador lê (ver
+        ``descrever_pasta``). Pasta ausente devolve dicionário vazio.
+
+    Raises:
+        ManifestoError: se um arquivo da pasta não pode ser lido.
+    """
+    return {
+        arquivo["nome"]: arquivo["sha256"]
+        for arquivo in descrever_pasta(pasta)["arquivos"]
+    }
+
+
+def avisos_corpus(info: Mapping[str, Any]) -> list[str]:
+    """Confere se o corpus mudou depois da preparação.
+
+    Compara o SHA-256 de cada arquivo da pasta do corpus com o que a
+    preparação gravou no ``prepared.json``. O aviso não para a etapa.
+
+    Args:
+        info: conteúdo do ``prepared.json``.
+
+    Returns:
+        Um aviso com os arquivos alterados, novos e removidos, ou a lista vazia
+        quando nada mudou ou quando a pasta preparada é de versão anterior,
+        sem os hashes.
+
+    Raises:
+        ManifestoError: se um arquivo da pasta não pode ser lido.
+    """
+    anteriores = info.get(CHAVE_HASHES_CORPUS)
+    if not isinstance(anteriores, Mapping):
+        return []
+    atuais = hashes_do_corpus(info["corpus_dir"])
+    partes = [
+        f"{rotulo}: {', '.join(nomes)}"
+        for rotulo, nomes in (
+            ("alterados", sorted(
+                n for n in atuais.keys() & anteriores.keys()
+                if atuais[n] != anteriores[n]
+            )),
+            ("novos", sorted(atuais.keys() - anteriores.keys())),
+            ("removidos", sorted(anteriores.keys() - atuais.keys())),
+        )
+        if nomes
+    ]
+    if not partes:
+        return []
+    return [MSG_CORPUS_MUDOU.format(arquivos="; ".join(partes))]
 
 
 # --------------------------------------------------------------------- versões

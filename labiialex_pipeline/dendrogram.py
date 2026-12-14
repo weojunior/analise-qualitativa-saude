@@ -83,7 +83,11 @@ def render_dendrogram(result, path: str | Path, top_terms: int = 5,
     ax.set_xlim(-0.7, n_leaves - 0.3)
     ax.set_ylim(-3.2, n_int + 0.8)
     ax.set_title(title)
-    ax.set_yticks(range(1, n_int + 1))
+    # a altura h é a da divisão de ordem n_int - h + 1: a marca mostra a ordem,
+    # com 1 na raiz, no topo
+    heights = range(1, n_int + 1)
+    ax.set_yticks(list(heights))
+    ax.set_yticklabels([str(n_int - h + 1) for h in heights])
     ax.set_ylabel("ordem da divisão (raiz no topo)")
     ax.set_xticks([])
     for spine in ("top", "right", "bottom"):

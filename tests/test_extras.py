@@ -267,10 +267,6 @@ def test_word_tree_matches_the_multiword_expression_as_one_form(
 # ------------------------------------------------------- D18: API inválida
 
 
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception,
-    reason="D18: ngram_counts com n menor que 1 conta a tupla vazia, sem ValueError",
-)
 @pytest.mark.parametrize("n", [0, -1])
 def test_ngram_counts_with_n_below_one_raises_value_error(n: int) -> None:
     # Arrange
@@ -281,10 +277,6 @@ def test_ngram_counts_with_n_below_one_raises_value_error(n: int) -> None:
         ngram_counts(uces, n=n)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception,
-    reason="D18: direção desconhecida cai calada no ramo da esquerda",
-)
 def test_word_tree_with_unknown_direction_raises_value_error(
     ucis: list[Uci], processor: Preprocessor,
 ) -> None:

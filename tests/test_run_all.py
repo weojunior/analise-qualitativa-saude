@@ -1,4 +1,4 @@
-# Requisitos: RNF-05, RNF-06
+# Requisitos: RNF-05, RNF-06, RNF-07
 """Testes do orquestrador (run_all.py): código de saída e checagem do ambiente."""
 
 from __future__ import annotations
@@ -332,7 +332,7 @@ def test_main_round_manifest_points_to_the_step_manifest_that_exists(
     def passo(name: str, script: str, script_args: list[str], log_dir: Path) -> bool:
         if name == "kwic_comida":
             (out_dir / "kwic").mkdir()
-            (out_dir / "kwic" / "manifesto_kwic_comida.json").write_text(
+            (out_dir / "kwic" / "manifesto_kwic_comida_lemma.json").write_text(
                 json.dumps({"avisos": ["aviso de teste"]}), encoding="utf-8",
             )
         return True
@@ -345,7 +345,7 @@ def test_main_round_manifest_points_to_the_step_manifest_that_exists(
 
     # Assert
     por_nome = {e["etapa"]: e for e in _etapas_do_manifesto(out_dir)}
-    assert por_nome["kwic_comida"]["manifesto"] == "kwic/manifesto_kwic_comida.json"
+    assert por_nome["kwic_comida"]["manifesto"] == "kwic/manifesto_kwic_comida_lemma.json"
     assert por_nome["kwic_enjoo"]["manifesto"] is None
     assert por_nome["relatorio"]["manifesto"] is None
     dados = json.loads((out_dir / "manifesto.json").read_text(encoding="utf-8"))
@@ -480,7 +480,7 @@ def test_main_round_manifest_failure_returns_1(
         ("extras_ngrams3", "extras", "ngrams_n3"),
         ("extras_heatmap", "extras", "heatmap"),
         ("extras_yake", "extras", "yake_n3"),
-        ("kwic_comida", "kwic", "comida"),
+        ("kwic_comida", "kwic", "comida_lemma"),
         ("relatorio", None, None),
     ],
 )
@@ -548,14 +548,11 @@ def test_main_without_config_files_leaves_the_options_out_of_the_preparation(
     assert "--text-column" not in calls["preparacao"]
 
 
-@pytest.mark.xfail(
-    strict=True, raises=SystemExit,
-    reason="D2: o run_all.py não tem --text-column e não o repassa ao run_prepare",
-)
 def test_main_passes_the_text_column_to_the_preparation(
     monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
     preflight_ok: None,
 ) -> None:
+    """RNF-07 o run_all repassa a coluna de texto à preparação."""
     # Arrange
     calls: dict[str, list[str]] = {}
     monkeypatch.setattr(sys, "argv", [*run_all_args, "--text-column", "depoimento"])
@@ -569,13 +566,10 @@ def test_main_passes_the_text_column_to_the_preparation(
     assert prep_args[prep_args.index("--text-column") + 1] == "depoimento"
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D16: o run_all.py chama o diagnóstico sem os arquivos do estudo",
-)
 def test_main_passes_the_config_files_to_the_check(
     monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
 ) -> None:
+    """RNF-05 os arquivos do estudo chegam à checagem."""
     # Arrange: o diagnóstico e a paridade são trocados, e as etapas também
     received: list[object] = []
 
@@ -597,3 +591,26 @@ def test_main_passes_the_config_files_to_the_check(
 
     # Assert: afirma pelos valores, não pelos nomes dos parâmetros
     assert set(CONFIG_OPTIONS.values()) <= {str(v) for v in received}
+
+
+@pytest.mark.parametrize(
+    "option", ["--uce-size", "--min-freq", "--n-classes", "--top", "--k"],
+)
+def test_main_with_a_number_below_one_stops_at_argparse(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
+    capsys: pytest.CaptureFixture[str], option: str,
+) -> None:
+    """D18 O número inválido para antes da checagem e de qualquer etapa."""
+    # Arrange
+    calls: list[str] = []
+    monkeypatch.setattr(run_all, "run_step", _fake_run_step(None, calls))
+    monkeypatch.setattr(sys, "argv", [*run_all_args, option, "0"])
+
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        run_all.main()
+
+    # Assert
+    assert stop.value.code == 2
+    assert option in capsys.readouterr().err
+    assert calls == []

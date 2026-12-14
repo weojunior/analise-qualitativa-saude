@@ -30,7 +30,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import import_directory, manifesto  # noqa: E402
+from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.emotions import (  # noqa: E402
     EMOCOES,
     NOMES_PT,
@@ -41,7 +42,12 @@ from labiialex_pipeline.emotions import (  # noqa: E402
     contar_documentos,
     ler_lexico,
 )
-from labiialex_pipeline.errors import EmotionsError, RscriptError  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    EmotionsError,
+    PipelineError,
+    RscriptError,
+)
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
@@ -79,7 +85,8 @@ def main() -> int:
 
     Returns:
         0 com sucesso, ``CODIGO_FALHA_R`` se o R falha ou o léxico exportado é
-        inválido (com "ERRO: ..." no stderr), ou o código do manifesto.
+        inválido, ``EXIT_PIPELINE_ERROR`` para outra ``PipelineError`` (as duas
+        com "ERRO: ..." no stderr), ou o código do manifesto.
     """
     parser = argparse.ArgumentParser(description="Emoções NRC (léxico do syuzhet)")
     parser.add_argument("--prepared", required=True)
@@ -91,6 +98,9 @@ def main() -> int:
     except (RscriptError, EmotionsError) as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return CODIGO_FALHA_R
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "emotions", args, Path(args.prepared),
@@ -119,7 +129,9 @@ def _executar(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / NOME_DOCS_LEGADO).unlink(missing_ok=True)
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
-    ucis = import_directory(info["corpus_dir"], drop_speakers=info.get("turn_filter"))
+    ucis = import_prepared(info)
+    for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
+        print(linha)
 
     var_names: list[str] = []
     rows = []

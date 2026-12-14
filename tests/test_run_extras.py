@@ -1,4 +1,4 @@
-# Requisitos: RNF-01
+# Requisitos: RNF-01, RNF-08
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -232,10 +232,6 @@ def test_main_wordtree_writes_the_tree_named_after_query_and_direction(
 # ------------------------------------------------ D14: nome do arquivo da árvore
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D14: o nome da árvore sai da consulta crua (NFD vira alimentac_a_o)",
-)
 def test_main_wordtree_names_the_file_after_the_query_in_nfc(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
@@ -256,10 +252,6 @@ def test_main_wordtree_names_the_file_after_the_query_in_nfc(
 # -------------------------------------------- D18: argumento inválido na CLI
 
 
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception,
-    reason="D18: --n e --depth inválidos passam sem erro (devia ser argparse)",
-)
 @pytest.mark.parametrize(
     ("args", "option"),
     [
@@ -273,6 +265,7 @@ def test_main_with_invalid_number_stops_at_argparse(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str], args: list[str], option: str,
 ) -> None:
+    """RNF-08 --n e --depth inválidos param no argparse."""
     # Act
     with pytest.raises(SystemExit) as stop:
         rodar(run_extras, "--prepared", str(preparada), *args)
@@ -310,10 +303,6 @@ def test_do_heatmap_breaks_a_tie_by_the_form_alphabetically(
 # --------------------------------------------- D21: nome do parâmetro do dicionário
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D21: o parâmetro que recebe o Preprocessor se chama lexique",
-)
 @pytest.mark.parametrize("function", ["do_ngrams", "do_wordtree"])
 def test_do_functions_name_the_preprocessor_parameter_processor(
     function: str,

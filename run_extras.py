@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -28,12 +27,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import (  # noqa: E402
     Lexique,
     build_lemma_states,
-    import_directory,
     segment_uces,
 )
+from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline import extras, manifesto  # noqa: E402
+from labiialex_pipeline.kwic import query_file_stem  # noqa: E402
+from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.tokenize import tokenize  # noqa: E402
+from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 #: Subcomandos que carregam o dicionário. Os outros leem só a matriz da preparação.
 LEEM_O_DICIONARIO = ("ngrams", "wordtree", "yake")
@@ -47,7 +49,9 @@ def _load(prepared: Path):
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
-    ucis = import_directory(info["corpus_dir"], drop_speakers=info.get("turn_filter"))
+    ucis = import_prepared(info)
+    for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
+        print(linha)
     # o mesmo estado do lema da preparação, para n-gramas e YAKE (RN-11)
     processor.set_lemma_states(build_lemma_states(ucis, processor))
     return info, processor, ucis
@@ -71,8 +75,8 @@ def do_wordcloud(prepared, out_dir):
     print(f"Nuvem de palavras -> {out_dir / 'wordcloud.png'} ({len(freq)} formas)")
 
 
-def do_ngrams(prepared, out_dir, lexique, ucis, info, n):
-    uces = _segment(ucis, lexique, info)
+def do_ngrams(prepared, out_dir, processor, ucis, info, n):
+    uces = _segment(ucis, processor, info)
     counts = extras.ngram_counts(uces, n=n)
     rows = [{"ngrama": " ".join(g), "frequencia": c} for g, c in counts.most_common(200)]
     label = {2: "bigramas", 3: "trigramas"}.get(n, f"{n}-gramas")
@@ -84,11 +88,10 @@ def do_ngrams(prepared, out_dir, lexique, ucis, info, n):
         print(f"  {r['frequencia']:4d}  {r['ngrama']}")
 
 
-def do_wordtree(prepared, out_dir, lexique, ucis, query, direction, depth):
-    tree = extras.word_tree(ucis, lexique, query, direction=direction, depth=depth)
+def do_wordtree(prepared, out_dir, processor, ucis, query, direction, depth):
+    tree = extras.word_tree(ucis, processor, query, direction=direction, depth=depth)
     lines = extras.render_word_tree(tree)
-    safe = re.sub(r"[^\w]+", "_", query)
-    path = out_dir / f"wordtree_{safe}_{direction}.txt"
+    path = out_dir / f"wordtree_{query_file_stem(query)}_{direction}.txt"
     path.write_text("\n".join(lines), encoding="utf-8")
     print(f"Árvore de palavras ('{query}', {direction}) -> {path}\n")
     print("\n".join(lines[:25]))
@@ -141,13 +144,13 @@ def _variante(args: argparse.Namespace) -> str:
         args: argumentos da linha de comando.
 
     Returns:
-        O subcomando, com o n nos n-gramas e no YAKE e com o termo e a direção
-        na árvore de palavras.
+        O subcomando, com o n nos n-gramas e no YAKE e com o termo em NFC e a
+        direção na árvore de palavras, como no nome do arquivo da árvore.
     """
     if args.what in ("ngrams", "yake"):
         return f"{args.what}_n{args.n}"
     if args.what == "wordtree":
-        return f"wordtree_{args.query}_{args.direction}"
+        return f"wordtree_{query_file_stem(args.query)}_{args.direction}"
     return args.what
 
 
@@ -156,14 +159,18 @@ def main() -> int:
     p.add_argument("--prepared", required=True)
     p.add_argument("--what", required=True,
                    choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake"])
-    p.add_argument("--n", type=int, default=2, help="n para n-gramas/YAKE")
+    p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
     p.add_argument("--query", default="", help="palavra-chave (wordtree)")
     p.add_argument("--direction", choices=["right", "left"], default="right")
-    p.add_argument("--depth", type=int, default=2)
-    p.add_argument("--top", type=int, default=30, help="formas no heatmap")
+    p.add_argument("--depth", type=positive_int, default=2)
+    p.add_argument("--top", type=positive_int, default=30, help="formas no heatmap")
     args = p.parse_args()
 
-    codigo = _executar(args)
+    try:
+        codigo = _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "extras", args, Path(args.prepared), variante=_variante(args),
@@ -192,15 +199,16 @@ def _executar(args: argparse.Namespace) -> int:
     elif args.what == "heatmap":
         do_heatmap(prepared, out_dir, args.top)
     else:
-        info, lexique, ucis = _load(prepared)
+        info, processor, ucis = _load(prepared)
         if args.what == "ngrams":
-            do_ngrams(prepared, out_dir, lexique, ucis, info, args.n)
+            do_ngrams(prepared, out_dir, processor, ucis, info, args.n)
         elif args.what == "wordtree":
             if not args.query:
                 print("Informe --query para a árvore de palavras."); return 2
-            do_wordtree(prepared, out_dir, lexique, ucis, args.query, args.direction, args.depth)
+            do_wordtree(prepared, out_dir, processor, ucis, args.query,
+                        args.direction, args.depth)
         elif args.what == "yake":
-            do_yake(prepared, out_dir, lexique, ucis, info, args.n)
+            do_yake(prepared, out_dir, processor, ucis, info, args.n)
     return 0
 
 

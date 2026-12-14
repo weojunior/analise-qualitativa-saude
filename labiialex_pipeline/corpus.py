@@ -18,7 +18,8 @@ import shutil
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple
+from collections.abc import Mapping
+from typing import Any, NamedTuple
 
 from .errors import CorpusImportError
 from .lexique import Lexique
@@ -37,6 +38,10 @@ from .readers import (
     read_spreadsheet,
 )
 from .tokenize import normalize_text, tokenize
+
+#: Chave do ``prepared.json`` com a coluna de texto das planilhas escolhida na
+#: preparação (None quando a escolha foi automática).
+PREPARED_TEXT_COLUMN: str = "text_column"
 
 #: Tamanho-alvo de uma UCE em número de unidades (padrão do IRaMuTeQ/config).
 DEFAULT_UCE_SIZE: int = 40
@@ -257,6 +262,29 @@ def import_directory(
         )
     _check_document_ids([(uci.uci_id, src) for uci, src in zip(ucis, sources)])
     return ucis
+
+
+def import_prepared(info: Mapping[str, Any]) -> list[Uci]:
+    """Relê o corpus de uma pasta preparada como a preparação o leu.
+
+    Usa a pasta, a coluna de texto das planilhas e o filtro de turnos que o
+    ``prepared.json`` registra. Pasta preparada por versão anterior, sem a
+    coluna, volta à escolha automática da coluna.
+
+    Args:
+        info: conteúdo do ``prepared.json``.
+
+    Returns:
+        As UCIs, como ``import_directory`` as devolve.
+
+    Raises:
+        CorpusImportError: se o corpus não existe mais ou não pode ser lido.
+    """
+    return import_directory(
+        info["corpus_dir"],
+        text_column=info.get(PREPARED_TEXT_COLUMN),
+        drop_speakers=info.get("turn_filter"),
+    )
 
 
 def _star_part(text: str) -> str:

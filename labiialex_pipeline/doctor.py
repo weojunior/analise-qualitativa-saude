@@ -73,8 +73,10 @@ METADATA_PREFIX = "metadata"
 
 RTF_MAGIC = b"{\\rtf"
 
-#: Arquivo de sinônimos de config_med, o único em que se procuram ciclos.
+#: Arquivo de sinônimos de config_med, o único dela em que se procuram ciclos.
 SYNONYMS_FILE = "synonyms.csv"
+#: Opção do arquivo de sinônimos do estudo, em que também se procuram ciclos.
+STUDY_SYNONYMS_OPTION = "synonyms"
 #: Cópias de preprocess.py e tokenize.py, que não podem ser importados aqui sem
 #: numpy. O teste test_parse_synonyms_matches_preprocess impede que divirjam.
 CONFIG_ENCODING = "utf-8-sig"
@@ -93,6 +95,7 @@ GROUP_PACKAGES = "Pacotes Python"
 GROUP_R = "R"
 GROUP_RESOURCES = "Recursos do IRaMuTeQ"
 GROUP_CONFIG = "Configuração (config_med)"
+GROUP_STUDY_CONFIG = "Configuração do estudo"
 GROUP_CORPUS = "Corpus"
 GROUP_OUTPUT = "Saída"
 
@@ -741,28 +744,69 @@ def check_config(contents: Mapping[str, bytes]) -> list[Check]:
         )]
     checks: list[Check] = []
     for name, data in sorted(contents.items()):
-        evidence = f"config_med/{name}"
-        if data.startswith(RTF_MAGIC):
+        checks += _check_config_file(
+            name, data, f"config_med/{name}", name == SYNONYMS_FILE, GROUP_CONFIG,
+        )
+    return checks
+
+
+def check_study_config(files: Mapping[str, Path]) -> list[Check]:
+    """Confere os arquivos de configuração que o estudo passa à preparação.
+
+    São os de ``--stopwords``, ``--synonyms`` e ``--expressions``, que podem
+    estar fora de config_med. As conferências são as de ``check_config``, e o
+    ciclo de sinônimos é procurado no arquivo de ``--synonyms``.
+
+    Args:
+        files: caminho de cada arquivo, pela opção sem os hifens
+            (``stopwords``, ``synonyms`` ou ``expressions``).
+
+    Returns:
+        FALHA para arquivo ausente, em RTF ou fora do UTF-8, OK nos demais, e um
+        AVISO por ciclo no arquivo de sinônimos.
+    """
+    checks: list[Check] = []
+    for option, path in files.items():
+        evidence = f"--{option} {path}"
+        if not path.is_file():
             checks.append(Check(
-                GROUP_CONFIG, Level.FAIL,
-                f"{name} está em RTF, o formato do TextEdit. As linhas chegam ao "
-                "pipeline com os códigos do RTF e deixam de bater com as formas.",
+                GROUP_STUDY_CONFIG, Level.FAIL,
+                f"{path.name} não encontrado. A preparação para com erro.",
                 evidence, ("preparacao",),
             ))
             continue
-        try:
-            data.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            checks.append(Check(
-                GROUP_CONFIG, Level.FAIL,
-                f"{name} não está em UTF-8 (byte inválido na posição "
-                f"{exc.start}). O preprocess.py lê em UTF-8 e para com erro.",
-                evidence, ("preparacao",),
-            ))
-            continue
-        checks.append(Check(GROUP_CONFIG, Level.OK, f"{name} em UTF-8", evidence))
-        if name == SYNONYMS_FILE:
-            checks += check_synonym_cycles(name, parse_synonyms(data), evidence)
+        checks += _check_config_file(
+            path.name, path.read_bytes(), evidence,
+            option == STUDY_SYNONYMS_OPTION, GROUP_STUDY_CONFIG,
+        )
+    return checks
+
+
+def _check_config_file(
+    name: str, data: bytes, evidence: str, is_synonyms: bool, group: str,
+) -> list[Check]:
+    """Confere RTF e UTF-8 de um arquivo e, se for o de sinônimos, os ciclos."""
+    if data.startswith(RTF_MAGIC):
+        return [Check(
+            group, Level.FAIL,
+            f"{name} está em RTF, o formato do TextEdit. As linhas chegam ao "
+            "pipeline com os códigos do RTF e deixam de bater com as formas.",
+            evidence, ("preparacao",),
+        )]
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return [Check(
+            group, Level.FAIL,
+            f"{name} não está em UTF-8 (byte inválido na posição "
+            f"{exc.start}). O preprocess.py lê em UTF-8 e para com erro.",
+            evidence, ("preparacao",),
+        )]
+    checks = [Check(group, Level.OK, f"{name} em UTF-8", evidence)]
+    if is_synonyms:
+        checks += check_synonym_cycles(
+            name, parse_synonyms(data), evidence, group,
+        )
     return checks
 
 
@@ -832,6 +876,7 @@ def find_synonym_cycles(synonyms: Mapping[str, str]) -> list[tuple[str, ...]]:
 
 def check_synonym_cycles(
     name: str, synonyms: Mapping[str, str], evidence: str,
+    group: str = GROUP_CONFIG,
 ) -> list[Check]:
     """Avisa quando os sinônimos formam ciclo, que o pipeline não unifica.
 
@@ -839,13 +884,14 @@ def check_synonym_cycles(
         name: nome do arquivo de sinônimos, para a mensagem.
         synonyms: forma canônica de cada variante, como em ``parse_synonyms``.
         evidence: caminho exibido como evidência.
+        group: grupo do relatório (config_med ou configuração do estudo).
 
     Returns:
         Um AVISO por ciclo. Lista vazia quando não há ciclo.
     """
     return [
         Check(
-            GROUP_CONFIG, Level.WARN,
+            group, Level.WARN,
             f"{name}: os sinônimos formam ciclo "
             f"({CYCLE_ARROW.join((*cycle, cycle[0]))}). O pipeline não unifica "
             "as formas do ciclo. Escolha uma forma canônica e aponte as outras "
@@ -1095,6 +1141,9 @@ def run_checks(
     dictionaries: str | None = None,
     rscripts: str | None = None,
     environ: Mapping[str, str] | None = None,
+    stopwords: str | None = None,
+    synonyms: str | None = None,
+    expressions: str | None = None,
 ) -> list[Check]:
     """Coleta os fatos do ambiente e roda todas as verificações.
 
@@ -1105,6 +1154,9 @@ def run_checks(
             LABIIALEX_DICT).
         rscripts: pasta dos Rscripts, opcional (vale sobre LABIIALEX_RSCRIPTS).
         environ: variáveis de ambiente. Padrão: ``os.environ``.
+        stopwords: arquivo de stopwords do estudo, opcional.
+        synonyms: arquivo de sinônimos do estudo, opcional.
+        expressions: arquivo de expressões do estudo, opcional.
 
     Returns:
         As verificações, na ordem dos grupos do relatório.
@@ -1145,6 +1197,15 @@ def run_checks(
     )
 
     checks += check_config(_read_config(CONFIG_DIR))
+    study_files = {
+        option: Path(value).expanduser()
+        for option, value in (
+            ("stopwords", stopwords), ("synonyms", synonyms),
+            ("expressions", expressions),
+        )
+        if value
+    }
+    checks += check_study_config(study_files)
     checks += check_corpus(corpus_facts)
     checks += check_output(_collect_output(Path(out)) if out else None)
     return checks

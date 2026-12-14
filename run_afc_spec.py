@@ -51,6 +51,8 @@ from labiialex_pipeline.specificities import (  # noqa: E402
     build_form_part_table,
     specificities,
 )
+from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
+from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 META_NON_VARS = {"uce_id", "uci_id", "n_tokens", "n_active", "classe_py", "classe_r"}
@@ -352,11 +354,16 @@ def _print_afc_by_variable(var_afc_cmp: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="AFC + especificidades (Python x R)")
     parser.add_argument("--prepared", required=True)
-    parser.add_argument("--n-classes", type=int, default=0, help="0 = inferir do CHD")
+    parser.add_argument("--n-classes", type=non_negative_int, default=0,
+                        help="0 = inferir do CHD")
     parser.add_argument("--variables", default="", help="lista separada por vírgula; vazio = todas")
     args = parser.parse_args()
 
-    codigo = _executar(args)
+    try:
+        codigo = _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "afc_spec", args, Path(args.prepared),

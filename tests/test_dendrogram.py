@@ -244,10 +244,6 @@ def _tick_label_at(fig: Figure, height: float) -> str:
     return labels[float(ticks[0])]
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D15: a raiz (ordem 1) fica na marca n_int do eixo, não na marca 1",
-)
 def test_render_dendrogram_axis_mark_of_each_split_is_its_order(
     tmp_path: Path, figures: list[Figure],
 ) -> None:

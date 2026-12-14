@@ -24,12 +24,17 @@ import csv
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .errors import ConfigError
 from .lexique import LexEntry, Lexique, merge_expressions
 from .tokenize import normalize_text, tokenize
 
 #: Codificação dos arquivos de configuração. O "-sig" descarta o BOM que o
 #: Bloco de Notas e o Excel gravam no começo do arquivo.
 CONFIG_ENCODING: str = "utf-8-sig"
+
+#: Começo de todo arquivo RTF, o formato que o TextEdit grava por padrão. A
+#: cópia em doctor.py é conferida por test_rtf_magic_matches_doctor.
+RTF_MAGIC: bytes = b"{\\rtf"
 
 #: Separadores aceitos no arquivo de sinônimos, em ordem de preferência. O
 #: ponto e vírgula é o separador do CSV que o Excel grava em português.
@@ -45,8 +50,8 @@ def lemma_state_from_form(entry: LexEntry) -> bool:
 
     Segue o ``parse_active`` do IRaMuTeQ 0.8a7 (corpus.py:755-768): lema entre
     sublinhados é suplementar, e os demais seguem a chave da classe da forma.
-    Classe fora do ``key.cfg`` segue o fallback por família de
-    ``Lexique._resolve_key``, e não o act 0 do IRaMuTeQ.
+    Classe fora do ``key.cfg`` tem a chave 0 (``Lexique._resolve_key``), como o
+    act 0 do IRaMuTeQ, e o lema não fica ativo.
 
     Args:
         entry: Consulta da forma no léxico, com lema e chave da classe.
@@ -62,9 +67,38 @@ def lemma_state_from_form(entry: LexEntry) -> bool:
     return entry.is_active
 
 
-def _read_config(path: str | Path) -> str:
-    """Lê um arquivo de configuração e o normaliza como o texto do corpus."""
-    return normalize_text(Path(path).read_text(encoding=CONFIG_ENCODING))
+def read_config_text(path: str | Path) -> str:
+    """Lê um arquivo de configuração e o normaliza como o texto do corpus.
+
+    Args:
+        path: Caminho do arquivo de stopwords, sinônimos ou expressões.
+
+    Returns:
+        O texto do arquivo em NFKC.
+
+    Raises:
+        ConfigError: se o arquivo não existe, não pode ser lido, está em RTF ou
+            traz bytes fora do UTF-8.
+    """
+    try:
+        data = Path(path).read_bytes()
+    except OSError as exc:
+        raise ConfigError(
+            f"Arquivo de configuração ilegível ou inexistente: {path} ({exc})"
+        ) from exc
+    if data.startswith(RTF_MAGIC):
+        raise ConfigError(
+            f"{path} está em RTF, o formato do TextEdit. Salve como texto puro "
+            "(UTF-8) no VS Code ou no nano."
+        )
+    try:
+        raw = data.decode(CONFIG_ENCODING)
+    except UnicodeDecodeError as exc:
+        raise ConfigError(
+            f"{path} não está em UTF-8 (byte inválido na posição {exc.start}). "
+            "Salve o arquivo em UTF-8."
+        ) from exc
+    return normalize_text(raw)
 
 
 @dataclass
@@ -82,7 +116,7 @@ class PreprocessConfig:
     @staticmethod
     def load_stopwords(path: Path) -> frozenset[str]:
         words = set()
-        for line in _read_config(path).splitlines():
+        for line in read_config_text(path).splitlines():
             w = line.strip().lower()
             if w and not w.startswith("#"):
                 words.add(w)
@@ -96,7 +130,7 @@ class PreprocessConfig:
         Arquivo vazio devolve dicionário vazio.
         """
         out: dict[str, str] = {}
-        lines = _read_config(path).splitlines()
+        lines = read_config_text(path).splitlines()
         if not lines:
             return out
         delimiter = next((d for d in SYNONYM_DELIMITERS if d in lines[0]), ",")
@@ -116,7 +150,7 @@ class PreprocessConfig:
         imediato' casa com os tokens pós, operatório e imediato.
         """
         out: dict[tuple[str, ...], str] = {}
-        for line in _read_config(path).splitlines():
+        for line in read_config_text(path).splitlines():
             line = line.strip().lower()
             if not line or line.startswith("#"):
                 continue

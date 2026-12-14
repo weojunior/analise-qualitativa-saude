@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import unicodedata
+
 import pytest
 
 from labiialex_pipeline.corpus import Uci
-from labiialex_pipeline.kwic import DEFAULT_WINDOW, concordance
+from labiialex_pipeline.kwic import (
+    DEFAULT_WINDOW,
+    concordance,
+    kwic_file_name,
+    query_file_stem,
+)
 from labiialex_pipeline.lexique import Lexique
 from labiialex_pipeline.preprocess import PreprocessConfig, Preprocessor
 
@@ -220,13 +227,33 @@ def test_concordance_matches_the_multiword_expression_as_one_form(
 # ----------------------------------------------- D18: modo inválido na API
 
 
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception,
-    reason="D18: modo desconhecido cai calado no ramo exato, sem ValueError",
-)
 def test_concordance_with_unknown_mode_raises_value_error(
     ucis: list[Uci], processor: Preprocessor,
 ) -> None:
     # Act
     with pytest.raises(ValueError, match="lema"):
         concordance(ucis, processor, "filho", mode="lema")
+
+
+# ------------------------------------------------- D14: nome do arquivo
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        (unicodedata.normalize("NFD", "alimentação"), "alimentação"),
+        ("plano de saúde", "plano_de_saúde"),
+        ("dor/abdominal", "dor_abdominal"),
+    ],
+    ids=["nfd-vira-nfc", "espacos", "barra"],
+)
+def test_query_file_stem_is_the_query_in_nfc_with_safe_characters(
+    query: str, expected: str,
+) -> None:
+    # Act / Assert
+    assert query_file_stem(query) == expected
+
+
+def test_kwic_file_name_has_the_query_and_the_mode() -> None:
+    # Act / Assert
+    assert kwic_file_name("comida", "exact") == "kwic_comida_exact.csv"

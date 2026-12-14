@@ -1,3 +1,4 @@
+# Requisitos: RNF-08
 """Testes do run_sentiment.py: léxico do usuário (--lexicon)."""
 
 from __future__ import annotations
@@ -129,7 +130,7 @@ def test_load_extra_lexicon_moves_a_negative_seed_term_to_positive(
 
 @pytest.mark.xfail(
     strict=True, raises=AssertionError,
-    reason="D10: neu cai no ramo neg e a semente positiva fica",
+    reason="D10: neu não tira o termo da semente positiva",
 )
 def test_load_extra_lexicon_neutral_removes_the_term_from_both_sets(
     tmp_path: Path, processor: Preprocessor,
@@ -148,10 +149,6 @@ def test_load_extra_lexicon_neutral_removes_the_term_from_both_sets(
 # -------------------------------------- D11: separador e polaridade desconhecida
 
 
-@pytest.mark.xfail(
-    strict=True, raises=KeyError,
-    reason="D11: o léxico só lê vírgula (ponto e vírgula e tab dão KeyError)",
-)
 @pytest.mark.parametrize("separator", [";", "\t"], ids=["ponto-e-virgula", "tab"])
 def test_load_extra_lexicon_detects_the_separator(
     tmp_path: Path, processor: Preprocessor, separator: str,
@@ -170,14 +167,11 @@ def test_load_extra_lexicon_detects_the_separator(
     assert "filho" in negative
 
 
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception,
-    reason="D11: polaridade desconhecida (+, -) é ignorada sem erro nem aviso",
-)
 @pytest.mark.parametrize("polarity", ["+", "-", "talvez"])
 def test_load_extra_lexicon_unknown_polarity_raises_with_the_line_number(
     tmp_path: Path, processor: Preprocessor, polarity: str,
 ) -> None:
+    """RNF-08 polaridade desconhecida para com o número da linha."""
     # Arrange: a linha 1 é o cabeçalho e a linha 2 traz a polaridade inválida
     path = _write_lexicon(tmp_path, f"forma,polaridade\nsonda,{polarity}\n")
 
@@ -187,6 +181,31 @@ def test_load_extra_lexicon_unknown_polarity_raises_with_the_line_number(
 
     # Assert
     assert isinstance(caught.value, errors.ConfigError)
+
+
+def test_load_extra_lexicon_neutral_term_enters_neither_set(
+    tmp_path: Path, processor: Preprocessor,
+) -> None:
+    # Arrange: "sonda" não é semente
+    path = _write_lexicon(tmp_path, "forma,polaridade\nsonda,NEU\n")
+
+    # Act
+    positive, negative = run_sentiment.load_extra_lexicon(path, processor)
+
+    # Assert
+    assert (positive, negative) == (SEED_POSITIVE, SEED_NEGATIVE)
+
+
+def test_load_extra_lexicon_without_the_polarity_column_raises_config_error(
+    tmp_path: Path, processor: Preprocessor,
+) -> None:
+    """RNF-08 léxico sem a coluna polaridade para com ConfigError."""
+    # Arrange
+    path = _write_lexicon(tmp_path, "forma;valor\nsonda;pos\n")
+
+    # Act / Assert
+    with pytest.raises(errors.ConfigError, match="polaridade"):
+        run_sentiment.load_extra_lexicon(path, processor)
 
 
 # --------------------------------------------------------------- main(): níveis

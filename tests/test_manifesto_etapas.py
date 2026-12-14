@@ -13,6 +13,7 @@ import json
 import shutil
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 from types import ModuleType
 
@@ -210,11 +211,62 @@ def test_kwic_grava_um_manifesto_por_termo(
 
     # Assert
     dados = _conferir(
-        preparada / "kwic" / "manifesto_kwic_comida.json", "kwic",
+        preparada / "kwic" / "manifesto_kwic_comida_lemma.json", "kwic",
         {"query": "comida", "mode": "lemma", "window": 6},
     )
     assert dados["parametros"]["max"] == 40
-    assert (preparada / "kwic" / "manifesto_kwic_dor_de_cabeça.json").is_file()
+    assert (preparada / "kwic" / "manifesto_kwic_dor_de_cabeça_lemma.json").is_file()
+
+
+def test_kwic_nos_dois_modos_grava_um_manifesto_por_modo(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 O modo exato não sobrescreve o manifesto do modo lema."""
+    # Act
+    for modo in ("lemma", "exact"):
+        assert _rodar(run_kwic, monkeypatch, "--prepared", str(preparada),
+                      "--query", "comida", "--mode", modo) == 0
+
+    # Assert
+    nomes = sorted(p.name for p in (preparada / "kwic").glob("manifesto_*.json"))
+    assert nomes == [
+        "manifesto_kwic_comida_exact.json", "manifesto_kwic_comida_lemma.json",
+    ]
+    exato = _ler(preparada / "kwic" / "manifesto_kwic_comida_exact.json")
+    assert exato["parametros"]["mode"] == "exact"
+
+
+def test_kwic_com_a_consulta_em_nfd_e_nfc_grava_um_manifesto_so(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 A consulta em NFD cai no mesmo manifesto da consulta em NFC."""
+    # Act
+    for forma in ("NFC", "NFD"):
+        consulta = unicodedata.normalize(forma, "alimentação")
+        assert _rodar(run_kwic, monkeypatch, "--prepared", str(preparada),
+                      "--query", consulta) == 0
+
+    # Assert
+    nomes = [p.name for p in (preparada / "kwic").glob("manifesto_*.json")]
+    assert [unicodedata.normalize("NFC", n) for n in nomes] == [
+        "manifesto_kwic_alimentação_lemma.json",
+    ]
+    assert nomes == [unicodedata.normalize("NFC", nomes[0])]
+
+
+def test_wordtree_com_a_consulta_em_nfd_e_nfc_grava_um_manifesto_so(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 A árvore de palavras em NFD cai no mesmo manifesto da em NFC."""
+    # Act
+    for forma in ("NFC", "NFD"):
+        consulta = unicodedata.normalize(forma, "alimentação")
+        assert _rodar(run_extras, monkeypatch, "--prepared", str(preparada),
+                      "--what", "wordtree", "--query", consulta) == 0
+
+    # Assert
+    nomes = [p.name for p in (preparada / "extras").glob("manifesto_*.json")]
+    assert nomes == ["manifesto_extras_wordtree_alimentação_right.json"]
 
 
 def test_saturation_grava_o_manifesto(
@@ -233,7 +285,7 @@ def test_sentiment_grava_o_manifesto_com_o_lexico_extra(
 ) -> None:
     # Arrange
     lexico = tmp_path / "meu_lexico.csv"
-    lexico.write_text("forma,polaridade\nbom,p\nruim,n\n", encoding="utf-8")
+    lexico.write_text("forma,polaridade\nbom,pos\nruim,neg\n", encoding="utf-8")
 
     # Act
     codigo = _rodar(run_sentiment, monkeypatch, "--prepared", str(preparada),
@@ -283,9 +335,9 @@ def test_etapa_com_lexique_trocado_avisa_no_console_e_no_manifesto(
 
     # Assert
     saida = capsys.readouterr().out
-    dados = _ler(preparada / "kwic" / "manifesto_kwic_comida.json")
+    dados = _ler(preparada / "kwic" / "manifesto_kwic_comida_lemma.json")
     assert codigo == 0
-    assert (preparada / "kwic" / "kwic_comida.csv").is_file()
+    assert (preparada / "kwic" / "kwic_comida_lemma.csv").is_file()
     assert len(dados["avisos"]) == 1
     assert f">>> AVISO: {dados['avisos'][0]}" in saida
     assert "difere" in dados["avisos"][0]
@@ -348,7 +400,7 @@ def test_etapa_em_pasta_preparada_antiga_avisa_do_manifesto_ausente(
                     "--query", "comida")
 
     # Assert
-    avisos = _ler(preparada / "kwic" / "manifesto_kwic_comida.json")["avisos"]
+    avisos = _ler(preparada / "kwic" / "manifesto_kwic_comida_lemma.json")["avisos"]
     assert codigo == 0
     assert len(avisos) == 1
     assert manifesto.NOME_MANIFESTO_PREPARACAO in avisos[0]
@@ -395,7 +447,7 @@ def _emocoes_falso(monkeypatch: pytest.MonkeyPatch) -> None:
         (run_labbe, [], "labbe/labbe_distance.csv"),
         (run_emotions, [], "emotions/emotions_overall.csv"),
         (run_extras, ["--what", "wordcloud"], "extras/wordcloud.png"),
-        (run_kwic, ["--query", "comida"], "kwic/kwic_comida.csv"),
+        (run_kwic, ["--query", "comida"], "kwic/kwic_comida_lemma.csv"),
         (run_saturation, ["--runs", "2"], "saturation/saturation_summary.json"),
         (run_sentiment, [], "sentiment/sentiment_uci.csv"),
     ],

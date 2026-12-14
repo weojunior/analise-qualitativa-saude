@@ -45,7 +45,9 @@ from typing import Any
 
 import run_doctor
 from labiialex_pipeline import manifesto
+from labiialex_pipeline.argtypes import positive_int
 from labiialex_pipeline.errors import ManifestoError
+from labiialex_pipeline.kwic import DEFAULT_KWIC_MODE, kwic_variant
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
@@ -128,7 +130,8 @@ def manifesto_da_etapa(passo: str) -> tuple[str, str | None] | None:
         quando o passo não grava manifesto (o relatório).
     """
     if passo.startswith(PREFIXO_KWIC):
-        return "kwic", passo.removeprefix(PREFIXO_KWIC)
+        termo = passo.removeprefix(PREFIXO_KWIC)
+        return "kwic", kwic_variant(termo, DEFAULT_KWIC_MODE)
     return MANIFESTO_DO_PASSO.get(passo)
 
 
@@ -163,6 +166,7 @@ def gravar_manifesto_da_rodada(
 
 def run_preflight(
     corpus: str, out: str, doctor: ModuleType, preflight: ModuleType,
+    config_files: dict[str, str] | None = None,
 ) -> tuple[bool, dict[str, Any]]:
     """Confere o ambiente antes do estudo: diagnóstico e paridade com o R.
 
@@ -171,6 +175,8 @@ def run_preflight(
         out: pasta de saída do estudo.
         doctor: módulo labiialex_pipeline/doctor.py.
         preflight: módulo labiialex_pipeline/preflight.py.
+        config_files: arquivos de configuração do estudo (stopwords,
+            sinônimos, expressões), pela opção sem os hifens.
 
     Returns:
         Se o estudo pode começar e o registro da checagem. O estudo para com
@@ -179,7 +185,7 @@ def run_preflight(
     """
     print(f"\n=== {CHECK_TITLE} ===", flush=True)
     try:
-        checks = doctor.run_checks(corpus=corpus, out=out)
+        checks = doctor.run_checks(corpus=corpus, out=out, **(config_files or {}))
         with tempfile.TemporaryDirectory() as work_dir:
             parity = preflight.run_parity(Path(work_dir))
     except OSError as exc:
@@ -214,17 +220,20 @@ def main() -> int:
     p.add_argument("--corpus", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--lang", default="pt")
-    p.add_argument("--uce-size", type=int, default=40)
-    p.add_argument("--min-freq", type=int, default=3)
+    p.add_argument("--uce-size", type=positive_int, default=40)
+    p.add_argument("--min-freq", type=positive_int, default=3)
+    p.add_argument("--text-column", default=None,
+                   help="coluna de texto das planilhas (.csv/.xlsx); automática "
+                        "se omitida")
     p.add_argument("--stopwords", default=None)
     p.add_argument("--synonyms", default=None)
     p.add_argument("--expressions", default=None)
-    p.add_argument("--n-classes", type=int, default=4)
+    p.add_argument("--n-classes", type=positive_int, default=4)
     p.add_argument("--selecao", choices=SELECTION_MODES, default=DEFAULT_SELECTION,
                    help="classes da CHD: k (as de --n-classes, padrão) ou iramuteq "
                         "(seleção do modo padrão do IRaMuTeQ)")
-    p.add_argument("--top", type=int, default=60, help="formas na similitude")
-    p.add_argument("--k", type=int, default=4, help="tópicos do LDA")
+    p.add_argument("--top", type=positive_int, default=60, help="formas na similitude")
+    p.add_argument("--k", type=positive_int, default=4, help="tópicos do LDA")
     p.add_argument("--kwic", default="", help="termos para KWIC, separados por vírgula")
     p.add_argument("--anon-prefix", default=None,
                    help="prefixo dos marcadores de anonimização a ignorar (ex.: anon)")
@@ -243,8 +252,14 @@ def main() -> int:
             datetime.now().astimezone(), platform.python_version(),
         )
     else:
+        config_files = {
+            option: getattr(args, option)
+            for option, _ in run_doctor.CONFIG_FILE_OPTIONS
+            if getattr(args, option)
+        }
         ok, record = run_preflight(
             args.corpus, args.out, run_doctor.load_doctor(), preflight,
+            config_files,
         )
         if not ok:
             return 1
@@ -257,7 +272,8 @@ def main() -> int:
 
     prep_args = ["--corpus", args.corpus, "--out", args.out, "--lang", args.lang,
                  "--uce-size", str(args.uce_size), "--min-freq", str(args.min_freq)]
-    for flag, val in (("--stopwords", args.stopwords), ("--synonyms", args.synonyms),
+    for flag, val in (("--text-column", args.text_column),
+                      ("--stopwords", args.stopwords), ("--synonyms", args.synonyms),
                       ("--expressions", args.expressions), ("--anon-prefix", args.anon_prefix),
                       ("--drop-speakers", args.drop_speakers)):
         if val:

@@ -1,3 +1,4 @@
+# Requisitos: RNF-08
 """Testes do run_chd.py: Rscripts, referência R ausente, CHD sem divisão,
 seleção de classes do IRaMuTeQ e linha de UCEs classificadas."""
 
@@ -576,3 +577,29 @@ def test_main_in_iramuteq_mode_has_no_requested_classes_warning(
     # Assert
     assert not any(w.startswith("Atingiu")
                    for w in _comparison(tmp_path)["warnings"])
+
+
+@pytest.mark.parametrize(
+    ("opcao", "valor"),
+    [("--n-classes", "0"), ("--nbcl-p1", "abc"), ("--mincl", "-1"),
+     ("--min-class-size", "-1")],
+)
+def test_main_with_invalid_number_stops_at_argparse(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], opcao: str, valor: str,
+) -> None:
+    """RNF-08 número fora do intervalo para no argparse, com código 2."""
+    # Arrange
+    monkeypatch.setattr(sys, "argv", [
+        "run_chd.py", "--prepared", str(tmp_path / "nao_existe"), opcao, valor,
+    ])
+
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        run_chd.main()
+
+    # Assert
+    err = capsys.readouterr().err
+    assert stop.value.code == 2
+    assert opcao in err
+    assert "Traceback" not in err

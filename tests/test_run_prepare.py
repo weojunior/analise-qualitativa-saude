@@ -1,4 +1,4 @@
-# Requisitos: RNF-06, RN-10, RN-11
+# Requisitos: RNF-06, RN-10, RN-11, RNF-07, RNF-08
 """Testes do run_prepare.py: as saídas, o prepared.json e o manifesto.
 
 Usa o dicionário e o corpus sintéticos de ``tests/fixtures/lema``, copiados
@@ -13,11 +13,14 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
+import run_extras
 import run_kwic
 import run_prepare
+import run_sentiment
 from labiialex_pipeline import manifesto
 from labiialex_pipeline.errors import ManifestoError, PipelineError
 
@@ -323,10 +326,6 @@ def test_run_prepare_text_column_escolhe_a_coluna_de_texto_da_planilha(
     assert "barulho" not in formas
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D2: a coluna de texto não vai para o prepared.json e o KWIC relê outra",
-)
 @pytest.mark.parametrize(
     ("termo", "esperado"), [("comida", True), ("barulho", False)],
     ids=["palavra-do-depoimento", "palavra-da-observacao"],
@@ -335,6 +334,7 @@ def test_kwic_depois_da_preparacao_le_a_coluna_de_texto_escolhida(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], termo: str, esperado: bool,
 ) -> None:
+    """RNF-07 o KWIC relê a planilha pela coluna da preparação."""
     # Arrange
     _preparar(tmp_path, monkeypatch, _planilha(tmp_path),
               "--text-column", "depoimento")
@@ -352,14 +352,11 @@ def test_kwic_depois_da_preparacao_le_a_coluna_de_texto_escolhida(
     assert (_ocorrencias(capsys.readouterr().out) > 0) is esperado
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D2: o corpus mudado depois da preparação não gera aviso",
-)
 def test_kwic_avisa_quando_um_arquivo_do_corpus_mudou_depois_da_preparacao(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-07 o KWIC avisa o arquivo mudado e segue."""
     # Arrange
     saida = _rodar(tmp_path, monkeypatch)
     corpus = tmp_path / "corpus"
@@ -383,10 +380,6 @@ def test_kwic_avisa_quando_um_arquivo_do_corpus_mudou_depois_da_preparacao(
 # --------------------------------------------- D17: erro esperado sem traceback
 
 
-@pytest.mark.xfail(
-    strict=True, raises=(PipelineError, FileNotFoundError),
-    reason="D17: erro de configuração ou de corpus sai como traceback",
-)
 @pytest.mark.parametrize(
     "caso", ["corpus-inexistente", "dicionario-sem-lexico", "expressoes-inexistente"],
 )
@@ -394,6 +387,7 @@ def test_run_prepare_com_entrada_invalida_sai_com_erro_e_codigo_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], caso: str,
 ) -> None:
+    """RNF-08 entrada inválida sai com ERRO e código 2."""
     # Arrange
     dicionario = _copiar_dicionario(tmp_path)
     corpus = tmp_path / "corpus"
@@ -421,14 +415,11 @@ def test_run_prepare_com_entrada_invalida_sai_com_erro_e_codigo_2(
     assert "Traceback" not in captured.err + captured.out
 
 
-@pytest.mark.xfail(
-    strict=True, raises=PipelineError,
-    reason="D17: o KWIC com o corpus apagado sai como traceback",
-)
 def test_kwic_com_o_corpus_apagado_sai_com_erro_e_codigo_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-08 corpus apagado sai com ERRO e código 2."""
     # Arrange
     saida = _rodar(tmp_path, monkeypatch)
     shutil.rmtree(tmp_path / "corpus")
@@ -450,10 +441,6 @@ def test_kwic_com_o_corpus_apagado_sai_com_erro_e_codigo_2(
 # ------------------------------------------------- D18: argumento inválido
 
 
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception,
-    reason="D18: --uce-size, --min-freq e --min-token-len inválidos passam sem erro",
-)
 @pytest.mark.parametrize(
     ("opcao", "valor"),
     [
@@ -466,6 +453,7 @@ def test_run_prepare_com_numero_invalido_para_no_argparse(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], opcao: str, valor: str,
 ) -> None:
+    """RNF-08 número inválido para no argparse."""
     # Act
     with pytest.raises(SystemExit) as parada:
         _rodar(tmp_path, monkeypatch, opcao, valor)
@@ -473,3 +461,61 @@ def test_run_prepare_com_numero_invalido_para_no_argparse(
     # Assert
     assert parada.value.code == 2
     assert opcao in capsys.readouterr().err
+
+
+def test_run_prepare_grava_a_coluna_de_texto_e_o_hash_de_cada_arquivo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-07 o prepared.json grava a coluna e os hashes."""
+    # Arrange
+    corpus = _planilha(tmp_path)
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus, "--text-column", "depoimento")
+
+    # Assert
+    info = _json(tmp_path / "saida" / "prepared.json")
+    assert info["text_column"] == "depoimento"
+    assert info["corpus_sha256"] == {
+        "planilha.csv": manifesto.sha256_arquivo(corpus / "planilha.csv"),
+    }
+
+
+def test_run_prepare_sem_text_column_grava_null(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-07 sem --text-column a coluna fica null."""
+    # Act
+    saida = _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    info = _json(saida / "prepared.json")
+    assert info["text_column"] is None
+    assert len(info["corpus_sha256"]) == N_ARQUIVOS_DO_CORPUS
+
+
+@pytest.mark.parametrize("script", [run_sentiment, run_extras],
+                         ids=["sentimento", "complementares"])
+def test_etapas_que_releem_o_corpus_avisam_quando_ele_mudou(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], script: ModuleType,
+) -> None:
+    """RNF-07 sentimento e complementares avisam o corpus mudado."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    arquivo = next((tmp_path / "corpus").glob("*.txt"))
+    arquivo.write_text("outra coisa inteira\n", encoding="utf-8")
+    capsys.readouterr()
+    extras = ["--what", "ngrams"] if script is run_extras else []
+    monkeypatch.setattr(sys, "argv", [
+        f"{script.__name__}.py", "--prepared", str(saida), *extras,
+    ])
+
+    # Act
+    codigo = script.main()
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if ">>> AVISO" in linha and arquivo.name in linha]
+    assert codigo == 0
+    assert len(avisos) == 1

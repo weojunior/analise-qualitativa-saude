@@ -167,18 +167,20 @@ def test_load_malformed_lexique_raises_lexique_error(tmp_path: Path) -> None:
         Lexique.load(folder)
 
 
-def test_load_key_cfg_without_keys_section_uses_family_fallback(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    "key_cfg", ["[OUTRA]\nnom = 2\n", "[KEYS]\nnom = um\n"],
+    ids=["sem-secao-keys", "sem-chave-inteira"],
+)
+def test_load_key_cfg_without_keys_raises_lexique_error(
+    tmp_path: Path, key_cfg: str,
 ) -> None:
+    """RN-11 Sem chave, todo tipo teria a chave 0 e nenhuma forma seria ativa."""
     # Arrange
-    folder = _write_dictionaries(tmp_path / "dic", key_cfg="[OUTRA]\nnom = 2\n")
+    folder = _write_dictionaries(tmp_path / "dic", key_cfg=key_cfg)
 
-    # Act
-    lexique = Lexique.load(folder)
-
-    # Assert
-    assert lexique.lookup("criança").key == 1
-    assert lexique.lookup("a").key == 2
+    # Act / Assert
+    with pytest.raises(LexiqueError, match=r"\[KEYS\]"):
+        Lexique.load(folder)
 
 
 def test_load_without_key_cfg_raises_lexique_error(tmp_path: Path) -> None:
@@ -199,18 +201,20 @@ def test_load_without_key_cfg_raises_lexique_error(tmp_path: Path) -> None:
         ("criança", 1),
         ("comeu", 1),
         ("a", 2),
-        ("e", 2),
+        ("e", 0),
         ("dois", 2),
-        ("que", 2),
-        ("bonito", 1),
+        ("que", 0),
+        ("bonito", 0),
         ("covid", 1),
     ],
-    ids=["nom", "ver", "art_def", "conj-alias-con", "adj_num", "pro_int-familia",
-         "adj-com-espaco", "desconhecida"],
+    ids=["nom", "ver", "art_def", "conj-fora-do-key-cfg", "adj_num",
+         "pro_int-fora-do-key-cfg", "adj-com-espaco-fora-do-key-cfg",
+         "desconhecida"],
 )
-def test_lookup_key_follows_key_cfg_and_fallback(
+def test_lookup_key_follows_key_cfg(
     lexique: Lexique, form: str, expected_key: int
 ) -> None:
+    """RN-11 O tipo fora do key.cfg tem a chave 0, sem alias nem família."""
     # Act
     entry = lexique.lookup(form)
 
@@ -234,28 +238,19 @@ def test_lookup_is_case_sensitive(lexique: Lexique) -> None:
 
 
 @pytest.mark.parametrize(
-    ("typ", "expected_key"),
-    [
-        ("adj_num", 1),
-        ("sw", 1),
-        ("adj_dem", 1),
-        ("num", 1),
-        ("conj", 2),
-        ("pro_int", 2),
-        ("adv_sup", 2),
-        ("ono", 2),
-        ("xyz", 1),
-    ],
+    "typ", ["nom", "adj_num", "sw", "conj", "pro_int", "xyz"],
 )
-def test_lookup_without_keys_classifies_by_family(typ: str, expected_key: int) -> None:
-    # Arrange: dicionário de chaves vazio, como no construtor sem key.cfg
+def test_lookup_without_keys_gives_key_zero_to_every_type(typ: str) -> None:
+    """RN-11 Sem chaves no construtor, nenhum tipo é ativo nem suplementar."""
+    # Arrange
     lexique = Lexique({"forma": ("forma", typ)}, {}, {})
 
     # Act
     entry = lexique.lookup("forma")
 
     # Assert
-    assert entry.key == expected_key
+    assert entry.key == 0
+    assert entry.is_active is False
 
 
 # --------------------------------------------------------------- expressões
@@ -385,10 +380,6 @@ def test_load_expression_phrase_matches_tokens(
 # ------------------------------------------ D23: tipo ausente do key.cfg
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D23: tipo fora do key.cfg recebe a chave da família, e não a chave 0",
-)
 @pytest.mark.parametrize(
     "typ", ["conj", "pro_int", "adj ", "tipox"],
     ids=["conj-alias", "pro_int-familia", "adj-com-espaco", "tipo-desconhecido"],

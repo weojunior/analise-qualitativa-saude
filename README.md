@@ -109,6 +109,16 @@ contagem de arquivos por formato, sem abrir o conteúdo. Sem `--corpus`, os
 leitores opcionais (.pdf, .odt, .xlsx) ficam como NÃO VERIFICADO. Sem `--out`, a
 pasta de saída não é conferida.
 
+Os arquivos de configuração do estudo entram com `--stopwords`, `--synonyms` e
+`--expressions`, como na preparação. O diagnóstico confere neles o que confere
+no `config_med`: arquivo ausente, RTF e bytes fora do UTF-8 dão FALHA, e o
+arquivo de sinônimos ganha um AVISO por ciclo. O `run_all.py` repassa esses
+arquivos à checagem.
+
+```
+$PY run_doctor.py --corpus meu_corpus --stopwords minhas_stopwords.txt
+```
+
 Com `--paridade`, o diagnóstico também refaz as saídas do `ca` e do
 `textometry` com o R deste computador e compara com as gravadas em
 `tests/fixtures/synth`. É a única opção que grava arquivo, numa pasta
@@ -230,11 +240,18 @@ Na preparação (`run_prepare.py`):
 - `--stopwords arq.txt` lista própria de palavras a ignorar (uma por linha)
 - `--synonyms arq.csv` unificar variantes (`variante,canonico`; ex.: medicamento→remédio).
   As formas de um ciclo (medicamento→remédio→medicamento) ficam separadas, e o
-  `run_doctor.py` avisa quando o `config_med/synonyms.csv` tem um.
+  `run_doctor.py` avisa quando o `config_med/synonyms.csv` ou o arquivo de
+  `--synonyms` tem um.
 - `--expressions arq.txt` preservar expressões multipalavra (ex.: `dor abdominal`)
 - `--no-adverbs` tratar advérbios como suplementares
 - `--unknown-supplementary` ignorar formas fora do léxico
 - `--min-token-len N` tamanho mínimo de token
+- Arquivo de stopwords, sinônimos ou expressões ausente, em RTF (o formato que
+  o TextEdit grava) ou com bytes fora do UTF-8 para a preparação com "ERRO: ..."
+  no stderr e código 2. Crie esses arquivos no VS Code ou no `nano`.
+- `--text-column` escolhe a coluna de texto das planilhas. A coluna fica no
+  `prepared.json`, e KWIC, sentimento, LDA, emoções e complementares releem a
+  planilha por ela.
 - O filtro de turnos vem ligado e tira as falas de moderador, mediador,
   palestrante, entrevistador, facilitador, pesquisador, coordenador e
   apresentador. `--drop-speakers` troca a lista (nomes separados por vírgula,
@@ -275,7 +292,31 @@ Na CHD (`run_chd.py`):
 - A mesma configuração de pré-processamento da preparação é reusada em KWIC,
   sentimento, LDA e extras (consistência garantida).
 
+No KWIC (`run_kwic.py`), o CSV se chama `kwic_<consulta>_<modo>.csv`, com a
+consulta em NFC e o modo `lemma` ou `exact`, e os dois modos da mesma consulta
+gravam arquivos separados. A árvore de palavras grava
+`wordtree_<consulta>_<direção>.txt`, também com a consulta em NFC. A variável do
+corpus com o nome de uma coluna do KWIC (`uci_id`, `esquerda`, `palavra` ou
+`direita`) entra no CSV como `var_<nome>`.
+
+No sentimento (`run_sentiment.py`), o `--lexicon` é um CSV com as colunas
+`forma` e `polaridade`. O separador (tab, ponto e vírgula ou vírgula) sai da
+primeira linha. A polaridade é `pos`, `neg` ou `neu`, e o `neu` não entra em
+nenhum dos dois conjuntos. Outra polaridade para com "ERRO: ..." e o número da
+linha. O termo do usuário só acrescenta à semente e não troca a polaridade de
+um termo dela.
+
 Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre sementes.
+A saída do R da rodada anterior (`lda_topics_r.csv`, `lda_ktuning.csv` e
+`lda_ktuning.png`) é apagada antes de chamar o R. Se o R falha ou não grava a
+saída, o console avisa com `>>>` e a comparação com o R e o `--ktuning` ficam
+de fora da rodada.
+
+Número inválido na linha de comando (`--uce-size 0`, `--min-freq 0`,
+`--window -1`, `--n 0`) para no `argparse`, com o nome da opção e código 2.
+Erro esperado do pipeline (corpus que sumiu, dicionário sem léxico, arquivo de
+configuração inválido) termina cada script com "ERRO: ..." no stderr e
+código 2, sem traceback. As emoções seguem com código 3 para a falha do R.
 
 ## Segmentação em UCEs (Parte 1)
 
@@ -362,15 +403,17 @@ suplementares dele passam a ativas (antes eram suplementares). Isso vale também
 com `--unknown-supplementary`: a grafia desconhecida sai da análise, mas ainda
 decide o estado do lema (o IRaMuTeQ não tem essa opção).
 
-Duas diferenças com o IRaMuTeQ ficam como estavam:
+A classe ausente do `key.cfg` tem a chave 0, como o act 0 do IRaMuTeQ 0.8a7
+(`parse_active`, corpus.py:755-768): a forma não é ativa nem suplementar, fica
+fora da matriz e segue contando nas ocorrências. O nome da classe vale como
+está no léxico, sem alias nem família. No dicionário padrão são três classes:
+`conj` (17 formas) e `pro_int` (1 forma), que já eram suplementares, e `adj `
+com espaço no fim (35 formas, 10 lemas), que eram ativas e saem da análise. O
+`key.cfg` sem a seção `[KEYS]` para a preparação com erro.
 
-- Classe ausente do `key.cfg`: o IRaMuTeQ dá act 0, e a forma fica fora da
-  análise. O pipeline segue o fallback por família de `Lexique._resolve_key`.
-  No dicionário padrão são três classes: `conj` (17 formas, suplementar pelo
-  alias `con`), `pro_int` (1 forma, suplementar pela família `pro`) e `adj `
-  com espaço no fim (35 formas, ativa pela família `adj`).
-- Forma fora do dicionário: o IRaMuTeQ dá a classe `nr`, e o pipeline dá `nom`.
-  Com o `key.cfg` padrão as duas são ativas.
+Uma diferença com o IRaMuTeQ fica como estava: a forma fora do dicionário
+recebe a classe `nr` no IRaMuTeQ e `nom` no pipeline. Com o `key.cfg` padrão as
+duas são ativas.
 
 ## Seleção de classes da CHD (Parte 2)
 
@@ -397,7 +440,8 @@ O padrão do `reinert.cfg` do IRaMuTeQ é outro: `classif_mode = 1`,
   terminal. As UCEs das demais vão para a classe 0 do `chd_classes.csv`.
 - As formas características e os segmentos típicos saem só das UCEs
   classificadas. As classes são numeradas por tamanho, e o dendrograma mostra
-  só as selecionadas.
+  só as selecionadas. O eixo vertical do dendrograma numera as divisões pela
+  ordem, com 1 na raiz, no topo.
 - Onde a CHD não completa as divisões, vale a regra da CHD (a classe não é
   dividida e o console avisa), e um segundo aviso diz que o IRaMuTeQ não teria
   resultado, porque o `CHD.R` para com erro nesse ponto. Com 9 divisões, isso
@@ -594,7 +638,9 @@ ela foi pulada.
 Depois da checagem, o comando roda todas as etapas e gera
 `output/ESTUDO/report.html` (relatório único com as figuras embutidas). A
 opção `--selecao iramuteq` passa ao `run_chd.py` e troca as classes de
-`--n-classes` pela seleção do IRaMuTeQ. Cada
+`--n-classes` pela seleção do IRaMuTeQ. A opção `--text-column` passa ao
+`run_prepare.py` a coluna de texto das planilhas, e `--stopwords`, `--synonyms`
+e `--expressions` passam à preparação e à checagem. Cada
 etapa que falhar é registrada em `ESTUDO/logs/` e o
 fluxo continua. Se alguma etapa falhou, o comando termina com código 1. A
 distância de Labbé exige uma variável de grupo no metadata com pelo menos dois
@@ -631,8 +677,8 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3` e `wordtree_<termo>_<direção>`. |
-| `kwic/manifesto_kwic_<termo>.json` | Um por termo do `run_kwic.py`, com o termo escrito como nome de arquivo. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3` e `wordtree_<termo>_<direção>`, com o termo em NFC. |
+| `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
 manifesto não puder ser gravado ou um arquivo não puder ser lido para o hash, a
@@ -706,6 +752,18 @@ dicionário em uso. O `checagem_ambiente.json` não muda com o aviso.
 
 O `report.html` ganha uma linha, logo depois da linha da checagem, que aponta
 os manifestos e traz o hash normalizado do `lexique` da preparação.
+
+### Aviso quando o corpus muda
+
+A preparação grava no `prepared.json` o SHA-256 de cada arquivo do corpus
+(`corpus_sha256`) e a coluna de texto das planilhas (`text_column`, `null` na
+escolha automática). KWIC, sentimento, LDA, emoções e complementares releem o
+corpus e comparam os hashes. Se um arquivo foi alterado, acrescentado ou
+removido depois da preparação, a etapa escreve uma linha `>>> AVISO` com os
+nomes dos arquivos e segue com o corpus de agora. As etapas que só leem a
+matriz (CHD, AFC, similitude) seguem com o corpus da preparação. Para tirar o
+aviso, refaça a preparação. Pasta preparada por versão anterior, sem os
+hashes, não gera aviso.
 
 ## Anonimização
 
@@ -797,7 +855,9 @@ aparecem como pulados quando o pacote falta.
   com o texto.
 - O prefixo de anonimização não descarta mais palavras do léxico
   ("anonimato").
-- Classificação ativo/suplementar robusta (conjunção `conj`/`con` não vaza mais).
+- Classe fora do `key.cfg` com a chave 0 do IRaMuTeQ 0.8a7, nem ativa nem
+  suplementar, no lugar do antigo fallback por família (ver "Estado ativo ou
+  suplementar pelo lema (Parte 1)").
 - Estado ativo ou suplementar decidido pelo lema, pela classe da primeira forma
   dele no corpus, como no IRaMuTeQ 0.8a7 (ver "Estado ativo ou suplementar
   pelo lema (Parte 1)"). Antes, cada forma tinha o estado da própria classe.
@@ -846,8 +906,10 @@ com várias palavras sem número e dois-pontos (fala relatada, ou rótulo como
 As correções das expressões do léxico mudam só corpus em outro idioma
 (`--lang` diferente de `pt`). O estado pelo lema não muda o resultado com o
 dicionário padrão, salvo a forma fora do dicionário com a grafia de um dos 5
-lemas listados na seção dele. Para reproduzir uma análise anterior, rode o
-commit em que ela foi feita.
+lemas listados na seção dele. A chave 0 da classe fora do `key.cfg` tira da
+análise as 35 formas da classe `adj ` do dicionário padrão, e muda o resultado
+só de corpus que tenha uma delas (o `corpus_synth` não tem). Para reproduzir uma
+análise anterior, rode o commit em que ela foi feita.
 
 ## Limitações conhecidas (ler antes de publicar)
 

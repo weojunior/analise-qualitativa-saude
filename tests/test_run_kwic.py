@@ -1,3 +1,4 @@
+# Requisitos: RNF-08
 """Testes do run_kwic.py: CSV de termo com e sem ocorrências."""
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, out: Path, query: str) -> list[str]:
         "--mode", "exact",
     ])
     assert run_kwic.main() == 0
-    csv_path = out / "kwic" / f"kwic_{query}.csv"
+    csv_path = out / "kwic" / f"kwic_{query}_exact.csv"
     return csv_path.read_text(encoding="utf-8").splitlines()
 
 
@@ -220,10 +221,6 @@ def test_main_window_limits_the_context_of_the_csv(
 # ------------------------------------------------ D14: nome do arquivo do CSV
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D14: o nome do CSV sai da consulta crua (NFD vira alimentac_a_o)",
-)
 def test_main_names_the_csv_after_the_query_in_nfc_and_the_mode(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
@@ -240,10 +237,6 @@ def test_main_names_the_csv_after_the_query_in_nfc_and_the_mode(
     assert names == {"kwic_alimentação_lemma.csv"}
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D14: o modo não entra no nome, e --mode exact sobrescreve o lemma",
-)
 def test_main_writes_one_csv_per_mode_of_the_same_query(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
@@ -266,11 +259,6 @@ def test_main_writes_one_csv_per_mode_of_the_same_query(
 # ------------------------------------ D22: variável com nome de coluna do KWIC
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D22: variável com nome de coluna do KWIC repete o cabeçalho "
-           "e perde o valor",
-)
 @pytest.mark.parametrize(
     "name", ["uci_id", "esquerda", "palavra", "direita"],
 )
@@ -292,14 +280,11 @@ def test_main_prefixes_a_variable_named_like_a_kwic_column(
 # ----------------------------------------------- D18: argumento inválido na CLI
 
 
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception,
-    reason="D18: --window negativo passa sem erro (deveria parar no argparse)",
-)
 def test_main_with_negative_window_stops_at_argparse(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-08 janela negativa para no argparse."""
     # Arrange
     out = _make_study(monkeypatch, tmp_path, "a comida chegou fria")
 

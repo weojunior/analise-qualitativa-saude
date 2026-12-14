@@ -143,10 +143,6 @@ def test_force_atlas2_converges_with_one_or_two_nodes_and_no_edges(
     assert np.abs(result.positions).max() <= 1.0 + 1e-12
 
 
-@pytest.mark.xfail(
-    strict=True, raises=ValueError,
-    reason="D19: o grafo sem nós levanta ValueError do numpy (max de vazio)",
-)
 def test_force_atlas2_without_nodes_returns_empty_positions(
     recwarn: pytest.WarningsRecorder,
 ) -> None:

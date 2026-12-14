@@ -72,7 +72,12 @@ def force_atlas2(
 
     Returns:
         As posições normalizadas, as iterações feitas e se o layout convergiu.
+        Sem nós, posições vazias (forma ``(0, 2)``), nenhuma iteração e o
+        layout dado como convergido, porque não há o que mover.
     """
+    if n_nodes == 0:
+        return LayoutResult(positions=np.zeros((0, 2)), iterations=0,
+                            converged=True)
     rng = np.random.RandomState(seed)
     pos = rng.rand(n_nodes, 2) * 2.0 - 1.0
     degree = np.ones(n_nodes)                  # massa do Gephi: grau + 1

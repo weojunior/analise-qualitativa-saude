@@ -32,6 +32,11 @@ conferir.
 $PY run_doctor.py --corpus meu_corpus --out output/estudo
 ```
 
+Se o estudo usa stopwords, sinônimos ou expressões próprios, passe os arquivos
+também ao diagnóstico (`--stopwords`, `--synonyms`, `--expressions`). Arquivo
+em RTF (o formato do TextEdit) ou fora do UTF-8 dá FALHA e para a preparação.
+Crie esses arquivos no VS Code ou no `nano`.
+
 Resolva as linhas FALHA antes de seguir. Um AVISO não impede a análise, mas
 indica uma etapa que roda sem a referência R ou com um recurso a menos. Os
 detalhes estão no README, na seção "Conferir o ambiente antes de analisar".
@@ -155,7 +160,7 @@ padrão 3), `--no-adverbs` (advérbios como suplementares), `--synonyms arq.csv`
 `--keep-all-speakers` (não filtrar turnos, ver adaptação adiante).
 As formas de um ciclo de sinônimos (medicamento→remédio→medicamento) ficam
 separadas. O `run_doctor.py` e a checagem do `run_all.py` avisam quando o
-`config_med/synonyms.csv` tem um.
+`config_med/synonyms.csv` ou o arquivo de `--synonyms` tem um.
 
 ### Qual dicionário foi usado
 
@@ -187,8 +192,9 @@ README.
 Com outro dicionário, a ordem dos documentos pode decidir o estado de um lema
 misto. As stopwords, os sinônimos, as expressões e as opções `--no-adverbs` e
 `--unknown-supplementary` continuam valendo por forma, antes do estado do lema.
-As classes que faltam no `key.cfg` seguem a família da classe, e não ficam fora
-da análise como no IRaMuTeQ. Os detalhes estão no README, seção "Estado ativo
+As classes que faltam no `key.cfg` ficam fora da análise, como no IRaMuTeQ
+(chave 0, nem ativa nem suplementar). No dicionário padrão isso tira 35 formas
+da classe `adj ` (com espaço no fim), que antes eram ativas. Os detalhes estão no README, seção "Estado ativo
 ou suplementar pelo lema (Parte 1)".
 
 ## Passo 3. Rodar a análise
@@ -277,7 +283,9 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   ForceAtlas2 com gravidade na forma da forte (força proporcional à distância do
   nó ao centro), e não a gravidade comum do Gephi.
 - LDA: tópicos no terminal e em `lda/`.
-- KWIC: `kwic/kwic_<palavra>.csv` (contextos de uso).
+- KWIC: `kwic/kwic_<palavra>_<modo>.csv` (contextos de uso), com a palavra em
+  NFC e o modo `lemma` ou `exact`. Uma variável do corpus com o nome de uma
+  coluna do KWIC sai como `var_<nome>`.
 - Emoções: `emotions/`. O R só exporta o léxico NRC em português do syuzhet
   1.0.7, e a contagem é do Python, por ocorrência: cada token que casa soma 1
   em cada emoção da entrada, e a palavra repetida conta de novo. O casamento é
@@ -359,7 +367,11 @@ sozinho não reproduz a rodada.
 - Cada domínio tem o seu ruído: mantenha uma lista de stopwords por projeto
   (copie `config_med/stopwords.txt` e adapte).
 - Planilhas: aponte a coluna de texto com `--text-column NOME` se a detecção
-  automática não acertar.
+  automática não acertar (no `run_prepare.py` ou no `run_all.py`). A coluna fica
+  no `prepared.json`, e as etapas que releem o corpus usam a mesma.
+- Se um arquivo do corpus mudar depois da preparação, KWIC, sentimento, LDA,
+  emoções e complementares avisam com `>>> AVISO` e o nome do arquivo. Refaça
+  a preparação antes de comparar as etapas.
 - Para comparar grupos, condições ou tempos, registre-os como variáveis no
   `metadata.csv` e use as especificidades.
 

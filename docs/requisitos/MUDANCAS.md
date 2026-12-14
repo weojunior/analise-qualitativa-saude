@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.6, 2026-12-14
+Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-B: robustez das saídas (defeitos D2, D3, D11, D14 a D19, D21, D22 e D23).
+Criados: RNF-07, RNF-08. Alterados: RN-11, RNF-05. Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_all.py` repassa `--text-column` à preparação e `--stopwords`, `--synonyms` e `--expressions` também à checagem.
+- Estados: nenhum.
+- Telas: o título da seção do KWIC no `report.html` tira o modo lema do nome do arquivo e marca o modo exato como "(forma exata)". As marcas do eixo vertical do `dendrogram.png` mostram a ordem da divisão, com 1 na raiz. O console das etapas que releem o corpus ganha o aviso do corpus mudado, e a LDA o aviso do R sem saída.
+- Dados: com o D23, as 35 formas da classe `adj ` do dicionário padrão saem da matriz, e as 17 de `conj` e a de `pro_int` passam da chave 2 para a 0, sem mudar de estado. No `corpus_synth` nenhuma delas aparece, e o `dtm.csv`, o `forms.csv` e os números das etapas ficam iguais. O CSV do KWIC passa de `kwic_<termo>.csv` a `kwic_<termo>_<modo>.csv`, com o mesmo conteúdo, e o manifesto dele de `manifesto_kwic_<termo>.json` a `manifesto_kwic_<termo>_<modo>.json`. O termo do KWIC e da árvore de palavras entra em NFC no nome do CSV e do manifesto. O `prepared.json` ganha `text_column` e `corpus_sha256`. O `checagem_ambiente.json` ganha uma linha OK por arquivo de configuração do estudo. A planilha preparada com `--text-column` passa a ser relida pela coluna escolhida.
+- Testes: `tests/test_lexique.py` e `tests/test_corpus.py` cobrem RN-11 (chave 0). `tests/test_doctor.py` e `tests/test_run_all.py` cobrem RNF-05. `tests/test_run_prepare.py`, `tests/test_manifesto.py` e `tests/test_corpus.py` cobrem RNF-07. `tests/test_errors.py`, `tests/test_argtypes.py`, `tests/test_preprocess.py`, `tests/test_run_prepare.py` e `tests/test_run_sentiment.py` cobrem RNF-08. Os xfail de D2, D3 (LDA), D11 (separador e polaridade), D14 a D19, D21, D22 e D23 saíram.
+- IA: nenhum.
+- Requisitos vizinhos: RNF-06 (o manifesto do KWIC e o da árvore de palavras seguem a regra do nome do arquivo, e o modo exato não sobrescreve o do modo lema). RN-10 (os hashes do corpus não trazem texto). RNF-02 (duas rodadas seguem iguais).
+Diagramas refeitos: arquitetura (RNF-07 no `corpus.py` e no `manifesto.py`).
+
 ## v1.5, 2026-12-14
 Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-D: emoções NRC por contagem própria em Python (defeito D1).
 Criados: RN-12. Alterados: P-02. Substituídos: nenhum.

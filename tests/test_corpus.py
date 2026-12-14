@@ -1,4 +1,4 @@
-# Requisitos: RN-02, RN-11
+# Requisitos: RN-02, RN-11, RNF-07
 """Testes de caracterização da importação e da segmentação do corpus (corpus.py).
 
 Os corpora são sintéticos e ficam em ``tmp_path``. O léxico é montado em
@@ -28,6 +28,7 @@ from labiialex_pipeline.corpus import (
     build_lemma_states,
     export_iramuteq_corpus,
     import_directory,
+    import_prepared,
     segment_uces,
 )
 from labiialex_pipeline.errors import CorpusImportError
@@ -891,3 +892,93 @@ def test_export_iramuteq_corpus_replaces_space_in_key(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8").splitlines()[0] == (
         "**** *faixa-etaria_30-a-40"
     )
+
+
+# ---------------------------------------------- import_prepared (D2)
+
+
+def _sheet_corpus(tmp_path: Path) -> Path:
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "sheet.csv").write_text(
+        "id,depoimento,observacao_longa\n"
+        "P1,comida fria,barulho barulho barulho barulho barulho barulho\n",
+        encoding="utf-8",
+    )
+    return corpus
+
+
+def test_import_prepared_uses_the_text_column_of_the_preparation(
+    tmp_path: Path,
+) -> None:
+    """RNF-07 a etapa relê a planilha pela coluna da preparação."""
+    # Arrange
+    info = {"corpus_dir": str(_sheet_corpus(tmp_path)),
+            "text_column": "depoimento", "turn_filter": None}
+
+    # Act
+    ucis = import_prepared(info)
+
+    # Assert
+    assert [uci.text for uci in ucis] == ["comida fria"]
+
+
+def test_import_prepared_without_the_text_column_picks_it_automatically(
+    tmp_path: Path,
+) -> None:
+    """RNF-07 pasta preparada sem a coluna volta à escolha automática."""
+    # Arrange: prepared.json de versão anterior, sem a chave
+    info = {"corpus_dir": str(_sheet_corpus(tmp_path))}
+
+    # Act
+    ucis = import_prepared(info)
+
+    # Assert
+    assert ucis[0].text.startswith("barulho")
+
+
+# --------------------------------- D23: tipo fora do key.cfg (chave 0)
+
+
+@pytest.fixture
+def lexique_with_key_zero() -> Lexique:
+    """Léxico com tipos fora do key.cfg, como conj e "adj " no lexique_pt."""
+    forms = {
+        "criança": ("criança", "nom"),
+        "e": ("e", "conj"),
+        "bonito": ("bonito", "adj "),
+        "bonita": ("bonito", "adj"),
+        "que": ("que", "pro_int"),
+    }
+    return Lexique(forms, {"nom": 1, "adj": 1, "con": 2, "pro": 2}, {})
+
+
+def test_segment_uces_keeps_key_zero_forms_out_of_the_matrix_but_in_the_tokens(
+    lexique_with_key_zero: Lexique,
+) -> None:
+    """RN-11 Como o act 0 do IRaMuTeQ: fora da matriz, dentro das ocorrências."""
+    # Arrange
+    uci = Uci("U1", {}, "criança e criança que bonito")
+
+    # Act
+    uces = segment_uces(uci, lexique_with_key_zero)
+
+    # Assert
+    assert uces[0].tokens == ["criança", "e", "criança", "que", "bonito"]
+    assert uces[0].active_lemmas == ["criança", "criança"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("bonito e bonita", False), ("bonita e bonito", True)],
+    ids=["primeira-forma-chave-0", "primeira-forma-ativa"],
+)
+def test_build_lemma_states_follows_the_key_of_the_first_form(
+    lexique_with_key_zero: Lexique, text: str, expected: bool,
+) -> None:
+    """RN-11 O lema criado por forma de chave 0 fica fora, com todas as formas."""
+    # Act
+    states = build_lemma_states([Uci("U1", {}, text)], lexique_with_key_zero)
+
+    # Assert
+    assert states["bonito"] is expected

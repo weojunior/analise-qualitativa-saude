@@ -28,6 +28,7 @@ from labiialex_pipeline.preflight import (  # noqa: E402
     describe_record,
     record_is_clean,
 )
+from labiialex_pipeline.kwic import KWIC_FILE_PREFIX  # noqa: E402
 from labiialex_pipeline.similitude import COMMUNITY_ALGORITHM  # noqa: E402
 
 CSS = """
@@ -49,6 +50,8 @@ code{background:#f4f4f4;padding:1px 4px;border-radius:3px}
 EMPTY_TABLE_MSG = "Tabela sem linhas."
 #: Aviso no lugar do KWIC de um termo que não aparece no corpus.
 EMPTY_KWIC_MSG = "Nenhuma ocorrência do termo no corpus."
+#: O que o modo do KWIC acrescenta ao título da seção (o lema é o padrão).
+KWIC_MODE_LABELS = {"lemma": "", "exact": " (forma exata)"}
 
 
 def _read_json(path: Path):
@@ -327,7 +330,7 @@ def build_report(out_dir: Path) -> Path:
         if kfiles:
             parts.append("<h2>9. Concordâncias (KWIC)</h2>")
             for kf in kfiles:
-                parts.append(f"<h3>{kf.stem.replace('kwic_','')}</h3>")
+                parts.append(f"<h3>{_kwic_title(kf.stem)}</h3>")
                 parts.append(_table(kf, maxrows=20, empty_msg=EMPTY_KWIC_MSG))
 
     parts.append("<p class='muted'>Gerado pelo pipeline análise-qualitativa-saúde. "
@@ -337,6 +340,27 @@ def build_report(out_dir: Path) -> Path:
     report = out_dir / "report.html"
     report.write_text("\n".join(p for p in parts if p), encoding="utf-8")
     return report
+
+
+def _kwic_title(stem: str) -> str:
+    """Título da seção de um CSV do KWIC, tirado do nome do arquivo.
+
+    O nome é ``kwic_<consulta>_<modo>.csv``. O modo lema, o padrão, sai do
+    título, e o modo exato vira "(forma exata)", para as duas concordâncias da
+    mesma consulta não terem o mesmo título. Nome sem modo, de versão anterior,
+    dá só a consulta.
+
+    Args:
+        stem: nome do arquivo sem a extensão.
+
+    Returns:
+        O título da seção.
+    """
+    query = stem.removeprefix(KWIC_FILE_PREFIX)
+    for mode, label in KWIC_MODE_LABELS.items():
+        if query.endswith(f"_{mode}"):
+            return f"{query.removesuffix(f'_{mode}')}{label}"
+    return query
 
 
 def main() -> int:
