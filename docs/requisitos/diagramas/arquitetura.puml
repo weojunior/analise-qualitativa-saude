@@ -37,6 +37,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [labbe.py\nRN-09] as labbepy
   [preflight.py e doctor.py\nRNF-05] as preflight
   [manifesto.py\nRNF-06] as manif
+  [emotions.py\nRN-12] as emo
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix, extras, kwic] as demais
 }
 
@@ -46,6 +47,7 @@ package "Referência R (r/, P-02). CI: R 4.4.3 (fixada) e R release (atual)" {
   [chd_reference.R\nRNF-03] as routros
   [simi_reference.R] as rsimi
   [lda_reference.R\nlda_ktuning.R] as rlda
+  [emotions_reference.R\nsyuzhet 1.0.7 (P-02)\nexporta o léxico NRC] as remo
 }
 
 package "Saídas (--out, fora do Git, RN-10)" {
@@ -87,6 +89,9 @@ simi --> rsimi
 lda --> rlda
 labbe --> labbepy
 outras --> demais
+outras --> emo
+outras --> remo
+emo --> tok
 
 prep --> saidas
 chd --> saidas
