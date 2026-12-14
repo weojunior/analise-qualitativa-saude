@@ -50,8 +50,8 @@ def lemma_state_from_form(entry: LexEntry) -> bool:
 
     Segue o ``parse_active`` do IRaMuTeQ 0.8a7 (corpus.py:755-768): lema entre
     sublinhados é suplementar, e os demais seguem a chave da classe da forma.
-    Classe fora do ``key.cfg`` segue o fallback por família de
-    ``Lexique._resolve_key``, e não o act 0 do IRaMuTeQ.
+    Classe fora do ``key.cfg`` tem a chave 0 (``Lexique._resolve_key``), como o
+    act 0 do IRaMuTeQ, e o lema não fica ativo.
 
     Args:
         entry: Consulta da forma no léxico, com lema e chave da classe.

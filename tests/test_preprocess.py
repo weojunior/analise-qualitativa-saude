@@ -108,7 +108,7 @@ def _write(path: Path, content: str) -> Path:
         ("10h e 3x", []),
         ("de repente", ["de_repente"]),
     ],
-    ids=["padrao", "conj-suplementar", "desconhecida-ativa", "hifen", "digito",
+    ids=["padrao", "conj-fora-do-key-cfg", "desconhecida-ativa", "hifen", "digito",
          "expressao-lexico"],
 )
 def test_active_lemmas_default_config(

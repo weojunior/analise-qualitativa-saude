@@ -26,7 +26,7 @@ O `.gitignore` bloqueia `lexique_*.txt` para proteger dicionários de terceiros.
 
 `faextra` está no dicionário e não aparece no corpus. Não entra em nenhum lema, porque o IRaMuTeQ só monta lemas com as formas do corpus.
 
-Fora do fixture: o IRaMuTeQ atribui act 0 a lema cuja classe falta no `key.cfg`, e conferi isso em teste avulso (classe `tipox`, act 0). Este fixture não tem esse caso, porque o pipeline segue outra regra para tipo ausente (fallback por família em `_resolve_key`).
+Fora do fixture: o IRaMuTeQ atribui act 0 a lema cuja classe falta no `key.cfg`, e conferi isso em teste avulso (classe `tipox`, act 0). O pipeline segue a mesma regra desde o D23 (`KEY_OUTSIDE_KEY_CFG` em `lexique.py`), e o caso está nos testes de `tests/test_lexique.py` e `tests/test_corpus.py`, não neste fixture.
 
 ## Regra oficial
 

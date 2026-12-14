@@ -933,3 +933,50 @@ def test_import_prepared_without_the_text_column_picks_it_automatically(
 
     # Assert
     assert ucis[0].text.startswith("barulho")
+
+
+# --------------------------------- D23: tipo fora do key.cfg (chave 0)
+
+
+@pytest.fixture
+def lexique_with_key_zero() -> Lexique:
+    """Léxico com tipos fora do key.cfg, como conj e "adj " no lexique_pt."""
+    forms = {
+        "criança": ("criança", "nom"),
+        "e": ("e", "conj"),
+        "bonito": ("bonito", "adj "),
+        "bonita": ("bonito", "adj"),
+        "que": ("que", "pro_int"),
+    }
+    return Lexique(forms, {"nom": 1, "adj": 1, "con": 2, "pro": 2}, {})
+
+
+def test_segment_uces_keeps_key_zero_forms_out_of_the_matrix_but_in_the_tokens(
+    lexique_with_key_zero: Lexique,
+) -> None:
+    """RN-11 Como o act 0 do IRaMuTeQ: fora da matriz, dentro das ocorrências."""
+    # Arrange
+    uci = Uci("U1", {}, "criança e criança que bonito")
+
+    # Act
+    uces = segment_uces(uci, lexique_with_key_zero)
+
+    # Assert
+    assert uces[0].tokens == ["criança", "e", "criança", "que", "bonito"]
+    assert uces[0].active_lemmas == ["criança", "criança"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("bonito e bonita", False), ("bonita e bonito", True)],
+    ids=["primeira-forma-chave-0", "primeira-forma-ativa"],
+)
+def test_build_lemma_states_follows_the_key_of_the_first_form(
+    lexique_with_key_zero: Lexique, text: str, expected: bool,
+) -> None:
+    """RN-11 O lema criado por forma de chave 0 fica fora, com todas as formas."""
+    # Act
+    states = build_lemma_states([Uci("U1", {}, text)], lexique_with_key_zero)
+
+    # Assert
+    assert states["bonito"] is expected
