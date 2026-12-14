@@ -134,6 +134,15 @@ MSG_LEXIQUE_DIFERE = (
 )
 ORIGEM_DESCONHECIDA = "origem desconhecida"
 PREFIXO_AVISO = ">>> AVISO: "
+MSG_RELATORIO = (
+    "Manifesto da rodada: manifesto.json na raiz da saída (rodada do run_all) e "
+    "manifesto_prepare.json, com um manifesto_<etapa>.json na pasta de cada "
+    "etapa. Dicionário {lexique}: {situacao}."
+)
+MSG_RELATORIO_LEXIQUE = "SHA-256 normalizado {hash}, {origem}"
+MSG_RELATORIO_AUSENTE = "ausente na preparação"
+MSG_RELATORIO_SEM_DICIONARIO = "sem registro"
+LEXIQUE_PADRAO = MODELO_LEXIQUE.format(lang=LINGUA_PADRAO)
 
 
 # ----------------------------------------------------------------------- hashes
@@ -845,3 +854,27 @@ def registrar_rodada(
         etapas=lista,
     )
     return gravar_manifesto(pasta, NOME_MANIFESTO_RODADA, dados)
+
+
+def descrever_manifesto(registrado: Mapping[str, Any]) -> str:
+    """Escreve a frase do relatório sobre o manifesto e o dicionário.
+
+    Args:
+        registrado: conteúdo do ``manifesto_prepare.json``.
+
+    Returns:
+        A frase que aponta o manifesto e traz o hash normalizado do
+        ``lexique`` com a origem, ou diz que o arquivo faltou na preparação.
+    """
+    lexique = (registrado.get("dicionario") or {}).get("lexique") or {}
+    nome = lexique.get("nome", LEXIQUE_PADRAO)
+    if lexique.get("sha256_normalizado"):
+        situacao = MSG_RELATORIO_LEXIQUE.format(
+            hash=lexique["sha256_normalizado"],
+            origem=lexique.get("origem") or ORIGEM_DESCONHECIDA,
+        )
+    elif lexique.get("ausente"):
+        situacao = MSG_RELATORIO_AUSENTE
+    else:
+        situacao = MSG_RELATORIO_SEM_DICIONARIO
+    return MSG_RELATORIO.format(lexique=nome, situacao=situacao)
