@@ -577,8 +577,8 @@ commit em que ela foi feita.
 
 - A **distância de Labbé** reproduz o `distance-labbe.R` da 0.8a7, que o autor
   marcou como `NEED TEST`, com os limiares diferentes no numerador e no
-  denominador (ver "Distância de Labbé entre grupos"). Esses limiares aguardam
-  decisão e podem mudar.
+  denominador (ver "Distância de Labbé entre grupos"). O Dr. Wilson decidiu em
+  14/12/2026 manter esses limiares como no script oficial.
 
 - A CHD replica o `CHD.R`, inclusive a fase de **realocação** de UCEs. No empate
   entre duas classes do mesmo tamanho, a escolha depende do sinal do eixo que o SVD

@@ -18,8 +18,8 @@ Para um par de textos (colunas da tabela forma x texto) com totais N1 e N2:
 
 Os limiares do numerador e do denominador são diferentes: uma forma comum com
 reescalado entre 0 e 1 entra no numerador e fica fora do denominador. Isso foi
-mantido como no script oficial, à espera da decisão do Dr. Wilson (seção 8 da
-especificação). Nenhum ajuste de livro-texto foi aplicado.
+mantido como no script oficial por decisão do Dr. Wilson de 14/12/2026 (seção 8
+da especificação). Nenhum ajuste de livro-texto foi aplicado.
 
 A versão 1.0.9 do IRaMuTeQ difere da 0.8a7 na linha 32 do script: usa ``>1``
 no lugar de ``>=1`` na soma do denominador do ramo em que o texto 2 é o maior.
