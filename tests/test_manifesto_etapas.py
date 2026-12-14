@@ -1,9 +1,10 @@
 # Requisitos: RNF-06
 """Testes do manifesto gravado por cada etapa (run_*.py).
 
-A preparação roda uma vez sobre o ``corpus_synth`` com o dicionário sintético
-de ``tests/fixtures/lema``. Cada teste copia essa pasta e roda uma etapa, sem o
-R (o Rscript some do caminho), e confere o ``manifesto_<etapa>.json``.
+A preparação (fixture ``base`` do ``conftest.py``) roda uma vez sobre o
+``corpus_synth`` com o dicionário sintético de ``tests/fixtures/lema``. Cada
+teste copia essa pasta e roda uma etapa, sem o R (o Rscript some do caminho), e
+confere o ``manifesto_<etapa>.json``.
 """
 
 from __future__ import annotations
@@ -24,7 +25,6 @@ import run_extras
 import run_kwic
 import run_labbe
 import run_lda
-import run_prepare
 import run_saturation
 import run_sentiment
 import run_simi
@@ -32,8 +32,6 @@ from labiialex_pipeline import manifesto, rscript
 from labiialex_pipeline.errors import ManifestoError
 
 RAIZ = Path(__file__).resolve().parents[1]
-FIXTURE_LEMA = RAIZ / "tests" / "fixtures" / "lema"
-CORPUS_SYNTH = RAIZ / "corpus_synth"
 EMOCOES = ["anger", "anticipation", "disgust", "fear", "joy", "sadness",
            "surprise", "trust"]
 CAMINHOS = {"corpus", "out", "prepared", "dictionaries", "stopwords", "synonyms",
@@ -43,38 +41,6 @@ CAMINHOS = {"corpus", "out", "prepared", "dictionaries", "stopwords", "synonyms"
 def _rodar(modulo: ModuleType, monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
     monkeypatch.setattr(sys, "argv", [modulo.__name__ + ".py", *args])
     return modulo.main()
-
-
-@pytest.fixture(scope="module")
-def base(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Pasta preparada e com a CHD feita, sem o R, para as etapas seguintes."""
-    raiz = tmp_path_factory.mktemp("manifesto_etapas")
-    dicionario = raiz / "dicionario"
-    dicionario.mkdir()
-    for nome in ("lexique_pt.txt", "key.cfg"):
-        shutil.copy(FIXTURE_LEMA / nome, dicionario / nome)
-    saida = raiz / "saida"
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
-        mp.setattr(sys, "argv", [
-            "run_prepare.py", "--corpus", str(CORPUS_SYNTH), "--out", str(saida),
-            "--dictionaries", str(dicionario),
-        ])
-        assert run_prepare.main() == 0
-        mp.setattr(sys, "argv", [
-            "run_chd.py", "--prepared", str(saida), "--n-classes", "3",
-        ])
-        assert run_chd.main() == 0
-    return saida
-
-
-@pytest.fixture()
-def preparada(base: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Cópia da pasta preparada, com o Rscript fora do caminho."""
-    destino = tmp_path / "saida"
-    shutil.copytree(base, destino)
-    monkeypatch.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
-    return destino
 
 
 def _ler(caminho: Path) -> dict:

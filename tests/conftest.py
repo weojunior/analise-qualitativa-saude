@@ -8,9 +8,11 @@ especificidades.
 
 from __future__ import annotations
 
+import shutil
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 import pandas as pd
@@ -23,6 +25,10 @@ if str(REPO_ROOT) not in sys.path:
 
 #: Insumos sintéticos congelados e saídas do R (origem no README da pasta).
 SYNTH_DIR = Path(__file__).resolve().parent / "fixtures" / "synth"
+#: Dicionário sintético (lexique e key.cfg) usado nas preparações dos testes.
+FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
+#: Corpus sintético do repositório: 12 documentos e o metadata.csv.
+CORPUS_SYNTH = REPO_ROOT / "corpus_synth"
 
 
 def _read_csv(name: str, **kwargs: object) -> pd.DataFrame:
@@ -136,3 +142,57 @@ def synth_table() -> Callable[[str], tuple[np.ndarray, list[str], list[str]]]:
 def synth_r_output() -> Callable[[str], pd.DataFrame]:
     """Leitor das saídas do R (ca e textometry) gravadas na pasta."""
     return _read_csv
+
+
+@pytest.fixture(scope="module")
+def base(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Pasta preparada e com a CHD feita, sem o R, para as etapas seguintes."""
+    import run_chd
+    import run_prepare
+    from labiialex_pipeline import rscript
+
+    raiz = tmp_path_factory.mktemp("manifesto_etapas")
+    dicionario = raiz / "dicionario"
+    dicionario.mkdir()
+    for nome in ("lexique_pt.txt", "key.cfg"):
+        shutil.copy(FIXTURE_LEMA / nome, dicionario / nome)
+    saida = raiz / "saida"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
+        mp.setattr(sys, "argv", [
+            "run_prepare.py", "--corpus", str(CORPUS_SYNTH), "--out", str(saida),
+            "--dictionaries", str(dicionario),
+        ])
+        assert run_prepare.main() == 0
+        mp.setattr(sys, "argv", [
+            "run_chd.py", "--prepared", str(saida), "--n-classes", "3",
+        ])
+        assert run_chd.main() == 0
+    return saida
+
+
+@pytest.fixture()
+def preparada(base: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Cópia da pasta preparada, com o Rscript fora do caminho."""
+    from labiialex_pipeline import rscript
+
+    destino = tmp_path / "saida"
+    shutil.copytree(base, destino)
+    monkeypatch.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
+    return destino
+
+
+@pytest.fixture()
+def rodar(monkeypatch: pytest.MonkeyPatch) -> Callable[..., int]:
+    """Roda o ``main()`` de um script run_*.py com ``sys.argv`` trocado.
+
+    Returns:
+        Função que recebe o módulo e os argumentos da linha de comando e
+        devolve o código de saída do ``main()``.
+    """
+
+    def _rodar(modulo: ModuleType, *args: str) -> int:
+        monkeypatch.setattr(sys, "argv", [modulo.__name__ + ".py", *args])
+        return modulo.main()
+
+    return _rodar
