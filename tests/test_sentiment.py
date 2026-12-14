@@ -194,7 +194,7 @@ def test_label_for_maps_the_sign_of_the_score(score: int, label: str) -> None:
     assert result == label
 
 
-# ------------------------------------------------------------- D12: vírgula
+# ------------------------------------------------- D12: pontuação interna
 
 
 @pytest.mark.xfail(
@@ -208,6 +208,17 @@ def test_score_text_negation_stops_at_comma_and_colon(
 ) -> None:
     # Act
     result = score_text(text, processor)
+
+    # Assert
+    assert result == (1, 1, 0)
+
+
+def test_score_text_negation_already_stops_at_semicolon(
+    processor: Preprocessor,
+) -> None:
+    """O ponto e vírgula já corta a negação hoje, e a decisão 4a o mantém."""
+    # Act
+    result = score_text("Não; bom", processor)
 
     # Assert
     assert result == (1, 1, 0)
