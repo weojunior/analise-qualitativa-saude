@@ -127,3 +127,32 @@ def test_force_atlas2_converges_without_edges() -> None:
     # Assert
     assert result.converged
     assert np.isfinite(result.positions).all()
+
+
+@pytest.mark.parametrize("n_nodes", [1, 2], ids=["um-no", "dois-nos-sem-aresta"])
+def test_force_atlas2_converges_with_one_or_two_nodes_and_no_edges(
+    n_nodes: int,
+) -> None:
+    # Act
+    result = layout.force_atlas2(n_nodes, [])
+
+    # Assert
+    assert result.positions.shape == (n_nodes, 2)
+    assert np.isfinite(result.positions).all()
+    assert result.converged
+    assert np.abs(result.positions).max() <= 1.0 + 1e-12
+
+
+@pytest.mark.xfail(
+    strict=True, raises=ValueError,
+    reason="D19: o grafo sem nós levanta ValueError do numpy (max de vazio)",
+)
+def test_force_atlas2_without_nodes_returns_empty_positions(
+    recwarn: pytest.WarningsRecorder,
+) -> None:
+    # Act
+    result = layout.force_atlas2(0, [])
+
+    # Assert
+    assert result.positions.shape == (0, 2)
+    assert [w for w in recwarn if issubclass(w.category, RuntimeWarning)] == []
