@@ -510,7 +510,9 @@ Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
 Cada etapa grava um manifesto em JSON na pasta da sua saída, e o `run_all.py`
 grava outro na raiz. O manifesto registra o que a rodada usou, para citar no
 método do artigo e para conferir a rodada depois. Não traz texto do corpus nem
-caminho de pasta.
+caminho de pasta. Os nomes dos arquivos do corpus entram no manifesto. Se um
+nome identifica o participante, renomeie o arquivo antes da rodada ou não
+compartilhe o manifesto.
 
 | Arquivo | Onde fica |
 |---|---|
