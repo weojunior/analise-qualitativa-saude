@@ -14,6 +14,7 @@ o texto 2. No empate de totais o texto 2 é tratado como o maior.
 
 from __future__ import annotations
 
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -26,10 +27,15 @@ from labiialex_pipeline.labbe import distancia_labbe, distancia_labbe_par
 LABBE_DIR = Path(__file__).resolve().parent / "fixtures" / "labbe"
 #: Tolerância contra o R: o CSV do fixture tem 17 algarismos significativos.
 TOLERANCIA_R = 1e-12
-#: Pares do triângulo inferior do fixture (linha, coluna), como no R.
+#: Pares do triângulo inferior do fixture (linha, coluna), como no R. Saem das
+#: colunas da tabela, para que um texto novo no fixture entre sem mudar o teste.
 PARES_FIXTURE = [
-    ("t2", "t1"), ("t3", "t1"), ("t4", "t1"),
-    ("t3", "t2"), ("t4", "t2"), ("t4", "t3"),
+    (linha, coluna)
+    for coluna, linha in combinations(
+        pd.read_csv(LABBE_DIR / "tabela.csv", sep=";", index_col=0,
+                    encoding="utf-8", nrows=0).columns,
+        2,
+    )
 ]
 
 
@@ -110,7 +116,7 @@ def test_distancia_labbe_rotulos_seguem_as_colunas_da_tabela(
 ) -> None:
     """Linhas e colunas da matriz são os textos, na ordem das colunas da tabela."""
     # Arrange
-    textos = ["t1", "t2", "t3", "t4"]
+    textos = [str(coluna) for coluna in _ler_tabela().columns]
 
     # Act
     linhas, colunas = list(matriz_fixture.index), list(matriz_fixture.columns)
