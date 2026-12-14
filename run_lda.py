@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -33,10 +34,32 @@ from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
+#: Aviso quando o R falha ou não grava a saída: a etapa segue só com o Python.
+MSG_R_SEM_SAIDA = (
+    ">>> AVISO: o R não gravou {saida} ou terminou com erro (código {codigo}). A "
+    "comparação com o R fica de fora desta rodada."
+)
 
 
 def load_prepared(prepared: Path) -> dict:
     return json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
+
+
+def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:
+    """Indica se o R terminou com código 0 e gravou a saída esperada.
+
+    Args:
+        proc: processo do Rscript.
+        saida: arquivo que o script R deveria gravar.
+
+    Returns:
+        Verdadeiro só com código 0 e o arquivo presente. Nos demais casos
+        imprime o aviso, e a etapa segue só com o Python.
+    """
+    if proc.returncode == 0 and saida.is_file():
+        return True
+    print(MSG_R_SEM_SAIDA.format(codigo=proc.returncode, saida=saida.name))
+    return False
 
 
 def main() -> int:
@@ -123,16 +146,18 @@ def _executar(args: argparse.Namespace) -> int:
     counts_path = out_dir / "_counts.csv"
     pd.DataFrame(counts, index=doc_ids, columns=forms).to_csv(counts_path, sep=";", encoding="utf-8")
     r_out = out_dir / "lda_topics_r.csv"
+    r_out.unlink(missing_ok=True)  # nunca ler os tópicos de uma rodada anterior
     proc = run_rscript(R_DIR / "lda_reference.R", counts_path, str(args.k),
                        r_out, str(args.seed + 1), str(args.n_terms))
     print(proc.stdout.strip() or proc.stderr.strip()[:300])
+    r_ok = _r_gravou(proc, r_out)
 
     comparison: dict = {"k": args.k, "level": args.level, "n_docs": int(counts.shape[0])}
     print("\nTópicos (Python / sklearn):")
     for t in range(args.k):
         print(f"  Tópico {t+1}: {', '.join(py_topics[t])}")
 
-    if r_out.exists():
+    if r_ok:
         r_df = pd.read_csv(r_out, sep=";")
         r_topics = {t: r_df[r_df["topico"] == t]["forma"].astype(str).tolist()
                     for t in sorted(r_df["topico"].unique())}
@@ -173,10 +198,13 @@ def _executar(args: argparse.Namespace) -> int:
     if args.ktuning:
         print(f"\n[k-tuning] ldatuning (Gibbs), k={args.k_min}..{args.k_max} ...")
         kt_out = out_dir / "lda_ktuning.csv"
+        kt_png = out_dir / "lda_ktuning.png"
+        for velho in (kt_out, kt_png):   # nada da rodada anterior fica
+            velho.unlink(missing_ok=True)
         kp = run_rscript(R_DIR / "lda_ktuning.R", counts_path, str(args.k_min),
                          str(args.k_max), kt_out, str(args.seed + 1), "Gibbs")
         print(kp.stdout.strip() or kp.stderr.strip()[:300])
-        if kt_out.exists():
+        if _r_gravou(kp, kt_out):
             kt = pd.read_csv(kt_out, sep=";").sort_values("topics")
             maximize = ["Griffiths2004", "Deveaud2014"]   # maior = melhor
             minimize = ["CaoJuan2009", "Arun2010"]        # menor = melhor
@@ -210,7 +238,7 @@ def _executar(args: argparse.Namespace) -> int:
             ax.set_ylabel("métrica normalizada (maior = melhor)")
             ax.set_title("Escolha de k da LDA (ldatuning, 4 métricas)")
             ax.legend(fontsize=8); fig.tight_layout()
-            fig.savefig(out_dir / "lda_ktuning.png", dpi=130); plt.close(fig)
+            fig.savefig(kt_png, dpi=130); plt.close(fig)
 
     (out_dir / "lda_comparison.json").write_text(
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")

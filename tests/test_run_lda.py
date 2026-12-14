@@ -164,10 +164,6 @@ def test_main_repeats_the_topics_with_the_same_seed(
 # ---------------------------------------- D3: saída do R de uma rodada anterior
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D3: sem o R na 2ª rodada, lê o lda_topics_r.csv da 1ª e grava o Jaccard",
-)
 def test_main_second_run_without_r_does_not_reuse_the_old_r_topics(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -281,3 +277,69 @@ def test_main_stability_between_seeds_pairs_the_topics_one_to_one(
     # Assert: pareados um a um, os tópicos dão (1/3 + 0) / 2 em cada semente
     assert _comparison(preparada)["topic_stability_jaccard"] == pytest.approx(
         1 / 6, abs=1e-4)
+
+
+# ------------------------------------ D3: k-tuning de uma rodada anterior
+
+
+def _r_com_ktuning(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R falso: tópicos iguais aos do Python e métricas do ldatuning."""
+
+    def falso(script: Path, *args: object) -> object:
+        if Path(script).name == "lda_ktuning.R":
+            _counts, k_min, k_max, out, *_rest = args
+            ks = range(int(k_min), int(k_max) + 1)
+            pd.DataFrame({
+                "topics": list(ks),
+                "Griffiths2004": [float(k) for k in ks],
+                "CaoJuan2009": [1.0 / k for k in ks],
+                "Arun2010": [1.0 / k for k in ks],
+                "Deveaud2014": [float(k) for k in ks],
+            }).to_csv(out, sep=";", index=False)
+            return subprocess.CompletedProcess(["Rscript"], 0, "ok", "")
+        _counts, _k, out, *_rest = args
+        _write_r_topics(Path(out), _topics(Path(out).parent, "lda_topics_py.csv"))
+        return subprocess.CompletedProcess(["Rscript"], 0, "ok", "")
+
+    monkeypatch.setattr(run_lda, "run_rscript", falso)
+
+
+def test_main_second_ktuning_run_without_r_does_not_reuse_the_old_metrics(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: a 1ª rodada grava o k-tuning, e na 2ª o R falha sem gravar
+    ktuning = ("--ktuning", "--k-min", "2", "--k-max", "4")
+    _r_com_ktuning(monkeypatch)
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS, *ktuning)
+    assert "ktuning" in _comparison(preparada)
+    monkeypatch.setattr(run_lda, "run_rscript", lambda *args: R_AUSENTE)
+
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS,
+                 *ktuning)
+
+    # Assert
+    assert code == 0
+    assert "ktuning" not in _comparison(preparada)
+    assert not (preparada / "lda" / "lda_ktuning.csv").exists()
+    assert not (preparada / "lda" / "lda_ktuning.png").exists()
+
+
+def test_main_ignores_the_r_output_when_the_r_exits_with_error(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: o R grava o CSV e sai com código 1
+    def falso(_script: Path, _counts: Path, _k: str, out: Path, *_rest: str) -> object:
+        _write_r_topics(Path(out), _topics(Path(out).parent, "lda_topics_py.csv"))
+        return subprocess.CompletedProcess(["Rscript"], 1, "", "erro no R")
+
+    monkeypatch.setattr(run_lda, "run_rscript", falso)
+
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert
+    assert code == 0
+    assert "mean_topic_top_terms_jaccard" not in _comparison(preparada)
+    assert "Tópicos (R / topicmodels)" not in capsys.readouterr().out
