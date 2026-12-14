@@ -1,15 +1,19 @@
 # Refaz as saídas do R gravadas em tests/fixtures/synth (AFC pelo pacote ca,
 # especificidades pelo textometry) e compara com os CSVs, pelo
-# tests/test_r_reference.py. Serve para mudanças no código: roda em PR que mexe
-# nos scripts de r/, nos fixtures ou na comparação, e sob demanda. A conferência
+# tests/test_r_reference.py. Exporta também o léxico NRC do syuzhet e confere a
+# contagem das emoções com a referência de tests/fixtures/emocoes, pelos
+# tests/test_emotions.py e tests/test_run_emotions.py. Serve para mudanças no
+# código: roda em PR que mexe nos scripts de r/, nos fixtures, na comparação ou
+# na contagem das emoções, e sob demanda. A conferência
 # que vale para cada estudo é a do Mac, que o run_all.py faz antes de abrir o
 # corpus, com o R que produz os resultados.
 #
 # Roda em duas versões:
 #
 # - fixada: R 4.4.3 e CRAN congelado em 10/09/2026 (ca 0.71.1, textometry
-#   0.1.7), as versões que geraram os fixtures. Se ela falhar, algo mudou no
-#   repositório (script de r/, fixture ou a comparação).
+#   0.1.7, syuzhet 1.0.7), as versões que geraram os fixtures. Se ela falhar,
+#   algo mudou no repositório (script de r/, fixture ou a comparação). O passo
+#   "Conferir as versões" falha se o CRAN congelado trouxer outro syuzhet.
 # - atual: R e pacotes do dia. Se só ela falhar, quem mudou foi o R ou um
 #   pacote, e a paridade com o Python precisa ser revista.
 #
@@ -24,9 +28,18 @@ on:
     paths:
       - r/afc_reference.R
       - r/specif_reference.R
+      - r/emotions_reference.R
+      - r/emotions_count_reference.R
       - tests/fixtures/synth/**
+      - tests/fixtures/emocoes/**
       - tests/test_r_reference.py
+      - tests/test_emotions.py
+      - tests/test_run_emotions.py
+      - tests/conftest.py
       - labiialex_pipeline/preflight.py
+      - labiialex_pipeline/emotions.py
+      - labiialex_pipeline/tokenize.py
+      - run_emotions.py
       - .github/workflows/referencia-r.yml
 
 permissions:
@@ -51,6 +64,7 @@ jobs:
             r-esperado: "4.4.3"
             ca-esperado: "0.71.1"
             textometry-esperado: "0.1.7"
+            syuzhet-esperado: "1.0.7"
           - versao: atual
             r-version: release
             cran: https://packagemanager.posit.co/cran/__linux__/noble/latest
@@ -79,11 +93,11 @@ jobs:
           r-version: ${{ matrix.r-version }}
           use-public-rspm: true
 
-      - name: Instalar o ca e o textometry
+      - name: Instalar o ca, o textometry e o syuzhet
         env:
           CRAN_URL: ${{ matrix.cran }}
         run: >-
-          Rscript -e 'install.packages(c("ca", "textometry"),
+          Rscript -e 'install.packages(c("ca", "textometry", "syuzhet"),
           repos = Sys.getenv("CRAN_URL"))'
 
       - name: Conferir as versões
@@ -91,15 +105,18 @@ jobs:
           R_ESPERADO: ${{ matrix.r-esperado }}
           CA_ESPERADO: ${{ matrix.ca-esperado }}
           TEXTOMETRY_ESPERADO: ${{ matrix.textometry-esperado }}
+          SYUZHET_ESPERADO: ${{ matrix.syuzhet-esperado }}
         run: |
           Rscript -e '
             v <- c(R = as.character(getRversion()),
                    ca = as.character(packageVersion("ca")),
-                   textometry = as.character(packageVersion("textometry")))
+                   textometry = as.character(packageVersion("textometry")),
+                   syuzhet = as.character(packageVersion("syuzhet")))
             print(v)
             esperado <- c(R = Sys.getenv("R_ESPERADO"),
                           ca = Sys.getenv("CA_ESPERADO"),
-                          textometry = Sys.getenv("TEXTOMETRY_ESPERADO"))
+                          textometry = Sys.getenv("TEXTOMETRY_ESPERADO"),
+                          syuzhet = Sys.getenv("SYUZHET_ESPERADO"))
             esperado <- esperado[nzchar(esperado)]
             if (!identical(v[names(esperado)], esperado)) {
               print(esperado)
@@ -108,4 +125,6 @@ jobs:
           '
 
       - name: Refazer e comparar as saídas do R
-        run: python -m pytest tests/test_r_reference.py -ra -v
+        run: >-
+          python -m pytest tests/test_r_reference.py tests/test_emotions.py
+          tests/test_run_emotions.py -ra -v
