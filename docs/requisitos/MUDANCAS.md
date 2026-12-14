@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.4, 2026-12-14
+Origem: especificação 1.0.0, seção 4, Bloco 1, item B1-4: padrão do dicionário (versão conservadora) e documentação dos dois dicionários.
+Criados: P-04. Alterados: nenhum. Substituídos: nenhum.
+Impacto: nenhum resultado de análise muda. O dicionário padrão continua o atual, e a escolha do padrão fica como decisão pendente do Dr. Wilson. Se ele escolher o dicionário do labiia_lex 1.20.1, o P-04 passa a `alterado` numa entrada nova e a frase do RN-11 sobre lema misto com o dicionário padrão deve ser revista.
+
 ## v1.3, 2026-12-14
 Origem: especificação 1.0.0, seção 4, Bloco 1, item B1-2: manifesto da rodada e aviso quando o dicionário muda.
 Criados: RNF-06. Alterados: nenhum. Substituídos: nenhum.

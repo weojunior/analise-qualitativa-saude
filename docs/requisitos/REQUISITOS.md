@@ -1,6 +1,6 @@
 # Requisitos
 
-Versão do catálogo: 1.3
+Versão do catálogo: 1.4
 
 Este catálogo é reduzido, a linha de base da especificação 1.0.0 (B0-4). Traz só as premissas, as regras de negócio de método (RN) e os requisitos não funcionais de reprodutibilidade e conferência (RNF). Não há requisito funcional (RF) de cada script nem requisito de IA (RIA), porque o pipeline não usa IA. O primeiro RIA entra com o Bloco 6.
 
@@ -18,6 +18,7 @@ A integração contínua não chama o script, porque a skill fica fora do reposi
 | P-01 | O pipeline roda em Python 3.12 ou superior, em macOS e Linux. A integração contínua usa o Python 3.12. | ativo | | spec 1.0.0, seção 1. README.md, seção Instalação. `.github/workflows/testes.yml` |
 | P-02 | A conferência externa usa R 4.4.3 com os pacotes ca 0.71.1 e textometry 0.1.7, as versões que geraram os fixtures de `tests/fixtures/synth`. | ativo | | `.github/workflows/referencia-r.yml`. `tests/fixtures/synth/README.md` |
 | P-03 | Os Rscripts do IRaMuTeQ 0.8a7 (entre eles o CHD.R) e os dicionários ficam fora do repositório e não são redistribuídos. O pipeline os acha pelas variáveis `LABIIALEX_RSCRIPTS` e `LABIIALEX_DICT`. | ativo | | README.md, seção Instalação. `SETUP_DICIONARIOS.md` |
+| P-04 | O dicionário padrão do português é o `lexique_pt` do labiia_lex 1.0.9, com o mesmo hash normalizado do `lexique_pt` do IRaMuTeQ 0.8a7 oficial. O do labiia_lex 1.20.1 (hash normalizado diferente, origem informada como IRaMuTeQ sem versão) é alternativa, usada ao apontar `LABIIALEX_DICT` para a pasta dele. A escolha do dicionário padrão é decisão pendente do Dr. Wilson (especificação 1.0.0, seção 8). Enquanto ela não sai, o padrão não muda. | ativo | | spec 1.0.0, seção 4, Bloco 1, B1-4, e seção 8. README.md, seção Dicionários do lexique. `SETUP_DICIONARIOS.md` |
 
 ## Requisitos funcionais
 | ID | Texto | Situação | Verificação | Origem |

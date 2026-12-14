@@ -17,7 +17,9 @@ entre um motor Python próprio e o código ou pacote R canônico.
   R da CHD usa só o R base. A distância de Labbé roda em Python e não usa o R.
 - Dicionários do IRaMuTeQ apontados pela variável `LABIIALEX_DICT`, e Rscripts
   do IRaMuTeQ apontados por `LABIIALEX_RSCRIPTS` (referência R da CHD). Esses
-  recursos não são redistribuídos aqui. Ver `SETUP_DICIONARIOS.md`.
+  recursos não são redistribuídos aqui. Ver `SETUP_DICIONARIOS.md`. Há dois
+  dicionários de português em uso conhecido, e eles dão resultados diferentes.
+  Ver a seção "Dicionários do lexique" abaixo.
 
 Os comandos abaixo assumem que você está na raiz do repositório e usa o Python do
 ambiente. Defina uma vez por sessão:
@@ -27,6 +29,68 @@ PY=./.venv/bin/python
 export LABIIALEX_DICT=/caminho/para/dictionaries
 export LABIIALEX_RSCRIPTS=/caminho/para/Rscripts
 ```
+
+## Dicionários do lexique
+
+O pipeline lê o `lexique_pt.txt`, o `key.cfg` e o `expression_pt.txt` da pasta
+`dictionaries` apontada por `LABIIALEX_DICT` ou por `--dictionaries`. O
+`lexique` decide a classe gramatical, o lema e o estado ativo ou suplementar de
+cada forma. Dois `lexique_pt.txt` são conhecidos, e o manifesto da rodada
+reconhece os dois pelo hash normalizado (ver "Hash normalizado do dicionário"):
+
+| | Dicionário atual | Dicionário do labiia_lex 1.20.1 |
+|---|---|---|
+| Origem | `lexique_pt` do labiia_lex 1.0.9 | `lexique_pt` do labiia_lex 1.20.1 |
+| Relação com o IRaMuTeQ | Mesmo hash normalizado do `lexique_pt` do IRaMuTeQ 0.8 alpha 7 oficial | O labiia_lex 1.20.1 afirma que o dicionário vem do IRaMuTeQ, sem informar a versão. Não coincide com o da 0.8a7 oficial |
+| Hash normalizado | `0ac982b1b66fbbf678a91dccf06f877bcee21c5d77fd1108dae2d9bb51baa596` | `080af351c6d18d1f50023347090b88b034080fe8ec4f1f9f0b11b4d3d3a51596` |
+| Origem gravada no manifesto | IRaMuTeQ 0.8 alpha 7 | labiia_lex 1.20.1 |
+| Lemas com formas de estados diferentes | 0 | 107 |
+
+Os dois hashes foram calculados com `LC_ALL=C sort -u`, como descreve a seção
+"Hash normalizado do dicionário". São os mesmos que o `manifesto.py` grava.
+
+### O que muda entre os dois
+
+Entre o dicionário atual e o do labiia_lex 1.20.1, 4.153 formas trocam de
+classe gramatical. Dessas, 478 passam de suplementar para ativa e 30 passam de
+ativa para suplementar, no sentido do atual para o novo. O dicionário novo tem
+107 lemas mistos (formas do mesmo lema com estados diferentes), e o atual tem
+nenhum. A regra do lema (ver "Estado ativo ou suplementar pelo lema (Parte 1)",
+RN-11) resolve o lema misto pela primeira forma dele no corpus, como o
+IRaMuTeQ 0.8a7. Por isso a ordem dos documentos pode decidir o estado de um
+lema misto com o dicionário novo, e com o atual isso não acontece. Os arquivos
+`key.cfg` e `expression_pt.txt` dos pacotes 1.0.9 e 1.20.1 diferem só nos
+terminadores de linha. Com o comando do hash normalizado, os dois pacotes dão o
+mesmo hash: `ccdd6d344058b5b6385bc477c02286be6c9ca787fc526bc6ac4c72caa588d6ea` para o `key.cfg` e
+`927e3f861a95235bdd193a0f372f50a2a0795a474af9e7750bb7f01af14705a8` para o `expression_pt.txt`.
+
+O efeito na CHD de um corpus real está em números agregados no `ROTEIRO.md`,
+seção "Stopwords e a CHD".
+
+### Qual é o padrão
+
+O padrão continua o dicionário atual, o `lexique_pt` do labiia_lex 1.0.9 com o
+hash do IRaMuTeQ 0.8a7. O pipeline não muda de dicionário sozinho: usa o que a
+`LABIIALEX_DICT` ou a `--dictionaries` apontam. A escolha do dicionário padrão
+é uma decisão pendente do Dr. Wilson. Até ela sair, quem precisar do dicionário
+do labiia_lex 1.20.1 o usa pela troca descrita abaixo.
+
+### Como trocar
+
+Aponte `LABIIALEX_DICT` para a pasta `dictionaries` do pacote labiia_lex 1.20.1
+(a que tem o `key.cfg` e o `lexique_pt.txt`) e refaça a preparação:
+
+```
+export LABIIALEX_DICT=/caminho/para/labiia_lex-1.20.1/dictionaries
+$PY run_prepare.py --corpus meu_corpus --out output/MEU_NOVO
+```
+
+Alternativa por comando: `--dictionaries /caminho/para/labiia_lex-1.20.1/dictionaries`.
+As etapas que recarregam o dicionário avisam quando o hash do `lexique`
+difere do registrado na preparação (ver "Aviso quando o dicionário muda"). Confira em
+`manifesto_prepare.json`, campo `dicionario.lexique`, qual dicionário a rodada
+usou. Esse campo traz o hash normalizado e a origem, e é o que se cita no
+método de um artigo.
 
 ## Conferir o ambiente antes de analisar
 
