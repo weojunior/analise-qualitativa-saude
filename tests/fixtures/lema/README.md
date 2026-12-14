@@ -11,7 +11,7 @@ Estes arquivos fixam o estado (ativo, suplementar ou ignorado) que o IRaMuTeQ 0.
 | `corpus_ordem_a.txt`, `corpus_ordem_b.txt` | Dois mini corpora no formato do IRaMuTeQ (`**** *id *variável`). Têm as mesmas formas, com as mesmas frequências, em ordem de primeira ocorrência diferente. |
 | `esperado_ordem_a.csv`, `esperado_ordem_b.csv` | Estado esperado por lema, separador `;`, UTF-8, LF. Colunas: lema, classe do lema (a da primeira forma que o criou), act (1 ativo, 2 suplementar, 0 ignorado), frequência do lema (soma das formas) e formas na ordem de inserção. |
 
-O `.gitignore` bloqueia `lexique_*.txt` para proteger dicionários de terceiros. O `lexique_pt.txt` desta pasta é sintético e entrou com `git add -f`.
+O `.gitignore` bloqueia `lexique_*.txt` para proteger dicionários de terceiros. O `lexique_pt.txt` desta pasta é sintético e fica liberado por uma exceção própria no `.gitignore` (`!tests/fixtures/lema/lexique_pt.txt`).
 
 ## Casos cobertos
 
