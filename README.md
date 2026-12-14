@@ -17,7 +17,9 @@ entre um motor Python próprio e o código ou pacote R canônico.
   R da CHD usa só o R base. A distância de Labbé roda em Python e não usa o R.
 - Dicionários do IRaMuTeQ apontados pela variável `LABIIALEX_DICT`, e Rscripts
   do IRaMuTeQ apontados por `LABIIALEX_RSCRIPTS` (referência R da CHD). Esses
-  recursos não são redistribuídos aqui. Ver `SETUP_DICIONARIOS.md`.
+  recursos não são redistribuídos aqui. Ver `SETUP_DICIONARIOS.md`. Há dois
+  dicionários de português em uso conhecido, e eles dão resultados diferentes.
+  Ver a seção "Dicionários do lexique" abaixo.
 
 Os comandos abaixo assumem que você está na raiz do repositório e usa o Python do
 ambiente. Defina uma vez por sessão:
@@ -27,6 +29,68 @@ PY=./.venv/bin/python
 export LABIIALEX_DICT=/caminho/para/dictionaries
 export LABIIALEX_RSCRIPTS=/caminho/para/Rscripts
 ```
+
+## Dicionários do lexique
+
+O pipeline lê o `lexique_pt.txt`, o `key.cfg` e o `expression_pt.txt` da pasta
+`dictionaries` apontada por `LABIIALEX_DICT` ou por `--dictionaries`. O
+`lexique` decide a classe gramatical, o lema e o estado ativo ou suplementar de
+cada forma. Dois `lexique_pt.txt` são conhecidos, e o manifesto da rodada
+reconhece os dois pelo hash normalizado (ver "Hash normalizado do dicionário"):
+
+| | Dicionário atual | Dicionário do labiia_lex 1.20.1 |
+|---|---|---|
+| Origem | `lexique_pt` do labiia_lex 1.0.9 | `lexique_pt` do labiia_lex 1.20.1 |
+| Relação com o IRaMuTeQ | Mesmo hash normalizado do `lexique_pt` do IRaMuTeQ 0.8 alpha 7 oficial | O labiia_lex 1.20.1 afirma que o dicionário vem do IRaMuTeQ, sem informar a versão. Não coincide com o da 0.8a7 oficial |
+| Hash normalizado | `0ac982b1b66fbbf678a91dccf06f877bcee21c5d77fd1108dae2d9bb51baa596` | `080af351c6d18d1f50023347090b88b034080fe8ec4f1f9f0b11b4d3d3a51596` |
+| Origem gravada no manifesto | IRaMuTeQ 0.8 alpha 7 | labiia_lex 1.20.1 |
+| Lemas com formas de estados diferentes | 0 | 107 |
+
+Os dois hashes foram calculados com `LC_ALL=C sort -u`, como descreve a seção
+"Hash normalizado do dicionário". São os mesmos que o `manifesto.py` grava.
+
+### O que muda entre os dois
+
+Entre o dicionário atual e o do labiia_lex 1.20.1, 4.153 formas trocam de
+classe gramatical. Dessas, 478 passam de suplementar para ativa e 30 passam de
+ativa para suplementar, no sentido do atual para o novo. O dicionário novo tem
+107 lemas mistos (formas do mesmo lema com estados diferentes), e o atual tem
+nenhum. A regra do lema (ver "Estado ativo ou suplementar pelo lema (Parte 1)",
+RN-11) resolve o lema misto pela primeira forma dele no corpus, como o
+IRaMuTeQ 0.8a7. Por isso a ordem dos documentos pode decidir o estado de um
+lema misto com o dicionário novo, e com o atual isso não acontece. Os arquivos
+`key.cfg` e `expression_pt.txt` dos pacotes 1.0.9 e 1.20.1 diferem só nos
+terminadores de linha. Com o comando do hash normalizado, os dois pacotes dão o
+mesmo hash: `ccdd6d344058b5b6385bc477c02286be6c9ca787fc526bc6ac4c72caa588d6ea` para o `key.cfg` e
+`927e3f861a95235bdd193a0f372f50a2a0795a474af9e7750bb7f01af14705a8` para o `expression_pt.txt`.
+
+O efeito na CHD de um corpus real está em números agregados no `ROTEIRO.md`,
+seção "Stopwords e a CHD".
+
+### Qual é o padrão
+
+O padrão continua o dicionário atual, o `lexique_pt` do labiia_lex 1.0.9 com o
+hash do IRaMuTeQ 0.8a7. O pipeline não muda de dicionário sozinho: usa o que a
+`LABIIALEX_DICT` ou a `--dictionaries` apontam. A escolha do dicionário padrão
+é uma decisão pendente do Dr. Wilson. Até ela sair, quem precisar do dicionário
+do labiia_lex 1.20.1 o usa pela troca descrita abaixo.
+
+### Como trocar
+
+Aponte `LABIIALEX_DICT` para a pasta `dictionaries` do pacote labiia_lex 1.20.1
+(a que tem o `key.cfg` e o `lexique_pt.txt`) e refaça a preparação:
+
+```
+export LABIIALEX_DICT=/caminho/para/labiia_lex-1.20.1/dictionaries
+$PY run_prepare.py --corpus meu_corpus --out output/MEU_NOVO
+```
+
+Alternativa por comando: `--dictionaries /caminho/para/labiia_lex-1.20.1/dictionaries`.
+As etapas que recarregam o dicionário avisam quando o hash do `lexique`
+difere do registrado na preparação (ver "Aviso quando o dicionário muda"). Confira em
+`manifesto_prepare.json`, campo `dicionario.lexique`, qual dicionário a rodada
+usou. Esse campo traz o hash normalizado e a origem, e é o que se cita no
+método de um artigo.
 
 ## Conferir o ambiente antes de analisar
 
@@ -248,6 +312,66 @@ raiz. O pipeline não fixa um limiar. No `corpus_synth` a mediana é 17 sem
 lista de stopwords e 12 com `config_med/stopwords.txt`. A leitura está no
 passo 2 do `ROTEIRO.md`.
 
+## Estado ativo ou suplementar pelo lema (Parte 1)
+
+Como no IRaMuTeQ 0.8a7, o estado ativo ou suplementar é do lema, e não de
+cada forma. O lema recebe a classe gramatical da primeira forma dele encontrada
+no corpus, e todas as formas do lema ficam com esse estado e contam na
+frequência dele. A ordem é a das UCIs da importação (arquivos por nome,
+planilha linha a linha) e, dentro de cada uma, a do texto depois da
+tokenização e da fusão das expressões. Lema que começa e termina com
+sublinhado (`_x_`) é suplementar, qualquer que seja a classe. O lema é o do
+dicionário, antes dos sinônimos do `--synonyms`.
+
+Fonte oficial, `corpus.py` do IRaMuTeQ 0.8 alpha 7:
+
+- `Corpus.add_word`, linhas 88 a 110: cada forma entra no dicionário de formas
+  na primeira ocorrência, e o Python 3 guarda essa ordem.
+- `Corpus.make_lems_from_dict`, linhas 372 a 394: percorre as formas nessa
+  ordem e cria cada lema com a primeira forma dele. Forma fora do dicionário
+  tem lema igual a ela mesma.
+- Classe `Lem`, linhas 1190 a 1199: o lema guarda a classe da forma que o cria,
+  e `add_forme` só soma a frequência.
+- `Corpus.parse_active`, linhas 755 a 768: lema entre sublinhados é
+  suplementar, e os demais seguem a chave da classe no `key.cfg`.
+
+No pipeline, `build_lemma_states` (`labiialex_pipeline/corpus.py`) monta o
+mapa de lema para estado numa passada sobre o corpus inteiro, antes da
+segmentação. A preparação, a LDA, os n-gramas, o YAKE e o sentimento por UCE
+refazem o mapa pela mesma função, então usam o mesmo estado da matriz. O mapa
+não é gravado na pasta preparada. Os filtros do usuário continuam por forma e
+vêm antes do estado do lema: prefixo de anonimização, expressão do usuário,
+`--min-token-len`, stopword, `--no-adverbs` e `--unknown-supplementary`. No
+YAKE, que lê o texto sem fundir as expressões, a forma que só aparece dentro de
+uma expressão fica fora do mapa e usa a classe dela mesma.
+
+Com o dicionário padrão (o `lexique_pt` do labiia_lex 1.0.9, igual ao oficial
+da 0.8a7) o resultado não muda, salvo um caso raro. Nenhum lema tem formas de
+classes com estados diferentes, e nenhum lema fica entre sublinhados. As 79
+saídas do `run_all` no `corpus_synth` são iguais às de antes da regra. A regra
+muda o resultado com um dicionário que tenha lema misto, como o do labiia_lex
+1.20.1.
+
+O caso raro é a forma fora do dicionário com a grafia de um lema que não é
+forma dele. Como no IRaMuTeQ, ela entra nesse lema. No dicionário padrão são 5
+lemas (`embalador`, `nônuplo`, `sestro`, `seteiro` e `sétuplo`), todos com
+formas suplementares. Vale a primeira que aparece no corpus. Se uma forma
+suplementar do lema vem antes da grafia do lema, a grafia passa a suplementar
+(antes era ativa). Se a grafia do lema vem antes, o lema fica ativo e as formas
+suplementares dele passam a ativas (antes eram suplementares). Isso vale também
+com `--unknown-supplementary`: a grafia desconhecida sai da análise, mas ainda
+decide o estado do lema (o IRaMuTeQ não tem essa opção).
+
+Duas diferenças com o IRaMuTeQ ficam como estavam:
+
+- Classe ausente do `key.cfg`: o IRaMuTeQ dá act 0, e a forma fica fora da
+  análise. O pipeline segue o fallback por família de `Lexique._resolve_key`.
+  No dicionário padrão são três classes: `conj` (17 formas, suplementar pelo
+  alias `con`), `pro_int` (1 forma, suplementar pela família `pro`) e `adj `
+  com espaço no fim (35 formas, ativa pela família `adj`).
+- Forma fora do dicionário: o IRaMuTeQ dá a classe `nr`, e o pipeline dá `nom`.
+  Com o `key.cfg` padrão as duas são ativas.
+
 ## Seleção de classes da CHD (Parte 2)
 
 O `run_chd.py` escolhe as classes de dois modos. O modo `k`, padrão, faz K
@@ -440,7 +564,100 @@ final mostra 12 de 13 etapas com sucesso (falha `emocoes`). O `run_doctor.py`
 acusa esse caso antes da análise. Para ter o lado R, instale o R (ver Instalação) e
 confira se `Rscript --version` responde no terminal.
 
+Cada etapa e o `run_all.py` gravam um manifesto com o que a rodada usou (ver
+"Manifesto da rodada").
+
 Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
+
+## Manifesto da rodada
+
+Cada etapa grava um manifesto em JSON na pasta da sua saída, e o `run_all.py`
+grava outro na raiz. O manifesto registra o que a rodada usou, para citar no
+método do artigo e para conferir a rodada depois. Não traz texto do corpus nem
+caminho de pasta. Os nomes dos arquivos do corpus entram no manifesto. Se um
+nome identifica o participante, renomeie o arquivo antes da rodada ou não
+compartilhe o manifesto.
+
+| Arquivo | Onde fica |
+|---|---|
+| `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
+| `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
+| `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3` e `wordtree_<termo>_<direção>`. |
+| `kwic/manifesto_kwic_<termo>.json` | Um por termo do `run_kwic.py`, com o termo escrito como nome de arquivo. |
+
+O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
+manifesto não puder ser gravado ou um arquivo não puder ser lido para o hash, a
+etapa termina com código 4 e escreve uma linha `>>> [FALHOU] manifesto`, que diz
+que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com as chaves em ordem, UTF-8 e recuo de 2 espaços. Os campos são:
+
+- `etapa` e `parametros`: os parâmetros efetivos, ou seja, os da linha de
+  comando depois dos padrões. Caminhos de entrada e de saída não entram. Os
+  rótulos de `--drop-speakers` também não, porque podem ser nomes de pessoas:
+  o manifesto guarda só a quantidade e o SHA-256 da lista.
+- `commit` e `commit_sujo`: o `git rev-parse HEAD` da pasta do pipeline e se há
+  arquivo versionado alterado. Fora de um clone, os dois ficam `null`.
+  `versao_pipeline` fica `null` até o pipeline ter número de versão.
+- `python` e `pacotes`: as versões do Python, de numpy, pandas, scipy,
+  scikit-learn, networkx e igraph, lidas do metadado de instalação.
+- `r`: as versões do R, do `ca` e do `textometry`, copiadas do
+  `checagem_ambiente.json` quando ele existe. O manifesto não chama o R. Sem
+  esse registro, ou com `--sem-checagem`, o campo fica `null`.
+- `corpus`: nome, tamanho e SHA-256 de cada arquivo, mais um hash agregado.
+  Entram os arquivos do primeiro nível da pasta, inclusive o `metadata.csv`,
+  que define as variáveis e por isso conta. Como no importador, arquivos
+  ocultos, travas `~$` do Word e subpastas ficam de fora. O agregado é o
+  SHA-256 das linhas `<sha256>  <nome>` em ordem de nome, então renomear um
+  arquivo também o muda.
+- `dicionario`: nome, tamanho e SHA-256 do `lexique_<lang>.txt`, do `key.cfg` e
+  do `expression_<lang>.txt`. O `lexique` leva também o hash normalizado e a
+  origem, quando o hash é de um dicionário conhecido. O campo `fonte` diz de
+  onde vem a descrição. Na preparação e nas etapas que recarregam o dicionário
+  (LDA, n-gramas, árvore de palavras, YAKE, KWIC e sentimento), `fonte` é
+  `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
+  similitude, Labbé, emoções, saturação, nuvem e mapa de calor), o campo copia
+  o que o `manifesto_prepare.json` registrou e `fonte` é `preparação`, porque
+  essas etapas não usam o dicionário que está no disco agora.
+- `configuracao`: nome, tamanho e SHA-256 dos arquivos de stopwords, sinônimos
+  e expressões, e do léxico extra do `run_sentiment.py`.
+- `data`: a única chave com data e hora. As demais não mudam entre duas
+  rodadas com a mesma entrada, salvo `commit` e `commit_sujo`.
+- `avisos`: os avisos da etapa, descritos abaixo.
+
+### Hash normalizado do dicionário
+
+O `lexique` do IRaMuTeQ circula com fim de linha CRLF, linhas vazias e ordem
+diferente, e o conteúdo é o mesmo. Para comparar dicionários, o manifesto
+tira o CR, descarta as linhas vazias e as repetidas e ordena as linhas pelos
+bytes. O comando equivalente no terminal é:
+
+```
+tr -d '\r' < lexique_pt.txt | grep -v '^$' | LC_ALL=C sort -u | shasum -a 256
+```
+
+O `LC_ALL=C` importa. Sem ele o `sort` ordena pela regra do idioma e dá outro
+hash. Os dois hashes conhecidos do `lexique_pt.txt`, conferidos em 14/12/2026:
+
+| Hash normalizado | Origem gravada |
+|---|---|
+| `0ac982b1b66fbbf678a91dccf06f877bcee21c5d77fd1108dae2d9bb51baa596` | IRaMuTeQ 0.8 alpha 7 (o labiia_lex 1.0.9 tem o mesmo) |
+| `080af351c6d18d1f50023347090b88b034080fe8ec4f1f9f0b11b4d3d3a51596` | labiia_lex 1.20.1 |
+
+### Aviso quando o dicionário muda
+
+Cada etapa que recarrega o dicionário compara o hash normalizado do `lexique`
+que ela usa (o do caminho gravado em `prepared.json`) com o registrado em
+`manifesto_prepare.json`. As etapas que só leem a matriz da preparação não
+comparam, porque seguem com o dicionário da preparação. Se os hashes diferem, ou se o arquivo sumiu, a etapa
+escreve uma linha `>>> AVISO` no console, que o `run_all.py` repassa, e grava o
+texto no campo `avisos` do manifesto dela. A rodada segue. Pasta preparada sem
+`manifesto_prepare.json`, feita por versão anterior do pipeline, também gera
+aviso, porque não há como conferir. Mudar só o formato do arquivo (CRLF, linha
+vazia, ordem) não gera aviso. Para tirar o aviso, refaça a preparação com o
+dicionário em uso. O `checagem_ambiente.json` não muda com o aviso.
+
+O `report.html` ganha uma linha, logo depois da linha da checagem, que aponta
+os manifestos e traz o hash normalizado do `lexique` da preparação.
 
 ## Anonimização
 
@@ -530,6 +747,9 @@ aparecem como pulados quando o pacote falta.
 - O prefixo de anonimização não descarta mais palavras do léxico
   ("anonimato").
 - Classificação ativo/suplementar robusta (conjunção `conj`/`con` não vaza mais).
+- Estado ativo ou suplementar decidido pelo lema, pela classe da primeira forma
+  dele no corpus, como no IRaMuTeQ 0.8a7 (ver "Estado ativo ou suplementar
+  pelo lema (Parte 1)"). Antes, cada forma tinha o estado da própria classe.
 - AFC: % de inércia sobre a inércia total (não sobre eixos truncados).
 - Formas características por qui-quadrado sem correção de Yates (convenção
   IRaMuTeQ), limiar 3,84. Dentro da CHD, a eliminação das formas sub-representadas
@@ -570,7 +790,9 @@ sublinhado no meio da palavra mantém a palavra inteira, e a linha que começa
 com várias palavras sem número e dois-pontos (fala relatada, ou rótulo como
 "Dona Maria:") deixa de abrir turno e passa a fazer parte do turno anterior.
 As correções das expressões do léxico mudam só corpus em outro idioma
-(`--lang` diferente de `pt`). Para reproduzir uma análise anterior, rode o
+(`--lang` diferente de `pt`). O estado pelo lema não muda o resultado com o
+dicionário padrão, salvo a forma fora do dicionário com a grafia de um dos 5
+lemas listados na seção dele. Para reproduzir uma análise anterior, rode o
 commit em que ela foi feita.
 
 ## Limitações conhecidas (ler antes de publicar)

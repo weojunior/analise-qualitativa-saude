@@ -15,6 +15,11 @@ similitude, LDA, emoções, complementares (nuvem, n-gramas, heatmap, YAKE), KWI
 o fluxo continua. Termina com código 1 se a checagem parar o estudo ou se
 alguma etapa falhar, para que quem chama o script perceba.
 
+Cada etapa grava o manifesto_<etapa>.json na pasta da sua saída, e o run_all
+grava o manifesto.json na raiz da saída, com a lista das etapas e o manifesto de
+cada uma. O manifesto registra parâmetros, versões, commit e SHA-256 do corpus,
+do dicionário e da configuração, para citar no método do artigo.
+
 Exemplo:
     python run_all.py --corpus meu_corpus --out pipeline/output/estudo8 \
         --stopwords pipeline/config_med/stopwords.txt --n-classes 4 \
@@ -39,6 +44,8 @@ from types import ModuleType
 from typing import Any
 
 import run_doctor
+from labiialex_pipeline import manifesto
+from labiialex_pipeline.errors import ManifestoError
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
@@ -65,6 +72,24 @@ MSG_R_ERROR = (
     "\nO R está no PATH, mas não rodou os scripts de referência (erro acima). "
     "Nenhuma etapa rodou. Para repetir só a conferência do R:\n  {command}"
 )
+#: Etapa e variante do manifesto de cada passo do run_all (RNF-06). A variante
+#: dos n-gramas e do YAKE segue o nome que o run_extras.py grava.
+MANIFESTO_DO_PASSO: dict[str, tuple[str, str | None]] = {
+    "preparacao": ("prepare", None),
+    "chd": ("chd", None),
+    "afc_especificidades": ("afc_spec", None),
+    "similitude": ("simi", None),
+    "lda": ("lda", None),
+    "labbe": ("labbe", None),
+    "emocoes": ("emotions", None),
+    "extras_wordcloud": ("extras", "wordcloud"),
+    "extras_ngrams": ("extras", "ngrams_n2"),
+    "extras_ngrams3": ("extras", "ngrams_n3"),
+    "extras_heatmap": ("extras", "heatmap"),
+    "extras_yake": ("extras", "yake_n3"),
+}
+PREFIXO_KWIC = "kwic_"
+MSG_MANIFESTO_FALHOU = "  [FALHOU] manifesto da rodada: {erro}"
 MSG_NO_R = (
     "  Aviso: sem o R, o ca ou o textometry, a paridade não foi conferida. O "
     "estudo segue só em Python nas etapas que usam o R."
@@ -89,6 +114,50 @@ def run_step(name: str, script: str, script_args: list[str], log_dir: Path) -> b
             print("  " + proc.stderr.strip().splitlines()[-1][:200])
         return False
     print(f"  [ok] log: {log.name}")
+    return True
+
+
+def manifesto_da_etapa(passo: str) -> tuple[str, str | None] | None:
+    """Diz qual manifesto um passo do run_all grava.
+
+    Args:
+        passo: nome do passo, como em ``results``.
+
+    Returns:
+        A etapa e a variante do ``manifesto_<etapa>.json`` do passo, ou None
+        quando o passo não grava manifesto (o relatório).
+    """
+    if passo.startswith(PREFIXO_KWIC):
+        return "kwic", passo.removeprefix(PREFIXO_KWIC)
+    return MANIFESTO_DO_PASSO.get(passo)
+
+
+def gravar_manifesto_da_rodada(
+    args: argparse.Namespace, out: Path, results: dict[str, bool],
+    record: dict[str, Any],
+) -> bool:
+    """Grava o ``manifesto.json`` da raiz da saída e conta o resultado.
+
+    Args:
+        args: argumentos do run_all.
+        out: pasta de saída.
+        results: resultado de cada passo, na ordem em que rodaram.
+        record: registro da checagem do ambiente.
+
+    Returns:
+        True se gravou. Se não deu, escreve a mensagem e devolve False.
+    """
+    etapas = []
+    for passo, ok in results.items():
+        destino = manifesto_da_etapa(passo)
+        caminho = manifesto.caminho_relativo_manifesto(*destino) if destino else None
+        etapas.append({"etapa": passo, "ok": ok, "manifesto": caminho})
+    try:
+        gravado = manifesto.registrar_rodada(args, out, etapas, registro=record)
+    except ManifestoError as exc:
+        print(MSG_MANIFESTO_FALHOU.format(erro=exc))
+        return False
+    print(f"Manifesto: {gravado}")
     return True
 
 
@@ -197,7 +266,9 @@ def main() -> int:
     results: dict[str, bool] = {}
     results["preparacao"] = run_step("preparacao", "run_prepare.py", prep_args, logs)
     if not results["preparacao"]:
-        print("\nPreparação falhou; abortando."); return 1
+        print("\nPreparação falhou; abortando.")
+        gravar_manifesto_da_rodada(args, out, results, record)
+        return 1
 
     results["chd"] = run_step("chd", "run_chd.py",
         ["--prepared", args.out, "--n-classes", str(args.n_classes),
@@ -229,11 +300,12 @@ def main() -> int:
     ok = sum(1 for v in results.values() if v)
     print(f"\nConcluído: {ok}/{len(results)} etapas com sucesso.")
     print(f"Relatório: {out / 'report.html'}")
+    manifesto_gravado = gravar_manifesto_da_rodada(args, out, results, record)
     falhas = [k for k, v in results.items() if not v]
     if falhas:
         print(f"Falhas (ver {logs}/): {', '.join(falhas)}")
         return 1
-    return 0
+    return 0 if manifesto_gravado else 1
 
 
 if __name__ == "__main__":

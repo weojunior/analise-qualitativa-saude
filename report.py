@@ -2,10 +2,10 @@
 """Gera um relatório HTML consolidado a partir da pasta de saída de um estudo.
 
 Reúne a checagem do ambiente (checagem_ambiente.json, gravado pelo run_all.py),
-diagnóstico, CHD (classes, palavras características, segmentos típicos), AFC,
-especificidades, AFC por variável, similitude, LDA, emoções, nuvem, n-gramas,
-YAKE e KWIC, com as figuras embutidas (base64). Seções sem arquivos são
-omitidas.
+o manifesto da preparação (manifesto_prepare.json), diagnóstico, CHD (classes,
+palavras características, segmentos típicos), AFC, especificidades, AFC por
+variável, similitude, LDA, emoções, nuvem, n-gramas, YAKE e KWIC, com as figuras
+embutidas (base64). Seções sem arquivos são omitidas.
 
 Uso: python report.py --prepared OUT_DIR
 """
@@ -22,6 +22,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.preflight import (  # noqa: E402
     RECORD_NAME,
     describe_record,
@@ -125,6 +126,11 @@ def build_report(out_dir: Path) -> Path:
         css = "muted" if record_is_clean(check) else "warn"
         parts.append(f"<p class='{css}'>"
                      f"{html.escape(describe_record(check), quote=False)}</p>")
+    # o manifesto da preparação aponta o dicionário usado (RNF-06)
+    prepared_manifest = _read_json(out_dir / manifesto.NOME_MANIFESTO_PREPARACAO)
+    if prepared_manifest:
+        sentence = manifesto.descrever_manifesto(prepared_manifest)
+        parts.append(f"<p class='muted'>{html.escape(sentence, quote=False)}</p>")
 
     # --- diagnóstico ---
     if diag:

@@ -33,6 +33,8 @@ dictionaries/
 internal/
 lexique_*.txt
 expression_*.txt
+# Mini dicionário sintético do fixture do estado do lema (RN-11)
+!tests/fixtures/lema/lexique_pt.txt
 
 # Chave de anonimização (marcador para nome real)
 chave_*.csv

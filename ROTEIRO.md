@@ -116,10 +116,20 @@ unidades, contando palavras-ferramenta, números e pontuação. Uma lista de
 stopwords agressiva deixa poucas formas em cada UCE, e a CHD colapsa. Poucas
 UCEs com formas raras em comum formam classes de 2 ou 3 UCEs, ou a raiz nem se
 divide. Num corpus de sete grupos focais usado no desenvolvimento, com o
-`config_med`, sobraram 5 formas por UCE (mediana) e a CHD em 3 classes deu 539,
+`config_med`, sobraram 5 formas por UCE (mediana) e a CHD em 3 classes deu 536,
 3 e 3 UCEs. Só com o léxico do IRaMuTeQ, sem o `config_med`, a mediana foi 12
 e a CHD não colapsou no corpus completo nem nos sete subcorpora com um grupo
 de fora.
+
+O dicionário também pesa, e o efeito aparece na pasta preparada com o `config_med`. No
+mesmo corpus de sete grupos focais, com o `config_med`, o dicionário atual dá 4
+classes (314, 222, 3 e 3 UCEs) e o dicionário do labiia_lex 1.20.1 não divide a
+raiz. Sem stopwords e com K=4, os dois dão 4 classes. O Rand ajustado entre as
+duas partições é 0,64, e a estabilidade é 0,42 (atual) e 0,41 (novo). Em toda
+rodada que dividiu, o Python coincide com o `CHD.R` (Rand ajustado 1,0). Na seleção de
+classes do IRaMuTeQ sem stopwords, os dois dão 5 classes, com 88,5% das UCEs
+classificadas no atual e 89,5% no novo. Nos dois dicionários, a CHD deste corpus
+depende da pasta sem stopwords recomendada acima.
 
 O diagnóstico traz essa mediana na linha "formas retidas por UCE (mediana)" e
 no campo `mediana_formas_retidas_por_uce` do `prepared_diagnostics.json`. O
@@ -146,6 +156,40 @@ padrão 3), `--no-adverbs` (advérbios como suplementares), `--synonyms arq.csv`
 As formas de um ciclo de sinônimos (medicamento→remédio→medicamento) ficam
 separadas. O `run_doctor.py` e a checagem do `run_all.py` avisam quando o
 `config_med/synonyms.csv` tem um.
+
+### Qual dicionário foi usado
+
+Dois `lexique_pt.txt` são conhecidos: o atual (labiia_lex 1.0.9, com o mesmo
+hash normalizado do IRaMuTeQ 0.8 alpha 7 oficial) e o do labiia_lex 1.20.1, que afirma vir do
+IRaMuTeQ sem informar a versão. Entre eles, 4.153 formas mudam de classe, e o
+novo tem 107 lemas mistos. O padrão continua o atual, e a escolha do padrão é uma
+decisão pendente do Dr. Wilson. O `README.md` (seção "Dicionários do lexique") e
+o `SETUP_DICIONARIOS.md` trazem a origem, os hashes e a troca por
+`LABIIALEX_DICT`.
+
+Para o método do artigo, o `manifesto_prepare.json` grava o dicionário da
+preparação em `dicionario.lexique`: o hash normalizado e a origem ("IRaMuTeQ 0.8
+alpha 7" ou "labiia_lex 1.20.1"). Escreva a origem e o hash no texto, por
+exemplo "lexique_pt do IRaMuTeQ 0.8 alpha 7 (hash normalizado 0ac982b1...)". Se
+o campo `origem` vier `null`, o dicionário não é um dos dois conhecidos, e vale
+descrever de onde ele veio e citar o hash normalizado. Rodadas com dicionários
+diferentes não se comparam sem dizer isso.
+
+### Formas ativas e o lema
+
+O estado ativo ou suplementar é do lema, como no IRaMuTeQ 0.8a7
+(`corpus.py`, `make_lems_from_dict` nas linhas 372 a 394 e `parse_active` nas
+linhas 755 a 768). O lema recebe a classe da primeira forma dele no corpus, e
+todas as formas do lema seguem esse estado. Com o dicionário padrão isso não
+muda o resultado, porque nenhum lema mistura classes ativas e suplementares. A
+exceção rara, a forma fora do dicionário com a grafia de um lema, está no
+README.
+Com outro dicionário, a ordem dos documentos pode decidir o estado de um lema
+misto. As stopwords, os sinônimos, as expressões e as opções `--no-adverbs` e
+`--unknown-supplementary` continuam valendo por forma, antes do estado do lema.
+As classes que faltam no `key.cfg` seguem a família da classe, e não ficam fora
+da análise como no IRaMuTeQ. Os detalhes estão no README, seção "Estado ativo
+ou suplementar pelo lema (Parte 1)".
 
 ## Passo 3. Rodar a análise
 
@@ -265,6 +309,36 @@ interpretação, e uma comunidade sem esse apoio fica como achado exploratório.
 Registre no método a modularidade e a estabilidade, junto do commit do
 repositório.
 
+### Registrar a rodada no método do artigo
+
+Cada rodada deixa manifestos em JSON na pasta de saída. O `manifesto.json` da
+raiz (rodada do `run_all.py`) lista as etapas e aponta o manifesto de cada uma.
+O `manifesto_prepare.json` traz o que a preparação usou. Para o método, copie
+dali:
+
+- a versão do Python, dos pacotes e do R (campos `python`, `pacotes` e `r`) e o
+  `commit`, para outra pessoa refazer a rodada.
+- o SHA-256 agregado do corpus (`corpus.sha256_agregado`), que prova qual
+  conjunto de arquivos foi analisado sem expor texto.
+- o hash normalizado e a origem do dicionário (`dicionario.lexique`), por
+  exemplo "lexique do IRaMuTeQ 0.8 alpha 7".
+- os parâmetros efetivos de cada etapa (`parametros`), como o número de classes,
+  o tamanho da UCE e a frequência mínima, e os hashes das stopwords e dos
+  sinônimos (`configuracao`).
+
+Confira o campo `avisos` de cada manifesto antes de escrever. Uma linha ali
+diz uma de quatro coisas: o `lexique` em uso difere do da preparação, o
+arquivo do `lexique` sumiu, a pasta preparada não tem um
+`manifesto_prepare.json` legível (preparada por versão anterior) ou o
+manifesto da preparação não registra o hash do `lexique`. Nos quatro casos,
+refaça a preparação antes de citar o dicionário. Só as etapas que recarregam o
+dicionário (LDA, n-gramas, árvore de palavras, YAKE, KWIC e sentimento) geram
+aviso. As demais copiam o dicionário da preparação (`dicionario.fonte` igual a
+`preparação`). A linha logo abaixo da checagem no
+`report.html` também aponta o manifesto e o hash do dicionário. Para
+`commit_sujo` verdadeiro, o código tinha alteração fora do Git, e o `commit`
+sozinho não reproduz a rodada.
+
 ## Adaptar para outros textos qualitativos
 
 - Textos sem marcação de quem fala (respostas abertas, documentos): use
@@ -288,4 +362,5 @@ repositório.
 - Em corpora pequenos e homogêneos, espere classes da CHD menos estáveis;
   registre a estabilidade e trate como exploratório.
 - A validação cruzada Python versus R fica em cada `*_comparison.json`.
-- Reprodutibilidade: a configuração de cada estudo fica em `prepared.json`.
+- Reprodutibilidade: a configuração de cada estudo fica em `prepared.json`, e
+  o que a rodada usou (versões, commit e hashes) fica nos manifestos.

@@ -10,6 +10,8 @@ Saídas em OUT_DIR:
     forms.csv       formas ativas retidas (frequência, n_uce)
     uce_meta.csv    metadados por UCE (UCI de origem, variáveis, contagens)
     prepared.json   resumo da preparação
+    manifesto_prepare.json   o que a preparação usou (parâmetros, versões,
+                    commit, hashes do corpus, do dicionário e da configuração)
 """
 
 from __future__ import annotations
@@ -23,10 +25,12 @@ from pathlib import Path
 from labiialex_pipeline import (
     Lexique,
     build_dtm,
+    build_lemma_states,
     build_preprocessor,
     export_for_r,
     export_iramuteq_corpus,
     import_directory,
+    manifesto,
     segment_uces,
 )
 from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE, UCE_SIZE_SLACK
@@ -132,6 +136,8 @@ def main() -> int:
 
     print(f"[3/4] Segmentando em UCEs (alvo {args.uce_size} unidades, teto "
           f"{args.uce_size + UCE_SIZE_SLACK}) ...")
+    # estado de cada lema pela primeira forma no corpus (RN-11)
+    processor.set_lemma_states(build_lemma_states(ucis, processor))
     all_uces = []
     for uci in ucis:
         all_uces.extend(segment_uces(uci, processor, uce_size=args.uce_size))
@@ -192,9 +198,16 @@ def main() -> int:
     (out_dir / "prepared.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    # a preparação é quem registra o dicionário, então não compara (RNF-06)
+    codigo, linhas = manifesto.registrar_etapa_cli(
+        manifesto.ETAPA_PREPARACAO, {**vars(args), "drop_speakers": drop_speakers},
+        out_dir, comparar=False,
+    )
     print("\nResumo:")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return 0
+    for linha in linhas:
+        print(linha)
+    return codigo
 
 
 if __name__ == "__main__":

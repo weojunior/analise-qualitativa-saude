@@ -36,6 +36,7 @@ import pandas as pd
 from scipy import sparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.errors import ChdError  # noqa: E402
 from labiialex_pipeline.reinert import (  # noqa: E402
     MINCL_AUTO, NBCL_P1, chd_stability, mincl_auto, run_chd, select_classes,
@@ -211,6 +212,27 @@ def main() -> int:
         parser.error(f"--nbcl-p1 precisa ser pelo menos {MIN_NBCL_P1}")
     if args.mincl < MINCL_AUTO:
         parser.error("--mincl precisa ser 0 (automático) ou positivo")
+
+    codigo = _executar(args)
+    if codigo == 0:
+        codigo, linhas = manifesto.registrar_etapa_cli(
+            "chd", args, Path(args.prepared),
+            le_dicionario=False,
+        )
+        for linha in linhas:
+            print(linha)
+    return codigo
+
+
+def _executar(args: argparse.Namespace) -> int:
+    """Roda a CHD sobre a pasta preparada.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        O código de saída da etapa. O manifesto só é gravado com código 0.
+    """
     iramuteq = args.selecao == SELECTION_IRAMUTEQ
 
     prepared = Path(args.prepared)

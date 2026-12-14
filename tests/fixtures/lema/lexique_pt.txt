@@ -1,0 +1,11 @@
+fadois	lemaum	pre
+faum	lemaum	nom
+faextra	lemaum	ver
+faquatro	lemadois	nom
+fatres	lemadois	pro
+faoito	_lemax_	nom
+fanove	_lemax_	ver
+fadezum	lemahom	ver
+fadez	lemahom	adj
+fasup	lemasup	art_def
+fasupb	lemasup	pre

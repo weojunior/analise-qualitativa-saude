@@ -44,7 +44,7 @@ Oito blocos, 35 PRs. A ordem dos blocos é a de execução. Os PRs de um bloco e
 |---|---|---|
 | B1-1 | Estado do lema pela regra do IRaMuTeQ: o lema recebe a classe da primeira forma encontrada no corpus, e todas as formas contam. Lema que começa e termina com sublinhado é suplementar. | Fixture sintético com lema misto. Com o dicionário da versão 0.8 alpha 7, saídas idênticas à `main` no `corpus_synth` e, por hash, no corpus real. |
 | B1-2 | Manifesto da rodada (`manifesto.json`): parâmetros por etapa, versões de Python, R e pacotes, commit, SHA-256 do corpus, do `lexique`, do `key.cfg`, das expressões e da configuração. O diagnóstico avisa quando o dicionário difere do registrado. | Manifesto gravado pelo `run_all` e por cada `run_*`. Teste do aviso. |
-| B1-3 | Análise, sem código no repositório: o estudo da CSP rodado com os dois dicionários. | Relatório só com números: UCEs, formas ativas, classes, percentual classificado, Rand ajustado, estabilidade. |
+| B1-3 | Análise, sem código no repositório: o corpus do estudo da CSP rodado com os dois dicionários, com os parâmetros padrão do ROTEIRO da versão em curso. O estudo da CSP não foi publicado e será refeito com a v1.0.0, então a análise não reproduz a configuração antiga. | Relatório só com números: UCEs, formas ativas, classes, percentual classificado, Rand ajustado, estabilidade. |
 | B1-4 | Padrão do dicionário conforme a decisão tomada com o relatório B1-3, e documentação dos dois dicionários. | Decisão registrada no README e no changelog. |
 
 ### Bloco 2, parte 5 dos testes (5 PRs)
@@ -145,3 +145,4 @@ Quando uma delas aparece no meio de um PR, o Claude monta a versão conservadora
 4. Catálogo de requisitos em versão reduzida (B0-4). Aprovado.
 5. Blocos em série, e nunca dois agentes Opus ao mesmo tempo. Aprovado.
 6. Em aberto: de qual versão do IRaMuTeQ vem o dicionário novo, a perguntar ao autor do labiia_lex. Não bloqueia o Bloco 1.
+7. O estudo da CSP não foi publicado e será refeito com a v1.0.0 (Dr. Wilson, 14/12/2026). Nenhum resultado dele conta como resultado já submetido ou publicado na seção 8. Seguem publicados, e sob a seção 8, os depósitos do nutriqual-peds no Zenodo.

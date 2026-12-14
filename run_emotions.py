@@ -23,7 +23,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import import_directory  # noqa: E402
+from labiialex_pipeline import import_directory, manifesto  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
@@ -39,6 +39,26 @@ def main() -> int:
     parser.add_argument("--variables", default="")
     args = parser.parse_args()
 
+    codigo = _executar(args)
+    if codigo == 0:
+        codigo, linhas = manifesto.registrar_etapa_cli(
+            "emotions", args, Path(args.prepared),
+            le_dicionario=False,
+        )
+        for linha in linhas:
+            print(linha)
+    return codigo
+
+
+def _executar(args: argparse.Namespace) -> int:
+    """Calcula as emoções NRC por documento.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        O código de saída da etapa. O manifesto só é gravado com código 0.
+    """
     prepared = Path(args.prepared)
     out_dir = prepared / "emotions"
     out_dir.mkdir(parents=True, exist_ok=True)

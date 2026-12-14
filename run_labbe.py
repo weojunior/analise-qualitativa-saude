@@ -27,6 +27,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.errors import LabbeError  # noqa: E402
 from labiialex_pipeline.labbe import MIN_TEXTOS, distancia_labbe  # noqa: E402
 
@@ -74,6 +75,26 @@ def main() -> int:
                              "'grupo' ou a primeira disponível")
     args = parser.parse_args()
 
+    codigo = _executar(args)
+    if codigo == 0:
+        codigo, linhas = manifesto.registrar_etapa_cli(
+            "labbe", args, Path(args.prepared),
+            le_dicionario=False,
+        )
+        for linha in linhas:
+            print(linha)
+    return codigo
+
+
+def _executar(args: argparse.Namespace) -> int:
+    """Calcula a distância de Labbé entre grupos.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        O código de saída da etapa. O manifesto só é gravado com código 0.
+    """
     prepared = Path(args.prepared)
     out_dir = prepared / "labbe"
     out_dir.mkdir(parents=True, exist_ok=True)
