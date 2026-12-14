@@ -121,6 +121,16 @@ divide. Num corpus de sete grupos focais usado no desenvolvimento, com o
 e a CHD não colapsou no corpus completo nem nos sete subcorpora com um grupo
 de fora.
 
+O dicionário também pesa, e o efeito aparece na mesma pasta de stopwords. No
+mesmo corpus de sete grupos focais, com o `config_med`, o dicionário atual dá 4
+classes (314, 222, 3 e 3 UCEs) e o dicionário do labiia_lex 1.20.1 não divide a
+raiz. Sem stopwords e com K=4, os dois dão 4 classes. O Rand ajustado entre as
+duas partições é 0,64, e a estabilidade é 0,42 (atual) e 0,41 (novo). Em cada
+dicionário o Python coincide com o `CHD.R` (Rand ajustado 1,0). Na seleção de
+classes do IRaMuTeQ sem stopwords, os dois dão 5 classes, com 88,5% das UCEs
+classificadas no atual e 89,5% no novo. Nos dois dicionários, a CHD do estudo
+depende da pasta sem stopwords recomendada acima.
+
 O diagnóstico traz essa mediana na linha "formas retidas por UCE (mediana)" e
 no campo `mediana_formas_retidas_por_uce` do `prepared_diagnostics.json`. O
 pipeline não fixa um limiar. Para a CHD, use uma lista mais leve que a da
@@ -146,6 +156,24 @@ padrão 3), `--no-adverbs` (advérbios como suplementares), `--synonyms arq.csv`
 As formas de um ciclo de sinônimos (medicamento→remédio→medicamento) ficam
 separadas. O `run_doctor.py` e a checagem do `run_all.py` avisam quando o
 `config_med/synonyms.csv` tem um.
+
+### Qual dicionário foi usado
+
+Dois `lexique_pt.txt` são conhecidos: o atual (labiia_lex 1.0.9, igual ao do
+IRaMuTeQ 0.8 alpha 7 oficial) e o do labiia_lex 1.20.1, que afirma vir do
+IRaMuTeQ sem informar a versão. Eles diferem em 4.153 formas de classe e em 107
+lemas mistos no novo. O padrão continua o atual, e a escolha do padrão é uma
+decisão pendente do Dr. Wilson. O `README.md` (seção "Dicionários do lexique") e
+o `SETUP_DICIONARIOS.md` trazem a origem, os hashes e a troca por
+`LABIIALEX_DICT`.
+
+Para o método do artigo, o `manifesto_prepare.json` grava o dicionário da
+preparação em `dicionario.lexique`: o hash normalizado e a origem ("IRaMuTeQ 0.8
+alpha 7" ou "labiia_lex 1.20.1"). Escreva a origem e o hash no texto, por
+exemplo "lexique_pt do IRaMuTeQ 0.8 alpha 7 (hash normalizado 0ac982b1...)". Se
+o campo `origem` não existir, o dicionário não é um dos dois conhecidos, e vale
+descrever de onde ele veio e citar o hash normalizado. Rodadas com dicionários
+diferentes não se comparam sem dizer isso.
 
 ### Formas ativas e o lema
 
