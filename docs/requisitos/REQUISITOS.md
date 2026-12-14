@@ -1,6 +1,6 @@
 # Requisitos
 
-Versão do catálogo: 1.1
+Versão do catálogo: 1.2
 
 Este catálogo é reduzido, a linha de base da especificação 1.0.0 (B0-4). Traz só as premissas, as regras de negócio de método (RN) e os requisitos não funcionais de reprodutibilidade e conferência (RNF). Não há requisito funcional (RF) de cada script nem requisito de IA (RIA), porque o pipeline não usa IA. O primeiro RIA entra com o Bloco 6.
 
@@ -44,6 +44,7 @@ A integração contínua não chama o script, porque a skill fica fora do reposi
 | RN-08 | O layout ForceAtlas2 usa gravidade forte: a força sobre cada nó é proporcional à distância dele ao centro (`gravity` vezes massa vezes posição, com massa igual a grau mais 1 e `gravity` igual a 1,0). Os testes provam a convergência e a repetição do layout, mas nenhum fixa o valor da gravidade. Confere-se lendo `labiialex_pipeline/layout.py` quando a função muda. | ativo | manual | spec 1.0.0, seção 3, princípio 1. README.md, seção Fluxo (Parte 4 com layout Gephi). `labiialex_pipeline/layout.py` |
 | RN-09 | A distância de Labbé entre grupos segue o `distance-labbe.R` do IRaMuTeQ 0.8a7, portado para Python, com os limiares do script oficial: o numerador e o denominador usam limiares diferentes, e o port os mantém como estão. A versão 1.0.9 difere na linha 32 do script, e o pipeline segue a 0.8a7. O Dr. Wilson decidiu em 14/12/2026 manter os limiares do oficial (spec 1.0.0, seção 8). Com um grupo só não há par, e a etapa é pulada com aviso. | alterado em v1.1 | teste | spec 1.0.0, seções 3 (princípio 1) e 8. README.md, seção Distância de Labbé. `labiialex_pipeline/labbe.py`. `tests/fixtures/labbe` |
 | RN-10 | [compliance] Nenhum texto de corpus real entra em teste, fixture, log, relatório de PR ou commit. Do corpus real saem só números, hashes e lemas de dicionário. Os fixtures são sintéticos, e a pasta `output/` fica fora do Git pelo `.gitignore`. Confere-se lendo o diff de cada PR e a lista de arquivos versionados. | ativo | manual | spec 1.0.0, seção 3, princípio 4. `tests/fixtures/synth/README.md`. `.gitignore` |
+| RN-11 | O estado ativo ou suplementar é do lema, como no IRaMuTeQ 0.8a7: o lema do dicionário recebe a classe da primeira forma dele no corpus, na ordem das UCIs e do texto depois da tokenização e da fusão das expressões, e todas as formas do lema ficam com esse estado. Lema que começa e termina com sublinhado é suplementar. Forma fora do dicionário com a grafia de um lema entra nesse lema. O lema é o do dicionário, antes dos sinônimos. Os filtros do usuário (anonimização, expressão do usuário, tamanho mínimo, stopword, advérbio e forma desconhecida) valem por forma e vêm antes do estado do lema. Classe ausente do `key.cfg` segue o fallback por família, e não o act 0 do IRaMuTeQ. Com o dicionário padrão nenhum lema é misto. | ativo | teste | spec 1.0.0, seção 4, Bloco 1, B1-1. `corpus.py` do IRaMuTeQ 0.8a7, linhas 372 a 394, 755 a 768 e 1190 a 1199. README.md, seção Estado ativo ou suplementar pelo lema. `tests/fixtures/lema` |
 
 ## Requisitos de IA
 | ID | Texto | Situação | Verificação | Origem |
