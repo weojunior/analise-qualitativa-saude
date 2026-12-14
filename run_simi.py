@@ -12,7 +12,7 @@ Saídas em OUT_DIR/simi/:
                        a data do dia no <meta>; como o PNG, é figura: igual
                        entre rodadas na mesma máquina, sem garantia entre
                        máquinas (compare os CSV e o JSON)
-    simi_comparison.json   cruzamento Python x R + demonstração do bug do simi.R
+    simi_comparison.json   cruzamento Python x R
                            + comunidades (algoritmo, reinícios, modularidade,
                            estabilidade, aviso de igraph ausente)
                            + layout (algoritmo, iterações, convergência, aviso)
@@ -37,10 +37,7 @@ import networkx as nx  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
-from labiialex_pipeline.similitude import (  # noqa: E402
-    build_similitude,
-    phi_buggy_vs_correct,
-)
+from labiialex_pipeline.similitude import build_similitude  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
@@ -187,11 +184,6 @@ def main() -> int:
 
     graph = build_similitude(sub, sub_forms, n_uce, index=args.index)
 
-    # demonstração do bug do simi.R (d com ncol vs nrow)
-    bug = phi_buggy_vs_correct(graph.cooccurrence, graph.frequency, n_uce, len(sub_forms))
-    print(f"Bug simi.R (d=ncol vs nrow): maior diferença em phi = {bug['max_abs_diff_phi']}; "
-          f"pares com d negativo no código bugado = {bug['n_pairs_d_negative_no_bug']}")
-
     # nós e arestas
     pd.DataFrame({
         "forma": graph.forms,
@@ -228,7 +220,7 @@ def main() -> int:
     print(proc.stdout.strip() or proc.stderr.strip()[:300])
 
     comparison = {"n_forms": len(sub_forms), "n_uce": int(n_uce),
-                  "index": args.index, "bug_demo": bug,
+                  "index": args.index,
                   "n_communities": graph.detection.n_communities,
                   **graph.detection.summary(), **layout_info}
     py_w = sum(w for _, _, w in graph.mst_edges)
