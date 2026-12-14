@@ -75,8 +75,8 @@ def do_wordcloud(prepared, out_dir):
     print(f"Nuvem de palavras -> {out_dir / 'wordcloud.png'} ({len(freq)} formas)")
 
 
-def do_ngrams(prepared, out_dir, lexique, ucis, info, n):
-    uces = _segment(ucis, lexique, info)
+def do_ngrams(prepared, out_dir, processor, ucis, info, n):
+    uces = _segment(ucis, processor, info)
     counts = extras.ngram_counts(uces, n=n)
     rows = [{"ngrama": " ".join(g), "frequencia": c} for g, c in counts.most_common(200)]
     label = {2: "bigramas", 3: "trigramas"}.get(n, f"{n}-gramas")
@@ -88,8 +88,8 @@ def do_ngrams(prepared, out_dir, lexique, ucis, info, n):
         print(f"  {r['frequencia']:4d}  {r['ngrama']}")
 
 
-def do_wordtree(prepared, out_dir, lexique, ucis, query, direction, depth):
-    tree = extras.word_tree(ucis, lexique, query, direction=direction, depth=depth)
+def do_wordtree(prepared, out_dir, processor, ucis, query, direction, depth):
+    tree = extras.word_tree(ucis, processor, query, direction=direction, depth=depth)
     lines = extras.render_word_tree(tree)
     path = out_dir / f"wordtree_{query_file_stem(query)}_{direction}.txt"
     path.write_text("\n".join(lines), encoding="utf-8")
@@ -199,15 +199,16 @@ def _executar(args: argparse.Namespace) -> int:
     elif args.what == "heatmap":
         do_heatmap(prepared, out_dir, args.top)
     else:
-        info, lexique, ucis = _load(prepared)
+        info, processor, ucis = _load(prepared)
         if args.what == "ngrams":
-            do_ngrams(prepared, out_dir, lexique, ucis, info, args.n)
+            do_ngrams(prepared, out_dir, processor, ucis, info, args.n)
         elif args.what == "wordtree":
             if not args.query:
                 print("Informe --query para a árvore de palavras."); return 2
-            do_wordtree(prepared, out_dir, lexique, ucis, args.query, args.direction, args.depth)
+            do_wordtree(prepared, out_dir, processor, ucis, args.query,
+                        args.direction, args.depth)
         elif args.what == "yake":
-            do_yake(prepared, out_dir, lexique, ucis, info, args.n)
+            do_yake(prepared, out_dir, processor, ucis, info, args.n)
     return 0
 
 

@@ -302,10 +302,6 @@ def test_do_heatmap_breaks_a_tie_by_the_form_alphabetically(
 # --------------------------------------------- D21: nome do parâmetro do dicionário
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D21: o parâmetro que recebe o Preprocessor se chama lexique",
-)
 @pytest.mark.parametrize("function", ["do_ngrams", "do_wordtree"])
 def test_do_functions_name_the_preprocessor_parameter_processor(
     function: str,
