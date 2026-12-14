@@ -10,6 +10,8 @@ Saídas em OUT_DIR:
     forms.csv       formas ativas retidas (frequência, n_uce)
     uce_meta.csv    metadados por UCE (UCI de origem, variáveis, contagens)
     prepared.json   resumo da preparação
+    manifesto_prepare.json   o que a preparação usou (parâmetros, versões,
+                    commit, hashes do corpus, do dicionário e da configuração)
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from labiialex_pipeline import (
     export_for_r,
     export_iramuteq_corpus,
     import_directory,
+    manifesto,
     segment_uces,
 )
 from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE, UCE_SIZE_SLACK
@@ -194,6 +197,11 @@ def main() -> int:
     }
     (out_dir / "prepared.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    # a preparação é quem registra o dicionário, então não compara (RNF-06)
+    manifesto.registrar_etapa(
+        manifesto.ETAPA_PREPARACAO, {**vars(args), "drop_speakers": drop_speakers},
+        out_dir, comparar=False,
     )
     print("\nResumo:")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
