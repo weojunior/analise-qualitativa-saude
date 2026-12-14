@@ -1,4 +1,4 @@
-# Requisitos: RNF-05, RNF-06, RN-12
+# Requisitos: RNF-05, RNF-06, RN-12, RN-10
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -624,6 +624,24 @@ def test_build_report_emotions_describe_the_count_method(tmp_path: Path) -> None
     assert "258 entradas multipalavra" in secao
     assert "841 de 2.395 tokens" in secao
     assert "emotions_auditoria_tokens.csv" in secao
+
+
+
+def test_build_report_emotions_warn_that_the_audit_has_the_corpus_text(
+    tmp_path: Path,
+) -> None:
+    """RN-10 O relatório avisa que a auditoria traz o texto do corpus."""
+    # Arrange
+    _write_emotions(tmp_path)
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    secao = html.split("<h2>7. Emoções")[1].split("<h2>")[0]
+    assert "traz o texto do corpus" in secao
+    assert "repositório" in secao
+    assert "anexo público" in secao
 
 
 def test_build_report_emotions_without_json_shows_only_the_figures(

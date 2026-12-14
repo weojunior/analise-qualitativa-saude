@@ -114,7 +114,9 @@ def _emotions_line(info: dict) -> str:
         f"{_inteiro(contagem.get('n_casados', 0))} de "
         f"{_inteiro(contagem.get('n_tokens', 0))} tokens casados. Eixo: "
         "ocorrências médias por documento. Cada token e os sentimentos dele "
-        "estão em emotions/emotions_auditoria_tokens.csv."
+        "estão em emotions/emotions_auditoria_tokens.csv. Esse arquivo traz o "
+        "texto do corpus, token a token: fica só na pasta de saída e não vai a "
+        "repositório nem a anexo público."
     )
 
 
