@@ -111,7 +111,17 @@ def distancia_labbe_par(
 
 
 def _distancia_par(texto_1: np.ndarray, texto_2: np.ndarray) -> float:
-    """Aplica a fórmula do script oficial a dois vetores já validados."""
+    """Aplica a fórmula do script oficial a dois vetores já validados.
+
+    Args:
+        texto_1: Contagens do texto 1, uma por forma, finitas, não negativas e
+            com total maior que zero.
+        texto_2: Contagens do texto 2, nas mesmas formas e com as mesmas
+            condições. No empate de totais, é tratado como o maior.
+
+    Returns:
+        A distância de Labbé do par, como ``compute.labbe`` do script 0.8a7.
+    """
     total_1 = float(texto_1.sum())
     total_2 = float(texto_2.sum())
     if total_1 > total_2:
@@ -138,7 +148,20 @@ def _distancia_par(texto_1: np.ndarray, texto_2: np.ndarray) -> float:
 def _validar_tabela(
     tabela: pd.DataFrame | np.ndarray,
 ) -> tuple[np.ndarray, list[str]]:
-    """Converte a tabela em matriz de floats e confere textos e valores."""
+    """Converte a tabela em matriz de floats e confere textos e valores.
+
+    Args:
+        tabela: Contagens forma x texto, em ``DataFrame`` ou array.
+
+    Returns:
+        A matriz de floats (formas x textos) e os rótulos dos textos, que são
+        os nomes das colunas do ``DataFrame`` ou as posições num array.
+
+    Raises:
+        LabbeError: Se a tabela não tiver duas dimensões, tiver menos de dois
+            textos, valor não numérico, não finito ou negativo, ou algum texto
+            com total zero.
+    """
     if isinstance(tabela, pd.DataFrame):
         rotulos = [str(coluna) for coluna in tabela.columns]
         valores = _converter_numerico(tabela.to_numpy())
@@ -161,7 +184,17 @@ def _validar_tabela(
 
 
 def _converter_numerico(valores: object) -> np.ndarray:
-    """Converte para array de floats ou levanta LabbeError."""
+    """Converte para array de floats ou levanta LabbeError.
+
+    Args:
+        valores: Qualquer objeto aceito por ``np.asarray``.
+
+    Returns:
+        O array de floats com a forma de ``valores``.
+
+    Raises:
+        LabbeError: Se algum valor não puder ser convertido em float.
+    """
     try:
         return np.asarray(valores, dtype=float)
     except (TypeError, ValueError) as erro:
@@ -171,7 +204,16 @@ def _converter_numerico(valores: object) -> np.ndarray:
 
 
 def _validar_valores(texto: np.ndarray, nome: str) -> None:
-    """Confere que as contagens são finitas, não negativas e com total > 0."""
+    """Confere que as contagens são finitas, não negativas e com total > 0.
+
+    Args:
+        texto: Contagens de um texto, uma por forma.
+        nome: Como o texto aparece na mensagem de erro.
+
+    Raises:
+        LabbeError: Se houver valor não finito ou negativo, ou se o total for
+            zero.
+    """
     if not np.all(np.isfinite(texto)):
         raise LabbeError(f"{nome} tem valor não finito (ausente ou infinito).")
     if np.any(texto < 0):
