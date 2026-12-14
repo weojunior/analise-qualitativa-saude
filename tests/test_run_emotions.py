@@ -169,6 +169,25 @@ def test_main_writes_the_json_with_the_lexicon_totals(
     assert "1 multipalavra" in saida
 
 
+def test_main_removes_the_legacy_docs_csv_with_the_corpus_text(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-10 O _docs.csv de versões anteriores, com o texto, sai da pasta."""
+    # Arrange
+    _r_falso(monkeypatch)
+    pasta = preparada / "emotions"
+    pasta.mkdir(exist_ok=True)
+    (pasta / "_docs.csv").write_text("doc_id;texto\nX;texto antigo\n",
+                                     encoding="utf-8")
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    assert code == 0
+    assert not (pasta / "_docs.csv").exists()
+
+
 # ----------------------------------------------------------------- médias
 
 

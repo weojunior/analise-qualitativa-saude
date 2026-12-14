@@ -57,6 +57,9 @@ NOME_POR_DOC = "emotions_per_doc.csv"
 NOME_AUDITORIA = "emotions_auditoria_tokens.csv"
 #: Versão do léxico, totais da limpeza e totais da contagem.
 NOME_JSON = "emotions.json"
+#: Cópia do corpus que versões anteriores gravavam para o R. Traz o texto dos
+#: documentos e é apagada a cada rodada (RN-10).
+NOME_DOCS_LEGADO = "_docs.csv"
 #: Separador dos sentimentos de um token na auditoria.
 SEPARADOR_SENTIMENTOS = "|"
 #: Código de saída quando o R falha ou o léxico exportado é inválido.
@@ -114,6 +117,7 @@ def _executar(args: argparse.Namespace) -> int:
     prepared = Path(args.prepared)
     out_dir = prepared / "emotions"
     out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / NOME_DOCS_LEGADO).unlink(missing_ok=True)
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     ucis = import_directory(info["corpus_dir"], drop_speakers=info.get("turn_filter"))
 
