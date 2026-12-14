@@ -291,8 +291,12 @@ muda o resultado com um dicionário que tenha lema misto, como o do labiia_lex
 O caso raro é a forma fora do dicionário com a grafia de um lema que não é
 forma dele. Como no IRaMuTeQ, ela entra nesse lema. No dicionário padrão são 5
 lemas (`embalador`, `nônuplo`, `sestro`, `seteiro` e `sétuplo`), todos com
-formas suplementares. Se uma dessas formas aparece no corpus antes da grafia do
-lema, a grafia do lema passa a suplementar. Antes, ela era ativa.
+formas suplementares. Vale a primeira que aparece no corpus. Se uma forma
+suplementar do lema vem antes da grafia do lema, a grafia passa a suplementar
+(antes era ativa). Se a grafia do lema vem antes, o lema fica ativo e as formas
+suplementares dele passam a ativas (antes eram suplementares). Isso vale também
+com `--unknown-supplementary`: a grafia desconhecida sai da análise, mas ainda
+decide o estado do lema (o IRaMuTeQ não tem essa opção).
 
 Duas diferenças com o IRaMuTeQ ficam como estavam:
 
