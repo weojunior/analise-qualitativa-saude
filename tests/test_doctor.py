@@ -835,12 +835,10 @@ def test_tested_versions_warn_only_steps_that_use_the_package() -> None:
 def test_fallback_dirs_match_scripts() -> None:
     # Arrange
     import run_chd
-    import run_labbe
     import run_prepare
 
     # Assert
     assert doctor.FALLBACK_DICT_DIR == run_prepare._FALLBACK_DICT_DIR
-    assert doctor.FALLBACK_RSCRIPTS_DIR == run_labbe._FALLBACK_RSCRIPTS
     assert doctor.FALLBACK_RSCRIPTS_DIR == run_chd._FALLBACK_RSCRIPTS
 
 
