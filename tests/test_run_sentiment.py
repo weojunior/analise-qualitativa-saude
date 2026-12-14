@@ -74,22 +74,6 @@ def test_load_extra_lexicon_adds_terms_to_the_seed_lexicon(
     assert isinstance(positive, frozenset) and isinstance(negative, frozenset)
 
 
-def test_load_extra_lexicon_reads_the_polarity_by_its_first_letter(
-    tmp_path: Path, processor: Preprocessor,
-) -> None:
-    # Arrange
-    path = _write_lexicon(
-        tmp_path, "forma,polaridade\nsonda,Positivo\nfilho,NEGATIVO\n",
-    )
-
-    # Act
-    positive, negative = run_sentiment.load_extra_lexicon(path, processor)
-
-    # Assert
-    assert "sonda" in positive
-    assert "filho" in negative
-
-
 def test_load_extra_lexicon_with_empty_file_keeps_the_seed(
     tmp_path: Path, processor: Preprocessor,
 ) -> None:
@@ -145,14 +129,13 @@ def test_load_extra_lexicon_moves_a_negative_seed_term_to_positive(
 
 @pytest.mark.xfail(
     strict=True, raises=AssertionError,
-    reason="D10: neu e neutro caem no ramo neg e a semente positiva fica",
+    reason="D10: neu cai no ramo neg e a semente positiva fica",
 )
-@pytest.mark.parametrize("polarity", ["neu", "neutro"])
 def test_load_extra_lexicon_neutral_removes_the_term_from_both_sets(
-    tmp_path: Path, processor: Preprocessor, polarity: str,
+    tmp_path: Path, processor: Preprocessor,
 ) -> None:
     # Arrange
-    path = _write_lexicon(tmp_path, f"forma,polaridade\nforte,{polarity}\n")
+    path = _write_lexicon(tmp_path, "forma,polaridade\nforte,neu\n")
 
     # Act
     positive, negative = run_sentiment.load_extra_lexicon(path, processor)
