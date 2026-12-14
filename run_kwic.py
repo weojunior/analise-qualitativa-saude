@@ -25,6 +25,29 @@ from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 
+#: Colunas fixas do CSV do KWIC.
+COL_UCI = "uci_id"
+COL_ESQUERDA = "esquerda"
+COL_PALAVRA = "palavra"
+COL_DIREITA = "direita"
+KWIC_COLUMNS: tuple[str, ...] = (COL_UCI, COL_ESQUERDA, COL_PALAVRA, COL_DIREITA)
+#: Prefixo da variável do corpus que tem o nome de uma coluna fixa do KWIC.
+VAR_PREFIX = "var_"
+
+
+def _variable_column(name: str) -> str:
+    """Nome da coluna de uma variável do corpus no CSV do KWIC.
+
+    Args:
+        name: nome da variável no metadata ou na planilha.
+
+    Returns:
+        O nome, com ``VAR_PREFIX`` na frente quando ele coincide com uma
+        coluna fixa do KWIC (``palavra`` vira ``var_palavra``).
+    """
+    return f"{VAR_PREFIX}{name}" if name in KWIC_COLUMNS else name
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Concordâncias KWIC")
     parser.add_argument("--prepared", required=True)
@@ -69,11 +92,14 @@ def _executar(args: argparse.Namespace) -> int:
     lines = concordance(ucis, processor, args.query, window=args.window, mode=args.mode)
     out_dir = prepared / "kwic"
     out_dir.mkdir(parents=True, exist_ok=True)
-    rows = [{"uci_id": kl.uci_id, **kl.variables, "esquerda": kl.left,
-             "palavra": kl.keyword, "direita": kl.right} for kl in lines]
+    rows = [{COL_UCI: kl.uci_id,
+             **{_variable_column(k): v for k, v in kl.variables.items()},
+             COL_ESQUERDA: kl.left, COL_PALAVRA: kl.keyword, COL_DIREITA: kl.right}
+            for kl in lines]
     # Colunas tiradas do corpus, para o CSV ter cabeçalho mesmo sem ocorrências.
-    variables = list(dict.fromkeys(k for uci in ucis for k in uci.variables))
-    columns = ["uci_id", *variables, "esquerda", "palavra", "direita"]
+    variables = list(dict.fromkeys(
+        _variable_column(k) for uci in ucis for k in uci.variables))
+    columns = [COL_UCI, *variables, COL_ESQUERDA, COL_PALAVRA, COL_DIREITA]
     out_path = out_dir / kwic_file_name(args.query, args.mode)
     pd.DataFrame(rows, columns=columns).to_csv(out_path, sep=";", index=False,
                                                encoding="utf-8")

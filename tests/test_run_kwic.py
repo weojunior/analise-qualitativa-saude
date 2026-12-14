@@ -258,11 +258,6 @@ def test_main_writes_one_csv_per_mode_of_the_same_query(
 # ------------------------------------ D22: variável com nome de coluna do KWIC
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D22: variável com nome de coluna do KWIC repete o cabeçalho "
-           "e perde o valor",
-)
 @pytest.mark.parametrize(
     "name", ["uci_id", "esquerda", "palavra", "direita"],
 )
