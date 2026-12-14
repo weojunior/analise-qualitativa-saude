@@ -109,6 +109,10 @@ GIT_TEMPO_LIMITE_S = 10
 #: Raiz do pipeline, onde o Git é consultado.
 RAIZ_PIPELINE = Path(__file__).resolve().parents[1]
 CONFIGURACAO_DO_PREPARO = ("stopwords", "synonyms", "expressions")
+#: Valores do campo ``fonte`` do dicionário: o que a etapa leu ou o que a
+#: preparação registrou.
+FONTE_EM_USO = "em uso"
+FONTE_PREPARACAO = "preparação"
 #: Troca qualquer sequência fora de letra, dígito e sublinhado, como o run_kwic.
 _FORA_DO_NOME = re.compile(r"[^\w]+")
 
@@ -128,9 +132,10 @@ MSG_LEXIQUE_SUMIU = (
 )
 MSG_LEXIQUE_DIFERE = (
     "O {lexique} em uso (SHA-256 normalizado {atual}, {origem_atual}) difere do "
-    "usado na preparação ({anterior}, {origem_anterior}). A etapa roda com o "
-    "dicionário em uso. Refaça a preparação para as etapas partirem do mesmo "
-    "dicionário."
+    "usado na preparação ({anterior}, {origem_anterior}). A etapa relê o corpus "
+    "com o dicionário em uso, e as etapas que só leem a matriz da preparação "
+    "seguem com o da preparação. Refaça a preparação para todas partirem do "
+    "mesmo dicionário."
 )
 ORIGEM_DESCONHECIDA = "origem desconhecida"
 PREFIXO_AVISO = ">>> AVISO: "
@@ -713,6 +718,21 @@ def _configuracao(
     return descricoes
 
 
+def _dicionario_da_preparacao(preparada: Path) -> dict[str, Any] | None:
+    """Copia o dicionário que o ``manifesto_prepare.json`` registrou.
+
+    Returns:
+        A descrição, com ``fonte`` igual a ``FONTE_PREPARACAO``, ou None se a
+        pasta não tem manifesto da preparação legível ou ele não traz o
+        dicionário.
+    """
+    registrado = ler_json(preparada / NOME_MANIFESTO_PREPARACAO) or {}
+    dicionario = registrado.get("dicionario")
+    if not isinstance(dicionario, Mapping):
+        return None
+    return {**dicionario, "fonte": FONTE_PREPARACAO}
+
+
 def registrar_etapa(
     etapa: str,
     argumentos: Mapping[str, Any] | Any,
@@ -720,6 +740,7 @@ def registrar_etapa(
     *,
     variante: str | None = None,
     comparar: bool = True,
+    le_dicionario: bool = True,
     arquivos: Mapping[str, str | Path | None] | None = None,
     raiz: str | Path = RAIZ_PIPELINE,
     agora: datetime | None = None,
@@ -737,6 +758,11 @@ def registrar_etapa(
         variante: separa chamadas que gravam na mesma pasta.
         comparar: se confere o ``lexique`` com o da preparação. A própria
             preparação passa False, porque é ela que registra.
+        le_dicionario: se a etapa carrega o dicionário. Com False (CHD, AFC,
+            similitude e as outras que só leem a matriz da preparação), o
+            campo ``dicionario`` traz o que o ``manifesto_prepare.json``
+            registrou, com ``fonte`` igual a ``preparação``, e não há
+            comparação nem aviso.
         arquivos: arquivos de configuração além dos da preparação (por exemplo
             ``{"lexicon": caminho}``), descritos por nome e hash.
         raiz: pasta do pipeline, onde o Git é consultado.
@@ -758,14 +784,19 @@ def registrar_etapa(
     if info is None:
         info = {}
     else:
-        if "dictionaries" in info:
-            dicionario = descrever_dicionario(
-                info["dictionaries"], info.get("lang", LINGUA_PADRAO),
-            )
+        if le_dicionario and "dictionaries" in info:
+            dicionario = {
+                **descrever_dicionario(
+                    info["dictionaries"], info.get("lang", LINGUA_PADRAO),
+                ),
+                "fonte": FONTE_EM_USO,
+            }
         if "corpus_dir" in info:
             corpus = descrever_pasta(info["corpus_dir"])
-        if comparar:
+        if comparar and le_dicionario:
             avisos.extend(avisos_dicionario(pasta, dicionario))
+    if not le_dicionario:
+        dicionario = _dicionario_da_preparacao(pasta)
     commit, sujo = commit_git(raiz)
     dados = montar_manifesto(
         etapa=etapa,
@@ -824,7 +855,12 @@ def registrar_rodada(
     dados_args = argumentos if isinstance(argumentos, Mapping) else vars(argumentos)
     info = ler_json(pasta / NOME_PREPARED) or {}
     dicionario = (
-        descrever_dicionario(info["dictionaries"], info.get("lang", LINGUA_PADRAO))
+        {
+            **descrever_dicionario(
+                info["dictionaries"], info.get("lang", LINGUA_PADRAO),
+            ),
+            "fonte": FONTE_EM_USO,
+        }
         if "dictionaries" in info else None
     )
     configuracao = {

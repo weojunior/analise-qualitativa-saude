@@ -738,6 +738,56 @@ def test_avisos_dicionario_com_lexique_trocado_avisa_e_nao_para_a_rodada(
     assert json.loads(caminho.read_text(encoding="utf-8"))["avisos"] == avisos
 
 
+def test_registrar_etapa_que_nao_le_o_lexique_registra_o_da_preparacao(
+    tmp_path: Path,
+) -> None:
+    """RNF-06: a CHD usa a matriz da preparação, não o dicionário em uso."""
+    # Arrange: o dicionário muda depois da preparação
+    preparada = _preparar(tmp_path)
+    _registrar(preparada, "prepare", comparar=False)
+    lexique = tmp_path / "dicionario" / "lexique_pt.txt"
+    lexique.write_bytes(lexique.read_bytes() + b"novaforma\tnovalema\tnom\n")
+
+    # Act
+    caminho, avisos = _registrar(preparada, "chd", le_dicionario=False)
+
+    # Assert
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert avisos == []
+    assert dados["avisos"] == []
+    assert dados["dicionario"]["fonte"] == manifesto.FONTE_PREPARACAO == "preparação"
+    assert dados["dicionario"]["lexique"]["sha256_normalizado"] == LEXIQUE_NORMALIZADO
+
+
+def test_registrar_etapa_que_le_o_lexique_registra_o_em_uso(tmp_path: Path) -> None:
+    # Arrange
+    preparada = _preparar(tmp_path)
+    _registrar(preparada, "prepare", comparar=False)
+    lexique = tmp_path / "dicionario" / "lexique_pt.txt"
+    lexique.write_bytes(lexique.read_bytes() + b"novaforma\tnovalema\tnom\n")
+    novo = manifesto.sha256_lexique_normalizado(lexique)
+
+    # Act
+    caminho, _ = _registrar(preparada, "kwic")
+
+    # Assert
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert dados["dicionario"]["fonte"] == manifesto.FONTE_EM_USO == "em uso"
+    assert dados["dicionario"]["lexique"]["sha256_normalizado"] == novo
+
+
+def test_registrar_etapa_que_nao_le_o_lexique_sem_manifesto_da_preparacao(
+    tmp_path: Path,
+) -> None:
+    preparada = _preparar(tmp_path)
+
+    caminho, avisos = _registrar(preparada, "chd", le_dicionario=False)
+
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert avisos == []
+    assert dados["dicionario"] is None
+
+
 def test_avisos_dicionario_com_mudanca_so_de_formato_nao_avisa(
     tmp_path: Path,
 ) -> None:

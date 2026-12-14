@@ -291,12 +291,12 @@ def test_sentiment_grava_o_manifesto_com_o_lexico_extra(
     }
 
 
-def test_etapa_com_lexique_trocado_avisa_no_console_e_no_manifesto(
-    preparada: Path, monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """RNF-06: o dicionário muda depois da preparação, a rodada segue com aviso."""
-    # Arrange
+def _trocar_lexique(preparada: Path) -> str:
+    """Aponta o ``prepared.json`` para uma cópia alterada do dicionário.
+
+    Returns:
+        O SHA-256 normalizado do ``lexique`` alterado.
+    """
     dados = _ler(preparada / "prepared.json")
     lexique = Path(dados["dictionaries"]) / "lexique_pt.txt"
     copia = preparada.parent / "dicionario_alterado"
@@ -306,18 +306,69 @@ def test_etapa_com_lexique_trocado_avisa_no_console_e_no_manifesto(
     )
     dados["dictionaries"] = str(copia)
     (preparada / "prepared.json").write_text(json.dumps(dados), encoding="utf-8")
+    return manifesto.sha256_lexique_normalizado(copia / "lexique_pt.txt")
+
+
+def test_etapa_com_lexique_trocado_avisa_no_console_e_no_manifesto(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06: o dicionário muda depois da preparação, a rodada segue com aviso."""
+    # Arrange
+    novo = _trocar_lexique(preparada)
 
     # Act
-    codigo = _rodar(run_labbe, monkeypatch, "--prepared", str(preparada))
+    codigo = _rodar(run_kwic, monkeypatch, "--prepared", str(preparada),
+                    "--query", "comida")
 
     # Assert
     saida = capsys.readouterr().out
-    manifesto_etapa = _ler(preparada / "labbe" / "manifesto_labbe.json")
+    dados = _ler(preparada / "kwic" / "manifesto_kwic_comida.json")
     assert codigo == 0
-    assert (preparada / "labbe" / "labbe_distance.csv").is_file()
-    assert len(manifesto_etapa["avisos"]) == 1
-    assert f">>> AVISO: {manifesto_etapa['avisos'][0]}" in saida
-    assert "difere" in manifesto_etapa["avisos"][0]
+    assert (preparada / "kwic" / "kwic_comida.csv").is_file()
+    assert len(dados["avisos"]) == 1
+    assert f">>> AVISO: {dados['avisos'][0]}" in saida
+    assert "difere" in dados["avisos"][0]
+    assert dados["dicionario"]["lexique"]["sha256_normalizado"] == novo
+    assert dados["dicionario"]["fonte"] == "em uso"
+
+
+@pytest.mark.parametrize(
+    ("modulo", "argumentos", "pasta"),
+    [
+        (run_chd, ["--n-classes", "3"], "chd"),
+        (run_afc_spec, [], "afc_spec"),
+        (run_simi, ["--top", "20", "--layout", "spring"], "simi"),
+        (run_labbe, [], "labbe"),
+        (run_saturation, ["--runs", "2"], "saturation"),
+        (run_extras, ["--what", "wordcloud"], "extras"),
+    ],
+    ids=["chd", "afc_spec", "simi", "labbe", "saturation", "extras_wordcloud"],
+)
+def test_etapa_que_nao_le_o_lexique_registra_o_da_preparacao_sem_aviso(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], modulo: ModuleType,
+    argumentos: list[str], pasta: str,
+) -> None:
+    """RNF-06: CHD, AFC, similitude e as demais usam a matriz da preparação."""
+    # Arrange
+    original = _ler(preparada / "prepared.json")
+    esperado = manifesto.sha256_lexique_normalizado(
+        Path(original["dictionaries"]) / "lexique_pt.txt"
+    )
+    _trocar_lexique(preparada)
+
+    # Act
+    codigo = _rodar(modulo, monkeypatch, "--prepared", str(preparada), *argumentos)
+
+    # Assert
+    assert codigo == 0
+    arquivo = next((preparada / pasta).glob("manifesto_*.json"))
+    dados = _ler(arquivo)
+    assert dados["avisos"] == []
+    assert dados["dicionario"]["fonte"] == "preparação"
+    assert dados["dicionario"]["lexique"]["sha256_normalizado"] == esperado
+    assert ">>> AVISO" not in capsys.readouterr().out
 
 
 def test_etapa_em_pasta_preparada_antiga_avisa_do_manifesto_ausente(
@@ -328,10 +379,11 @@ def test_etapa_em_pasta_preparada_antiga_avisa_do_manifesto_ausente(
     (preparada / manifesto.NOME_MANIFESTO_PREPARACAO).unlink()
 
     # Act
-    codigo = _rodar(run_labbe, monkeypatch, "--prepared", str(preparada))
+    codigo = _rodar(run_kwic, monkeypatch, "--prepared", str(preparada),
+                    "--query", "comida")
 
     # Assert
-    avisos = _ler(preparada / "labbe" / "manifesto_labbe.json")["avisos"]
+    avisos = _ler(preparada / "kwic" / "manifesto_kwic_comida.json")["avisos"]
     assert codigo == 0
     assert len(avisos) == 1
     assert manifesto.NOME_MANIFESTO_PREPARACAO in avisos[0]

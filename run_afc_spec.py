@@ -360,6 +360,7 @@ def main() -> int:
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "afc_spec", args, Path(args.prepared),
+            le_dicionario=False,
         )
         for linha in linhas:
             print(linha)

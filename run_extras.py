@@ -35,6 +35,8 @@ from labiialex_pipeline import extras, manifesto  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.tokenize import tokenize  # noqa: E402
 
+#: Subcomandos que carregam o dicionário. Os outros leem só a matriz da preparação.
+LEEM_O_DICIONARIO = ("ngrams", "wordtree", "yake")
 #: Com menos de 2 colunas a figura do heatmap fica mais estreita que o título.
 HEATMAP_MIN_COLUMNS = 2
 #: Semente da nuvem: fixa a posição e a cor das palavras, e a imagem se repete.
@@ -165,6 +167,7 @@ def main() -> int:
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "extras", args, Path(args.prepared), variante=_variante(args),
+            le_dicionario=args.what in LEEM_O_DICIONARIO,
         )
         for linha in linhas:
             print(linha)
