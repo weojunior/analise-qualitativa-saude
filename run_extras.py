@@ -31,7 +31,7 @@ from labiialex_pipeline import (  # noqa: E402
     import_directory,
     segment_uces,
 )
-from labiialex_pipeline import extras  # noqa: E402
+from labiialex_pipeline import extras, manifesto  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.tokenize import tokenize  # noqa: E402
 
@@ -132,6 +132,23 @@ def do_yake(prepared, out_dir, processor, ucis, info, n):
         print(f"  {r['score_yake']:.4f}  {r['expressao']}")
 
 
+def _variante(args: argparse.Namespace) -> str:
+    """Nomeia a chamada do extras, para o manifesto não sobrescrever outro.
+
+    Args:
+        args: argumentos da linha de comando.
+
+    Returns:
+        O subcomando, com o n nos n-gramas e no YAKE e com o termo e a direção
+        na árvore de palavras.
+    """
+    if args.what in ("ngrams", "yake"):
+        return f"{args.what}_n{args.n}"
+    if args.what == "wordtree":
+        return f"wordtree_{args.query}_{args.direction}"
+    return args.what
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description="Análises complementares")
     p.add_argument("--prepared", required=True)
@@ -144,6 +161,25 @@ def main() -> int:
     p.add_argument("--top", type=int, default=30, help="formas no heatmap")
     args = p.parse_args()
 
+    codigo = _executar(args)
+    if codigo == 0:
+        _, avisos = manifesto.registrar_etapa(
+            "extras", args, Path(args.prepared), variante=_variante(args),
+        )
+        for linha in manifesto.formatar_avisos(avisos):
+            print(linha)
+    return codigo
+
+
+def _executar(args: argparse.Namespace) -> int:
+    """Roda a análise complementar pedida.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        O código de saída da etapa. O manifesto só é gravado com código 0.
+    """
     prepared = Path(args.prepared)
     out_dir = prepared / "extras"
     out_dir.mkdir(parents=True, exist_ok=True)

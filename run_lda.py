@@ -24,6 +24,7 @@ from labiialex_pipeline import (  # noqa: E402
     Lexique,
     build_lemma_states,
     import_directory,
+    manifesto,
     segment_uces,
 )
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
@@ -52,6 +53,25 @@ def main() -> int:
     parser.add_argument("--k-max", type=int, default=10)
     args = parser.parse_args()
 
+    codigo = _executar(args)
+    if codigo == 0:
+        _, avisos = manifesto.registrar_etapa(
+            "lda", args, Path(args.prepared),
+        )
+        for linha in manifesto.formatar_avisos(avisos):
+            print(linha)
+    return codigo
+
+
+def _executar(args: argparse.Namespace) -> int:
+    """Roda a LDA.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        O código de saída da etapa. O manifesto só é gravado com código 0.
+    """
     prepared = Path(args.prepared)
     out_dir = prepared / "lda"
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -111,10 +111,6 @@ CONFIGURACAO_DO_PREPARO = ("stopwords", "synonyms", "expressions")
 _FORA_DO_NOME = re.compile(r"[^\w]+")
 
 
-MSG_SEM_PREPARED = (
-    "A pasta preparada não tem o prepared.json. Não dá para registrar o "
-    "dicionário nem conferir se é o da preparação."
-)
 MSG_MANIFESTO_AUSENTE = (
     "A pasta preparada não tem um {nome} legível (preparada por versão "
     "anterior do pipeline). Não dá para conferir se o dicionário em uso é o "
@@ -731,7 +727,8 @@ def registrar_etapa(
 
     Returns:
         O caminho do manifesto e os avisos da etapa, que também ficam no campo
-        ``avisos`` do arquivo.
+        ``avisos`` do arquivo. Sem ``prepared.json`` não há dicionário nem
+        corpus a descrever, e o manifesto sai sem eles e sem aviso.
 
     Raises:
         ManifestoError: se um arquivo não pode ser lido ou o manifesto não pode
@@ -742,7 +739,6 @@ def registrar_etapa(
     avisos: list[str] = []
     dicionario = corpus = None
     if info is None:
-        avisos.append(MSG_SEM_PREPARED)
         info = {}
     else:
         if "dictionaries" in info:

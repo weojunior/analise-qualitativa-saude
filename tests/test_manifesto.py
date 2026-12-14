@@ -672,7 +672,7 @@ def test_registrar_etapa_inclui_o_arquivo_extra_de_configuracao(
     assert dados["configuracao"]["stopwords"]["nome"] == "stopwords.txt"
 
 
-def test_registrar_etapa_sem_prepared_json_avisa_e_grava_mesmo_assim(
+def test_registrar_etapa_sem_prepared_json_grava_sem_dicionario_nem_corpus(
     tmp_path: Path,
 ) -> None:
     # Arrange
@@ -684,9 +684,8 @@ def test_registrar_etapa_sem_prepared_json_avisa_e_grava_mesmo_assim(
 
     # Assert
     dados = json.loads(caminho.read_text(encoding="utf-8"))
-    assert len(avisos) == 1
-    assert "prepared.json" in avisos[0]
-    assert dados["avisos"] == avisos
+    assert avisos == []
+    assert dados["avisos"] == []
     assert dados["dicionario"] is None
     assert dados["corpus"] is None
 
@@ -834,7 +833,6 @@ def test_o_aviso_nao_tem_travessao() -> None:
     mensagens = [
         manifesto.MSG_MANIFESTO_AUSENTE, manifesto.MSG_MANIFESTO_SEM_LEXIQUE,
         manifesto.MSG_LEXIQUE_SUMIU, manifesto.MSG_LEXIQUE_DIFERE,
-        manifesto.MSG_SEM_PREPARED,
     ]
 
     assert not any("—" in m for m in mensagens)

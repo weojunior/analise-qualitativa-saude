@@ -36,6 +36,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import networkx as nx  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.similitude import build_similitude  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
@@ -168,6 +169,25 @@ def main() -> int:
                         help="fa2 = ForceAtlas2 (Gephi); spring = Fruchterman-Reingold")
     args = parser.parse_args()
 
+    codigo = _executar(args)
+    if codigo == 0:
+        _, avisos = manifesto.registrar_etapa(
+            "simi", args, Path(args.prepared),
+        )
+        for linha in manifesto.formatar_avisos(avisos):
+            print(linha)
+    return codigo
+
+
+def _executar(args: argparse.Namespace) -> int:
+    """Roda a análise de similitude.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        O código de saída da etapa. O manifesto só é gravado com código 0.
+    """
     prepared = Path(args.prepared)
     out_dir = prepared / "simi"
     out_dir.mkdir(parents=True, exist_ok=True)

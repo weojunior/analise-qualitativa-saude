@@ -36,6 +36,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.reinert import run_chd  # noqa: E402
 
 # Sementes das 4 categorias temáticas (formas canônicas; edite conforme o estudo)
@@ -224,6 +225,25 @@ def main() -> int:
     p.add_argument("--seed", type=int, default=0)
     args = p.parse_args()
 
+    codigo = _executar(args)
+    if codigo == 0:
+        _, avisos = manifesto.registrar_etapa(
+            "saturation", args, Path(args.prepared),
+        )
+        for linha in manifesto.formatar_avisos(avisos):
+            print(linha)
+    return codigo
+
+
+def _executar(args: argparse.Namespace) -> int:
+    """Mede a saturação lexical incremental.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        O código de saída da etapa. O manifesto só é gravado com código 0.
+    """
     prepared = Path(args.prepared)
     out = prepared / "saturation"
     out.mkdir(parents=True, exist_ok=True)

@@ -24,6 +24,7 @@ from labiialex_pipeline import (  # noqa: E402
     Lexique,
     build_lemma_states,
     import_directory,
+    manifesto,
     segment_uces,
 )
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
@@ -55,6 +56,26 @@ def main() -> int:
     parser.add_argument("--lexicon", default="")
     args = parser.parse_args()
 
+    codigo = _executar(args)
+    if codigo == 0:
+        _, avisos = manifesto.registrar_etapa(
+            "sentiment", args, Path(args.prepared),
+            arquivos={"lexicon": args.lexicon or None},
+        )
+        for linha in manifesto.formatar_avisos(avisos):
+            print(linha)
+    return codigo
+
+
+def _executar(args: argparse.Namespace) -> int:
+    """Pontua o sentimento por documento.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        O código de saída da etapa. O manifesto só é gravado com código 0.
+    """
     prepared = Path(args.prepared)
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
