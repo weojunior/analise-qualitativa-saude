@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from labiialex_pipeline.errors import PipelineError
 from labiialex_pipeline.lexique import Lexique
 from labiialex_pipeline.preprocess import (
     PreprocessConfig,
@@ -735,3 +736,41 @@ def test_current_dictionary_has_no_mixed_lemma() -> None:
     assert len(entries) > 0
     assert changed == []
     assert [lemma for lemma, found in states.items() if len(found) > 1] == []
+
+
+# ---------------------------------- D16: arquivo de configuração em formato errado
+
+#: Texto de uma stopword no formato RTF do TextEdit, com a extensão ``.txt``.
+RTF_BYTES = rb"{\rtf1\ansi\deff0 {\fonttbl{\f0 Helvetica;}} \f0 uma\par comida\par }"
+#: Texto com acento gravado em latin-1, que não é UTF-8 válido.
+LATIN1_BYTES = "ação\nachar\n".encode("latin-1")
+
+_LOADERS = {
+    "stopwords": PreprocessConfig.load_stopwords,
+    "synonyms": PreprocessConfig.load_synonyms,
+    "expressions": PreprocessConfig.load_expressions,
+}
+
+
+@pytest.mark.parametrize("loader", sorted(_LOADERS))
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(RTF_BYTES, id="rtf", marks=pytest.mark.xfail(
+            strict=True, raises=pytest.fail.Exception,
+            reason="D16: o RTF com extensão .txt entra calado no pré-processamento")),
+        pytest.param(LATIN1_BYTES, id="latin1", marks=pytest.mark.xfail(
+            strict=True, raises=UnicodeDecodeError,
+            reason="D16: bytes fora do UTF-8 saem como UnicodeDecodeError cru")),
+    ],
+)
+def test_config_loaders_reject_rtf_and_non_utf8_with_a_pipeline_error(
+    tmp_path: Path, loader: str, data: bytes,
+) -> None:
+    # Arrange
+    path = tmp_path / "config.txt"
+    path.write_bytes(data)
+
+    # Act
+    with pytest.raises(PipelineError):
+        _LOADERS[loader](path)
