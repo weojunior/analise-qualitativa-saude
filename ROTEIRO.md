@@ -278,7 +278,16 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   nó ao centro), e não a gravidade comum do Gephi.
 - LDA: tópicos no terminal e em `lda/`.
 - KWIC: `kwic/kwic_<palavra>.csv` (contextos de uso).
-- Emoções: `emotions/`. Complementares: `extras/`.
+- Emoções: `emotions/`. O R só exporta o léxico NRC em português do syuzhet
+  1.0.7, e a contagem é do Python, por ocorrência: cada token que casa soma 1
+  em cada emoção da entrada, e a palavra repetida conta de novo. O casamento é
+  exato, com acento ("esperança" casa, "forca" não vira "força"). Linhas
+  repetidas do léxico e entradas com espaço ou hífen ("café da manhã") ficam
+  fora, e as partes delas casam sozinhas. O `emotions_per_doc.csv` traz
+  `n_tokens` e `n_casados`, o `emotions_auditoria_tokens.csv` traz cada token
+  com os sentimentos casados, e o `emotions.json` traz a versão do syuzhet e
+  os totais do léxico. O README, seção "Emoções (léxico NRC)", detalha.
+- Complementares: `extras/`.
 
 ### Estabilidade das comunidades da similitude
 
@@ -357,8 +366,11 @@ sozinho não reproduz a rodada.
 - A CHD é sensível ao pré-processamento. Com as UCEs do tamanho do IRaMuTeQ,
   uma lista de stopwords agressiva colapsa a CHD (ver "Stopwords e a CHD" no
   passo 2). Para similitude, nuvem e LDA, uma limpeza mais agressiva ajuda.
-- LDA, emoções e sentimento são exploratórios; emoções pelo léxico NRC são
-  traduzidas automaticamente.
+- LDA, emoções e sentimento são exploratórios. O léxico NRC das emoções foi
+  traduzido automaticamente para o português. Palavra sem acento no corpus
+  ("remedio") ou com grafia diferente da do léxico não casa. Antes de
+  interpretar, confira no `emotions_auditoria_tokens.csv` quais palavras
+  casaram.
 - Em corpora pequenos e homogêneos, espere classes da CHD menos estáveis;
   registre a estabilidade e trate como exploratório.
 - A validação cruzada Python versus R fica em cada `*_comparison.json`.

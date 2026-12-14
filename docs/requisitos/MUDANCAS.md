@@ -10,7 +10,7 @@ Impacto:
 - Estados: nenhum.
 - Telas: o `report.html` mostra as figuras novas das emoções, com o rótulo "ocorrências médias por documento".
 - Dados: todos os números de `emotions/` mudam. No `corpus_synth`, a média por documento passa de 0,00 a 0,00 em raiva, 0,67 a 23,25 em antecipação, 0,67 a 7,67 em nojo, 3,00 a 17,83 em medo, 1,00 a 26,83 em alegria, 4,67 a 24,92 em tristeza, 0,00 a 3,00 em surpresa, 2,00 a 28,00 em confiança, 3,67 a 20,83 em negativo e 2,58 a 40,67 em positivo (841 de 2.395 tokens casados). O `emotions_per_doc.csv` ganha `negativo`, `positivo`, `n_tokens` e `n_casados` em português. Arquivos novos: `emotions_auditoria_tokens.csv`, `emotions.json` e o léxico exportado `_lexico_nrc.csv`. Sai o `_docs.csv`.
-- Testes: `tests/test_emotions.py` cobre RN-12 sem R (léxico mínimo do fixture) e com o syuzhet instalado. `tests/test_run_emotions.py` cobre RN-12 nas saídas da etapa, e o teste do D1 com palavra acentuada deixa de ser xfail.
+- Testes: `tests/test_emotions.py` cobre RN-12 sem R (léxico mínimo do fixture) e com o syuzhet instalado. `tests/test_run_emotions.py` cobre RN-12 nas saídas da etapa, e o teste do D1 com palavra acentuada deixa de ser xfail. `tests/test_report.py` cobre a frase do método no `report.html`.
 - IA: nenhum.
 - Requisitos vizinhos: RN-01 (a contagem usa o mesmo tokenizador). RN-10 (fixture sintético, e a auditoria token a token fica na pasta de saída, fora do Git). RNF-02 (a contagem não sorteia nada, e duas rodadas dão as mesmas saídas). RNF-03 (referência externa em R no fixture `tests/fixtures/emocoes`). P-02 ganha o syuzhet 1.0.7 no job do R.
 Diagramas refeitos: arquitetura (RN-12 no `emotions.py` e o `emotions_reference.R` na referência R).

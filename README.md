@@ -184,7 +184,7 @@ $PY run_lda.py --prepared output/MEU --k 4 --level uce
 $PY run_kwic.py --prepared output/MEU --query alimentação
 $PY run_sentiment.py --prepared output/MEU --level uci
 
-# Parte 8. Emoções NRC (8 categorias, via syuzhet)
+# Parte 8. Emoções NRC (8 categorias e valência, léxico NRC do syuzhet)
 $PY run_emotions.py --prepared output/MEU --variables grupo
 
 # Parte 4 com layout Gephi + GEXF (abre no Gephi com a disposição do PNG)
@@ -514,6 +514,54 @@ O `tests/test_labbe.py` compara o port com a saída do script oficial gravada em
 1.0.9. Em relação ao `labbe_distance.csv` das versões anteriores, que vinha do
 R com 15 algarismos significativos, a maior diferença é 4,4e-16.
 
+## Emoções (léxico NRC)
+
+```bash
+$PY run_emotions.py --prepared output/MEU --variables grupo
+```
+
+O `run_emotions.py` conta, por documento, as ocorrências de cada uma das 8
+emoções do NRC (raiva, antecipação, nojo, medo, alegria, tristeza, surpresa e
+confiança) e da valência (negativo e positivo). O léxico é o NRC em português
+do syuzhet 1.0.7 (`get_sentiment_dictionary("nrc", language = "portuguese")`),
+traduzido automaticamente. O `r/emotions_reference.R` só exporta esse léxico e
+a versão do syuzhet. A contagem é do Python (`labiialex_pipeline/emotions.py`),
+com estas regras:
+
+- Léxico: cada palavra passa a NFC e a minúsculas. Saem as linhas repetidas de
+  palavra e sentimento (1.536 das 13.901 no syuzhet 1.0.7) e as entradas com
+  espaço ou hífen (258, como "café da manhã" e "bem-aventurado"). Ficam 5.228
+  palavras.
+- Texto: o mesmo tokenizador das outras etapas, seguido de NFC.
+- Casamento exato, com acento: "esperança" casa com "esperança", e "forca"
+  não casa com "força". Não há modo sem acento, porque ele junta palavras de
+  emoções diferentes do próprio léxico (força e forca, babá e baba, ladrão e
+  ladrao) e faz o artigo "as" casar com "ás".
+- Contagem por ocorrência: cada token que casa soma 1 em cada sentimento da
+  entrada. A palavra repetida no documento conta de novo. As partes de uma
+  entrada multipalavra casam sozinhas quando estão no léxico ("café" e "manhã"
+  em "café da manhã").
+
+Grava em `emotions/`:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `emotions_per_doc.csv` | Uma linha por documento: as 10 contagens em português, `n_tokens`, `n_casados` (tokens com pelo menos um sentimento) e as variáveis do metadata. |
+| `emotions_auditoria_tokens.csv` | Uma linha por token: `doc_id`, `posicao`, `token` e os sentimentos casados, separados por barra vertical. Traz o texto do corpus, então fica só na pasta de saída. |
+| `emotions.json` | Versão do syuzhet, hash normalizado do léxico (pares únicos em ordem de bytes), linhas lidas, repetidas, multipalavra e palavras no casamento, e os totais de tokens e de tokens casados. |
+| `emotions_overall.csv` e `.png` | Média de ocorrências por documento de cada emoção no corpus. |
+| `emotions_by_<variável>.csv` e `.png` | A mesma média por valor da variável. |
+| `_lexico_nrc.csv` e `_syuzhet_versao.txt` | O léxico e a versão exportados pelo R. São apagados antes de cada chamada ao R. |
+
+Se o R sai com código diferente de zero, ou não grava o léxico, a etapa termina
+com "ERRO: ..." no stderr e código 3, sem ler saída de rodada anterior.
+
+Até a versão anterior, a etapa usava o `get_nrc_sentiment` do syuzhet, que
+divide o texto por `[^A-Za-z']+` e perde toda palavra com acento ou cedilha:
+"esperança" virava "esperan" e "a". Todos os números das emoções mudam. No
+`corpus_synth`, a confiança média passa de 2,00 para 28,00 ocorrências por
+documento, e 841 dos 2.395 tokens casam com o léxico.
+
 ## Atalho: pipeline completo num comando
 
 ```
@@ -556,9 +604,9 @@ cruzamento com o `CHD.R`.
 Sem o `Rscript` no `PATH`, a CHD, a AFC com especificidades, a similitude e a
 LDA rodam só em Python. Os arquivos de comparação dessas etapas
 (`comparison.json` na CHD e `*_comparison.json` nas demais) saem sem o lado R,
-e o campo `r_reference` da CHD fica `null`. As emoções dependem do R e terminam
-com mensagem de falha. A distância de Labbé roda em Python e não depende do
-R. O `report.html` é gerado mesmo assim, e o comando termina com código 1. No
+e o campo `r_reference` da CHD fica `null`. As emoções dependem do R para
+exportar o léxico NRC e terminam com "ERRO: ..." no stderr e código 3. A
+distância de Labbé roda em Python e não depende do R. O `report.html` é gerado mesmo assim, e o comando termina com código 1. No
 `corpus_synth`, com `LABIIALEX_RSCRIPTS` definida e sem `--kwic`, o resumo
 final mostra 12 de 13 etapas com sucesso (falha `emocoes`). O `run_doctor.py`
 acusa esse caso antes da análise. Para ter o lado R, instale o R (ver Instalação) e
@@ -694,6 +742,9 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
 - Distância de Labbé: igual, bit a bit, ao `distance-labbe.R` do IRaMuTeQ
   0.8a7 no fixture `tests/fixtures/labbe` e no corpus sintético (R 4.4.3).
+- Emoções: contagem igual à de um script R independente
+  (`r/emotions_count_reference.R`, léxico do syuzhet 1.0.7) no fixture
+  acentuado `tests/fixtures/emocoes`, com e sem o R instalado.
 - Sentimento: negação corrigida ("não bom" → negativo).
 
 ## Testes
@@ -759,6 +810,9 @@ aparecem como pulados quando o pacote falta.
   (o trecho do `simi.R` com `ncol` é código morto), e matriz binarizada.
 - Sentimento: tratamento de negação; léxico embutido e editável (sem download
   remoto não verificado).
+- Emoções: a contagem saiu do `get_nrc_sentiment` do syuzhet, que perdia as
+  palavras acentuadas, e passou ao Python, por ocorrência e com casamento
+  exato com acento (ver "Emoções (léxico NRC)").
 - Segmentação em UCEs com o corte do IRaMuTeQ (ver "Segmentação em UCEs
   (Parte 1)"). Antes, as sentenças se juntavam até passar de `--uce-size` tokens, sem
   teto, e texto sem pontuação virava uma UCE só.
@@ -819,6 +873,10 @@ commit em que ela foi feita.
   sementes e compare. A baixa concordância Python x R é um alerta de instabilidade.
 - O **sentimento** é um baseline lexical, não validado clinicamente; amplie o
   léxico ao seu domínio com `--lexicon`.
+- As **emoções** usam o NRC traduzido automaticamente para o português. Palavra
+  escrita sem acento no corpus ("remedio") ou com grafia diferente da do
+  léxico ("diarreia" contra "diarréia") não casa. Entradas multipalavra do NRC
+  ficam fora. Confira os casamentos no `emotions_auditoria_tokens.csv`.
 - A **tokenização** separa palavras no hífen e no apóstrofo, como o IRaMuTeQ.
   "pós-operatório" vira "pós" (lematizado como "pó") e "operatório". Para
   manter um termo composto, liste-o no arquivo de `--expressions`
