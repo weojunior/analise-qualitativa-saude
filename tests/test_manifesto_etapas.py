@@ -222,7 +222,9 @@ def test_extras_com_duas_chamadas_deixa_os_dois_manifestos(
                "--what", "ngrams", "--n", n)
 
     nomes = sorted(p.name for p in (preparada / "extras").glob("manifesto_*.json"))
-    assert nomes == ["manifesto_extras_ngrams_n2.json", "manifesto_extras_ngrams_n3.json"]
+    assert nomes == [
+        "manifesto_extras_ngrams_n2.json", "manifesto_extras_ngrams_n3.json",
+    ]
     assert _ler(preparada / "extras" / nomes[0])["parametros"]["n"] == 2
     assert _ler(preparada / "extras" / nomes[1])["parametros"]["n"] == 3
 

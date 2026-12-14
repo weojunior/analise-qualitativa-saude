@@ -39,6 +39,8 @@ BLOCO_BYTES = 1 << 20
 CODIFICACAO = "utf-8"
 INDENTACAO_JSON = 2
 NOME_MANIFESTO_RODADA = "manifesto.json"
+#: Valor do campo ``etapa`` no manifesto da raiz.
+ETAPA_RODADA = "run_all"
 PREFIXO_MANIFESTO = "manifesto"
 SUFIXO_MANIFESTO = ".json"
 ETAPA_PREPARACAO = "prepare"
@@ -768,3 +770,78 @@ def registrar_etapa(
         pasta / PASTA_DA_ETAPA[etapa], nome_manifesto(etapa, variante), dados,
     )
     return caminho, avisos
+
+
+def registrar_rodada(
+    argumentos: Mapping[str, Any] | Any,
+    saida: str | Path,
+    etapas: Sequence[Mapping[str, Any]],
+    *,
+    registro: Mapping[str, Any] | None = None,
+    raiz: str | Path = RAIZ_PIPELINE,
+    agora: datetime | None = None,
+) -> Path:
+    """Grava o ``manifesto.json`` da raiz da saída, com a lista das etapas.
+
+    O corpus e a configuração saem dos argumentos do ``run_all.py``, e o
+    dicionário do ``prepared.json`` da saída, quando a preparação chegou a
+    gravá-lo. Corpus ou dicionário ausentes não param a gravação.
+
+    Args:
+        argumentos: argumentos do ``run_all.py``, já com os padrões.
+        saida: pasta de saída da rodada.
+        etapas: uma por passo, com ``etapa`` (nome do passo), ``ok`` e
+            ``manifesto`` (caminho relativo à saída, ou None).
+        registro: registro da checagem do ambiente (em memória), de onde saem
+            as versões do R.
+        raiz: pasta do pipeline, onde o Git é consultado.
+        agora: instante do registro, ou None para o relógio.
+
+    Returns:
+        O caminho do ``manifesto.json``. O campo ``avisos`` reúne, sem repetir,
+        os avisos dos manifestos das etapas.
+
+    Raises:
+        ManifestoError: se um arquivo não pode ser lido ou o manifesto não pode
+            ser gravado.
+    """
+    pasta = Path(saida)
+    dados_args = argumentos if isinstance(argumentos, Mapping) else vars(argumentos)
+    info = ler_json(pasta / NOME_PREPARED) or {}
+    dicionario = (
+        descrever_dicionario(info["dictionaries"], info.get("lang", LINGUA_PADRAO))
+        if "dictionaries" in info else None
+    )
+    configuracao = {
+        chave: descrever_arquivo(dados_args.get(chave) or None)
+        for chave in CONFIGURACAO_DO_PREPARO
+    }
+    avisos: list[str] = []
+    lista: list[dict[str, Any]] = []
+    for etapa in etapas:
+        relativo = etapa.get("manifesto")
+        if relativo is not None and not (pasta / relativo).is_file():
+            relativo = None
+        lista.append(
+            {"etapa": etapa["etapa"], "ok": etapa["ok"], "manifesto": relativo}
+        )
+        if relativo is not None:
+            doc = ler_json(pasta / relativo) or {}
+            avisos.extend(a for a in doc.get("avisos", []) if a not in avisos)
+    commit, sujo = commit_git(raiz)
+    dados = montar_manifesto(
+        etapa=ETAPA_RODADA,
+        parametros=parametros_efetivos(dados_args),
+        data=agora_iso(agora),
+        python=platform.python_version(),
+        pacotes=versoes_pacotes(),
+        r=versoes_r_do_registro(registro),
+        commit=commit,
+        commit_sujo=sujo,
+        corpus=descrever_pasta(dados_args["corpus"]),
+        dicionario=dicionario,
+        configuracao=configuracao,
+        avisos=avisos,
+        etapas=lista,
+    )
+    return gravar_manifesto(pasta, NOME_MANIFESTO_RODADA, dados)
