@@ -90,6 +90,34 @@ def _percent(value: float) -> str:
     return f"{value:.1f}".replace(".", ",")
 
 
+def _inteiro(value: int) -> str:
+    """Formata um inteiro com o ponto de milhar do português (2.395)."""
+    return f"{value:,}".replace(",", ".")
+
+
+def _emotions_line(info: dict) -> str:
+    """Descreve o método das emoções a partir do ``emotions.json``.
+
+    Args:
+        info: conteúdo do ``emotions.json`` gravado pelo ``run_emotions.py``.
+
+    Returns:
+        A frase do relatório, com a versão do syuzhet, a regra da contagem e
+        os tokens casados.
+    """
+    lexico = info.get("lexico", {})
+    contagem = info.get("contagem", {})
+    return (
+        f"Léxico NRC em português do syuzhet {lexico.get('versao_syuzhet', '?')}, "
+        "contagem por ocorrência, casamento exato com acento, "
+        f"{_inteiro(lexico.get('n_multipalavra', 0))} entradas multipalavra fora. "
+        f"{_inteiro(contagem.get('n_casados', 0))} de "
+        f"{_inteiro(contagem.get('n_tokens', 0))} tokens casados. Eixo: "
+        "ocorrências médias por documento. Cada token e os sentimentos dele "
+        "estão em emotions/emotions_auditoria_tokens.csv."
+    )
+
+
 def _selection_line(selection: dict, n_classes: object) -> str:
     """Frase das classes e das UCEs classificadas da CHD.
 
@@ -265,6 +293,9 @@ def build_report(out_dir: Path) -> Path:
     emo = out_dir / "emotions"
     if emo.exists():
         parts.append("<h2>7. Emoções (NRC)</h2>")
+        emo_info = _read_json(emo / "emotions.json")
+        if emo_info:
+            parts.append(f"<p class='muted'>{_emotions_line(emo_info)}</p>")
         overall = emo / "emotions_overall.png"
         if overall.exists():
             parts.append(_img(overall, "emoções médias no corpus"))

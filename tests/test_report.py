@@ -1,4 +1,4 @@
-# Requisitos: RNF-05, RNF-06
+# Requisitos: RNF-05, RNF-06, RN-12
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -593,3 +593,48 @@ def test_build_report_with_classes_by_run_lists_them(tmp_path: Path) -> None:
     # Assert
     assert ("Classes da seleção nas subamostras: 7, 6, 7, 6.</p>"
             in section)
+
+
+# ---------------------------------------------------------------- emoções
+
+
+def _write_emotions(out_dir: Path) -> None:
+    """Grava o emotions.json de uma rodada das emoções."""
+    emo = out_dir / "emotions"
+    emo.mkdir()
+    (emo / "emotions.json").write_text(json.dumps({
+        "lexico": {"versao_syuzhet": "1.0.7", "n_multipalavra": 258},
+        "contagem": {"n_tokens": 2395, "n_casados": 841},
+    }), encoding="utf-8")
+
+
+def test_build_report_emotions_describe_the_count_method(tmp_path: Path) -> None:
+    """RN-12 O relatório diz o léxico, a contagem e os tokens casados."""
+    # Arrange
+    _write_emotions(tmp_path)
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    secao = html.split("<h2>7. Emoções")[1].split("<h2>")[0]
+    assert "syuzhet 1.0.7" in secao
+    assert "por ocorrência" in secao
+    assert "com acento" in secao
+    assert "258 entradas multipalavra" in secao
+    assert "841 de 2.395 tokens" in secao
+    assert "emotions_auditoria_tokens.csv" in secao
+
+
+def test_build_report_emotions_without_json_shows_only_the_figures(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    (tmp_path / "emotions").mkdir()
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    secao = html.split("<h2>7. Emoções")[1].split("<h2>")[0]
+    assert "por ocorrência" not in secao
