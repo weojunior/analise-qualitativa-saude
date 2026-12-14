@@ -17,6 +17,9 @@ from .tokenize import normalize_text, tokenize
 #: Janela de contexto (tokens à esquerda/direita) padrão.
 DEFAULT_WINDOW: int = 6
 
+#: Modos de casamento aceitos pela concordância.
+KWIC_MODES: tuple[str, ...] = ("lemma", "exact")
+
 
 @dataclass
 class KwicLine:
@@ -39,7 +42,12 @@ def concordance(
 
     mode='lemma'  -> casa pelo lema (recomendado; agrupa flexões e sinônimos).
     mode='exact'  -> casa a forma exata (minúscula, com acento).
+
+    Raises:
+        ValueError: se o modo não é um de ``KWIC_MODES``.
     """
+    if mode not in KWIC_MODES:
+        raise ValueError(f"modo desconhecido {mode!r}; use um de {KWIC_MODES}")
     pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
     query_norm = normalize_text(query).lower().strip()
     target = pre.lemma(query_norm) if mode == "lemma" else query_norm

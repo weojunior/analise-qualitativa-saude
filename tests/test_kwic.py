@@ -220,10 +220,6 @@ def test_concordance_matches_the_multiword_expression_as_one_form(
 # ----------------------------------------------- D18: modo inválido na API
 
 
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception,
-    reason="D18: modo desconhecido cai calado no ramo exato, sem ValueError",
-)
 def test_concordance_with_unknown_mode_raises_value_error(
     ucis: list[Uci], processor: Preprocessor,
 ) -> None:

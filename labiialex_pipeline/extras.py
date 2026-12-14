@@ -19,7 +19,20 @@ from .tokenize import normalize_text, tokenize
 
 # --------------------------------------------------------------- n-gramas
 def ngram_counts(uces: list[Uce], n: int = 2) -> Counter:
-    """Conta n-gramas de formas ATIVAS (na ordem do texto), por UCE."""
+    """Conta n-gramas de formas ATIVAS (na ordem do texto), por UCE.
+
+    Args:
+        uces: UCEs com os lemas ativos na ordem do texto.
+        n: Tamanho do n-grama, a partir de 1.
+
+    Returns:
+        Contagem de cada n-grama (tupla de lemas).
+
+    Raises:
+        ValueError: se ``n`` é menor que 1.
+    """
+    if n < 1:
+        raise ValueError(f"n deve ser maior ou igual a 1: {n}")
     counter: Counter = Counter()
     for uce in uces:
         seq = uce.active_lemmas
@@ -29,6 +42,10 @@ def ngram_counts(uces: list[Uce], n: int = 2) -> Counter:
 
 
 # ------------------------------------------------------------- árvore de palavras
+#: Direções aceitas pela árvore de palavras.
+WORD_TREE_DIRECTIONS: tuple[str, ...] = ("right", "left")
+
+
 @dataclass
 class WordTreeNode:
     word: str
@@ -40,7 +57,25 @@ def word_tree(
     ucis, processor: "Preprocessor | Lexique", query: str,
     direction: str = "right", depth: int = 2
 ) -> WordTreeNode:
-    """Árvore de palavras: o que segue (right) ou precede (left) a palavra-chave."""
+    """Árvore de palavras: o que segue (right) ou precede (left) a palavra-chave.
+
+    Args:
+        ucis: Documentos do corpus.
+        processor: Léxico ou pré-processador que dá o lema de cada token.
+        query: Palavra-chave, casada pelo lema.
+        direction: ``right`` (o que segue) ou ``left`` (o que precede).
+        depth: Quantos tokens a árvore desce a partir da palavra-chave.
+
+    Returns:
+        A raiz da árvore, com a contagem de cada ramo.
+
+    Raises:
+        ValueError: se a direção não é ``right`` nem ``left``.
+    """
+    if direction not in WORD_TREE_DIRECTIONS:
+        raise ValueError(
+            f"direção desconhecida {direction!r}; use uma de {WORD_TREE_DIRECTIONS}"
+        )
     pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
     target = pre.lemma(normalize_text(query).lower().strip())
     root = WordTreeNode(word=query, count=0)

@@ -32,6 +32,7 @@ from labiialex_pipeline import (  # noqa: E402
     segment_uces,
 )
 from labiialex_pipeline import extras, manifesto  # noqa: E402
+from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.tokenize import tokenize  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
@@ -157,11 +158,11 @@ def main() -> int:
     p.add_argument("--prepared", required=True)
     p.add_argument("--what", required=True,
                    choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake"])
-    p.add_argument("--n", type=int, default=2, help="n para n-gramas/YAKE")
+    p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
     p.add_argument("--query", default="", help="palavra-chave (wordtree)")
     p.add_argument("--direction", choices=["right", "left"], default="right")
-    p.add_argument("--depth", type=int, default=2)
-    p.add_argument("--top", type=int, default=30, help="formas no heatmap")
+    p.add_argument("--depth", type=positive_int, default=2)
+    p.add_argument("--top", type=positive_int, default=30, help="formas no heatmap")
     args = p.parse_args()
 
     try:

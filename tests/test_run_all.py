@@ -597,3 +597,26 @@ def test_main_passes_the_config_files_to_the_check(
 
     # Assert: afirma pelos valores, não pelos nomes dos parâmetros
     assert set(CONFIG_OPTIONS.values()) <= {str(v) for v in received}
+
+
+@pytest.mark.parametrize(
+    "option", ["--uce-size", "--min-freq", "--n-classes", "--top", "--k"],
+)
+def test_main_with_a_number_below_one_stops_at_argparse(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
+    capsys: pytest.CaptureFixture[str], option: str,
+) -> None:
+    """D18 O número inválido para antes da checagem e de qualquer etapa."""
+    # Arrange
+    calls: list[str] = []
+    monkeypatch.setattr(run_all, "run_step", _fake_run_step(None, calls))
+    monkeypatch.setattr(sys, "argv", [*run_all_args, option, "0"])
+
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        run_all.main()
+
+    # Assert
+    assert stop.value.code == 2
+    assert option in capsys.readouterr().err
+    assert calls == []

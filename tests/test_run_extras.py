@@ -256,10 +256,6 @@ def test_main_wordtree_names_the_file_after_the_query_in_nfc(
 # -------------------------------------------- D18: argumento inválido na CLI
 
 
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception,
-    reason="D18: --n e --depth inválidos passam sem erro (devia ser argparse)",
-)
 @pytest.mark.parametrize(
     ("args", "option"),
     [

@@ -35,6 +35,7 @@ from labiialex_pipeline import (
     segment_uces,
 )
 from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE, UCE_SIZE_SLACK
+from labiialex_pipeline.argtypes import non_negative_int, positive_int
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError
 from labiialex_pipeline.matrix import DEFAULT_MIN_FREQ
 from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
@@ -81,8 +82,8 @@ def main() -> int:
     parser.add_argument("--corpus", required=True, help="diretório com um arquivo por entrevista")
     parser.add_argument("--out", required=True, help="diretório de saída")
     parser.add_argument("--lang", default="pt")
-    parser.add_argument("--uce-size", type=int, default=DEFAULT_UCE_SIZE)
-    parser.add_argument("--min-freq", type=int, default=DEFAULT_MIN_FREQ)
+    parser.add_argument("--uce-size", type=positive_int, default=DEFAULT_UCE_SIZE)
+    parser.add_argument("--min-freq", type=positive_int, default=DEFAULT_MIN_FREQ)
     parser.add_argument("--dictionaries", default=str(DEFAULT_DICT_DIR))
     parser.add_argument("--text-column", default=None,
                         help="coluna de texto em planilhas (.csv/.xlsx); auto se omitido")
@@ -92,7 +93,8 @@ def main() -> int:
     parser.add_argument("--no-adverbs", action="store_true", help="trata advérbios como suplementares")
     parser.add_argument("--unknown-supplementary", action="store_true",
                         help="trata formas fora do léxico como suplementares")
-    parser.add_argument("--min-token-len", type=int, default=1, help="tamanho mínimo de token ativo")
+    parser.add_argument("--min-token-len", type=non_negative_int, default=1,
+                        help="tamanho mínimo de token ativo")
     parser.add_argument("--anon-prefix", default="anon",
                         help="prefixo dos marcadores de anonimização a ignorar (ex.: anonmae)")
     parser.add_argument("--drop-speakers", default=None,

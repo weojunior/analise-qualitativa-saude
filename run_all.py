@@ -45,6 +45,7 @@ from typing import Any
 
 import run_doctor
 from labiialex_pipeline import manifesto
+from labiialex_pipeline.argtypes import positive_int
 from labiialex_pipeline.errors import ManifestoError
 
 HERE = Path(__file__).resolve().parent
@@ -214,17 +215,17 @@ def main() -> int:
     p.add_argument("--corpus", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--lang", default="pt")
-    p.add_argument("--uce-size", type=int, default=40)
-    p.add_argument("--min-freq", type=int, default=3)
+    p.add_argument("--uce-size", type=positive_int, default=40)
+    p.add_argument("--min-freq", type=positive_int, default=3)
     p.add_argument("--stopwords", default=None)
     p.add_argument("--synonyms", default=None)
     p.add_argument("--expressions", default=None)
-    p.add_argument("--n-classes", type=int, default=4)
+    p.add_argument("--n-classes", type=positive_int, default=4)
     p.add_argument("--selecao", choices=SELECTION_MODES, default=DEFAULT_SELECTION,
                    help="classes da CHD: k (as de --n-classes, padrão) ou iramuteq "
                         "(seleção do modo padrão do IRaMuTeQ)")
-    p.add_argument("--top", type=int, default=60, help="formas na similitude")
-    p.add_argument("--k", type=int, default=4, help="tópicos do LDA")
+    p.add_argument("--top", type=positive_int, default=60, help="formas na similitude")
+    p.add_argument("--k", type=positive_int, default=4, help="tópicos do LDA")
     p.add_argument("--kwic", default="", help="termos para KWIC, separados por vírgula")
     p.add_argument("--anon-prefix", default=None,
                    help="prefixo dos marcadores de anonimização a ignorar (ex.: anon)")

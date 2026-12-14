@@ -442,10 +442,6 @@ def test_kwic_com_o_corpus_apagado_sai_com_erro_e_codigo_2(
 # ------------------------------------------------- D18: argumento inválido
 
 
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception,
-    reason="D18: --uce-size, --min-freq e --min-token-len inválidos passam sem erro",
-)
 @pytest.mark.parametrize(
     ("opcao", "valor"),
     [

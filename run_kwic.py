@@ -19,6 +19,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import Lexique, import_directory, manifesto  # noqa: E402
+from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
 from labiialex_pipeline.kwic import concordance  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
@@ -29,8 +30,9 @@ def main() -> int:
     parser.add_argument("--prepared", required=True)
     parser.add_argument("--query", required=True)
     parser.add_argument("--mode", choices=["lemma", "exact"], default="lemma")
-    parser.add_argument("--window", type=int, default=6)
-    parser.add_argument("--max", type=int, default=40, help="linhas mostradas no terminal")
+    parser.add_argument("--window", type=non_negative_int, default=6)
+    parser.add_argument("--max", type=non_negative_int, default=40,
+                        help="linhas mostradas no terminal")
     args = parser.parse_args()
 
     try:

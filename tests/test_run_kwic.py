@@ -292,10 +292,6 @@ def test_main_prefixes_a_variable_named_like_a_kwic_column(
 # ----------------------------------------------- D18: argumento inválido na CLI
 
 
-@pytest.mark.xfail(
-    strict=True, raises=pytest.fail.Exception,
-    reason="D18: --window negativo passa sem erro (deveria parar no argparse)",
-)
 def test_main_with_negative_window_stops_at_argparse(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
