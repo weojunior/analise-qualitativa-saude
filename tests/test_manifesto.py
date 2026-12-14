@@ -406,6 +406,44 @@ def test_parametros_efetivos_tira_caminhos_e_ordena_as_chaves() -> None:
     assert list(resultado) == sorted(resultado)
 
 
+def test_resumir_lista_traz_a_quantidade_e_o_hash_sem_os_itens() -> None:
+    resultado = manifesto.resumir_lista(["moderador", "Ana Souza"])
+
+    assert resultado == {
+        "quantidade": 2,
+        "sha256": _sha256("moderador\nAna Souza".encode("utf-8")),
+    }
+    assert "Ana" not in json.dumps(resultado)
+
+
+def test_resumir_lista_sem_lista_da_none() -> None:
+    assert manifesto.resumir_lista(None) is None
+
+
+@pytest.mark.parametrize(
+    "valor",
+    [["Ana Souza", "moderador"], "Ana Souza, moderador", " Ana Souza,moderador,"],
+    ids=["lista", "texto_da_linha_de_comando", "texto_com_espacos_e_virgula_final"],
+)
+def test_parametros_efetivos_resume_os_falantes_sem_gravar_os_rotulos(
+    valor: object,
+) -> None:
+    """RN-10: rótulo de falante pode ser nome de pessoa."""
+    resultado = manifesto.parametros_efetivos({"drop_speakers": valor, "k": 2})
+
+    assert resultado["drop_speakers"] == manifesto.resumir_lista(
+        ["Ana Souza", "moderador"]
+    )
+    assert "Ana" not in json.dumps(resultado)
+    assert resultado["k"] == 2
+
+
+def test_parametros_efetivos_sem_falantes_deixa_null() -> None:
+    assert manifesto.parametros_efetivos({"drop_speakers": None}) == {
+        "drop_speakers": None,
+    }
+
+
 def test_parametros_efetivos_aceita_um_mapa() -> None:
     assert manifesto.parametros_efetivos({"k": 4, "out": "/x"}) == {"k": 4}
 

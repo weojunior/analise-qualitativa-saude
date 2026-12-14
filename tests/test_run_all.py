@@ -14,7 +14,7 @@ import pytest
 
 import run_all
 import run_extras
-from labiialex_pipeline import doctor, preflight
+from labiialex_pipeline import doctor, manifesto, preflight
 from labiialex_pipeline.doctor import Check, Level
 from labiialex_pipeline.errors import ManifestoError
 from labiialex_pipeline.preflight import ParityResult, ParityStatus
@@ -361,6 +361,7 @@ def test_main_round_manifest_records_parameters_without_paths(
     stopwords.write_text("uma\n", encoding="utf-8")
     monkeypatch.setattr(sys, "argv", [
         *run_all_args, "--stopwords", str(stopwords), "--n-classes", "5",
+        "--drop-speakers", "Ana Souza, moderador",
     ])
     monkeypatch.setattr(run_all, "run_step", _fake_run_step(None))
 
@@ -372,6 +373,10 @@ def test_main_round_manifest_records_parameters_without_paths(
     dados = json.loads(texto)
     assert dados["parametros"]["n_classes"] == 5
     assert dados["parametros"]["lang"] == "pt"
+    assert dados["parametros"]["drop_speakers"] == manifesto.resumir_lista(
+        ["Ana Souza", "moderador"]
+    )
+    assert "Ana" not in texto
     assert not {"corpus", "out", "stopwords"} & set(dados["parametros"])
     assert dados["configuracao"]["stopwords"]["nome"] == "minhas_stopwords.txt"
     assert dados["configuracao"]["synonyms"] is None

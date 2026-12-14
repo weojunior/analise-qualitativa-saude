@@ -81,7 +81,12 @@ def test_run_prepare_grava_os_parametros_efetivos_sem_caminhos(
     assert parametros["uce_size"] == 30
     assert parametros["min_freq"] == 1
     assert parametros["lang"] == "pt"
-    assert parametros["drop_speakers"] == list(run_prepare.DEFAULT_DROP_SPEAKERS)
+    assert parametros["drop_speakers"] == manifesto.resumir_lista(
+        list(run_prepare.DEFAULT_DROP_SPEAKERS)
+    )
+    assert parametros["drop_speakers"]["quantidade"] == len(
+        run_prepare.DEFAULT_DROP_SPEAKERS
+    )
     assert not {"corpus", "out", "dictionaries"} & set(parametros)
     assert str(tmp_path) not in texto
 
@@ -138,3 +143,35 @@ def test_run_prepare_com_falha_no_manifesto_sai_com_codigo_4(
     assert ">>> [FALHOU] manifesto" in saida
     assert "disco cheio" in saida
     assert "saídas da etapa estão gravadas" in saida
+
+
+def test_run_prepare_nao_grava_os_rotulos_dos_falantes_no_manifesto(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-10: o rótulo de falante que o usuário passa pode ser um nome."""
+    # Act
+    saida = _rodar(tmp_path, monkeypatch, "--drop-speakers", "Ana Souza,Dr Pedro")
+
+    # Assert
+    texto = (saida / manifesto.NOME_MANIFESTO_PREPARACAO).read_text(encoding="utf-8")
+    parametros = json.loads(texto)["parametros"]
+    assert "Ana" not in texto and "Pedro" not in texto
+    assert "moderador" not in texto
+    assert parametros["drop_speakers"] == manifesto.resumir_lista(
+        ["Ana Souza", "Dr Pedro"]
+    )
+    # o prepared.json segue com a lista, como antes (arquivo de trabalho)
+    assert json.loads((saida / "prepared.json").read_text(encoding="utf-8"))[
+        "turn_filter"
+    ] == ["Ana Souza", "Dr Pedro"]
+
+
+def test_run_prepare_com_todos_os_falantes_grava_null(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saida = _rodar(tmp_path, monkeypatch, "--keep-all-speakers")
+
+    dados = json.loads(
+        (saida / manifesto.NOME_MANIFESTO_PREPARACAO).read_text(encoding="utf-8")
+    )
+    assert dados["parametros"]["drop_speakers"] is None

@@ -77,6 +77,11 @@ PARAMETROS_DE_CAMINHO = frozenset({
     "expressions", "rscripts", "lexicon",
 })
 
+#: Parâmetros que listam rótulos de falante, que podem ser nome de pessoa. Entram
+#: no manifesto só como quantidade e SHA-256 da lista (RN-10).
+PARAMETROS_DE_ROTULOS = frozenset({"drop_speakers"})
+SEPARADOR_DE_LISTA = ","
+
 #: Pacotes Python do manifesto e os nomes de distribuição que os instalam.
 PACOTES_PYTHON: dict[str, tuple[str, ...]] = {
     "igraph": ("igraph", "python-igraph"),
@@ -467,6 +472,35 @@ def _rodar_git(programa: str, raiz: str | Path, *args: str) -> str:
 
 
 # ------------------------------------------------------- parâmetros e montagem
+def resumir_lista(itens: Sequence[str] | None) -> dict[str, Any] | None:
+    """Resume uma lista de rótulos pela quantidade e pelo SHA-256.
+
+    O hash é o do texto dos itens, na ordem, separados por ``\\n``.
+
+    Args:
+        itens: rótulos, ou None quando o parâmetro não vale.
+
+    Returns:
+        ``{"quantidade", "sha256"}``, sem os itens, ou None.
+    """
+    if itens is None:
+        return None
+    texto = "\n".join(itens)
+    return {
+        "quantidade": len(itens),
+        "sha256": hashlib.sha256(texto.encode(CODIFICACAO)).hexdigest(),
+    }
+
+
+def _itens_da_lista(valor: Any) -> list[str] | None:
+    """Lê a lista de rótulos, da linha de comando (texto) ou já separada."""
+    if valor is None:
+        return None
+    if isinstance(valor, str):
+        valor = valor.split(SEPARADOR_DE_LISTA)
+    return [str(item).strip() for item in valor if str(item).strip()]
+
+
 def parametros_efetivos(
     argumentos: Mapping[str, Any] | Any,
 ) -> dict[str, Any]:
@@ -477,13 +511,20 @@ def parametros_efetivos(
             mapa equivalente.
 
     Returns:
-        Os parâmetros fora de ``PARAMETROS_DE_CAMINHO``, em ordem de chave.
+        Os parâmetros fora de ``PARAMETROS_DE_CAMINHO``, em ordem de chave. Os
+        de ``PARAMETROS_DE_ROTULOS`` saem como quantidade e hash, sem os
+        rótulos.
     """
     dados = argumentos if isinstance(argumentos, Mapping) else vars(argumentos)
-    return {
-        chave: dados[chave] for chave in sorted(dados)
-        if chave not in PARAMETROS_DE_CAMINHO
-    }
+    efetivos: dict[str, Any] = {}
+    for chave in sorted(dados):
+        if chave in PARAMETROS_DE_CAMINHO:
+            continue
+        valor = dados[chave]
+        if chave in PARAMETROS_DE_ROTULOS:
+            valor = resumir_lista(_itens_da_lista(valor))
+        efetivos[chave] = valor
+    return efetivos
 
 
 def nome_manifesto(etapa: str, variante: str | None = None) -> str:
