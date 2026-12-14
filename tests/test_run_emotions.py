@@ -301,6 +301,29 @@ def test_main_second_run_without_r_returns_3_and_does_not_reuse_the_old_csv(
     assert "Falha ao calcular emoções" in capsys.readouterr().err
 
 
+def test_main_second_run_with_r_code_0_and_no_lexicon_returns_3(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-12 O léxico de uma rodada anterior é apagado antes de chamar o R."""
+    # Arrange: a 1ª rodada grava o léxico, e na 2ª o R sai com 0 sem gravar
+    _r_falso(monkeypatch)
+    assert rodar(run_emotions, "--prepared", str(preparada)) == 0
+    capsys.readouterr()
+    monkeypatch.setattr(
+        run_emotions, "run_rscript",
+        lambda *args: subprocess.CompletedProcess(["Rscript"], 0, "", ""))
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 3
+    assert erro.startswith("ERRO: Falha ao calcular emoções")
+    assert "código 0" in erro
+
+
 # ---------------------------------------------------- D1: palavras acentuadas
 
 
