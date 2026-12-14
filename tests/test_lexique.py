@@ -1,3 +1,4 @@
+# Requisitos: RN-11
 """Testes de caracterização do léxico do IRaMuTeQ (lexique.py).
 
 Os arquivos do léxico são sintéticos e ficam em ``tmp_path``, porque os
@@ -379,3 +380,30 @@ def test_load_expression_phrase_matches_tokens(
 
     # Assert
     assert tokens == expected
+
+
+# ------------------------------------------ D23: tipo ausente do key.cfg
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError,
+    reason="D23: tipo fora do key.cfg recebe a chave da família, e não a chave 0",
+)
+@pytest.mark.parametrize(
+    "typ", ["conj", "pro_int", "adj ", "tipox"],
+    ids=["conj-alias", "pro_int-familia", "adj-com-espaco", "tipo-desconhecido"],
+)
+def test_lookup_type_missing_from_key_cfg_has_key_zero_and_is_not_active(
+    typ: str,
+) -> None:
+    """RN-11 No IRaMuTeQ 0.8a7 o tipo fora do key.cfg não é ativo nem suplementar."""
+    # Arrange: key.cfg só com "nom", "con", "pro" e "adj"
+    keys = {"nom": 1, "con": 2, "pro": 2, "adj": 1}
+    lexique = Lexique({"forma": ("forma", typ)}, keys, {})
+
+    # Act
+    entry = lexique.lookup("forma")
+
+    # Assert
+    assert entry.key == 0
+    assert entry.is_active is False
