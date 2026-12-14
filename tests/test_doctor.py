@@ -285,14 +285,25 @@ def test_check_readers_zip_with_missing_reader_is_not_verified() -> None:
 # -------------------------------------------------------------------------- R
 
 
-def test_check_r_without_rscript_fails_emotions_and_labbe() -> None:
+def test_check_r_without_rscript_fails_only_emotions() -> None:
+    """Sem Rscript, só emoções falha: a distância de Labbé roda em Python."""
     # Act
     checks = doctor.check_r(RFacts(rscript=None, version_output=None, packages=None))
 
     # Assert
     failed = [c for c in checks if c.level is Level.FAIL]
     assert len(failed) == 1
-    assert set(failed[0].steps) == {"emocoes", "labbe"}
+    assert set(failed[0].steps) == {"emocoes"}
+    assert "Labbé" not in failed[0].message
+
+
+def test_check_r_without_rscript_does_not_touch_labbe() -> None:
+    """Sem Rscript, nenhuma verificação do R cita a etapa labbe."""
+    # Act
+    checks = doctor.check_r(RFacts(rscript=None, version_output=None, packages=None))
+
+    # Assert
+    assert all("labbe" not in c.steps for c in checks)
 
 
 @pytest.mark.parametrize(
@@ -385,18 +396,15 @@ def test_check_resources_missing_folder_marks_every_file() -> None:
     assert all("A pasta não existe" in c.evidence for c in missing)
 
 
-def test_check_resources_missing_distance_labbe_warns_labbe() -> None:
+def test_rscript_resources_do_not_require_distance_labbe() -> None:
+    """O distance-labbe.R deixou de ser recurso: a etapa labbe roda em Python."""
     # Act
-    checks = doctor.check_resources(
-        ResolvedDir(Path("/d"), ORIGIN_FALLBACK), _dict_hashes(),
-        ResolvedDir(Path("/r"), "LABIIALEX_RSCRIPTS"),
-        _rscript_hashes(**{"distance-labbe.R": None}),
-    )
+    names = [dep.name for dep in doctor.RSCRIPT_RESOURCES]
+    steps = {s for dep in doctor.RSCRIPT_RESOURCES for s in dep.steps}
 
     # Assert
-    assert [(c.level, c.steps) for c in _non_ok(checks)] == [
-        (Level.WARN, ("labbe",)),
-    ]
+    assert "distance-labbe.R" not in names
+    assert "labbe" not in steps
 
 
 def test_check_resources_chd_scripts_from_env_var_do_not_warn() -> None:
@@ -835,12 +843,10 @@ def test_tested_versions_warn_only_steps_that_use_the_package() -> None:
 def test_fallback_dirs_match_scripts() -> None:
     # Arrange
     import run_chd
-    import run_labbe
     import run_prepare
 
     # Assert
     assert doctor.FALLBACK_DICT_DIR == run_prepare._FALLBACK_DICT_DIR
-    assert doctor.FALLBACK_RSCRIPTS_DIR == run_labbe._FALLBACK_RSCRIPTS
     assert doctor.FALLBACK_RSCRIPTS_DIR == run_chd._FALLBACK_RSCRIPTS
 
 

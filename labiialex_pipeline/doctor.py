@@ -52,7 +52,7 @@ FLAG_DICT = "--dictionaries"
 FLAG_RSCRIPTS = "--rscripts"
 ORIGIN_FALLBACK = "padrão relativo"
 
-#: Mesmos fallbacks de run_prepare.py, run_labbe.py e run_chd.py.
+#: Mesmos fallbacks de run_prepare.py e run_chd.py.
 FALLBACK_DICT_DIR = REPO_ROOT.parent / "extracted" / "internal" / "dictionaries"
 FALLBACK_RSCRIPTS_DIR = REPO_ROOT.parent / "extracted" / "internal" / "Rscripts"
 
@@ -132,7 +132,7 @@ _PLOT_STEPS: tuple[str, ...] = (
     "emocoes", *_EXTRAS_STEPS,
 )
 _R_OPTIONAL_STEPS: tuple[str, ...] = ("chd", "afc_especificidades", "similitude", "lda")
-_R_REQUIRED_STEPS: tuple[str, ...] = ("labbe", "emocoes")
+_R_REQUIRED_STEPS: tuple[str, ...] = ("emocoes",)
 
 #: Etapas que param sem cada pacote do requirements.txt. Pacote novo no
 #: requirements e ainda fora deste mapa conta como necessário a todas.
@@ -249,10 +249,6 @@ _CHD_ONLY_PYTHON = "A CHD roda só em Python, sem a referência canônica."
 RSCRIPT_RESOURCES: tuple[Dependency, ...] = (
     Dependency("CHD.R", Level.WARN, ("chd",), _CHD_ONLY_PYTHON),
     Dependency("anacor.R", Level.WARN, ("chd",), _CHD_ONLY_PYTHON),
-    Dependency(
-        "distance-labbe.R", Level.WARN, ("labbe",),
-        "A distância de Labbé é pulada com aviso (run_labbe.py:100).",
-    ),
 )
 
 _REQUIREMENT_RE = re.compile(
@@ -636,7 +632,7 @@ def check_r(facts: RFacts) -> list[Check]:
         facts: dados coletados sobre o R.
 
     Returns:
-        Sem Rscript, FALHA para emoções e Labbé e AVISO para as etapas que
+        Sem Rscript, FALHA para emoções e AVISO para as etapas que
         perdem a referência R. Com Rscript, uma verificação de versão e uma
         por pacote, no nível previsto em ``R_PACKAGES``.
     """
@@ -646,7 +642,7 @@ def check_r(facts: RFacts) -> list[Check]:
         return [
             Check(
                 GROUP_R, Level.FAIL,
-                "Rscript não encontrado. Emoções e Labbé dependem do R.",
+                "Rscript não encontrado. A etapa de emoções depende do R.",
                 evidence, _R_REQUIRED_STEPS,
             ),
             Check(
