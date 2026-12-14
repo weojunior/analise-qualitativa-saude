@@ -1,19 +1,41 @@
 #!/usr/bin/env Rscript
-# Emocoes via syuzhet (lexico NRC), o mesmo motor do software original.
-# Uso: Rscript emotions_reference.R <docs.csv> <out.csv>
-# docs.csv: ; separado, colunas 'doc_id' e 'texto'.
-# Saida: doc_id + 8 emocoes (NRC) + negative/positive.
+# Exporta o lexico NRC em portugues do syuzhet instalado, para a contagem de
+# emocoes em Python (labiialex_pipeline/emotions.py, RN-12).
+#
+# O R nao conta mais as emocoes. O get_nrc_sentiment do syuzhet divide o texto
+# por "[^A-Za-z']+" e perde toda palavra acentuada (defeito D1), e o
+# get_nrc_values conta cada entrada uma vez por documento. A limpeza do lexico
+# (NFC, minusculas, linhas repetidas e multipalavra fora) e a contagem ficam no
+# Python.
+#
+# Uso: Rscript emotions_reference.R <lexico.csv> <versao.txt>
+# lexico.csv: ; separado, UTF-8, colunas 'palavra' e 'sentimento', as linhas do
+#   lexico como o syuzhet as traz (com as repetidas e as multipalavra).
+# versao.txt: a versao do syuzhet, numa linha.
 
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) < 2) stop("Uso: emotions_reference.R <docs.csv> <out.csv>")
-docs_path <- args[[1]]; out_path <- args[[2]]
+if (length(args) < 2) stop("Uso: emotions_reference.R <lexico.csv> <versao.txt>")
+lexico_path <- args[[1]]; versao_path <- args[[2]]
+
+# Forcar locale UTF-8 (o Rscript herda o do shell e pode cair em "C").
+for (loc in c("en_US.UTF-8", "C.UTF-8", "pt_BR.UTF-8")) {
+  ok <- suppressWarnings(Sys.setlocale("LC_CTYPE", loc))
+  if (nzchar(ok)) break
+}
+if (!grepl("UTF-8", Sys.getlocale("LC_CTYPE"))) stop("nao foi possivel ativar um locale UTF-8")
 
 suppressWarnings(suppressMessages(library(syuzhet)))
-d <- read.csv2(docs_path, header = TRUE, check.names = FALSE,
-               encoding = "UTF-8", stringsAsFactors = FALSE)
-texts <- as.character(d$texto)
-emo <- get_nrc_sentiment(texts, language = "portuguese")
-out <- cbind(doc_id = d$doc_id, emo)
-write.table(out, out_path, sep = ";", row.names = FALSE,
+
+lex <- get_sentiment_dictionary("nrc", language = "portuguese")
+out <- data.frame(palavra = enc2utf8(as.character(lex$word)),
+                  sentimento = as.character(lex$sentiment),
+                  stringsAsFactors = FALSE)
+if (nrow(out) == 0) stop("o lexico NRC em portugues veio vazio")
+if (any(grepl(";", out$palavra, fixed = TRUE))) stop("palavra do lexico com ';'")
+
+write.table(out, lexico_path, sep = ";", row.names = FALSE,
             quote = FALSE, fileEncoding = "UTF-8")
-cat(sprintf("EMOTIONS_REFERENCE_OK: %d documentos -> %s\n", nrow(out), out_path))
+versao <- as.character(packageVersion("syuzhet"))
+writeLines(versao, versao_path, useBytes = TRUE)
+cat(sprintf("EMOTIONS_LEXICON_OK: syuzhet %s, %d linhas -> %s\n",
+            versao, nrow(out), lexico_path))

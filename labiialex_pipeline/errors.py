@@ -29,3 +29,11 @@ class LabbeError(PipelineError):
 
 class ManifestoError(PipelineError):
     """Falha ao ler um arquivo para o hash ou ao gravar o manifesto da rodada."""
+
+
+class EmotionsError(PipelineError):
+    """Falha nas emoções NRC (léxico exportado ausente, ilegível ou inválido)."""
+
+
+class RscriptError(PipelineError):
+    """Falha do R: código de saída diferente de zero ou saída esperada ausente."""

@@ -8,7 +8,9 @@ especificidades.
 
 from __future__ import annotations
 
+import os
 import shutil
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -196,3 +198,35 @@ def rodar(monkeypatch: pytest.MonkeyPatch) -> Callable[..., int]:
         return modulo.main()
 
     return _rodar
+
+
+#: Variável de ambiente que transforma o pulo por falta do R em falha.
+EXIGIR_R_ENV = "AQS_EXIGIR_R"
+
+
+def _r_com_syuzhet() -> bool:
+    """Diz se o Rscript está no PATH e tem o pacote syuzhet."""
+    if shutil.which("Rscript") is None:
+        return False
+    check = subprocess.run(
+        ["Rscript", "-e",
+         "quit(status = !requireNamespace('syuzhet', quietly = TRUE))"],
+        capture_output=True, text=True, check=False,
+    )
+    return check.returncode == 0
+
+
+@pytest.fixture
+def r_com_syuzhet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pula o teste sem o R e o syuzhet, e fixa o locale UTF-8 do processo.
+
+    Com ``AQS_EXIGIR_R=1``, que o workflow ``referencia-r.yml`` define, a falta
+    do R ou do syuzhet vira falha, para que um R mal instalado não passe como
+    pulado.
+    """
+    if not _r_com_syuzhet():
+        motivo = "sem o Rscript no PATH ou sem o pacote syuzhet"
+        if os.environ.get(EXIGIR_R_ENV) == "1":
+            pytest.fail(motivo)
+        pytest.skip(motivo)
+    monkeypatch.setenv("LC_ALL", "en_US.UTF-8")
