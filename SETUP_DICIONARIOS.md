@@ -61,7 +61,7 @@ port em Python do `distance-labbe.R` do IRaMuTeQ 0.8 alpha 7 (ver a seção
 "Distância de Labbé entre grupos" do `README.md`). O `distance-labbe.R` só é
 necessário para regenerar o fixture `tests/fixtures/labbe`, como descreve o
 `README.md` da pasta. Se o corpus não tiver uma variável de grupo no metadata,
-a etapa de Labbé é pulada com aviso, sem quebrar o fluxo.
+ou tiver um grupo só, a etapa de Labbé é pulada com aviso, sem quebrar o fluxo.
 
 ## Verificação
 

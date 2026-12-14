@@ -359,8 +359,8 @@ intertextual de Labbé entre cada par de grupos. Grava em `labbe/` a tabela
 forma x grupo (`_labbe_table.csv`), a matriz simétrica com diagonal zero
 (`labbe_distance.csv`, separador `;`), o heatmap e, com três grupos ou mais, o
 dendrograma. Roda em Python, sem o R e sem os Rscripts. Sem variável de grupo,
-a etapa é pulada com aviso. Com um grupo só, ou com um grupo sem nenhuma
-ocorrência, termina com falha (código 3).
+ou com um grupo só, não há par e a etapa é pulada com aviso (código 0). Com um
+grupo sem nenhuma ocorrência, termina com falha (código 3).
 
 O cálculo (`labiialex_pipeline/labbe.py`) é um port, reescrito em Python, do
 `distance-labbe.R` do IRaMuTeQ 0.8 alpha 7. Em cada par, o texto de total
@@ -379,8 +379,9 @@ como no script oficial, sem ajuste, à espera da decisão do Dr. Wilson.
 A versão 1.0.9 do IRaMuTeQ, de onde vinham os Rscripts usados até aqui, difere
 da 0.8a7 na linha 32 do script: usa `>1` no lugar de `>=1` na soma do
 denominador quando o segundo texto do par é o maior. O port segue a 0.8a7, com
-`>=1` nos dois casos. A diferença só aparece quando uma forma ausente do texto
-menor tem valor reescalado exatamente 1.
+`>=1` nos dois casos. A diferença aparece quando o segundo texto do par é o
+maior e alguma forma dele tem valor reescalado exatamente 1, comum ou só do
+maior. A 1.0.9 tira essa forma do denominador e o numerador não muda.
 
 O `tests/test_labbe.py` compara o port com a saída do script oficial gravada em
 `tests/fixtures/labbe` (tolerância 1e-12, sem R na integração contínua). O
@@ -424,8 +425,8 @@ opção `--selecao iramuteq` passa ao `run_chd.py` e troca as classes de
 `--n-classes` pela seleção do IRaMuTeQ. Cada
 etapa que falhar é registrada em `ESTUDO/logs/` e o
 fluxo continua. Se alguma etapa falhou, o comando termina com código 1. A
-distância de Labbé exige uma variável de grupo no metadata. Sem ela, essa etapa
-é pulada com aviso. Sem `LABIIALEX_RSCRIPTS`, a CHD roda só em Python, sem o
+distância de Labbé exige uma variável de grupo no metadata com pelo menos dois
+grupos. Sem ela, ou com um grupo só, essa etapa é pulada com aviso. Sem `LABIIALEX_RSCRIPTS`, a CHD roda só em Python, sem o
 cruzamento com o `CHD.R`.
 
 Sem o `Rscript` no `PATH`, a CHD, a AFC com especificidades, a similitude e a

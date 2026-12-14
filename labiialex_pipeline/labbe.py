@@ -23,7 +23,9 @@ especificação). Nenhum ajuste de livro-texto foi aplicado.
 
 A versão 1.0.9 do IRaMuTeQ difere da 0.8a7 na linha 32 do script: usa ``>1``
 no lugar de ``>=1`` na soma do denominador do ramo em que o texto 2 é o maior.
-Este port segue a 0.8a7 (``>=1`` nos dois ramos).
+A soma cobre todas as formas do maior, então a diferença aparece com qualquer
+forma dele de reescalado exatamente 1, comum ou só do maior. Este port segue a
+0.8a7 (``>=1`` nos dois ramos).
 
 O script devolve só o triângulo inferior (célula [j, i] para i < j, calculada
 com o texto i como texto 1). Aqui a matriz sai simétrica, com o mesmo valor
