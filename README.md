@@ -155,9 +155,10 @@ em até 4 s. Com 150 formas, levou até 20 s e, numa de cinco árvores, parou no
 sem convergir. Quando isso acontece, o console e o `simi_comparison.json`
 (`layout_warning`) avisam.
 
-A gravidade do layout `fa2` é a forte do ForceAtlas2: a força sobre cada nó é
-proporcional à distância dele ao centro (`gravity * grau * posição`, com
-`gravity = 1,0`), e não a gravidade comum do Gephi, de módulo constante. O código
+A gravidade do layout `fa2` tem a forma da gravidade forte do ForceAtlas2: a
+força sobre cada nó é proporcional à distância dele ao centro (`gravity * massa *
+posição`, com massa = grau + 1 e `gravity = 1,0`), e não constante como na
+gravidade comum do Gephi. O código
 não muda esse comportamento, só o descreve.
 
 ## Opções de qualidade (melhorias de pré-processamento e robustez)

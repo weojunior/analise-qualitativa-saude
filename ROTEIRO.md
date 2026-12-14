@@ -229,8 +229,8 @@ aparecem nos avisos do console e em `chd/comparison.json`.
 - Similitude: `simi/simi_graph.png` e `simi/simi_graph.gexf` (rede temática; o
   GEXF abre no Gephi com a mesma disposição do PNG e, como o PNG, é figura: igual
   entre rodadas na mesma máquina, sem garantia entre máquinas). O layout é o
-  ForceAtlas2 com gravidade forte (força proporcional à distância do nó ao
-  centro), e não a gravidade comum do Gephi.
+  ForceAtlas2 com gravidade na forma da forte (força proporcional à distância do
+  nó ao centro), e não a gravidade comum do Gephi.
 - LDA: tópicos no terminal e em `lda/`.
 - KWIC: `kwic/kwic_<palavra>.csv` (contextos de uso).
 - Emoções: `emotions/`. Complementares: `extras/`.

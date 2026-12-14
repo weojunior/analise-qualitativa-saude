@@ -4,7 +4,7 @@ Escolhas de cálculo em relação ao ``simi.R`` original:
 
 * célula ``d`` da tabela 2x2 = ``N - a - b - c`` com N = nº de UCEs (``nrow``),
   como no caminho que o IRaMuTeQ executa; o trecho do ``simi.R`` que usa ``ncol``
-  (nº de formas) é código morto, que não roda;
+  (nº de formas) é código morto;
 * a matriz de coocorrência é construída a partir da matriz BINÁRIA (presença por
   UCE), e não de contagens, evitando inflar as arestas;
 * coeficientes (jaccard, dice, cosseno, phi) bem definidos sobre a 2x2 correta.

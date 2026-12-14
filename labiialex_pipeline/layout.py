@@ -3,9 +3,10 @@
 Implementação compacta para grafos pequenos/médios (sem Barnes-Hut): repulsão
 entre todos os pares, atração ao longo das arestas e gravidade ao centro.
 
-A gravidade é a forte do ForceAtlas2: a força sobre cada nó é proporcional à
-distância dele ao centro (``gravity * grau * posição``), e não a gravidade comum
-do Gephi, de módulo constante. Ela puxa mais os nós distantes.
+A gravidade tem a forma da gravidade forte do ForceAtlas2: a força sobre cada
+nó é proporcional à distância dele ao centro (``gravity * massa * posição``, com
+massa = grau + 1, como no Gephi), e não constante como na gravidade comum. Ela
+puxa mais os nós distantes.
 
 O passo de cada nó segue a velocidade adaptativa do ForceAtlas2 original
 (Jacomy M, Venturini T, Heymann S, Bastian M. PLoS ONE. 2014;9(6):e98679,
