@@ -2,10 +2,10 @@
 """Gera um relatório HTML consolidado a partir da pasta de saída de um estudo.
 
 Reúne a checagem do ambiente (checagem_ambiente.json, gravado pelo run_all.py),
-o manifesto da preparação (manifesto_prepare.json), diagnóstico, CHD (classes, palavras características, segmentos típicos), AFC,
-especificidades, AFC por variável, similitude, LDA, emoções, nuvem, n-gramas,
-YAKE e KWIC, com as figuras embutidas (base64). Seções sem arquivos são
-omitidas.
+o manifesto da preparação (manifesto_prepare.json), diagnóstico, CHD (classes,
+palavras características, segmentos típicos), AFC, especificidades, AFC por
+variável, similitude, LDA, emoções, nuvem, n-gramas, YAKE e KWIC, com as figuras
+embutidas (base64). Seções sem arquivos são omitidas.
 
 Uso: python report.py --prepared OUT_DIR
 """

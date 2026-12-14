@@ -108,6 +108,8 @@ ORIGENS_LEXIQUE: dict[str, str] = {
 }
 
 #: Prefixos de arquivo que o importador do corpus não lê (ocultos e travas).
+#: Copia ``SYSTEM_FILE_PREFIXES`` de ``readers.py``, que importa o pandas. Manter
+#: os dois iguais.
 PREFIXOS_DE_SISTEMA = (".", "~$")
 GIT = "git"
 GIT_TEMPO_LIMITE_S = 10
