@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-06, RN-11
+# Requisitos: RNF-01, RNF-06, RN-11, RNF-08
 """Testes do run_lda.py: LDA do sklearn, cruzamento com o R e estabilidade.
 
 O R é trocado por uma função que grava os tópicos esperados, e o sklearn roda
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -343,3 +344,29 @@ def test_main_ignores_the_r_output_when_the_r_exits_with_error(
     assert code == 0
     assert "mean_topic_top_terms_jaccard" not in _comparison(preparada)
     assert "Tópicos (R / topicmodels)" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("opcao", "valor"),
+    [("--k", "0"), ("--n-terms", "0"), ("--seed", "-1"),
+     ("--k-min", "0"), ("--k-max", "abc")],
+)
+def test_main_with_invalid_number_stops_at_argparse(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], opcao: str, valor: str,
+) -> None:
+    """RNF-08 número fora do intervalo para no argparse, com código 2."""
+    # Arrange
+    monkeypatch.setattr(sys, "argv", [
+        "run_lda.py", "--prepared", str(tmp_path / "nao_existe"), opcao, valor,
+    ])
+
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        run_lda.main()
+
+    # Assert
+    err = capsys.readouterr().err
+    assert stop.value.code == 2
+    assert opcao in err
+    assert "Traceback" not in err

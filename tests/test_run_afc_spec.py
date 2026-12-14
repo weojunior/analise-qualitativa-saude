@@ -1,3 +1,4 @@
+# Requisitos: RNF-08
 """Testes do run_afc_spec.py: especificidades, AFC das classes e AFC por variável.
 
 A AFC das classes é pulada quando a CHD fica com uma classe. A AFC por
@@ -380,3 +381,28 @@ def test_main_with_r_reference_prints_single_percent_sign(
     assert "Inércia % Python:" in out
     assert "Inércia % R(ca):" in out
     assert "%%" not in out
+
+
+@pytest.mark.parametrize(
+    ("opcao", "valor"),
+    [("--n-classes", "-1"), ("--n-classes", "abc")],
+)
+def test_main_with_invalid_number_stops_at_argparse(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], opcao: str, valor: str,
+) -> None:
+    """RNF-08 número fora do intervalo para no argparse, com código 2."""
+    # Arrange
+    monkeypatch.setattr(sys, "argv", [
+        "run_afc_spec.py", "--prepared", str(tmp_path / "nao_existe"), opcao, valor,
+    ])
+
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        run_afc_spec.main()
+
+    # Assert
+    err = capsys.readouterr().err
+    assert stop.value.code == 2
+    assert opcao in err
+    assert "Traceback" not in err

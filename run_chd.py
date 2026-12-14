@@ -37,6 +37,7 @@ from scipy import sparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline.argtypes import non_negative_int, positive_int  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
     ChdError,
@@ -191,19 +192,19 @@ def run_r_reference(
 def main() -> int:
     parser = argparse.ArgumentParser(description="CHD de Reinert (Python x R)")
     parser.add_argument("--prepared", required=True, help="diretório da Parte 1")
-    parser.add_argument("--n-classes", type=int, default=3,
+    parser.add_argument("--n-classes", type=positive_int, default=3,
                         help="classes pedidas no modo k (ignorado no modo iramuteq)")
     parser.add_argument("--selecao", choices=(SELECTION_K, SELECTION_IRAMUTEQ),
                         default=SELECTION_K,
                         help="k: as K classes de --n-classes (padrão). iramuteq: "
                              "seleção do modo padrão do IRaMuTeQ")
-    parser.add_argument("--nbcl-p1", type=int, default=NBCL_P1,
+    parser.add_argument("--nbcl-p1", type=positive_int, default=NBCL_P1,
                         help="classes terminais da fase 1 no modo iramuteq "
                              "(nbcl_p1 - 1 divisões)")
-    parser.add_argument("--mincl", type=int, default=MINCL_AUTO,
+    parser.add_argument("--mincl", type=non_negative_int, default=MINCL_AUTO,
                         help="mínimo de UCEs por classe no modo iramuteq "
                              "(0 = automático, n / nbcl_p1 sobre todas as UCEs)")
-    parser.add_argument("--min-class-size", type=int, default=5,
+    parser.add_argument("--min-class-size", type=non_negative_int, default=5,
                         help="limiar do aviso de classe pequena (a CHD aceita "
                              "classes de qualquer tamanho, como o CHD.R)")
     parser.add_argument("--no-relocate", action="store_true",

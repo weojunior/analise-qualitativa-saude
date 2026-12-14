@@ -31,6 +31,7 @@ from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.argtypes import non_negative_int, positive_int  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
@@ -65,16 +66,16 @@ def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="LDA (Python x R topicmodels)")
     parser.add_argument("--prepared", required=True)
-    parser.add_argument("--k", type=int, default=3, help="número de tópicos")
+    parser.add_argument("--k", type=positive_int, default=3, help="número de tópicos")
     parser.add_argument("--level", choices=["uci", "uce"], default="uci")
-    parser.add_argument("--n-terms", type=int, default=10)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--n-terms", type=positive_int, default=10)
+    parser.add_argument("--seed", type=non_negative_int, default=0)
     parser.add_argument("--stability", action="store_true",
                         help="mede estabilidade dos tópicos entre várias sementes")
     parser.add_argument("--ktuning", action="store_true",
                         help="escolhe k via ldatuning (Griffiths/CaoJuan/Arun/Deveaud)")
-    parser.add_argument("--k-min", type=int, default=2)
-    parser.add_argument("--k-max", type=int, default=10)
+    parser.add_argument("--k-min", type=positive_int, default=2)
+    parser.add_argument("--k-max", type=positive_int, default=10)
     args = parser.parse_args()
 
     try:

@@ -40,6 +40,7 @@ from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.similitude import build_similitude  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
@@ -165,7 +166,8 @@ def main() -> int:
     parser.add_argument("--prepared", required=True)
     parser.add_argument("--index", default="cooccurrence",
                         choices=["cooccurrence", "jaccard", "dice", "cosine", "phi"])
-    parser.add_argument("--top", type=int, default=60, help="nº de formas mais frequentes")
+    parser.add_argument("--top", type=positive_int, default=60,
+                        help="nº de formas mais frequentes")
     parser.add_argument("--layout", choices=["fa2", "spring"], default="fa2",
                         help="fa2 = ForceAtlas2 (Gephi); spring = Fruchterman-Reingold")
     args = parser.parse_args()
