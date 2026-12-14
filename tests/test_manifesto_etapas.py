@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
 
-import pandas as pd
 import pytest
 
 import run_afc_spec
@@ -32,8 +32,8 @@ from labiialex_pipeline import manifesto, rscript
 from labiialex_pipeline.errors import ManifestoError
 
 RAIZ = Path(__file__).resolve().parents[1]
-EMOCOES = ["anger", "anticipation", "disgust", "fear", "joy", "sadness",
-           "surprise", "trust"]
+#: Léxico NRC sintético que o R falso das emoções grava.
+LEXICO_NRC_FALSO = "palavra;sentimento\nnáusea;disgust\n"
 CAMINHOS = {"corpus", "out", "prepared", "dictionaries", "stopwords", "synonyms",
             "expressions", "rscripts", "lexicon"}
 
@@ -138,14 +138,8 @@ def test_labbe_grava_o_manifesto(
 def test_emotions_grava_o_manifesto(
     preparada: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Arrange: o R é trocado por uma saída fixa, uma linha por documento
-    def falso(_script: Path, docs: Path, saida: Path) -> object:
-        ids = pd.read_csv(docs, sep=";", dtype=str)["doc_id"]
-        quadro = pd.DataFrame({"doc_id": ids, **{e: 1.0 for e in EMOCOES}})
-        quadro.to_csv(saida, sep=";", index=False, encoding="utf-8")
-        return type("P", (), {"stdout": "ok", "stderr": ""})()
-
-    monkeypatch.setattr(run_emotions, "run_rscript", falso)
+    # Arrange: o R é trocado por um que grava um léxico sintético
+    _emocoes_falso(monkeypatch)
 
     # Act
     codigo = _rodar(run_emotions, monkeypatch, "--prepared", str(preparada))
@@ -381,11 +375,12 @@ def test_manifesto_de_duas_rodadas_em_pastas_diferentes_e_igual(
 
 # ------------------------------------------------------- falha ao gravar o manifesto
 def _emocoes_falso(monkeypatch: pytest.MonkeyPatch) -> None:
-    def falso(_script: Path, docs: Path, saida: Path) -> object:
-        ids = pd.read_csv(docs, sep=";", dtype=str)["doc_id"]
-        quadro = pd.DataFrame({"doc_id": ids, **{e: 1.0 for e in EMOCOES}})
-        quadro.to_csv(saida, sep=";", index=False, encoding="utf-8")
-        return type("P", (), {"stdout": "ok", "stderr": ""})()
+    """Troca o R das emoções por um que grava um léxico sintético e a versão."""
+
+    def falso(_script: Path, lexico: Path, versao: Path) -> object:
+        Path(lexico).write_text(LEXICO_NRC_FALSO, encoding="utf-8")
+        Path(versao).write_text("1.0.7\n", encoding="utf-8")
+        return subprocess.CompletedProcess(["Rscript"], 0, "ok", "")
 
     monkeypatch.setattr(run_emotions, "run_rscript", falso)
 

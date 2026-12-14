@@ -60,10 +60,6 @@ def test_config_error_inherits_from_pipeline_error() -> None:
     assert issubclass(config_error, PipelineError)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AttributeError,
-    reason="D17: errors.py não tem classe de falha do R (RscriptError)",
-)
 def test_rscript_error_inherits_from_pipeline_error() -> None:
     # Act
     rscript_error = errors.RscriptError

@@ -5,7 +5,9 @@ A referência externa é ``tests/fixtures/emocoes/contagens_referencia.csv``,
 calculada em R por ``r/emotions_count_reference.R`` com o léxico do syuzhet
 1.0.7. Aqui a contagem roda sem R, sobre ``lexico_minimo.csv``, o recorte bruto
 do léxico com as mesmas entradas (linhas repetidas e multipalavra incluídas).
-Os textos são sintéticos (RN-10).
+O último teste exporta o léxico do syuzhet instalado por
+``r/emotions_reference.R`` e é pulado sem o R ou sem o syuzhet (com
+``AQS_EXIGIR_R=1`` a falta vira falha). Os textos são sintéticos (RN-10).
 """
 
 from __future__ import annotations
@@ -26,10 +28,14 @@ from labiialex_pipeline.emotions import (
     montar_lexico,
 )
 from labiialex_pipeline.errors import EmotionsError, PipelineError
+from labiialex_pipeline.rscript import run_rscript
 from labiialex_pipeline.tokenize import tokenize
 
 #: Fixture sintético das emoções (origem no README da pasta).
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "emocoes"
+#: Script R que exporta o léxico NRC em português do syuzhet instalado.
+R_EXPORTA_LEXICO = (
+    Path(__file__).resolve().parents[1] / "r" / "emotions_reference.R")
 
 
 @pytest.fixture(scope="module")
@@ -306,3 +312,33 @@ def test_contar_documentos_returns_the_audit_lines_of_every_document(
     assert [c.doc_id for c in contagens] == ["a", "b"]
     assert [(linha.doc_id, linha.posicao) for linha in auditoria] == [
         ("a", 1), ("b", 1), ("b", 2)]
+
+
+# ------------------------------------------------- léxico do syuzhet de verdade
+
+
+def test_r_exported_lexicon_matches_the_r_reference_counts(
+    r_com_syuzhet: None, tmp_path: Path,
+) -> None:
+    """RN-12 RNF-03 O léxico do syuzhet instalado refaz a referência do R."""
+    # Arrange
+    lexico_csv = tmp_path / "lexico.csv"
+    versao_txt = tmp_path / "versao.txt"
+    docs = _ler_fixture("docs.csv")
+    referencia = _ler_fixture("contagens_referencia.csv").set_index("doc_id")
+
+    # Act
+    processo = run_rscript(R_EXPORTA_LEXICO, lexico_csv, versao_txt)
+    lexico = ler_lexico(lexico_csv)
+    contagens, _ = contar_documentos(zip(docs["doc_id"], docs["texto"]), lexico)
+
+    # Assert
+    assert processo.returncode == 0, processo.stderr
+    assert versao_txt.read_text(encoding="utf-8").strip()
+    obtido = pd.DataFrame(
+        [{"doc_id": c.doc_id, **c.contagens, "n_tokens": c.n_tokens,
+          "n_casados": c.n_casados} for c in contagens]
+    ).set_index("doc_id").astype(str)
+    pd.testing.assert_frame_equal(obtido, referencia[obtido.columns])
+    assert lexico.n_multipalavra > 0
+    assert lexico.n_repetidas > 0

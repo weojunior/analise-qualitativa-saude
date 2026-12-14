@@ -33,3 +33,7 @@ class ManifestoError(PipelineError):
 
 class EmotionsError(PipelineError):
     """Falha nas emoções NRC (léxico exportado ausente, ilegível ou inválido)."""
+
+
+class RscriptError(PipelineError):
+    """Falha do R: código de saída diferente de zero ou saída esperada ausente."""
