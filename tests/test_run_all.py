@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 import run_all
+import run_doctor
 import run_extras
 from labiialex_pipeline import doctor, manifesto, preflight
 from labiialex_pipeline.doctor import Check, Level
@@ -503,3 +504,96 @@ def test_manifest_variant_of_extras_matches_the_run_extras_naming(
     args = argparse.Namespace(what=what, n=n, query="", direction="right")
 
     assert run_all.manifesto_da_etapa(passo) == ("extras", run_extras._variante(args))
+
+
+# ------------------------------ opções do estudo repassadas às etapas (D2 e D16)
+
+#: Opções de configuração do estudo e o argumento delas para o run_prepare.
+CONFIG_OPTIONS = {"--stopwords": "sw.txt", "--synonyms": "sin.csv",
+                  "--expressions": "expr.txt"}
+
+
+def test_main_passes_the_config_files_to_the_preparation(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
+    preflight_ok: None,
+) -> None:
+    # Arrange
+    calls: dict[str, list[str]] = {}
+    extra = [arg for pair in CONFIG_OPTIONS.items() for arg in pair]
+    monkeypatch.setattr(sys, "argv", [*run_all_args, *extra])
+    monkeypatch.setattr(run_all, "run_step", _capture_chd_args(calls))
+
+    # Act
+    run_all.main()
+
+    # Assert
+    prep_args = calls["preparacao"]
+    for option, value in CONFIG_OPTIONS.items():
+        assert prep_args[prep_args.index(option) + 1] == value
+
+
+def test_main_without_config_files_leaves_the_options_out_of_the_preparation(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
+    preflight_ok: None,
+) -> None:
+    # Arrange
+    calls: dict[str, list[str]] = {}
+    monkeypatch.setattr(run_all, "run_step", _capture_chd_args(calls))
+
+    # Act
+    run_all.main()
+
+    # Assert
+    assert not set(CONFIG_OPTIONS) & set(calls["preparacao"])
+    assert "--text-column" not in calls["preparacao"]
+
+
+@pytest.mark.xfail(
+    strict=True, raises=SystemExit,
+    reason="D2: o run_all.py não tem --text-column e não o repassa ao run_prepare",
+)
+def test_main_passes_the_text_column_to_the_preparation(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
+    preflight_ok: None,
+) -> None:
+    # Arrange
+    calls: dict[str, list[str]] = {}
+    monkeypatch.setattr(sys, "argv", [*run_all_args, "--text-column", "depoimento"])
+    monkeypatch.setattr(run_all, "run_step", _capture_chd_args(calls))
+
+    # Act
+    run_all.main()
+
+    # Assert
+    prep_args = calls["preparacao"]
+    assert prep_args[prep_args.index("--text-column") + 1] == "depoimento"
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError,
+    reason="D16: o run_all.py chama o diagnóstico sem os arquivos do estudo",
+)
+def test_main_passes_the_config_files_to_the_check(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str],
+) -> None:
+    # Arrange: o diagnóstico e a paridade são trocados, e as etapas também
+    received: list[object] = []
+
+    def run_checks(*args: object, **kwargs: object) -> list[Check]:
+        received.extend([*args, *kwargs.values()])
+        return [Check("Python", Level.OK, "Python 3.12.13")]
+
+    parity = ParityResult(ParityStatus.OK, dict(VERSIONS), ())
+    monkeypatch.setattr(doctor, "run_checks", run_checks)
+    monkeypatch.setattr(preflight, "run_parity", lambda work_dir: parity)
+    monkeypatch.setattr(run_doctor, "load_doctor", lambda: doctor)
+    monkeypatch.setattr(run_doctor, "load_preflight", lambda: preflight)
+    monkeypatch.setattr(run_all, "run_step", _fake_run_step(None))
+    extra = [arg for pair in CONFIG_OPTIONS.items() for arg in pair]
+    monkeypatch.setattr(sys, "argv", [*run_all_args, *extra])
+
+    # Act
+    run_all.main()
+
+    # Assert: afirma pelos valores, não pelos nomes dos parâmetros
+    assert set(CONFIG_OPTIONS.values()) <= {str(v) for v in received}
