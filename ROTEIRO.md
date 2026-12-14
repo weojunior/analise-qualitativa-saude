@@ -287,6 +287,10 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   `n_tokens` e `n_casados`, o `emotions_auditoria_tokens.csv` traz cada token
   com os sentimentos casados, e o `emotions.json` traz a versão do syuzhet e
   os totais do léxico. O README, seção "Emoções (léxico NRC)", detalha.
+- O `emotions_auditoria_tokens.csv` traz o texto do corpus, token a token.
+  Ele fica só na pasta de saída. Não o envie a repositório, a anexo público
+  nem a coautor fora da equipe autorizada, e retire-o antes de compartilhar a
+  pasta `emotions/`.
 - Complementares: `extras/`.
 
 ### Estabilidade das comunidades da similitude
