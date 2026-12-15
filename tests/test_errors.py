@@ -21,6 +21,7 @@ from labiialex_pipeline.errors import (
     LexiqueError,
     ManifestoError,
     MatrixError,
+    NgramaError,
     PipelineError,
     SimilitudeError,
 )
@@ -34,7 +35,7 @@ def test_pipeline_error_inherits_from_exception() -> None:
 @pytest.mark.parametrize(
     "error_class",
     [CorpusImportError, LexiqueError, MatrixError, ChdError, LabbeError,
-     ManifestoError, SimilitudeError],
+     ManifestoError, SimilitudeError, NgramaError],
 )
 def test_error_classes_inherit_from_pipeline_error(
     error_class: type[Exception],
