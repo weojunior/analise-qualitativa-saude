@@ -38,6 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.special import logsumexp
 from scipy.stats import binom
 
 from labiialex_pipeline.errors import SimilitudeError
@@ -86,6 +87,10 @@ STILES_CORRECAO = 0.5
 MICHAEL_FATOR = 4.0
 #: Incremento do valor finito que substitui o infinito no oficial.
 INFINITO_INCREMENTO = 1.0
+#: Log da cauda superior abaixo do qual o ``binom.logsf`` deixa de ser exato:
+#: a cauda se aproxima do subnormal (cerca de e elevado a -708) e chega a 0
+#: abaixo de e elevado a -745. Daí para baixo a cauda é somada em escala log.
+LOG_CAUDA_EXATA = -600.0
 #: Valor do ``binomial`` saturado: a cauda superior sumiu na precisão da máquina.
 BINOMIAL_SATURADO = 1.0
 #: Coocorrência esperada abaixo da qual a aproximação normal do
@@ -334,9 +339,27 @@ def _binomial(t: Tabela2x2) -> np.ndarray:
 
 
 def _binomial_log(t: Tabela2x2) -> np.ndarray:
-    """Menos o log da cauda superior a partir de ``a``; 0 quando ``a = 0``."""
-    return np.where(t.a > 0, -binom.logsf(t.a - 1, t.n, _probabilidade_conjunta(t)),
-                    0.0)
+    """Menos o log da cauda superior a partir de ``a``; 0 quando ``a = 0``.
+
+    O ``binom.logsf`` é o log da cauda já calculada em ponto flutuante e dá
+    ``-inf`` quando ela some (abaixo de e elevado a -745). Nesses pares e nos
+    da faixa subnormal, a cauda é somada termo a termo em escala log, como o
+    ``pbinom(..., log.p = TRUE)`` do R.
+    """
+    p = _probabilidade_conjunta(t)
+    with np.errstate(divide="ignore"):
+        log_cauda = binom.logsf(t.a - 1, t.n, p)
+    inexatos = (t.a > 0) & ~(log_cauda > LOG_CAUDA_EXATA)
+    for linha, coluna in zip(*np.nonzero(inexatos)):
+        log_cauda[linha, coluna] = _log_cauda_somada(
+            int(t.a[linha, coluna]), t.n, float(p[linha, coluna]))
+    return np.where(t.a > 0, -log_cauda, 0.0)
+
+
+def _log_cauda_somada(a: int, n: int, p: float) -> float:
+    """Log de P(X >= a) para X binomial(n, p), somado em escala log."""
+    termos = binom.logpmf(np.arange(a, n + 1), n, p)
+    return float(logsumexp(termos))
 
 
 def _binomial_z(t: Tabela2x2) -> np.ndarray:
