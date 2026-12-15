@@ -429,9 +429,18 @@ O `simi/simi_sensibilidade_formas.csv` mostra quais formas mudam de
 comunidade e com que frequência, e o `report.html` lista as menos estáveis.
 No `corpus_synth`, nutricionista fica na mesma comunidade em metade dos
 reinícios (fração 0,5), e outras dez formas mudam em 1 a 4 reinícios. O NMI
-médio é 0,9705 e o ARI médio é 0,9459. Leia a forma instável como fronteira
-entre dois temas, e não a use sozinha para nomear uma comunidade. Com o
-`--comunidades edge_betweenness` o json só registra que o algoritmo é
+médio é 0,9705 e o ARI médio é 0,9459.
+
+A fração tem duas leituras. Fração baixa numa forma sozinha, com as vizinhas
+de comunidade estáveis, indica forma de fronteira entre dois temas: não a use
+sozinha para nomear uma comunidade. Fração igual em todas as formas de uma
+comunidade indica fusão: em alguns reinícios essa comunidade inteira se junta
+a outra, e a fusão conta como mudança das formas da comunidade que fica sem
+par, mesmo que elas continuem juntas. No `corpus_synth`, apetite, fome,
+nutrição e refeição ficam com 0,8 por isso: nos 4 reinícios de 5 comunidades
+elas se juntam à comunidade de comida, prato e sabor. Leia esse caso como
+dois temas que o Louvain ora separa, ora junta, e não como formas instáveis.
+Com o `--comunidades edge_betweenness` o json só registra que o algoritmo é
 determinístico.
 
 ### Registrar a rodada no método do artigo

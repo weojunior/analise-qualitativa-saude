@@ -682,7 +682,14 @@ O pareamento das comunidades de um reinício com as da partição escolhida é u
 a um e maximiza o número de formas em comum, pelo mesmo algoritmo húngaro do
 Jaccard da LDA (`linear_sum_assignment`). Quando um reinício tem mais
 comunidades que a partição escolhida, a comunidade sem par não conta como a
-mesma para nenhuma forma.
+mesma para nenhuma forma. Quando o reinício junta duas comunidades da partição
+escolhida, a comunidade fundida pareia com uma delas, a outra fica sem par, e
+todas as formas dela contam como mudança, mesmo que continuem juntas. No
+empate do pareamento (duas comunidades com o mesmo número de formas em
+comum), as comunidades entram na tabela pela menor forma de cada uma, com as
+formas em NFC na ordem do `sorted` do Python (letras acentuadas depois do
+z), e o resultado não depende dos números das comunidades. Na fusão de duas
+comunidades do mesmo tamanho, fica com o par a que tem a menor forma.
 
 NMI, ARI e modularidade seguem as fórmulas do igraph. O NMI é o de Danon e
 colegas, com logaritmo natural, e vale 1 quando as duas partições têm uma
@@ -705,8 +712,12 @@ No `corpus_synth`, com o comando do README, os 20 reinícios dão NMI médio
 0,9705 (mínimo 0,8799) e ARI médio 0,9459 (mínimo 0,7767). Onze formas mudam
 de comunidade em algum reinício: nutricionista em metade deles (fração 0,5),
 apetite, fome, nutrição e refeição em 4 de 20 (0,8) e outras seis em 1 de 20
-(0,95). O `report.html` mostra uma tabela curta e as dez formas menos
-estáveis.
+(0,95). As quatro com 0,8 formam, com nutricionista, uma comunidade que, nos
+4 reinícios de 5 comunidades (modularidade 0,6815), se junta inteira à de
+comida, prato e sabor, a maior das duas: elas continuam juntas, e a fração
+baixa vem da fusão. O `report.html` mostra uma
+tabela curta e as dez formas menos estáveis, e diz quantas ficaram fora da
+lista.
 
 ## Opções de seleção da similitude (Parte 4)
 
@@ -827,9 +838,13 @@ escolhida numa ponta, e a árvore máxima tem as mesmas arestas do grafo
 completo. Só o limiar separa os dois.
 
 A forma precisa estar entre as formas do `--top`, escrita como no
-`simi_nodes.csv` (minúsculas, com acento). Forma que não aparece na matriz,
-ou que ficou fora do `--top`, sai com "ERRO: ..." e código 2, antes de gravar
-qualquer arquivo. Forma sem nenhuma associação positiva não para a etapa: o
+`simi_nodes.csv` (minúsculas, com acento). A forma pedida passa a NFC antes da
+busca, e a colada de um nome de arquivo do macOS, em NFD, também é achada.
+Forma que não aparece na matriz, ou que ficou fora do `--top`, sai com "ERRO:
+..." e código 2, antes de gravar qualquer arquivo. O oficial acrescenta a
+forma de fora do corte às colunas selecionadas e segue (`PrintRScript.py`,
+linhas 753 a 760 e 786 a 794). Aqui a etapa para, porque a rede da palavra
+viria de outra seleção de formas que a rede padrão. Forma sem nenhuma associação positiva não para a etapa: o
 console avisa com `>>> AVISO`, o json da palavra sai com 0 vizinhos, nenhum
 arquivo de grafo da palavra é gravado e o código é 0. O oficial devolve um
 grafo sem vértices, também sem erro. Como na rede padrão, só associação
@@ -850,7 +865,10 @@ sublinhado nas pontas e com até 60 caracteres. Uma forma sem letra nem
 algarismo vira `forma`. Formas diferentes podem dar o mesmo nome (`ação` e
 `acao`), e o json guarda a forma original. A palavra entra no
 `simi/manifesto_simi.json` só quando é pedida, e o `report.html` ganha uma
-subseção para cada rede de uma palavra da pasta.
+subseção para cada rede de uma palavra da pasta, com as opções dela por
+extenso (índice, grafo, comunidades e limiar). Os arquivos da palavra ficam na
+pasta entre rodadas, e quando as opções diferem das da rede padrão a
+subseção avisa que a rede é de outra rodada.
 
 Vizinhos, grau, força e o peso de cada aresta são iguais aos do igraph 2.3.1
 do R, com tolerância de 1e-10, em dez casos (`tests/fixtures/similitude`,
