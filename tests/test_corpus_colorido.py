@@ -104,6 +104,7 @@ class _Leitor(HTMLParser):
 
 
 def _ler(html: str) -> _Leitor:
+    """Relê o HTML com o ``_Leitor``."""
     leitor = _Leitor()
     leitor.feed(html)
     leitor.close()
@@ -241,7 +242,11 @@ def test_montar_corpus_colorido_class_above_ten_reuses_color_with_own_seal(
 
 
 def _luminancia(cor: str) -> float:
-    """Luminância relativa da WCAG 2.x de uma cor ``#rrggbb``."""
+    """Luminância relativa da WCAG 2.x de uma cor ``#rrggbb``.
+
+    O limiar 0,04045 é o do sRGB (IEC 61966-2-1). A WCAG 2.x escreve 0,03928,
+    e os dois dão o mesmo resultado nos 256 valores de 8 bits.
+    """
     canais = []
     for i in (1, 3, 5):
         c = int(cor[i:i + 2], 16) / 255
@@ -251,6 +256,7 @@ def _luminancia(cor: str) -> float:
 
 
 def _contraste_com_preto(cor: str) -> float:
+    """Razão de contraste da WCAG 2.x entre a cor e o preto (luminância 0)."""
     return (_luminancia(cor) + 0.05) / (0.0 + 0.05)
 
 
@@ -279,3 +285,39 @@ def test_montar_corpus_colorido_marks_out_of_matrix_with_dashed_border(
 ) -> None:
     # Assert
     assert re.search(r"\.fora-da-matriz\s*\{[^}]*dashed", html)
+
+
+def test_montar_corpus_colorido_escapes_data_uce_attribute() -> None:
+    """RN-27 O id da UCE no atributo data-uce passa pelo escape com aspas."""
+    # Arrange
+    uce_id = 'ENT"04&x<__uce0000'
+    uces = [UceDoCorpus(uce_id, 'ENT"04&x<', "texto qualquer")]
+
+    # Act
+    html_uce = cc.montar_corpus_colorido(uces, {uce_id: 1}, {})
+
+    # Assert
+    assert _ler(html_uce).uces[0]["id"] == uce_id
+    assert 'data-uce="ENT&quot;04&amp;x&lt;__uce0000"' in html_uce
+
+
+def test_montar_corpus_colorido_keeps_given_order_not_alphabetical() -> None:
+    # Arrange: ENT10 antes de ENT2, fora da ordem alfabética
+    uces = [UceDoCorpus("ENT2__uce0000", "ENT2", "b"),
+            UceDoCorpus("ENT10__uce0000", "ENT10", "a")]
+
+    # Act
+    leitor = _ler(cc.montar_corpus_colorido(uces, {}, {}))
+
+    # Assert
+    assert [u["id"] for u in leitor.uces] == ["ENT2__uce0000", "ENT10__uce0000"]
+
+
+def test_montar_corpus_colorido_legend_seal_carries_class_color(
+    html: str,
+) -> None:
+    # Assert: a legenda é a chave das cores
+    assert '<span class="selo classe-1">Classe 1</span>' in html
+    assert '<span class="selo classe-2">Classe 12</span>' in html
+    assert f'<span class="selo {cc.CSS_SEM_CLASSE}">' in html
+    assert f'<span class="selo {cc.CSS_FORA_DA_MATRIZ}">' in html

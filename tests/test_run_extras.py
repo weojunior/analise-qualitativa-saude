@@ -523,12 +523,22 @@ MARCA_NO_TEXTO = "zzmarcaquenaopodevazarzz"
 
 
 class _LeitorDoCorpus(HTMLParser):
-    """Relê o corpus colorido: id, selo e texto de cada ``div.uce``."""
+    """Relê o corpus colorido: UCEs, variáveis de cada UCI e legenda.
+
+    Attributes:
+        uces: [id, selo, texto] de cada ``div.uce``, na ordem do arquivo.
+        variaveis: texto do ``p.variaveis`` de cada UCI, na ordem do arquivo.
+        legenda: células de cada linha da tabela da legenda, sem o cabeçalho.
+    """
 
     def __init__(self) -> None:
         super().__init__()
         self.uces: list[list[str]] = []
+        self.variaveis: list[str] = []
+        self.legenda: list[list[str]] = []
         self._campo: int | None = None
+        self._na_variavel = False
+        self._celula: list[str] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         atributos = dict(attrs)
@@ -539,17 +549,43 @@ class _LeitorDoCorpus(HTMLParser):
             self._campo = 1
         elif tag == "span" and self.uces and "texto" in classes:
             self._campo = 2
+        elif tag == "p" and "variaveis" in classes:
+            self.variaveis.append("")
+            self._na_variavel = True
+        elif tag == "tr" and not self.uces:
+            self.legenda.append([])
+        elif tag == "td" and self.legenda:
+            self._celula = []
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "span":
             self._campo = None
+        elif tag == "p":
+            self._na_variavel = False
+        elif tag == "td" and self._celula is not None:
+            self.legenda[-1].append("".join(self._celula))
+            self._celula = None
 
     def handle_data(self, data: str) -> None:
         if self._campo is not None:
             self.uces[-1][self._campo] += data
+        elif self._na_variavel:
+            self.variaveis[-1] += data
+        elif self._celula is not None:
+            self._celula.append(data)
+
+
+def _reler(preparada: Path) -> _LeitorDoCorpus:
+    """Relê o ``extras/corpus_colorido.html`` da pasta preparada."""
+    leitor = _LeitorDoCorpus()
+    leitor.feed((preparada / "extras" / "corpus_colorido.html")
+                .read_text(encoding="utf-8"))
+    leitor.close()
+    return leitor
 
 
 def _ler_tabela(caminho: Path) -> list[dict[str, str]]:
+    """Lê um CSV com ``;`` e cabeçalho, uma linha por registro."""
     with caminho.open(encoding="utf-8", newline="") as arquivo:
         return list(csv.DictReader(arquivo, delimiter=";"))
 
@@ -576,6 +612,7 @@ def _tirar_uma_uce_da_matriz(preparada: Path) -> str:
 
 
 def _selo_esperado(classe: str | None) -> str:
+    """Selo que a UCE de classe ``classe`` (None fora da matriz) deve ter."""
     if classe is None:
         return "Fora da matriz"
     return "Sem classe" if int(classe) == 0 else f"Classe {int(classe)}"
@@ -633,6 +670,8 @@ def test_main_corpus_colorido_console_shows_no_uce_text(
     assert not any(texto in console for texto in textos)
     assert "corpus_colorido.html" in console
     assert "Sem classe: " in console and "Fora da matriz: " in console
+    assert any(linha.startswith(">>> AVISO") and "texto do corpus" in linha
+               for linha in saida.out.splitlines())
 
 
 def test_main_corpus_colorido_writes_manifest_without_reading_dictionary(
@@ -690,7 +729,7 @@ def test_main_corpus_colorido_without_chd_prints_error_and_returns_2(
     assert code == 2
     assert err.startswith("ERRO:")
     assert "chd_classes.csv" in err
-    assert not (preparada / "extras" / "corpus_colorido.html").exists()
+    assert not (preparada / "extras").exists()
     assert not (preparada / run_extras.manifesto.caminho_relativo_manifesto(
         "extras", "corpus_colorido")).exists()
 
@@ -745,3 +784,76 @@ def test_parametros_do_manifesto_of_corpus_colorido_skip_ngram_net_options(
 
     # Assert
     assert "indice" not in parametros and "min_freq" not in parametros
+
+
+def _inverter_ucis(preparada: Path) -> list[str]:
+    """Inverte a ordem das UCIs no ``uce_meta.csv`` e devolve a ordem nova.
+
+    Dentro de cada UCI as UCEs ficam na ordem original. A ordem nova não é a
+    alfabética do id, que é a do ``corpus_synth``.
+    """
+    caminho = preparada / "uce_meta.csv"
+    cabecalho, *linhas = caminho.read_text(encoding="utf-8").splitlines()
+    ucis: dict[str, list[str]] = {}
+    for linha in linhas:
+        ucis.setdefault(linha.split(";")[1], []).append(linha)
+    novas = [linha for uci in reversed(list(ucis)) for linha in ucis[uci]]
+    caminho.write_text("\n".join([cabecalho, *novas]) + "\n", encoding="utf-8")
+    return [linha.split(";")[0] for linha in novas]
+
+
+def test_main_corpus_colorido_follows_uce_meta_order_not_alphabetical(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-27 UCIs e UCEs saem na ordem do uce_meta.csv, não na do id."""
+    # Arrange
+    ordem = _inverter_ucis(preparada)
+    assert ordem != sorted(ordem)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    assert code == 0
+    assert [u for u, _, _ in _reler(preparada).uces] == ordem
+
+
+def test_main_corpus_colorido_legend_ties_each_label_to_its_class(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-27 Cada linha "Classe N" da legenda traz o rótulo da classe N."""
+    # Arrange
+    rotulos = {f"Classe {int(linha['classe'])}": linha["rotulo"]
+               or run_extras.corpus_colorido.SEM_ROTULO
+               for linha in _ler_tabela(preparada / "chd" / "rotulos_classes.csv")}
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    legenda = {linha[0]: linha[1] for linha in _reler(preparada).legenda
+               if linha and linha[0].startswith("Classe ")}
+    assert len(set(rotulos.values())) > 1
+    assert legenda == rotulos
+
+
+def test_main_corpus_colorido_shows_uci_variables_without_counts(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-27 Variáveis da UCI são as colunas do corpus, sem n_tokens e n_active."""
+    # Arrange
+    meta = _ler_tabela(preparada / "uce_meta.csv")
+    fora = {"uce_id", "uci_id", "n_tokens", "n_active"}
+    esperado: dict[str, str] = {}
+    for linha in meta:
+        esperado.setdefault(linha["uci_id"], "; ".join(
+            f"{nome}: {valor}" for nome, valor in linha.items() if nome not in fora))
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    variaveis = _reler(preparada).variaveis
+    assert variaveis == list(esperado.values())
+    assert all(v and "n_tokens" not in v and "n_active" not in v for v in variaveis)
