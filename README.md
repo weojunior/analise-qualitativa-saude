@@ -554,7 +554,7 @@ sem nenhuma, com `n` igual ao número de UCEs.
 
 Os índices do `proxy` seguem as funções `pr_*` do pacote `proxy` 0.4.27, que
 o IRaMuTeQ chama com `simil(dm, method = ..., by_rows = FALSE)`. Cada um bate
-com o R, com tolerância absoluta de 1e-10, em duas matrizes sintéticas
+com o R, com tolerância absoluta de 1e-10, em três matrizes sintéticas
 gravadas em `tests/fixtures/similitude` (o README da pasta traz as versões e o
 comando). O teste roda sem R. O `proxy` calcula só o triângulo inferior, e o
 IRaMuTeQ o espelha. O Fager é o único índice assimétrico da lista: o termo da
@@ -567,20 +567,26 @@ O binomial vem em três índices de nomes distintos:
   UCEs com as duas formas se elas fossem independentes, com `p` igual ao
   produto das frequências relativas, e 0 quando `a` é 0. Em corpus grande, o
   par muito associado chega a 1,0 na precisão da máquina, e os pares saturados
-  empatam no topo da árvore. O `simi_comparison.json` grava o número desses
+  empatam no valor máximo do índice. O `simi_comparison.json` grava o número desses
   pares em `binomial_saturated_pairs`, e o console avisa quando há algum.
 - `binomial_log` é menos o log da cauda superior. Ordena os pares como o
-  `binomial` e não satura.
+  `binomial` e não satura. Quando a cauda fica abaixo de e elevado a -600, ela
+  é somada termo a termo em escala log, porque em ponto flutuante comum some
+  abaixo de e elevado a -745. A matriz `grande` do fixture (5000 UCEs) tem um
+  par com cauda de e elevado a -884, e o valor bate com o R.
 - `binomial_z` é a coocorrência menos a esperada, dividida pelo desvio padrão
   da binomial, e vale 0 quando a variância é zero. Pares com z menor ou igual
   a zero ficam fora da árvore e das comunidades. Com coocorrência esperada
   menor que 5, a aproximação é fraca, e o `simi_comparison.json` grava o
   número desses pares em `binomial_z_low_expected_pairs`, com aviso no
-  console. O `binomial_z` não tem referência no R e é conferido por fórmula
-  escrita à mão.
+  console. A contagem inclui os pares com coocorrência positiva e z menor ou
+  igual a zero, que não entram na árvore, como pede a especificação. O
+  `binomial_z` não existe no R do IRaMuTeQ. A referência é a mesma fórmula
+  escrita de novo no script R do fixture, mais dois casos à mão.
 
-Com os dois últimos, o json traz também `index_warning` (o texto do aviso, ou
-`null` sem par no aviso). Com os demais índices, esses campos não aparecem.
+Com o `binomial` e o `binomial_z`, o json traz também `index_warning` (o
+texto do aviso, ou `null` sem par no aviso), e o `report.html` mostra o aviso
+abaixo do nome do índice. Com os demais índices, esses campos não aparecem.
 
 Depois do índice vem o tratamento do IRaMuTeQ (`PrintRScript.py`, linhas 839
 a 865): NA e NaN viram 0, e Inf vira o maior valor finito mais 1, ou 0 se esse
@@ -602,6 +608,15 @@ todos os valores são negativos e a árvore sai sem arestas. Valores maiores que
 sinal: um par que se evita recebe valor positivo e pode virar aresta. O
 `simple_matching`, o `faith` e o `tanimoto` contam as UCEs sem nenhuma das
 duas formas e dão valor positivo a pares que nunca coocorrem.
+
+Essa árvore diverge da do IRaMuTeQ nos índices com sinal. No oficial
+(`simi.R`, linhas 140 a 156), o `graph.adjacency` cria aresta para todo valor
+diferente de zero, inclusive negativo, e a árvore máxima sai da árvore mínima
+sobre `1 - peso` (sobre `1 / peso` na coocorrência). Aqui valor negativo não
+vira aresta, como já valia para o `phi` antes dos índices novos. Por isso a
+árvore daqui pode ter menos arestas que a do oficial, e no Fager sai vazia
+aqui e completa lá. A divergência é deliberada, para não mudar as saídas
+anteriores do `phi`.
 
 ## Comunidades da similitude (Parte 4)
 
@@ -987,8 +1002,10 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
 - Índices de associação da similitude: os 25 do `proxy` 0.4.27, o `binom.sim`
-  do `simi.R` e o `binomial_log` iguais ao R, com tolerância absoluta de 1e-10,
-  em duas matrizes sintéticas (`tests/fixtures/similitude`, R 4.4.3).
+  do `simi.R`, o `binomial_log` e o `binomial_z` (fórmula refeita em R) iguais
+  ao R, com tolerância absoluta de 1e-10, em três matrizes sintéticas
+  (`tests/fixtures/similitude`, R 4.4.3), uma delas com 5000 UCEs e cauda do
+  binomial abaixo do menor número representável.
 - Distância de Labbé: igual, bit a bit, ao `distance-labbe.R` do IRaMuTeQ
   0.8a7 no fixture `tests/fixtures/labbe` e no corpus sintético (R 4.4.3).
 - Emoções: contagem igual à de um script R independente
@@ -1164,8 +1181,12 @@ análise anterior, rode o commit em que ela foi feita.
   `--keep-all-speakers`.
 
 - O **binomial** da similitude satura em 1,0 nos pares muito associados de
-  corpus grande, e esses pares empatam na árvore. Use o `binomial_log` para
-  ordená-los.
+  corpus grande, e esses pares empatam no valor máximo do índice. Use o
+  `binomial_log` para ordená-los.
+- A **árvore máxima** da similitude não cria aresta para valor negativo, e o
+  IRaMuTeQ cria. Com índices de sinal (Fager, Phi, Yule e outros) a rede daqui
+  pode ter menos arestas que a do IRaMuTeQ (ver "Índices de associação da
+  similitude (Parte 4)").
 
 ## Documentação
 
