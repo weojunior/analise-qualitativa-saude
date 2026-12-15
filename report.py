@@ -29,7 +29,10 @@ from labiialex_pipeline.preflight import (  # noqa: E402
     record_is_clean,
 )
 from labiialex_pipeline.kwic import KWIC_FILE_PREFIX  # noqa: E402
-from labiialex_pipeline.similitude import COMMUNITY_ALGORITHM  # noqa: E402
+from labiialex_pipeline.similitude import (  # noqa: E402
+    COMMUNITY_ALGORITHM,
+    EDGE_BETWEENNESS_ALGORITHM,
+)
 
 CSS = """
 body{font-family:-apple-system,Helvetica,Arial,sans-serif;max-width:980px;margin:24px auto;
@@ -86,6 +89,31 @@ def _img(path: Path, alt: str = "") -> str:
 def _decimal(value: float) -> str:
     """Escreve o número com vírgula decimal e sem zeros à direita."""
     return f"{value:g}".replace(".", ",")
+
+
+def _simi_options(scmp: dict) -> str:
+    """Descreve as opções de seleção da similitude que diferem do padrão.
+
+    Args:
+        scmp: conteúdo do simi_comparison.json.
+
+    Returns:
+        Grafo, comunidades e limiar separados por ponto e vírgula, ou texto
+        vazio com os padrões (o json não traz as chaves).
+    """
+    parts = []
+    if "grafo" in scmp:
+        parts.append(f"grafo {scmp['grafo']}")
+    if "comunidades" in scmp:
+        parts.append(f"comunidades {scmp['comunidades']}")
+    if "seuil" in scmp:
+        text = f"limiar {_decimal(scmp['seuil'])}"
+        removed = scmp.get("seuil_removed_forms") or []
+        if removed:
+            text += (f", {len(removed)} formas fora do grafo "
+                     f"({', '.join(removed)})")
+        parts.append(text)
+    return "; ".join(parts)
 
 
 def _percent(value: float) -> str:
@@ -255,6 +283,12 @@ def build_report(out_dir: Path) -> Path:
         index_warning = scmp.get("index_warning")   # só binomial e binomial_z
         if index_warning:
             parts.append(f"<p class='warn'>Aviso do índice: {index_warning}.</p>")
+        options = _simi_options(scmp)   # só fora do padrão
+        if options:
+            parts.append(f"<p class='muted'>Opções da similitude: {options}.</p>")
+        if scmp.get("seuil_warning"):
+            parts.append(
+                f"<p class='warn'>Aviso do limiar: {scmp['seuil_warning']}.</p>")
         # sem arestas ("nenhum") e sem igraph ("ausente") não há modularidade
         if scmp.get("community_algorithm") == COMMUNITY_ALGORITHM:
             restarts = scmp["community_restarts"]
@@ -263,6 +297,10 @@ def build_report(out_dir: Path) -> Path:
                 f"modularidade {_decimal(scmp['community_modularity'])}, "
                 f"estabilidade {_decimal(scmp['community_stability'])} "
                 f"({scmp['community_restarts_best']} de {restarts}).</p>")
+        elif scmp.get("community_algorithm") == EDGE_BETWEENNESS_ALGORITHM:
+            parts.append(
+                f"<p class='muted'>Edge betweenness: modularidade "
+                f"{_decimal(scmp['community_modularity'])}.</p>")
         parts.append(_img(simi / "simi_graph.png", "rede de similitude"))
         nodes = simi / "simi_nodes.csv"
         if nodes.exists() and not warning:
