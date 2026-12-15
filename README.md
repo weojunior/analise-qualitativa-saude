@@ -200,6 +200,11 @@ $PY run_emotions.py --prepared output/MEU --variables grupo
 # Parte 4 com layout Gephi + GEXF (abre no Gephi com a disposição do PNG)
 $PY run_simi.py --prepared output/MEU --layout fa2   # gera simi_graph.gexf
 
+# Parte 4 com grafo completo, limiar e edge betweenness (ver "Opções de
+# seleção da similitude (Parte 4)")
+$PY run_simi.py --prepared output/MEU --grafo completo --seuil 2 \
+    --comunidades edge_betweenness
+
 # Parte 9. Complementares
 $PY run_extras.py --prepared output/MEU --what wordcloud
 $PY run_extras.py --prepared output/MEU --what ngrams --n 2   # e --n 3
@@ -630,19 +635,22 @@ python-igraph, duas rodadas dão as mesmas comunidades.
 O `simi/simi_comparison.json` registra a partição e como ela foi escolhida:
 
 - `n_communities`: número de comunidades da partição escolhida.
-- `community_algorithm`: `louvain` quando houve detecção, `nenhum` quando a
-  árvore não tem arestas e `ausente` quando o python-igraph não está instalado.
-- `community_restarts`: reinícios executados (20 com detecção, 0 sem ela).
+- `community_algorithm`: `louvain` ou `edge_betweenness` quando houve detecção,
+  `nenhum` quando o grafo não tem arestas e `ausente` quando o python-igraph
+  não está instalado.
+- `community_restarts`: reinícios executados (20 com o Louvain, 0 sem
+  detecção e com o edge betweenness, que não sorteia).
 - `community_restarts_best`: reinícios que chegaram à partição escolhida.
 - `community_modularity`: modularidade ponderada da partição escolhida, com
   quatro casas decimais.
 - `community_stability`: fração dos reinícios que chegaram à partição escolhida
   (`community_restarts_best` dividido por `community_restarts`). Vale 1 quando
   todos chegam à mesma partição.
-- `community_warning`: aviso de python-igraph ausente, ou `null` nos outros
-  casos.
+- `community_warning`: aviso de python-igraph ausente, que cita o algoritmo
+  pedido, ou `null` nos outros casos.
 
-Sem detecção, `community_modularity` e `community_stability` ficam `null`. Sem o
+Sem detecção, `community_modularity` e `community_stability` ficam `null`. Com o
+edge betweenness, só a `community_stability` fica `null`. Sem o
 python-igraph, `n_communities` também fica `null`, a coluna `comunidade` do
 `simi_nodes.csv` sai vazia e o aviso aparece no console e no `report.html`.
 
@@ -651,6 +659,86 @@ No `corpus_synth`, com o comando da seção seguinte, a partição escolhida tem
 (estabilidade 0,45), e os outros 11 dão partições de 5 ou 6 comunidades, com
 modularidade entre 0,6815 e 0,6866. A leitura da estabilidade está no passo 5
 do `ROTEIRO.md`.
+
+## Opções de seleção da similitude (Parte 4)
+
+Quatro opções do `run_simi.py` escolhem o que entra na rede. Com os padrões a
+rede é a mesma de antes das opções. O `run_all.py` não passa nenhuma delas além
+do `--top`.
+
+| Opção | Padrão | O que faz |
+| --- | --- | --- |
+| `--top N` | 60 (80 no `run_all.py`) | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate do corte entra a forma de coluna anterior na DTM, que está em ordem alfabética. |
+| `--grafo {arvore,completo}` | `arvore` | `arvore` liga as formas pela árvore máxima. `completo` liga todo par de índice positivo, como o `max.tree = FALSE` do IRaMuTeQ. |
+| `--comunidades {louvain,edge_betweenness}` | `louvain` | Algoritmo das comunidades. O `edge_betweenness` é o padrão da interface do IRaMuTeQ (`guifunct.py`, linha 398). O Louvain segue como padrão daqui (RN-07). |
+| `--seuil X` | desligado | Limiar de aresta. Tira as arestas de peso menor ou igual a X e as formas que ficam sem aresta. |
+
+O valor de cada opção entra no `simi/simi_comparison.json` e no
+`simi/manifesto_simi.json` só quando difere do padrão. Assim o `run_all.py`
+grava os mesmos arquivos de antes, e a ausência da chave quer dizer padrão. No
+json, as chaves são `grafo`, `comunidades`, `seuil`, `seuil_warning` e
+`seuil_removed_forms`. No manifesto, `grafo`, `comunidades` e `seuil`. O
+`report.html` ganha uma linha "Opções da similitude" quando alguma difere.
+
+### Desempate do `--top`
+
+A ordenação é estável. Antes deste ajuste o corte
+usava uma ordenação sem regra fixa no empate, e com mais de 16 formas empatadas
+a escolha mudava com o tamanho do vetor. No `corpus_synth` (39 formas, `--top`
+60 ou 80) nada muda. Num corpus com empate na fronteira do corte, a forma
+escolhida pode ser outra que a de rodadas anteriores.
+
+### Grafo completo
+
+Vale a mesma regra de positividade da árvore: par de valor
+zero ou negativo não vira aresta, e no `binomial_z` o par de z menor ou igual a
+0 fica fora. O oficial cria aresta para todo valor diferente de zero (ver
+"Índices de associação da similitude (Parte 4)"). Comunidades, layout,
+`simi_edges.csv`, PNG e GEXF seguem o grafo escolhido. O cruzamento com o R
+(`simi_edges_r.csv` e `mst_edge_jaccard_py_vs_r`) continua a conferir a árvore
+máxima inteira, também com o grafo completo e com o limiar. No `corpus_synth`
+com `--top 80`, o grafo completo tem 444 arestas entre 39 formas, e o
+ForceAtlas2 para no teto de 50.000 iterações sem convergir (com o aviso de
+sempre). A rodada leva cerca de 4 segundos, contra 1 segundo com a árvore.
+
+### Limiar de aresta
+
+Segue o `do.simi` do oficial (`simi.R`, linhas 159 a 170). O limiar
+atua sobre o grafo escolhido: com a árvore, só sobre as arestas da árvore. Sai
+toda aresta de peso menor ou igual a X e, depois, toda forma sem aresta,
+inclusive a que já estava solta antes do limiar. Se X for igual ou maior que o
+maior valor do índice, o oficial troca X por -Inf. Nenhuma aresta sai, as
+formas sem aresta saem do mesmo jeito, e o aviso aparece no console (`>>>
+AVISO`), no json (`seuil_warning`) e no `report.html`. As formas tiradas somem
+do `simi_nodes.csv`, do `simi_edges.csv`, do PNG e do GEXF e ficam listadas em
+`seuil_removed_forms`. O `n_forms` continua o número de formas do `--top`. As
+comunidades saem do grafo depois do limiar, como no oficial, que as calcula
+sobre o grafo já sem as formas tiradas. Com a árvore, cada aresta tirada parte
+a rede, e as comunidades seguem os pedaços. Se nenhuma forma ficar no grafo, o
+que só acontece quando nenhum par tem índice positivo, a etapa sai com "ERRO:
+..." e código 2. No `corpus_synth` com `--top 80`, `--seuil 14` tira 7
+arestas da árvore e 5 formas (casa, comer, dor, família e medicamento).
+
+### Edge betweenness
+
+O oficial chama `edge.betweenness.community(g.toplot)`
+sem o argumento `weights`, e o `cluster_edge_betweenness` do igraph do R usa
+então o atributo `weight` do grafo, que é o valor do índice. Esse peso entra
+como comprimento da aresta nos caminhos mínimos: o par mais associado fica mais
+longe. É o que o R faz com a chamada do oficial, e o pipeline segue o R. A
+modularidade que escolhe o corte do dendrograma é ponderada, com o peso como
+força. Vale o primeiro corte de maior modularidade. Na intermediação empatada
+sai a aresta de menor índice, na ordem das arestas do grafo daqui (a do
+`simi_edges.csv`). O python-igraph 1.0.0 lê o peso de outro jeito no
+`community_edge_betweenness`, e por isso o laço de remoção fica no
+`labiialex_pipeline/similitude.py`, com o python-igraph só para a
+intermediação e a modularidade. O algoritmo não sorteia, e o json traz
+`community_restarts` 0 e `community_stability` `null`. A partição, a ordem de
+remoção e a modularidade são iguais às do igraph 2.3.1 do R em quatro grafos
+sintéticos (`tests/fixtures/similitude`, arquivos `eb_*`, modularidade com
+tolerância de 1e-10). No `corpus_synth` com `--top 80`, o edge betweenness dá
+6 comunidades na árvore (modularidade 0,6841) e 4 no grafo completo
+(modularidade 0,2834).
 
 ## Distância de Labbé entre grupos
 
@@ -1001,6 +1089,9 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
+- Comunidades por edge betweenness: partição, ordem de remoção das arestas e
+  modularidade iguais ao `cluster_edge_betweenness` do igraph 2.3.1 do R em
+  quatro grafos sintéticos (`tests/fixtures/similitude`, arquivos `eb_*`).
 - Índices de associação da similitude: os 25 do `proxy` 0.4.27, o `binom.sim`
   do `simi.R`, o `binomial_log` e o `binomial_z` (fórmula refeita em R) iguais
   ao R, com tolerância absoluta de 1e-10, em três matrizes sintéticas
@@ -1186,7 +1277,12 @@ análise anterior, rode o commit em que ela foi feita.
 - A **árvore máxima** da similitude não cria aresta para valor negativo, e o
   IRaMuTeQ cria. Com índices de sinal (Fager, Phi, Yule e outros) a rede daqui
   pode ter menos arestas que a do IRaMuTeQ (ver "Índices de associação da
-  similitude (Parte 4)").
+  similitude (Parte 4)"). O grafo completo segue a mesma regra.
+- No **edge betweenness** da similitude, a aresta que sai num empate de
+  intermediação depende da ordem das arestas. A ordem daqui não é a do
+  IRaMuTeQ, e numa árvore, onde os empates são comuns, a partição pode diferir
+  da do oficial mesmo com a mesma matriz. Não foi conferido contra o IRaMuTeQ
+  real.
 
 ## Documentação
 

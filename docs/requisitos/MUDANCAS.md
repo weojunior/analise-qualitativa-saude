@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.11, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 3, item B3-2: opções de seleção da similitude.
+Criados: RN-19. Alterados: RN-06 (a árvore máxima passa a ser o grafo padrão, com o grafo completo e o limiar em RN-19), RN-07 (o Louvain passa a ser o algoritmo padrão, sobre o grafo desenhado, com o edge betweenness em RN-19), RNF-08 (limiar da similitude que não deixa forma no grafo entra entre os erros esperados). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` segue chamando a similitude com os padrões e não passa as opções novas.
+- Estados: nenhum.
+- Telas: o `run_simi.py` ganha `--grafo`, `--comunidades` e `--seuil`, e a ajuda descreve o `--top`. Valor fora das escolhas, NaN ou infinito no limiar para no `argparse` com código 2. Limiar que não deixa forma no grafo sai com "ERRO: ..." e código 2. Com o limiar, o console lista as formas tiradas e avisa com `>>> AVISO` quando o limiar é ignorado. Com opção fora do padrão, o `report.html` ganha a linha "Opções da similitude", a do aviso do limiar e, no edge betweenness, a da modularidade. Com os padrões o console e o `report.html` não mudam.
+- Dados: com os padrões, as saídas da similitude no `corpus_synth` ficam iguais, bit a bit (`simi_comparison.json`, CSV, GEXF, PNG e manifesto da etapa, conferidos contra a rodada do B3-1). O desempate do `--top` passa a ser estável: num corpus com empate na fronteira do corte, a forma escolhida pode mudar. No `corpus_synth` (39 formas) nada muda. Com opção fora do padrão, o `simi_comparison.json` ganha `grafo`, `comunidades`, `seuil`, `seuil_warning` e `seuil_removed_forms`, e o manifesto da etapa ganha `grafo`, `comunidades` e `seuil`.
+- Testes: `tests/test_similitude.py` cobre o grafo completo, o limiar, o edge betweenness e o desempate do `--top`, e confere o edge betweenness contra o fixture do R sem R. `tests/test_run_simi.py` cobre as opções na linha de comando e no json. `tests/test_manifesto_etapas.py` cobre o manifesto com e sem as opções. `tests/test_report.py` cobre a linha das opções. `tests/test_argtypes.py` cobre o `finite_float`. `tests/test_doctor.py` deixa de fora o `r/simi_edge_betweenness_reference.R`, que só regenera o fixture.
+- IA: nenhum.
+- Requisitos vizinhos: RN-18 (o grafo completo segue a regra de positividade da árvore). RNF-01 (o edge betweenness não sorteia). RNF-03 (a referência é o igraph do R, externa ao código do pipeline). RNF-06 (o manifesto registra as opções fora do padrão).
+Diagramas refeitos: arquitetura (`similitude.py` com RN-19).
+
 ## v1.10, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 3, item B3-1: índices de associação da similitude e binomial em três índices (seção 10, decisão 3).
 Criados: RN-18. Alterados: RN-06 (o índice de coocorrência passa a ser o padrão, e os demais ficam em RN-18), RNF-08 (índice de associação desconhecido entra entre os erros esperados). Substituídos: nenhum.
