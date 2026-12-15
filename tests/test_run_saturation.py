@@ -870,6 +870,31 @@ def test_main_invalid_categories_file_stops_with_config_error(
     assert mensagem in err
 
 
+def test_main_warns_about_a_seed_below_min_freq(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: "rara" está em 2 UCEs da matriz, abaixo do --min-freq 3
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    dtm = pd.read_csv(prepared / "dtm.csv", sep=";")
+    dtm["rara"] = [1, 1] + [0] * (len(dtm) - 2)
+    dtm.to_csv(prepared / "dtm.csv", sep=";", index=False)
+    path = _write_categories(tmp_path, ["tema;rara", "tema;t0_0", "tema;fantasma"])
+
+    # Act
+    rodar(run_saturation, "--prepared", str(prepared), "--runs", "1",
+          "--categorias", str(path))
+
+    # Assert
+    avisos = [line for line in capsys.readouterr().out.splitlines()
+              if line.startswith(">>> AVISO: sementes")]
+    assert len(avisos) == 1
+    assert "fora da matriz: tema: fantasma" in avisos[0]
+    assert "abaixo de --min-freq 3: tema: rara" in avisos[0]
+    coverage = _summary(prepared)["cobertura_categorias_no_corpus_completo"]
+    assert coverage == {"tema": 0.33}
+
+
 @pytest.mark.parametrize("com_categorias", [False, True], ids=["sem", "com"])
 def test_main_without_a_valid_group_stops_with_config_error(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,

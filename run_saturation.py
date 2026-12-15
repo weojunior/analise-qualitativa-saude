@@ -139,21 +139,37 @@ def load_categorias(path: str | Path) -> dict[str, list[str]]:
 
 
 def sementes_ausentes(
-    categorias: dict[str, list[str]], forms: np.ndarray,
-) -> dict[str, list[str]]:
-    """Sementes que não são forma da matriz do corpus inteiro.
+    categorias: dict[str, list[str]], forms: np.ndarray, retidas: set[str],
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """Sementes que a cobertura do corpus inteiro não alcança.
 
     Args:
         categorias: sementes de cada categoria.
         forms: formas da matriz, que já são lemas.
+        retidas: vocabulário do último passo (formas com frequência igual ou
+            acima do ``--min-freq`` nas UCEs com grupo), o mesmo da cobertura.
 
     Returns:
-        As sementes ausentes de cada categoria que tem alguma.
+        Duas listas por categoria, só das categorias que têm alguma: as
+        sementes que não são forma da matriz e as que são forma da matriz mas
+        ficam abaixo do ``--min-freq``.
     """
-    vocabulario = set(forms.tolist())
-    ausentes = {cat: [s for s in sementes if s not in vocabulario]
-                for cat, sementes in categorias.items()}
-    return {cat: lista for cat, lista in ausentes.items() if lista}
+    matriz = set(forms.tolist())
+    fora: dict[str, list[str]] = {}
+    abaixo: dict[str, list[str]] = {}
+    for cat, sementes in categorias.items():
+        sem_forma = [s for s in sementes if s not in matriz]
+        raras = [s for s in sementes if s in matriz and s not in retidas]
+        if sem_forma:
+            fora[cat] = sem_forma
+        if raras:
+            abaixo[cat] = raras
+    return fora, abaixo
+
+
+def _listar_por_categoria(sementes: dict[str, list[str]]) -> str:
+    """Texto "cat: a, b; cat2: c" das sementes de cada categoria."""
+    return "; ".join(f"{cat}: {', '.join(lista)}" for cat, lista in sementes.items())
 
 
 def _cobertura_completa_em(rows: list[dict], cat: str) -> int | None:
@@ -391,6 +407,35 @@ def saturation_point(rows):
     return saturation_breakdown(rows)["combinada"]
 
 
+def _avisar_sementes_ausentes(
+    categorias: dict[str, list[str]], matrix: np.ndarray, forms: np.ndarray,
+    groups: np.ndarray, grupos: list[str], min_freq: int,
+) -> None:
+    """Imprime uma linha ``>>> AVISO`` com as sementes que a cobertura não vê.
+
+    Args:
+        categorias: sementes de cada categoria.
+        matrix: matriz UCE x forma do corpus inteiro.
+        forms: formas, na ordem das colunas.
+        groups: grupo de cada UCE.
+        grupos: grupos válidos (os do último passo).
+        min_freq: frequência mínima do vocabulário de cada passo.
+    """
+    contagem = matrix[np.isin(groups, grupos)].sum(axis=0)
+    retidas = set(forms[contagem >= min_freq].tolist())
+    fora, abaixo = sementes_ausentes(categorias, forms, retidas)
+    partes = []
+    if fora:
+        partes.append(f"fora da matriz: {_listar_por_categoria(fora)}")
+    if abaixo:
+        partes.append(f"abaixo de --min-freq {min_freq}: "
+                      f"{_listar_por_categoria(abaixo)}")
+    if partes:
+        print(">>> AVISO: sementes fora do vocabulário do corpus inteiro "
+              "(comparadas como escritas com as formas da matriz). "
+              f"{' | '.join(partes)}")
+
+
 def _avisos_da_chd(rows: list[dict]) -> list[str]:
     """Linhas de aviso, uma por passo em que a CHD falhou.
 
@@ -520,13 +565,6 @@ def _executar(args: argparse.Namespace) -> int:
     if gcol != args.variavel:
         print(f">>> AVISO: a variável '{args.variavel}' não está no uce_meta.csv; "
               f"o grupo passa a ser o {COLUNA_UCI}, e cada documento vira um grupo.")
-    if categorias:
-        ausentes = sementes_ausentes(categorias, forms)
-        if ausentes:
-            lista = "; ".join(f"{cat}: {', '.join(sem)}"
-                              for cat, sem in ausentes.items())
-            print(f">>> AVISO: sementes fora do vocabulário do corpus inteiro "
-                  f"(comparadas como escritas com as formas da matriz): {lista}")
     # ignora UCEs sem rótulo de grupo válido (nan/vazio/?)
     validos = {g for g in groups.tolist() if g.lower() not in ROTULOS_INVALIDOS}
     if not validos:
@@ -540,6 +578,10 @@ def _executar(args: argparse.Namespace) -> int:
     print(f"{len(uniq)} grupos ({origem}): {uniq} | {matrix.shape[0]} UCEs"
           f"{f' ({n_sem_grupo} sem grupo, ignoradas)' if n_sem_grupo else ''}"
           f", {matrix.shape[1]} formas")
+
+    if categorias:
+        _avisar_sementes_ausentes(categorias, matrix, forms, groups, uniq,
+                                  args.min_freq)
 
     if args.thematic_k is not None and args.thematic_k > len(uniq):
         raise ConfigError(
