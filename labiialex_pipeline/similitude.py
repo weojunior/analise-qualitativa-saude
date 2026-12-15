@@ -40,7 +40,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.sparse.csgraph import minimum_spanning_tree
 
-from labiialex_pipeline import similitude_indices
+from labiialex_pipeline import similitude_indices, similitude_janela
 from labiialex_pipeline.errors import SimilitudeError
 
 #: Índices de associação suportados (lista em ``similitude_indices``).
@@ -572,6 +572,7 @@ def build_similitude(
     grafo: str = GRAPH_TREE,
     seuil: float | None = None,
     comunidades: str = COMMUNITY_ALGORITHM,
+    pesos: np.ndarray | None = None,
 ) -> SimilitudeGraph:
     """Pipeline completo: coocorrência, associação, grafo e comunidades.
 
@@ -583,6 +584,10 @@ def build_similitude(
         grafo: ``"arvore"`` (árvore máxima, padrão) ou ``"completo"``.
         seuil: limiar de aresta (``apply_threshold``); None desliga.
         comunidades: ``"louvain"`` (padrão) ou ``"edge_betweenness"``.
+        pesos: matriz forma x forma que toma o lugar do índice como peso (a
+            contagem por janela de ``similitude_janela``, RN-22); None usa o
+            índice. Só vale com a coocorrência, e a ``cooccurrence`` do
+            resultado continua a co-presença por UCE.
 
     Returns:
         O grafo, com o aviso do índice quando ele tem um. A árvore máxima fica
@@ -592,13 +597,19 @@ def build_similitude(
 
     Raises:
         SimilitudeError: índice, tipo de grafo ou algoritmo de comunidades
-            desconhecido, ou limiar que não deixa nenhuma forma no grafo.
+            desconhecido, limiar que não deixa nenhuma forma no grafo, ou
+            ``pesos`` com outro índice que não a coocorrência.
     """
     validate_graph(grafo)
     validate_community_algorithm(comunidades)
     cooc, frequency = cooccurrence_matrix(binary)
     tabela = similitude_indices.tabela_2x2(cooc, frequency, n_uce)
-    cru = similitude_indices.indice_cru(index, tabela)
+    if pesos is None:
+        cru = similitude_indices.indice_cru(index, tabela)
+    else:
+        similitude_indices.validar_indice(index)
+        similitude_janela.validar_indice_da_janela(index)
+        cru = np.asarray(pesos, dtype=float)
     sim = similitude_indices.finalizar_matriz(cru)
     selection = select_graph(sim, grafo, seuil, index)
     tree, kept, maximum = selection.tree, selection.kept, selection.maximum

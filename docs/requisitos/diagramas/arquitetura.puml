@@ -37,6 +37,9 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [similitude_indices.py\nRN-18] as indices
   [similitude_palavra.py\nRN-20] as palavra
   [similitude_sensibilidade.py\nRN-21] as sensib
+  [similitude_janela.py\nRN-22] as janela
+  [similitude_centralidades.py\nRN-23] as centr
+  [similitude_exportacao.py\nRN-24] as exportacao
   [layout.py\nRN-08, RNF-01] as layout
   [labbe.py\nRN-09] as labbepy
   [preflight.py e doctor.py\nRNF-05] as preflight
@@ -95,6 +98,10 @@ simi --> palavra
 simi --> sensib
 palavra --> simil
 sensib --> simil
+simi --> janela
+simil --> janela
+simi --> centr
+simi --> exportacao
 simi --> layout
 simi --> rsimi
 lda --> rlda

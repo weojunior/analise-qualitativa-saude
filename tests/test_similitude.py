@@ -1,4 +1,4 @@
-# Requisitos: RN-07, RN-19, RN-21, RNF-01
+# Requisitos: RN-07, RN-19, RN-21, RN-22, RNF-01
 """Testes da similitude: Louvain com reinícios fixos e partição reprodutível.
 
 Sem o igraph, as comunidades ficam marcadas como ausentes, nunca como 0.
@@ -754,3 +754,38 @@ def test_edge_betweenness_modularity_tie_keeps_first_cut(
 
     # Assert: o corte seguinte tem a mesma modularidade e uma comunidade a menos
     assert detection.n_communities == n_communities
+
+
+#: Contagem por janela das quatro formas: c e d só se encontram pela janela.
+WINDOW_COUNTS = np.array([[0.0, 3.0, 0.0, 0.0],
+                          [3.0, 0.0, 1.0, 0.0],
+                          [0.0, 1.0, 0.0, 2.0],
+                          [0.0, 0.0, 2.0, 0.0]])
+
+
+def test_build_similitude_with_window_counts_uses_them_as_weights(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-22 A contagem por janela vira o peso; a coocorrência por UCE fica."""
+    # Arrange
+    monkeypatch.setitem(sys.modules, "igraph", None)
+
+    # Act
+    graph = similitude.build_similitude(
+        BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, pesos=WINDOW_COUNTS)
+
+    # Assert
+    np.testing.assert_array_equal(graph.similarity, WINDOW_COUNTS)
+    assert sorted(graph.edges) == [(0, 1, 3.0), (1, 2, 1.0), (2, 3, 2.0)]
+    np.testing.assert_array_equal(
+        graph.cooccurrence,
+        similitude.cooccurrence_matrix(BINARY_WITH_LONE_FORM)[0])
+
+
+def test_build_similitude_with_window_counts_and_other_index_raises() -> None:
+    """RN-22 RNF-08 A contagem por janela só vale com a coocorrência."""
+    # Act / Assert
+    with pytest.raises(SimilitudeError, match="cooccurrence"):
+        similitude.build_similitude(
+            BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, index="jaccard",
+            pesos=WINDOW_COUNTS)

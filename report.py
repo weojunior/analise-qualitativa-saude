@@ -4,9 +4,10 @@
 Reúne a checagem do ambiente (checagem_ambiente.json, gravado pelo run_all.py),
 o manifesto da preparação (manifesto_prepare.json), diagnóstico, CHD (classes,
 palavras características, segmentos típicos), AFC, especificidades, AFC por
-variável, similitude (com a sensibilidade das comunidades e as redes de uma
-palavra do --palavra), LDA, emoções, nuvem, n-gramas, YAKE e KWIC, com as
-figuras embutidas (base64). Seções sem arquivos são omitidas.
+variável, similitude (com as formas de maior intermediação, a sensibilidade das
+comunidades e as redes de uma palavra do --palavra), LDA, emoções, nuvem,
+n-gramas, YAKE e KWIC, com as figuras embutidas (base64). Seções sem arquivos
+são omitidas.
 
 Uso: python report.py --prepared OUT_DIR
 """
@@ -35,6 +36,10 @@ from labiialex_pipeline.similitude import (  # noqa: E402
     EDGE_BETWEENNESS_ALGORITHM,
     GRAPH_TREE,
 )
+from labiialex_pipeline.similitude_centralidades import (  # noqa: E402
+    ARQUIVO_CENTRALIDADES,
+)
+from labiialex_pipeline.similitude_janela import descrever_janela  # noqa: E402
 from labiialex_pipeline.similitude_palavra import PREFIXO_ARQUIVO  # noqa: E402
 from labiialex_pipeline.similitude_sensibilidade import (  # noqa: E402
     ARQUIVO_FORMAS,
@@ -70,7 +75,8 @@ MAX_WORD_NEIGHBORS = 20
 WORD_OPTION_FIELDS = (("index", "índice", None), ("grafo", "grafo", GRAPH_TREE),
                       ("comunidades", "comunidades", COMMUNITY_ALGORITHM),
                       ("seuil", "limiar", None),
-                      ("n_forms", "formas selecionadas pelo --top", None))
+                      ("n_forms", "formas selecionadas pelo --top", None),
+                      ("janela", "janela", None))
 #: Aviso da rede da palavra gravada com outras opções que a rede padrão.
 WORD_OTHER_RUN_WARNING = ("a rede da palavra é de outra rodada, com opções "
                           "diferentes das da rede padrão ({fields})")
@@ -79,6 +85,9 @@ WORD_FORM_OUTSIDE_WARNING = ("a forma '{form}' não está entre as formas da red
                              "padrão (simi_nodes.csv)")
 #: Casas decimais da fração por forma na lista das formas instáveis.
 STABILITY_DECIMALS = 2
+#: Formas de maior intermediação no relatório e casas decimais do valor.
+MAX_BETWEENNESS_FORMS = 5
+BETWEENNESS_DECIMALS = 4
 #: O que o modo do KWIC acrescenta ao título da seção (o lema é o padrão).
 KWIC_MODE_LABELS = {"lemma": "", "exact": " (forma exata)"}
 
@@ -139,6 +148,8 @@ def _simi_options(scmp: dict) -> str:
             text += (f" com {len(removed)} formas fora do grafo "
                      f"({', '.join(removed)})")
         parts.append(text)
+    if "janela" in scmp:
+        parts.append(descrever_janela(scmp["janela"]))
     return ", ".join(parts)
 
 
@@ -206,14 +217,44 @@ def _word_options(info: dict) -> str:
         info: conteúdo do simi_palavra_<nome>.json.
 
     Returns:
-        Índice, grafo, comunidades, limiar (ou "sem limiar") e número de
-        formas selecionadas pelo --top, separados por vírgula.
+        Índice, grafo, comunidades, limiar (ou "sem limiar"), número de
+        formas selecionadas pelo --top e, só quando houve, a janela,
+        separados por vírgula.
     """
     seuil = info.get("seuil")
-    return (f"índice {info.get('index', '?')}, grafo {info.get('grafo', '?')}, "
+    text = (f"índice {info.get('index', '?')}, grafo {info.get('grafo', '?')}, "
             f"comunidades {info.get('comunidades', '?')}, "
             + ("sem limiar" if seuil is None else f"limiar {_decimal(seuil)}")
             + f", {info.get('n_forms', '?')} formas selecionadas")
+    if info.get("janela") is not None:
+        text += f", {descrever_janela(info['janela'])}"
+    return text
+
+
+def _simi_betweenness(simi: Path) -> str:
+    """Formas de maior intermediação, a partir do simi_centralidades.csv.
+
+    Args:
+        simi: pasta simi/ da saída.
+
+    Returns:
+        Um parágrafo com até ``MAX_BETWEENNESS_FORMS`` formas de intermediação
+        positiva, da maior para a menor, com o empate na ordem do arquivo, ou
+        texto vazio sem o arquivo ou sem intermediação positiva.
+    """
+    path = simi / ARQUIVO_CENTRALIDADES
+    if not path.exists():
+        return ""
+    table = pd.read_csv(path, sep=";", encoding="utf-8", dtype={"forma": str})
+    top = table[table["intermediacao"] > 0].sort_values(
+        "intermediacao", ascending=False, kind="stable").head(MAX_BETWEENNESS_FORMS)
+    if top.empty:
+        return ""
+    listed = ", ".join(
+        f"{html.escape(form, quote=False)} "
+        f"({_decimal(round(value, BETWEENNESS_DECIMALS))})"
+        for form, value in zip(top["forma"], top["intermediacao"]))
+    return f"<p class='muted'>Formas de maior intermediação: {listed}.</p>"
 
 
 def _word_form_outside(info: dict, scmp: dict, simi: Path) -> bool:
@@ -487,6 +528,7 @@ def build_report(out_dir: Path) -> Path:
                 lambda s: ", ".join(s.head(10))).reset_index()
             comm.columns = ["comunidade", "formas (top)"]
             parts.append(comm.to_html(index=False, border=0))
+        parts.append(_simi_betweenness(simi))     # só com o arquivo
         parts.append(_simi_sensitivity(simi))     # só com comunidades
         parts.append(_simi_word_networks(simi, scmp))   # só com --palavra
 

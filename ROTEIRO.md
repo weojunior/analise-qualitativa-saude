@@ -307,6 +307,16 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   `simi/simi_palavra_<nome>.*` (vizinhos, grau, força e peso de cada aresta no
   json). A forma precisa estar entre as do `--top`, e a rede padrão não muda.
   O README, seção "Rede de uma palavra (Parte 4)", traz o detalhe.
+  A pasta `simi/` traz também o `simi_centralidades.csv` (grau, força,
+  intermediação, proximidade e autovetor de cada forma, como o igraph do R) e
+  o mesmo grafo em `simi_graph.net` (Pajek) e `simi_graph.graphml` (GraphML),
+  para abrir em outro programa de redes. O `report.html` lista as cinco formas
+  de maior intermediação, as que ligam partes da rede. O `--janela N` conta
+  como coocorrência só as formas a até N posições na mesma UCE, em vez da
+  UCE inteira. É definição própria do projeto, sem equivalente no IRaMuTeQ, e
+  só vale com o índice de coocorrência: cite-a no método se usar. O README,
+  seção "Janela, centralidades e exportação da similitude (Parte 4)", traz o
+  detalhe.
 - LDA: tópicos no terminal e em `lda/`. O Jaccard Python x R e a estabilidade
   entre sementes pareiam os tópicos um a um e ficam iguais ou menores que os de
   rodadas feitas antes dessa correção.
