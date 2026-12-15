@@ -4,38 +4,71 @@
 Uso:
     python run_kwic.py --prepared OUT_DIR --query alimentação [--mode lemma] [--window 6]
 
-Saída: OUT_DIR/kwic/kwic_<query>.csv  e amostra no terminal.
+Saída: OUT_DIR/kwic/kwic_<consulta em NFC>_<modo>.csv e amostra no terminal.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import Lexique, import_directory, manifesto  # noqa: E402
-from labiialex_pipeline.kwic import concordance  # noqa: E402
+from labiialex_pipeline import Lexique, manifesto  # noqa: E402
+from labiialex_pipeline.corpus import import_prepared  # noqa: E402
+from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
+from labiialex_pipeline.kwic import (  # noqa: E402
+    DEFAULT_KWIC_MODE, KWIC_MODES, concordance, kwic_file_name, kwic_variant,
+)
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
+from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
+
+
+#: Colunas fixas do CSV do KWIC.
+COL_UCI = "uci_id"
+COL_ESQUERDA = "esquerda"
+COL_PALAVRA = "palavra"
+COL_DIREITA = "direita"
+KWIC_COLUMNS: tuple[str, ...] = (COL_UCI, COL_ESQUERDA, COL_PALAVRA, COL_DIREITA)
+#: Prefixo da variável do corpus que tem o nome de uma coluna fixa do KWIC.
+VAR_PREFIX = "var_"
+
+
+def _variable_column(name: str) -> str:
+    """Nome da coluna de uma variável do corpus no CSV do KWIC.
+
+    Args:
+        name: nome da variável no metadata ou na planilha.
+
+    Returns:
+        O nome, com ``VAR_PREFIX`` na frente quando ele coincide com uma
+        coluna fixa do KWIC (``palavra`` vira ``var_palavra``).
+    """
+    return f"{VAR_PREFIX}{name}" if name in KWIC_COLUMNS else name
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Concordâncias KWIC")
     parser.add_argument("--prepared", required=True)
     parser.add_argument("--query", required=True)
-    parser.add_argument("--mode", choices=["lemma", "exact"], default="lemma")
-    parser.add_argument("--window", type=int, default=6)
-    parser.add_argument("--max", type=int, default=40, help="linhas mostradas no terminal")
+    parser.add_argument("--mode", choices=KWIC_MODES, default=DEFAULT_KWIC_MODE)
+    parser.add_argument("--window", type=non_negative_int, default=6)
+    parser.add_argument("--max", type=non_negative_int, default=40,
+                        help="linhas mostradas no terminal")
     args = parser.parse_args()
 
-    codigo = _executar(args)
+    try:
+        codigo = _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
-            "kwic", args, Path(args.prepared), variante=args.query,
+            "kwic", args, Path(args.prepared),
+            variante=kwic_variant(args.query, args.mode),
         )
         for linha in linhas:
             print(linha)
@@ -55,18 +88,22 @@ def _executar(args: argparse.Namespace) -> int:
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
-    ucis = import_directory(info["corpus_dir"], drop_speakers=info.get("turn_filter"))
+    ucis = import_prepared(info)
+    for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
+        print(linha)
 
     lines = concordance(ucis, processor, args.query, window=args.window, mode=args.mode)
     out_dir = prepared / "kwic"
     out_dir.mkdir(parents=True, exist_ok=True)
-    safe = re.sub(r"[^\w]+", "_", args.query)
-    rows = [{"uci_id": kl.uci_id, **kl.variables, "esquerda": kl.left,
-             "palavra": kl.keyword, "direita": kl.right} for kl in lines]
+    rows = [{COL_UCI: kl.uci_id,
+             **{_variable_column(k): v for k, v in kl.variables.items()},
+             COL_ESQUERDA: kl.left, COL_PALAVRA: kl.keyword, COL_DIREITA: kl.right}
+            for kl in lines]
     # Colunas tiradas do corpus, para o CSV ter cabeçalho mesmo sem ocorrências.
-    variables = list(dict.fromkeys(k for uci in ucis for k in uci.variables))
-    columns = ["uci_id", *variables, "esquerda", "palavra", "direita"]
-    out_path = out_dir / f"kwic_{safe}.csv"
+    variables = list(dict.fromkeys(
+        _variable_column(k) for uci in ucis for k in uci.variables))
+    columns = [COL_UCI, *variables, COL_ESQUERDA, COL_PALAVRA, COL_DIREITA]
+    out_path = out_dir / kwic_file_name(args.query, args.mode)
     pd.DataFrame(rows, columns=columns).to_csv(out_path, sep=";", index=False,
                                                encoding="utf-8")
 

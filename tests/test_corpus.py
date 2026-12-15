@@ -1,4 +1,4 @@
-# Requisitos: RN-02, RN-11
+# Requisitos: RN-02, RN-11, RNF-07, RN-14, RN-15
 """Testes de caracterização da importação e da segmentação do corpus (corpus.py).
 
 Os corpora são sintéticos e ficam em ``tmp_path``. O léxico é montado em
@@ -28,11 +28,15 @@ from labiialex_pipeline.corpus import (
     build_lemma_states,
     export_iramuteq_corpus,
     import_directory,
+    import_prepared,
     segment_uces,
+    text_tokens,
+    text_tokens_by_clause,
 )
 from labiialex_pipeline.errors import CorpusImportError
 from labiialex_pipeline.lexique import Lexique
 from labiialex_pipeline.preprocess import PreprocessConfig, Preprocessor
+from labiialex_pipeline.tokenize import tokenize
 
 #: Folga do IRaMuTeQ acima do tamanho-alvo da UCE (max_len = ucesize + 15).
 IRAMUTEQ_UCE_SLACK = 15
@@ -891,3 +895,163 @@ def test_export_iramuteq_corpus_replaces_space_in_key(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8").splitlines()[0] == (
         "**** *faixa-etaria_30-a-40"
     )
+
+
+# ---------------------------------------------- import_prepared (D2)
+
+
+def _sheet_corpus(tmp_path: Path) -> Path:
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "sheet.csv").write_text(
+        "id,depoimento,observacao_longa\n"
+        "P1,comida fria,barulho barulho barulho barulho barulho barulho\n",
+        encoding="utf-8",
+    )
+    return corpus
+
+
+def test_import_prepared_uses_the_text_column_of_the_preparation(
+    tmp_path: Path,
+) -> None:
+    """RNF-07 a etapa relê a planilha pela coluna da preparação."""
+    # Arrange
+    info = {"corpus_dir": str(_sheet_corpus(tmp_path)),
+            "text_column": "depoimento", "turn_filter": None}
+
+    # Act
+    ucis = import_prepared(info)
+
+    # Assert
+    assert [uci.text for uci in ucis] == ["comida fria"]
+
+
+def test_import_prepared_without_the_text_column_picks_it_automatically(
+    tmp_path: Path,
+) -> None:
+    """RNF-07 pasta preparada sem a coluna volta à escolha automática."""
+    # Arrange: prepared.json de versão anterior, sem a chave
+    info = {"corpus_dir": str(_sheet_corpus(tmp_path))}
+
+    # Act
+    ucis = import_prepared(info)
+
+    # Assert
+    assert ucis[0].text.startswith("barulho")
+
+
+# --------------------------------- D23: tipo fora do key.cfg (chave 0)
+
+
+@pytest.fixture
+def lexique_with_key_zero() -> Lexique:
+    """Léxico com tipos fora do key.cfg, como conj e "adj " no lexique_pt."""
+    forms = {
+        "criança": ("criança", "nom"),
+        "e": ("e", "conj"),
+        "bonito": ("bonito", "adj "),
+        "bonita": ("bonito", "adj"),
+        "que": ("que", "pro_int"),
+    }
+    return Lexique(forms, {"nom": 1, "adj": 1, "con": 2, "pro": 2}, {})
+
+
+def test_segment_uces_keeps_key_zero_forms_out_of_the_matrix_but_in_the_tokens(
+    lexique_with_key_zero: Lexique,
+) -> None:
+    """RN-11 Como o act 0 do IRaMuTeQ: fora da matriz, dentro das ocorrências."""
+    # Arrange
+    uci = Uci("U1", {}, "criança e criança que bonito")
+
+    # Act
+    uces = segment_uces(uci, lexique_with_key_zero)
+
+    # Assert
+    assert uces[0].tokens == ["criança", "e", "criança", "que", "bonito"]
+    assert uces[0].active_lemmas == ["criança", "criança"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("bonito e bonita", False), ("bonita e bonito", True)],
+    ids=["primeira-forma-chave-0", "primeira-forma-ativa"],
+)
+def test_build_lemma_states_follows_the_key_of_the_first_form(
+    lexique_with_key_zero: Lexique, text: str, expected: bool,
+) -> None:
+    """RN-11 O lema criado por forma de chave 0 fica fora, com todas as formas."""
+    # Act
+    states = build_lemma_states([Uci("U1", {}, text)], lexique_with_key_zero)
+
+    # Assert
+    assert states["bonito"] is expected
+
+
+# ---------------------------------- D13: tokens com as expressões fundidas
+
+
+def _processador_com_expressao() -> Preprocessor:
+    """Pré-processador sem formas, com a expressão "plano de saúde"."""
+    config = PreprocessConfig(
+        user_expressions={("plano", "de", "saúde"): "plano_de_saúde"},
+    )
+    return Preprocessor(Lexique({}, {}, {}), config)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["O plano, de saúde: 3 dias.", "ﬁlho  bem_estar\nmãe 12x", ""],
+    ids=["pontuacao", "nfkc-sublinhado-numero", "vazio"],
+)
+def test_text_tokens_without_expressions_gives_the_tokens_of_tokenize(
+    text: str,
+) -> None:
+    """RN-15 Sem expressões, os tokens são os do tokenize."""
+    # Arrange
+    processor = Preprocessor(Lexique({}, {}, {}))
+
+    # Act
+    result = text_tokens(text, processor)
+
+    # Assert
+    assert result == tokenize(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param("o plano de saúde cobre", ["o", "plano_de_saúde", "cobre"],
+                     id="funde"),
+        pytest.param("o plano, de saúde", ["o", "plano", "de", "saúde"],
+                     id="virgula-interrompe"),
+        pytest.param("o plano 2 de saúde", ["o", "plano", "de", "saúde"],
+                     id="numero-interrompe"),
+    ],
+)
+def test_text_tokens_fuses_the_expression_like_the_matrix(
+    text: str, expected: list[str],
+) -> None:
+    """RN-15 A expressão é fundida, e separador e número a interrompem."""
+    # Arrange
+    processor = _processador_com_expressao()
+
+    # Act
+    result = text_tokens(text, processor)
+
+    # Assert
+    assert result == expected
+
+
+def test_text_tokens_by_clause_numbers_the_clauses_at_the_given_breaks() -> None:
+    """RN-14 Os trechos da negação saem dos separadores pedidos."""
+    # Arrange
+    processor = _processador_com_expressao()
+
+    # Act
+    tokens, trechos = text_tokens_by_clause(
+        "não, o plano de saúde: bom. fim", processor, ",:",
+    )
+
+    # Assert
+    assert tokens == ["não", "o", "plano_de_saúde", "bom", "fim"]
+    assert trechos == [0, 1, 1, 2, 2]

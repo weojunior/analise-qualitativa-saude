@@ -1,4 +1,4 @@
-# Requisitos: RNF-05, RNF-06
+# Requisitos: RNF-05, RNF-06, RN-12, RN-10
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -19,10 +19,12 @@ HEADER = "uci_id;tema;esquerda;palavra;direita\n"
 NO_OCCURRENCE = "Nenhuma ocorrência"
 
 
-def _write_kwic(out_dir: Path, term: str, content: str) -> None:
+def _write_kwic(
+    out_dir: Path, term: str, content: str, mode: str = "lemma",
+) -> None:
     kwic = out_dir / "kwic"
-    kwic.mkdir(parents=True)
-    (kwic / f"kwic_{term}.csv").write_text(content, encoding="utf-8")
+    kwic.mkdir(parents=True, exist_ok=True)
+    (kwic / f"kwic_{term}_{mode}.csv").write_text(content, encoding="utf-8")
 
 
 def _kwic_section(out_dir: Path, term: str) -> str:
@@ -72,6 +74,50 @@ def test_build_report_kwic_with_rows_shows_table(tmp_path: Path) -> None:
     # Assert
     assert "<td>comida</td>" in section
     assert NO_OCCURRENCE not in section
+
+
+def test_build_report_kwic_title_drops_the_mode_of_the_file_name(
+    tmp_path: Path,
+) -> None:
+    # Arrange: o CSV do KWIC se chama kwic_<consulta>_<modo>.csv
+    _write_kwic(tmp_path, "comida",
+                HEADER + "ALI01;alimentacao;muitas vezes;comida;fome\n")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "<h3>comida</h3>" in html
+    assert "<h3>comida_lemma</h3>" not in html
+
+
+def test_build_report_kwic_title_marks_the_exact_mode(tmp_path: Path) -> None:
+    # Arrange: as duas concordâncias da mesma consulta
+    row = HEADER + "ALI01;alimentacao;muitas vezes;comida;fome\n"
+    _write_kwic(tmp_path, "comida", row)
+    _write_kwic(tmp_path, "comida", row, mode="exact")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert html.count("<h3>comida</h3>") == 1
+    assert html.count("<h3>comida (forma exata)</h3>") == 1
+
+
+def test_build_report_kwic_title_of_an_old_file_name_is_the_query(
+    tmp_path: Path,
+) -> None:
+    # Arrange: pasta de versão anterior, sem o modo no nome
+    kwic = tmp_path / "kwic"
+    kwic.mkdir()
+    (kwic / "kwic_sonda.csv").write_text(HEADER, encoding="utf-8")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "<h3>sonda</h3>" in html
 
 
 SKIP_REASON = "a CHD tem 1 classe, e a AFC precisa de pelo menos 2"
@@ -574,3 +620,66 @@ def test_build_report_with_classes_by_run_lists_them(tmp_path: Path) -> None:
     # Assert
     assert ("Classes da seleção nas subamostras: 7, 6, 7, 6.</p>"
             in section)
+
+
+# ---------------------------------------------------------------- emoções
+
+
+def _write_emotions(out_dir: Path) -> None:
+    """Grava o emotions.json de uma rodada das emoções."""
+    emo = out_dir / "emotions"
+    emo.mkdir()
+    (emo / "emotions.json").write_text(json.dumps({
+        "lexico": {"versao_syuzhet": "1.0.7", "n_multipalavra": 258},
+        "contagem": {"n_tokens": 2395, "n_casados": 841},
+    }), encoding="utf-8")
+
+
+def test_build_report_emotions_describe_the_count_method(tmp_path: Path) -> None:
+    """RN-12 O relatório diz o léxico, a contagem e os tokens casados."""
+    # Arrange
+    _write_emotions(tmp_path)
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    secao = html.split("<h2>7. Emoções")[1].split("<h2>")[0]
+    assert "syuzhet 1.0.7" in secao
+    assert "por ocorrência" in secao
+    assert "com acento" in secao
+    assert "258 entradas multipalavra" in secao
+    assert "841 de 2.395 tokens" in secao
+    assert "emotions_auditoria_tokens.csv" in secao
+
+
+
+def test_build_report_emotions_warn_that_the_audit_has_the_corpus_text(
+    tmp_path: Path,
+) -> None:
+    """RN-10 O relatório avisa que a auditoria traz o texto do corpus."""
+    # Arrange
+    _write_emotions(tmp_path)
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    secao = html.split("<h2>7. Emoções")[1].split("<h2>")[0]
+    assert "traz o texto do corpus" in secao
+    assert "repositório" in secao
+    assert "anexo público" in secao
+
+
+def test_build_report_emotions_without_json_shows_only_the_figures(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    (tmp_path / "emotions").mkdir()
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    secao = html.split("<h2>7. Emoções")[1].split("<h2>")[0]
+    assert "por ocorrência" not in secao

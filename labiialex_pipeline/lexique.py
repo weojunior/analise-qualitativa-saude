@@ -5,6 +5,8 @@ O IRaMuTeQ usa três recursos por idioma (diretório ``dictionaries``):
 * ``lexique_<lang>.txt`` -- tab-separado, três colunas: ``forma  lema  tipo``.
 * ``key.cfg`` -- mapeia cada ``tipo`` para 1 (forma ativa: substantivo, verbo,
   adjetivo, advérbio) ou 2 (forma suplementar: artigos, preposições, pronomes).
+  O tipo que ele não lista tem a chave 0: nem ativo nem suplementar, como no
+  IRaMuTeQ 0.8a7.
 * ``expression_<lang>.txt`` -- tab-separado: ``expressão composta  forma_unica``,
   e as colunas seguintes (tipo, frequências) não entram. O ``expression_pt``
   separa por espaço, com a forma única no último campo.
@@ -24,10 +26,12 @@ from pathlib import Path
 from .errors import LexiqueError
 from .tokenize import tokenize
 
-#: Chave atribuída a um tipo gramatical desconhecido no key.cfg.
-#: Tipos não listados são tratados como ativos (chave 1), seguindo a convenção
-#: de manter conteúdo lexical desconhecido (nomes próprios, neologismos).
-DEFAULT_KEY_FOR_UNKNOWN_TYPE: int = 1
+#: Chave do tipo gramatical que o key.cfg não lista: nem ativo nem suplementar,
+#: como o ``act = 0`` do IRaMuTeQ 0.8a7 (``parse_active``, corpus.py:755-768,
+#: chamado com ``gramsup`` em analysetxt.py:51-52 e :72). A forma fica fora da
+#: matriz e das listas de formas ativas e suplementares, e segue contando nos
+#: totais de ocorrências e de formas.
+KEY_OUTSIDE_KEY_CFG: int = 0
 
 #: Tipo atribuído a uma forma ausente do léxico (mantida como ativa).
 DEFAULT_TYPE_FOR_UNKNOWN_FORM: str = "nom"
@@ -35,15 +39,8 @@ DEFAULT_TYPE_FOR_UNKNOWN_FORM: str = "nom"
 #: Chave que identifica forma ativa.
 ACTIVE_KEY: int = 1
 
-#: Aliases de nomes de tipo divergentes entre lexique_*.txt e key.cfg.
-#: (o léxico pt usa "conj" enquanto o key.cfg define "con").
-_TYPE_ALIASES: dict[str, str] = {"conj": "con"}
-
-#: Famílias de tipo gramatical consideradas ativas (conteúdo lexical).
-_ACTIVE_PREFIXES: tuple[str, ...] = ("nom", "ver", "adj", "adv", "num")
-
-#: Famílias de tipo gramatical consideradas suplementares (palavras-ferramenta).
-_SUPPLEMENTARY_PREFIXES: tuple[str, ...] = ("art", "pre", "pro", "con", "aux", "ono")
+#: Seção do key.cfg com a chave de cada tipo gramatical.
+KEYS_SECTION: str = "KEYS"
 
 
 @dataclass(frozen=True)
@@ -120,9 +117,9 @@ class Lexique:
         """Carrega lexique_<lang>.txt, key.cfg e expression_<lang>.txt.
 
         Raises:
-            LexiqueError: sem o léxico, com o léxico vazio ou sem o key.cfg.
-                Sem o key.cfg, o fallback por família tornaria ativos tipos que
-                ele marca como suplementares (adj_num, sw).
+            LexiqueError: sem o léxico, com o léxico vazio, sem o key.cfg ou
+                com o key.cfg sem chaves. Sem as chaves, todo tipo teria a
+                chave 0 e nenhuma forma seria ativa.
         """
         dictionaries_dir = Path(dictionaries_dir)
         lex_path = dictionaries_dir / f"lexique_{lang}.txt"
@@ -161,15 +158,33 @@ class Lexique:
 
     @staticmethod
     def _load_keys(path: Path) -> dict[str, int]:
+        """Lê a chave de cada tipo gramatical da seção ``[KEYS]`` do key.cfg.
+
+        Args:
+            path: Caminho do key.cfg.
+
+        Returns:
+            A chave de cada tipo. Valor que não é inteiro fica de fora.
+
+        Raises:
+            LexiqueError: sem a seção ``[KEYS]`` ou sem nenhuma chave nela.
+                Sem chave, todo tipo ficaria fora do key.cfg e nenhuma forma
+                seria ativa.
+        """
         parser = configparser.ConfigParser()
         parser.read(path, encoding="utf-8")
         keys: dict[str, int] = {}
-        if parser.has_section("KEYS"):
-            for typ, value in parser.items("KEYS"):
+        if parser.has_section(KEYS_SECTION):
+            for typ, value in parser.items(KEYS_SECTION):
                 try:
                     keys[typ.strip()] = int(value)
                 except ValueError:
                     continue
+        if not keys:
+            raise LexiqueError(
+                f"key.cfg sem a seção [{KEYS_SECTION}] ou sem chaves: {path}. "
+                "Ela separa as formas ativas das suplementares."
+            )
         return keys
 
     @staticmethod
@@ -220,24 +235,14 @@ class Lexique:
         return LexEntry(forme=forme, lemme=lemme, typ=typ, key=self._resolve_key(typ))
 
     def _resolve_key(self, typ: str) -> int:
-        """Resolve a chave (1 ativo / 2 suplementar) com fallback por família.
+        """Resolve a chave do tipo pelo key.cfg (1 ativo, 2 suplementar).
 
-        Tipos ausentes do key.cfg são classificados por família gramatical,
-        evitando que conjunções/preposições (ex.: 'conj' vs 'con') vazem como
-        formas ativas e distorçam a CHD.
+        O tipo que o key.cfg não lista recebe ``KEY_OUTSIDE_KEY_CFG`` (0), como
+        no IRaMuTeQ 0.8a7: nem ativo nem suplementar. O nome do tipo vale como
+        está no léxico, então ``conj`` não vira ``con`` e ``adj `` com espaço no
+        fim não vira ``adj``.
         """
-        if typ in self._keys:
-            return self._keys[typ]
-        alias = _TYPE_ALIASES.get(typ)
-        if alias and alias in self._keys:
-            return self._keys[alias]
-        if typ.endswith("_sup"):
-            return 2
-        if typ.startswith(_SUPPLEMENTARY_PREFIXES):
-            return 2
-        if typ.startswith(_ACTIVE_PREFIXES):
-            return 1
-        return DEFAULT_KEY_FOR_UNKNOWN_TYPE
+        return self._keys.get(typ, KEY_OUTSIDE_KEY_CFG)
 
     def is_known(self, forme: str) -> bool:
         """Indica se a forma consta do léxico (útil para política de desconhecidas)."""

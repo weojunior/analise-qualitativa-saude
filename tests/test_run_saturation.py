@@ -1,14 +1,38 @@
-"""Testes do run_saturation.py: Rand ajustado da CHD entre passos."""
+# Requisitos: RNF-01, RN-03, RN-13
+"""Testes do run_saturation.py: critérios de saturação, ordem e saída.
+
+Os testes unitários usam linhas de métricas escritas à mão. Os testes do
+``main()`` rodam sobre uma pasta preparada sintética (matriz e metadados
+escritos em ``tmp_path``, sem o dicionário nem o corpus), com ``--runs 1``.
+"""
 
 from __future__ import annotations
 
+import json
 import math
+import re
+from collections.abc import Callable, Iterator
+from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pytest
+from matplotlib import pyplot
+from matplotlib.figure import Figure
 
 pytest.importorskip("sklearn")
 
 import run_saturation  # noqa: E402
+from labiialex_pipeline import errors  # noqa: E402
+
+#: Guarda o ``plt.close`` verdadeiro, para fechar as figuras capturadas.
+_REAL_CLOSE = pyplot.close
+NAN = float("nan")
+#: Categorias do estudo de oncologia pediátrica que o código trazia fixas (D8).
+CATEGORIAS_DO_ESTUDO = {"alimentacao", "higiene", "sintomas_gi", "terapias_sne"}
+#: Critérios de saturação que o ``saturation_breakdown`` devolve.
+CRITERIOS = {"vocabulario", "chd_estabilidade", "formas_caracteristicas",
+             "estrutural", "combinada"}
 
 #: Seis UCEs com a mesma partição nos dois passos.
 SAME_PARTITION = {"u0": 1, "u1": 1, "u2": 2, "u3": 2, "u4": 1, "u5": 2}
@@ -36,3 +60,1038 @@ def test_chd_ari_with_fewer_than_five_classified_uces_returns_nan() -> None:
 
     # Assert
     assert math.isnan(ari)
+
+
+# ---------------------------------------------- _first_sustained (unitário)
+
+
+def _rows(key: str, values: list[float], **extra: list[float]) -> list[dict]:
+    """Linhas k = 1, 2, ... com a métrica ``key`` e outras colunas opcionais."""
+    rows = []
+    for i, value in enumerate(values):
+        row = {"k": i + 1, key: value}
+        row.update({name: column[i] for name, column in extra.items()})
+        rows.append(row)
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ([NAN, 0.50, 0.04, 0.03, 0.02], 3),
+        ([NAN, 0.04, 0.06, 0.03, 0.02], 4),
+        ([NAN, 0.50, 0.04, NAN, 0.03], 3),
+        ([NAN, 0.50, 0.40, 0.30], None),
+        ([NAN, 0.04, 0.03, 0.06], None),
+    ],
+    ids=["cai-e-fica", "volta-a-subir", "nan-no-meio", "nunca", "sobe-no-fim"],
+)
+def test_first_sustained_below_threshold_stays_to_the_end(
+    values: list[float], expected: int | None,
+) -> None:
+    # Act
+    result = run_saturation._first_sustained(
+        _rows("new_ratio", values), "new_ratio", run_saturation.THR_NEW_RATIO, "<")
+
+    # Assert
+    assert result == expected
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ([NAN, 0.90, 0.85, 0.95], 2),
+        ([NAN, 0.90, 0.50, 0.95], 4),
+        ([NAN, NAN, 0.90, 0.90], 3),
+        ([NAN, 0.50, 0.60], None),
+    ],
+    ids=["sobe-e-fica", "cai-no-meio", "inicio-sem-valor", "nunca"],
+)
+def test_first_sustained_at_or_above_threshold_stays_to_the_end(
+    values: list[float], expected: int | None,
+) -> None:
+    # Act
+    result = run_saturation._first_sustained(
+        _rows("chd_ari", values), "chd_ari", run_saturation.THR_ARI, ">=")
+
+    # Assert
+    assert result == expected
+
+
+def test_first_sustained_never_starts_at_the_first_step() -> None:
+    # Arrange: o passo 1 não tem métrica de comparação com o anterior
+    rows = _rows("new_ratio", [0.01, 0.01, 0.01])
+
+    # Act
+    result = run_saturation._first_sustained(rows, "new_ratio", 0.05, "<")
+
+    # Assert
+    assert result == 2
+
+
+# ---------------------------------------------- saturation_breakdown (unitário)
+
+
+def _breakdown_rows(
+    new: list[float], ari: list[float], jac: list[float],
+) -> list[dict]:
+    return _rows("new_ratio", new, chd_ari=ari, char_jaccard=jac)
+
+
+def test_saturation_breakdown_structural_is_the_later_of_ari_and_jaccard() -> None:
+    # Arrange
+    rows = _breakdown_rows(
+        new=[NAN, 0.02, 0.02, 0.02, 0.02], ari=[NAN, 0.90, 0.90, 0.90, 0.90],
+        jac=[NAN, 0.50, 0.85, 0.85, 0.85])
+
+    # Act
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert result == {
+        "vocabulario": 2, "chd_estabilidade": 2, "formas_caracteristicas": 3,
+        "estrutural": 3, "combinada": 3,
+    }
+
+
+def test_saturation_breakdown_structural_needs_both_criteria() -> None:
+    # Arrange: o Jaccard das formas nunca chega ao limiar
+    rows = _breakdown_rows(
+        new=[NAN, 0.02, 0.02, 0.02], ari=[NAN, 0.90, 0.90, 0.90],
+        jac=[NAN, 0.50, 0.60, 0.70])
+
+    # Act
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert result["chd_estabilidade"] == 2
+    assert result["estrutural"] is None
+    assert result["combinada"] is None
+
+
+def test_saturation_breakdown_combined_needs_a_real_signal_at_its_start() -> None:
+    # Arrange: no passo 2 só o vocabulário tem valor, e a CHD ainda não
+    rows = _breakdown_rows(
+        new=[NAN, 0.01, 0.01, 0.01], ari=[NAN, NAN, 0.90, 0.90],
+        jac=[NAN, NAN, 0.90, 0.90])
+
+    # Act
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert result["combinada"] == 3
+
+
+def test_saturation_breakdown_combined_is_the_first_step_where_all_hold() -> None:
+    # Arrange: o vocabulário só estabiliza no passo 4
+    rows = _breakdown_rows(
+        new=[NAN, 0.20, 0.10, 0.02, 0.02], ari=[NAN, 0.90, 0.90, 0.90, 0.90],
+        jac=[NAN, 0.90, 0.90, 0.90, 0.90])
+
+    # Act
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert result["estrutural"] == 2
+    assert result["combinada"] == 4
+    assert run_saturation.saturation_point(rows) == 4
+
+
+# ------------------------------------------- pasta preparada sintética
+
+
+def _write_prepared(
+    root: Path, labels: list[str], *, per_group: int = 4,
+    group_column: str | None = "grupo", extra: dict[str, list[str]] | None = None,
+) -> Path:
+    """Grava ``dtm.csv`` e ``uce_meta.csv`` de um estudo sintético.
+
+    Cada grupo tem ``per_group`` UCEs de um de três temas, em rodízio, e cada
+    UCE traz cinco das oito formas do tema (``t<tema>_<n>``) mais uma forma
+    comum a todos os temas.
+
+    Args:
+        root: pasta preparada a criar.
+        labels: rótulo de cada grupo, na ordem do corpus.
+        per_group: UCEs por grupo.
+        group_column: nome da coluna do grupo no ``uce_meta.csv``, ou None
+            para o arquivo sem ela (o ``uci_id`` é o rótulo).
+        extra: colunas extras do ``uce_meta.csv``, uma lista de valores por
+            grupo.
+
+    Returns:
+        A pasta preparada.
+    """
+    rng = np.random.default_rng(3)
+    forms = [f"t{t}_{n}" for t in range(3) for n in range(8)] + ["comum"]
+    rows, meta = [], []
+    for g, label in enumerate(labels):
+        for u in range(per_group):
+            present = {f"t{g % 3}_{n}" for n in rng.choice(8, 5, replace=False)}
+            present.add("comum")
+            uce_id = f"{label}__uce{u:04d}"
+            rows.append([uce_id, *(int(f in present) for f in forms)])
+            line = {"uce_id": uce_id, "uci_id": label}
+            if group_column:
+                line[group_column] = label
+            for name, values in (extra or {}).items():
+                line[name] = values[g]
+            meta.append({**line, "n_tokens": 8, "n_active": 6})
+    root.mkdir(parents=True)
+    pd.DataFrame(rows, columns=["uce_id", *forms]).to_csv(
+        root / "dtm.csv", sep=";", index=False, encoding="utf-8")
+    pd.DataFrame(meta).to_csv(
+        root / "uce_meta.csv", sep=";", index=False, encoding="utf-8")
+    return root
+
+
+@pytest.fixture
+def sem_manifesto(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Troca o registro do manifesto, que exige o prepared.json da preparação."""
+    monkeypatch.setattr(
+        run_saturation.manifesto, "registrar_etapa_cli", lambda *args, **kw: (0, []))
+
+
+@pytest.fixture
+def figures(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Figure]]:
+    """Guarda as figuras que o ``plot`` fecharia no fim."""
+    caught: list[Figure] = []
+    monkeypatch.setattr(run_saturation.plt, "close", caught.append)
+    yield caught
+    for fig in caught:
+        _REAL_CLOSE(fig)
+
+
+def _saturar(
+    rodar: Callable[..., int], prepared: Path, *args: str,
+) -> int:
+    return rodar(run_saturation, "--prepared", str(prepared), "--runs", "1",
+                 "--min-freq", "2", *args)
+
+
+def _summary(prepared: Path) -> dict:
+    path = prepared / "saturation" / "saturation_summary.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _chrono(prepared: Path) -> pd.DataFrame:
+    return pd.read_csv(prepared / "saturation" / "saturation_chronological.csv",
+                       sep=";", dtype={"grupos": str})
+
+
+#: Rótulos em ordem de texto igual à ordem natural, para os testes que não são
+#: sobre a ordem.
+LABELS = [f"g{i:02d}" for i in range(1, 7)]
+
+
+# ---------------------------------------------------- caracterização do main()
+
+
+def test_main_writes_the_curve_the_table_and_the_summary(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    code = _saturar(rodar, prepared)
+
+    # Assert
+    saida = prepared / "saturation"
+    assert code == 0
+    assert {p.name for p in saida.iterdir()} == {
+        "saturation_chronological.csv", "saturation_curve.png",
+        "saturation_summary.json",
+    }
+
+
+def test_main_chronological_table_adds_one_group_per_step(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    table = _chrono(prepared)
+    assert {"k", "grupos", "vocab", "novas", "new_ratio", "chd_ari",
+            "char_jaccard"} <= set(table.columns)
+    assert table["k"].tolist() == [1, 2, 3, 4, 5, 6]
+    assert table["grupos"].iloc[-1] == "+".join(LABELS)
+    assert table["grupos"].iloc[1] == "g01+g02"
+    assert table["vocab"].is_monotonic_increasing
+    assert table.loc[0, ["novas", "new_ratio", "chd_ari", "char_jaccard"]
+                     ].isna().all()
+
+
+def test_main_summary_has_the_criteria_and_the_thresholds(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    summary = _summary(prepared)
+    assert set(summary["saturacao_por_criterio"]) == CRITERIOS
+    assert summary["limiares"] == {
+        "new_ratio": run_saturation.THR_NEW_RATIO,
+        "chd_ari": run_saturation.THR_ARI,
+        "char_jaccard": run_saturation.THR_JACCARD,
+    }
+    assert "saturacao_lexical_aleatoria" in summary
+
+
+def test_main_repeats_the_same_files_with_the_same_seed(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    """RNF-01 Duas rodadas com a mesma semente dão a mesma tabela e o mesmo JSON."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    _saturar(rodar, prepared, "--seed", "5")
+    first = [(prepared / "saturation" / n).read_bytes()
+             for n in ("saturation_chronological.csv", "saturation_summary.json")]
+
+    # Act
+    _saturar(rodar, prepared, "--seed", "5")
+
+    # Assert
+    second = [(prepared / "saturation" / n).read_bytes()
+              for n in ("saturation_chronological.csv", "saturation_summary.json")]
+    assert first == second
+
+
+def test_main_ignores_the_uces_without_a_group_label(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: uma UCE com o grupo em branco
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    meta = pd.read_csv(prepared / "uce_meta.csv", sep=";", dtype=str)
+    meta.loc[0, "grupo"] = ""
+    meta.to_csv(prepared / "uce_meta.csv", sep=";", index=False)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    assert "(1 sem grupo, ignoradas)" in capsys.readouterr().out
+    assert _chrono(prepared)["k"].tolist() == [1, 2, 3, 4, 5, 6]
+
+
+def test_main_without_the_group_column_uses_the_uci_id_as_group(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS, group_column=None)
+
+    # Act
+    code = _saturar(rodar, prepared)
+
+    # Assert
+    assert code == 0
+    assert _chrono(prepared)["grupos"].iloc[-1] == "+".join(LABELS)
+
+
+def test_main_reports_the_coverage_of_each_category_in_the_summary(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    # Arrange: "fora" não tem semente no vocabulário, "comum" está em todo grupo
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    path = (tmp_path / "categorias.csv")
+    path.write_text("categoria;semente\nfora;sonda\nfora;suplemento\n"
+                    "geral;comum\n", encoding="utf-8")
+
+    # Act
+    _saturar(rodar, prepared, "--categorias", str(path))
+
+    # Assert
+    summary = _summary(prepared)
+    assert summary["cobertura_categorias_no_corpus_completo"] == {
+        "fora": 0.0, "geral": 1.0}
+    assert summary["categoria_totalmente_coberta_no_grupo"] == {
+        "fora": None, "geral": 1}
+    table = _chrono(prepared)
+    assert {"cat_fora", "cat_geral"} <= set(table.columns)
+
+
+def test_main_with_thematic_k_records_it_in_the_summary_and_the_figure(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    figures: list[Figure], capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    _saturar(rodar, prepared, "--thematic-k", "4")
+
+    # Assert
+    labels = figures[0].axes[0].get_legend_handles_labels()[1]
+    assert _summary(prepared)["saturacao_tematica_declarada"] == 4
+    out = capsys.readouterr().out
+    assert ("Saturação TEMÁTICA declarada (manual):  "
+            "após 4 grupos acumulados (último: g04)") in out
+    assert any("temática" in label for label in labels)
+
+
+# ------------------------------------------------------- D5: ordem dos grupos
+
+
+def test_main_orders_numeric_group_labels_by_number(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    """RN-13 Os grupos seguem a ordem natural pelos números do rótulo."""
+    # Arrange: rótulos 1 a 10, que em ordem de texto dão 1, 10, 2, 3...
+    prepared = _write_prepared(tmp_path / "prep", [str(i) for i in range(1, 11)])
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    grupos = _chrono(prepared)["grupos"].tolist()
+    assert grupos[:3] == ["1", "1+2", "1+2+3"]
+    assert grupos[-1] == "+".join(str(i) for i in range(1, 11))
+
+
+def test_main_ordem_option_sets_the_order_of_the_groups(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    """RN-13 O --ordem dá a ordem explícita dos grupos."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", ["1", "2", "3"], per_group=6)
+
+    # Act
+    code = _saturar(rodar, prepared, "--ordem", "3,1,2")
+
+    # Assert
+    assert code == 0
+    assert _chrono(prepared)["grupos"].tolist() == ["3", "3+1", "3+1+2"]
+
+
+@pytest.mark.parametrize(
+    ("ordem", "mensagem"),
+    [
+        ("3,1,1,2", "repete o rótulo: 1"),
+        ("3,1,2,9", "não é grupo do corpus: 9"),
+        ("3,1", "deixa de fora o grupo: 2"),
+        ("3,,1,2", "rótulo vazio"),
+    ],
+    ids=["repetido", "desconhecido", "faltando", "vazio"],
+)
+def test_main_invalid_ordem_stops_with_config_error(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str], ordem: str, mensagem: str,
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", ["1", "2", "3"], per_group=6)
+
+    # Act
+    code = _saturar(rodar, prepared, "--ordem", ordem)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert err.startswith("ERRO: ")
+    assert mensagem in err
+    assert "Traceback" not in err
+    assert not (prepared / "saturation" / "saturation_summary.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("grupos", "esperado"),
+    [
+        (["10", "2", "1"], ["1", "2", "10"]),
+        (["G10", "G2", "G1"], ["G1", "G2", "G10"]),
+        (["beta", "alfa"], ["alfa", "beta"]),
+        (["1", "01"], ["01", "1"]),
+    ],
+    ids=["numeros", "prefixo", "sem-numero", "zero-a-esquerda"],
+)
+def test_ordenar_grupos_without_ordem_uses_the_natural_order(
+    grupos: list[str], esperado: list[str],
+) -> None:
+    # Act
+    result = run_saturation.ordenar_grupos(grupos)
+
+    # Assert
+    assert result == esperado
+
+
+# ------------------------------------------------------ D6: saturação temática
+
+
+def test_main_without_thematic_k_records_null_in_the_summary(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    """RN-13 Sem --thematic-k o JSON grava null na temática declarada."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    assert _summary(prepared)["saturacao_tematica_declarada"] is None
+
+
+def test_main_without_thematic_k_does_not_print_the_declared_line(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    assert "declarada" not in capsys.readouterr().out
+
+
+def test_main_without_thematic_k_draws_no_thematic_line(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    figures: list[Figure],
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    labels = figures[0].axes[0].get_legend_handles_labels()[1]
+    assert not any("temática" in label for label in labels)
+
+
+def test_main_thematic_k_beyond_the_groups_stops_with_config_error(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: seis grupos
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    code = _saturar(rodar, prepared, "--thematic-k", "7")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert "--thematic-k 7 passa do número de grupos (6)" in err
+
+
+def test_main_thematic_k_zero_stops_in_argparse(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act / Assert
+    with pytest.raises(SystemExit) as saida:
+        _saturar(rodar, prepared, "--thematic-k", "0")
+    assert saida.value.code == 2
+
+
+# --------------------------------------------- D7: falha da CHD num passo
+
+
+def _chd_que_falha_com(n_uces: int) -> Callable[..., object]:
+    """``run_chd`` que levanta erro quando a matriz tem ``n_uces`` linhas."""
+    original = run_saturation.run_chd
+
+    def falho(dtm: object, *args: object, **kwargs: object) -> object:
+        if dtm.shape[0] == n_uces:
+            raise errors.ChdError("falha simulada")
+        return original(dtm, *args, **kwargs)
+
+    return falho
+
+
+def test_saturation_breakdown_a_failed_step_breaks_the_sustained_run() -> None:
+    """RN-13 O passo em que a CHD falhou quebra a sustentação estrutural."""
+    # Arrange: a CHD falhou no passo 5, e o 6 fica sem valor por causa dela
+    rows = _breakdown_rows(
+        new=[NAN, 0.02, 0.02, 0.02, 0.02, 0.02],
+        ari=[NAN, 0.90, 0.90, 0.90, NAN, NAN],
+        jac=[NAN, 0.90, 0.90, 0.90, NAN, NAN])
+    for row in rows:
+        row["chd_erro"] = ""
+    rows[4]["chd_erro"] = "falha simulada"
+
+    # Act
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert result["estrutural"] is None
+
+
+def test_main_records_the_chd_error_of_the_failed_step(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-13 A falha da CHD fica em chd_erro e gera aviso no console."""
+    # Arrange: 4 UCEs por grupo, e o passo 5 tem 20 UCEs
+    prepared = _write_prepared(tmp_path / "prep", [f"g{i:02d}" for i in range(1, 8)])
+    monkeypatch.setattr(run_saturation, "run_chd", _chd_que_falha_com(20))
+
+    # Act
+    code = _saturar(rodar, prepared)
+
+    # Assert
+    table = _chrono(prepared)
+    avisos = [line for line in capsys.readouterr().out.splitlines()
+              if line.startswith(">>>") and not line.startswith(">>> Saturação")]
+    assert code == 0
+    assert "chd_erro" in table.columns
+    assert table["chd_erro"].fillna("").tolist()[:4] == [""] * 4
+    assert "falha simulada" in table.loc[table["k"] == 5, "chd_erro"].item()
+    assert any(re.search(r"\b5\b", line) for line in avisos)
+
+
+def _rows_com_falha(n: int, falha: int) -> list[dict]:
+    """``n`` passos com Rand e Jaccard 0,90, e a CHD falha no passo ``falha``.
+
+    O passo da falha fica sem valor, e o seguinte também, porque compara com
+    a partição vazia do passo que falhou.
+    """
+    sem_valor = {1, falha, falha + 1}
+    valores = [NAN if k in sem_valor else 0.90 for k in range(1, n + 1)]
+    rows = _breakdown_rows(new=[NAN] + [0.02] * (n - 1), ari=valores,
+                           jac=list(valores))
+    for row in rows:
+        row["chd_erro"] = "falha simulada" if row["k"] == falha else ""
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("falha", "esperado"),
+    [(3, 5), (8, None), (1, 3)],
+    ids=["recupera-em-k-mais-2", "ultimo-passo", "primeiro-passo"],
+)
+def test_saturation_breakdown_after_a_failed_step(
+    falha: int, esperado: int | None,
+) -> None:
+    """RN-13 A sustentação recomeça depois da falha, nunca no passo dela."""
+    # Arrange
+    rows = _rows_com_falha(8, falha)
+
+    # Act
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert result["estrutural"] == esperado
+    assert result["combinada"] == esperado
+    assert result["vocabulario"] == 2
+
+
+def test_saturation_breakdown_a_failed_step_keeps_the_vocabulary_criterion() -> None:
+    # Arrange: a CHD falhou no passo 3, e o vocabulário não depende dela
+    rows = _breakdown_rows(
+        new=[NAN, 0.02, 0.02, 0.02], ari=[NAN, 0.90, NAN, NAN],
+        jac=[NAN, 0.90, NAN, NAN])
+    for row in rows:
+        row["chd_erro"] = ""
+    rows[2]["chd_erro"] = "falha simulada"
+
+    # Act
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert result["vocabulario"] == 2
+    assert result["chd_estabilidade"] is None
+    assert result["combinada"] is None
+
+
+def test_main_warns_about_chd_failures_in_the_random_orderings(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: todo passo com 20 UCEs falha, também nas ordens aleatórias
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    monkeypatch.setattr(run_saturation, "run_chd", _chd_que_falha_com(20))
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    out = capsys.readouterr().out
+    assert ">>> AVISO: a CHD falhou em 1 passo(s) das 1 ordens aleatórias" in out
+
+
+def test_main_records_a_svd_that_does_not_converge_as_chd_error(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: o SVD da CHD não converge no passo 5 (20 UCEs)
+    prepared = _write_prepared(tmp_path / "prep", [f"g{i:02d}" for i in range(1, 8)])
+    original = run_saturation.run_chd
+
+    def svd_falho(dtm: object, *args: object, **kwargs: object) -> object:
+        if dtm.shape[0] == 20:
+            raise np.linalg.LinAlgError("SVD did not converge")
+        return original(dtm, *args, **kwargs)
+
+    monkeypatch.setattr(run_saturation, "run_chd", svd_falho)
+
+    # Act
+    code = _saturar(rodar, prepared)
+
+    # Assert
+    erro = _chrono(prepared).loc[lambda t: t["k"] == 5, "chd_erro"].item()
+    assert code == 0
+    assert erro == "LinAlgError: SVD did not converge"
+
+
+def test_main_lets_an_unexpected_chd_exception_propagate(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: erro que não é falha esperada da CHD
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    def quebrado(*args: object, **kwargs: object) -> object:
+        raise RuntimeError("defeito no código")
+
+    monkeypatch.setattr(run_saturation, "run_chd", quebrado)
+
+    # Act / Assert
+    with pytest.raises(RuntimeError, match="defeito no código"):
+        _saturar(rodar, prepared)
+
+
+# ----------------------------------------------- D8: categorias e variável
+
+
+def _write_categories(tmp_path: Path, lines: list[str]) -> Path:
+    path = tmp_path / "categorias.csv"
+    path.write_text("categoria;semente\n" + "\n".join(lines) + "\n",
+                    encoding="utf-8")
+    return path
+
+
+def test_main_without_categories_records_no_study_category(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    """RN-13 Sem --categorias nenhuma categoria entra no JSON."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    summary = _summary(prepared)
+    assert not CATEGORIAS_DO_ESTUDO & set(
+        summary["cobertura_categorias_no_corpus_completo"])
+    assert not CATEGORIAS_DO_ESTUDO & set(
+        summary["categoria_totalmente_coberta_no_grupo"])
+
+
+def test_main_categories_file_sets_the_categories_of_the_summary(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    """RN-13 As categorias e as sementes vêm do arquivo de --categorias."""
+    # Arrange: "tema_a" tem 2 das 3 sementes no vocabulário, "tema_b" tem 1 de 1
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    path = _write_categories(tmp_path, [
+        "tema_a;t0_0", "tema_a;t0_1", "tema_a;ausente",
+        "tema_b;comum",
+    ])
+
+    # Act
+    code = _saturar(rodar, prepared, "--categorias", str(path))
+
+    # Assert
+    summary = _summary(prepared)
+    coverage = summary["cobertura_categorias_no_corpus_completo"]
+    assert code == 0
+    assert set(coverage) == {"tema_a", "tema_b"}
+    assert coverage["tema_b"] == 1.0
+    assert coverage["tema_a"] < 1.0
+
+
+def test_main_warns_about_a_seed_missing_from_the_vocabulary(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    path = _write_categories(tmp_path, ["tema_a;t0_0", "tema_a;semente_fantasma"])
+
+    # Act
+    _saturar(rodar, prepared, "--categorias", str(path))
+
+    # Assert
+    avisos = [line for line in capsys.readouterr().out.splitlines()
+              if ">>> AVISO" in line and "semente_fantasma" in line]
+    assert len(avisos) == 1
+
+
+def test_main_variavel_option_groups_by_that_column_of_the_meta(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    # Arrange: a coluna "tema" junta os grupos de dois em dois
+    prepared = _write_prepared(
+        tmp_path / "prep", LABELS,
+        extra={"tema": ["alfa", "alfa", "beta", "beta", "gama", "gama"]})
+
+    # Act
+    code = _saturar(rodar, prepared, "--variavel", "tema")
+
+    # Assert
+    assert code == 0
+    assert _chrono(prepared)["grupos"].tolist() == [
+        "alfa", "alfa+beta", "alfa+beta+gama"]
+
+
+def test_main_warns_when_it_falls_back_to_the_uci_id(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-13 Sem a variável de grupo, o uci_id entra com aviso."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS, group_column=None)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    avisos = [line for line in capsys.readouterr().out.splitlines()
+              if ">>> AVISO" in line and "uci_id" in line]
+    assert len(avisos) == 1
+
+
+def test_main_without_categories_writes_no_coverage_column(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    summary = _summary(prepared)
+    assert summary["cobertura_categorias_no_corpus_completo"] == {}
+    assert summary["categoria_totalmente_coberta_no_grupo"] == {}
+    assert not any(c.startswith("cat_") for c in _chrono(prepared).columns)
+
+
+@pytest.mark.parametrize(
+    "conteudo",
+    [
+        "categoria\tsemente\nTema_A\tT0_0\ntema_a\tt0_0\ntema_b\tcomum\n",
+        "tema_a,t0_0\ntema_b,comum\n",
+        "tema_a;\uff54\uff10_0\ntema_b;comum\nsem_semente;\n",
+    ],
+    ids=["tab-cabecalho-caixa", "virgula-sem-cabecalho", "nfkc-linha-incompleta"],
+)
+def test_load_categorias_reads_like_the_synonyms(tmp_path: Path, conteudo: str) -> None:
+    # Arrange
+    path = tmp_path / "categorias.csv"
+    path.write_text(conteudo, encoding="utf-8")
+
+    # Act
+    result = run_saturation.load_categorias(path)
+
+    # Assert
+    assert result == {"tema_a": ["t0_0"], "tema_b": ["comum"]}
+
+
+@pytest.mark.parametrize(
+    ("conteudo", "mensagem"),
+    [
+        (b"", "nenhuma linha com categoria e semente"),
+        (b"categoria;semente\n", "nenhuma linha com categoria e semente"),
+        (b"{\\rtf1\\ansi tema;semente}", "RTF"),
+        (b"tema;cora\xe7\xe3o\n", "UTF-8"),
+    ],
+    ids=["vazio", "so-cabecalho", "rtf", "latin1"],
+)
+def test_main_invalid_categories_file_stops_with_config_error(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str], conteudo: bytes, mensagem: str,
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    path = tmp_path / "categorias.csv"
+    path.write_bytes(conteudo)
+
+    # Act
+    code = _saturar(rodar, prepared, "--categorias", str(path))
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert err.startswith("ERRO: ")
+    assert mensagem in err
+
+
+def test_main_warns_about_a_seed_below_min_freq(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: "rara" está em 2 UCEs da matriz, abaixo do --min-freq 3
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    dtm = pd.read_csv(prepared / "dtm.csv", sep=";")
+    dtm["rara"] = [1, 1] + [0] * (len(dtm) - 2)
+    dtm.to_csv(prepared / "dtm.csv", sep=";", index=False)
+    path = _write_categories(tmp_path, ["tema;rara", "tema;t0_0", "tema;fantasma"])
+
+    # Act
+    rodar(run_saturation, "--prepared", str(prepared), "--runs", "1",
+          "--categorias", str(path))
+
+    # Assert
+    avisos = [line for line in capsys.readouterr().out.splitlines()
+              if line.startswith(">>> AVISO: sementes")]
+    assert len(avisos) == 1
+    assert "fora da matriz: tema: fantasma" in avisos[0]
+    assert "abaixo de --min-freq 3: tema: rara" in avisos[0]
+    coverage = _summary(prepared)["cobertura_categorias_no_corpus_completo"]
+    assert coverage == {"tema": 0.33}
+
+
+@pytest.mark.parametrize("com_categorias", [False, True], ids=["sem", "com"])
+def test_main_without_a_valid_group_stops_with_config_error(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str], com_categorias: bool,
+) -> None:
+    # Arrange: a coluna tema existe, mas todo rótulo é "?"
+    prepared = _write_prepared(
+        tmp_path / "prep", LABELS, extra={"tema": ["?"] * len(LABELS)})
+    extra = []
+    if com_categorias:
+        extra = ["--categorias", str(_write_categories(tmp_path, ["tema_a;t0_0"]))]
+
+    # Act
+    code = _saturar(rodar, prepared, "--variavel", "tema", *extra)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert "nenhum grupo válido na variável 'tema'" in err
+    assert "Traceback" not in err
+    assert not (prepared / "saturation" / "saturation_summary.json").exists()
+
+
+def test_main_warns_when_the_chosen_variable_is_missing(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    code = _saturar(rodar, prepared, "--variavel", "turma")
+
+    # Assert
+    avisos = [line for line in capsys.readouterr().out.splitlines()
+              if ">>> AVISO" in line and "'turma'" in line and "uci_id" in line]
+    assert code == 0
+    assert len(avisos) == 1
+    assert _chrono(prepared)["grupos"].iloc[-1] == "+".join(LABELS)
+
+
+# ----------------------------------------------- D9: nomes da saturação
+
+
+def _breakdown_falso(rows: list[dict]) -> dict[str, int | None]:
+    """Critérios fixos: estrutural no passo 5 e combinada no passo 6."""
+    return {"vocabulario": 3, "chd_estabilidade": 4, "formas_caracteristicas": 5,
+            "estrutural": 5, "combinada": 6}
+
+
+def test_main_summary_names_the_structural_and_the_combined_saturation(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-13 O JSON grava a saturação estrutural e a combinada pelo nome."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    monkeypatch.setattr(run_saturation, "saturation_breakdown", _breakdown_falso)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    summary = _summary(prepared)
+    assert summary.get("saturacao_estrutural") == 5
+    assert summary.get("saturacao_combinada") == 6
+    assert "saturacao_lexical_cronologica" not in summary
+
+
+def test_main_figure_labels_the_structural_line_as_structural(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch, figures: list[Figure],
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    monkeypatch.setattr(run_saturation, "saturation_breakdown", _breakdown_falso)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    labels = figures[0].axes[0].get_legend_handles_labels()[1]
+    assert any("saturação estrutural" in label for label in labels)
+    assert not any("saturação lexical" in label for label in labels)
+
+
+def test_main_console_says_how_many_groups_were_accumulated_and_the_last_one(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-13 O console diz quantos grupos foram acumulados e o último."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    monkeypatch.setattr(run_saturation, "saturation_breakdown", _breakdown_falso)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    out = capsys.readouterr().out
+    assert "após 5 grupos acumulados (último: g05)" in out
+    assert "após 6 grupos acumulados (último: g06)" in out
+
+
+def test_main_figure_labels_the_combined_line_when_there_is_no_structural(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch, figures: list[Figure],
+) -> None:
+    # Arrange: só a combinada foi atingida
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    monkeypatch.setattr(
+        run_saturation, "saturation_breakdown",
+        lambda rows: {**_breakdown_falso(rows), "estrutural": None})
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    labels = figures[0].axes[0].get_legend_handles_labels()[1]
+    assert "saturação combinada (6 grupos acumulados)" in labels
+    assert not any("saturação estrutural" in label for label in labels)
+
+
+@pytest.mark.parametrize(
+    ("k", "esperado"),
+    [
+        (None, "não atingida"),
+        (1, "após 1 grupo acumulado (último: 3)"),
+        (3, "após 3 grupos acumulados (último: 2)"),
+    ],
+    ids=["nao-atingida", "singular", "plural"],
+)
+def test_descrever_passo_names_the_accumulated_groups_and_the_last_one(
+    k: int | None, esperado: str,
+) -> None:
+    # Act
+    result = run_saturation.descrever_passo(k, ["3", "1", "2"])
+
+    # Assert
+    assert result == esperado

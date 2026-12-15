@@ -28,7 +28,11 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
-from labiialex_pipeline.errors import LabbeError  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    LabbeError,
+    PipelineError,
+)
 from labiialex_pipeline.labbe import MIN_TEXTOS, distancia_labbe  # noqa: E402
 
 #: Código de saída quando a distância não pode ser calculada.
@@ -75,7 +79,11 @@ def main() -> int:
                              "'grupo' ou a primeira disponível")
     args = parser.parse_args()
 
-    codigo = _executar(args)
+    try:
+        codigo = _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "labbe", args, Path(args.prepared),

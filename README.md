@@ -109,6 +109,16 @@ contagem de arquivos por formato, sem abrir o conteúdo. Sem `--corpus`, os
 leitores opcionais (.pdf, .odt, .xlsx) ficam como NÃO VERIFICADO. Sem `--out`, a
 pasta de saída não é conferida.
 
+Os arquivos de configuração do estudo entram com `--stopwords`, `--synonyms` e
+`--expressions`, como na preparação. O diagnóstico confere neles o que confere
+no `config_med`: arquivo ausente, RTF e bytes fora do UTF-8 dão FALHA, e o
+arquivo de sinônimos ganha um AVISO por ciclo. O `run_all.py` repassa esses
+arquivos à checagem.
+
+```
+$PY run_doctor.py --corpus meu_corpus --stopwords minhas_stopwords.txt
+```
+
 Com `--paridade`, o diagnóstico também refaz as saídas do `ca` e do
 `textometry` com o R deste computador e compara com as gravadas em
 `tests/fixtures/synth`. É a única opção que grava arquivo, numa pasta
@@ -184,7 +194,7 @@ $PY run_lda.py --prepared output/MEU --k 4 --level uce
 $PY run_kwic.py --prepared output/MEU --query alimentação
 $PY run_sentiment.py --prepared output/MEU --level uci
 
-# Parte 8. Emoções NRC (8 categorias, via syuzhet)
+# Parte 8. Emoções NRC (8 categorias e valência, léxico NRC do syuzhet)
 $PY run_emotions.py --prepared output/MEU --variables grupo
 
 # Parte 4 com layout Gephi + GEXF (abre no Gephi com a disposição do PNG)
@@ -230,11 +240,18 @@ Na preparação (`run_prepare.py`):
 - `--stopwords arq.txt` lista própria de palavras a ignorar (uma por linha)
 - `--synonyms arq.csv` unificar variantes (`variante,canonico`; ex.: medicamento→remédio).
   As formas de um ciclo (medicamento→remédio→medicamento) ficam separadas, e o
-  `run_doctor.py` avisa quando o `config_med/synonyms.csv` tem um.
+  `run_doctor.py` avisa quando o `config_med/synonyms.csv` ou o arquivo de
+  `--synonyms` tem um.
 - `--expressions arq.txt` preservar expressões multipalavra (ex.: `dor abdominal`)
 - `--no-adverbs` tratar advérbios como suplementares
 - `--unknown-supplementary` ignorar formas fora do léxico
 - `--min-token-len N` tamanho mínimo de token
+- Arquivo de stopwords, sinônimos ou expressões ausente, em RTF (o formato que
+  o TextEdit grava) ou com bytes fora do UTF-8 para a preparação com "ERRO: ..."
+  no stderr e código 2. Crie esses arquivos no VS Code ou no `nano`.
+- `--text-column` escolhe a coluna de texto das planilhas. A coluna fica no
+  `prepared.json`, e KWIC, sentimento, LDA, emoções e complementares releem a
+  planilha por ela.
 - O filtro de turnos vem ligado e tira as falas de moderador, mediador,
   palestrante, entrevistador, facilitador, pesquisador, coordenador e
   apresentador. `--drop-speakers` troca a lista (nomes separados por vírgula,
@@ -275,7 +292,61 @@ Na CHD (`run_chd.py`):
 - A mesma configuração de pré-processamento da preparação é reusada em KWIC,
   sentimento, LDA e extras (consistência garantida).
 
+No KWIC (`run_kwic.py`), o CSV se chama `kwic_<consulta>_<modo>.csv`, com a
+consulta em NFC e o modo `lemma` ou `exact`, e os dois modos da mesma consulta
+gravam arquivos separados. A árvore de palavras grava
+`wordtree_<consulta>_<direção>.txt`, também com a consulta em NFC. A variável do
+corpus com o nome de uma coluna do KWIC (`uci_id`, `esquerda`, `palavra` ou
+`direita`) entra no CSV como `var_<nome>`.
+
+KWIC e árvore de palavras aplicam as expressões do estudo (as do `--expressions`
+e as do dicionário) ao texto e à consulta, como a matriz (RN-15). A consulta
+"plano de saúde" ou "plano_de_saúde" acha a expressão `plano_de_saúde`, e
+"plano" deixa de contar as ocorrências de dentro dela. A expressão é um token
+só no contexto, na posição e nos ramos da árvore. Vírgula, ponto, interrogação,
+exclamação, dois-pontos, ponto e vírgula e número interrompem a expressão,
+como na segmentação. Consulta
+de duas ou mais palavras que não forma expressão não acha nada, como antes.
+
+No sentimento (`run_sentiment.py`), o `--lexicon` é um CSV com as colunas
+`forma` e `polaridade`. O separador (tab, ponto e vírgula ou vírgula) sai da
+primeira linha. A polaridade é `pos`, `neg` ou `neu`. A entrada do usuário
+substitui a da semente: `pos` e `neg` põem o termo só no conjunto indicado, e
+`neu` o tira dos dois. Com o mesmo termo (ou o mesmo lema) em mais de uma
+linha, vale a última. Outra polaridade para com "ERRO: ..." e o número da
+linha. A negação inverte os 3 tokens seguintes e para no fim da frase e na
+vírgula, no ponto e vírgula e nos dois-pontos: "Não, foi bom." conta como
+positivo. Cada frase passa pelas expressões do estudo, e a expressão conta
+como uma forma só, também na janela da negação (RN-14). A frase do sentimento
+também termina na quebra de linha, então uma expressão partida por quebra de
+linha casa na matriz e no KWIC e não no sentimento. Uma expressão do usuário
+que começa pela negação ("sem dor") é uma forma só e deixa de negar.
+
 Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre sementes.
+Os tópicos do Python e do R, e os de cada semente nova e os da referência, são
+pareados um a um pelo algoritmo húngaro (`scipy.optimize.linear_sum_assignment`,
+maximizando a soma dos Jaccard das N palavras de cada tópico), e o valor gravado
+é a média dos pares. Dois tópicos não casam com o mesmo parceiro. Com número de
+tópicos diferente entre os lados, o tópico sem par conta 0. As chaves do
+`lda_comparison.json` seguem as mesmas (`mean_topic_top_terms_jaccard` e
+`topic_stability_jaccard`), e os valores ficam iguais ou menores que os da
+versão anterior, que tomava o maior Jaccard de cada tópico (RN-16).
+
+A saída do R da rodada anterior (`lda_topics_r.csv`, `lda_ktuning.csv` e
+`lda_ktuning.png`) é apagada antes de chamar o R. Se o R falha ou não grava a
+saída, o console avisa com `>>>` e a comparação com o R e o `--ktuning` ficam
+de fora da rodada.
+
+No heatmap do `run_extras.py`, entram as `--top` formas presentes em mais UCEs.
+No empate da frequência, decide a forma em ordem alfabética (comparação em
+NFC), e não a posição da coluna na matriz. As linhas saem em ordem alfabética
+(RN-17).
+
+Número inválido na linha de comando (`--uce-size 0`, `--min-freq 0`,
+`--window -1`, `--n 0`) para no `argparse`, com o nome da opção e código 2.
+Erro esperado do pipeline (corpus que sumiu, dicionário sem léxico, arquivo de
+configuração inválido) termina cada script com "ERRO: ..." no stderr e
+código 2, sem traceback. As emoções seguem com código 3 para a falha do R.
 
 ## Segmentação em UCEs (Parte 1)
 
@@ -362,15 +433,17 @@ suplementares dele passam a ativas (antes eram suplementares). Isso vale também
 com `--unknown-supplementary`: a grafia desconhecida sai da análise, mas ainda
 decide o estado do lema (o IRaMuTeQ não tem essa opção).
 
-Duas diferenças com o IRaMuTeQ ficam como estavam:
+A classe ausente do `key.cfg` tem a chave 0, como o act 0 do IRaMuTeQ 0.8a7
+(`parse_active`, corpus.py:755-768): a forma não é ativa nem suplementar, fica
+fora da matriz e segue contando nas ocorrências. O nome da classe vale como
+está no léxico, sem alias nem família. No dicionário padrão são três classes:
+`conj` (17 formas) e `pro_int` (1 forma), que já eram suplementares, e `adj `
+com espaço no fim (35 formas, 10 lemas), que eram ativas e saem da análise. O
+`key.cfg` sem a seção `[KEYS]` para a preparação com erro.
 
-- Classe ausente do `key.cfg`: o IRaMuTeQ dá act 0, e a forma fica fora da
-  análise. O pipeline segue o fallback por família de `Lexique._resolve_key`.
-  No dicionário padrão são três classes: `conj` (17 formas, suplementar pelo
-  alias `con`), `pro_int` (1 forma, suplementar pela família `pro`) e `adj `
-  com espaço no fim (35 formas, ativa pela família `adj`).
-- Forma fora do dicionário: o IRaMuTeQ dá a classe `nr`, e o pipeline dá `nom`.
-  Com o `key.cfg` padrão as duas são ativas.
+Uma diferença com o IRaMuTeQ fica como estava: a forma fora do dicionário
+recebe a classe `nr` no IRaMuTeQ e `nom` no pipeline. Com o `key.cfg` padrão as
+duas são ativas.
 
 ## Seleção de classes da CHD (Parte 2)
 
@@ -397,7 +470,8 @@ O padrão do `reinert.cfg` do IRaMuTeQ é outro: `classif_mode = 1`,
   terminal. As UCEs das demais vão para a classe 0 do `chd_classes.csv`.
 - As formas características e os segmentos típicos saem só das UCEs
   classificadas. As classes são numeradas por tamanho, e o dendrograma mostra
-  só as selecionadas.
+  só as selecionadas. O eixo vertical do dendrograma numera as divisões pela
+  ordem, com 1 na raiz, no topo.
 - Onde a CHD não completa as divisões, vale a regra da CHD (a classe não é
   dividida e o console avisa), e um segundo aviso diz que o IRaMuTeQ não teria
   resultado, porque o `CHD.R` para com erro nesse ponto. Com 9 divisões, isso
@@ -514,6 +588,119 @@ O `tests/test_labbe.py` compara o port com a saída do script oficial gravada em
 1.0.9. Em relação ao `labbe_distance.csv` das versões anteriores, que vinha do
 R com 15 algarismos significativos, a maior diferença é 4,4e-16.
 
+## Emoções (léxico NRC)
+
+```bash
+$PY run_emotions.py --prepared output/MEU --variables grupo
+```
+
+O `run_emotions.py` conta, por documento, as ocorrências de cada uma das 8
+emoções do NRC (raiva, antecipação, nojo, medo, alegria, tristeza, surpresa e
+confiança) e da valência (negativo e positivo). O léxico é o NRC em português
+do syuzhet 1.0.7 (`get_sentiment_dictionary("nrc", language = "portuguese")`),
+traduzido automaticamente. O `r/emotions_reference.R` só exporta esse léxico e
+a versão do syuzhet. A contagem é do Python (`labiialex_pipeline/emotions.py`),
+com estas regras:
+
+- Léxico: cada palavra passa a NFC e a minúsculas. Saem as linhas repetidas de
+  palavra e sentimento (1.536 das 13.901 no syuzhet 1.0.7) e as entradas com
+  espaço ou hífen (258, como "café da manhã" e "bem-aventurado"). Ficam 5.228
+  palavras.
+- Variantes do Acordo Ortográfico de 1990 (Decreto 6.583/2008): a tabela
+  `labiialex_pipeline/variantes_acordo1990.csv` traz 24 entradas do léxico
+  escritas antes do Acordo ou em português lusitano, a grafia brasileira
+  vigente de cada uma, a base do Acordo que a fundamenta e a consulta ao VOLP
+  da ABL. Nas 19 grafias anteriores ao Acordo (trema, éi e ói, voo, feiura), a
+  variante recebe os sentimentos da entrada original, e a original continua:
+  "diarreia" e "diarréia" casam. Nas 5 lusitanas (distracção, desafectada,
+  projécteis, incómodo, vómitos), a original sai do casamento, e a forma
+  brasileira recebe os sentimentos dela. "distração" já estava no léxico e fica
+  como estava, sem os sentimentos de "distracção". Forma brasileira que já está
+  no léxico nunca é fundida. Com o syuzhet 1.0.7, entram 23 formas e saem 5, e
+  ficam 5.246 palavras no casamento. O hash do léxico no `emotions.json`
+  continua o do léxico exportado, sem as variantes.
+- Texto: o mesmo tokenizador das outras etapas, seguido de NFC.
+- Casamento exato, com acento: "esperança" casa com "esperança", e "forca"
+  não casa com "força". Não há modo sem acento, porque ele junta palavras de
+  emoções diferentes do próprio léxico (força e forca, babá e baba, ladrão e
+  ladrao) e faz o artigo "as" casar com "ás".
+- Contagem por ocorrência: cada token que casa soma 1 em cada sentimento da
+  entrada. A palavra repetida no documento conta de novo. As partes de uma
+  entrada multipalavra casam sozinhas quando estão no léxico ("café" e "manhã"
+  em "café da manhã").
+
+Grava em `emotions/`:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `emotions_per_doc.csv` | Uma linha por documento: as 10 contagens em português, `n_tokens`, `n_casados` (tokens com pelo menos um sentimento) e as variáveis do metadata. |
+| `emotions_auditoria_tokens.csv` | Uma linha por token: `doc_id`, `posicao`, `token`, os sentimentos casados, separados por barra vertical, e `variante_de`, a entrada original quando o token casou por uma variante do Acordo de 1990 (vazia nos demais casos). Traz o texto do corpus, então fica só na pasta de saída. |
+| `emotions.json` | Versão do syuzhet, hash normalizado do léxico exportado (pares únicos em ordem de bytes), linhas lidas, repetidas, multipalavra e palavras do léxico. No bloco `variantes`, a tabela, o SHA-256 do arquivo dela, as variantes acrescentadas, substituídas, já presentes e com a original fora do léxico, as grafias lusitanas tiradas e as palavras no casamento. Por fim, os totais de tokens e de tokens casados. |
+| `emotions_overall.csv` e `.png` | Média de ocorrências por documento de cada emoção no corpus. |
+| `emotions_by_<variável>.csv` e `.png` | A mesma média por valor da variável. |
+| `_lexico_nrc.csv` e `_syuzhet_versao.txt` | O léxico e a versão exportados pelo R. São apagados antes de cada chamada ao R. |
+
+Se o R sai com código diferente de zero, ou não grava o léxico, a etapa termina
+com "ERRO: ..." no stderr e código 3, sem ler saída de rodada anterior.
+
+Até a versão anterior, a etapa usava o `get_nrc_sentiment` do syuzhet, que
+divide o texto por `[^A-Za-z']+` e perde toda palavra com acento ou cedilha:
+"esperança" virava "esperan" e "a". Todos os números das emoções mudam. No
+`corpus_synth`, a confiança média passa de 2,00 para 28,00 ocorrências por
+documento, e 841 dos 2.395 tokens casam com o léxico.
+
+## Saturação lexical incremental
+
+```bash
+$PY run_saturation.py --prepared output/MEU --variavel grupo \
+    --categorias categorias.csv --thematic-k 6
+```
+
+O `run_saturation.py` acrescenta um grupo por passo e mede, a cada passo k
+(primeiros k grupos acumulados), a proporção de formas novas, o Rand ajustado
+da CHD entre o passo anterior e o atual e o Jaccard das formas características.
+Um critério está cumprido no primeiro k em que o valor cruza o limiar e se
+mantém até o último passo. A saturação estrutural junta o Rand e o Jaccard, e
+a combinada junta os três critérios. O `run_all.py` não roda esta etapa.
+
+- Grupo: a coluna `--variavel` do `uce_meta.csv` (padrão `grupo`). Sem ela, o
+  script avisa com `>>> AVISO` e usa o `uci_id`, e cada documento vira um grupo.
+  Variável sem nenhum rótulo válido (todos vazios, `nan` ou `?`) para com
+  "ERRO: ..." e código 2.
+- Ordem: natural pelos números do rótulo (1, 2, ..., 10; G2 antes de G10). O
+  texto fora dos números compara com caixa, como na ordem de texto: "Grupo 10"
+  vem antes de "grupo 3". O `--ordem 3,1,2` dá a ordem explícita. Rótulo vazio, repetido, que não é grupo
+  do corpus ou grupo deixado de fora param com "ERRO: ..." e código 2.
+- Saturação temática: só com `--thematic-k`, o número de grupos acumulados em
+  que a equipe declarou a saturação temática. Sem a opção, a figura não traz a
+  linha laranja, o JSON grava `null` e o console não cita a temática.
+- Categorias temáticas: só com `--categorias`, um arquivo com as colunas
+  `categoria` e `semente`, lido como os sinônimos (separador tirado da primeira
+  linha, NFKC, minúsculas, cabeçalho opcional). As sementes são comparadas como
+  escritas com as formas da matriz, que já são lemas. Uma linha `>>> AVISO`
+  lista as sementes que não são forma da matriz e as que são, mas ficam abaixo
+  do `--min-freq` no corpus inteiro e por isso não contam na cobertura. Sem o
+  arquivo, a cobertura não é calculada (`{}` no JSON). O ROTEIRO traz um
+  exemplo.
+- Falha da CHD num passo: o motivo fica na coluna `chd_erro`, o console avisa
+  com `>>> AVISO`, e o passo quebra a sustentação do Rand, do Jaccard e da
+  combinada. O critério do vocabulário não depende da CHD.
+
+Grava em `saturation/`:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `saturation_chronological.csv` | Uma linha por passo, na ordem dos grupos: `k`, `grupos`, `vocab`, `novas`, `new_ratio`, `chd_ari`, `char_jaccard`, `chd_erro` e, com `--categorias`, uma coluna `cat_<categoria>` por categoria. |
+| `saturation_summary.json` | `ordem_dos_grupos`, `saturacao_estrutural`, `saturacao_combinada`, `saturacao_por_criterio`, `saturacao_tematica_declarada`, a saturação estrutural em `--runs` ordens aleatórias, os limiares e a cobertura das categorias (vazia sem `--categorias`). |
+| `saturation_curve.png` | As três métricas por passo, com a linha da saturação estrutural (ou da combinada, quando só ela foi atingida) e, com `--thematic-k`, a da temática. |
+
+O console descreve cada critério como "após k grupos acumulados (último:
+<rótulo>)". Até a versão anterior, a ordem era a de texto dos rótulos (1, 10,
+11, 2...), o `--thematic-k` tinha padrão 3, as categorias de um estudo de
+alimentação em oncologia pediátrica vinham fixas no código, a falha da CHD
+sumia sem aviso e contava como critério cumprido, e o JSON chamava a combinada
+de `saturacao_lexical_cronologica`.
+
 ## Atalho: pipeline completo num comando
 
 ```
@@ -546,7 +733,9 @@ ela foi pulada.
 Depois da checagem, o comando roda todas as etapas e gera
 `output/ESTUDO/report.html` (relatório único com as figuras embutidas). A
 opção `--selecao iramuteq` passa ao `run_chd.py` e troca as classes de
-`--n-classes` pela seleção do IRaMuTeQ. Cada
+`--n-classes` pela seleção do IRaMuTeQ. A opção `--text-column` passa ao
+`run_prepare.py` a coluna de texto das planilhas, e `--stopwords`, `--synonyms`
+e `--expressions` passam à preparação e à checagem. Cada
 etapa que falhar é registrada em `ESTUDO/logs/` e o
 fluxo continua. Se alguma etapa falhou, o comando termina com código 1. A
 distância de Labbé exige uma variável de grupo no metadata com pelo menos dois
@@ -556,9 +745,9 @@ cruzamento com o `CHD.R`.
 Sem o `Rscript` no `PATH`, a CHD, a AFC com especificidades, a similitude e a
 LDA rodam só em Python. Os arquivos de comparação dessas etapas
 (`comparison.json` na CHD e `*_comparison.json` nas demais) saem sem o lado R,
-e o campo `r_reference` da CHD fica `null`. As emoções dependem do R e terminam
-com mensagem de falha. A distância de Labbé roda em Python e não depende do
-R. O `report.html` é gerado mesmo assim, e o comando termina com código 1. No
+e o campo `r_reference` da CHD fica `null`. As emoções dependem do R para
+exportar o léxico NRC e terminam com "ERRO: ..." no stderr e código 3. A
+distância de Labbé roda em Python e não depende do R. O `report.html` é gerado mesmo assim, e o comando termina com código 1. No
 `corpus_synth`, com `LABIIALEX_RSCRIPTS` definida e sem `--kwic`, o resumo
 final mostra 12 de 13 etapas com sucesso (falha `emocoes`). O `run_doctor.py`
 acusa esse caso antes da análise. Para ter o lado R, instale o R (ver Instalação) e
@@ -583,8 +772,8 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3` e `wordtree_<termo>_<direção>`. |
-| `kwic/manifesto_kwic_<termo>.json` | Um por termo do `run_kwic.py`, com o termo escrito como nome de arquivo. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3` e `wordtree_<termo>_<direção>`, com o termo em NFC. |
+| `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
 manifesto não puder ser gravado ou um arquivo não puder ser lido para o hash, a
@@ -593,8 +782,9 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
 
 - `etapa` e `parametros`: os parâmetros efetivos, ou seja, os da linha de
   comando depois dos padrões. Caminhos de entrada e de saída não entram. Os
-  rótulos de `--drop-speakers` também não, porque podem ser nomes de pessoas:
-  o manifesto guarda só a quantidade e o SHA-256 da lista.
+  rótulos de `--drop-speakers` e os de grupo do `--ordem` da saturação também
+  não, porque podem ser nomes de pessoas: o manifesto guarda só a quantidade e
+  o SHA-256 da lista.
 - `commit` e `commit_sujo`: o `git rev-parse HEAD` da pasta do pipeline e se há
   arquivo versionado alterado. Fora de um clone, os dois ficam `null`.
   `versao_pipeline` fica `null` até o pipeline ter número de versão.
@@ -659,6 +849,18 @@ dicionário em uso. O `checagem_ambiente.json` não muda com o aviso.
 O `report.html` ganha uma linha, logo depois da linha da checagem, que aponta
 os manifestos e traz o hash normalizado do `lexique` da preparação.
 
+### Aviso quando o corpus muda
+
+A preparação grava no `prepared.json` o SHA-256 de cada arquivo do corpus
+(`corpus_sha256`) e a coluna de texto das planilhas (`text_column`, `null` na
+escolha automática). KWIC, sentimento, LDA, emoções e complementares releem o
+corpus e comparam os hashes. Se um arquivo foi alterado, acrescentado ou
+removido depois da preparação, a etapa escreve uma linha `>>> AVISO` com os
+nomes dos arquivos e segue com o corpus de agora. As etapas que só leem a
+matriz (CHD, AFC, similitude) seguem com o corpus da preparação. Para tirar o
+aviso, refaça a preparação. Pasta preparada por versão anterior, sem os
+hashes, não gera aviso.
+
 ## Anonimização
 
 Marcadores de anonimização devem começar com `anon` e conter só letras (ex.:
@@ -694,7 +896,11 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
 - Distância de Labbé: igual, bit a bit, ao `distance-labbe.R` do IRaMuTeQ
   0.8a7 no fixture `tests/fixtures/labbe` e no corpus sintético (R 4.4.3).
-- Sentimento: negação corrigida ("não bom" → negativo).
+- Emoções: contagem igual à de um script R independente
+  (`r/emotions_count_reference.R`, léxico do syuzhet 1.0.7) no fixture
+  acentuado `tests/fixtures/emocoes`, com e sem o R instalado.
+- Sentimento: negação corrigida ("não bom" → negativo), parando na vírgula e
+  nos dois-pontos.
 
 ## Testes
 
@@ -746,7 +952,9 @@ aparecem como pulados quando o pacote falta.
   com o texto.
 - O prefixo de anonimização não descarta mais palavras do léxico
   ("anonimato").
-- Classificação ativo/suplementar robusta (conjunção `conj`/`con` não vaza mais).
+- Classe fora do `key.cfg` com a chave 0 do IRaMuTeQ 0.8a7, nem ativa nem
+  suplementar, no lugar do antigo fallback por família (ver "Estado ativo ou
+  suplementar pelo lema (Parte 1)").
 - Estado ativo ou suplementar decidido pelo lema, pela classe da primeira forma
   dele no corpus, como no IRaMuTeQ 0.8a7 (ver "Estado ativo ou suplementar
   pelo lema (Parte 1)"). Antes, cada forma tinha o estado da própria classe.
@@ -759,6 +967,12 @@ aparecem como pulados quando o pacote falta.
   (o trecho do `simi.R` com `ncol` é código morto), e matriz binarizada.
 - Sentimento: tratamento de negação; léxico embutido e editável (sem download
   remoto não verificado).
+- Emoções: a contagem saiu do `get_nrc_sentiment` do syuzhet, que perdia as
+  palavras acentuadas, e passou ao Python, por ocorrência e com casamento
+  exato com acento (ver "Emoções (léxico NRC)").
+- Emoções: o léxico NRC ganha a grafia brasileira vigente de 24 entradas
+  escritas antes do Acordo Ortográfico de 1990 ou em português lusitano, e as
+  5 lusitanas saem do casamento (ver "Emoções (léxico NRC)").
 - Segmentação em UCEs com o corte do IRaMuTeQ (ver "Segmentação em UCEs
   (Parte 1)"). Antes, as sentenças se juntavam até passar de `--uce-size` tokens, sem
   teto, e texto sem pontuação virava uma UCE só.
@@ -792,8 +1006,10 @@ com várias palavras sem número e dois-pontos (fala relatada, ou rótulo como
 As correções das expressões do léxico mudam só corpus em outro idioma
 (`--lang` diferente de `pt`). O estado pelo lema não muda o resultado com o
 dicionário padrão, salvo a forma fora do dicionário com a grafia de um dos 5
-lemas listados na seção dele. Para reproduzir uma análise anterior, rode o
-commit em que ela foi feita.
+lemas listados na seção dele. A chave 0 da classe fora do `key.cfg` tira da
+análise as 35 formas da classe `adj ` do dicionário padrão, e muda o resultado
+só de corpus que tenha uma delas (o `corpus_synth` não tem). Para reproduzir uma
+análise anterior, rode o commit em que ela foi feita.
 
 ## Limitações conhecidas (ler antes de publicar)
 
@@ -817,8 +1033,15 @@ commit em que ela foi feita.
   `k`.
 - A **LDA é estocástica** e sensível ao tamanho do documento; rode várias
   sementes e compare. A baixa concordância Python x R é um alerta de instabilidade.
+  Desde o pareamento um a um, o Jaccard e a estabilidade ficam iguais ou menores
+  que os das rodadas anteriores, e os dois números não se comparam entre versões.
 - O **sentimento** é um baseline lexical, não validado clinicamente; amplie o
   léxico ao seu domínio com `--lexicon`.
+- As **emoções** usam o NRC traduzido automaticamente para o português. Palavra
+  escrita sem acento no corpus ("remedio") ou com grafia diferente da do
+  léxico não casa. A exceção são as 24 entradas da tabela de variantes do
+  Acordo de 1990 ("diarreia" casa como "diarréia"). Entradas multipalavra do NRC
+  ficam fora. Confira os casamentos no `emotions_auditoria_tokens.csv`.
 - A **tokenização** separa palavras no hífen e no apóstrofo, como o IRaMuTeQ.
   "pós-operatório" vira "pós" (lematizado como "pó") e "operatório". Para
   manter um termo composto, liste-o no arquivo de `--expressions`

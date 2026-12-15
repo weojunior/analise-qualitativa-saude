@@ -1,0 +1,414 @@
+# Requisitos: RNF-01, RNF-06, RN-11, RNF-08, RN-16
+"""Testes do run_lda.py: LDA do sklearn, cruzamento com o R e estabilidade.
+
+O R é trocado por uma função que grava os tópicos esperados, e o sklearn roda
+de verdade sobre o ``corpus_synth`` preparado (fixture ``preparada``), exceto
+no teste da estabilidade, que troca a LDA por uma com componentes fixos.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+pytest.importorskip("sklearn")
+from scipy.optimize import linear_sum_assignment  # noqa: E402
+
+import run_lda  # noqa: E402
+
+#: Processo do R que falhou: código 127 do shell e nenhuma saída gravada.
+R_AUSENTE = subprocess.CompletedProcess(
+    ["Rscript"], 127, "", "Rscript não encontrado no PATH.")
+#: Argumentos da LDA nos testes: poucos tópicos, no nível da UCE.
+BASE_ARGS = ("--level", "uce", "--n-terms", "10")
+
+
+def _topics(path: Path, name: str) -> dict[int, list[str]]:
+    """Formas de cada tópico de um CSV de tópicos (``topico``, ``forma``)."""
+    frame = pd.read_csv(path / name, sep=";")
+    return {int(t): g["forma"].astype(str).tolist()
+            for t, g in frame.groupby("topico")}
+
+
+def _write_r_topics(out: Path, topics: dict[int, list[str]]) -> None:
+    rows = [{"topico": t, "rank": i + 1, "forma": w}
+            for t, words in topics.items() for i, w in enumerate(words)]
+    pd.DataFrame(rows).to_csv(out, sep=";", index=False, encoding="utf-8")
+
+
+def _r_igual_ao_python(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R falso que devolve os mesmos tópicos que o sklearn gravou."""
+
+    def falso(
+        _script: Path, _counts: Path, _k: str, out: Path, *_rest: str,
+    ) -> object:
+        _write_r_topics(Path(out), _topics(Path(out).parent, "lda_topics_py.csv"))
+        return subprocess.CompletedProcess(["Rscript"], 0, "ok", "")
+
+    monkeypatch.setattr(run_lda, "run_rscript", falso)
+
+
+def _comparison(prepared: Path) -> dict:
+    return json.loads(
+        (prepared / "lda" / "lda_comparison.json").read_text(encoding="utf-8"))
+
+
+# ------------------------------------------------------ caracterização
+
+
+def test_main_writes_the_topics_of_sklearn_with_rank_and_weight(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert
+    frame = pd.read_csv(preparada / "lda" / "lda_topics_py.csv", sep=";")
+    assert code == 0
+    assert list(frame.columns) == ["topico", "rank", "forma", "peso"]
+    assert sorted(frame["topico"].unique()) == [1, 2, 3]
+    assert len(frame) == 3 * 10
+    assert frame.groupby("topico")["rank"].apply(list).tolist() == [
+        list(range(1, 11))] * 3
+
+
+def test_main_n_terms_sets_the_number_of_forms_per_topic(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "2", "--level", "uce",
+          "--n-terms", "4")
+
+    # Assert
+    topics = _topics(preparada / "lda", "lda_topics_py.csv")
+    assert {t: len(words) for t, words in topics.items()} == {1: 4, 2: 4}
+
+
+def test_main_writes_the_dominant_topic_of_each_document(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert
+    frame = pd.read_csv(preparada / "lda" / "lda_doc_topics.csv", sep=";")
+    assert list(frame.columns) == ["doc_id", "topico_dominante"]
+    assert set(frame["topico_dominante"]) <= {1, 2, 3}
+    assert frame["doc_id"].is_unique
+
+
+def test_main_without_r_writes_the_comparison_without_the_jaccard(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert
+    comparison = _comparison(preparada)
+    assert code == 0
+    assert comparison["k"] == 3
+    assert comparison["level"] == "uce"
+    assert comparison["n_docs"] > 0
+    assert "mean_topic_top_terms_jaccard" not in comparison
+    assert "Rscript não encontrado" in capsys.readouterr().out
+
+
+def test_main_with_the_same_topics_in_r_gives_jaccard_one(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _r_igual_ao_python(monkeypatch)
+
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert
+    assert _comparison(preparada)["mean_topic_top_terms_jaccard"] == 1.0
+
+
+def test_main_stability_option_adds_the_stability_between_seeds(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", "--stability",
+          *BASE_ARGS)
+
+    # Assert
+    stability = _comparison(preparada)["topic_stability_jaccard"]
+    assert 0.0 <= stability <= 1.0
+
+
+def test_main_repeats_the_topics_with_the_same_seed(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas com a mesma semente gravam os mesmos tópicos."""
+    # Arrange
+    args = ("--prepared", str(preparada), "--k", "3", "--seed", "7", *BASE_ARGS)
+    rodar(run_lda, *args)
+    first = (preparada / "lda" / "lda_topics_py.csv").read_bytes()
+
+    # Act
+    rodar(run_lda, *args)
+
+    # Assert
+    assert (preparada / "lda" / "lda_topics_py.csv").read_bytes() == first
+
+
+# ---------------------------------------- D3: saída do R de uma rodada anterior
+
+
+def test_main_second_run_without_r_does_not_reuse_the_old_r_topics(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: a 1ª rodada (k=3) tem o R, e na 2ª (k=4) o R falha sem gravar
+    _r_igual_ao_python(monkeypatch)
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+    capsys.readouterr()
+    monkeypatch.setattr(run_lda, "run_rscript", lambda *args: R_AUSENTE)
+
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "4", *BASE_ARGS)
+
+    # Assert
+    assert _comparison(preparada)["k"] == 4
+    assert "mean_topic_top_terms_jaccard" not in _comparison(preparada)
+    assert "Tópicos (R / topicmodels)" not in capsys.readouterr().out
+
+
+# ------------------------------------------- D4: pareamento um a um dos tópicos
+
+
+def _jaccard_matrix(
+    left: dict[int, list[str]], right: dict[int, list[str]],
+) -> np.ndarray:
+    return np.array([[len(set(a) & set(b)) / len(set(a) | set(b))
+                      for b in right.values()] for a in left.values()])
+
+
+def test_main_jaccard_python_x_r_pairs_the_topics_one_to_one(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-16 O Jaccard Python x R pareia os tópicos um a um."""
+    # Arrange: R1 = P1, R2 = metade de P2 e metade de P3, R3 sem sobreposição
+    def falso(
+        _script: Path, _counts: Path, _k: str, out: Path, *_rest: str,
+    ) -> object:
+        py = _topics(Path(out).parent, "lda_topics_py.csv")
+        _write_r_topics(Path(out), {
+            1: py[1], 2: py[2][:5] + py[3][:5],
+            3: [f"zzz{i}" for i in range(10)],
+        })
+        return subprocess.CompletedProcess(["Rscript"], 0, "ok", "")
+
+    monkeypatch.setattr(run_lda, "run_rscript", falso)
+
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert
+    lda_dir = preparada / "lda"
+    matrix = _jaccard_matrix(_topics(lda_dir, "lda_topics_py.csv"),
+                             _topics(lda_dir, "lda_topics_r.csv"))
+    rows, cols = linear_sum_assignment(-matrix)
+    paired = round(float(matrix[rows, cols].mean()), 4)
+    assert paired < round(float(matrix.max(axis=1).mean()), 4)
+    assert _comparison(preparada)["mean_topic_top_terms_jaccard"] == paired
+
+
+def test_parear_topicos_does_not_reuse_a_topic_of_the_other_side() -> None:
+    """RN-16 Cada tópico casa com no máximo um tópico do outro lado."""
+    # Arrange: os dois tópicos da esquerda casam melhor com o mesmo da direita
+    esquerda = [{"a", "b"}, {"a", "c"}]
+    direita = [{"a", "b", "c"}, {"x", "y"}]
+
+    # Act
+    media, pares = run_lda.parear_topicos(esquerda, direita)
+
+    # Assert
+    assert sorted(j for _, j, _ in pares) == [0, 1]
+    assert media == pytest.approx((2 / 3 + 0.0) / 2)
+
+
+@pytest.mark.parametrize(
+    ("esquerda", "direita", "esperado"),
+    [
+        pytest.param([{"a"}, {"b"}, {"c"}], [{"a"}, {"b"}], 2 / 3,
+                     id="esquerda-maior"),
+        pytest.param([{"a"}], [{"a"}, {"b"}], 1 / 2, id="direita-maior"),
+    ],
+)
+def test_parear_topicos_with_different_sizes_counts_the_unpaired_as_zero(
+    esquerda: list[set[str]], direita: list[set[str]], esperado: float,
+) -> None:
+    """RN-16 O tópico sem par conta 0 na média."""
+    # Arrange: feito pelos parâmetros
+
+    # Act
+    media, pares = run_lda.parear_topicos(esquerda, direita)
+
+    # Assert
+    assert len(pares) == min(len(esquerda), len(direita))
+    assert media == pytest.approx(esperado)
+
+
+def test_parear_topicos_without_topics_returns_zero() -> None:
+    """RN-16 Sem tópicos, o Jaccard médio é 0."""
+    # Arrange
+    esquerda: list[set[str]] = []
+
+    # Act
+    media, pares = run_lda.parear_topicos(esquerda, [])
+
+    # Assert
+    assert (media, pares) == (0.0, [])
+
+
+class _LdaComComponentesFixos:
+    """LDA falsa: a semente 0 devolve os tópicos de referência e as outras, outros.
+
+    Nos tópicos de referência (sementes 0), as formas 0 e 1 definem o tópico 1 e
+    as formas 2 e 3 o tópico 2. Nas demais sementes, o tópico 1 traz as formas 0
+    e 2, e o tópico 2 só formas que não estão na referência.
+    """
+
+    def __init__(
+        self, n_components: int, random_state: int, **_kwargs: object,
+    ) -> None:
+        self.n_components = n_components
+        self.random_state = random_state
+
+    def _components(self, n_forms: int) -> np.ndarray:
+        weights = np.zeros((self.n_components, n_forms))
+        if self.random_state == 0:
+            tops = [(0, 1), (2, 3)]
+        else:
+            tops = [(0, 2), (8, 9)]
+        for topic, (first, second) in enumerate(tops):
+            weights[topic, first], weights[topic, second] = 2.0, 1.0
+        return weights
+
+    def fit(self, counts: np.ndarray) -> _LdaComComponentesFixos:
+        self.components_ = self._components(counts.shape[1])
+        return self
+
+    def fit_transform(self, counts: np.ndarray) -> np.ndarray:
+        self.fit(counts)
+        return np.full((counts.shape[0], self.n_components), 0.5)
+
+
+def test_main_stability_between_seeds_pairs_the_topics_one_to_one(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-16 A estabilidade entre sementes pareia os tópicos um a um."""
+    # Arrange: dois tópicos de referência casam melhor com o mesmo tópico novo
+    monkeypatch.setattr(
+        "sklearn.decomposition.LatentDirichletAllocation", _LdaComComponentesFixos)
+
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "2", "--n-terms", "2",
+          "--level", "uce", "--stability")
+
+    # Assert: pareados um a um, os tópicos dão (1/3 + 0) / 2 em cada semente
+    assert _comparison(preparada)["topic_stability_jaccard"] == pytest.approx(
+        1 / 6, abs=1e-4)
+
+
+# ------------------------------------ D3: k-tuning de uma rodada anterior
+
+
+def _r_com_ktuning(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R falso: tópicos iguais aos do Python e métricas do ldatuning."""
+
+    def falso(script: Path, *args: object) -> object:
+        if Path(script).name == "lda_ktuning.R":
+            _counts, k_min, k_max, out, *_rest = args
+            ks = range(int(k_min), int(k_max) + 1)
+            pd.DataFrame({
+                "topics": list(ks),
+                "Griffiths2004": [float(k) for k in ks],
+                "CaoJuan2009": [1.0 / k for k in ks],
+                "Arun2010": [1.0 / k for k in ks],
+                "Deveaud2014": [float(k) for k in ks],
+            }).to_csv(out, sep=";", index=False)
+            return subprocess.CompletedProcess(["Rscript"], 0, "ok", "")
+        _counts, _k, out, *_rest = args
+        _write_r_topics(Path(out), _topics(Path(out).parent, "lda_topics_py.csv"))
+        return subprocess.CompletedProcess(["Rscript"], 0, "ok", "")
+
+    monkeypatch.setattr(run_lda, "run_rscript", falso)
+
+
+def test_main_second_ktuning_run_without_r_does_not_reuse_the_old_metrics(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: a 1ª rodada grava o k-tuning, e na 2ª o R falha sem gravar
+    ktuning = ("--ktuning", "--k-min", "2", "--k-max", "4")
+    _r_com_ktuning(monkeypatch)
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS, *ktuning)
+    assert "ktuning" in _comparison(preparada)
+    monkeypatch.setattr(run_lda, "run_rscript", lambda *args: R_AUSENTE)
+
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS,
+                 *ktuning)
+
+    # Assert
+    assert code == 0
+    assert "ktuning" not in _comparison(preparada)
+    assert not (preparada / "lda" / "lda_ktuning.csv").exists()
+    assert not (preparada / "lda" / "lda_ktuning.png").exists()
+
+
+def test_main_ignores_the_r_output_when_the_r_exits_with_error(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: o R grava o CSV e sai com código 1
+    def falso(_script: Path, _counts: Path, _k: str, out: Path, *_rest: str) -> object:
+        _write_r_topics(Path(out), _topics(Path(out).parent, "lda_topics_py.csv"))
+        return subprocess.CompletedProcess(["Rscript"], 1, "", "erro no R")
+
+    monkeypatch.setattr(run_lda, "run_rscript", falso)
+
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert
+    assert code == 0
+    assert "mean_topic_top_terms_jaccard" not in _comparison(preparada)
+    assert "Tópicos (R / topicmodels)" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("opcao", "valor"),
+    [("--k", "0"), ("--n-terms", "0"), ("--seed", "-1"),
+     ("--k-min", "0"), ("--k-max", "abc")],
+)
+def test_main_with_invalid_number_stops_at_argparse(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], opcao: str, valor: str,
+) -> None:
+    """RNF-08 número fora do intervalo para no argparse, com código 2."""
+    # Arrange
+    monkeypatch.setattr(sys, "argv", [
+        "run_lda.py", "--prepared", str(tmp_path / "nao_existe"), opcao, valor,
+    ])
+
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        run_lda.main()
+
+    # Assert
+    err = capsys.readouterr().err
+    assert stop.value.code == 2
+    assert opcao in err
+    assert "Traceback" not in err

@@ -29,3 +29,20 @@ class LabbeError(PipelineError):
 
 class ManifestoError(PipelineError):
     """Falha ao ler um arquivo para o hash ou ao gravar o manifesto da rodada."""
+
+
+class EmotionsError(PipelineError):
+    """Falha nas emoções NRC (léxico exportado ausente, ilegível ou inválido)."""
+
+
+class RscriptError(PipelineError):
+    """Falha do R: código de saída diferente de zero ou saída esperada ausente."""
+
+
+class ConfigError(PipelineError):
+    """Arquivo de configuração ou argumento inválido (ausente, RTF, não UTF-8)."""
+
+
+#: Código de saída do ``main()`` de cada script quando a execução para numa
+#: ``PipelineError``. A mensagem sai no stderr, com "ERRO: ...", sem traceback.
+EXIT_PIPELINE_ERROR: int = 2

@@ -6,20 +6,33 @@ Operam sobre o corpus já importado (UCIs/UCEs) e/ou a matriz preparada.
 
 from __future__ import annotations
 
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 
 import numpy as np
 
-from .corpus import Uce
+from .corpus import Uce, text_tokens
 from .lexique import Lexique
 from .preprocess import Preprocessor
-from .tokenize import normalize_text, tokenize
 
 
 # --------------------------------------------------------------- n-gramas
 def ngram_counts(uces: list[Uce], n: int = 2) -> Counter:
-    """Conta n-gramas de formas ATIVAS (na ordem do texto), por UCE."""
+    """Conta n-gramas de formas ATIVAS (na ordem do texto), por UCE.
+
+    Args:
+        uces: UCEs com os lemas ativos na ordem do texto.
+        n: Tamanho do n-grama, a partir de 1.
+
+    Returns:
+        Contagem de cada n-grama (tupla de lemas).
+
+    Raises:
+        ValueError: se ``n`` é menor que 1.
+    """
+    if n < 1:
+        raise ValueError(f"n deve ser maior ou igual a 1: {n}")
     counter: Counter = Counter()
     for uce in uces:
         seq = uce.active_lemmas
@@ -29,6 +42,10 @@ def ngram_counts(uces: list[Uce], n: int = 2) -> Counter:
 
 
 # ------------------------------------------------------------- árvore de palavras
+#: Direções aceitas pela árvore de palavras.
+WORD_TREE_DIRECTIONS: tuple[str, ...] = ("right", "left")
+
+
 @dataclass
 class WordTreeNode:
     word: str
@@ -40,13 +57,36 @@ def word_tree(
     ucis, processor: "Preprocessor | Lexique", query: str,
     direction: str = "right", depth: int = 2
 ) -> WordTreeNode:
-    """Árvore de palavras: o que segue (right) ou precede (left) a palavra-chave."""
+    """Árvore de palavras: o que segue (right) ou precede (left) a palavra-chave.
+
+    O texto e a consulta passam pelas expressões do estudo, como na matriz
+    (``corpus.text_tokens`` e ``Preprocessor.query_form``), e a expressão é um
+    token só na árvore.
+
+    Args:
+        ucis: Documentos do corpus.
+        processor: Léxico ou pré-processador que dá o lema de cada token.
+        query: Palavra-chave ou expressão (com espaço ou sublinhado), casada
+            pelo lema.
+        direction: ``right`` (o que segue) ou ``left`` (o que precede).
+        depth: Quantos tokens a árvore desce a partir da palavra-chave.
+
+    Returns:
+        A raiz da árvore, com a contagem de cada ramo.
+
+    Raises:
+        ValueError: se a direção não é ``right`` nem ``left``.
+    """
+    if direction not in WORD_TREE_DIRECTIONS:
+        raise ValueError(
+            f"direção desconhecida {direction!r}; use uma de {WORD_TREE_DIRECTIONS}"
+        )
     pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
-    target = pre.lemma(normalize_text(query).lower().strip())
+    target = pre.lemma(pre.query_form(query))
     root = WordTreeNode(word=query, count=0)
     step = 1 if direction == "right" else -1
     for uci in ucis:
-        tokens = tokenize(uci.text)
+        tokens = text_tokens(uci.text, pre)
         lemmas = [pre.lemma(t) for t in tokens]
         for pos, lemma in enumerate(lemmas):
             if lemma != target:
@@ -77,15 +117,43 @@ def render_word_tree(node: WordTreeNode, indent: int = 0) -> list[str]:
 
 
 # ----------------------------------------------------------------- heatmap
+#: Forma normal da comparação alfabética das formas do heatmap.
+HEATMAP_SORT_FORM: str = "NFC"
+
+
+def _chave_alfabetica(form: str) -> str:
+    """Chave de ordem alfabética de uma forma: a ``str`` em NFC."""
+    return unicodedata.normalize(HEATMAP_SORT_FORM, form)
+
+
 def form_class_proportions(
     dtm: np.ndarray, assignments: np.ndarray, forms: list[str],
     n_classes: int, top: int = 30
 ) -> tuple[np.ndarray, list[str], list[str]]:
-    """Proporção de UCEs de cada classe que contêm cada forma (top formas)."""
+    """Proporção de UCEs de cada classe que contêm cada forma (top formas).
+
+    As ``top`` formas presentes em mais UCEs entram no heatmap. No empate da
+    frequência, decide a forma em ordem alfabética (comparação de ``str`` em
+    NFC), e não a posição da coluna. As linhas saem em ordem alfabética, pela
+    mesma comparação.
+
+    Args:
+        dtm: Matriz UCE x formas.
+        assignments: Classe de cada UCE, de 1 a ``n_classes``.
+        forms: Forma de cada coluna da matriz.
+        n_classes: Número de classes.
+        top: Quantas formas entram no heatmap.
+
+    Returns:
+        A matriz forma x classe com a proporção de UCEs da classe que contêm
+        a forma, as formas das linhas e os rótulos das colunas.
+    """
     present = (dtm > 0).astype(float)
     freq = present.sum(axis=0)
-    top_idx = np.argsort(freq)[::-1][:top]
-    top_idx = top_idx[np.argsort([forms[i] for i in top_idx])]  # ordem alfabética
+    ordem = sorted(range(len(forms)),
+                   key=lambda i: (-freq[i], _chave_alfabetica(forms[i])))
+    escolhidas = sorted(ordem[:top], key=lambda i: _chave_alfabetica(forms[i]))
+    top_idx = np.array(escolhidas, dtype=int)
     rows = [forms[i] for i in top_idx]
     cols = [f"classe{c}" for c in range(1, n_classes + 1)]
     mat = np.zeros((len(rows), n_classes))

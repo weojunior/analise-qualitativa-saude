@@ -32,6 +32,11 @@ conferir.
 $PY run_doctor.py --corpus meu_corpus --out output/estudo
 ```
 
+Se o estudo usa stopwords, sinônimos ou expressões próprios, passe os arquivos
+também ao diagnóstico (`--stopwords`, `--synonyms`, `--expressions`). Arquivo
+em RTF (o formato do TextEdit) ou fora do UTF-8 dá FALHA e para a preparação.
+Crie esses arquivos no VS Code ou no `nano`.
+
 Resolva as linhas FALHA antes de seguir. Um AVISO não impede a análise, mas
 indica uma etapa que roda sem a referência R ou com um recurso a menos. Os
 detalhes estão no README, na seção "Conferir o ambiente antes de analisar".
@@ -155,7 +160,7 @@ padrão 3), `--no-adverbs` (advérbios como suplementares), `--synonyms arq.csv`
 `--keep-all-speakers` (não filtrar turnos, ver adaptação adiante).
 As formas de um ciclo de sinônimos (medicamento→remédio→medicamento) ficam
 separadas. O `run_doctor.py` e a checagem do `run_all.py` avisam quando o
-`config_med/synonyms.csv` tem um.
+`config_med/synonyms.csv` ou o arquivo de `--synonyms` tem um.
 
 ### Qual dicionário foi usado
 
@@ -187,8 +192,9 @@ README.
 Com outro dicionário, a ordem dos documentos pode decidir o estado de um lema
 misto. As stopwords, os sinônimos, as expressões e as opções `--no-adverbs` e
 `--unknown-supplementary` continuam valendo por forma, antes do estado do lema.
-As classes que faltam no `key.cfg` seguem a família da classe, e não ficam fora
-da análise como no IRaMuTeQ. Os detalhes estão no README, seção "Estado ativo
+As classes que faltam no `key.cfg` ficam fora da análise, como no IRaMuTeQ
+(chave 0, nem ativa nem suplementar). No dicionário padrão isso tira 35 formas
+da classe `adj ` (com espaço no fim), que antes eram ativas. Os detalhes estão no README, seção "Estado ativo
 ou suplementar pelo lema (Parte 1)".
 
 ## Passo 3. Rodar a análise
@@ -226,8 +232,12 @@ $PY run_extras.py    --prepared output/ESTUDO --what ngrams --n 2
 $PY run_extras.py    --prepared output/ESTUDO --what wordtree --query PALAVRA
 $PY run_extras.py    --prepared output/ESTUDO --what heatmap
 $PY run_extras.py    --prepared output/ESTUDO --what yake --n 3
+$PY run_saturation.py --prepared output/ESTUDO --variavel grupo
 $PY report.py        --prepared output/ESTUDO
 ```
+
+O `run_saturation.py` fica fora do comando único e do `report.html`. Ver
+"Saturação lexical" no passo 5.
 
 ## Passo 4. Escolher o número de classes da CHD
 
@@ -276,9 +286,90 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   entre rodadas na mesma máquina, sem garantia entre máquinas). O layout é o
   ForceAtlas2 com gravidade na forma da forte (força proporcional à distância do
   nó ao centro), e não a gravidade comum do Gephi.
-- LDA: tópicos no terminal e em `lda/`.
-- KWIC: `kwic/kwic_<palavra>.csv` (contextos de uso).
-- Emoções: `emotions/`. Complementares: `extras/`.
+- LDA: tópicos no terminal e em `lda/`. O Jaccard Python x R e a estabilidade
+  entre sementes pareiam os tópicos um a um e ficam iguais ou menores que os de
+  rodadas feitas antes dessa correção.
+- KWIC: `kwic/kwic_<palavra>_<modo>.csv` (contextos de uso), com a palavra em
+  NFC e o modo `lemma` ou `exact`. Uma variável do corpus com o nome de uma
+  coluna do KWIC sai como `var_<nome>`. KWIC, árvore de palavras e sentimento
+  usam as expressões do estudo como a matriz: "plano de saúde" acha a
+  expressão, e "plano" não conta as ocorrências de dentro dela.
+- Sentimento: `sentiment/`. A negação para na vírgula e nos dois-pontos. No
+  `--lexicon`, a polaridade do usuário substitui a da semente (`neu` tira o
+  termo do léxico), e com o termo repetido vale a última linha.
+- Emoções: `emotions/`. O R só exporta o léxico NRC em português do syuzhet
+  1.0.7, e a contagem é do Python, por ocorrência: cada token que casa soma 1
+  em cada emoção da entrada, e a palavra repetida conta de novo. O casamento é
+  exato, com acento ("esperança" casa, "forca" não vira "força"). Linhas
+  repetidas do léxico e entradas com espaço ou hífen ("café da manhã") ficam
+  fora, e as partes delas casam sozinhas. O léxico ganha a grafia brasileira
+  vigente de 19 entradas escritas antes do Acordo Ortográfico de 1990
+  ("diarreia" casa como "diarréia"), e 5 grafias lusitanas saem do casamento,
+  trocadas pela brasileira ("vômitos" no lugar de "vómitos"). O
+  `emotions_per_doc.csv` traz `n_tokens` e `n_casados`, o
+  `emotions_auditoria_tokens.csv` traz cada token com os sentimentos casados e,
+  na coluna `variante_de`, a entrada original do token que casou por variante,
+  e o `emotions.json` traz a versão do syuzhet, os totais do léxico e as
+  contagens das variantes. O README, seção "Emoções (léxico NRC)", detalha.
+- O `emotions_auditoria_tokens.csv` traz o texto do corpus, token a token.
+  Ele fica só na pasta de saída. Não o envie a repositório, a anexo público
+  nem a coautor fora da equipe autorizada, e retire-o antes de compartilhar a
+  pasta `emotions/`.
+- Complementares: `extras/`.
+
+### Saturação lexical
+
+O `run_saturation.py` acumula um grupo por passo, na ordem natural dos rótulos
+(1, 2, ..., 10) ou na ordem dada por `--ordem`, e diz após quantos grupos
+acumulados o vocabulário, a CHD e as formas características se estabilizam. O
+grupo é a variável `--variavel` (padrão `grupo`). Sem ela no corpus, o script
+avisa e usa cada documento como grupo.
+
+A saturação temática e as categorias são do estudo e não têm padrão. Informe a
+temática com `--thematic-k` (número de grupos acumulados em que a equipe a
+declarou) e as categorias com `--categorias`, num arquivo de texto puro com as
+colunas `categoria` e `semente`. Grave o arquivo no VS Code ou no nano, nunca
+no TextEdit. Exemplo, com as sementes do estudo de alimentação em oncologia
+pediátrica que o script trazia fixas até a versão anterior:
+
+```
+categoria;semente
+alimentacao;comer
+alimentacao;comida
+alimentacao;alimentacao
+alimentacao;alimentação
+alimentacao;fruta
+alimentacao;verdura
+alimentacao;legume
+higiene;higiene
+higiene;lavar
+higiene;lava
+higiene;hipoclorito
+higiene;sanitário
+higiene;cru
+sintomas_gi;vomitar
+sintomas_gi;náusea
+sintomas_gi;enjoo
+sintomas_gi;intestino
+sintomas_gi;preso
+sintomas_gi;diarreia
+terapias_sne;sonda
+terapias_sne;suplemento
+terapias_sne;gastrostomia
+```
+
+```
+$PY run_saturation.py --prepared output/ESTUDO --variavel grupo \
+    --categorias categorias.csv --thematic-k 6
+```
+
+As sementes são comparadas como escritas com as formas da matriz, que já são
+lemas. Escreva o lema ("comer", não "comeu"). O exemplo acima reproduz a lista
+antiga como estava, com formas flexionadas como "lava", que não casam com o
+lema. O console lista numa linha `>>> AVISO` as sementes que não aparecem no
+corpus e as que aparecem abaixo do `--min-freq`. Se a CHD falhar num passo,
+o motivo fica na coluna `chd_erro` da tabela, o console avisa, e o passo não
+conta para a saturação estrutural.
 
 ### Estabilidade das comunidades da similitude
 
@@ -346,7 +437,11 @@ sozinho não reproduz a rodada.
 - Cada domínio tem o seu ruído: mantenha uma lista de stopwords por projeto
   (copie `config_med/stopwords.txt` e adapte).
 - Planilhas: aponte a coluna de texto com `--text-column NOME` se a detecção
-  automática não acertar.
+  automática não acertar (no `run_prepare.py` ou no `run_all.py`). A coluna fica
+  no `prepared.json`, e as etapas que releem o corpus usam a mesma.
+- Se um arquivo do corpus mudar depois da preparação, KWIC, sentimento, LDA,
+  emoções e complementares avisam com `>>> AVISO` e o nome do arquivo. Refaça
+  a preparação antes de comparar as etapas.
 - Para comparar grupos, condições ou tempos, registre-os como variáveis no
   `metadata.csv` e use as especificidades.
 
@@ -357,8 +452,12 @@ sozinho não reproduz a rodada.
 - A CHD é sensível ao pré-processamento. Com as UCEs do tamanho do IRaMuTeQ,
   uma lista de stopwords agressiva colapsa a CHD (ver "Stopwords e a CHD" no
   passo 2). Para similitude, nuvem e LDA, uma limpeza mais agressiva ajuda.
-- LDA, emoções e sentimento são exploratórios; emoções pelo léxico NRC são
-  traduzidas automaticamente.
+- LDA, emoções e sentimento são exploratórios. O léxico NRC das emoções foi
+  traduzido automaticamente para o português. Palavra sem acento no corpus
+  ("remedio") ou com grafia diferente da do léxico não casa, salvo as 23 grafias
+  brasileiras da tabela de variantes do Acordo de 1990. Antes de
+  interpretar, confira no `emotions_auditoria_tokens.csv` quais palavras
+  casaram.
 - Em corpora pequenos e homogêneos, espere classes da CHD menos estáveis;
   registre a estabilidade e trate como exploratório.
 - A validação cruzada Python versus R fica em cada `*_comparison.json`.

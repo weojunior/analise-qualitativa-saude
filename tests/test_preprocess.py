@@ -1,4 +1,4 @@
-# Requisitos: RN-11
+# Requisitos: RN-11, RNF-08, RN-15
 """Testes de caracterização do pré-processamento configurável.
 
 O léxico é sintético e fica em memória, porque os dicionários do IRaMuTeQ não
@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from labiialex_pipeline import doctor, preprocess
+from labiialex_pipeline.errors import ConfigError, PipelineError
 from labiialex_pipeline.lexique import Lexique
 from labiialex_pipeline.preprocess import (
     PreprocessConfig,
@@ -106,7 +108,7 @@ def _write(path: Path, content: str) -> Path:
         ("10h e 3x", []),
         ("de repente", ["de_repente"]),
     ],
-    ids=["padrao", "conj-suplementar", "desconhecida-ativa", "hifen", "digito",
+    ids=["padrao", "conj-fora-do-key-cfg", "desconhecida-ativa", "hifen", "digito",
          "expressao-lexico"],
 )
 def test_active_lemmas_default_config(
@@ -389,6 +391,21 @@ def test_load_synonyms_current_behavior(tmp_path: Path, content: str) -> None:
 
     # Assert
     assert synonyms == {"medicamento": "remédio"}
+
+
+def test_ler_pares_de_config_skips_the_header_only_when_it_names_a_column(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a mesma primeira linha, com e sem o nome no cabeçalho
+    path = _write(tmp_path / "pares.csv", "Tema;Semente\nA;b;c\n;x\n")
+
+    # Act
+    com_cabecalho = preprocess.ler_pares_de_config(path, {"semente"})
+    sem_cabecalho = preprocess.ler_pares_de_config(path, {"variante"})
+
+    # Assert
+    assert com_cabecalho == [("a", "b")]
+    assert sem_cabecalho == [("tema", "semente"), ("a", "b")]
 
 
 def test_load_synonyms_empty_file_returns_empty(tmp_path: Path) -> None:
@@ -735,3 +752,95 @@ def test_current_dictionary_has_no_mixed_lemma() -> None:
     assert len(entries) > 0
     assert changed == []
     assert [lemma for lemma, found in states.items() if len(found) > 1] == []
+
+
+# ---------------------------------- D16: arquivo de configuração em formato errado
+
+#: Texto de uma stopword no formato RTF do TextEdit, com a extensão ``.txt``.
+RTF_BYTES = rb"{\rtf1\ansi\deff0 {\fonttbl{\f0 Helvetica;}} \f0 uma\par comida\par }"
+#: Texto com acento gravado em latin-1, que não é UTF-8 válido.
+LATIN1_BYTES = "ação\nachar\n".encode("latin-1")
+
+_LOADERS = {
+    "stopwords": PreprocessConfig.load_stopwords,
+    "synonyms": PreprocessConfig.load_synonyms,
+    "expressions": PreprocessConfig.load_expressions,
+}
+
+
+@pytest.mark.parametrize("loader", sorted(_LOADERS))
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(RTF_BYTES, id="rtf"),
+        pytest.param(LATIN1_BYTES, id="latin1"),
+    ],
+)
+def test_config_loaders_reject_rtf_and_non_utf8_with_a_pipeline_error(
+    tmp_path: Path, loader: str, data: bytes,
+) -> None:
+    """RNF-08 configuração em RTF ou fora do UTF-8 para com erro do pipeline."""
+    # Arrange
+    path = tmp_path / "config.txt"
+    path.write_bytes(data)
+
+    # Act
+    with pytest.raises(PipelineError):
+        _LOADERS[loader](path)
+
+
+@pytest.mark.parametrize("data", [RTF_BYTES, LATIN1_BYTES], ids=["rtf", "latin1"])
+def test_config_loaders_raise_config_error_naming_the_file(
+    tmp_path: Path, data: bytes,
+) -> None:
+    """RNF-08 a ConfigError cita o arquivo."""
+    # Arrange
+    path = tmp_path / "stopwords_do_estudo.txt"
+    path.write_bytes(data)
+
+    # Act / Assert
+    with pytest.raises(ConfigError, match="stopwords_do_estudo.txt"):
+        PreprocessConfig.load_stopwords(path)
+
+
+def test_config_loader_with_missing_file_raises_config_error(tmp_path: Path) -> None:
+    """RNF-08 arquivo de configuração ausente para com ConfigError."""
+    # Act / Assert
+    with pytest.raises(ConfigError, match="nao_existe.txt"):
+        PreprocessConfig.load_expressions(tmp_path / "nao_existe.txt")
+
+
+def test_rtf_magic_matches_doctor() -> None:
+    """A cópia do doctor.py, que não importa o preprocess, não diverge."""
+    # Act / Assert
+    assert preprocess.RTF_MAGIC == doctor.RTF_MAGIC
+
+
+# ------------------------------------------- D13: forma de busca da consulta
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        pytest.param("dor abdominal", "dor_abdominal", id="expressao-do-usuario"),
+        pytest.param("  De Repente ", "de_repente", id="expressao-do-lexique"),
+        pytest.param("dor-abdominal", "dor_abdominal", id="com-hifen"),
+        pytest.param("dor_abdominal", "dor_abdominal", id="com-sublinhado"),
+        pytest.param("Dor", "dor", id="uma-palavra"),
+        pytest.param("dor muito", "dor muito", id="multipalavra-sem-expressao"),
+    ],
+)
+def test_query_form_fuses_only_a_query_that_forms_an_expression(
+    lexique: Lexique, query: str, expected: str,
+) -> None:
+    """RN-15 Só a consulta que forma expressão vira a expressão fundida."""
+    # Arrange
+    processor = Preprocessor(
+        lexique, PreprocessConfig(user_expressions=dict(USER_EXPRESSIONS)),
+    )
+
+    # Act
+    result = processor.query_form(query)
+
+    # Assert
+    assert result == expected

@@ -1,4 +1,4 @@
-# Requisitos: RNF-01
+# Requisitos: RNF-01, RNF-08
 """Testes do run_simi.py: comunidades sem o igraph, GEXF do Gephi e layout.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
@@ -379,3 +379,28 @@ def test_main_with_spring_layout_leaves_convergence_fields_empty(
     assert comparison["layout_iterations"] is None
     assert comparison["layout_converged"] is None
     assert comparison["layout_warning"] is None
+
+
+@pytest.mark.parametrize(
+    ("opcao", "valor"),
+    [("--top", "0"), ("--top", "-5")],
+)
+def test_main_with_invalid_number_stops_at_argparse(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], opcao: str, valor: str,
+) -> None:
+    """RNF-08 número fora do intervalo para no argparse, com código 2."""
+    # Arrange
+    monkeypatch.setattr(sys, "argv", [
+        "run_simi.py", "--prepared", str(tmp_path / "nao_existe"), opcao, valor,
+    ])
+
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        run_simi.main()
+
+    # Assert
+    err = capsys.readouterr().err
+    assert stop.value.code == 2
+    assert opcao in err
+    assert "Traceback" not in err

@@ -988,3 +988,112 @@ def test_run_doctor_without_parity_option_does_not_run_r(
     # Assert
     assert code == 0
     assert "Paridade" not in capsys.readouterr().out
+
+
+# ------------------------- D16: arquivos de configuração do estudo no diagnóstico
+
+#: Texto de uma stopword no formato RTF do TextEdit, com a extensão ``.txt``.
+RTF_BYTES = rb"{\rtf1\ansi\deff0 {\fonttbl{\f0 Helvetica;}} \f0 uma\par comida\par }"
+
+
+def test_run_doctor_parser_accepts_the_config_file_options() -> None:
+    """RNF-05 o diagnóstico aceita os arquivos de configuração do estudo."""
+    # Act
+    args = run_doctor.build_parser().parse_args([
+        "--stopwords", "sw.txt", "--synonyms", "sin.csv",
+        "--expressions", "expr.txt",
+    ])
+
+    # Assert
+    assert (args.stopwords, args.synonyms, args.expressions) == (
+        "sw.txt", "sin.csv", "expr.txt")
+
+
+def test_run_doctor_passes_the_config_files_to_run_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-05 os arquivos do estudo chegam às verificações."""
+    # Arrange
+    received: list[object] = []
+
+    def run_checks(*args: object, **kwargs: object) -> list[Check]:
+        received.extend([*args, *kwargs.values()])
+        return []
+
+    stub = _stub_doctor(0)
+    stub.run_checks = run_checks
+    monkeypatch.setattr(run_doctor, "load_doctor", lambda: stub)
+
+    # Act
+    run_doctor.main([
+        "--stopwords", "sw.txt", "--synonyms", "sin.csv",
+        "--expressions", "expr.txt",
+    ])
+
+    # Assert: afirma pelos valores, não pelos nomes dos parâmetros
+    assert {"sw.txt", "sin.csv", "expr.txt"} <= {str(v) for v in received}
+
+
+def test_run_doctor_fails_on_a_stopwords_file_in_rtf(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-05 stopwords do estudo em RTF dão FALHA."""
+    # Arrange
+    rtf = tmp_path / "stopwords_do_estudo.txt"
+    rtf.write_bytes(RTF_BYTES)
+
+    # Act
+    code = run_doctor.main(["--stopwords", str(rtf)])
+
+    # Assert
+    assert code == 1
+    assert f"{rtf.name} está em RTF" in capsys.readouterr().out
+
+
+def test_run_doctor_warns_about_a_synonym_cycle_in_the_study_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-05 ciclo no arquivo de sinônimos do estudo dá AVISO."""
+    # Arrange
+    synonyms = tmp_path / "sinonimos_do_estudo.csv"
+    synonyms.write_text(
+        "variante,canonico\nmedicamento,remédio\nremédio,medicamento\n",
+        encoding="utf-8")
+
+    # Act
+    run_doctor.main(["--synonyms", str(synonyms)])
+
+    # Assert
+    assert "medicamento → remédio → medicamento" in capsys.readouterr().out
+
+
+def test_check_study_config_fails_on_a_missing_file(tmp_path: Path) -> None:
+    """RNF-05 arquivo do estudo ausente dá FALHA."""
+    # Arrange
+    missing = tmp_path / "expressoes_do_estudo.txt"
+
+    # Act
+    checks = doctor.check_study_config({"expressions": missing})
+
+    # Assert
+    assert [(c.group, c.level) for c in checks] == [
+        (doctor.GROUP_STUDY_CONFIG, Level.FAIL),
+    ]
+    assert "expressoes_do_estudo.txt não encontrado" in checks[0].message
+
+
+def test_check_study_config_looks_for_cycles_only_in_the_synonyms_option(
+    tmp_path: Path,
+) -> None:
+    """RNF-05 o ciclo só é procurado no arquivo de sinônimos."""
+    # Arrange: o mesmo ciclo no arquivo de stopwords não é sinônimo
+    path = tmp_path / "lista.csv"
+    path.write_text("a,b\nb,a\n", encoding="utf-8")
+
+    # Act
+    as_stopwords = doctor.check_study_config({"stopwords": path})
+    as_synonyms = doctor.check_study_config({"synonyms": path})
+
+    # Assert
+    assert [c.level for c in as_stopwords] == [Level.OK]
+    assert [c.level for c in as_synonyms] == [Level.OK, Level.WARN]

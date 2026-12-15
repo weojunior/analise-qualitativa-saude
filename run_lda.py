@@ -4,6 +4,8 @@
 A LDA é estocástica: Python e R usam algoritmos distintos (online/batch vs VEM),
 então não há concordância exata. O cruzamento mede a sobreposição das palavras
 de cada tópico (Jaccard do top-N), validando que ambos recuperam tópicos similares.
+Os tópicos dos dois lados são pareados um a um pelo algoritmo húngaro, e o valor
+gravado é a média dos pares. A estabilidade entre sementes usa o mesmo pareamento.
 
 Uso:
     python run_lda.py --prepared OUT_DIR --k 3 [--level uci] [--n-terms 10]
@@ -13,47 +15,122 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import linear_sum_assignment
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import (  # noqa: E402
     Lexique,
     build_lemma_states,
-    import_directory,
     manifesto,
     segment_uces,
 )
+from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.argtypes import non_negative_int, positive_int  # noqa: E402
+from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
+#: Aviso quando o R falha ou não grava a saída: a etapa segue só com o Python.
+MSG_R_SEM_SAIDA = (
+    ">>> AVISO: o R não gravou {saida} ou terminou com erro (código {codigo}). A "
+    "comparação com o R fica de fora desta rodada."
+)
+
+
+def jaccard(a: set[str], b: set[str]) -> float:
+    """Calcula o índice de Jaccard entre dois conjuntos de formas.
+
+    Args:
+        a: formas de um tópico.
+        b: formas de outro tópico.
+
+    Returns:
+        ``|a & b| / |a | b|``, ou 0 quando os dois conjuntos são vazios.
+    """
+    uniao = a | b
+    return len(a & b) / len(uniao) if uniao else 0.0
+
+
+def parear_topicos(
+    esquerda: list[set[str]], direita: list[set[str]],
+) -> tuple[float, list[tuple[int, int, float]]]:
+    """Pareia os tópicos de dois lados um a um e devolve o Jaccard médio.
+
+    O pareamento maximiza a soma dos Jaccard pelo algoritmo húngaro
+    (``scipy.optimize.linear_sum_assignment``), de modo que cada tópico de um
+    lado casa com no máximo um tópico do outro. Com número de tópicos
+    diferente entre os lados, os tópicos sem par contam como Jaccard 0 e a
+    média é tomada sobre o lado maior, o que nunca infla o valor.
+
+    Args:
+        esquerda: formas de cada tópico do primeiro lado.
+        direita: formas de cada tópico do segundo lado.
+
+    Returns:
+        O Jaccard médio e a lista de pares ``(i, j, jaccard)``, com os índices
+        de cada lado contados a partir de 0, na ordem do lado esquerdo.
+    """
+    total = max(len(esquerda), len(direita))
+    if total == 0:
+        return 0.0, []
+    matriz = np.array([[jaccard(a, b) for b in direita] for a in esquerda],
+                      dtype=float).reshape(len(esquerda), len(direita))
+    linhas, colunas = linear_sum_assignment(matriz, maximize=True)
+    pares = [(int(i), int(j), float(matriz[i, j]))
+             for i, j in zip(linhas, colunas)]
+    media = sum(valor for _, _, valor in pares) / total
+    return media, pares
 
 
 def load_prepared(prepared: Path) -> dict:
     return json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
 
 
+def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:
+    """Indica se o R terminou com código 0 e gravou a saída esperada.
+
+    Args:
+        proc: processo do Rscript.
+        saida: arquivo que o script R deveria gravar.
+
+    Returns:
+        Verdadeiro só com código 0 e o arquivo presente. Nos demais casos
+        imprime o aviso, e a etapa segue só com o Python.
+    """
+    if proc.returncode == 0 and saida.is_file():
+        return True
+    print(MSG_R_SEM_SAIDA.format(codigo=proc.returncode, saida=saida.name))
+    return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="LDA (Python x R topicmodels)")
     parser.add_argument("--prepared", required=True)
-    parser.add_argument("--k", type=int, default=3, help="número de tópicos")
+    parser.add_argument("--k", type=positive_int, default=3, help="número de tópicos")
     parser.add_argument("--level", choices=["uci", "uce"], default="uci")
-    parser.add_argument("--n-terms", type=int, default=10)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--n-terms", type=positive_int, default=10)
+    parser.add_argument("--seed", type=non_negative_int, default=0)
     parser.add_argument("--stability", action="store_true",
                         help="mede estabilidade dos tópicos entre várias sementes")
     parser.add_argument("--ktuning", action="store_true",
                         help="escolhe k via ldatuning (Griffiths/CaoJuan/Arun/Deveaud)")
-    parser.add_argument("--k-min", type=int, default=2)
-    parser.add_argument("--k-max", type=int, default=10)
+    parser.add_argument("--k-min", type=positive_int, default=2)
+    parser.add_argument("--k-max", type=positive_int, default=10)
     args = parser.parse_args()
 
-    codigo = _executar(args)
+    try:
+        codigo = _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "lda", args, Path(args.prepared),
@@ -80,7 +157,9 @@ def _executar(args: argparse.Namespace) -> int:
     forms = pd.read_csv(prepared / "forms.csv", sep=";", encoding="utf-8")["forme"].astype(str).tolist()
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
-    ucis = import_directory(info["corpus_dir"], drop_speakers=info.get("turn_filter"))
+    ucis = import_prepared(info)
+    for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
+        print(linha)
     # o mesmo estado do lema da preparação, para casar com o forms.csv (RN-11)
     processor.set_lemma_states(build_lemma_states(ucis, processor))
     all_uces = []
@@ -116,39 +195,36 @@ def _executar(args: argparse.Namespace) -> int:
     counts_path = out_dir / "_counts.csv"
     pd.DataFrame(counts, index=doc_ids, columns=forms).to_csv(counts_path, sep=";", encoding="utf-8")
     r_out = out_dir / "lda_topics_r.csv"
+    r_out.unlink(missing_ok=True)  # nunca ler os tópicos de uma rodada anterior
     proc = run_rscript(R_DIR / "lda_reference.R", counts_path, str(args.k),
                        r_out, str(args.seed + 1), str(args.n_terms))
     print(proc.stdout.strip() or proc.stderr.strip()[:300])
+    r_ok = _r_gravou(proc, r_out)
 
     comparison: dict = {"k": args.k, "level": args.level, "n_docs": int(counts.shape[0])}
     print("\nTópicos (Python / sklearn):")
     for t in range(args.k):
         print(f"  Tópico {t+1}: {', '.join(py_topics[t])}")
 
-    if r_out.exists():
+    if r_ok:
         r_df = pd.read_csv(r_out, sep=";")
         r_topics = {t: r_df[r_df["topico"] == t]["forma"].astype(str).tolist()
                     for t in sorted(r_df["topico"].unique())}
         print("\nTópicos (R / topicmodels):")
         for t, words in r_topics.items():
             print(f"  Tópico {t}: {', '.join(words)}")
-        # alinha cada tópico Python ao tópico R de maior sobreposição (Jaccard)
-        jaccards = []
-        for pt_words in py_topics.values():
-            best = 0.0
-            sp = set(pt_words)
-            for r_words in r_topics.values():
-                sr = set(r_words)
-                j = len(sp & sr) / len(sp | sr) if (sp | sr) else 0.0
-                best = max(best, j)
-            jaccards.append(best)
-        comparison["mean_topic_top_terms_jaccard"] = round(float(np.mean(jaccards)), 4)
+        # pareia os tópicos Python e R um a um (algoritmo húngaro, Jaccard)
+        media, _pares = parear_topicos(
+            [set(w) for w in py_topics.values()],
+            [set(w) for w in r_topics.values()],
+        )
+        comparison["mean_topic_top_terms_jaccard"] = round(media, 4)
         print(f"\n>>> Sobreposição média das palavras por tópico (Python x R): "
               f"{comparison['mean_topic_top_terms_jaccard']} "
               f"(LDA é estocástica; ~1.0 indica tópicos equivalentes)")
     if args.stability:
         print("\n[estabilidade] Repetindo a LDA com várias sementes ...")
-        ref = {t: set(py_topics[t]) for t in py_topics}
+        ref = [set(py_topics[t]) for t in py_topics]
         jacc = []
         for s in range(1, 6):
             other = LatentDirichletAllocation(
@@ -156,9 +232,8 @@ def _executar(args: argparse.Namespace) -> int:
                 learning_method="batch", max_iter=50).fit(counts).components_
             other_topics = [set(forms[i] for i in np.argsort(other[t])[::-1][: args.n_terms])
                             for t in range(args.k)]
-            for rt in ref.values():           # alinha cada tópico de referência ao melhor
-                best = max((len(rt & ot) / len(rt | ot)) for ot in other_topics)
-                jacc.append(best)
+            # pareia os tópicos de referência e os da nova semente um a um
+            jacc.append(parear_topicos(ref, other_topics)[0])
         comparison["topic_stability_jaccard"] = round(float(np.mean(jacc)), 4)
         print(f">>> Estabilidade dos tópicos entre sementes: "
               f"{comparison['topic_stability_jaccard']} (perto de 1 = tópicos reprodutíveis)")
@@ -166,10 +241,13 @@ def _executar(args: argparse.Namespace) -> int:
     if args.ktuning:
         print(f"\n[k-tuning] ldatuning (Gibbs), k={args.k_min}..{args.k_max} ...")
         kt_out = out_dir / "lda_ktuning.csv"
+        kt_png = out_dir / "lda_ktuning.png"
+        for velho in (kt_out, kt_png):   # nada da rodada anterior fica
+            velho.unlink(missing_ok=True)
         kp = run_rscript(R_DIR / "lda_ktuning.R", counts_path, str(args.k_min),
                          str(args.k_max), kt_out, str(args.seed + 1), "Gibbs")
         print(kp.stdout.strip() or kp.stderr.strip()[:300])
-        if kt_out.exists():
+        if _r_gravou(kp, kt_out):
             kt = pd.read_csv(kt_out, sep=";").sort_values("topics")
             maximize = ["Griffiths2004", "Deveaud2014"]   # maior = melhor
             minimize = ["CaoJuan2009", "Arun2010"]        # menor = melhor
@@ -203,7 +281,7 @@ def _executar(args: argparse.Namespace) -> int:
             ax.set_ylabel("métrica normalizada (maior = melhor)")
             ax.set_title("Escolha de k da LDA (ldatuning, 4 métricas)")
             ax.legend(fontsize=8); fig.tight_layout()
-            fig.savefig(out_dir / "lda_ktuning.png", dpi=130); plt.close(fig)
+            fig.savefig(kt_png, dpi=130); plt.close(fig)
 
     (out_dir / "lda_comparison.json").write_text(
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")

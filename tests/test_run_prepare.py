@@ -1,5 +1,5 @@
-# Requisitos: RNF-06
-"""Testes do run_prepare.py: o manifesto da preparação.
+# Requisitos: RNF-06, RN-10, RN-11, RNF-07, RNF-08
+"""Testes do run_prepare.py: as saídas, o prepared.json e o manifesto.
 
 Usa o dicionário e o corpus sintéticos de ``tests/fixtures/lema``, copiados
 para ``tmp_path``, para o teste não depender do dicionário do IRaMuTeQ.
@@ -7,16 +7,22 @@ para ``tmp_path``, para o teste não depender do dicionário do IRaMuTeQ.
 
 from __future__ import annotations
 
+import csv
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
+import run_extras
+import run_kwic
 import run_prepare
+import run_sentiment
 from labiialex_pipeline import manifesto
-from labiialex_pipeline.errors import ManifestoError
+from labiialex_pipeline.errors import ManifestoError, PipelineError
 
 FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
 #: Corpus sintético do repositório: 12 documentos e o metadata.csv.
@@ -175,3 +181,341 @@ def test_run_prepare_com_todos_os_falantes_grava_null(
         (saida / manifesto.NOME_MANIFESTO_PREPARACAO).read_text(encoding="utf-8")
     )
     assert dados["parametros"]["drop_speakers"] is None
+
+
+# ---------------------------------------------- caracterização das saídas
+
+
+def _copiar_dicionario(tmp_path: Path) -> Path:
+    """Copia o dicionário sintético (lexique e key.cfg) para ``tmp_path``."""
+    dicionario = tmp_path / "dicionario"
+    dicionario.mkdir(exist_ok=True)
+    for nome in ("lexique_pt.txt", "key.cfg"):
+        shutil.copy(FIXTURE_LEMA / nome, dicionario / nome)
+    return dicionario
+
+
+def _preparar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, corpus: Path, *extras: str,
+) -> int:
+    """Roda o ``main()`` do run_prepare sobre o corpus e devolve o código."""
+    monkeypatch.setattr(sys, "argv", [
+        "run_prepare.py", "--corpus", str(corpus), "--out", str(tmp_path / "saida"),
+        "--dictionaries", str(_copiar_dicionario(tmp_path)), "--min-freq", "1",
+        *extras,
+    ])
+    return run_prepare.main()
+
+
+def _json(caminho: Path) -> dict:
+    return json.loads(caminho.read_text(encoding="utf-8"))
+
+
+def test_run_prepare_grava_os_arquivos_da_preparacao(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Act
+    saida = _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    nomes = {p.name for p in saida.iterdir()}
+    assert {
+        "dtm.csv", "forms.csv", "uce_meta.csv", "uce_texts.csv",
+        "corpus_iramuteq.txt", "prepared.json", "prepared_diagnostics.json",
+        "uce_sizes.png", manifesto.NOME_MANIFESTO_PREPARACAO,
+    } <= nomes
+
+
+def test_run_prepare_grava_o_resumo_no_prepared_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Act
+    saida = _rodar(tmp_path, monkeypatch, "--uce-size", "30")
+
+    # Assert
+    info = _json(saida / "prepared.json")
+    assert info["n_uci"] == 12
+    assert info["uce_size_target"] == 30
+    assert info["min_freq"] == 1
+    assert info["lang"] == "pt"
+    assert info["corpus_dir"] == str((tmp_path / "corpus").resolve())
+    assert info["dictionaries"] == str((tmp_path / "dicionario").resolve())
+    assert set(info["outputs"]) == {"dtm", "forms", "uce_meta"}
+    assert info["turn_filter"] == list(run_prepare.DEFAULT_DROP_SPEAKERS)
+
+
+def test_run_prepare_grava_a_configuracao_do_pre_processamento(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Act
+    saida = _rodar(
+        tmp_path, monkeypatch, "--no-adverbs", "--min-token-len", "3",
+        "--anon-prefix", "anonmae",
+    )
+
+    # Assert
+    assert _json(saida / "prepared.json")["preprocess"] == {
+        "stopwords": None, "synonyms": None, "expressions": None,
+        "adverbs_active": False, "unknown_active": True, "min_token_len": 3,
+        "anon_prefix": "anonmae",
+    }
+
+
+def test_run_prepare_grava_o_uce_meta_com_a_variavel_do_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Act
+    saida = _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    with (saida / "uce_meta.csv").open(encoding="utf-8", newline="") as handle:
+        linhas = list(csv.reader(handle, delimiter=";"))
+    assert linhas[0] == ["uce_id", "uci_id", "tema", "n_tokens", "n_active"]
+    assert len(linhas) - 1 == _json(saida / "prepared.json")["n_uce_total"]
+
+
+def test_run_prepare_a_matriz_tem_uma_coluna_por_forma_retida(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Act
+    saida = _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    cabecalho = (saida / "dtm.csv").read_text(encoding="utf-8").splitlines()[0]
+    assert cabecalho.split(";")[0] == "uce_id"
+    assert len(cabecalho.split(";")) - 1 == _json(
+        saida / "prepared.json")["n_active_forms"]
+
+
+# ------------------------------------------ planilha com a coluna de texto
+
+
+def _planilha(tmp_path: Path) -> Path:
+    """Corpus de uma planilha com duas colunas longas: depoimento e observação."""
+    corpus = tmp_path / "corpus_planilha"
+    corpus.mkdir()
+    linhas = ["id,grupo,depoimento,observacao_longa"]
+    for i in range(1, 9):
+        grupo = "g1" if i % 2 else "g2"
+        linhas.append(
+            f"P{i},{grupo},comida fome comida casa. comida fome comida casa.,"
+            + "barulho barulho ruído silêncio vento chuva trovão " * 8
+        )
+    (corpus / "planilha.csv").write_text("\n".join(linhas) + "\n", encoding="utf-8")
+    return corpus
+
+
+def _ocorrencias(saida: str) -> int:
+    """Número de ocorrências que o KWIC imprimiu na primeira linha."""
+    return int(re.search(r"(\d+) ocorrências", saida).group(1))
+
+
+def test_run_prepare_text_column_escolhe_a_coluna_de_texto_da_planilha(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    corpus = _planilha(tmp_path)
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus, "--text-column", "depoimento")
+
+    # Assert
+    formas = (tmp_path / "saida" / "forms.csv").read_text(encoding="utf-8")
+    assert codigo == 0
+    assert "comida" in formas
+    assert "barulho" not in formas
+
+
+@pytest.mark.parametrize(
+    ("termo", "esperado"), [("comida", True), ("barulho", False)],
+    ids=["palavra-do-depoimento", "palavra-da-observacao"],
+)
+def test_kwic_depois_da_preparacao_le_a_coluna_de_texto_escolhida(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], termo: str, esperado: bool,
+) -> None:
+    """RNF-07 o KWIC relê a planilha pela coluna da preparação."""
+    # Arrange
+    _preparar(tmp_path, monkeypatch, _planilha(tmp_path),
+              "--text-column", "depoimento")
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", [
+        "run_kwic.py", "--prepared", str(tmp_path / "saida"), "--query", termo,
+        "--mode", "exact",
+    ])
+
+    # Act
+    codigo = run_kwic.main()
+
+    # Assert
+    assert codigo == 0
+    assert (_ocorrencias(capsys.readouterr().out) > 0) is esperado
+
+
+def test_kwic_avisa_quando_um_arquivo_do_corpus_mudou_depois_da_preparacao(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-07 o KWIC avisa o arquivo mudado e segue."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    corpus = tmp_path / "corpus"
+    arquivo = next(corpus.glob("*.txt"))
+    arquivo.write_text("outra coisa inteira\n", encoding="utf-8")
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", [
+        "run_kwic.py", "--prepared", str(saida), "--query", "comida",
+    ])
+
+    # Act
+    codigo = run_kwic.main()
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if ">>> AVISO" in linha and arquivo.name in linha]
+    assert codigo == 0
+    assert len(avisos) == 1
+
+
+# --------------------------------------------- D17: erro esperado sem traceback
+
+
+@pytest.mark.parametrize(
+    "caso", ["corpus-inexistente", "dicionario-sem-lexico", "expressoes-inexistente"],
+)
+def test_run_prepare_com_entrada_invalida_sai_com_erro_e_codigo_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], caso: str,
+) -> None:
+    """RNF-08 entrada inválida sai com ERRO e código 2."""
+    # Arrange
+    dicionario = _copiar_dicionario(tmp_path)
+    corpus = tmp_path / "corpus"
+    shutil.copytree(CORPUS_SYNTH, corpus)
+    extras: list[str] = []
+    if caso == "corpus-inexistente":
+        corpus = tmp_path / "nao_existe"
+    elif caso == "dicionario-sem-lexico":
+        dicionario = tmp_path / "vazio"
+        dicionario.mkdir()
+    else:
+        extras = ["--expressions", str(tmp_path / "nao_existe.txt")]
+    monkeypatch.setattr(sys, "argv", [
+        "run_prepare.py", "--corpus", str(corpus), "--out", str(tmp_path / "saida"),
+        "--dictionaries", str(dicionario), *extras,
+    ])
+
+    # Act
+    codigo = run_prepare.main()
+
+    # Assert
+    captured = capsys.readouterr()
+    assert codigo == 2
+    assert "ERRO:" in captured.err
+    assert "Traceback" not in captured.err + captured.out
+
+
+def test_kwic_com_o_corpus_apagado_sai_com_erro_e_codigo_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 corpus apagado sai com ERRO e código 2."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    shutil.rmtree(tmp_path / "corpus")
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", [
+        "run_kwic.py", "--prepared", str(saida), "--query", "comida",
+    ])
+
+    # Act
+    codigo = run_kwic.main()
+
+    # Assert
+    captured = capsys.readouterr()
+    assert codigo == 2
+    assert "ERRO:" in captured.err
+    assert "Traceback" not in captured.err + captured.out
+
+
+# ------------------------------------------------- D18: argumento inválido
+
+
+@pytest.mark.parametrize(
+    ("opcao", "valor"),
+    [
+        ("--uce-size", "0"), ("--uce-size", "-5"),
+        ("--min-freq", "0"), ("--min-freq", "-1"),
+        ("--min-token-len", "-1"),
+    ],
+)
+def test_run_prepare_com_numero_invalido_para_no_argparse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], opcao: str, valor: str,
+) -> None:
+    """RNF-08 número inválido para no argparse."""
+    # Act
+    with pytest.raises(SystemExit) as parada:
+        _rodar(tmp_path, monkeypatch, opcao, valor)
+
+    # Assert
+    assert parada.value.code == 2
+    assert opcao in capsys.readouterr().err
+
+
+def test_run_prepare_grava_a_coluna_de_texto_e_o_hash_de_cada_arquivo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-07 o prepared.json grava a coluna e os hashes."""
+    # Arrange
+    corpus = _planilha(tmp_path)
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus, "--text-column", "depoimento")
+
+    # Assert
+    info = _json(tmp_path / "saida" / "prepared.json")
+    assert info["text_column"] == "depoimento"
+    assert info["corpus_sha256"] == {
+        "planilha.csv": manifesto.sha256_arquivo(corpus / "planilha.csv"),
+    }
+
+
+def test_run_prepare_sem_text_column_grava_null(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-07 sem --text-column a coluna fica null."""
+    # Act
+    saida = _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    info = _json(saida / "prepared.json")
+    assert info["text_column"] is None
+    assert len(info["corpus_sha256"]) == N_ARQUIVOS_DO_CORPUS
+
+
+@pytest.mark.parametrize("script", [run_sentiment, run_extras],
+                         ids=["sentimento", "complementares"])
+def test_etapas_que_releem_o_corpus_avisam_quando_ele_mudou(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], script: ModuleType,
+) -> None:
+    """RNF-07 sentimento e complementares avisam o corpus mudado."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    arquivo = next((tmp_path / "corpus").glob("*.txt"))
+    arquivo.write_text("outra coisa inteira\n", encoding="utf-8")
+    capsys.readouterr()
+    extras = ["--what", "ngrams"] if script is run_extras else []
+    monkeypatch.setattr(sys, "argv", [
+        f"{script.__name__}.py", "--prepared", str(saida), *extras,
+    ])
+
+    # Act
+    codigo = script.main()
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if ">>> AVISO" in linha and arquivo.name in linha]
+    assert codigo == 0
+    assert len(avisos) == 1

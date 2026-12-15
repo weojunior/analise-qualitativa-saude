@@ -2,6 +2,71 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.9, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-F: variantes do Acordo Ortográfico de 1990 no léxico NRC (adendo do orquestrador geral de 14/12/2026 e decisão do Dr. Wilson sobre a grafia lusitana de 15/12/2026).
+Criados: nenhum. Alterados: RN-12. Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` chama as mesmas etapas.
+- Estados: nenhum.
+- Telas: o console das emoções diz quantas palavras tem o léxico exportado e ganha uma linha com as variantes aplicadas (acrescentadas e substituídas), as já presentes, as originais fora do léxico, as grafias lusitanas tiradas e as palavras no casamento. O `report.html` não cita as variantes e só muda quando os números das emoções mudam.
+- Dados: a tabela `labiialex_pipeline/variantes_acordo1990.csv` entra no pacote (24 linhas, 19 `acrescentar` e 5 `substituir`). Com o syuzhet 1.0.7, entram 19 variantes acrescentadas e 4 substituídas, a forma brasileira "distração" já estava no léxico e fica como estava, nenhuma original falta, saem as 5 grafias lusitanas, e as palavras no casamento passam de 5.228 a 5.246. As contagens de emoções sobem nos documentos que trazem as 23 grafias brasileiras novas e descem nos que trazem as 5 lusitanas. No `corpus_synth` nenhum token é uma das 48 grafias da tabela, e os números das emoções ficam iguais. O `emotions.json` ganha o bloco `variantes` (fonte, norma, SHA-256 do arquivo da tabela e as contagens), e o `sha256_normalizado` continua o do léxico exportado. O `emotions_auditoria_tokens.csv` ganha a coluna `variante_de`.
+- Testes: `tests/test_emotions.py` cobre a leitura e a validação da tabela, a tabela versionada (linhas, tratamentos e regras), a aplicação ao léxico e a marca na auditoria. `tests/test_run_emotions.py` cobre a contagem com as variantes, o bloco do `emotions.json` e a coluna nova da auditoria. A conferência contra a referência do R segue sobre o léxico sem as variantes.
+- IA: nenhum.
+- Requisitos vizinhos: RNF-03 (a referência do R usa o léxico exportado, sem as variantes, e as palavras do fixture não estão na tabela). RN-10 (a tabela traz palavras do léxico, sem texto de corpus). RNF-02 (a aplicação não sorteia nada, e duas rodadas dão as mesmas saídas). P-02 (a tabela foi levantada no léxico do syuzhet 1.0.7, e outra versão do syuzhet pode deixar originais fora do léxico, contadas em `n_ausentes`).
+Diagramas refeitos: arquitetura (`emotions.py` com a tabela de variantes).
+
+## v1.8, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-E: sentimento, KWIC e LDA (defeitos D4, D10, D12, D13 e D20).
+Criados: RN-14, RN-15, RN-16, RN-17. Alterados: nenhum. Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` chama as mesmas etapas.
+- Estados: nenhum.
+- Telas: o console da LDA mostra o Jaccard e a estabilidade pelo pareamento um a um. O heatmap pode trocar uma forma na fronteira do corte quando há empate. O `report.html` não mostra o Jaccard da LDA e não muda.
+- Dados: o `mean_topic_top_terms_jaccard` e o `topic_stability_jaccard` do `lda_comparison.json` ficam iguais ou menores, com as mesmas chaves. No `corpus_synth` preparado com `config_med/stopwords.txt`, com `--k 4 --level uce --stability`, passam de 0,75 a 0,6667 e de 0,829 a 0,796. O sentimento muda quando há negação antes de vírgula ou dois-pontos, expressão do estudo no texto ou léxico do usuário que contradiz a semente. No `corpus_synth` os escores por UCI e por UCE ficam iguais. O KWIC e a árvore de palavras mudam quando a consulta toca uma expressão. No `corpus_synth` as consultas comida e enjoo dão as mesmas linhas. O heatmap muda só no empate da fronteira: no `corpus_synth` com `--top 30`, oito formas empatam com 18 UCEs, e `fome` entra no lugar de `tratamento`. As linhas do heatmap seguem em ordem alfabética, como antes, porque o brief prevê mudança do heatmap só no empate.
+- Testes: `tests/test_run_lda.py` cobre RN-16. `tests/test_sentiment.py`, `tests/test_run_sentiment.py` e `tests/test_corpus.py` cobrem RN-14. `tests/test_kwic.py`, `tests/test_extras.py`, `tests/test_corpus.py` e `tests/test_preprocess.py` cobrem RN-15. `tests/test_extras.py` e `tests/test_run_extras.py` cobrem RN-17. Os 18 xfail de D4, D10, D12, D13 e D20 saíram, e a suíte fica sem xfail.
+- IA: nenhum.
+- Requisitos vizinhos: RN-02 (KWIC, árvore e sentimento passam a usar as unidades da segmentação para fundir as expressões, sem mudar o corte). RN-01 (o tokenizador não muda, e sem expressões os tokens do KWIC são os mesmos). RNF-08 (a polaridade desconhecida do `--lexicon` segue parando com o número da linha). RNF-01 (as sementes da LDA não mudam).
+Diagramas refeitos: arquitetura (`run_lda.py` com RN-16, `sentiment.py` com RN-14, `kwic.py` e `extras.py` com RN-15 e RN-17, `run_sentiment.py` entre as etapas).
+
+## v1.7, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-C: saturação lexical (defeitos D5 a D9).
+Criados: RN-13. Alterados: RNF-06 (os rótulos do `--ordem` entram no manifesto só como quantidade e SHA-256). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não chama a saturação.
+- Estados: nenhum.
+- Telas: o console da saturação diz "após k grupos acumulados (último: <rótulo>)", deixa de chamar a ordem de cronológica, ganha as linhas `>>> AVISO` da variável ausente, das sementes ausentes (fora da matriz e abaixo do `--min-freq`) e da falha da CHD, e só cita a temática com `--thematic-k`. A figura chama a linha verde de "saturação estrutural (k grupos acumulados)" (ou "saturação combinada", quando só ela foi atingida) e só desenha a linha da temática com `--thematic-k`. O `report.html` não mostra a saturação e não muda.
+- Dados: a ordem dos passos passa a ser a natural pelos números do rótulo. O `saturation_summary.json` troca `saturacao_lexical_cronologica` por `saturacao_estrutural` e `saturacao_combinada`, ganha `ordem_dos_grupos`, grava `null` em `saturacao_tematica_declarada` sem `--thematic-k` e grava `{}` nos dois campos de cobertura sem `--categorias`. A tabela ganha a coluna `chd_erro` e só tem colunas `cat_` com `--categorias`. No `corpus_synth` (variável `grupo` ausente, 12 documentos como grupos, ordem igual à anterior), os critérios não mudam: vocabulário em 10, Rand, Jaccard, estrutural e combinada em 12, e 6 de 10 ordens aleatórias saturam (mediana 10, de 7 a 12). Com as sementes antigas passadas por `--categorias`, a cobertura e a tabela ficam iguais às de antes, mais a coluna `chd_erro`. Um passo com falha da CHD, que antes contava como critério cumprido, agora quebra a sustentação.
+- Testes: `tests/test_run_saturation.py` cobre RN-13, e os 15 xfail de D5 a D9 saíram. `tests/test_manifesto_etapas.py` cobre o arquivo de categorias e o `--ordem` no manifesto (RNF-06). `tests/test_preprocess.py` cobre o leitor de pares que os sinônimos e as categorias passam a dividir.
+- IA: nenhum.
+- Requisitos vizinhos: RNF-06 (o arquivo de `--categorias` entra no manifesto por nome e hash, sem caminho, como os demais arquivos de configuração, e o `--ordem` só como quantidade e hash). RN-10 (rótulo de grupo pode ser nome de documento ou de pessoa). RN-03 (a CHD de cada passo é a mesma, só a falha dela passa a ser registrada). RNF-01 (as ordens aleatórias seguem com semente fixa). RNF-08 (`--ordem` inválida, variável sem grupo válido, `--thematic-k` acima do número de grupos e arquivo de categorias inválido terminam com "ERRO: ..." e código 2).
+Diagramas refeitos: arquitetura (`run_saturation.py` com RN-13).
+
+## v1.6, 2026-12-14
+Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-B: robustez das saídas (defeitos D2, D3, D11, D14 a D19, D21, D22 e D23).
+Criados: RNF-07, RNF-08. Alterados: RN-11, RNF-05. Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_all.py` repassa `--text-column` à preparação e `--stopwords`, `--synonyms` e `--expressions` também à checagem.
+- Estados: nenhum.
+- Telas: o título da seção do KWIC no `report.html` tira o modo lema do nome do arquivo e marca o modo exato como "(forma exata)". As marcas do eixo vertical do `dendrogram.png` mostram a ordem da divisão, com 1 na raiz. O console das etapas que releem o corpus ganha o aviso do corpus mudado, e a LDA o aviso do R sem saída.
+- Dados: com o D23, as 35 formas da classe `adj ` do dicionário padrão saem da matriz, e as 17 de `conj` e a de `pro_int` passam da chave 2 para a 0, sem mudar de estado. No `corpus_synth` nenhuma delas aparece, e o `dtm.csv`, o `forms.csv` e os números das etapas ficam iguais. O CSV do KWIC passa de `kwic_<termo>.csv` a `kwic_<termo>_<modo>.csv`, com o mesmo conteúdo, e o manifesto dele de `manifesto_kwic_<termo>.json` a `manifesto_kwic_<termo>_<modo>.json`. O termo do KWIC e da árvore de palavras entra em NFC no nome do CSV e do manifesto. O `prepared.json` ganha `text_column` e `corpus_sha256`. O `checagem_ambiente.json` ganha uma linha OK por arquivo de configuração do estudo. A planilha preparada com `--text-column` passa a ser relida pela coluna escolhida.
+- Testes: `tests/test_lexique.py` e `tests/test_corpus.py` cobrem RN-11 (chave 0). `tests/test_doctor.py` e `tests/test_run_all.py` cobrem RNF-05. `tests/test_run_prepare.py`, `tests/test_manifesto.py` e `tests/test_corpus.py` cobrem RNF-07. `tests/test_errors.py`, `tests/test_argtypes.py`, `tests/test_preprocess.py`, `tests/test_run_prepare.py` e `tests/test_run_sentiment.py` cobrem RNF-08. Os xfail de D2, D3 (LDA), D11 (separador e polaridade), D14 a D19, D21, D22 e D23 saíram.
+- IA: nenhum.
+- Requisitos vizinhos: RNF-06 (o manifesto do KWIC e o da árvore de palavras seguem a regra do nome do arquivo, e o modo exato não sobrescreve o do modo lema). RN-10 (os hashes do corpus não trazem texto). RNF-02 (duas rodadas seguem iguais).
+Diagramas refeitos: arquitetura (RNF-07 no `corpus.py` e no `manifesto.py`).
+
+## v1.5, 2026-12-14
+Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-D: emoções NRC por contagem própria em Python (defeito D1).
+Criados: RN-12. Alterados: P-02. Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum.
+- Estados: nenhum.
+- Telas: o `report.html` mostra as figuras novas das emoções, com o rótulo "ocorrências médias por documento", e ganha uma frase com a versão do syuzhet, a regra da contagem, os tokens casados e o aviso de que a auditoria por token traz o texto do corpus.
+- Dados: todos os números de `emotions/` mudam. No `corpus_synth`, a média por documento passa de 0,00 a 0,00 em raiva, 0,67 a 23,25 em antecipação, 0,67 a 7,67 em nojo, 3,00 a 17,83 em medo, 1,00 a 26,83 em alegria, 4,67 a 24,92 em tristeza, 0,00 a 3,00 em surpresa, 2,00 a 28,00 em confiança, 3,67 a 20,83 em negativo e 2,58 a 40,67 em positivo (841 de 2.395 tokens casados). O `emotions_per_doc.csv` ganha `negativo`, `positivo`, `n_tokens` e `n_casados` em português. Arquivos novos: `emotions_auditoria_tokens.csv`, `emotions.json` e o léxico exportado `_lexico_nrc.csv`. Sai o `_docs.csv`.
+- Testes: `tests/test_emotions.py` cobre RN-12 sem R (léxico mínimo do fixture) e com o syuzhet instalado. `tests/test_run_emotions.py` cobre RN-12 nas saídas da etapa, e o teste do D1 com palavra acentuada deixa de ser xfail. `tests/test_report.py` cobre a frase do método no `report.html`. O PR cria a `RscriptError` em `labiialex_pipeline/errors.py`, uma das duas classes do defeito D17, e retira o xfail dela em `tests/test_errors.py`. O xfail da `ConfigError` continua, e o B2-B, que mexe no mesmo arquivo, precisa conferir o merge.
+- IA: nenhum.
+- Requisitos vizinhos: RN-01 (a contagem usa o mesmo tokenizador). RN-10 (fixture sintético, e a auditoria token a token fica na pasta de saída, fora do Git). RNF-02 (a contagem não sorteia nada, e duas rodadas dão as mesmas saídas). RNF-03 (referência externa em R no fixture `tests/fixtures/emocoes`). P-02 ganha o syuzhet 1.0.7 no job do R.
+Diagramas refeitos: arquitetura (RN-12 no `emotions.py` e o `emotions_reference.R` na referência R).
+
 ## v1.4, 2026-12-14
 Origem: especificação 1.0.0, seção 4, Bloco 1, item B1-4: padrão do dicionário (versão conservadora) e documentação dos dois dicionários.
 Criados: P-04. Alterados: nenhum. Substituídos: nenhum.

@@ -28,6 +28,7 @@ from labiialex_pipeline.preflight import (  # noqa: E402
     describe_record,
     record_is_clean,
 )
+from labiialex_pipeline.kwic import KWIC_FILE_PREFIX  # noqa: E402
 from labiialex_pipeline.similitude import COMMUNITY_ALGORITHM  # noqa: E402
 
 CSS = """
@@ -49,6 +50,8 @@ code{background:#f4f4f4;padding:1px 4px;border-radius:3px}
 EMPTY_TABLE_MSG = "Tabela sem linhas."
 #: Aviso no lugar do KWIC de um termo que não aparece no corpus.
 EMPTY_KWIC_MSG = "Nenhuma ocorrência do termo no corpus."
+#: O que o modo do KWIC acrescenta ao título da seção (o lema é o padrão).
+KWIC_MODE_LABELS = {"lemma": "", "exact": " (forma exata)"}
 
 
 def _read_json(path: Path):
@@ -88,6 +91,36 @@ def _decimal(value: float) -> str:
 def _percent(value: float) -> str:
     """Percentual com uma casa e vírgula decimal (88,5)."""
     return f"{value:.1f}".replace(".", ",")
+
+
+def _inteiro(value: int) -> str:
+    """Formata um inteiro com o ponto de milhar do português (2.395)."""
+    return f"{value:,}".replace(",", ".")
+
+
+def _emotions_line(info: dict) -> str:
+    """Descreve o método das emoções a partir do ``emotions.json``.
+
+    Args:
+        info: conteúdo do ``emotions.json`` gravado pelo ``run_emotions.py``.
+
+    Returns:
+        A frase do relatório, com a versão do syuzhet, a regra da contagem e
+        os tokens casados.
+    """
+    lexico = info.get("lexico", {})
+    contagem = info.get("contagem", {})
+    return (
+        f"Léxico NRC em português do syuzhet {lexico.get('versao_syuzhet', '?')}, "
+        "contagem por ocorrência, casamento exato com acento, "
+        f"{_inteiro(lexico.get('n_multipalavra', 0))} entradas multipalavra fora. "
+        f"{_inteiro(contagem.get('n_casados', 0))} de "
+        f"{_inteiro(contagem.get('n_tokens', 0))} tokens casados. Eixo: "
+        "ocorrências médias por documento. Cada token e os sentimentos dele "
+        "estão em emotions/emotions_auditoria_tokens.csv. Esse arquivo traz o "
+        "texto do corpus, token a token: fica só na pasta de saída e não vai a "
+        "repositório nem a anexo público."
+    )
 
 
 def _selection_line(selection: dict, n_classes: object) -> str:
@@ -265,6 +298,9 @@ def build_report(out_dir: Path) -> Path:
     emo = out_dir / "emotions"
     if emo.exists():
         parts.append("<h2>7. Emoções (NRC)</h2>")
+        emo_info = _read_json(emo / "emotions.json")
+        if emo_info:
+            parts.append(f"<p class='muted'>{_emotions_line(emo_info)}</p>")
         overall = emo / "emotions_overall.png"
         if overall.exists():
             parts.append(_img(overall, "emoções médias no corpus"))
@@ -294,7 +330,7 @@ def build_report(out_dir: Path) -> Path:
         if kfiles:
             parts.append("<h2>9. Concordâncias (KWIC)</h2>")
             for kf in kfiles:
-                parts.append(f"<h3>{kf.stem.replace('kwic_','')}</h3>")
+                parts.append(f"<h3>{_kwic_title(kf.stem)}</h3>")
                 parts.append(_table(kf, maxrows=20, empty_msg=EMPTY_KWIC_MSG))
 
     parts.append("<p class='muted'>Gerado pelo pipeline análise-qualitativa-saúde. "
@@ -304,6 +340,27 @@ def build_report(out_dir: Path) -> Path:
     report = out_dir / "report.html"
     report.write_text("\n".join(p for p in parts if p), encoding="utf-8")
     return report
+
+
+def _kwic_title(stem: str) -> str:
+    """Título da seção de um CSV do KWIC, tirado do nome do arquivo.
+
+    O nome é ``kwic_<consulta>_<modo>.csv``. O modo lema, o padrão, sai do
+    título, e o modo exato vira "(forma exata)", para as duas concordâncias da
+    mesma consulta não terem o mesmo título. Nome sem modo, de versão anterior,
+    dá só a consulta.
+
+    Args:
+        stem: nome do arquivo sem a extensão.
+
+    Returns:
+        O título da seção.
+    """
+    query = stem.removeprefix(KWIC_FILE_PREFIX)
+    for mode, label in KWIC_MODE_LABELS.items():
+        if query.endswith(f"_{mode}"):
+            return f"{query.removesuffix(f'_{mode}')}{label}"
+    return query
 
 
 def main() -> int:

@@ -1,0 +1,464 @@
+# Requisitos: RNF-06, RN-10, RN-12
+"""Testes do run_emotions.py: emoções NRC por documento e por variável.
+
+O R só exporta o léxico NRC do syuzhet, e a contagem é do Python (RN-12). Na
+maior parte dos testes o R é trocado por uma função que grava um léxico
+sintético de duas linhas e a versão do syuzhet. Os testes do D1 rodam o R de
+verdade e são pulados sem o ``Rscript`` ou sem o pacote syuzhet (com
+``AQS_EXIGIR_R=1`` a falta vira falha). Os corpora são sintéticos (RN-10).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+import run_emotions
+from labiialex_pipeline.tokenize import tokenize
+
+#: Corpus sintético do repositório, o mesmo da pasta preparada dos testes.
+CORPUS_SYNTH = Path(__file__).resolve().parents[1] / "corpus_synth"
+#: Nome em português das 8 emoções, na ordem das colunas.
+EMOCOES_PT = ["raiva", "antecipação", "nojo", "medo", "alegria", "tristeza",
+              "surpresa", "confiança"]
+#: As 8 emoções e a valência, em português, na ordem das colunas.
+SENTIMENTOS_PT = [*EMOCOES_PT, "negativo", "positivo"]
+#: Léxico sintético: uma palavra acentuada que só os documentos SIN têm, com
+#: uma linha repetida e uma entrada multipalavra.
+LEXICO_FALSO = (
+    "palavra;sentimento\n"
+    "náusea;disgust\n"
+    "náusea;negative\n"
+    "náusea;disgust\n"
+    "dor de cabeça;sadness\n"
+)
+#: Versão do syuzhet gravada pelo R falso.
+VERSAO_FALSA = "1.0.7"
+#: Processo do R que falhou: código 127 do shell e nenhuma saída gravada.
+R_AUSENTE = subprocess.CompletedProcess(
+    ["Rscript"], 127, "", "Rscript não encontrado no PATH.")
+
+
+def _r_falso(
+    monkeypatch: pytest.MonkeyPatch, lexico: str = LEXICO_FALSO,
+    codigo: int = 0,
+) -> None:
+    """Troca o R por um que grava o léxico e a versão do syuzhet.
+
+    Args:
+        monkeypatch: faz a troca e a desfaz no fim do teste.
+        lexico: conteúdo do CSV do léxico exportado.
+        codigo: código de saída do processo do R.
+    """
+
+    def falso(_script: Path, saida_lexico: Path, saida_versao: Path) -> object:
+        Path(saida_lexico).write_text(lexico, encoding="utf-8")
+        Path(saida_versao).write_text(VERSAO_FALSA + "\n", encoding="utf-8")
+        return subprocess.CompletedProcess(["Rscript"], codigo, "ok", "")
+
+    monkeypatch.setattr(run_emotions, "run_rscript", falso)
+
+
+def _nauseas(doc_id: str) -> int:
+    """Conta "náusea" no documento do corpus sintético pelo tokenizador."""
+    texto = (CORPUS_SYNTH / f"{doc_id}.txt").read_text(encoding="utf-8")
+    return tokenize(texto).count("náusea")
+
+
+def _por_doc(preparada: Path) -> pd.DataFrame:
+    """Lê o ``emotions_per_doc.csv`` da pasta preparada."""
+    return pd.read_csv(preparada / "emotions" / "emotions_per_doc.csv", sep=";")
+
+
+# ------------------------------------------------------ saídas por documento
+
+
+def test_main_writes_the_emotions_in_portuguese_with_the_variables(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _r_falso(monkeypatch)
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    frame = _por_doc(preparada)
+    assert code == 0
+    assert list(frame.columns) == [
+        "doc_id", *SENTIMENTOS_PT, "n_tokens", "n_casados", "tema"]
+    assert len(frame) == 12
+
+
+def test_main_counts_each_occurrence_of_an_accented_word(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-12 "náusea" casa com acento e conta uma vez por ocorrência."""
+    # Arrange
+    _r_falso(monkeypatch)
+
+    # Act
+    rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    frame = _por_doc(preparada).set_index("doc_id")
+    esperado = {doc_id: _nauseas(doc_id) for doc_id in frame.index}
+    assert frame["nojo"].to_dict() == esperado
+    assert frame["negativo"].to_dict() == esperado
+    assert frame["n_casados"].to_dict() == esperado
+    assert frame.loc["SIN01", "nojo"] > 0
+    assert frame["tristeza"].sum() == 0
+
+
+def test_main_writes_one_audit_line_per_token(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-12 A auditoria traz cada token, a posição e os sentimentos casados."""
+    # Arrange
+    _r_falso(monkeypatch)
+
+    # Act
+    rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    auditoria = pd.read_csv(
+        preparada / "emotions" / "emotions_auditoria_tokens.csv", sep=";",
+        dtype=str, keep_default_na=False)
+    frame = _por_doc(preparada)
+    assert list(auditoria.columns) == ["doc_id", "posicao", "token",
+                                       "sentimentos", "variante_de"]
+    assert set(auditoria["variante_de"]) == {""}
+    assert len(auditoria) == frame["n_tokens"].sum()
+    casados = auditoria[auditoria["sentimentos"] != ""]
+    assert set(casados["token"]) == {"náusea"}
+    assert set(casados["sentimentos"]) == {"nojo|negativo"}
+    assert len(casados) == frame["n_casados"].sum()
+
+
+def test_main_writes_the_json_with_the_lexicon_totals(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-12 O emotions.json traz a versão, o hash e os descartes do léxico."""
+    # Arrange
+    _r_falso(monkeypatch)
+
+    # Act
+    rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    dados = json.loads((preparada / "emotions" / "emotions.json").read_text(
+        encoding="utf-8"))
+    frame = _por_doc(preparada)
+    lexico = dados["lexico"]
+    assert lexico["versao_syuzhet"] == VERSAO_FALSA
+    assert lexico["n_linhas"] == 4
+    assert lexico["n_repetidas"] == 1
+    assert lexico["n_multipalavra"] == 1
+    assert lexico["n_palavras"] == 1
+    assert len(lexico["sha256_normalizado"]) == 64
+    assert dados["contagem"]["n_documentos"] == 12
+    assert dados["contagem"]["n_tokens"] == frame["n_tokens"].sum()
+    assert dados["contagem"]["n_casados"] == frame["n_casados"].sum()
+    saida = capsys.readouterr().out
+    assert "1 repetidas" in saida
+    assert "1 multipalavra" in saida
+
+
+def test_main_removes_the_legacy_docs_csv_with_the_corpus_text(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-10 O _docs.csv de versões anteriores, com o texto, sai da pasta."""
+    # Arrange
+    _r_falso(monkeypatch)
+    pasta = preparada / "emotions"
+    pasta.mkdir(exist_ok=True)
+    (pasta / "_docs.csv").write_text("doc_id;texto\nX;texto antigo\n",
+                                     encoding="utf-8")
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    assert code == 0
+    assert not (pasta / "_docs.csv").exists()
+
+
+# ----------------------------------------------------------------- médias
+
+
+def test_main_writes_the_overall_mean_of_each_emotion(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _r_falso(monkeypatch)
+
+    # Act
+    rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    overall = pd.read_csv(preparada / "emotions" / "emotions_overall.csv",
+                          sep=";", index_col=0)
+    frame = _por_doc(preparada)
+    assert list(overall.columns) == ["media_corpus"]
+    assert set(overall.index) == set(EMOCOES_PT)
+    assert overall.loc["nojo", "media_corpus"] == pytest.approx(
+        frame["nojo"].mean())
+    assert overall.loc["raiva", "media_corpus"] == 0.0
+    assert (preparada / "emotions" / "emotions_overall.png").is_file()
+
+
+def test_main_writes_the_mean_of_each_emotion_per_variable_value(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: "náusea" só aparece nos 4 documentos de sintomas
+    _r_falso(monkeypatch)
+    sintomas = [_nauseas(f"SIN0{i}") for i in range(1, 5)]
+
+    # Act
+    rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    by_tema = pd.read_csv(preparada / "emotions" / "emotions_by_tema.csv",
+                          sep=";", index_col=0)
+    assert list(by_tema.columns) == EMOCOES_PT
+    assert by_tema.loc["sintomas", "nojo"] == pytest.approx(
+        sum(sintomas) / len(sintomas))
+    assert by_tema.loc["familia", "nojo"] == 0.0
+    assert (preparada / "emotions" / "emotions_by_tema.png").is_file()
+
+
+def test_main_with_variables_option_restricts_the_variables_of_the_means(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _r_falso(monkeypatch)
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(preparada),
+                 "--variables", "inexistente")
+
+    # Assert
+    assert code == 0
+    assert not (preparada / "emotions" / "emotions_by_tema.csv").exists()
+
+
+# ------------------------------------------------------------ falha do R
+
+
+def test_main_without_r_and_without_previous_output_returns_3(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06 Sem o R a etapa falha com código 3 e sem manifesto."""
+    # Act
+    code = rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 3
+    assert erro.startswith("ERRO: Falha ao calcular emoções")
+    assert "Traceback" not in erro
+    assert not (preparada / "emotions" / "manifesto_emotions.json").exists()
+
+
+def test_main_with_r_exit_code_not_zero_returns_3_even_with_the_lexicon(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: o R grava o léxico e sai com código 1
+    _r_falso(monkeypatch, codigo=1)
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    assert code == 3
+    assert "código 1" in capsys.readouterr().err
+    assert not (preparada / "emotions" / "emotions_per_doc.csv").exists()
+
+
+def test_main_with_invalid_lexicon_returns_3_without_traceback(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    _r_falso(monkeypatch, lexico="word;sentiment\nnáusea;disgust\n")
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 3
+    assert erro.startswith("ERRO: ")
+    assert "cabeçalho" in erro
+
+
+# ---------------------------------------- D3: saída do R de uma rodada anterior
+
+
+def test_main_second_run_without_r_returns_3_and_does_not_reuse_the_old_csv(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: a 1ª rodada grava o léxico, e na 2ª o R falha sem gravar nada
+    _r_falso(monkeypatch)
+    assert rodar(run_emotions, "--prepared", str(preparada)) == 0
+    capsys.readouterr()
+    monkeypatch.setattr(run_emotions, "run_rscript", lambda *args: R_AUSENTE)
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    assert code == 3
+    assert "Falha ao calcular emoções" in capsys.readouterr().err
+
+
+def test_main_second_run_with_r_code_0_and_no_lexicon_returns_3(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-12 O léxico de uma rodada anterior é apagado antes de chamar o R."""
+    # Arrange: a 1ª rodada grava o léxico, e na 2ª o R sai com 0 sem gravar
+    _r_falso(monkeypatch)
+    assert rodar(run_emotions, "--prepared", str(preparada)) == 0
+    capsys.readouterr()
+    monkeypatch.setattr(
+        run_emotions, "run_rscript",
+        lambda *args: subprocess.CompletedProcess(["Rscript"], 0, "", ""))
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(preparada))
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 3
+    assert erro.startswith("ERRO: Falha ao calcular emoções")
+    assert "código 0" in erro
+
+
+# ------------------------------------------ variantes do Acordo de 1990
+
+#: Léxico sintético com uma grafia anterior ao Acordo e uma lusitana da tabela.
+LEXICO_COM_VARIANTES = (
+    "palavra;sentimento\n"
+    "freqüente;negative\n"
+    "vómitos;disgust\n"
+    "vómitos;negative\n"
+)
+
+
+def test_main_counts_the_words_of_the_variants_table(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-12 A variante conta, a original continua e a lusitana sai."""
+    # Arrange
+    _r_falso(monkeypatch, lexico=LEXICO_COM_VARIANTES)
+    prepared = _preparada_minima(
+        tmp_path, "frequente e freqüente. vômitos e vómitos. ")
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    frame = _por_doc(prepared)
+    auditoria = pd.read_csv(
+        prepared / "emotions" / "emotions_auditoria_tokens.csv", sep=";",
+        dtype=str, keep_default_na=False)
+    casados = auditoria[auditoria["sentimentos"] != ""]
+    assert code == 0
+    assert (frame["negativo"] == 6 * 3).all()
+    assert (frame["nojo"] == 6).all()
+    assert set(zip(casados["token"], casados["variante_de"])) == {
+        ("frequente", "freqüente"), ("freqüente", ""), ("vômitos", "vómitos")}
+
+
+def test_main_writes_the_variants_block_in_the_json(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-12 O emotions.json traz a tabela de variantes, o hash e as contagens."""
+    # Arrange
+    _r_falso(monkeypatch, lexico=LEXICO_COM_VARIANTES)
+    prepared = _preparada_minima(tmp_path, "frequente. ")
+
+    # Act
+    rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    dados = json.loads((prepared / "emotions" / "emotions.json").read_text(
+        encoding="utf-8"))
+    variantes = dados["variantes"]
+    assert variantes["fonte"] == "labiialex_pipeline/variantes_acordo1990.csv"
+    assert variantes["sha256"] == hashlib.sha256(
+        run_emotions.TABELA_VARIANTES.read_bytes()).hexdigest()
+    assert variantes["n_linhas"] == 24
+    assert variantes["n_acrescentadas"] == 1
+    assert variantes["n_substituidas"] == 1
+    assert variantes["n_ja_presentes"] == 0
+    assert variantes["n_ausentes"] == 22
+    assert variantes["n_lusitanas_fora"] == 1
+    assert variantes["n_palavras_casamento"] == 3
+    assert dados["lexico"]["n_palavras"] == 2
+    saida = capsys.readouterr().out
+    assert "2 variantes aplicadas" in saida
+    assert "1 grafias lusitanas fora" in saida
+
+
+# ---------------------------------------------------- D1: palavras acentuadas
+
+
+def _preparada_minima(tmp_path: Path, frase: str) -> Path:
+    """Pasta preparada mínima: 4 documentos com a frase repetida."""
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    for i in range(1, 5):
+        (corpus / f"A{i}.txt").write_text(frase * 6, encoding="utf-8")
+    prepared = tmp_path / "saida"
+    prepared.mkdir()
+    (prepared / "prepared.json").write_text(
+        json.dumps({"corpus_dir": str(corpus)}), encoding="utf-8")
+    return prepared
+
+
+def test_main_counts_the_nrc_words_without_accents(
+    r_com_syuzhet: None, tmp_path: Path, rodar: Callable[..., int],
+) -> None:
+    """Controle do D1: o R roda e conta palavra do NRC sem acento."""
+    # Arrange
+    prepared = _preparada_minima(tmp_path, "alegria e medo chegam. ")
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    frame = pd.read_csv(prepared / "emotions" / "emotions_per_doc.csv", sep=";")
+    assert code == 0
+    assert (frame["alegria"] > 0).all()
+    assert (frame["medo"] > 0).all()
+
+
+def test_main_counts_the_nrc_words_with_accents(
+    r_com_syuzhet: None, tmp_path: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-12 D1: com o R de verdade, esperança e confiança contam."""
+    # Arrange: "esperança" e "confiança" estão no NRC pt (alegria e confiança)
+    prepared = _preparada_minima(
+        tmp_path, "esperança e confiança chegam. esperança de novo. ")
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    frame = pd.read_csv(prepared / "emotions" / "emotions_per_doc.csv", sep=";")
+    assert code == 0
+    assert (frame["alegria"] > 0).all()
+    assert (frame["confiança"] > 0).all()

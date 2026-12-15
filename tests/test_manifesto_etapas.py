@@ -1,20 +1,22 @@
 # Requisitos: RNF-06
 """Testes do manifesto gravado por cada etapa (run_*.py).
 
-A preparação roda uma vez sobre o ``corpus_synth`` com o dicionário sintético
-de ``tests/fixtures/lema``. Cada teste copia essa pasta e roda uma etapa, sem o
-R (o Rscript some do caminho), e confere o ``manifesto_<etapa>.json``.
+A preparação (fixture ``base`` do ``conftest.py``) roda uma vez sobre o
+``corpus_synth`` com o dicionário sintético de ``tests/fixtures/lema``. Cada
+teste copia essa pasta e roda uma etapa, sem o R (o Rscript some do caminho), e
+confere o ``manifesto_<etapa>.json``.
 """
 
 from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 from types import ModuleType
 
-import pandas as pd
 import pytest
 
 import run_afc_spec
@@ -24,7 +26,6 @@ import run_extras
 import run_kwic
 import run_labbe
 import run_lda
-import run_prepare
 import run_saturation
 import run_sentiment
 import run_simi
@@ -32,10 +33,8 @@ from labiialex_pipeline import manifesto, rscript
 from labiialex_pipeline.errors import ManifestoError
 
 RAIZ = Path(__file__).resolve().parents[1]
-FIXTURE_LEMA = RAIZ / "tests" / "fixtures" / "lema"
-CORPUS_SYNTH = RAIZ / "corpus_synth"
-EMOCOES = ["anger", "anticipation", "disgust", "fear", "joy", "sadness",
-           "surprise", "trust"]
+#: Léxico NRC sintético que o R falso das emoções grava.
+LEXICO_NRC_FALSO = "palavra;sentimento\nnáusea;disgust\n"
 CAMINHOS = {"corpus", "out", "prepared", "dictionaries", "stopwords", "synonyms",
             "expressions", "rscripts", "lexicon"}
 
@@ -43,38 +42,6 @@ CAMINHOS = {"corpus", "out", "prepared", "dictionaries", "stopwords", "synonyms"
 def _rodar(modulo: ModuleType, monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
     monkeypatch.setattr(sys, "argv", [modulo.__name__ + ".py", *args])
     return modulo.main()
-
-
-@pytest.fixture(scope="module")
-def base(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Pasta preparada e com a CHD feita, sem o R, para as etapas seguintes."""
-    raiz = tmp_path_factory.mktemp("manifesto_etapas")
-    dicionario = raiz / "dicionario"
-    dicionario.mkdir()
-    for nome in ("lexique_pt.txt", "key.cfg"):
-        shutil.copy(FIXTURE_LEMA / nome, dicionario / nome)
-    saida = raiz / "saida"
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
-        mp.setattr(sys, "argv", [
-            "run_prepare.py", "--corpus", str(CORPUS_SYNTH), "--out", str(saida),
-            "--dictionaries", str(dicionario),
-        ])
-        assert run_prepare.main() == 0
-        mp.setattr(sys, "argv", [
-            "run_chd.py", "--prepared", str(saida), "--n-classes", "3",
-        ])
-        assert run_chd.main() == 0
-    return saida
-
-
-@pytest.fixture()
-def preparada(base: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Cópia da pasta preparada, com o Rscript fora do caminho."""
-    destino = tmp_path / "saida"
-    shutil.copytree(base, destino)
-    monkeypatch.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
-    return destino
 
 
 def _ler(caminho: Path) -> dict:
@@ -172,14 +139,8 @@ def test_labbe_grava_o_manifesto(
 def test_emotions_grava_o_manifesto(
     preparada: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Arrange: o R é trocado por uma saída fixa, uma linha por documento
-    def falso(_script: Path, docs: Path, saida: Path) -> object:
-        ids = pd.read_csv(docs, sep=";", dtype=str)["doc_id"]
-        quadro = pd.DataFrame({"doc_id": ids, **{e: 1.0 for e in EMOCOES}})
-        quadro.to_csv(saida, sep=";", index=False, encoding="utf-8")
-        return type("P", (), {"stdout": "ok", "stderr": ""})()
-
-    monkeypatch.setattr(run_emotions, "run_rscript", falso)
+    # Arrange: o R é trocado por um que grava um léxico sintético
+    _emocoes_falso(monkeypatch)
 
     # Act
     codigo = _rodar(run_emotions, monkeypatch, "--prepared", str(preparada))
@@ -250,11 +211,62 @@ def test_kwic_grava_um_manifesto_por_termo(
 
     # Assert
     dados = _conferir(
-        preparada / "kwic" / "manifesto_kwic_comida.json", "kwic",
+        preparada / "kwic" / "manifesto_kwic_comida_lemma.json", "kwic",
         {"query": "comida", "mode": "lemma", "window": 6},
     )
     assert dados["parametros"]["max"] == 40
-    assert (preparada / "kwic" / "manifesto_kwic_dor_de_cabeça.json").is_file()
+    assert (preparada / "kwic" / "manifesto_kwic_dor_de_cabeça_lemma.json").is_file()
+
+
+def test_kwic_nos_dois_modos_grava_um_manifesto_por_modo(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 O modo exato não sobrescreve o manifesto do modo lema."""
+    # Act
+    for modo in ("lemma", "exact"):
+        assert _rodar(run_kwic, monkeypatch, "--prepared", str(preparada),
+                      "--query", "comida", "--mode", modo) == 0
+
+    # Assert
+    nomes = sorted(p.name for p in (preparada / "kwic").glob("manifesto_*.json"))
+    assert nomes == [
+        "manifesto_kwic_comida_exact.json", "manifesto_kwic_comida_lemma.json",
+    ]
+    exato = _ler(preparada / "kwic" / "manifesto_kwic_comida_exact.json")
+    assert exato["parametros"]["mode"] == "exact"
+
+
+def test_kwic_com_a_consulta_em_nfd_e_nfc_grava_um_manifesto_so(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 A consulta em NFD cai no mesmo manifesto da consulta em NFC."""
+    # Act
+    for forma in ("NFC", "NFD"):
+        consulta = unicodedata.normalize(forma, "alimentação")
+        assert _rodar(run_kwic, monkeypatch, "--prepared", str(preparada),
+                      "--query", consulta) == 0
+
+    # Assert
+    nomes = [p.name for p in (preparada / "kwic").glob("manifesto_*.json")]
+    assert [unicodedata.normalize("NFC", n) for n in nomes] == [
+        "manifesto_kwic_alimentação_lemma.json",
+    ]
+    assert nomes == [unicodedata.normalize("NFC", nomes[0])]
+
+
+def test_wordtree_com_a_consulta_em_nfd_e_nfc_grava_um_manifesto_so(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 A árvore de palavras em NFD cai no mesmo manifesto da em NFC."""
+    # Act
+    for forma in ("NFC", "NFD"):
+        consulta = unicodedata.normalize(forma, "alimentação")
+        assert _rodar(run_extras, monkeypatch, "--prepared", str(preparada),
+                      "--what", "wordtree", "--query", consulta) == 0
+
+    # Assert
+    nomes = [p.name for p in (preparada / "extras").glob("manifesto_*.json")]
+    assert nomes == ["manifesto_extras_wordtree_alimentação_right.json"]
 
 
 def test_saturation_grava_o_manifesto(
@@ -268,12 +280,56 @@ def test_saturation_grava_o_manifesto(
               {"runs": 2, "seed": 0})
 
 
+def test_saturation_grava_o_manifesto_com_o_arquivo_de_categorias(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RNF-06 O arquivo de categorias entra por nome e hash, sem caminho."""
+    # Arrange
+    categorias = tmp_path / "minhas_categorias.csv"
+    categorias.write_text("categoria;semente\ntema;comida\n", encoding="utf-8")
+
+    # Act
+    codigo = _rodar(run_saturation, monkeypatch, "--prepared", str(preparada),
+                    "--runs", "2", "--categorias", str(categorias))
+
+    # Assert
+    assert codigo == 0
+    dados = _conferir(
+        preparada / "saturation" / "manifesto_saturation.json", "saturation",
+        {"runs": 2, "variavel": "grupo"},
+    )
+    assert "categorias" not in dados["parametros"]
+    assert dados["configuracao"]["categorias"] == {
+        "nome": "minhas_categorias.csv", "tamanho": categorias.stat().st_size,
+        "sha256": manifesto.sha256_arquivo(categorias),
+    }
+
+
+def test_saturation_grava_a_ordem_so_como_quantidade_e_hash(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 Do --ordem o manifesto grava só a quantidade e o hash."""
+    # Arrange
+    ordem = "sintomas,familia,alimentacao"
+
+    # Act
+    codigo = _rodar(run_saturation, monkeypatch, "--prepared", str(preparada),
+                    "--runs", "2", "--variavel", "tema", "--ordem", ordem)
+
+    # Assert
+    assert codigo == 0
+    caminho = preparada / "saturation" / "manifesto_saturation.json"
+    dados = _conferir(caminho, "saturation", {"variavel": "tema"})
+    assert dados["parametros"]["ordem"] == manifesto.resumir_lista(ordem.split(","))
+    assert "sintomas" not in caminho.read_text(encoding="utf-8")
+
+
 def test_sentiment_grava_o_manifesto_com_o_lexico_extra(
     preparada: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     # Arrange
     lexico = tmp_path / "meu_lexico.csv"
-    lexico.write_text("forma,polaridade\nbom,p\nruim,n\n", encoding="utf-8")
+    lexico.write_text("forma,polaridade\nbom,pos\nruim,neg\n", encoding="utf-8")
 
     # Act
     codigo = _rodar(run_sentiment, monkeypatch, "--prepared", str(preparada),
@@ -323,9 +379,9 @@ def test_etapa_com_lexique_trocado_avisa_no_console_e_no_manifesto(
 
     # Assert
     saida = capsys.readouterr().out
-    dados = _ler(preparada / "kwic" / "manifesto_kwic_comida.json")
+    dados = _ler(preparada / "kwic" / "manifesto_kwic_comida_lemma.json")
     assert codigo == 0
-    assert (preparada / "kwic" / "kwic_comida.csv").is_file()
+    assert (preparada / "kwic" / "kwic_comida_lemma.csv").is_file()
     assert len(dados["avisos"]) == 1
     assert f">>> AVISO: {dados['avisos'][0]}" in saida
     assert "difere" in dados["avisos"][0]
@@ -388,7 +444,7 @@ def test_etapa_em_pasta_preparada_antiga_avisa_do_manifesto_ausente(
                     "--query", "comida")
 
     # Assert
-    avisos = _ler(preparada / "kwic" / "manifesto_kwic_comida.json")["avisos"]
+    avisos = _ler(preparada / "kwic" / "manifesto_kwic_comida_lemma.json")["avisos"]
     assert codigo == 0
     assert len(avisos) == 1
     assert manifesto.NOME_MANIFESTO_PREPARACAO in avisos[0]
@@ -415,11 +471,12 @@ def test_manifesto_de_duas_rodadas_em_pastas_diferentes_e_igual(
 
 # ------------------------------------------------------- falha ao gravar o manifesto
 def _emocoes_falso(monkeypatch: pytest.MonkeyPatch) -> None:
-    def falso(_script: Path, docs: Path, saida: Path) -> object:
-        ids = pd.read_csv(docs, sep=";", dtype=str)["doc_id"]
-        quadro = pd.DataFrame({"doc_id": ids, **{e: 1.0 for e in EMOCOES}})
-        quadro.to_csv(saida, sep=";", index=False, encoding="utf-8")
-        return type("P", (), {"stdout": "ok", "stderr": ""})()
+    """Troca o R das emoções por um que grava um léxico sintético e a versão."""
+
+    def falso(_script: Path, lexico: Path, versao: Path) -> object:
+        Path(lexico).write_text(LEXICO_NRC_FALSO, encoding="utf-8")
+        Path(versao).write_text("1.0.7\n", encoding="utf-8")
+        return subprocess.CompletedProcess(["Rscript"], 0, "ok", "")
 
     monkeypatch.setattr(run_emotions, "run_rscript", falso)
 
@@ -434,7 +491,7 @@ def _emocoes_falso(monkeypatch: pytest.MonkeyPatch) -> None:
         (run_labbe, [], "labbe/labbe_distance.csv"),
         (run_emotions, [], "emotions/emotions_overall.csv"),
         (run_extras, ["--what", "wordcloud"], "extras/wordcloud.png"),
-        (run_kwic, ["--query", "comida"], "kwic/kwic_comida.csv"),
+        (run_kwic, ["--query", "comida"], "kwic/kwic_comida_lemma.csv"),
         (run_saturation, ["--runs", "2"], "saturation/saturation_summary.json"),
         (run_sentiment, [], "sentiment/sentiment_uci.csv"),
     ],
