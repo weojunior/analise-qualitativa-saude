@@ -278,10 +278,6 @@ def test_main_with_invalid_number_stops_at_argparse(
 # ------------------------------------------------- D20: empate no heatmap
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D20: o empate no corte das formas mais frequentes segue o índice",
-)
 def test_do_heatmap_breaks_a_tie_by_the_form_alphabetically(
     tmp_path: Path, figures: list[Figure],
 ) -> None:

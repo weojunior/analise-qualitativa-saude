@@ -6,6 +6,7 @@ Operam sobre o corpus já importado (UCIs/UCEs) e/ou a matriz preparada.
 
 from __future__ import annotations
 
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -116,15 +117,43 @@ def render_word_tree(node: WordTreeNode, indent: int = 0) -> list[str]:
 
 
 # ----------------------------------------------------------------- heatmap
+#: Forma normal da comparação alfabética das formas do heatmap.
+HEATMAP_SORT_FORM: str = "NFC"
+
+
+def _chave_alfabetica(form: str) -> str:
+    """Chave de ordem alfabética de uma forma: a ``str`` em NFC."""
+    return unicodedata.normalize(HEATMAP_SORT_FORM, form)
+
+
 def form_class_proportions(
     dtm: np.ndarray, assignments: np.ndarray, forms: list[str],
     n_classes: int, top: int = 30
 ) -> tuple[np.ndarray, list[str], list[str]]:
-    """Proporção de UCEs de cada classe que contêm cada forma (top formas)."""
+    """Proporção de UCEs de cada classe que contêm cada forma (top formas).
+
+    As ``top`` formas presentes em mais UCEs entram no heatmap. No empate da
+    frequência, decide a forma em ordem alfabética (comparação de ``str`` em
+    NFC), e não a posição da coluna. As linhas saem em ordem alfabética, pela
+    mesma comparação.
+
+    Args:
+        dtm: Matriz UCE x formas.
+        assignments: Classe de cada UCE, de 1 a ``n_classes``.
+        forms: Forma de cada coluna da matriz.
+        n_classes: Número de classes.
+        top: Quantas formas entram no heatmap.
+
+    Returns:
+        A matriz forma x classe com a proporção de UCEs da classe que contêm
+        a forma, as formas das linhas e os rótulos das colunas.
+    """
     present = (dtm > 0).astype(float)
     freq = present.sum(axis=0)
-    top_idx = np.argsort(freq)[::-1][:top]
-    top_idx = top_idx[np.argsort([forms[i] for i in top_idx])]  # ordem alfabética
+    ordem = sorted(range(len(forms)),
+                   key=lambda i: (-freq[i], _chave_alfabetica(forms[i])))
+    escolhidas = sorted(ordem[:top], key=lambda i: _chave_alfabetica(forms[i]))
+    top_idx = np.array(escolhidas, dtype=int)
     rows = [forms[i] for i in top_idx]
     cols = [f"classe{c}" for c in range(1, n_classes + 1)]
     mat = np.zeros((len(rows), n_classes))

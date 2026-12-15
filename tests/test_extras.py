@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import unicodedata
+
 import numpy as np
 import pytest
 
@@ -284,10 +286,6 @@ def test_word_tree_with_unknown_direction_raises_value_error(
 # ------------------------------------------------- D20: empate no heatmap
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D20: o empate no corte das formas mais frequentes segue o índice",
-)
 def test_form_class_proportions_breaks_a_tie_by_the_form_alphabetically() -> None:
     # Arrange: as quatro formas aparecem em duas UCEs cada uma, e as colunas
     # ficam numa ordem em que nem o índice crescente nem o decrescente dá a, b
@@ -304,3 +302,15 @@ def test_form_class_proportions_breaks_a_tie_by_the_form_alphabetically() -> Non
 
     # Assert
     assert rows == ["a", "b"]
+
+
+def test_form_class_proportions_compares_the_tied_forms_in_nfc() -> None:
+    # Arrange: em NFD, "é" começa por "e" e viria antes de "f"; em NFC, depois
+    dtm = np.array([[1, 1], [1, 1]], float)
+    forms = [unicodedata.normalize("NFD", "é"), "f"]
+
+    # Act
+    _, rows, _ = form_class_proportions(dtm, np.array([1, 1]), forms, 1, top=1)
+
+    # Assert
+    assert rows == ["f"]
