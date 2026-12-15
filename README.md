@@ -227,6 +227,11 @@ $PY run_extras.py --prepared output/MEU --what ngram_net --n 2 --indice g2 \
 # Parte 9 fora do run_all: corpus colorido por classe, com o texto do corpus
 # (ver "Corpus colorido por classe (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what corpus_colorido
+
+# Parte 9 fora do run_all: associações de palavra-chave por G2 (ver
+# "Associações de palavra-chave por G2 (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what associacoes \
+    --query criança,alimentação --top 30 --min-freq 2
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -1197,6 +1202,94 @@ de UCEs afetadas.
 A conferência relê o HTML com o `html.parser` da biblioteca padrão do Python e
 compara, UCE por UCE, o texto com o `uce_texts.csv` e o selo com o
 `chd_classes.csv`, num corpus sintético com `<`, `&` e aspas no texto.
+
+## Associações de palavra-chave por G2 (Parte 9)
+
+O `run_extras.py --what associacoes` lista, para cada termo focal, as formas
+da matriz que mais aparecem junto dele, ou mais longe dele, na mesma UCE,
+ordenadas pela razão de verossimilhança G2 de Dunning. O IRaMuTeQ 0.8a7 não
+tem colocação por G2. A ideia vem do `keyword_associations_analysis.py` do
+labiia_lex 1.20.1, reescrita sem copiar código, e a definição abaixo é própria
+do projeto. O `run_all.py` não chama esta entrada, e o `report.html` não a
+mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what associacoes \
+    --query criança,alimentação --top 30 --min-freq 2
+```
+
+O `--query` recebe de 1 a 6 termos separados por vírgula. Cada termo é
+resolvido como no KWIC: a expressão do estudo ("plano de saúde" vira
+`plano_de_saúde`), a normalização NFKC, as minúsculas, o lema do dicionário e o
+sinônimo do estudo, até chegar à forma que a matriz guarda. A entrada lê o
+dicionário da preparação para essa resolução e a matriz do `dtm.csv`, sem
+reler o corpus.
+
+### Fórmulas
+
+Unidade: as UCEs da matriz (`dtm.csv`), e N é o número de linhas. Evento:
+presença da forma ativa na UCE. Para o foco f e cada outra forma c da matriz:
+
+| | c presente | c ausente | Soma |
+| --- | --- | --- | --- |
+| f presente | a | b | a + b |
+| f ausente | c' | d | c' + d |
+| Soma | a + c' | b + d | N |
+
+- `esperado` = (a + b)(a + c') / N, o esperado da célula a.
+- `g2` = 2 soma O ln(O / E) sobre as quatro células, com logaritmo natural e
+  0 ln 0 = 0. E de cada célula é a soma da linha vezes a soma da coluna,
+  dividida por N. O valor não é cortado em zero. A conta é a do `g2_tabela`
+  da rede de n-gramas, aplicada a outra tabela.
+- `sinal` = `+` quando a >= E (atração, ou independência quando a = E) e `-`
+  quando a < E (repulsão), a mesma regra do perfil da CHD.
+- `p_valor` = cauda superior da qui-quadrado com 1 grau de liberdade no `g2`,
+  igual ao `pchisq(g2, 1, lower.tail = FALSE)` do R. Com esperado menor que 5
+  em alguma célula, a aproximação pela qui-quadrado é fraca, e o `p_valor`
+  serve para ordenar, não para teste formal.
+
+Diferenças em relação ao labiia_lex 1.20.1: aqui entram os dois sinais, com a
+coluna `sinal`, e a repulsão não some. Não há mínimo de UCEs em comum, e o
+filtro é pela frequência do colocado. O desempate não usa a contagem conjunta.
+Nenhum trecho de UCE é gravado.
+
+### Seleção
+
+Entram os colocados presentes em pelo menos `--min-freq` UCEs (padrão 2), com
+os dois sinais. A ordem é de `g2` decrescente, e o empate se decide pela forma
+em ordem de ponto de código depois da NFC (a ordem do `sorted` do Python, em
+que `zelo` vem antes de `ânimo`). Ficam os `--top` primeiros (padrão 30) de
+cada foco.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/associacoes_<foco>.csv` | `foco;colocado;g2;sinal;conjunto;n_foco;n_colocado;n_uce;esperado;p_valor`, com `conjunto` = a, `n_foco` = a + b, `n_colocado` = a + c' e `n_uce` = N. `g2` e `esperado` com seis casas, `p_valor` com seis algarismos significativos. O nome do arquivo usa a forma do foco sem acento, em minúsculas, com o que não é letra nem dígito trocado por sublinhado. |
+| `extras/manifesto_extras_associacoes_<consulta>.json` | Manifesto da chamada, com `query`, `top` e `min_freq`. |
+
+Não há figura. O CSV traz só formas e números, sem texto do corpus, e o
+console mostra o caminho, o número de colocados e os 10 de maior `g2` de cada
+foco. Termo fora da matriz (stopword, forma suplementar ou palavra ausente do
+corpus) dá um `>>> AVISO` e a entrada segue com os outros, e um termo que
+repete um foco já resolvido entra uma vez só, com aviso. Foco sem colocado na
+frequência mínima grava o CSV só com o cabeçalho, com aviso. Sem `--query`,
+com mais de 6 termos, sem nenhum termo na matriz ou com dois focos que dão o
+mesmo nome de arquivo (`ação` e `acao`), a entrada para com "ERRO: ..." e
+código 2 antes de gravar. Duas rodadas gravam os mesmos bytes no CSV. O
+`--min-freq` entra só no manifesto desta entrada e no da rede de n-gramas, e
+o manifesto dos outros subcomandos fica como antes.
+
+### Conferência
+
+Contagens, `esperado`, `g2`, `sinal` e `p_valor` de todos os pares são iguais
+aos do laço explícito do R (`r/assoc_g2_reference.R`), com tolerância
+absoluta de 1e-10, num fixture sintético de 24 UCEs e 10 formas inventadas
+(`tests/fixtures/associacoes`). O fixture cobre par com a = 0, colocado em
+todas as UCEs do foco, colocado em todas as UCEs (b = 0 e d = 0), a igual a E,
+esperado menor que 5 e empate exato de `g2`, inclusive com sinais opostos. O
+`g2` também bate com o `scipy.stats.power_divergence` com
+`lambda_="log-likelihood"` e com os dois cálculos à mão do README do fixture.
 
 ## Distância de Labbé entre grupos
 

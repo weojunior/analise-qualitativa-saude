@@ -1,3 +1,4 @@
+# Requisitos: RN-28
 """Testes das associações de palavra-chave por G2 (labiialex_pipeline/associacoes.py).
 
 A referência é o que o ``r/assoc_g2_reference.R`` calcula por laço explícito
@@ -67,6 +68,7 @@ def _por_colocado(associacoes: list[Associacao]) -> dict[str, Associacao]:
 
 @pytest.mark.parametrize("foco", FOCOS_DO_R)
 def test_associar_foco_equals_r_reference(foco: str) -> None:
+    """RN-28 Contagens, esperado, G2, sinal e p-valor iguais aos do R."""
     # Arrange
     referencia = _referencia(foco)
 
@@ -90,6 +92,7 @@ def test_associar_foco_equals_r_reference(foco: str) -> None:
 
 @pytest.mark.parametrize("foco", FOCOS_DO_R)
 def test_associar_foco_g2_equals_scipy_power_divergence(foco: str) -> None:
+    """RN-28 O G2 bate com o power_divergence de razão de verossimilhança."""
     # Arrange
     associacoes = _todas(foco)
 
@@ -113,6 +116,7 @@ def test_associar_foco_g2_equals_scipy_power_divergence(foco: str) -> None:
 
 
 def test_associar_foco_g2_matches_hand_computed_cases() -> None:
+    """RN-28 O G2 bate com os dois cálculos à mão do README do fixture."""
     # Act
     brisa = _por_colocado(_todas("brisa"))
 
@@ -175,6 +179,7 @@ def test_associar_foco_without_uces_raises_config_error() -> None:
 
 
 def test_selecionar_associacoes_orders_by_g2_and_breaks_ties_by_code_point() -> None:
+    """RN-28 G2 decrescente, empate pela forma em ordem de ponto de código."""
     # Act
     selecionadas = selecionar_associacoes(_todas("brisa"), top=30, min_freq=1)
 
@@ -198,6 +203,7 @@ def test_selecionar_associacoes_three_way_tie_and_opposite_signs() -> None:
 
 
 def test_selecionar_associacoes_keeps_both_signs() -> None:
+    """RN-28 Atração e repulsão entram na seleção."""
     # Act
     selecionadas = selecionar_associacoes(_todas("brisa"), top=30, min_freq=1)
 
@@ -276,6 +282,7 @@ def test_separar_focos_splits_on_commas(consulta: str, esperado: list[str]) -> N
 def test_separar_focos_without_terms_or_with_more_than_six_raises(
     consulta: str, trecho: str,
 ) -> None:
+    """RNF-08 Consulta sem termo ou com mais de 6 levanta ConfigError."""
     # Act / Assert
     with pytest.raises(ConfigError, match=trecho):
         separar_focos(consulta)
@@ -285,6 +292,7 @@ def test_separar_focos_without_terms_or_with_more_than_six_raises(
 
 
 def test_linhas_do_csv_writes_header_and_six_decimals() -> None:
+    """RN-28 Cabeçalho do brief, seis casas e p-valor com %.6g."""
     # Arrange
     brisa = _por_colocado(_todas("brisa"))
 

@@ -265,6 +265,22 @@ fundo. Atenção: o arquivo contém o texto do corpus inteiro. Deixe-o na pasta
 de saída, fora do Git, e não o envie nem o anexe a relatório. Detalhes no
 README, seção "Corpus colorido por classe (Parte 9)".
 
+As associações de palavra-chave por G2 também ficam fora do comando único.
+Rode quando quiser saber quais formas aparecem junto de um termo, ou longe
+dele, na mesma UCE, com até 6 termos separados por vírgula:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what associacoes --query PALAVRA1,PALAVRA2 --top 30 --min-freq 2
+```
+
+Cada termo é resolvido como no KWIC (expressão, lema e sinônimo do estudo).
+Sai um `extras/associacoes_<termo>.csv` por termo, com o G2, o sinal (`+`
+para atração, `-` para repulsão) e as contagens. O arquivo traz só formas e
+números, sem texto do corpus. Termo fora da matriz dá `>>> AVISO` e a rodada
+segue com os outros. Sem nenhum termo na matriz, ou com mais de 6, sai com
+"ERRO: ..." e nada é gravado. As fórmulas estão no README, seção
+"Associações de palavra-chave por G2 (Parte 9)".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância

@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -1005,6 +1005,7 @@ def _apontar_sinonimos(preparada: Path, linhas: str) -> None:
 def test_main_associacoes_writes_one_csv_per_focus_and_manifest(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
+    """RN-28 Um CSV por foco, igual ao da função pura, e o manifesto."""
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what",
                  "associacoes", "--query", ",".join(FOCOS_DO_SYNTH))
@@ -1061,6 +1062,7 @@ def test_main_associacoes_applies_top_and_min_freq(
 def test_main_associacoes_resolves_query_like_kwic(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
+    """RN-28 O termo passa pelo sinônimo, pela NFKC e pelas minúsculas."""
     # Arrange: sinônimo do estudo, maiúscula e consulta em NFD
     _apontar_sinonimos(preparada, "variante;canonico\ncomidinha;comida\n")
     consulta = ",".join(["Comidinha", unicodedata.normalize("NFD", "criança")])
@@ -1082,6 +1084,7 @@ def test_main_associacoes_term_outside_matrix_warns_and_goes_on(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RN-28 Termo fora da matriz dá aviso, e os outros focos seguem."""
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what",
                  "associacoes", "--query", "comida,palavrainexistente")
@@ -1114,6 +1117,7 @@ def test_main_associacoes_without_any_term_in_matrix_prints_error_and_returns_2(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-08 Sem termo na matriz, para com ERRO e código 2, sem gravar."""
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what",
                  "associacoes", "--query", "palavrainexistente,outrainexistente")
@@ -1139,6 +1143,7 @@ def test_main_associacoes_with_bad_query_stops_before_dictionary(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
     args: list[str],
 ) -> None:
+    """RNF-08 Consulta inválida para com ERRO antes de ler o dicionário."""
     # Arrange: ler o dicionário quebra o teste
     def _nao_carregar(*_: object, **__: object) -> None:
         raise AssertionError("a consulta inválida para antes do dicionário")
@@ -1196,6 +1201,7 @@ def test_main_associacoes_without_collocate_writes_header_and_warns(
 def test_main_associacoes_repeats_same_bytes(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes nos CSV."""
     # Arrange
     argumentos = ("--prepared", str(preparada), "--what", "associacoes",
                   "--query", ",".join(FOCOS_DO_SYNTH))
@@ -1266,6 +1272,7 @@ def test_parametros_do_manifesto_of_associacoes_keep_min_freq_only() -> None:
 def test_parametros_do_manifesto_of_other_extras_skip_associacoes_options(
     what: str,
 ) -> None:
+    """RN-28 O manifesto dos outros extras não ganha o --min-freq."""
     # Arrange
     args = run_extras.argparse.Namespace(
         prepared="x", what=what, n=2, query="", direction="right", depth=2,
