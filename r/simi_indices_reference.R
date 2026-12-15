@@ -11,7 +11,7 @@
 # Formato de saida: separador ";", ponto decimal, cabecalho "forma;<formas>",
 # 17 algarismos significativos (sprintf("%.17g")), NA como "NA", NaN como
 # "NaN", Inf como "Inf" e -Inf como "-Inf". Valores CRUS: o tratamento do
-# IRaMuTeQ (NA -> 0, Inf -> maximo + 1, -Inf -> minimo - 1) nao e aplicado.
+# IRaMuTeQ (NA -> 0, Inf -> maximo + 1, -Inf -> 0) nao e aplicado.
 #
 # Indices do proxy (chamada igual a do IRaMuTeQ 0.8a7, PrintRScript.py:801-870,
 # simil(dm, method = M, diag = TRUE, upper = TRUE, by_rows = FALSE)),
@@ -25,6 +25,10 @@
 #   p = (cs_i / n) * (cs_j / n); 0 quando a = 0. Mesmo molde do binom.sim.
 # Os dois so preenchem o triangulo inferior (linha j > coluna i). A diagonal e
 # o triangulo superior ficam em 0, como no binom.sim oficial.
+# binomial_z: (a - E) / sqrt(Var), com E = n p e Var = E (1 - p), p como
+#   acima; 0 quando Var = 0. Formula escrita aqui de forma independente da
+#   implementacao Python (ideia do labiia_lex 1.20.1). Matriz cheia, simetrica,
+#   com diagonal 0.
 # cooccurrence: make.a(dm), incluida so como insumo de conferencia.
 
 suppressWarnings(suppressMessages(library(proxy)))
@@ -37,7 +41,7 @@ INDICES_PROXY <- c(
   "Michael", "Mozley", "Yule", "Yule2", "Ochiai", "Simpson", "Braun-Blanquet",
   "Chi-squared", "Phi-squared", "Tschuprow", "Cramer", "Pearson"
 )
-MATRIZES <- c("pequena", "saturacao")
+MATRIZES <- c("pequena", "saturacao", "grande")
 
 # ---- Funcoes de Rscripts/simi.R, IRaMuTeQ 0.8a7, Pierre Ratinaud, GPL ----
 # (make.a, make.bin e binom.sim reproduzidas sem alteracao de logica)
@@ -87,6 +91,28 @@ binomial.log <- function(x) {
                 p <- (cs[i] / n) * (cs[j] / n)
                 mat[j, i] <- -pbinom(a[i, j] - 1, n, p,
                                      lower.tail = FALSE, log.p = TRUE)
+            }
+        }
+    }
+    mat
+}
+
+# Escore z da coocorrencia contra a esperada sob independencia.
+binomial.z <- function(x) {
+    a <- make.a(x)
+    n <- nrow(x)
+    cs <- colSums(x)
+    mat <- matrix(0, ncol(x), ncol(x))
+    colnames(mat) <- colnames(a)
+    rownames(mat) <- rownames(a)
+    for (i in seq_len(ncol(x))) {
+        for (j in seq_len(ncol(x))) {
+            if (i == j) next
+            p <- (cs[i] / n) * (cs[j] / n)
+            esperada <- n * p
+            variancia <- esperada * (1 - p)
+            if (variancia > 0) {
+                mat[i, j] <- (a[i, j] - esperada) / sqrt(variancia)
             }
         }
     }
@@ -167,6 +193,7 @@ for (nome in MATRIZES) {
     bin <- binom.sim(dm)
     saidas[["binomial"]] <- bin
     saidas[["binomial_log"]] <- binomial.log(dm)
+    saidas[["binomial_z"]] <- binomial.z(dm)
 
     for (k in names(saidas)) {
         gravar_matriz(saidas[[k]], file.path(pasta, paste0(nome, "_", k, ".csv")))
