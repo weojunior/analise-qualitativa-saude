@@ -39,6 +39,11 @@ RTF_MAGIC: bytes = b"{\\rtf"
 #: Separadores aceitos no arquivo de sinônimos, em ordem de preferência. O
 #: ponto e vírgula é o separador do CSV que o Excel grava em português.
 SYNONYM_DELIMITERS: tuple[str, ...] = ("\t", ";", ",")
+#: Nomes de coluna que marcam a primeira linha do arquivo de sinônimos como
+#: cabeçalho.
+SYNONYM_HEADER: frozenset[str] = frozenset(
+    {"variante", "canonico", "canônico", "from", "to"}
+)
 
 #: Lema que começa e termina com esta marca é suplementar no IRaMuTeQ
 #: (``parse_active``, corpus.py:757-758 da 0.8a7), qualquer que seja a classe.
@@ -101,6 +106,43 @@ def read_config_text(path: str | Path) -> str:
     return normalize_text(raw)
 
 
+def ler_pares_de_config(
+    path: str | Path, cabecalhos: frozenset[str] | set[str],
+) -> list[tuple[str, str]]:
+    """Lê um arquivo de configuração de duas colunas, como o dos sinônimos.
+
+    O texto passa por ``read_config_text`` (NFKC). O separador (tab, ponto e
+    vírgula ou vírgula) sai da primeira linha, e a primeira linha é cabeçalho
+    quando traz um dos ``cabecalhos``. Linha com menos de duas colunas
+    preenchidas fica de fora. As duas colunas passam a minúsculas, sem espaço
+    nas pontas, e as demais colunas são ignoradas.
+
+    Args:
+        path: caminho do arquivo.
+        cabecalhos: nomes de coluna, em minúsculas, que marcam o cabeçalho.
+
+    Returns:
+        Os pares (primeira coluna, segunda coluna), na ordem do arquivo. Arquivo
+        vazio devolve lista vazia.
+
+    Raises:
+        ConfigError: se o arquivo não existe, não pode ser lido, está em RTF ou
+            traz bytes fora do UTF-8.
+    """
+    lines = read_config_text(path).splitlines()
+    if not lines:
+        return []
+    delimiter = next((d for d in SYNONYM_DELIMITERS if d in lines[0]), ",")
+    rows = list(csv.reader(lines, delimiter=delimiter))
+    header = [h.strip().lower() for h in rows[0]] if rows else []
+    start = 1 if set(header) & set(cabecalhos) else 0
+    return [
+        (row[0].strip().lower(), row[1].strip().lower())
+        for row in rows[start:]
+        if len(row) >= 2 and row[0].strip() and row[1].strip()
+    ]
+
+
 @dataclass
 class PreprocessConfig:
     stopwords: frozenset[str] = frozenset()
@@ -129,18 +171,7 @@ class PreprocessConfig:
         O separador (tab, ponto e vírgula ou vírgula) sai da primeira linha.
         Arquivo vazio devolve dicionário vazio.
         """
-        out: dict[str, str] = {}
-        lines = read_config_text(path).splitlines()
-        if not lines:
-            return out
-        delimiter = next((d for d in SYNONYM_DELIMITERS if d in lines[0]), ",")
-        rows = list(csv.reader(lines, delimiter=delimiter))
-        header = [h.strip().lower() for h in rows[0]] if rows else []
-        start = 1 if set(header) & {"variante", "canonico", "canônico", "from", "to"} else 0
-        for row in rows[start:]:
-            if len(row) >= 2 and row[0].strip() and row[1].strip():
-                out[row[0].strip().lower()] = row[1].strip().lower()
-        return out
+        return dict(ler_pares_de_config(path, SYNONYM_HEADER))
 
     @staticmethod
     def load_expressions(path: Path) -> dict[tuple[str, ...], str]:

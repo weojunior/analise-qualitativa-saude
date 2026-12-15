@@ -393,6 +393,21 @@ def test_load_synonyms_current_behavior(tmp_path: Path, content: str) -> None:
     assert synonyms == {"medicamento": "remédio"}
 
 
+def test_ler_pares_de_config_skips_the_header_only_when_it_names_a_column(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a mesma primeira linha, com e sem o nome no cabeçalho
+    path = _write(tmp_path / "pares.csv", "Tema;Semente\nA;b;c\n;x\n")
+
+    # Act
+    com_cabecalho = preprocess.ler_pares_de_config(path, {"semente"})
+    sem_cabecalho = preprocess.ler_pares_de_config(path, {"variante"})
+
+    # Assert
+    assert com_cabecalho == [("a", "b")]
+    assert sem_cabecalho == [("tema", "semente"), ("a", "b")]
+
+
 def test_load_synonyms_empty_file_returns_empty(tmp_path: Path) -> None:
     # Arrange
     path = _write(tmp_path / "syn.csv", "")

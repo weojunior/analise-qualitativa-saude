@@ -29,7 +29,6 @@ linha, o JSON grava ``null`` e o console não cita a temática.
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import random
 import re
@@ -54,10 +53,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
     ConfigError,
     PipelineError,
 )
-from labiialex_pipeline.preprocess import (  # noqa: E402
-    SYNONYM_DELIMITERS,
-    read_config_text,
-)
+from labiialex_pipeline.preprocess import ler_pares_de_config  # noqa: E402
 from labiialex_pipeline.reinert import run_chd  # noqa: E402
 
 #: Variável do ``uce_meta.csv`` que define o grupo, quando ``--variavel`` não vem.
@@ -113,10 +109,10 @@ def load(prepared: Path, variavel: str = VARIAVEL_PADRAO):
 def load_categorias(path: str | Path) -> dict[str, list[str]]:
     """Lê as categorias temáticas e as sementes de cada uma.
 
-    O arquivo é lido como os sinônimos: NFKC, separador (tab, ponto e vírgula
-    ou vírgula) tirado da primeira linha e cabeçalho ``categoria`` e
-    ``semente`` opcional. Categoria e semente passam a minúsculas. Linha com
-    menos de duas colunas preenchidas fica de fora, e a semente repetida na
+    O arquivo é lido pelo mesmo ``ler_pares_de_config`` dos sinônimos: NFKC,
+    separador (tab, ponto e vírgula ou vírgula) tirado da primeira linha,
+    cabeçalho ``categoria`` e ``semente`` opcional, minúsculas, e linha com
+    menos de duas colunas preenchidas fica de fora. A semente repetida na
     mesma categoria entra uma vez.
 
     Args:
@@ -129,20 +125,11 @@ def load_categorias(path: str | Path) -> dict[str, list[str]]:
         ConfigError: se o arquivo não pode ser lido (ausente, RTF, fora do
             UTF-8) ou não traz nenhuma categoria com semente.
     """
-    lines = read_config_text(path).splitlines()
     categorias: dict[str, list[str]] = {}
-    if lines:
-        delimiter = next((d for d in SYNONYM_DELIMITERS if d in lines[0]), ",")
-        rows = list(csv.reader(lines, delimiter=delimiter))
-        header = {h.strip().lower() for h in rows[0]} if rows else set()
-        start = 1 if header & CABECALHO_CATEGORIAS else 0
-        for row in rows[start:]:
-            if len(row) < 2 or not row[0].strip() or not row[1].strip():
-                continue
-            sementes = categorias.setdefault(row[0].strip().lower(), [])
-            semente = row[1].strip().lower()
-            if semente not in sementes:
-                sementes.append(semente)
+    for categoria, semente in ler_pares_de_config(path, CABECALHO_CATEGORIAS):
+        sementes = categorias.setdefault(categoria, [])
+        if semente not in sementes:
+            sementes.append(semente)
     if not categorias:
         raise ConfigError(
             f"Categorias {path}: nenhuma linha com categoria e semente "
