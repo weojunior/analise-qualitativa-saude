@@ -102,6 +102,9 @@ def write_class_labels(
 
     Returns:
         Os rótulos gravados, vazio quando a CHD não dividiu o corpus.
+
+    Raises:
+        ChdError: uma classe da CHD não tem UCE no ``classes_py``.
     """
     rotulos: list[RotuloClasse] = []
     if n_classes >= MIN_CLASSES_ROTULO:
