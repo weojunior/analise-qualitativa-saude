@@ -84,7 +84,9 @@ METRICAS_DA_CHD = frozenset({"chd_ari", "char_jaccard"})
 _NUMEROS_DO_ROTULO = re.compile(r"([0-9]+)")
 
 
-def load(prepared: Path, variavel: str = VARIAVEL_PADRAO):
+def load(
+    prepared: Path, variavel: str = VARIAVEL_PADRAO,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]:
     """Lê a matriz e o grupo de cada UCE da pasta preparada.
 
     Args:
@@ -232,7 +234,11 @@ def ordenar_grupos(grupos: list[str], ordem: str = "") -> list[str]:
     return rotulos
 
 
-def step_state(matrix, forms, uce_ids, groups, chosen, min_freq, n_classes, topn):
+def step_state(
+    matrix: np.ndarray, forms: np.ndarray, uce_ids: np.ndarray,
+    groups: np.ndarray, chosen: list[str], min_freq: int, n_classes: int,
+    topn: int,
+) -> tuple[set[str], dict[str, int], set[str], str]:
     """Estado lexical com os grupos ``chosen``.
 
     Args:
@@ -294,8 +300,11 @@ def _chd_ari(prev_assign: dict[str, int], assign: dict[str, int]) -> float:
     return round(float(adjusted_rand_score(a, b)), 4)
 
 
-def metrics_for_ordering(matrix, forms, uce_ids, groups, order, min_freq, n_classes,
-                         topn, categorias: dict[str, list[str]] | None = None):
+def metrics_for_ordering(
+    matrix: np.ndarray, forms: np.ndarray, uce_ids: np.ndarray,
+    groups: np.ndarray, order: list[str], min_freq: int, n_classes: int,
+    topn: int, categorias: dict[str, list[str]] | None = None,
+) -> list[dict]:
     """Métricas de cada passo de uma ordem dos grupos.
 
     Args:
@@ -340,7 +349,8 @@ def metrics_for_ordering(matrix, forms, uce_ids, groups, order, min_freq, n_clas
     return rows
 
 
-def _is_nan(v) -> bool:
+def _is_nan(v: object) -> bool:
+    """Diz se o valor falta (None ou NaN)."""
     return v is None or (isinstance(v, float) and np.isnan(v))
 
 
@@ -349,7 +359,9 @@ def _chd_falhou(row: dict) -> bool:
     return bool(row.get("chd_erro"))
 
 
-def _first_sustained(rows, key, thr, direction):
+def _first_sustained(
+    rows: list[dict], key: str, thr: float, direction: str,
+) -> int | None:
     """Primeiro k (>=2) em que rows[i][key] cruza o limiar e assim se mantém até o fim.
 
     direction '<' para new_ratio (cai e fica abaixo); '>=' para ARI/Jaccard (atinge
@@ -357,7 +369,7 @@ def _first_sustained(rows, key, thr, direction):
     próprio passo de início precisa ter valor que satisfaça o critério. O passo
     em que a CHD falhou quebra a sustentação do Rand e do Jaccard.
     """
-    def ok(r2):
+    def ok(r2: dict) -> bool:
         if key in METRICAS_DA_CHD and _chd_falhou(r2):
             return False
         v = r2[key]
@@ -373,7 +385,7 @@ def _first_sustained(rows, key, thr, direction):
     return None
 
 
-def saturation_breakdown(rows):
+def saturation_breakdown(rows: list[dict]) -> dict[str, int | None]:
     """Saturação por critério + combinada (k a partir do qual tudo se sustenta)."""
     sat_vocab = _first_sustained(rows, "new_ratio", THR_NEW_RATIO, "<")
     sat_ari = _first_sustained(rows, "chd_ari", THR_ARI, ">=")
@@ -384,7 +396,7 @@ def saturation_breakdown(rows):
     for i, r in enumerate(rows):
         if r["k"] < 2:
             continue
-        def all_ok(r2):
+        def all_ok(r2: dict) -> bool:
             return (
                 not _chd_falhou(r2)
                 and (_is_nan(r2["new_ratio"]) or r2["new_ratio"] < THR_NEW_RATIO)
@@ -402,7 +414,7 @@ def saturation_breakdown(rows):
             "combinada": combinada}
 
 
-def saturation_point(rows):
+def saturation_point(rows: list[dict]) -> int | None:
     """Compatibilidade: ponto de saturação combinado (3 critérios juntos)."""
     return saturation_breakdown(rows)["combinada"]
 
@@ -473,7 +485,10 @@ def descrever_passo(k: int | None, ordem: list[str]) -> str:
     return f"após {_grupos_acumulados(k)} (último: {ordem[k - 1]})"
 
 
-def plot(rows, bd, thematic_k, path):
+def plot(
+    rows: list[dict], bd: dict[str, int | None], thematic_k: int | None,
+    path: Path,
+) -> None:
     """Desenha a curva da saturação na ordem dos grupos.
 
     A linha verde marca a saturação estrutural. Sem ela, marca a combinada,
@@ -507,6 +522,13 @@ def plot(rows, bd, thematic_k, path):
 
 
 def main() -> int:
+    """Lê a linha de comando, mede a saturação e grava o manifesto.
+
+    Returns:
+        0 com sucesso, ``EXIT_PIPELINE_ERROR`` quando a etapa para numa
+        ``PipelineError`` (mensagem "ERRO: ..." no stderr) ou o código de
+        falha do manifesto.
+    """
     p = argparse.ArgumentParser(description="Saturação lexical incremental")
     p.add_argument("--prepared", required=True)
     p.add_argument("--n-classes", type=int, default=4)
