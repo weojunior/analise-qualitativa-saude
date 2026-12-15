@@ -114,6 +114,26 @@ def test_degree_and_strength_match_igraph_in_r(caso: str, grafo: str) -> None:
     assert abs(rede.forca - float(esperada["forca"])) <= TOLERANCIA
 
 
+@pytest.mark.parametrize(("caso", "grafo"), _casos_com_rede())
+def test_nodes_follow_matrix_column_order_like_r(caso: str, grafo: str) -> None:
+    """RN-20 Os vértices seguem a ordem das colunas da matriz, como no R.
+
+    O vizinhos.csv do R está na ordem dos vértices, e a forma fica na posição
+    da sua coluna.
+    """
+    # Arrange
+    esperados = pd.read_csv(FIXTURE_DIR / f"pal_{caso}_{grafo}_vizinhos.csv",
+                            sep=";")["vizinho"].tolist()
+
+    # Act
+    rede = _montar(caso, grafo)
+    vertices = [rede.forms[k] for k in rede.nodes]
+
+    # Assert
+    assert rede.nodes == sorted(rede.nodes)
+    assert [f for f in vertices if f != rede.forma] == esperados
+
+
 @pytest.mark.parametrize("grafo", GRAFOS)
 def test_form_without_association_gives_empty_network(grafo: str) -> None:
     """RN-20 Sem associação, a rede fica vazia sem erro, como no oficial."""
@@ -129,12 +149,36 @@ def test_form_without_association_gives_empty_network(grafo: str) -> None:
 
 def test_threshold_lists_neighbors_it_removes() -> None:
     """RN-20 As formas associadas que o limiar tira ficam listadas."""
-    # Act: limiar 0,3 no completo tira aqua (0,3), fica com cano e eixo
+    # Act: limiar 0,3 no completo tira aqua (0,3) e dedo (0,1), ficam cano e
+    # eixo
     rede = _montar("solo_bolo_limiar", "completo")
 
     # Assert
     assert [forma for forma, _ in rede.vizinhos] == ["cano", "eixo"]
     assert rede.formas_tiradas_pelo_limiar == ["aqua", "dedo"]
+
+
+@pytest.mark.parametrize("grafo", GRAFOS)
+def test_threshold_above_word_maximum_is_ignored_with_warning(grafo: str) -> None:
+    """RN-20 O limiar ignorado usa o máximo da matriz da palavra, como o oficial.
+
+    gato só se associa a aqua (0,1). O limiar 0,3 fica acima desse máximo e
+    abaixo do máximo da matriz inteira (0,7): nenhuma aresta sai.
+    """
+    # Arrange
+    matriz = pd.read_csv(FIXTURE_DIR / "mat_palavra_jacc.csv", sep=";",
+                         index_col=0)
+    formas = list(matriz.columns)
+
+    # Act
+    rede = palavra.montar_rede_palavra(
+        matriz.to_numpy(float), formas, np.ones(len(formas)), "gato",
+        index="jaccard", grafo=grafo, seuil=0.3)
+
+    # Assert
+    assert [forma for forma, _ in rede.vizinhos] == ["aqua"]
+    assert rede.seuil_warning.startswith("limiar 0.3 maior ou igual")
+    assert rede.resumo()["seuil_warning"] == rede.seuil_warning
 
 
 def test_word_matrix_keeps_only_row_and_column_of_the_form() -> None:

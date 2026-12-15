@@ -881,6 +881,74 @@ def test_main_with_word_without_association_warns_without_graph_files(
         assert not (simi / f"simi_palavra_agua{suffix}").exists(), suffix
 
 
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_word_uses_graph_threshold_and_community_options(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-20 A rede da palavra segue o --grafo, o --seuil e o --comunidades."""
+    # Act: no grafo completo, o limiar 1 tira comida x febre (1 UCE)
+    simi = _run(run_simi, monkeypatch, tmp_path, "--palavra", "comida",
+                "--grafo", "completo", "--seuil", "1",
+                "--comunidades", "edge_betweenness")
+
+    # Assert
+    summary = _read_word_json(simi, "comida")
+    assert (summary["grafo"], summary["seuil"], summary["comunidades"]) == (
+        "completo", 1.0, "edge_betweenness")
+    assert summary["vizinhos"] == [{"forma": "sonda", "peso": 2.0}]
+    assert summary["formas_tiradas_pelo_limiar"] == ["febre"]
+    assert "edge betweenness" in summary["community_warning"]
+    assert summary["seuil_warning"] is None
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_word_ignores_threshold_above_word_maximum(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-20 O limiar compara com o máximo da matriz da palavra, não da rede.
+
+    febre coocorre uma vez com comida e uma com dieta. O limiar 1,5 fica
+    abaixo do máximo da rede inteira (comida x sonda, 2) e acima do da palavra.
+    """
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path, "--palavra", "febre",
+                "--seuil", "1.5")
+
+    # Assert: nenhuma aresta da palavra sai, e o aviso vai ao json e ao console
+    summary = _read_word_json(simi, "febre")
+    out = capsys.readouterr().out
+    assert [v["forma"] for v in summary["vizinhos"]] == ["comida", "dieta"]
+    assert summary["seuil_warning"].startswith("limiar 1.5 maior ou igual")
+    assert (f">>> AVISO: rede da palavra: {summary['seuil_warning']}"
+            in out.splitlines())
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_word_without_association_removes_old_graph_files(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-20 A rede vazia apaga os arquivos de grafo de uma rodada anterior."""
+    # Arrange: agua nunca aparece junto de outra forma
+    (tmp_path / "dtm.csv").write_text(
+        "uce;comida;sonda;agua\n1;1;1;0\n2;0;0;1\n3;1;1;0\n", encoding="utf-8")
+    simi = tmp_path / "simi"
+    simi.mkdir()
+    for suffix in WORD_GRAPH_SUFFIXES:
+        (simi / f"simi_palavra_agua{suffix}").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path),
+                                      "--palavra", "agua"])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    assert code == 0
+    for suffix in WORD_GRAPH_SUFFIXES:
+        assert not (simi / f"simi_palavra_agua{suffix}").exists(), suffix
+
+
 @pytest.mark.parametrize(("extra", "fragment"), [
     (["--palavra", "pao"], "não aparece"),
     (["--top", "2", "--palavra", "dieta"], "--top"),
