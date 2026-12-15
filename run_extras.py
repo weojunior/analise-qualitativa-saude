@@ -546,6 +546,7 @@ def do_associacoes(
             ou com dois focos no mesmo nome de arquivo.
         CorpusImportError: sem o ``dtm.csv``.
     """
+    # a consulta é conferida só aqui, antes de ler o dicionário e de gravar
     termos = associacoes.separar_focos(query)
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
@@ -693,9 +694,6 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     if args.what == "ngram_net":
         # erro de uso para antes de ler o dicionário e de gravar
         ngramas_rede.validar_opcoes(args.n, args.indice)
-    if args.what == "associacoes":
-        # consulta inválida para antes de ler o dicionário e de gravar
-        associacoes.separar_focos(args.query)
     prepared = Path(args.prepared)
     out_dir = prepared / "extras"
     if args.what == "corpus_colorido":
