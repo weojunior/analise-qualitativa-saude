@@ -220,3 +220,90 @@ Convenções que o teste Python precisa respeitar:
 3. **Formas sem associação com a escolhida saem da rede** antes do grafo. O vértice só existe se a forma tem peso diferente de zero com ele.
 4. **Forma sem nenhuma associação.** O código oficial literal (sem a verificação do script) devolve um grafo de 0 vértices, sem erro nessa etapa (conferido com `graph.adjacency` na matriz 0 x 0). A implementação Python também não para: devolve a rede da palavra vazia, com aviso e 0 vizinhos (decisão do projeto no B3-3). O `SimilitudeError` fica para a forma fora das formas selecionadas.
 5. **Limiar.** `seuil >= max(mat)` usa o máximo da matriz da palavra (já filtrada), como no oficial, onde `mat.simi` é a matriz que entra no `do.simi`.
+
+## Centralidades, janela e exportação (B3-4)
+
+Os arquivos `cent_*`, `janela_*` e `exemplo_exportacao.*` congelam o que o R calcula para as três entregas do B3-4. Os grafos e o corpus são sintéticos, com formas fictícias inventadas para este fixture. Nenhum texto de corpus real entra nesta pasta. Os testes de centralidades e de janela rodam sem R. Os exemplos de exportação servem só ao script de conferência.
+
+### Versões
+
+Gerado em 15/12/2026 com R 4.4.3 (x86_64-apple-darwin20), `igraph` 2.3.1 (conferidos com `packageVersion` e `R.version.string`, que os scripts imprimem) e locale `en_US.UTF-8`. Os scripts param com erro em locale que não seja UTF-8, porque a ordenação e a impressão das formas com acento mudam. Duas execuções seguidas dão arquivos idênticos (conferido com `shasum`, partindo da pasta sem os arquivos de saída).
+
+### Como regenerar
+
+A partir da raiz do repositório:
+
+```
+LC_ALL=en_US.UTF-8 /usr/local/bin/Rscript r/simi_centralidades_reference.R
+LC_ALL=en_US.UTF-8 /usr/local/bin/Rscript r/simi_janela_reference.R
+```
+
+O terceiro script não grava arquivo. Ele reabre `.net` e `.graphml` e imprime o que leu:
+
+```
+LC_ALL=en_US.UTF-8 /usr/local/bin/Rscript r/simi_exportacao_reference.R
+LC_ALL=en_US.UTF-8 /usr/local/bin/Rscript r/simi_exportacao_reference.R <pasta>/simi_graph.net <pasta>/simi_graph.graphml
+```
+
+Sem argumento, ele lê `exemplo_exportacao.net` e `exemplo_exportacao.graphml`. Esses dois arquivos foram feitos à mão, só para exercitar o script. O teste do pipeline gera os seus próprios `simi_graph.net` e `simi_graph.graphml`. Nenhum pacote além de `igraph` é necessário.
+
+### Arquivos
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `cent_grafos.csv` | Nomes dos dois grafos (`conexo`, `desconexo`). Entrada congelada. |
+| `cent_<grafo>_vertices.csv` | Formas do grafo, na ordem fixa que a saída repete (`forma`). Entrada congelada. |
+| `cent_<grafo>_arestas.csv` | Arestas (`forma_i;forma_j;peso`). Os pesos são múltiplos de 0,25, exatos em binário. Entrada congelada. |
+| `cent_<grafo>_centralidades.csv` | Saída: `forma;grau;forca;intermediacao;proximidade;autovetor`, uma linha por forma. |
+| `janela_corpus.csv` | Corpus sintético (`uce;posicao;forma`), 6 UCEs de 5 a 12 formas. Entrada congelada. |
+| `janela_n1.csv`, `janela_n3.csv` | Matriz de contagem por janela, forma x forma, para N = 1 e N = 3. |
+| `janela_n3_concatenada_diferenca.csv` | Diagnóstico: pares cuja contagem muda se as UCEs forem concatenadas. Prova que o corpus exercita a regra de não atravessar UCE. Não é referência de teste. |
+| `exemplo_exportacao.net`, `exemplo_exportacao.graphml` | Exemplos feitos à mão, 6 formas e 5 arestas, para o script de exportação. |
+
+Formato das saídas: separador `;`, ponto decimal, cabeçalho com os nomes, `sprintf("%.17g")` nos números, `NaN` escrito como `NaN`. Ordem das linhas fixa: a de `cent_<grafo>_vertices.csv` nas centralidades, e a ordem de bytes (`sort` radix) nas formas da janela.
+
+### Centralidades
+
+Chamadas (igraph 2.3.1, grafo não dirigido, montado com `graph_from_data_frame` na ordem de `cent_<grafo>_vertices.csv`):
+
+| Coluna | Chamada |
+| --- | --- |
+| `grau` | `degree(g)` |
+| `forca` | `strength(g, weights = E(g)$weight)` |
+| `intermediacao` | `betweenness(g, weights = NA, normalized = TRUE)` |
+| `proximidade` | `closeness(g, weights = NA, normalized = TRUE)` |
+| `autovetor` | `eigen_centrality(g, weights = E(g)$weight, scale = TRUE)$vector` |
+
+Intermediação e proximidade ignoram o peso (`weights = NA`), porque no igraph o peso é comprimento e na similitude é similaridade. Os valores com peso são outros: no grafo `conexo`, a intermediação de `quen` vai de 0,375 sem peso para 0,6944 com peso.
+
+Pontos que o teste Python precisa respeitar:
+
+1. **Intermediação normalizada.** Divide pelo número de pares de outros vértices, (n - 1)(n - 2) / 2 num grafo não dirigido. Num grafo desconexo o denominador continua sendo esse, com n de todo o grafo.
+2. **Proximidade normalizada.** O igraph 2.3.1 calcula a proximidade de cada vértice só sobre os vértices que ele alcança: `r / soma das distâncias`, com r igual ao número de alcançáveis (sem contar o próprio vértice). Não emite aviso. No grafo `desconexo`, `ondu` (centro de um caminho de 3 vértices) vale 1 e `sirt` vale 2/3, como se o componente fosse o grafo inteiro. Vértice isolado (`tavo`) dá `NaN`, e o teste deve comparar `NaN` com `NaN`.
+3. **Autovetor.** `scale = TRUE` está obsoleto desde o igraph 2.1.1 (aviso de depreciação), e o 2.3.1 sempre escala o maior valor para 1. O autovetor é o do componente de maior autovalor. Os vértices fora dele não valem zero exato: valem ruído do ARPACK, de ordem 1e-17 (`tavo`: 2,3e-18, outros: 0). O teste compara com tolerância absoluta de 1e-10, nunca relativa, e o implementador deve zerar ou ignorar esses vértices ao conferir contra o seu cálculo.
+4. **Semente.** O ARPACK parte de um vetor inicial sorteado pelo gerador do R. Sem `set.seed`, duas execuções diferem na 15ª casa decimal dos vértices conectados e no ruído dos demais. O script fixa `set.seed(20261215)` antes de cada chamada, e por isso os arquivos são reprodutíveis. Uma conferência por cálculo independente (potência com Brandes e BFS, em Python puro) bate com os dois arquivos até 6e-16.
+5. **Pesos exatos.** Os pesos são múltiplos de 0,25, exatos em binário, para que a leitura do R e a do Python deem o mesmo `double` sem depender do arredondamento do leitor de decimais de cada linguagem.
+
+### Janela
+
+O script reproduz a definição do B3-4 com laço explícito: para cada UCE, cada par de posições `i < j` com `j - i <= N` e formas diferentes soma 1 em `(a, b)` e em `(b, a)`. Forma consigo mesma fica fora, e a janela não atravessa UCE. O corpus cobre quatro casos:
+
+- forma repetida na mesma UCE, que gera um par por par de ocorrências (em `tilo mura tilo`, o par `mura`, `tilo` vale 2 com N = 1);
+- forma repetida em sequência (`vemo vemo vemo` na `u5`), que não conta consigo mesma;
+- distância exatamente igual a N, que entra, e igual a N + 1, que sai;
+- par que só se encontra atravessando UCE: `çuma` e `rosu` valem 0 com N = 3 (último da `u2`, primeiro da `u3`) e valeriam 3 se as UCEs fossem concatenadas.
+
+Soma do triângulo superior: 34 com N = 1 e 83 com N = 3. A matriz de saída é simétrica, com diagonal 0, e lista todas as 11 formas do corpus, mesmo as de contagem zero.
+
+### Exportação Pajek e GraphML
+
+O que o `igraph::read_graph` do R 4.4.3 faz com os arquivos, observado em arquivos de teste, e que o gerador do pipeline precisa respeitar para o R reabrir o arquivo:
+
+1. **Pajek, rótulo.** O rótulo entre aspas de cada linha de vértice vira os atributos `name` e `id` (os dois iguais). O rótulo deve ser a forma, não o índice do nó. Aspas dentro do rótulo não têm escape e quebram a leitura (`Parse error in Pajek file`).
+2. **Pajek, peso.** O terceiro número da linha de aresta vira o atributo `weight`, lido como `double` com 17 algarismos. Aresta sem peso não dá erro, mas o peso sai como 0 ou `NaN`, conforme a posição. O arquivo deve sempre trazer o peso.
+3. **Pajek, estrutura.** `*Vertices n` seguido de `n` linhas `<número> "<forma>"`, e `*Edges` com `<i> <j> <peso>` (números de 1 a n). `*Arcs` cria grafo dirigido. Vértice sem linha fica com nome vazio. Índice de vértice maior que n é erro. Maiúsculas e minúsculas nas palavras-chave, CRLF, BOM UTF-8 e linhas de comentário com `%` são aceitos.
+4. **Pajek, codificação.** O arquivo deve ser UTF-8. As formas com acento voltam com os mesmos bytes (marca de codificação `unknown`, conteúdo UTF-8). Em Latin-1 os bytes passam sem conversão e saem inválidos.
+5. **Pajek, atributos extras.** Pares `"chave" "valor"` depois da forma geométrica (estilo do `networkx.write_pajek`) são lidos como atributos de vértice, mas só para os vértices que os têm. Os demais ficam com texto vazio. Pelo que se lembra do código do networkx (não conferido, porque ele não está instalado nesta máquina), o `write_pajek` grava o nó (aqui, um inteiro) como rótulo, e a forma só chegaria ao R pelo atributo `forma`. A leitura dos atributos extras foi observada em arquivo escrito à mão no estilo descrito.
+6. **GraphML.** O `id` do nó vira o atributo `id` (texto). Cada `<key attr.name="X">` vira o atributo `X`, numérico para `double`, `long`, `int` e `float`, texto para `string`. Dado ausente fica `NaN` (número) ou vazio (texto). A aresta com `attr.name="weight"` vira o atributo `weight`. Com outro nome (`peso`), o atributo mantém esse nome e o R precisa lê-lo por ele. A ordem dos vértices é a dos elementos `<node>`. Grafo sem arestas lê com zero arestas e sem o atributo de aresta. Caracteres especiais escapados pelo XML (`&amp;`) voltam como o caractere.
+
+O script `r/simi_exportacao_reference.R` usa como nome da forma o primeiro atributo existente entre `forma`, `label`, `name` e `id`, e como peso `weight` ou, na falta, `peso`.
