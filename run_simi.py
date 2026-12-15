@@ -4,7 +4,7 @@
 Uso:
     python run_simi.py --prepared OUT_DIR [--index cooccurrence] [--top 60]
         [--grafo arvore|completo] [--comunidades louvain|edge_betweenness]
-        [--seuil X] [--palavra FORMA]
+        [--seuil X] [--palavra FORMA] [--janela N]
 
     --index aceita os índices de labiialex_pipeline/similitude_indices.py
     (INDICES). Nome desconhecido sai com "ERRO: ..." e código 2.
@@ -24,6 +24,13 @@ Uso:
     --comunidades. Forma fora da matriz ou do --top sai com "ERRO: ..." e
     código 2. Forma sem associação: aviso, json com 0 vizinhos e código 0. As
     saídas da rede padrão não mudam.
+    --janela N troca a co-presença na UCE pela coocorrência por janela
+    (desligada por padrão): duas formas coocorrem quando aparecem a até N
+    posições uma da outra na mesma UCE, na sequência de formas ativas da
+    preparação, que é relida do corpus com o dicionário. O peso da aresta
+    passa a ser essa contagem, e a coluna coocorrencia do simi_edges.csv
+    continua a co-presença por UCE. Só aceita --index cooccurrence: outro
+    índice sai com "ERRO: ..." e código 2.
 
 Saídas em OUT_DIR/simi/:
     simi_nodes.csv     forma, frequência, comunidade (vazia sem o python-igraph)
@@ -54,7 +61,7 @@ Saídas em OUT_DIR/simi/:
                            + aviso do índice (só no binomial e no binomial_z)
                            + opções de seleção (só fora do padrão: grafo,
                            comunidades, seuil, seuil_warning,
-                           seuil_removed_forms)
+                           seuil_removed_forms, janela)
 """
 
 from __future__ import annotations
@@ -75,8 +82,16 @@ import matplotlib.pyplot as plt  # noqa: E402
 import networkx as nx  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from labiialex_pipeline import (  # noqa: E402
+    Lexique,
+    build_lemma_states,
+    segment_uces,
+)
 from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline import similitude_janela  # noqa: E402
 from labiialex_pipeline import similitude_palavra  # noqa: E402
+from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE, import_prepared  # noqa: E402
+from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline import similitude_sensibilidade  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.similitude import (  # noqa: E402
@@ -96,7 +111,11 @@ from labiialex_pipeline.similitude_indices import (  # noqa: E402
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.argtypes import finite_float, positive_int  # noqa: E402
-from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    PipelineError,
+    SimilitudeError,
+)
 
 R_DIR = Path(__file__).resolve().parent / "r"
 #: Data do dia que o networkx grava no <meta> do GEXF. O atributo é opcional no
@@ -117,6 +136,7 @@ SELECTION_DEFAULTS: dict[str, object] = {
     "grafo": GRAPH_TREE,
     "comunidades": COMMUNITY_ALGORITHM,
     "seuil": None,
+    "janela": None,
 }
 #: Padrão do --palavra: desligado. Fica fora do manifesto quando não é pedido.
 WORD_DEFAULT: str | None = None
@@ -275,6 +295,11 @@ def main() -> int:
                              "(desligado por padrão). Fora da coocorrência, o "
                              "IRaMuTeQ pede milésimos: 200 na tela com Jaccard "
                              "é --seuil 0.2")
+    parser.add_argument("--janela", type=positive_int, metavar="N",
+                        default=SELECTION_DEFAULTS["janela"],
+                        help="coocorrência por janela: formas a até N "
+                             "posições na mesma UCE (desligada por padrão; "
+                             "só com --index cooccurrence)")
     args = parser.parse_args()
 
     try:
@@ -283,9 +308,10 @@ def main() -> int:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
+        # só a janela relê o corpus com o dicionário
         codigo, linhas = manifesto.registrar_etapa_cli(
             "simi", manifest_parameters(args), Path(args.prepared),
-            le_dicionario=False,
+            le_dicionario=args.janela is not None,
         )
         for linha in linhas:
             print(linha)
@@ -299,24 +325,26 @@ def manifest_parameters(args: argparse.Namespace) -> dict[str, object]:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        Os argumentos, menos grafo, comunidades, limiar e palavra quando valem
-        o padrão. Assim o manifesto do run_all fica igual ao de antes das
+        Os argumentos, menos grafo, comunidades, limiar, janela e palavra
+        quando valem o padrão. Assim o manifesto do run_all fica igual ao de antes das
         opções.
     """
     return {key: value for key, value in vars(args).items()
             if key not in MANIFEST_DEFAULTS or value != MANIFEST_DEFAULTS[key]}
 
 
-def selection_summary(graph) -> dict[str, object]:
+def selection_summary(graph, janela: int | None = None) -> dict[str, object]:
     """Opções de seleção fora do padrão, para o simi_comparison.json.
 
     Args:
         graph: resultado da similitude.
+        janela: janela do ``--janela``; None quando desligada.
 
     Returns:
         ``grafo`` e ``comunidades`` quando diferem do padrão. Com limiar, o
         ``seuil``, o ``seuil_warning`` (None se o limiar atuou) e as
-        ``seuil_removed_forms``. Vazio com os padrões.
+        ``seuil_removed_forms``. Com janela, a ``janela``. Vazio com os
+        padrões.
     """
     summary: dict[str, object] = {}
     if graph.grafo != SELECTION_DEFAULTS["grafo"]:
@@ -327,7 +355,45 @@ def selection_summary(graph) -> dict[str, object]:
         summary["seuil"] = graph.seuil
         summary["seuil_warning"] = graph.seuil_warning
         summary["seuil_removed_forms"] = graph.removed_forms
+    if janela is not None:
+        summary["janela"] = janela
     return summary
+
+
+def load_sequences(prepared: Path) -> list[list[str]]:
+    """Formas ativas de cada UCE, na ordem do texto, como na preparação.
+
+    Relê o corpus e refaz o corte em UCEs com o dicionário e as opções do
+    ``prepared.json``, como o run_lda.py, porque a preparação não grava a
+    sequência. É a mesma sequência de onde sai a matriz (``build_dtm``).
+
+    Args:
+        prepared: pasta preparada.
+
+    Returns:
+        Uma lista de formas ativas por UCE, inclusive as abaixo do
+        ``min_freq``, que ocupam a sua posição na janela.
+
+    Raises:
+        SimilitudeError: pasta sem o prepared.json.
+        PipelineError: corpus ou dicionário que não podem ser lidos.
+    """
+    info_path = prepared / "prepared.json"
+    if not info_path.is_file():
+        raise SimilitudeError(
+            f"--janela relê o corpus e precisa do {info_path}; rode antes o "
+            "run_prepare.py nesta pasta")
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
+    processor = load_preprocessor(info, lexique)
+    ucis = import_prepared(info)
+    for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
+        print(linha)
+    # o mesmo estado do lema da preparação, para casar com o dtm.csv (RN-11)
+    processor.set_lemma_states(build_lemma_states(ucis, processor))
+    uce_size = info.get("uce_size_target", DEFAULT_UCE_SIZE)
+    return [uce.active_lemmas for uci in ucis
+            for uce in segment_uces(uci, processor, uce_size=uce_size)]
 
 
 def write_sensitivity(graph: SimilitudeGraph, out_dir: Path) -> None:
@@ -378,6 +444,9 @@ def write_word_network(
     graph_files = {suffix: out_dir / f"{stem}{suffix}"
                    for suffix in WORD_GRAPH_SUFFIXES}
     summary = rede.resumo()
+    if args.janela is not None:
+        # a matriz da palavra é a da janela; o report.html compara a opção
+        summary["janela"] = args.janela
     if rede.vazia:
         for path in graph_files.values():      # de uma rodada anterior
             path.unlink(missing_ok=True)
@@ -434,6 +503,7 @@ def _executar(args: argparse.Namespace) -> int:
         O código de saída da etapa. O manifesto só é gravado com código 0.
     """
     validar_indice(args.index)
+    similitude_janela.validar_janela(args.janela, args.index)
     prepared = Path(args.prepared)
     out_dir = prepared / "simi"
 
@@ -447,13 +517,19 @@ def _executar(args: argparse.Namespace) -> int:
         # antes de gravar qualquer arquivo; o manifesto registra a forma em NFC
         args.palavra = similitude_palavra.normalizar_palavra(args.palavra)
         similitude_palavra.validar_palavra(args.palavra, sub_forms, forms)
+    weights = None
+    if args.janela is not None:
+        weights = similitude_janela.matriz_janela(
+            load_sequences(prepared), sub_forms, args.janela)
     out_dir.mkdir(parents=True, exist_ok=True)
     print(f"Similitude sobre {len(sub_forms)} formas (top por frequência), "
           f"{n_uce} UCEs, índice '{args.index}'.")
+    if args.janela is not None:
+        print(f"Coocorrência por janela de {args.janela} posições na UCE.")
 
     graph = build_similitude(sub, sub_forms, n_uce, index=args.index,
                              grafo=args.grafo, seuil=args.seuil,
-                             comunidades=args.comunidades)
+                             comunidades=args.comunidades, pesos=weights)
     if graph.seuil_warning:
         # o marcador >>> faz o run_all repassar o aviso ao console
         print(f"\n>>> AVISO: {graph.seuil_warning}")
@@ -511,7 +587,7 @@ def _executar(args: argparse.Namespace) -> int:
             # o marcador >>> faz o run_all repassar o aviso ao console
             print(f"\n>>> AVISO: {graph.index_warning.mensagem}")
     # só fora do padrão: o json do run_all não muda
-    comparison.update(selection_summary(graph))
+    comparison.update(selection_summary(graph, args.janela))
     py_w = sum(w for _, _, w in graph.mst_edges)
     comparison["python_mst_total_weight"] = round(float(py_w), 4)
     if r_edges.exists():

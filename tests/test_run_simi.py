@@ -1,4 +1,4 @@
-# Requisitos: RN-18, RN-19, RN-20, RN-21, RNF-01, RNF-08
+# Requisitos: RN-18, RN-19, RN-20, RN-21, RN-22, RNF-01, RNF-08
 """Testes do run_simi.py: comunidades sem o igraph, GEXF do Gephi e layout.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
@@ -1009,3 +1009,221 @@ def test_manifest_parameters_leave_out_word_when_not_given(
     # Act / Assert
     assert "palavra" not in run_simi.manifest_parameters(default)
     assert run_simi.manifest_parameters(word)["palavra"] == "comida"
+
+
+# ------------------------------------------------------------------ janela
+#: Sequências das UCEs para o --janela: comida e sonda vizinhas uma vez, sonda
+#: e febre uma vez, dieta e febre duas vezes; comida e febre só a 2 posições.
+WINDOW_SEQUENCES = [["comida", "sonda", "febre", "dieta"], ["dieta", "febre"]]
+
+
+def _fake_sequences(monkeypatch: pytest.MonkeyPatch,
+                    run_simi: types.ModuleType) -> None:
+    """Troca a leitura do corpus pelas sequências de WINDOW_SEQUENCES."""
+    monkeypatch.setattr(run_simi, "load_sequences",
+                        lambda prepared: WINDOW_SEQUENCES)
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_window_uses_window_counts_as_edge_weights(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-22 Com --janela, o peso da aresta é a contagem por janela."""
+    # Arrange
+    _fake_sequences(monkeypatch, run_simi)
+
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path, "--janela", "1",
+                "--grafo", "completo")
+
+    # Assert: a coocorrência por UCE da DTM continua na sua coluna
+    edges = pd.read_csv(simi / "simi_edges.csv", sep=";")
+    weights = {frozenset((i, j)): w for i, j, w in
+               zip(edges["forma_i"], edges["forma_j"], edges["peso"])}
+    assert weights == {frozenset(("comida", "sonda")): 1.0,
+                       frozenset(("sonda", "febre")): 1.0,
+                       frozenset(("dieta", "febre")): 2.0}
+    assert _read_comparison(simi)["janela"] == 1
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_wider_window_links_more_distant_forms(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-22 Com N = 2, comida e febre (a 2 posições) passam a coocorrer."""
+    # Arrange
+    _fake_sequences(monkeypatch, run_simi)
+
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path, "--janela", "2",
+                "--grafo", "completo")
+
+    # Assert
+    edges = pd.read_csv(simi / "simi_edges.csv", sep=";")
+    pairs = {frozenset((i, j)) for i, j in zip(edges["forma_i"], edges["forma_j"])}
+    assert frozenset(("comida", "febre")) in pairs
+
+
+@pytest.mark.parametrize("index", ["jaccard", "binomial_log"])
+def test_main_with_window_and_other_index_stops_with_error_code_2(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], index: str,
+) -> None:
+    """RN-22 RNF-08 --janela com outro índice sai com ERRO: e código 2."""
+    # Arrange
+    (tmp_path / "dtm.csv").write_text(DTM, encoding="utf-8")
+    monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path),
+                                      "--janela", "2", "--index", index])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert: nada foi gravado na pasta da similitude
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "cooccurrence" in err
+    assert "Traceback" not in err
+    assert not (tmp_path / "simi").exists()
+
+
+def test_main_with_window_without_prepared_json_stops_with_error_code_2(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-22 RNF-08 --janela sem o prepared.json sai com ERRO: e código 2."""
+    # Arrange: só a DTM na pasta
+    (tmp_path / "dtm.csv").write_text(DTM, encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path),
+                                      "--janela", "2"])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "prepared.json" in err
+    assert not (tmp_path / "simi").exists()
+
+
+def test_main_with_zero_window_stops_at_argparse(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-22 --janela 0 para no argparse, com o nome da opção e código 2."""
+    # Arrange
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path),
+                                      "--janela", "0"])
+
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        run_simi.main()
+
+    # Assert
+    assert stop.value.code == 2
+    assert "--janela" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_without_window_does_not_read_the_corpus(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-22 Sem --janela, a similitude lê só a DTM, como antes."""
+    # Arrange
+    def _fail(prepared: Path) -> list[list[str]]:
+        raise AssertionError("o corpus não deve ser lido sem --janela")
+
+    monkeypatch.setattr(run_simi, "load_sequences", _fail)
+
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert
+    assert "janela" not in _read_comparison(simi)
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_window_records_it_in_word_network(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-20 RN-22 A rede da palavra registra a janela da rede padrão."""
+    # Arrange
+    _fake_sequences(monkeypatch, run_simi)
+
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path, "--janela", "1",
+                "--palavra", "febre")
+
+    # Assert
+    summary = _read_word_json(simi, "febre")
+    assert summary["janela"] == 1
+    assert summary["vizinhos"] == [{"forma": "sonda", "peso": 1.0},
+                                   {"forma": "dieta", "peso": 2.0}]
+
+
+def test_manifest_parameters_leave_out_window_when_not_given(
+    run_simi: types.ModuleType,
+) -> None:
+    """RN-22 Sem --janela, o manifesto fica como antes (hash do run_all igual)."""
+    # Arrange
+    default = argparse.Namespace(prepared="x", index="cooccurrence", top=60,
+                                 layout="fa2", grafo="arvore",
+                                 comunidades="louvain", seuil=None, palavra=None,
+                                 janela=None)
+    window = argparse.Namespace(**{**vars(default), "janela": 3})
+
+    # Act / Assert
+    assert "janela" not in run_simi.manifest_parameters(default)
+    assert run_simi.manifest_parameters(window)["janela"] == 3
+
+
+def test_load_sequences_gives_the_forms_of_each_dtm_row(
+    run_simi: types.ModuleType, preparada: Path,
+) -> None:
+    """RN-22 A sequência da janela é a mesma que entra na matriz da preparação.
+
+    Restritas às formas da DTM, as formas de cada sequência são as da linha
+    da UCE na DTM (comparadas como multiconjunto, sem as UCEs vazias).
+    """
+    # Arrange
+    frame = pd.read_csv(preparada / "dtm.csv", sep=";", dtype=str,
+                        encoding="utf-8")
+    forms = list(frame.columns[1:])
+    values = frame.iloc[:, 1:].to_numpy(dtype=int)
+    dtm_rows = sorted(sorted(f for f, v in zip(forms, row) if v) for row in values)
+
+    # Act
+    sequences = run_simi.load_sequences(preparada)
+
+    # Assert
+    kept = set(forms)
+    from_sequences = sorted(
+        sorted(set(s) & kept) for s in sequences if set(s) & kept)
+    assert from_sequences == dtm_rows
+    assert any(len(s) != len(set(s)) for s in sequences)   # a ordem e a repetição
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_window_on_prepared_folder_reads_dictionary(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch,
+    preparada: Path,
+) -> None:
+    """RN-22 Com --janela, o manifesto registra o dicionário em uso e a janela."""
+    # Arrange
+    monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared",
+                                      str(preparada), "--janela", "3"])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    manifest = json.loads(
+        (preparada / "simi" / "manifesto_simi.json").read_text(encoding="utf-8"))
+    assert code == 0
+    assert _read_comparison(preparada / "simi")["janela"] == 3
+    assert manifest["parametros"]["janela"] == 3
+    assert manifest["dicionario"]["fonte"] == "em uso"
