@@ -1,4 +1,4 @@
-# Requisitos: RNF-08
+# Requisitos: RNF-08, RN-26
 """Testes do run_chd.py: Rscripts, referência R ausente, CHD sem divisão,
 seleção de classes do IRaMuTeQ e linha de UCEs classificadas."""
 

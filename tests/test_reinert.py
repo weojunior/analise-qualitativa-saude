@@ -1,4 +1,4 @@
-# Requisitos: RN-03
+# Requisitos: RN-03, RN-26
 """Testes de caracterização da CHD de Reinert (labiialex_pipeline.reinert).
 
 Três entradas congeladas. A matriz do corpus sintético (60 UCEs, 50 formas,
