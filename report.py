@@ -252,6 +252,9 @@ def build_report(out_dir: Path) -> Path:
         else:
             parts.append(f"<p class='muted'>{scmp.get('n_communities','?')} "
                          f"comunidades; índice '{scmp.get('index','?')}'.</p>")
+        index_warning = scmp.get("index_warning")   # só binomial e binomial_z
+        if index_warning:
+            parts.append(f"<p class='warn'>Aviso do índice: {index_warning}.</p>")
         # sem arestas ("nenhum") e sem igraph ("ausente") não há modularidade
         if scmp.get("community_algorithm") == COMMUNITY_ALGORITHM:
             restarts = scmp["community_restarts"]
