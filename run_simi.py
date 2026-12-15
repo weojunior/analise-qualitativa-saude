@@ -42,7 +42,10 @@ import networkx as nx  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
-from labiialex_pipeline.similitude import build_similitude  # noqa: E402
+from labiialex_pipeline.similitude import (  # noqa: E402
+    build_similitude,
+    top_form_indices,
+)
 from labiialex_pipeline.similitude_indices import (  # noqa: E402
     INDICES,
     validar_indice,
@@ -213,8 +216,7 @@ def _executar(args: argparse.Namespace) -> int:
     values, forms = load_dtm(prepared / "dtm.csv")
     n_uce = values.shape[0]
     freq_all = (values > 0).sum(axis=0)
-    keep = np.argsort(freq_all)[::-1][: min(args.top, len(forms))]
-    keep = np.sort(keep)
+    keep = top_form_indices(freq_all, args.top)
     sub = values[:, keep]
     sub_forms = [forms[i] for i in keep]
     print(f"Similitude sobre {len(sub_forms)} formas (top por frequência), "

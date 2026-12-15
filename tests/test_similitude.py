@@ -546,3 +546,32 @@ def test_edge_betweenness_partition_matches_r_fixture(name: str) -> None:
     assert tuple(detection.membership.tolist()) == expected
     assert detection.modularity == pytest.approx(
         float(modularity["modularidade"].iloc[0]), abs=EB_MODULARITY_TOLERANCE)
+
+
+@pytest.mark.parametrize(("frequency", "top", "expected"), [
+    ([3, 5, 5, 1, 5, 2], 2, [1, 2]),
+    ([3, 5, 5, 1, 5, 2], 4, [0, 1, 2, 4]),
+    ([2, 2, 2, 2], 3, [0, 1, 2]),
+    ([1, 4, 2], 10, [0, 1, 2]),
+], ids=["empate_no_corte", "corte_sem_empate", "tudo_empatado", "top_maior"])
+def test_top_form_indices_keeps_most_frequent_and_breaks_ties_by_column(
+    frequency: list[int], top: int, expected: list[int],
+) -> None:
+    """RN-19 O --top fica com as mais frequentes; no empate, a coluna anterior."""
+    # Act
+    selected = similitude.top_form_indices(np.array(frequency), top)
+
+    # Assert: índices em ordem crescente, a ordem das colunas da DTM
+    assert selected.tolist() == expected
+
+
+def test_top_form_indices_ignores_array_size_in_tie_break() -> None:
+    """RN-19 O desempate não muda com o tamanho do vetor (ordenação estável)."""
+    # Arrange: 300 formas empatadas em 1 e as 3 primeiras com 2
+    frequency = np.array([2, 2, 2] + [1] * 300)
+
+    # Act
+    selected = similitude.top_form_indices(frequency, 10)
+
+    # Assert
+    assert selected.tolist() == list(range(10))

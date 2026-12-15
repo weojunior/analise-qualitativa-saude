@@ -179,6 +179,25 @@ def cooccurrence_matrix(binary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return cooc, frequency
 
 
+def top_form_indices(frequency: np.ndarray, top: int) -> np.ndarray:
+    """Formas do ``--top``: as mais frequentes, com desempate pela coluna.
+
+    A ordenação é estável: entre formas de mesma frequência fica a de coluna
+    anterior na DTM, que está em ordem alfabética (``matrix.build_dtm``). A
+    versão anterior (``argsort`` invertido sem ordenação estável) não seguia
+    regra fixa no empate do corte.
+
+    Args:
+        frequency: número de UCEs de cada forma, na ordem das colunas.
+        top: número máximo de formas.
+
+    Returns:
+        Índices das formas escolhidas, em ordem crescente.
+    """
+    order = np.argsort(-np.asarray(frequency), kind="stable")
+    return np.sort(order[: min(top, len(order))])
+
+
 def association_matrix(
     cooc: np.ndarray, frequency: np.ndarray, n_uce: int, index: str = "cooccurrence"
 ) -> np.ndarray:

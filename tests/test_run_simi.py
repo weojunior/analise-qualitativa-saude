@@ -1,4 +1,4 @@
-# Requisitos: RN-18, RNF-01, RNF-08
+# Requisitos: RN-18, RN-19, RNF-01, RNF-08
 """Testes do run_simi.py: comunidades sem o igraph, GEXF do Gephi e layout.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
@@ -497,3 +497,16 @@ def test_main_with_binomial_z_warns_about_low_expected_pairs(
     assert comparison["binomial_z_low_expected_pairs"] == 4
     assert comparison["index_warning"]
     assert f">>> AVISO: {comparison['index_warning']}" in out.splitlines()
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_top_breaks_frequency_tie_by_column_order(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-19 O --top corta pela frequência; dieta e febre empatam, e fica dieta."""
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path, "--top", "3")
+
+    # Assert
+    nodes = pd.read_csv(simi / "simi_nodes.csv", sep=";")
+    assert nodes["forma"].tolist() == ["comida", "sonda", "dieta"]
