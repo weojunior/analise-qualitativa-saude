@@ -1055,8 +1055,8 @@ posição (1ª, 2ª e 3ª) dentro das posições de trigrama.
 O `--indice` aceita `frequencia` (padrão), `pmi` e `g2`. Entram os n-gramas com
 frequência a partir do `--min-freq` (padrão 2), para o PMI não dar o maior
 valor ao n-grama visto uma vez só. Deles ficam os `--top` (padrão 30) de maior
-índice, e o empate se decide pelo n-grama em ordem alfabética (NFC). Os nós
-são formas. Cada bigrama x y vira a aresta dirigida x para y. Cada trigrama
+índice, e o empate se decide pelo n-grama em ordem alfabética (NFC). O rótulo
+do CSV e os nós saem em NFC. Os nós são formas. Cada bigrama x y vira a aresta dirigida x para y. Cada trigrama
 x y z vira as arestas x para y e y para z, e o valor do índice do trigrama soma
 em cada uma, como somam as arestas repetidas por n-gramas diferentes.
 

@@ -90,9 +90,9 @@ def rotulo_ngrama(ngrama: Sequence[str]) -> str:
         ngrama: formas do n-grama.
 
     Returns:
-        O rótulo.
+        O rótulo em NFC, a mesma forma dos nós da rede.
     """
-    return " ".join(ngrama)
+    return unicodedata.normalize(NORMALIZACAO, " ".join(ngrama))
 
 
 def validar_opcoes(n: int, indice: str) -> None:
@@ -216,7 +216,7 @@ def _associar_um(
 
 def _chave_de_desempate(associacao: AssociacaoNgrama) -> str:
     """Rótulo em NFC, para o empate por ordem alfabética."""
-    return unicodedata.normalize(NORMALIZACAO, rotulo_ngrama(associacao.ngrama))
+    return rotulo_ngrama(associacao.ngrama)
 
 
 def selecionar_ngramas(
@@ -235,9 +235,13 @@ def selecionar_ngramas(
         pelo rótulo em ordem alfabética (NFC).
 
     Raises:
-        NgramaError: K ou frequência mínima menores que ``LIMITE_MINIMO``, ou
-            índice inválido para o tamanho do n-grama.
+        NgramaError: K ou frequência mínima menores que ``LIMITE_MINIMO``,
+            índice desconhecido (mesmo com a lista vazia), ou ``g2`` em
+            trigramas, conferidos antes do filtro.
     """
+    associacoes = list(associacoes)
+    tamanho = len(associacoes[0].ngrama) if associacoes else TAMANHOS_DA_REDE[0]
+    validar_opcoes(tamanho, indice)
     if top < LIMITE_MINIMO or min_freq < LIMITE_MINIMO:
         raise NgramaError(
             f"--top e --min-freq devem ser inteiros a partir de {LIMITE_MINIMO}: "

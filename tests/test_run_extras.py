@@ -340,6 +340,7 @@ def uces_ngramas(monkeypatch: pytest.MonkeyPatch) -> list[Uce]:
 
 
 def _ler_csv(path: Path) -> list[list[str]]:
+    """Linhas do CSV separadas por ponto e vírgula, com o cabeçalho."""
     return [linha.split(";")
             for linha in path.read_text(encoding="utf-8").splitlines()]
 

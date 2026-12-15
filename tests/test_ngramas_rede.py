@@ -58,6 +58,7 @@ def _referencia(nome: str) -> pd.DataFrame:
 
 
 def _por_rotulo(associacoes: list[AssociacaoNgrama]) -> dict[str, AssociacaoNgrama]:
+    """Associações indexadas pelo rótulo do n-grama."""
     return {rotulo_ngrama(a.ngrama): a for a in associacoes}
 
 
@@ -235,15 +236,14 @@ def test_selecionar_ngramas_drops_rare_and_keeps_top_by_index() -> None:
     """RN-25 Frequência mínima antes do corte, depois os K de maior índice."""
     # Arrange
     associacoes = associar_ngramas(_sequencias(), 2)
-    esperado = sorted(
-        (a for a in associacoes if a.frequencia >= MIN_FREQ_PADRAO),
-        key=lambda a: (-a.pmi, rotulo_ngrama(a.ngrama)))[:5]
 
     # Act
     selecionados = selecionar_ngramas(associacoes, "pmi", 5, MIN_FREQ_PADRAO)
 
-    # Assert
-    assert selecionados == esperado
+    # Assert: os 5 maiores PMI do bigramas.csv do R com f_xy >= 2. Os raros
+    # gama kapa (PMI 3,75) e delta epsi (3,43) ficam fora
+    assert [rotulo_ngrama(a.ngrama) for a in selecionados] == [
+        "sigm piro", "kapa lamb", "delta omic", "piro kapa", "zeta ônix"]
     assert all(a.frequencia >= MIN_FREQ_PADRAO for a in selecionados)
     assert [a.pmi for a in selecionados] == sorted(
         (a.pmi for a in selecionados), reverse=True)
@@ -298,6 +298,27 @@ def test_selecionar_ngramas_returns_empty_when_nothing_reaches_min_freq() -> Non
     assert selecionados == []
 
 
+@pytest.mark.parametrize(
+    ("n", "indice", "vazia"),
+    [(2, "dice", True), (2, "dice", False), (3, "g2", False)],
+    ids=["desconhecido-lista-vazia", "desconhecido-com-ngramas",
+         "g2-em-trigramas"],
+)
+def test_selecionar_ngramas_validates_index_even_without_candidates(
+    n: int, indice: str, vazia: bool,
+) -> None:
+    """RNF-08 O índice é conferido antes do filtro, mesmo sem candidato.
+
+    Com a lista vazia não há tamanho de n-grama, e só o nome é conferido.
+    """
+    # Arrange: com min_freq 99 nenhum n-grama chega ao filtro
+    associacoes = [] if vazia else associar_ngramas(_sequencias(), n)
+
+    # Act
+    with pytest.raises(NgramaError, match=indice):
+        selecionar_ngramas(associacoes, indice, 5, 99)
+
+
 @pytest.mark.parametrize(("top", "min_freq"), [(0, 2), (5, 0)])
 def test_selecionar_ngramas_rejects_non_positive_limits(
     top: int, min_freq: int,
@@ -309,6 +330,15 @@ def test_selecionar_ngramas_rejects_non_positive_limits(
     # Act
     with pytest.raises(NgramaError):
         selecionar_ngramas(associacoes, "frequencia", top, min_freq)
+
+
+def test_rotulo_ngrama_is_nfc() -> None:
+    """RN-25 O rótulo do CSV sai em NFC, como os nós da rede."""
+    # Act
+    rotulo = rotulo_ngrama([unicodedata.normalize("NFD", "ônix"), "zeta"])
+
+    # Assert
+    assert rotulo == unicodedata.normalize("NFC", "ônix zeta")
 
 
 def test_associacao_indice_reads_the_named_value() -> None:
