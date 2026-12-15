@@ -17,8 +17,17 @@ Regras:
   léxico (força e forca, babá e baba, ladrão e ladrao).
 - Contagem por ocorrência: cada token que casa soma 1 em cada sentimento da
   entrada. ``n_casados`` conta os tokens com pelo menos um sentimento.
+- Variantes do Acordo Ortográfico de 1990 (Decreto 6.583/2008): a tabela
+  ``variantes_acordo1990.csv``, ao lado deste módulo, dá a grafia brasileira
+  vigente das entradas escritas antes do Acordo ou em português lusitano. Em
+  ``acrescentar``, a variante recebe os sentimentos da original, e a original
+  continua. Em ``substituir`` (grafia lusitana), a original sai, e a variante
+  recebe os sentimentos dela, salvo se já está no léxico. Variante que já está
+  no léxico não é alterada nem fundida. ``aplicar_variantes`` faz isso depois
+  da limpeza e não muda o ``sha256_normalizado``, que identifica a fonte.
 
-As funções são puras, salvo ``ler_lexico``, que lê o arquivo.
+As funções são puras, salvo ``ler_lexico`` e ``ler_variantes``, que leem os
+arquivos.
 """
 
 from __future__ import annotations
@@ -28,7 +37,7 @@ import hashlib
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .errors import EmotionsError
@@ -60,6 +69,18 @@ CODIFICACAO = "utf-8"
 _MULTIPALAVRA_RE = re.compile(r"[\s-]")
 #: Posição do sentimento na ordem das colunas, para ordenar os de uma palavra.
 _ORDEM = {sentimento: i for i, sentimento in enumerate(SENTIMENTOS)}
+#: Tabela versionada das variantes do Acordo Ortográfico de 1990.
+TABELA_VARIANTES = Path(__file__).resolve().with_name("variantes_acordo1990.csv")
+#: Cabeçalho da tabela de variantes.
+CABECALHO_VARIANTES: tuple[str, ...] = (
+    "entrada_original", "variante", "tratamento", "regra", "fonte",
+)
+#: A variante entra no léxico e a original continua.
+ACRESCENTAR = "acrescentar"
+#: A original (grafia lusitana) sai e a variante fica com os sentimentos dela.
+SUBSTITUIR = "substituir"
+#: Tratamentos aceitos na tabela de variantes.
+TRATAMENTOS: tuple[str, ...] = (ACRESCENTAR, SUBSTITUIR)
 
 
 @dataclass(frozen=True)
@@ -76,6 +97,10 @@ class LexicoNrc:
         sha256_normalizado: SHA-256 dos pares únicos ``palavra;sentimento``
             (NFC, minúsculas, multipalavra incluídas), em ordem de bytes, cada
             um terminado em ``\\n``. Não depende da ordem nem das repetidas.
+            É sempre o do léxico lido, sem as variantes.
+        variante_de: palavra acrescentada por ``aplicar_variantes`` e a
+            entrada original de onde vieram os sentimentos dela. Vazio no
+            léxico sem variantes.
     """
 
     sentimentos_por_palavra: Mapping[str, tuple[str, ...]]
@@ -83,6 +108,67 @@ class LexicoNrc:
     n_repetidas: int
     n_multipalavra: int
     sha256_normalizado: str
+    variante_de: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Variante:
+    """Uma linha da tabela de variantes do Acordo de 1990.
+
+    Attributes:
+        original: entrada do léxico, na grafia anterior ao Acordo ou lusitana.
+        variante: grafia brasileira vigente.
+        tratamento: ``acrescentar`` ou ``substituir``.
+        regra: base do Acordo que fundamenta a variante.
+        fonte: onde a forma foi conferida.
+    """
+
+    original: str
+    variante: str
+    tratamento: str
+    regra: str
+    fonte: str
+
+
+@dataclass(frozen=True)
+class TabelaVariantes:
+    """Tabela de variantes lida e validada.
+
+    Attributes:
+        variantes: as linhas, na ordem do arquivo.
+        nome: nome do arquivo.
+        sha256: SHA-256 dos bytes do arquivo.
+    """
+
+    variantes: tuple[Variante, ...]
+    nome: str
+    sha256: str
+
+
+@dataclass(frozen=True)
+class ResumoVariantes:
+    """O que ``aplicar_variantes`` fez com cada linha da tabela.
+
+    Cada linha cai em uma só das quatro primeiras contagens.
+
+    Attributes:
+        n_linhas: linhas da tabela.
+        n_acrescentadas: ``acrescentar`` com a variante nova no léxico.
+        n_substituidas: ``substituir`` em que a variante, nova no léxico,
+            recebeu os sentimentos da original, que saiu.
+        n_ja_presentes: a forma brasileira já estava no léxico e ficou como
+            estava. Em ``substituir``, a original saiu mesmo assim.
+        n_ausentes: a entrada original não está no léxico.
+        n_lusitanas_fora: entradas originais tiradas do léxico pelo
+            ``substituir``.
+    """
+
+    n_linhas: int
+    n_acrescentadas: int
+    n_substituidas: int
+    n_ja_presentes: int
+    n_ausentes: int
+    n_lusitanas_fora: int
 
 
 @dataclass(frozen=True)
@@ -112,12 +198,15 @@ class LinhaAuditoria:
         posicao: posição do token no documento, a partir de 1.
         token: o token depois do ``tokenize`` e do NFC.
         sentimentos: sentimentos casados, vazio se o token não está no léxico.
+        variante_de: entrada original quando o token casou por uma variante
+            do Acordo de 1990, vazio nos demais casos.
     """
 
     doc_id: str
     posicao: int
     token: str
     sentimentos: tuple[str, ...]
+    variante_de: str = ""
 
 
 def normalizar_palavra(palavra: str) -> str:
@@ -205,6 +294,100 @@ def ler_lexico(caminho: str | Path) -> LexicoNrc:
     return montar_lexico(_pares_do_csv(leitor, arquivo.name))
 
 
+def ler_variantes(caminho: str | Path = TABELA_VARIANTES) -> TabelaVariantes:
+    """Lê e valida a tabela de variantes do Acordo de 1990.
+
+    Args:
+        caminho: tabela ``entrada_original;variante;tratamento;regra;fonte``.
+            O padrão é a tabela versionada ao lado deste módulo.
+
+    Returns:
+        As linhas da tabela, o nome e o SHA-256 dos bytes do arquivo.
+
+    Raises:
+        EmotionsError: se o arquivo não existe ou não pode ser lido, ou, com o
+            número da linha, se o cabeçalho não é o esperado, se uma linha não
+            tem cinco campos, se uma palavra está vazia, fora de NFC ou com
+            maiúscula, se a variante repete a original, se o tratamento não é
+            ``acrescentar`` nem ``substituir``, se a regra ou a fonte está
+            vazia, ou se uma original ou uma variante se repete.
+    """
+    arquivo = Path(caminho)
+    try:
+        conteudo = arquivo.read_bytes()
+        texto = conteudo.decode(CODIFICACAO)
+    except FileNotFoundError as erro:
+        raise EmotionsError(
+            f"Tabela de variantes não encontrada: {arquivo.name}.") from erro
+    except (OSError, UnicodeDecodeError) as erro:
+        raise EmotionsError(
+            f"Não foi possível ler a tabela de variantes {arquivo.name}: "
+            f"{erro}") from erro
+
+    leitor = csv.reader(texto.splitlines(), delimiter=SEPARADOR,
+                        quoting=csv.QUOTE_NONE)
+    cabecalho = next(leitor, None)
+    if cabecalho is None or tuple(cabecalho) != CABECALHO_VARIANTES:
+        raise EmotionsError(
+            f"A linha 1 da tabela de variantes {arquivo.name} não é o "
+            f"cabeçalho {SEPARADOR.join(CABECALHO_VARIANTES)}.")
+    return TabelaVariantes(
+        variantes=tuple(_variantes_do_csv(leitor, arquivo.name)),
+        nome=arquivo.name,
+        sha256=hashlib.sha256(conteudo).hexdigest(),
+    )
+
+
+def aplicar_variantes(
+    lexico: LexicoNrc, tabela: TabelaVariantes,
+) -> tuple[LexicoNrc, ResumoVariantes]:
+    """Acrescenta ao léxico as grafias do Acordo de 1990 da tabela.
+
+    A presença da original e da variante é conferida no léxico recebido, antes
+    de qualquer linha da tabela ser aplicada.
+
+    Args:
+        lexico: léxico de ``montar_lexico`` ou ``ler_lexico``.
+        tabela: tabela de ``ler_variantes``.
+
+    Returns:
+        O léxico de casamento com as variantes, com os mesmos totais da
+        limpeza e o mesmo ``sha256_normalizado``, e o resumo do que cada linha
+        fez.
+    """
+    origem = lexico.sentimentos_por_palavra
+    por_palavra = dict(origem)
+    variante_de = dict(lexico.variante_de)
+    contagem = dict.fromkeys(
+        ("acrescentadas", "substituidas", "ja_presentes", "ausentes",
+         "lusitanas_fora"), 0)
+    for linha in tabela.variantes:
+        if linha.original not in origem:
+            contagem["ausentes"] += 1
+            continue
+        if linha.tratamento == SUBSTITUIR:
+            del por_palavra[linha.original]
+            contagem["lusitanas_fora"] += 1
+        if linha.variante in origem:
+            contagem["ja_presentes"] += 1
+            continue
+        por_palavra[linha.variante] = origem[linha.original]
+        variante_de[linha.variante] = linha.original
+        chave = ("acrescentadas" if linha.tratamento == ACRESCENTAR
+                 else "substituidas")
+        contagem[chave] += 1
+    com_variantes = replace(
+        lexico,
+        sentimentos_por_palavra=dict(sorted(por_palavra.items())),
+        variante_de=dict(sorted(variante_de.items())),
+    )
+    resumo = ResumoVariantes(
+        n_linhas=len(tabela.variantes),
+        **{f"n_{nome}": valor for nome, valor in contagem.items()},
+    )
+    return com_variantes, resumo
+
+
 def contar_documento(
     doc_id: str, texto: str, lexico: LexicoNrc,
 ) -> tuple[ContagemDocumento, list[LinhaAuditoria]]:
@@ -228,7 +411,9 @@ def contar_documento(
             n_casados += 1
         for sentimento in sentimentos:
             contagens[sentimento] += 1
-        auditoria.append(LinhaAuditoria(doc_id, posicao, token, sentimentos))
+        auditoria.append(LinhaAuditoria(
+            doc_id, posicao, token, sentimentos,
+            lexico.variante_de.get(token, "")))
     contagem = ContagemDocumento(doc_id, contagens, len(tokens), n_casados)
     return contagem, auditoria
 
@@ -285,6 +470,44 @@ def _pares_do_csv(
             raise EmotionsError(
                 f"A linha {numero} do léxico NRC {nome} não tem dois campos.")
         yield campos[0], campos[1]
+
+
+def _variantes_do_csv(
+    leitor: Iterable[Sequence[str]], nome: str,
+) -> Iterable[Variante]:
+    """Valida e devolve as linhas da tabela de variantes, depois do cabeçalho.
+
+    Raises:
+        EmotionsError: com o número da linha, nos casos de ``ler_variantes``.
+    """
+    originais: set[str] = set()
+    variantes: set[str] = set()
+    for numero, campos in enumerate(leitor, start=2):
+        onde = f"Na linha {numero} da tabela de variantes {nome}"
+        if len(campos) != len(CABECALHO_VARIANTES):
+            raise EmotionsError(
+                f"{onde}, há {len(campos)} campos em vez de "
+                f"{len(CABECALHO_VARIANTES)}.")
+        linha = Variante(*campos)
+        for palavra in (linha.original, linha.variante):
+            if not palavra or palavra != normalizar_palavra(palavra.strip()):
+                raise EmotionsError(
+                    f"{onde}, a palavra {palavra!r} não está em NFC e em "
+                    "minúsculas, sem espaço nas pontas.")
+        if linha.variante == linha.original:
+            raise EmotionsError(f"{onde}, a variante repete a original.")
+        if linha.tratamento not in TRATAMENTOS:
+            raise EmotionsError(
+                f"{onde}, o tratamento {linha.tratamento!r} não é "
+                f"{' nem '.join(TRATAMENTOS)}.")
+        if not linha.regra.strip() or not linha.fonte.strip():
+            raise EmotionsError(f"{onde}, a regra ou a fonte está vazia.")
+        if linha.original in originais or linha.variante in variantes:
+            raise EmotionsError(
+                f"{onde}, a original ou a variante já apareceu antes.")
+        originais.add(linha.original)
+        variantes.add(linha.variante)
+        yield linha
 
 
 def _sha256_pares(pares: Iterable[tuple[str, str]]) -> str:
