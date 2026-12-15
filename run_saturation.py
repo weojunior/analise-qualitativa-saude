@@ -18,7 +18,10 @@ Ponto de saturação: primeiro k em que as três condições se sustentam.
 
 Uso:
     python run_saturation.py --prepared OUT_DIR [--n-classes 4] [--min-freq 3]
-        [--runs 10] [--topn 20] [--thematic-k 3] [--ordem 3,1,2]
+        [--runs 10] [--topn 20] [--thematic-k K] [--ordem 3,1,2]
+
+Sem ``--thematic-k`` não há saturação temática declarada: a figura não traz a
+linha, o JSON grava ``null`` e o console não cita a temática.
 """
 
 from __future__ import annotations
@@ -41,6 +44,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
     ConfigError,
@@ -289,7 +293,9 @@ def main() -> int:
     p.add_argument("--min-freq", type=int, default=3)
     p.add_argument("--runs", type=int, default=10, help="ordens aleatórias")
     p.add_argument("--topn", type=int, default=20)
-    p.add_argument("--thematic-k", type=int, default=3, help="grupo da saturação temática declarada")
+    p.add_argument("--thematic-k", type=positive_int, default=None,
+                   help="nº de grupos acumulados em que a saturação temática foi "
+                        "declarada (sem padrão; sem ele, a temática não entra)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--ordem", default="",
                    help="ordem explícita dos grupos, rótulos separados por vírgula "
@@ -321,7 +327,8 @@ def _executar(args: argparse.Namespace) -> int:
         O código de saída da etapa. O manifesto só é gravado com código 0.
 
     Raises:
-        ConfigError: se ``--ordem`` é inválida.
+        ConfigError: se ``--ordem`` é inválida ou se ``--thematic-k`` passa do
+            número de grupos.
     """
     prepared = Path(args.prepared)
     out = prepared / "saturation"
@@ -335,6 +342,11 @@ def _executar(args: argparse.Namespace) -> int:
     print(f"{len(uniq)} grupos ({origem}): {uniq} | {matrix.shape[0]} UCEs"
           f"{f' ({n_sem_grupo} sem grupo, ignoradas)' if n_sem_grupo else ''}"
           f", {matrix.shape[1]} formas")
+
+    if args.thematic_k is not None and args.thematic_k > len(uniq):
+        raise ConfigError(
+            f"--thematic-k {args.thematic_k} passa do número de grupos ({len(uniq)})"
+        )
 
     # ordem dos grupos
     chrono = metrics_for_ordering(matrix, forms, uce_ids, groups, uniq,
@@ -358,7 +370,8 @@ def _executar(args: argparse.Namespace) -> int:
     print(f"    formas características (Jaccard >= {THR_JACCARD:.2f}): {_fmt(bd['formas_caracteristicas'])}")
     print(f"    ESTRUTURAL (CHD + formas juntas):       {_fmt(bd['estrutural'])}")
     print(f"    COMBINADA (3 critérios juntos):         {_fmt(bd['combinada'])}")
-    print(f"    Saturação TEMÁTICA declarada (manual):  grupo {args.thematic_k}")
+    if args.thematic_k is not None:
+        print(f"    Saturação TEMÁTICA declarada (manual):  grupo {args.thematic_k}")
 
     # ordens aleatórias: robustez da saturação ESTRUTURAL ao efeito de ordem
     rng = random.Random(args.seed)

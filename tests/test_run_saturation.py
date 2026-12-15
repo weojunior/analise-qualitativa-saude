@@ -516,10 +516,6 @@ def test_ordenar_grupos_without_ordem_uses_the_natural_order(
 # ------------------------------------------------------ D6: saturação temática
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D6: sem --thematic-k o JSON grava 3 como saturação temática declarada",
-)
 def test_main_without_thematic_k_records_null_in_the_summary(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
@@ -533,10 +529,6 @@ def test_main_without_thematic_k_records_null_in_the_summary(
     assert _summary(prepared)["saturacao_tematica_declarada"] is None
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D6: sem --thematic-k o console diz que a temática foi declarada",
-)
 def test_main_without_thematic_k_does_not_print_the_declared_line(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     capsys: pytest.CaptureFixture[str],
@@ -551,10 +543,6 @@ def test_main_without_thematic_k_does_not_print_the_declared_line(
     assert "declarada" not in capsys.readouterr().out
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D6: sem --thematic-k a figura desenha a linha da temática em G3",
-)
 def test_main_without_thematic_k_draws_no_thematic_line(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     figures: list[Figure],
@@ -568,6 +556,34 @@ def test_main_without_thematic_k_draws_no_thematic_line(
     # Assert
     labels = figures[0].axes[0].get_legend_handles_labels()[1]
     assert not any("temática" in label for label in labels)
+
+
+def test_main_thematic_k_beyond_the_groups_stops_with_config_error(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: seis grupos
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    code = _saturar(rodar, prepared, "--thematic-k", "7")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert "--thematic-k 7 passa do número de grupos (6)" in err
+
+
+def test_main_thematic_k_zero_stops_in_argparse(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act / Assert
+    with pytest.raises(SystemExit) as saida:
+        _saturar(rodar, prepared, "--thematic-k", "0")
+    assert saida.value.code == 2
 
 
 # --------------------------------------------- D7: falha da CHD num passo
