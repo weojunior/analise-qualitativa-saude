@@ -1,4 +1,4 @@
-# Requisitos: RN-18, RN-19, RN-21, RNF-01, RNF-08
+# Requisitos: RN-18, RN-19, RN-20, RN-21, RNF-01, RNF-08
 """Testes do run_simi.py: comunidades sem o igraph, GEXF do Gephi e layout.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
@@ -14,6 +14,7 @@ depois do cabeçalho que o networkx 3.6.1 grava, com a data do dia no <meta>.
 
 from __future__ import annotations
 
+import argparse
 import importlib
 import json
 import subprocess
@@ -670,7 +671,14 @@ def test_main_with_invalid_option_value_stops_at_argparse(
 
 def _louvain_with_runs(n_nodes: int, edges: object,
                        algorithm: str = "louvain") -> similitude.CommunityDetection:
-    """Detecção falsa com três reinícios guardados; o 2º muda a forma dieta."""
+    """Detecção falsa com três reinícios guardados; o 2º muda a forma dieta.
+
+    Fora da rede de 4 formas (rede da palavra), uma comunidade só.
+    """
+    if n_nodes != 4:
+        return similitude.CommunityDetection(
+            np.zeros(n_nodes, dtype=int), "louvain", 1, 1, 0.0,
+            runs=(similitude.LouvainRun(0, (0,) * n_nodes, 0.0),))
     chosen = (0, 0, 1, 1)
     runs = (similitude.LouvainRun(0, chosen, 0.5),
             similitude.LouvainRun(1, (0, 0, 0, 1), 0.3),
@@ -786,3 +794,130 @@ def test_main_with_igraph_writes_twenty_restarts(
     assert [r["semente"] for r in sensitivity["reinicios"]] == list(range(20))
     assert sensitivity["reinicios_iguais_a_escolhida"] == (
         comparison["community_restarts_best"])
+
+
+#: Arquivos da rede padrão que o --palavra não pode mudar.
+DEFAULT_OUTPUTS = ("simi_nodes.csv", "simi_edges.csv", "simi_comparison.json",
+                   "simi_graph.gexf", "simi_sensibilidade.json",
+                   "simi_sensibilidade_formas.csv")
+#: Arquivos de grafo da rede da palavra, além do json.
+WORD_GRAPH_SUFFIXES = ("_arestas.csv", "_nos.csv", ".png", ".gexf")
+
+
+def _read_word_json(simi: Path, name: str) -> dict[str, object]:
+    """Lê o simi_palavra_<nome>.json da rodada."""
+    return json.loads(
+        (simi / f"simi_palavra_{name}.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.usefixtures("with_louvain_runs")
+def test_main_with_word_writes_own_files_and_keeps_default_outputs(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-20 A rede da palavra tem arquivos próprios e não muda a rede padrão."""
+    # Arrange
+    (tmp_path / "padrao").mkdir()
+    (tmp_path / "palavra").mkdir()
+
+    # Act
+    default = _run(run_simi, monkeypatch, tmp_path / "padrao")
+    word = _run(run_simi, monkeypatch, tmp_path / "palavra",
+                "--palavra", "comida")
+
+    # Assert
+    for name in DEFAULT_OUTPUTS:
+        assert (word / name).read_bytes() == (default / name).read_bytes(), name
+    for suffix in WORD_GRAPH_SUFFIXES:
+        assert (word / f"simi_palavra_comida{suffix}").exists(), suffix
+    assert not list(default.glob("simi_palavra_*"))
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_word_records_neighbors_degree_and_strength(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-20 O json da palavra traz vizinhos, grau, força e o peso das arestas."""
+    # Act: comida coocorre com sonda (2 UCEs) e febre (1), nunca com dieta
+    simi = _run(run_simi, monkeypatch, tmp_path, "--palavra", "comida")
+
+    # Assert
+    summary = _read_word_json(simi, "comida")
+    edges = pd.read_csv(simi / "simi_palavra_comida_arestas.csv", sep=";")
+    out = capsys.readouterr().out
+    assert summary["forma"] == "comida"
+    assert summary["vizinhos"] == [{"forma": "sonda", "peso": 2.0},
+                                   {"forma": "febre", "peso": 1.0}]
+    assert (summary["n_vizinhos"], summary["grau"], summary["forca"]) == (2, 2, 3.0)
+    assert edges[["forma_i", "forma_j"]].values.tolist() == [
+        ["comida", "sonda"], ["comida", "febre"]]
+    assert "Rede da palavra 'comida': 2 vizinhos" in out
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_word_without_association_warns_without_graph_files(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-20 Forma sem associação: aviso, json com 0 vizinhos e código 0."""
+    # Arrange: agua aparece, mas nunca junto de outra forma
+    (tmp_path / "dtm.csv").write_text(
+        "uce;comida;sonda;agua\n1;1;1;0\n2;0;0;1\n3;1;1;0\n", encoding="utf-8")
+    monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path),
+                                      "--palavra", "agua"])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    simi = tmp_path / "simi"
+    summary = _read_word_json(simi, "agua")
+    assert code == 0
+    assert summary["n_vizinhos"] == 0
+    assert summary["arestas"] == []
+    assert f">>> AVISO: {summary['aviso']}" in capsys.readouterr().out.splitlines()
+    for suffix in WORD_GRAPH_SUFFIXES:
+        assert not (simi / f"simi_palavra_agua{suffix}").exists(), suffix
+
+
+@pytest.mark.parametrize(("extra", "fragment"), [
+    (["--palavra", "pao"], "não aparece"),
+    (["--top", "2", "--palavra", "dieta"], "--top"),
+], ids=["inexistente", "fora_do_top"])
+def test_main_with_unselected_word_stops_with_error_code_2(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], extra: list[str], fragment: str,
+) -> None:
+    """RN-20 RNF-08 Forma ausente ou fora do --top sai com ERRO: e código 2."""
+    # Arrange
+    (tmp_path / "dtm.csv").write_text(DTM, encoding="utf-8")
+    monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
+    monkeypatch.setattr(sys, "argv",
+                        ["run_simi.py", "--prepared", str(tmp_path), *extra])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert: nada foi gravado na pasta da similitude
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert fragment in err
+    assert "Traceback" not in err
+    assert not (tmp_path / "simi").exists()
+
+
+def test_manifest_parameters_leave_out_word_when_not_given(
+    run_simi: types.ModuleType,
+) -> None:
+    """RN-20 Sem --palavra, o manifesto fica como antes (hash do run_all igual)."""
+    # Arrange
+    default = argparse.Namespace(prepared="x", index="cooccurrence", top=60,
+                                 layout="fa2", grafo="arvore",
+                                 comunidades="louvain", seuil=None, palavra=None)
+    word = argparse.Namespace(**{**vars(default), "palavra": "comida"})
+
+    # Act / Assert
+    assert "palavra" not in run_simi.manifest_parameters(default)
+    assert run_simi.manifest_parameters(word)["palavra"] == "comida"
