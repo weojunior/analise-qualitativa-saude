@@ -436,7 +436,8 @@ def _executar(args: argparse.Namespace) -> int:
     sub = values[:, keep]
     sub_forms = [forms[i] for i in keep]
     if args.palavra is not None:
-        # antes de gravar qualquer arquivo
+        # antes de gravar qualquer arquivo; o manifesto registra a forma em NFC
+        args.palavra = similitude_palavra.normalizar_palavra(args.palavra)
         similitude_palavra.validar_palavra(args.palavra, sub_forms, forms)
     out_dir.mkdir(parents=True, exist_ok=True)
     print(f"Similitude sobre {len(sub_forms)} formas (top por frequência), "

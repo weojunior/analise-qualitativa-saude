@@ -949,6 +949,26 @@ def test_main_with_word_without_association_removes_old_graph_files(
         assert not (simi / f"simi_palavra_agua{suffix}").exists(), suffix
 
 
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_word_in_nfd_finds_the_nfc_form(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-20 A forma colada em NFD (nome de arquivo do macOS) vale como NFC."""
+    # Arrange
+    (tmp_path / "dtm.csv").write_text(
+        "uce;ação;sonda\n1;1;1\n2;1;1\n", encoding="utf-8")
+    monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path),
+                                      "--palavra", "ac\u0327a\u0303o"])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    assert code == 0
+    assert _read_word_json(tmp_path / "simi", "acao")["forma"] == "ação"
+
+
 @pytest.mark.parametrize(("extra", "fragment"), [
     (["--palavra", "pao"], "não aparece"),
     (["--top", "2", "--palavra", "dieta"], "--top"),

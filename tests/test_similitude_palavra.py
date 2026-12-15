@@ -229,6 +229,19 @@ def test_validar_palavra_tells_missing_from_outside_top(
         palavra.validar_palavra(forma, ["agua"], ["agua", "leite"])
 
 
+def test_missing_form_message_reminds_lowercase() -> None:
+    """RN-20 A mensagem da forma ausente lembra que ela vai em minúsculas."""
+    # Act / Assert
+    with pytest.raises(SimilitudeError, match="minúsculas"):
+        palavra.validar_palavra("Agua", ["agua"], ["agua"])
+
+
+def test_normalizar_palavra_turns_nfd_into_nfc() -> None:
+    """RN-20 A forma pedida passa a NFC, como as formas da matriz."""
+    # Act / Assert
+    assert palavra.normalizar_palavra("ac\u0327a\u0303o") == "ação"
+
+
 def test_validar_palavra_accepts_selected_form() -> None:
     """RN-20 A forma entre as selecionadas passa sem erro."""
     # Act / Assert

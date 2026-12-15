@@ -55,7 +55,8 @@ AVISO_SEM_VIZINHOS = (
     "selecionada; a rede da palavra fica vazia (o IRaMuTeQ devolve um grafo "
     "sem vértices)")
 #: Erro da forma que não aparece na matriz do corpus.
-ERRO_AUSENTE = "a forma '{forma}' não aparece na matriz do corpus"
+ERRO_AUSENTE = ("a forma '{forma}' não aparece na matriz do corpus; escreva-a "
+                "em minúsculas, como no simi_nodes.csv")
 #: Erro da forma que existe, mas ficou fora das formas do --top.
 ERRO_FORA_DO_TOP = (
     "a forma '{forma}' não está entre as {n} formas selecionadas pelo --top; "
@@ -165,6 +166,21 @@ def nome_seguro(forma: str) -> str:
     nome = _FORA_DO_NOME_SEGURO.sub("_", sem_acento.lower()).strip("_")
     nome = nome[:NOME_SEGURO_MAXIMO].strip("_")
     return nome or NOME_SEGURO_VAZIO
+
+
+def normalizar_palavra(forma: str) -> str:
+    """Passa a forma pedida a NFC, como as formas da matriz (RN-01).
+
+    O nome copiado de um arquivo do macOS vem em NFD (letra mais acento), e
+    sem a normalização a forma não seria achada.
+
+    Args:
+        forma: forma pedida no ``--palavra``.
+
+    Returns:
+        A forma em NFC.
+    """
+    return unicodedata.normalize("NFC", forma)
 
 
 def validar_palavra(
