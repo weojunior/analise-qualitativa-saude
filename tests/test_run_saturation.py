@@ -870,6 +870,29 @@ def test_main_invalid_categories_file_stops_with_config_error(
     assert mensagem in err
 
 
+@pytest.mark.parametrize("com_categorias", [False, True], ids=["sem", "com"])
+def test_main_without_a_valid_group_stops_with_config_error(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str], com_categorias: bool,
+) -> None:
+    # Arrange: a coluna tema existe, mas todo rótulo é "?"
+    prepared = _write_prepared(
+        tmp_path / "prep", LABELS, extra={"tema": ["?"] * len(LABELS)})
+    extra = []
+    if com_categorias:
+        extra = ["--categorias", str(_write_categories(tmp_path, ["tema_a;t0_0"]))]
+
+    # Act
+    code = _saturar(rodar, prepared, "--variavel", "tema", *extra)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert "nenhum grupo válido na variável 'tema'" in err
+    assert "Traceback" not in err
+    assert not (prepared / "saturation" / "saturation_summary.json").exists()
+
+
 def test_main_warns_when_the_chosen_variable_is_missing(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     capsys: pytest.CaptureFixture[str],

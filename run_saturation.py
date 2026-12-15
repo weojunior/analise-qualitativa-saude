@@ -508,8 +508,9 @@ def _executar(args: argparse.Namespace) -> int:
         O código de saída da etapa. O manifesto só é gravado com código 0.
 
     Raises:
-        ConfigError: se ``--ordem`` é inválida, se ``--thematic-k`` passa do
-            número de grupos ou se o arquivo de ``--categorias`` é inválido.
+        ConfigError: se a variável do grupo não tem nenhum rótulo válido, se
+            ``--ordem`` é inválida, se ``--thematic-k`` passa do número de
+            grupos ou se o arquivo de ``--categorias`` é inválido.
     """
     prepared = Path(args.prepared)
     categorias = load_categorias(args.categorias) if args.categorias else None
@@ -528,6 +529,11 @@ def _executar(args: argparse.Namespace) -> int:
                   f"(comparadas como escritas com as formas da matriz): {lista}")
     # ignora UCEs sem rótulo de grupo válido (nan/vazio/?)
     validos = {g for g in groups.tolist() if g.lower() not in ROTULOS_INVALIDOS}
+    if not validos:
+        raise ConfigError(
+            f"nenhum grupo válido na variável '{gcol}' do uce_meta.csv (todas as "
+            "UCEs têm o rótulo vazio, nan ou ?)"
+        )
     uniq = ordenar_grupos(sorted(validos), args.ordem)
     n_sem_grupo = int(sum(1 for g in groups if g.lower() in ROTULOS_INVALIDOS))
     origem = "--ordem" if args.ordem.strip() else "natural pelos números do rótulo"
