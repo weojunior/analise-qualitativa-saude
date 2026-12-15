@@ -281,3 +281,4 @@ def test_resumo_lists_measures_and_edge_weights() -> None:
                                     "peso": 0.3}
     assert resumo["aviso"] is None
     assert resumo["community_algorithm"] == "ausente"
+    assert resumo["n_forms"] == 8

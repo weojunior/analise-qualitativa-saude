@@ -117,8 +117,10 @@ class RedePalavra:
         """Conteúdo do ``simi_palavra_<nome>.json``.
 
         Returns:
-            Forma, nome seguro, opções da rede, vizinhos, grau, força, peso de
-            cada aresta, formas tiradas pelo limiar, comunidades e aviso.
+            Forma, nome seguro, opções da rede (com ``n_forms``, as formas do
+            ``--top``, como no simi_comparison.json), vizinhos, grau, força,
+            peso de cada aresta, formas tiradas pelo limiar, comunidades e
+            aviso.
         """
         deteccao = (self.detection.summary() if self.detection is not None
                     else similitude.CommunityDetection(
@@ -128,6 +130,7 @@ class RedePalavra:
             "forma": self.forma,
             "nome_arquivo": nome_seguro(self.forma),
             "index": self.index,
+            "n_forms": len(self.forms),
             "grafo": self.grafo,
             "comunidades": self.comunidades,
             "seuil": self.seuil,

@@ -69,10 +69,14 @@ MAX_WORD_NEIGHBORS = 20
 #: nome no relatório e valor quando o simi_comparison.json não traz a chave.
 WORD_OPTION_FIELDS = (("index", "índice", None), ("grafo", "grafo", GRAPH_TREE),
                       ("comunidades", "comunidades", COMMUNITY_ALGORITHM),
-                      ("seuil", "limiar", None))
+                      ("seuil", "limiar", None),
+                      ("n_forms", "formas selecionadas pelo --top", None))
 #: Aviso da rede da palavra gravada com outras opções que a rede padrão.
 WORD_OTHER_RUN_WARNING = ("a rede da palavra é de outra rodada, com opções "
                           "diferentes das da rede padrão ({fields})")
+#: Aviso da forma da palavra que não está na rede padrão atual.
+WORD_FORM_OUTSIDE_WARNING = ("a forma '{form}' não está entre as formas da rede "
+                             "padrão (simi_nodes.csv)")
 #: Casas decimais da fração por forma na lista das formas instáveis.
 STABILITY_DECIMALS = 2
 #: O que o modo do KWIC acrescenta ao título da seção (o lema é o padrão).
@@ -202,13 +206,32 @@ def _word_options(info: dict) -> str:
         info: conteúdo do simi_palavra_<nome>.json.
 
     Returns:
-        Índice, grafo, comunidades e limiar (ou "sem limiar"), separados por
-        vírgula.
+        Índice, grafo, comunidades, limiar (ou "sem limiar") e número de
+        formas selecionadas pelo --top, separados por vírgula.
     """
     seuil = info.get("seuil")
     return (f"índice {info.get('index', '?')}, grafo {info.get('grafo', '?')}, "
             f"comunidades {info.get('comunidades', '?')}, "
-            + ("sem limiar" if seuil is None else f"limiar {_decimal(seuil)}"))
+            + ("sem limiar" if seuil is None else f"limiar {_decimal(seuil)}")
+            + f", {info.get('n_forms', '?')} formas selecionadas")
+
+
+def _word_form_outside(info: dict, scmp: dict, simi: Path) -> bool:
+    """Diz se a forma da palavra ficou fora da rede padrão atual.
+
+    Args:
+        info: conteúdo do simi_palavra_<nome>.json.
+        scmp: conteúdo do simi_comparison.json.
+        simi: pasta simi/ da saída.
+
+    Returns:
+        Verdadeiro quando a forma não está no simi_nodes.csv nem entre as
+        formas que o limiar da rede padrão tirou.
+    """
+    nodes = pd.read_csv(simi / "simi_nodes.csv", sep=";")
+    present = set(nodes["forma"].astype(str))
+    present |= set(scmp.get("seuil_removed_forms") or [])
+    return str(info.get("forma")) not in present
 
 
 def _word_option_mismatch(info: dict, scmp: dict) -> list[str]:
@@ -230,8 +253,9 @@ def _simi_word_networks(simi: Path, scmp: dict) -> str:
     """Redes de uma palavra pedidas pelo --palavra (simi_palavra_*.json).
 
     Cada subseção mostra as opções da rede da palavra por extenso, e avisa
-    quando elas diferem das da rede padrão: o json fica na pasta entre
-    rodadas, e a rede pode ser de outra rodada.
+    quando elas (inclusive o número de formas do --top) diferem das da rede
+    padrão, e quando a forma não está na rede padrão: o json fica na pasta
+    entre rodadas, e a rede pode ser de outra rodada.
 
     Args:
         simi: pasta simi/ da saída.
@@ -250,6 +274,9 @@ def _simi_word_networks(simi: Path, scmp: dict) -> str:
         mismatch = _word_option_mismatch(info, scmp)
         if mismatch:
             warning = WORD_OTHER_RUN_WARNING.format(fields=", ".join(mismatch))
+            parts.append(f"<p class='warn'>Aviso: {warning}.</p>")
+        if _word_form_outside(info, scmp, simi):
+            warning = WORD_FORM_OUTSIDE_WARNING.format(form=form)
             parts.append(f"<p class='warn'>Aviso: {warning}.</p>")
         if info.get("aviso"):
             warning = html.escape(info["aviso"], quote=False)

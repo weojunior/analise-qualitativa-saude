@@ -866,9 +866,11 @@ algarismo vira `forma`. Formas diferentes podem dar o mesmo nome (`ação` e
 `acao`), e o json guarda a forma original. A palavra entra no
 `simi/manifesto_simi.json` só quando é pedida, e o `report.html` ganha uma
 subseção para cada rede de uma palavra da pasta, com as opções dela por
-extenso (índice, grafo, comunidades e limiar). Os arquivos da palavra ficam na
-pasta entre rodadas, e quando as opções diferem das da rede padrão a
-subseção avisa que a rede é de outra rodada.
+extenso (índice, grafo, comunidades, limiar e número de formas selecionadas
+pelo `--top`, o `n_forms` do json). Os arquivos da palavra ficam na pasta
+entre rodadas. Quando as opções diferem das da rede padrão, a subseção avisa
+que a rede é de outra rodada, e quando a forma não está no `simi_nodes.csv`
+atual nem entre as formas tiradas pelo limiar, avisa também.
 
 Vizinhos, grau, força e o peso de cada aresta são iguais aos do igraph 2.3.1
 do R, com tolerância de 1e-10, em dez casos (`tests/fixtures/similitude`,

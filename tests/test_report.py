@@ -616,7 +616,9 @@ def test_build_report_without_sensitivity_has_no_heading(tmp_path: Path) -> None
 
 #: Opções da rede da palavra iguais às da rede padrão de _louvain_comparison.
 WORD_OPTIONS = {"index": "cooccurrence", "grafo": "arvore",
-                "comunidades": "louvain", "seuil": None}
+                "comunidades": "louvain", "seuil": None, "n_forms": 2}
+#: Rede padrão com a forma da palavra (ação) e sonda.
+WORD_NODES = "forma;frequencia;comunidade\nação;3;0\nsonda;2;1\n"
 
 
 def _word_section(out_dir: Path, summary: dict,
@@ -626,9 +628,10 @@ def _word_section(out_dir: Path, summary: dict,
     simi.mkdir(parents=True)
     (simi / "simi_palavra_acao.json").write_text(
         json.dumps({**WORD_OPTIONS, **summary}), encoding="utf-8")
-    (simi / "simi_nodes.csv").write_text(SIMI_NODES, encoding="utf-8")
+    (simi / "simi_nodes.csv").write_text(WORD_NODES, encoding="utf-8")
     (simi / "simi_comparison.json").write_text(
-        json.dumps(comparison or _louvain_comparison(0.5, 1.0, 20)),
+        json.dumps(comparison or {**_louvain_comparison(0.5, 1.0, 20),
+                                  "n_forms": 2}),
         encoding="utf-8")
     html = report.build_report(out_dir).read_text(encoding="utf-8")
     section = html.split("<h2>4. Análise de similitude</h2>", 1)[1]
@@ -649,7 +652,8 @@ def test_build_report_shows_word_network(tmp_path: Path) -> None:
     # Assert
     assert "<h3>Rede da palavra 'ação'</h3>" in section
     assert ("<p class='muted'>Opções da rede da palavra: índice cooccurrence, "
-            "grafo arvore, comunidades louvain, sem limiar.</p>") in section
+            "grafo arvore, comunidades louvain, sem limiar, 2 formas "
+            "selecionadas.</p>") in section
     assert "<p class='muted'>2 vizinhos, força 3,5.</p>" in section
     assert "<td>sonda</td>" in section and "<td>2,5</td>" in section
     assert "outra rodada" not in section
@@ -667,17 +671,66 @@ def test_build_report_warns_about_word_network_of_another_run(
     summary = {"forma": "ação", "n_vizinhos": 1, "grau": 1, "forca": 252.0,
                "vizinhos": [{"forma": "sonda", "peso": 252.0}], "aviso": None}
     comparison = {**_louvain_comparison(0.5, 1.0, 20), "index": "jaccard",
-                  "seuil": 0.2, "seuil_warning": None, "seuil_removed_forms": []}
+                  "seuil": 0.2, "seuil_warning": None, "seuil_removed_forms": [],
+                  "n_forms": 2}
 
     # Act
     section = _word_section(tmp_path, summary, comparison)
 
     # Assert
     assert ("<p class='muted'>Opções da rede da palavra: índice cooccurrence, "
-            "grafo arvore, comunidades louvain, sem limiar.</p>") in section
+            "grafo arvore, comunidades louvain, sem limiar, 2 formas "
+            "selecionadas.</p>") in section
     assert ("<p class='warn'>Aviso: a rede da palavra é de outra rodada, com "
             "opções diferentes das da rede padrão (índice, limiar).</p>"
             in section)
+
+
+def test_build_report_warns_about_word_network_of_another_top(
+    tmp_path: Path,
+) -> None:
+    """RN-20 Rede da palavra de outro --top ganha aviso, e a forma fora também.
+
+    Caso do revisor: --top 80 --palavra e, depois, --top 15 sem --palavra. A
+    forma da palavra nem está na rede padrão.
+    """
+    # Arrange
+    summary = {"forma": "comida", "n_forms": 50, "n_vizinhos": 1, "grau": 1,
+               "forca": 230.0, "vizinhos": [{"forma": "sonda", "peso": 230.0}],
+               "aviso": None}
+    comparison = {**_louvain_comparison(0.5, 1.0, 20), "n_forms": 15}
+
+    # Act
+    section = _word_section(tmp_path, summary, comparison)
+
+    # Assert
+    assert ("<p class='warn'>Aviso: a rede da palavra é de outra rodada, com "
+            "opções diferentes das da rede padrão (formas selecionadas pelo "
+            "--top).</p>" in section)
+    assert ("<p class='warn'>Aviso: a forma 'comida' não está entre as formas "
+            "da rede padrão (simi_nodes.csv).</p>" in section)
+
+
+@pytest.mark.parametrize(("removed", "warns"), [([], True), (["comida"], False)],
+                         ids=["fora_da_rede", "tirada_pelo_limiar"])
+def test_build_report_warns_when_word_form_left_the_default_network(
+    tmp_path: Path, removed: list[str], warns: bool,
+) -> None:
+    """RN-20 A forma fora do simi_nodes.csv avisa, menos se o limiar a tirou."""
+    # Arrange: mesmas opções, forma fora do simi_nodes.csv
+    summary = {"forma": "comida", "seuil": 1.0, "n_vizinhos": 1, "grau": 1,
+               "forca": 2.0, "vizinhos": [{"forma": "sonda", "peso": 2.0}],
+               "aviso": None}
+    comparison = {**_louvain_comparison(0.5, 1.0, 20), "n_forms": 2,
+                  "seuil": 1.0, "seuil_warning": None,
+                  "seuil_removed_forms": removed}
+
+    # Act
+    section = _word_section(tmp_path, summary, comparison)
+
+    # Assert
+    assert "outra rodada" not in section
+    assert ("não está entre as formas da rede padrão" in section) is warns
 
 
 def test_build_report_shows_empty_word_network_warning(tmp_path: Path) -> None:
