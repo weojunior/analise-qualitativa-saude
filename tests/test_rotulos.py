@@ -82,15 +82,16 @@ def test_ordenar_formas_do_rotulo_usa_qui2_decrescente() -> None:
 
 
 def test_ordenar_formas_do_rotulo_desempata_pela_forma_em_nfc() -> None:
-    # Arrange: em NFD, "médico" viria antes de "mesa" pela ordem do código
-    medico_nfd = unicodedata.normalize("NFD", "médico")
-    termos = [_termo(medico_nfd, 5.7), _termo("mesa", 5.7), _termo("enfermeira", 5.7)]
+    # Arrange: em NFD, "éa" começa por "e" (0x65) e viria antes de "fa". Em NFC,
+    # "é" é 0xE9, maior que "f" (0x66), e "fa" vem antes.
+    ea_nfd = unicodedata.normalize("NFD", "éa")
+    termos = [_termo(ea_nfd, 5.7), _termo("fa", 5.7)]
 
     # Act
     formas = ordenar_formas_do_rotulo(termos)
 
     # Assert
-    assert formas == ["enfermeira", "mesa", medico_nfd]
+    assert formas == ["fa", ea_nfd]
 
 
 def test_ordenar_formas_do_rotulo_tira_sinal_negativo_e_filtradas() -> None:
