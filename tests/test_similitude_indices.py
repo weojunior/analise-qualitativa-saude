@@ -391,7 +391,8 @@ def test_binomial_z_negativo_fica_fora_da_arvore_e_das_comunidades(
     # Arrange: captura as arestas que chegam ao Louvain
     recebidas: list[list[tuple[int, int, float]]] = []
 
-    def _detectar(n_nodes: int, edges: list[tuple[int, int, float]]):
+    def _detectar(n_nodes: int, edges: list[tuple[int, int, float]],
+                  algorithm: str = "louvain"):
         recebidas.append(list(edges))
         return similitude._no_detection(n_nodes)
 
@@ -579,7 +580,8 @@ def test_binomial_z_forma_que_evita_as_outras_fica_isolada(
     # Arrange: formas 0 e 1 juntas em 6 UCEs, forma 2 só nas outras 4
     recebidas: list[list[tuple[int, int, float]]] = []
 
-    def _detectar(n_nodes: int, edges: list[tuple[int, int, float]]):
+    def _detectar(n_nodes: int, edges: list[tuple[int, int, float]],
+                  algorithm: str = "louvain"):
         recebidas.append(list(edges))
         return similitude._no_detection(n_nodes)
 
