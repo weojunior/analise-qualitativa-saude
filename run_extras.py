@@ -426,7 +426,7 @@ def do_corpus_colorido(prepared: Path, out_dir: Path) -> None:
     caminho = out_dir / ARQUIVO_DO_CORPUS_COLORIDO
     caminho.write_text(
         corpus_colorido.montar_corpus_colorido(uces, classes, rotulos or {}),
-        encoding="utf-8")
+        encoding="utf-8", newline="\n")
     contagem = corpus_colorido.contar_por_selo(uces, classes)
     selos = [*sorted(c for c in contagem if c is not None and c > 0),
              corpus_colorido.CLASSE_SEM_CLASSE, None]

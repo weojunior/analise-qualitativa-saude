@@ -944,3 +944,25 @@ def test_main_corpus_colorido_with_missing_column_prints_error_and_returns_2(
     assert code == 2
     assert err.startswith("ERRO:") and "rotulo" in err
     assert not (preparada / "extras").exists()
+
+
+def test_main_corpus_colorido_writes_lf_line_endings_on_any_platform(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-27 O HTML grava LF, para os bytes não mudarem no Windows."""
+    # Arrange: guarda o newline pedido na gravação do HTML
+    pedidos: list[object] = []
+    original = Path.write_text
+
+    def _espiar(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        if self.name == "corpus_colorido.html":
+            pedidos.append(kwargs.get("newline"))
+        return original(self, data, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", _espiar)
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    assert pedidos == ["\n"]
