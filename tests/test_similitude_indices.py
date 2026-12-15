@@ -536,6 +536,10 @@ def test_build_similitude_guarda_o_aviso_do_binomial() -> None:
     # Assert
     assert graph.index_warning.campo == "binomial_saturated_pairs"
     assert graph.index_warning.pares == 1
+    assert graph.index_warning.mensagem == (
+        "1 de 15 pares com coocorrência positiva têm binomial igual a 1,0 e "
+        "empatam no valor máximo do índice; o binomial_log ordena esses pares "
+        "sem saturar")
 
 
 def test_binomial_log_finito_com_cauda_abaixo_do_subnormal() -> None:

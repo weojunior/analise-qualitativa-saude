@@ -102,8 +102,8 @@ CAMPO_ESPERADA_BAIXA = "binomial_z_low_expected_pairs"
 #: Avisos do binomial e do binomial_z.
 AVISO_BINOMIAL_SATURADO = (
     "{pares} de {positivos} pares com coocorrência positiva têm binomial igual "
-    "a 1,0 e empatam no topo da árvore; o binomial_log ordena esses pares sem "
-    "saturar")
+    "a 1,0 e empatam no valor máximo do índice; o binomial_log ordena esses "
+    "pares sem saturar")
 AVISO_ESPERADA_BAIXA = (
     "{pares} de {positivos} pares com coocorrência positiva têm coocorrência "
     "esperada menor que {minimo}; nesses pares o binomial_z é aproximação fraca")
