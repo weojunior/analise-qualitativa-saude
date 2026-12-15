@@ -5,9 +5,11 @@ Uso:
     python run_sentiment.py --prepared OUT_DIR [--level uci] [--lexicon meu_lexico.csv]
 
 --lexicon (opcional): CSV com colunas 'forma' e 'polaridade' (pos, neg ou neu)
-para ampliar o léxico-semente com termos do seu domínio. O separador (tab,
-ponto e vírgula ou vírgula) sai da primeira linha. Polaridade desconhecida para
-com erro e o número da linha.
+para ajustar o léxico-semente ao seu domínio. A entrada do usuário substitui a
+polaridade da semente: pos e neg movem o termo para o conjunto indicado, e neu
+o tira dos dois. Com o mesmo termo em mais de uma linha, vale a última. O
+separador (tab, ponto e vírgula ou vírgula) sai da primeira linha. Polaridade
+desconhecida para com erro e o número da linha.
 
 Saída: OUT_DIR/sentiment/sentiment_<level>.csv + resumo por variável.
 """
@@ -63,12 +65,15 @@ POLARIDADES: tuple[str, ...] = (
 def load_extra_lexicon(
     path: Path, processor: Preprocessor,
 ) -> tuple[frozenset[str], frozenset[str]]:
-    """Acrescenta ao léxico semente os termos do arquivo do usuário.
+    """Ajusta o léxico semente com os termos do arquivo do usuário.
 
     O arquivo tem as colunas ``forma`` e ``polaridade``. O separador (tab,
     ponto e vírgula ou vírgula) sai da primeira linha, como nos sinônimos. A
-    polaridade é ``pos``, ``neg`` ou ``neu``, sem diferenciar caixa. O termo
-    ``neu`` não entra em nenhum dos dois conjuntos.
+    polaridade é ``pos``, ``neg`` ou ``neu``, sem diferenciar caixa. A entrada
+    do usuário substitui a da semente: ``pos`` e ``neg`` põem o lema só no
+    conjunto indicado, e ``neu`` o tira dos dois. Quando o mesmo lema aparece
+    em mais de uma linha (a mesma forma repetida ou duas formas do mesmo
+    lema), vale a última linha.
 
     Args:
         path: Caminho do CSV do léxico do usuário.
@@ -96,6 +101,7 @@ def load_extra_lexicon(
             f"(esperado {COL_FORMA}{delimiter}{COL_POLARIDADE})."
         )
     reader.fieldnames = header
+    escolhas: dict[str, str] = {}   # lema -> polaridade, a última linha vence
     for row in reader:
         form = (row.get(COL_FORMA) or "").lower().strip()
         polarity = (row.get(COL_POLARIDADE) or "").lower().strip()
@@ -106,7 +112,10 @@ def load_extra_lexicon(
                 f"Léxico {path}, linha {reader.line_num}: polaridade "
                 f"desconhecida {polarity!r}; use {', '.join(POLARIDADES)}."
             )
-        lemma = processor.lemma(form)
+        escolhas[processor.lemma(form)] = polarity
+    for lemma, polarity in escolhas.items():
+        pos.discard(lemma)
+        neg.discard(lemma)
         if polarity == POLARIDADE_POSITIVA:
             pos.add(lemma)
         elif polarity == POLARIDADE_NEGATIVA:
