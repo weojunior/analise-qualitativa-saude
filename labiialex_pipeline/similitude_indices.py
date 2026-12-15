@@ -1,0 +1,330 @@
+"""Índices de associação entre formas da similitude, como no IRaMuTeQ 0.8a7.
+
+Cada índice parte da tabela 2x2 de um par de formas sobre as UCEs: ``a`` conta
+as UCEs com as duas formas, ``b`` e ``c`` as UCEs com só uma delas e ``d`` as
+UCEs sem nenhuma, com ``n`` igual ao número de UCEs (``nrow``). O ``make.d``
+do ``simi.R`` usa ``ncol`` e não entra aqui.
+
+Os índices do IRaMuTeQ que vêm do ``proxy::simil`` (``PrintRScript.py``,
+linhas 801 a 837) seguem as fórmulas do ``proxy`` 0.4.27, uma por função
+``pr_*``. O ``proxy`` calcula só o triângulo inferior, e o ``as.dist`` do
+oficial espelha esse triângulo. Por isso o Fager, o único índice assimétrico
+da lista, usa no termo da raiz a frequência da forma de coluna anterior, e o
+resultado depende da ordem das colunas, como no R. A referência congelada
+está em ``tests/fixtures/similitude``.
+
+Os cinco índices anteriores ao B3-1 (``cooccurrence``, ``jaccard``, ``dice``,
+``cosine`` e ``phi``) mantêm as fórmulas e os bits de antes, sem o espelho.
+
+Depois do índice vem o tratamento dos valores especiais do oficial
+(``tratar_valores_especiais``).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import numpy as np
+
+from labiialex_pipeline.errors import SimilitudeError
+
+#: Nome Python de cada índice e o nome dele na lista ``indices_simi`` do
+#: IRaMuTeQ 0.8a7 (``functions.py:47``). "pourcentage de cooccurrence" é
+#: calculado como ``Russel``, e o ``cosine`` é o mesmo ``Ochiai``.
+INDICES_IRAMUTEQ: dict[str, str | None] = {
+    "cooccurrence": "cooccurrence",
+    "prcooc": "pourcentage de cooccurrence",
+    "russel": "Russel",
+    "jaccard": "Jaccard",
+    "kulczynski1": "Kulczynski1",
+    "kulczynski2": "Kulczynski2",
+    "mountford": "Mountford",
+    "fager": "Fager",
+    "simple_matching": "simple matching",
+    "hamman": "Hamman",
+    "faith": "Faith",
+    "tanimoto": "Tanimoto",
+    "dice": "Dice",
+    "phi": "Phi",
+    "stiles": "Stiles",
+    "michael": "Michael",
+    "mozley": "Mozley",
+    "yule": "Yule",
+    "yule2": "Yule2",
+    "ochiai": "Ochiai",
+    "cosine": "Ochiai",
+    "simpson": "Simpson",
+    "braun_blanquet": "Braun-Blanquet",
+    "chi_squared": "Chi-squared",
+    "phi_squared": "Phi-squared",
+    "tschuprow": "Tschuprow",
+    "cramer": "Cramer",
+    "pearson": "Pearson",
+}
+#: Índices anteriores ao B3-1: fórmula e bits de antes, sem espelho.
+INDICES_ANTERIORES = ("cooccurrence", "jaccard", "dice", "cosine", "phi")
+#: Fator de n dentro do log do Stiles (``pr_Stiles`` do proxy).
+STILES_CORRECAO = 0.5
+#: Fator do Michael (``pr_Michael`` do proxy).
+MICHAEL_FATOR = 4.0
+#: Incremento do valor finito que substitui o infinito no oficial.
+INFINITO_INCREMENTO = 1.0
+
+
+@dataclass(frozen=True)
+class Tabela2x2:
+    """Tabela 2x2 de todos os pares de formas (matrizes forma x forma).
+
+    Attributes:
+        a: UCEs com as duas formas.
+        b: UCEs com a forma da linha e sem a da coluna.
+        c: UCEs com a forma da coluna e sem a da linha.
+        d: UCEs sem nenhuma das duas.
+        n: número de UCEs.
+    """
+
+    a: np.ndarray
+    b: np.ndarray
+    c: np.ndarray
+    d: np.ndarray
+    n: int
+
+
+def tabela_2x2(cooc: np.ndarray, frequency: np.ndarray, n_uce: int) -> Tabela2x2:
+    """Monta a tabela 2x2 de cada par a partir da coocorrência.
+
+    Args:
+        cooc: coocorrência forma x forma em UCEs (``a``), da matriz binária.
+        frequency: número de UCEs em que cada forma aparece.
+        n_uce: número de UCEs (``nrow`` da matriz binária, nunca ``ncol``).
+
+    Returns:
+        A tabela, com ``d = n_uce - a - b - c``.
+    """
+    a = cooc.astype(float)
+    b = frequency[:, None] - a
+    c = frequency[None, :] - a
+    d = n_uce - a - b - c
+    return Tabela2x2(a=a, b=b, c=c, d=d, n=n_uce)
+
+
+def validar_indice(nome: str) -> str:
+    """Confere se o nome do índice existe.
+
+    Args:
+        nome: nome Python do índice.
+
+    Returns:
+        O próprio nome.
+
+    Raises:
+        SimilitudeError: nome desconhecido, com a lista dos aceitos.
+    """
+    if nome not in INDICES_IRAMUTEQ:
+        aceitos = ", ".join(INDICES_IRAMUTEQ)
+        raise SimilitudeError(
+            f"índice de associação desconhecido: '{nome}'. Aceitos: {aceitos}")
+    return nome
+
+
+def indice_cru(nome: str, tabela: Tabela2x2) -> np.ndarray:
+    """Calcula o índice como o R, com NaN e infinitos onde o R os dá.
+
+    Args:
+        nome: nome Python do índice.
+        tabela: tabela 2x2 de todos os pares.
+
+    Returns:
+        Matriz forma x forma simétrica. Fora dos índices anteriores, é o
+        triângulo inferior espelhado, como o ``as.dist`` do oficial. A
+        diagonal não é usada.
+
+    Raises:
+        SimilitudeError: nome desconhecido.
+    """
+    formula = _FORMULAS[validar_indice(nome)]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        valores = formula(tabela)
+    if nome in INDICES_ANTERIORES:
+        return valores
+    return _espelhar_triangulo_inferior(valores)
+
+
+def tratar_valores_especiais(matriz: np.ndarray) -> np.ndarray:
+    """Troca NaN e infinitos como o ``PrintRScript.py:839-865`` do oficial.
+
+    NA e NaN viram 0. +Inf vira o máximo finito mais 1 quando esse máximo é
+    positivo, senão 0, como no oficial. No -Inf o oficial lê ``maxmat``, que
+    só existe no ramo do +Inf: sem +Inf o R pararia com "object 'maxmat' not
+    found", e com +Inf o -Inf vira sempre 0. Aqui vale a versão simétrica
+    adotada pelo orquestrador do B3-1: -Inf vira o mínimo finito menos 1
+    quando esse mínimo é negativo, senão 0. Decisão pendente do Dr. Wilson.
+
+    Args:
+        matriz: índice cru, com a diagonal já em 0 como no ``as.dist``.
+
+    Returns:
+        Cópia da matriz, só com valores finitos.
+    """
+    tratada = np.array(matriz, dtype=float, copy=True)
+    tratada[np.isnan(tratada)] = 0.0
+    if np.isposinf(tratada).any():
+        maximo = _extremo_finito(tratada, np.max)
+        substituto = maximo + INFINITO_INCREMENTO if maximo > 0 else 0.0
+        tratada[np.isposinf(tratada)] = substituto
+    if np.isneginf(tratada).any():
+        minimo = _extremo_finito(tratada, np.min)
+        substituto = minimo - INFINITO_INCREMENTO if minimo < 0 else 0.0
+        tratada[np.isneginf(tratada)] = substituto
+    return tratada
+
+
+def finalizar_matriz(cru: np.ndarray) -> np.ndarray:
+    """Zera a diagonal e trata os valores especiais, nessa ordem.
+
+    Args:
+        cru: índice cru de ``indice_cru``.
+
+    Returns:
+        Matriz finita, simétrica e com diagonal 0, pronta para a árvore.
+    """
+    matriz = np.array(cru, dtype=float, copy=True)
+    np.fill_diagonal(matriz, 0.0)
+    return tratar_valores_especiais(matriz)
+
+
+def matriz_indice(nome: str, tabela: Tabela2x2) -> np.ndarray:
+    """Índice de associação final: cru, diagonal 0 e valores especiais tratados.
+
+    Args:
+        nome: nome Python do índice.
+        tabela: tabela 2x2 de todos os pares.
+
+    Returns:
+        Matriz forma x forma finita, simétrica e com diagonal 0.
+
+    Raises:
+        SimilitudeError: nome desconhecido.
+    """
+    return finalizar_matriz(indice_cru(nome, tabela))
+
+
+def _extremo_finito(
+    matriz: np.ndarray, extremo: Callable[[np.ndarray], np.floating],
+) -> float:
+    """Máximo ou mínimo dos valores finitos, ou 0 sem nenhum finito."""
+    finitos = matriz[np.isfinite(matriz)]
+    return float(extremo(finitos)) if finitos.size else 0.0
+
+
+def _espelhar_triangulo_inferior(valores: np.ndarray) -> np.ndarray:
+    """Copia o triângulo inferior para o superior, como o ``as.dist`` do R."""
+    inferior = np.tril(np.ones(valores.shape, dtype=bool), k=-1)
+    return np.where(inferior, valores, valores.T)
+
+
+def _qui_quadrado(t: Tabela2x2) -> np.ndarray:
+    """Qui-quadrado da tabela do ``table(x, y)`` do R, sem correção.
+
+    Quando uma das formas está em todas as UCEs (ou em nenhuma), o ``table``
+    do R tem uma linha ou uma coluna só, e o qui-quadrado vale 0.
+    """
+    produto = (t.a + t.b) * (t.c + t.d) * (t.a + t.c) * (t.b + t.d)
+    return np.where(produto == 0, 0.0,
+                    t.n * (t.a * t.d - t.b * t.c) ** 2 / produto)
+
+
+def _tabela_degenerada(t: Tabela2x2) -> np.ndarray:
+    """Pares cujo ``table(x, y)`` no R não é 2x2 (forma constante)."""
+    produto = (t.a + t.b) * (t.c + t.d) * (t.a + t.c) * (t.b + t.d)
+    return produto == 0
+
+
+def _stiles(t: Tabela2x2) -> np.ndarray:
+    """``pr_Stiles``: a fórmula em log, termo a termo, como no proxy."""
+    return (np.log(t.n)
+            + 2 * np.log(np.abs(t.a * t.d - t.b * t.c) - STILES_CORRECAO * t.n)
+            - np.log(t.a + t.b) - np.log(t.c + t.d)
+            - np.log(t.a + t.c) - np.log(t.b + t.d))
+
+
+def _yule(t: Tabela2x2) -> np.ndarray:
+    """``pr_Yule``."""
+    ad = t.a * t.d
+    bc = t.b * t.c
+    return (ad - bc) / (ad + bc)
+
+
+def _yule2(t: Tabela2x2) -> np.ndarray:
+    """``pr_Yule2``."""
+    raiz_ad = np.sqrt(t.a * t.d)
+    raiz_bc = np.sqrt(t.b * t.c)
+    return (raiz_ad - raiz_bc) / (raiz_ad + raiz_bc)
+
+
+def _ochiai(t: Tabela2x2) -> np.ndarray:
+    """``pr_Ochiai``, igual ao ``cosine`` anterior ao B3-1."""
+    return t.a / np.sqrt((t.a + t.b) * (t.a + t.c))
+
+
+def _phi_anterior(t: Tabela2x2) -> np.ndarray:
+    """Phi anterior ao B3-1: raiz do produto (o proxy multiplica as raízes)."""
+    num = t.a * t.d - t.b * t.c
+    den = np.sqrt((t.a + t.b) * (t.c + t.d) * (t.a + t.c) * (t.b + t.d))
+    return num / den
+
+
+def _tschuprow_ou_cramer(t: Tabela2x2) -> np.ndarray:
+    """``pr_Tschuprow`` e ``pr_Cramer``, iguais numa tabela 2x2.
+
+    Com a tabela degenerada, o R divide 0 por 0 (``nrow(tab) - 1`` vale 0) e
+    dá NaN.
+    """
+    return np.where(_tabela_degenerada(t), np.nan,
+                    np.sqrt(_qui_quadrado(t) / t.n))
+
+
+def _pearson(t: Tabela2x2) -> np.ndarray:
+    """``pr_Pearson``: raiz de qui / (n + qui)."""
+    qui = _qui_quadrado(t)
+    return np.sqrt(qui / (t.n + qui))
+
+
+#: Fórmula de cada índice. As do proxy seguem a função ``pr_*`` citada.
+_FORMULAS: dict[str, Callable[[Tabela2x2], np.ndarray]] = {
+    "cooccurrence": lambda t: t.a.copy(),
+    "prcooc": lambda t: t.a / t.n,                                # pr_RusselRao
+    "russel": lambda t: t.a / t.n,                                # pr_RusselRao
+    "jaccard": lambda t: t.a / (t.a + t.b + t.c),
+    "kulczynski1": lambda t: t.a / (t.b + t.c),                   # pr_Kulczynski1
+    "kulczynski2": lambda t: (t.a / (t.a + t.b) + t.a / (t.a + t.c)) / 2,
+    "mountford": lambda t: 2 * t.a / (t.a * (t.b + t.c) + 2 * t.b * t.c),
+    "fager": lambda t: (t.a / np.sqrt((t.a + t.b) * (t.a + t.c))  # pr_fagerMcgowan
+                        - np.sqrt(t.a + t.c) / 2),
+    "simple_matching": lambda t: (t.a + t.d) / t.n,               # pr_SimpleMatching
+    "hamman": lambda t: (t.a + t.d - t.b - t.c) / t.n,            # pr_Hamman
+    "faith": lambda t: (t.a + t.d / 2) / t.n,                     # pr_Faith
+    "tanimoto": lambda t: (t.a + t.d) / (t.a + 2 * (t.b + t.c) + t.d),
+    "dice": lambda t: 2 * t.a / (2 * t.a + t.b + t.c),
+    "phi": _phi_anterior,
+    "stiles": _stiles,
+    "michael": lambda t: (MICHAEL_FATOR * (t.a * t.d - t.b * t.c)
+                          / ((t.a + t.d) * (t.a + t.d)
+                             + (t.b + t.c) * (t.b + t.c))),
+    "mozley": lambda t: t.a * t.n / ((t.a + t.b) * (t.a + t.c)),  # pr_MozleyMargalef
+    "yule": _yule,
+    "yule2": _yule2,
+    "ochiai": _ochiai,
+    "cosine": _ochiai,
+    "simpson": lambda t: t.a / np.minimum(t.a + t.b, t.a + t.c),
+    "braun_blanquet": lambda t: t.a / np.maximum(t.a + t.b, t.a + t.c),
+    "chi_squared": _qui_quadrado,                                 # pr_ChiSquared
+    "phi_squared": lambda t: _qui_quadrado(t) / t.n,              # pr_PhiSquared
+    "tschuprow": _tschuprow_ou_cramer,
+    "cramer": _tschuprow_ou_cramer,
+    "pearson": _pearson,
+}
+
+#: Nomes aceitos pelo ``--index``, na ordem da lista do IRaMuTeQ.
+INDICES: tuple[str, ...] = tuple(INDICES_IRAMUTEQ)

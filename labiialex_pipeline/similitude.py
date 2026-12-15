@@ -7,7 +7,9 @@ Escolhas de cálculo em relação ao ``simi.R`` original:
   (nº de formas) é código morto;
 * a matriz de coocorrência é construída a partir da matriz BINÁRIA (presença por
   UCE), e não de contagens, evitando inflar as arestas;
-* coeficientes (jaccard, dice, cosseno, phi) bem definidos sobre a 2x2 correta.
+* coeficientes (jaccard, dice, cosseno, phi) bem definidos sobre a 2x2 correta;
+* os demais índices do IRaMuTeQ ficam em ``similitude_indices``, com o
+  tratamento de NaN e infinitos do oficial.
 
 A árvore máxima (``arbre maximum``) é o grafo de similitude canônico: liga todas
 as formas pelos vínculos mais fortes sem ciclos.
@@ -28,8 +30,10 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.sparse.csgraph import minimum_spanning_tree
 
-#: Índices de associação suportados.
-INDICES = ("cooccurrence", "jaccard", "dice", "cosine", "phi")
+from labiialex_pipeline import similitude_indices
+
+#: Índices de associação suportados (lista em ``similitude_indices``).
+INDICES = similitude_indices.INDICES
 
 #: Reinícios do Louvain; fica a partição de maior modularidade entre eles.
 LOUVAIN_RESTARTS = 20
@@ -114,31 +118,22 @@ def cooccurrence_matrix(binary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def association_matrix(
     cooc: np.ndarray, frequency: np.ndarray, n_uce: int, index: str = "cooccurrence"
 ) -> np.ndarray:
-    """Índice de associação entre formas a partir da 2x2 (a,b,c,d) CORRETA."""
-    if index not in INDICES:
-        raise ValueError(f"Índice desconhecido: {index}")
-    a = cooc.astype(float)
-    fi = frequency[:, None]
-    fj = frequency[None, :]
-    b = fi - a
-    c = fj - a
-    d = n_uce - a - b - c            # N = nº de UCEs (nrow), como o IRaMuTeQ executa
-    with np.errstate(divide="ignore", invalid="ignore"):
-        if index == "cooccurrence":
-            sim = a.copy()
-        elif index == "jaccard":
-            sim = a / (a + b + c)
-        elif index == "dice":
-            sim = 2 * a / (2 * a + b + c)
-        elif index == "cosine":
-            sim = a / np.sqrt((a + b) * (a + c))
-        else:  # phi (precisa de d correto)
-            num = a * d - b * c
-            den = np.sqrt((a + b) * (c + d) * (a + c) * (b + d))
-            sim = num / den
-    sim = np.nan_to_num(sim, nan=0.0, posinf=0.0, neginf=0.0)
-    np.fill_diagonal(sim, 0.0)
-    return sim
+    """Índice de associação entre formas a partir da 2x2 (a, b, c, d) correta.
+
+    Args:
+        cooc: coocorrência forma x forma em UCEs.
+        frequency: número de UCEs em que cada forma aparece.
+        n_uce: número de UCEs (N da tabela 2x2, ``nrow``).
+        index: nome Python do índice (``similitude_indices.INDICES``).
+
+    Returns:
+        Matriz forma x forma finita, simétrica e com diagonal 0.
+
+    Raises:
+        SimilitudeError: índice desconhecido.
+    """
+    tabela = similitude_indices.tabela_2x2(cooc, frequency, n_uce)
+    return similitude_indices.matriz_indice(index, tabela)
 
 
 def maximum_spanning_tree(similarity: np.ndarray) -> list[tuple[int, int, float]]:
