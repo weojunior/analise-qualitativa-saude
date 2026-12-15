@@ -1,4 +1,5 @@
-# Requisitos: RN-18, RN-19, RN-20, RN-21, RN-22, RN-23, RNF-01, RNF-08
+# Requisitos: RN-18, RN-19, RN-20, RN-21, RN-22, RN-23, RN-24, RNF-01,
+# RNF-08
 """Testes do run_simi.py: comunidades sem o igraph, GEXF do Gephi e layout.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import time
 import types
+import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from pathlib import Path
 from typing import BinaryIO
@@ -1291,3 +1293,111 @@ def test_main_centralities_keep_comparison_and_console(
     assert not {k for k in _read_comparison(simi) if "centralid" in k}
     assert "centralidade" not in out
     assert "intermedia" not in out
+
+
+# ----------------------------------------------------------- Pajek e GraphML
+#: Espaço de nomes do GraphML, para ler o arquivo sem o networkx.
+GRAPHML_NS = {"g": "http://graphml.graphdrawing.org/xmlns"}
+
+
+def _pajek_vertices(simi: Path) -> list[list[str]]:
+    """Linhas de vértice do simi_graph.net, quebradas em campos."""
+    lines = (simi / "simi_graph.net").read_text(encoding="utf-8").splitlines()
+    n_vertices = int(lines[0].split()[1])
+    return [line.split() for line in lines[1: 1 + n_vertices]]
+
+
+def _graphml_forms_and_weights(
+    simi: Path,
+) -> tuple[list[str], dict[frozenset[str], float]]:
+    """Formas dos nós e peso de cada aresta do simi_graph.graphml."""
+    root = ET.parse(simi / "simi_graph.graphml").getroot()
+    graph = root.find("g:graph", GRAPHML_NS)
+    form = {node.get("id"): node.find("g:data[@key='forma']", GRAPHML_NS).text
+            for node in graph.findall("g:node", GRAPHML_NS)}
+    weights = {
+        frozenset((form[edge.get("source")], form[edge.get("target")])):
+            float(edge.find("g:data[@key='weight']", GRAPHML_NS).text)
+        for edge in graph.findall("g:edge", GRAPHML_NS)}
+    return list(form.values()), weights
+
+
+def _edge_weights(simi: Path) -> dict[frozenset[str], float]:
+    """Peso de cada aresta do simi_edges.csv, arredondado a 4 casas."""
+    edges = pd.read_csv(simi / "simi_edges.csv", sep=";")
+    return {frozenset((i, j)): w for i, j, w in
+            zip(edges["forma_i"], edges["forma_j"], edges["peso"])}
+
+
+@pytest.mark.usefixtures("with_communities")
+def test_main_writes_pajek_and_graphml_of_drawn_graph(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-24 Pajek e GraphML trazem as formas, comunidades e arestas do grafo."""
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path, "--grafo", "completo")
+
+    # Assert
+    nodes = pd.read_csv(simi / "simi_nodes.csv", sep=";")
+    vertices = _pajek_vertices(simi)
+    forms, weights = _graphml_forms_and_weights(simi)
+    assert [v[1].strip('"') for v in vertices] == nodes["forma"].tolist()
+    assert [int(v[v.index("comunidade") + 1]) for v in vertices] == (
+        nodes["comunidade"].tolist())
+    assert forms == nodes["forma"].tolist()
+    assert {k: round(w, 4) for k, w in weights.items()} == _edge_weights(simi)
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_exports_without_communities_and_without_removed_forms(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-24 Sem igraph, sem comunidade; as formas tiradas pelo limiar saem."""
+    # Act: no grafo completo, o limiar 1 deixa só comida x sonda
+    simi = _run(run_simi, monkeypatch, tmp_path, "--grafo", "completo",
+                "--seuil", "1")
+
+    # Assert
+    vertices = _pajek_vertices(simi)
+    forms, weights = _graphml_forms_and_weights(simi)
+    assert [v[1].strip('"') for v in vertices] == ["comida", "sonda"]
+    assert all("comunidade" not in v for v in vertices)
+    assert forms == ["comida", "sonda"]
+    assert weights == {frozenset(("comida", "sonda")): 2.0}
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_writes_same_exports_in_two_runs(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RNF-01 RN-24 Duas rodadas gravam Pajek e GraphML iguais byte a byte."""
+    # Arrange
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+
+    # Act
+    first = _run(run_simi, monkeypatch, tmp_path / "a")
+    second = _run(run_simi, monkeypatch, tmp_path / "b")
+
+    # Assert
+    for name in ("simi_graph.net", "simi_graph.graphml",
+                 "simi_centralidades.csv"):
+        assert (first / name).read_bytes() == (second / name).read_bytes(), name
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_exports_keep_console(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-24 A exportação não acrescenta linha ao console nem ao json."""
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert
+    out = capsys.readouterr().out.lower()
+    assert "pajek" not in out
+    assert "graphml" not in out
+    assert "simi_graph.net" not in out
+    assert not {k for k in _read_comparison(simi)
+                if "pajek" in k or "graphml" in k}

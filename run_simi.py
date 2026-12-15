@@ -40,6 +40,9 @@ Saídas em OUT_DIR/simi/:
                        a data do dia no <meta>; como o PNG, é figura: igual
                        entre rodadas na mesma máquina, sem garantia entre
                        máquinas (compare os CSV e o JSON)
+    simi_graph.net     o mesmo grafo em Pajek (forma, frequência, comunidade,
+                       peso), sem layout e sem data (RN-24)
+    simi_graph.graphml o mesmo grafo em GraphML, com o peso em weight (RN-24)
     simi_centralidades.csv   forma, grau, força, intermediação, proximidade e
                        autovetor de cada forma do grafo desenhado (RN-23),
                        como o igraph 2.3.1; proximidade vazia na forma
@@ -93,6 +96,7 @@ from labiialex_pipeline import (  # noqa: E402
 )
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline import similitude_centralidades  # noqa: E402
+from labiialex_pipeline import similitude_exportacao  # noqa: E402
 from labiialex_pipeline import similitude_janela  # noqa: E402
 from labiialex_pipeline import similitude_palavra  # noqa: E402
 from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE, import_prepared  # noqa: E402
@@ -430,6 +434,27 @@ def write_centralities(graph: SimilitudeGraph, out_dir: Path) -> None:
                  sep=";", index=False, encoding="utf-8")
 
 
+def write_exports(graph: SimilitudeGraph, out_dir: Path) -> None:
+    """Grava o grafo desenhado em Pajek e GraphML, sem nada no console (RN-24).
+
+    Args:
+        graph: resultado da similitude.
+        out_dir: pasta simi/.
+
+    Raises:
+        SimilitudeError: forma que o rótulo do Pajek não aceita.
+    """
+    similitude_exportacao.gravar_exportacoes(
+        similitude_exportacao.GrafoExportado(
+            formas=[graph.forms[i] for i in graph.nodes],
+            frequencias=[int(graph.frequency[i]) for i in graph.nodes],
+            comunidades=(None if graph.communities is None
+                         else [int(graph.communities[i]) for i in graph.nodes]),
+            arestas=drawn_edges(graph),
+        ),
+        out_dir)
+
+
 def write_sensitivity(graph: SimilitudeGraph, out_dir: Path) -> None:
     """Grava a sensibilidade das comunidades, sem nada no console (RN-21).
 
@@ -599,6 +624,7 @@ def _executar(args: argparse.Namespace) -> int:
     # nas arestas; posição do PNG em viz)
     nx.set_node_attributes(g, gexf_positions(pos), "viz")
     write_gexf_without_date(g, out_dir / "simi_graph.gexf")
+    write_exports(graph, out_dir)
     print(f"GEXF para o Gephi: {out_dir / 'simi_graph.gexf'} (layout '{args.layout}')")
 
     # cruzamento com R igraph (mesma matriz de similaridade -> árvore máxima);
