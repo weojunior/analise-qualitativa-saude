@@ -15,7 +15,13 @@ fixture ``tests/fixtures/similitude`` (``r/simi_centralidades_reference.R``):
   e a forma isolada fica NaN;
 * autovetor com peso (``eigen_centrality(weights = E(g)$weight)``, que no
   2.3.1 sempre escala): vetor do maior autovalor da matriz de adjacência
-  ponderada, com o maior valor igual a 1.
+  ponderada, com o maior valor igual a 1. Quando dois ou mais componentes
+  empatam no maior autovalor, o igraph devolve uma combinação que depende do
+  vetor inicial sorteado pelo ARPACK (muda com a semente do R). Aqui a regra
+  é determinista: cada componente empatado recebe o seu próprio vetor, com
+  máximo 1, e os demais ficam com 0. Com a semente do fixture, o igraph dá o
+  mesmo resultado até a quinta casa, e com outras sementes fica com um só
+  componente.
 
 Intermediação e proximidade ignoram o peso: no igraph o peso é comprimento, e
 aqui é similaridade, então a escolha documentada é a topologia.
@@ -42,6 +48,9 @@ CASAS_DECIMAIS = 6
 #: Abaixo de 3 formas a intermediação normalizada divide por zero, e o igraph
 #: devolve NaN.
 MINIMO_PARA_INTERMEDIACAO = 3
+#: Tolerância relativa para dois componentes empatarem no maior autovalor. Os
+#: pesos iguais dão autovalores iguais até o erro de arredondamento (1e-15).
+EMPATE_AUTOVALOR_TOLERANCIA = 1e-9
 
 
 @dataclass(frozen=True)
@@ -81,7 +90,7 @@ def calcular_centralidades(
         forca=forca,
         intermediacao=_intermediacao(vizinhos),
         proximidade=_proximidade(vizinhos),
-        autovetor=_autovetor(n_nos, arestas),
+        autovetor=_autovetor(vizinhos, arestas),
     )
 
 
@@ -207,23 +216,57 @@ def _caminhos_minimos(
 
 
 def _autovetor(
-    n_nos: int, arestas: Sequence[tuple[int, int, float]],
+    vizinhos: list[list[int]], arestas: Sequence[tuple[int, int, float]],
 ) -> np.ndarray:
     """Vetor do maior autovalor da adjacência ponderada, com máximo 1.
 
-    Sem arestas, o igraph devolve 1 em todas as formas, e aqui também. Fora do
-    componente de maior autovalor o valor é zero (o igraph dá ruído de 1e-17).
-    Se dois componentes empatam no maior autovalor, o vetor é uma combinação
-    qualquer dos dois, aqui e no igraph.
+    Calcula o maior autovalor de cada componente. Os componentes que chegam ao
+    maior do grafo (com ``EMPATE_AUTOVALOR_TOLERANCIA``) recebem o próprio
+    vetor, com máximo 1, e os demais ficam com 0, onde o igraph dá ruído de
+    1e-17. Sem empate é o vetor do igraph. No empate é a regra determinista do
+    módulo. Sem arestas, o igraph devolve 1 em todas as formas, e aqui também.
     """
+    n_nos = len(vizinhos)
     if not arestas:
         return np.ones(n_nos)
     adjacencia = np.zeros((n_nos, n_nos))
     for i, j, peso in arestas:
         adjacencia[i, j] += peso
         adjacencia[j, i] += peso
+    componentes = _componentes(vizinhos)
+    maiores = [np.linalg.eigvalsh(adjacencia[np.ix_(c, c)])[-1]
+               for c in componentes]
+    limite = max(maiores) * (1 - EMPATE_AUTOVALOR_TOLERANCIA)
+    resultado = np.zeros(n_nos)
+    for componente, maior in zip(componentes, maiores):
+        if maior >= limite:
+            resultado[componente] = _vetor_principal(
+                adjacencia[np.ix_(componente, componente)])
+    return resultado
+
+
+def _componentes(vizinhos: list[list[int]]) -> list[list[int]]:
+    """Componentes conexos, cada um com as formas em ordem crescente."""
+    componentes: list[list[int]] = []
+    visto = [False] * len(vizinhos)
+    for origem in range(len(vizinhos)):
+        if visto[origem]:
+            continue
+        componente = [v for v, d in enumerate(_distancias(vizinhos, origem))
+                      if d >= 0]
+        for v in componente:
+            visto[v] = True
+        componentes.append(componente)
+    return componentes
+
+
+def _vetor_principal(adjacencia: np.ndarray) -> np.ndarray:
+    """Vetor do maior autovalor de um componente conexo, com máximo 1.
+
+    No componente conexo de pesos positivos o maior autovalor é simples e o
+    vetor tem um sinal só (Perron e Frobenius). O valor absoluto tira o sinal
+    e o ruído negativo de 1e-17.
+    """
     _, vetores = np.linalg.eigh(adjacencia)
-    vetor = vetores[:, -1]
-    if vetor[np.argmax(np.abs(vetor))] < 0:
-        vetor = -vetor
+    vetor = np.abs(vetores[:, -1])
     return vetor / vetor.max()

@@ -37,6 +37,15 @@
 #   forma;grau;forca;intermediacao;proximidade;autovetor.
 #   Separador ";", ponto decimal, sprintf("%.17g"), NaN como "NaN".
 #
+# Empate do maior autovalor (revisao 1 do B3-4): os grafos de
+#   cent_empate_grafos.csv tem dois ou mais componentes com o mesmo maior
+#   autovalor. Neles o autovetor do igraph depende do vetor inicial sorteado
+#   pelo ARPACK, e o script grava, alem do cent_<nome>_centralidades.csv (com
+#   a SEMENTE de sempre), o cent_<nome>_autovetor_sementes.csv, com o
+#   autovetor para cada semente de SEMENTES_EMPATE (colunas forma e
+#   semente_<s>). O arquivo documenta que o igraph nao tem resposta unica
+#   nesse caso. Grau, forca, intermediacao e proximidade nao dependem dela.
+#
 # Uso alternativo: Rscript r/simi_centralidades_reference.R <pasta>, para gerar
 # numa pasta de rascunho.
 
@@ -48,6 +57,7 @@ if (!l10n_info()[["UTF-8"]]) {
 }
 
 SEMENTE <- 20261215L
+SEMENTES_EMPATE <- c(1L, 2L, 7L, 99L, SEMENTE)
 
 formatar <- function(x) {
   x <- as.numeric(x) + 0  # + 0 troca -0 por 0
@@ -77,8 +87,16 @@ pasta <- if (length(argumentos) >= 1) argumentos[[1]] else
 cat(sprintf("%s, igraph %s\n", R.version.string,
             as.character(packageVersion("igraph"))))
 grafos <- ler_csv(file.path(pasta, "cent_grafos.csv"))
+empates <- ler_csv(file.path(pasta, "cent_empate_grafos.csv"))
 
-for (nome in grafos$nome) {
+gravar <- function(saida, arquivo) {
+  con <- file(file.path(pasta, arquivo), open = "wb", encoding = "UTF-8")
+  writeLines(c(paste(names(saida), collapse = ";"),
+               apply(saida, 1, paste, collapse = ";")), con, sep = "\n")
+  close(con)
+}
+
+for (nome in c(grafos$nome, empates$nome)) {
   vertices <- ler_csv(file.path(pasta, sprintf("cent_%s_vertices.csv", nome)))
   arestas <- ler_csv(file.path(pasta, sprintf("cent_%s_arestas.csv", nome)))
   arestas$peso <- as.numeric(arestas$peso)
@@ -104,11 +122,17 @@ for (nome in grafos$nome) {
                       proximidade = formatar(prox$valor),
                       autovetor = formatar(auto$valor),
                       stringsAsFactors = FALSE)
-  con <- file(file.path(pasta, sprintf("cent_%s_centralidades.csv", nome)),
-              open = "wb", encoding = "UTF-8")
-  writeLines(c(paste(names(saida), collapse = ";"),
-               apply(saida, 1, paste, collapse = ";")), con, sep = "\n")
-  close(con)
+  gravar(saida, sprintf("cent_%s_centralidades.csv", nome))
+
+  if (nome %in% empates$nome) {
+    sementes <- data.frame(forma = V(g)$name, stringsAsFactors = FALSE)
+    for (s in SEMENTES_EMPATE) {
+      set.seed(s)
+      sementes[[sprintf("semente_%d", s)]] <- formatar(suppressWarnings(
+        eigen_centrality(g, weights = E(g)$weight, scale = TRUE)$vector))
+    }
+    gravar(sementes, sprintf("cent_%s_autovetor_sementes.csv", nome))
+  }
 
   cat(sprintf("%s: %d vertices, %d arestas, conexo = %s\n", nome, vcount(g),
               ecount(g), is_connected(g)))
