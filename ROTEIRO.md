@@ -232,8 +232,12 @@ $PY run_extras.py    --prepared output/ESTUDO --what ngrams --n 2
 $PY run_extras.py    --prepared output/ESTUDO --what wordtree --query PALAVRA
 $PY run_extras.py    --prepared output/ESTUDO --what heatmap
 $PY run_extras.py    --prepared output/ESTUDO --what yake --n 3
+$PY run_saturation.py --prepared output/ESTUDO --variavel grupo
 $PY report.py        --prepared output/ESTUDO
 ```
+
+O `run_saturation.py` fica fora do comando único e do `report.html`. Ver
+"Saturação lexical" no passo 5.
 
 ## Passo 4. Escolher o número de classes da CHD
 
@@ -300,6 +304,58 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   nem a coautor fora da equipe autorizada, e retire-o antes de compartilhar a
   pasta `emotions/`.
 - Complementares: `extras/`.
+
+### Saturação lexical
+
+O `run_saturation.py` acumula um grupo por passo, na ordem natural dos rótulos
+(1, 2, ..., 10) ou na ordem dada por `--ordem`, e diz após quantos grupos
+acumulados o vocabulário, a CHD e as formas características se estabilizam. O
+grupo é a variável `--variavel` (padrão `grupo`). Sem ela no corpus, o script
+avisa e usa cada documento como grupo.
+
+A saturação temática e as categorias são do estudo e não têm padrão. Informe a
+temática com `--thematic-k` (número de grupos acumulados em que a equipe a
+declarou) e as categorias com `--categorias`, num arquivo de texto puro com as
+colunas `categoria` e `semente`. Grave o arquivo no VS Code ou no nano, nunca
+no TextEdit. Exemplo, com as sementes do estudo de alimentação em oncologia
+pediátrica que o script trazia fixas até a versão anterior:
+
+```
+categoria;semente
+alimentacao;comer
+alimentacao;comida
+alimentacao;alimentacao
+alimentacao;alimentação
+alimentacao;fruta
+alimentacao;verdura
+alimentacao;legume
+higiene;higiene
+higiene;lavar
+higiene;lava
+higiene;hipoclorito
+higiene;sanitário
+higiene;cru
+sintomas_gi;vomitar
+sintomas_gi;náusea
+sintomas_gi;enjoo
+sintomas_gi;intestino
+sintomas_gi;preso
+sintomas_gi;diarreia
+terapias_sne;sonda
+terapias_sne;suplemento
+terapias_sne;gastrostomia
+```
+
+```
+$PY run_saturation.py --prepared output/ESTUDO --variavel grupo \
+    --categorias categorias.csv --thematic-k 6
+```
+
+As sementes são comparadas como escritas com as formas da matriz, que já são
+lemas. Escreva o lema ("comer", não "comeu"). O console lista numa linha
+`>>> AVISO` as sementes que não aparecem no corpus. Se a CHD falhar num passo,
+o motivo fica na coluna `chd_erro` da tabela, o console avisa, e o passo não
+conta para a saturação estrutural.
 
 ### Estabilidade das comunidades da similitude
 

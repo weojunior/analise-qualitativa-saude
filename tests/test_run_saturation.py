@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RN-03
+# Requisitos: RNF-01, RN-03, RN-13
 """Testes do run_saturation.py: critérios de saturação, ordem e saída.
 
 Os testes unitários usam linhas de métricas escritas à mão. Os testes do
@@ -444,6 +444,7 @@ def test_main_with_thematic_k_records_it_in_the_summary_and_the_figure(
 def test_main_orders_numeric_group_labels_by_number(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
+    """RN-13 Os grupos seguem a ordem natural pelos números do rótulo."""
     # Arrange: rótulos 1 a 10, que em ordem de texto dão 1, 10, 2, 3...
     prepared = _write_prepared(tmp_path / "prep", [str(i) for i in range(1, 11)])
 
@@ -459,6 +460,7 @@ def test_main_orders_numeric_group_labels_by_number(
 def test_main_ordem_option_sets_the_order_of_the_groups(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
+    """RN-13 O --ordem dá a ordem explícita dos grupos."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prep", ["1", "2", "3"], per_group=6)
 
@@ -525,6 +527,7 @@ def test_ordenar_grupos_without_ordem_uses_the_natural_order(
 def test_main_without_thematic_k_records_null_in_the_summary(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
+    """RN-13 Sem --thematic-k o JSON grava null na temática declarada."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prep", LABELS)
 
@@ -608,6 +611,7 @@ def _chd_que_falha_com(n_uces: int) -> Callable[..., object]:
 
 
 def test_saturation_breakdown_a_failed_step_breaks_the_sustained_run() -> None:
+    """RN-13 O passo em que a CHD falhou quebra a sustentação estrutural."""
     # Arrange: a CHD falhou no passo 5, e o 6 fica sem valor por causa dela
     rows = _breakdown_rows(
         new=[NAN, 0.02, 0.02, 0.02, 0.02, 0.02],
@@ -628,6 +632,7 @@ def test_main_records_the_chd_error_of_the_failed_step(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RN-13 A falha da CHD fica em chd_erro e gera aviso no console."""
     # Arrange: 4 UCEs por grupo, e o passo 5 tem 20 UCEs
     prepared = _write_prepared(tmp_path / "prep", [f"g{i:02d}" for i in range(1, 8)])
     monkeypatch.setattr(run_saturation, "run_chd", _chd_que_falha_com(20))
@@ -710,6 +715,7 @@ def _write_categories(tmp_path: Path, lines: list[str]) -> Path:
 def test_main_without_categories_records_no_study_category(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
+    """RN-13 Sem --categorias nenhuma categoria entra no JSON."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prep", LABELS)
 
@@ -727,6 +733,7 @@ def test_main_without_categories_records_no_study_category(
 def test_main_categories_file_sets_the_categories_of_the_summary(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
+    """RN-13 As categorias e as sementes vêm do arquivo de --categorias."""
     # Arrange: "tema_a" tem 2 das 3 sementes no vocabulário, "tema_b" tem 1 de 1
     prepared = _write_prepared(tmp_path / "prep", LABELS)
     path = _write_categories(tmp_path, [
@@ -784,6 +791,7 @@ def test_main_warns_when_it_falls_back_to_the_uci_id(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RN-13 Sem a variável de grupo, o uci_id entra com aviso."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prep", LABELS, group_column=None)
 
@@ -893,6 +901,7 @@ def test_main_summary_names_the_structural_and_the_combined_saturation(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RN-13 O JSON grava a saturação estrutural e a combinada pelo nome."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prep", LABELS)
     monkeypatch.setattr(run_saturation, "saturation_breakdown", _breakdown_falso)
@@ -928,6 +937,7 @@ def test_main_console_says_how_many_groups_were_accumulated_and_the_last_one(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RN-13 O console diz quantos grupos foram acumulados e o último."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prep", LABELS)
     monkeypatch.setattr(run_saturation, "saturation_breakdown", _breakdown_falso)

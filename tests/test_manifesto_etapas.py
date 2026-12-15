@@ -283,6 +283,7 @@ def test_saturation_grava_o_manifesto(
 def test_saturation_grava_o_manifesto_com_o_arquivo_de_categorias(
     preparada: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
+    """RNF-06 O arquivo de categorias entra por nome e hash, sem caminho."""
     # Arrange
     categorias = tmp_path / "minhas_categorias.csv"
     categorias.write_text("categoria;semente\ntema;comida\n", encoding="utf-8")

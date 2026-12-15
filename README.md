@@ -606,6 +606,53 @@ divide o texto por `[^A-Za-z']+` e perde toda palavra com acento ou cedilha:
 `corpus_synth`, a confiança média passa de 2,00 para 28,00 ocorrências por
 documento, e 841 dos 2.395 tokens casam com o léxico.
 
+## Saturação lexical incremental
+
+```bash
+$PY run_saturation.py --prepared output/MEU --variavel grupo \
+    --categorias categorias.csv --thematic-k 6
+```
+
+O `run_saturation.py` acrescenta um grupo por passo e mede, a cada passo k
+(primeiros k grupos acumulados), a proporção de formas novas, o Rand ajustado
+da CHD entre o passo anterior e o atual e o Jaccard das formas características.
+Um critério está cumprido no primeiro k em que o valor cruza o limiar e se
+mantém até o último passo. A saturação estrutural junta o Rand e o Jaccard, e
+a combinada junta os três critérios. O `run_all.py` não roda esta etapa.
+
+- Grupo: a coluna `--variavel` do `uce_meta.csv` (padrão `grupo`). Sem ela, o
+  script avisa com `>>> AVISO` e usa o `uci_id`, e cada documento vira um grupo.
+- Ordem: natural pelos números do rótulo (1, 2, ..., 10; G2 antes de G10). O
+  `--ordem 3,1,2` dá a ordem explícita. Rótulo vazio, repetido, que não é grupo
+  do corpus ou grupo deixado de fora param com "ERRO: ..." e código 2.
+- Saturação temática: só com `--thematic-k`, o número de grupos acumulados em
+  que a equipe declarou a saturação temática. Sem a opção, a figura não traz a
+  linha laranja, o JSON grava `null` e o console não cita a temática.
+- Categorias temáticas: só com `--categorias`, um arquivo com as colunas
+  `categoria` e `semente`, lido como os sinônimos (separador tirado da primeira
+  linha, NFKC, minúsculas, cabeçalho opcional). As sementes são comparadas como
+  escritas com as formas da matriz, que já são lemas. Uma linha `>>> AVISO`
+  lista as sementes que faltam no vocabulário do corpus inteiro. Sem o arquivo,
+  a cobertura não é calculada. O ROTEIRO traz um exemplo.
+- Falha da CHD num passo: o motivo fica na coluna `chd_erro`, o console avisa
+  com `>>> AVISO`, e o passo quebra a sustentação do Rand, do Jaccard e da
+  combinada. O critério do vocabulário não depende da CHD.
+
+Grava em `saturation/`:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `saturation_chronological.csv` | Uma linha por passo, na ordem dos grupos: `k`, `grupos`, `vocab`, `novas`, `new_ratio`, `chd_ari`, `char_jaccard`, `chd_erro` e, com `--categorias`, uma coluna `cat_<categoria>` por categoria. |
+| `saturation_summary.json` | `ordem_dos_grupos`, `saturacao_estrutural`, `saturacao_combinada`, `saturacao_por_criterio`, `saturacao_tematica_declarada`, a saturação estrutural em `--runs` ordens aleatórias, os limiares e a cobertura das categorias (vazia sem `--categorias`). |
+| `saturation_curve.png` | As três métricas por passo, com a linha da saturação estrutural (ou da combinada, quando só ela foi atingida) e, com `--thematic-k`, a da temática. |
+
+O console descreve cada critério como "após k grupos acumulados (último:
+<rótulo>)". Até a versão anterior, a ordem era a de texto dos rótulos (1, 10,
+11, 2...), o `--thematic-k` tinha padrão 3, as categorias de um estudo de
+alimentação em oncologia pediátrica vinham fixas no código, a falha da CHD
+sumia sem aviso e contava como critério cumprido, e o JSON chamava a combinada
+de `saturacao_lexical_cronologica`.
+
 ## Atalho: pipeline completo num comando
 
 ```
