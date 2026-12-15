@@ -295,17 +295,28 @@ def do_yake(prepared, out_dir, processor, ucis, info, n):
         print(f"  {r['score_yake']:.4f}  {r['expressao']}")
 
 
-def _ler_tabela(caminho: Path) -> list[dict[str, str]]:
+def _ler_tabela(
+    caminho: Path, exigidas: tuple[str, ...] = (),
+) -> list[dict[str, str]]:
     """Lê um CSV com ``;`` e cabeçalho, em UTF-8, como texto.
 
     Args:
         caminho: arquivo CSV.
+        exigidas: colunas que o cabeçalho precisa ter.
 
     Returns:
         Uma linha por registro, com o cabeçalho como chave.
+
+    Raises:
+        CorpusImportError: falta uma coluna exigida.
     """
     with caminho.open(encoding="utf-8", newline="") as arquivo:
-        return list(csv.DictReader(arquivo, delimiter=";"))
+        leitor = csv.DictReader(arquivo, delimiter=";")
+        faltam = [c for c in exigidas if c not in (leitor.fieldnames or [])]
+        if faltam:
+            raise CorpusImportError(
+                f"falta a coluna {', '.join(faltam)} em {caminho}")
+        return list(leitor)
 
 
 def _conferir_chd_contra_meta(
@@ -358,8 +369,8 @@ def ler_corpus_colorido(
 
     Raises:
         ChdError: sem o ``chd/chd_classes.csv``.
-        CorpusImportError: sem o ``uce_meta.csv`` ou o ``uce_texts.csv``, ou
-            com UCE do ``uce_meta.csv`` sem texto.
+        CorpusImportError: sem o ``uce_meta.csv`` ou o ``uce_texts.csv``,
+            com UCE do ``uce_meta.csv`` sem texto ou com coluna faltando.
     """
     chd = prepared / "chd" / "chd_classes.csv"
     if not chd.is_file():
@@ -369,11 +380,12 @@ def ler_corpus_colorido(
         if not (prepared / nome).is_file():
             raise CorpusImportError(
                 f"o corpus colorido requer a preparação: falta {prepared / nome}")
-    linhas_chd = _ler_tabela(chd)
+    linhas_chd = _ler_tabela(chd, ("uce_id", COLUNA_DA_CLASSE))
     classes = {linha["uce_id"]: int(linha[COLUNA_DA_CLASSE]) for linha in linhas_chd}
     textos = {linha["uce_id"]: linha["texto"]
-              for linha in _ler_tabela(prepared / "uce_texts.csv")}
-    meta = _ler_tabela(prepared / "uce_meta.csv")
+              for linha in _ler_tabela(prepared / "uce_texts.csv",
+                                       ("uce_id", "texto"))}
+    meta = _ler_tabela(prepared / "uce_meta.csv", ("uce_id", "uci_id"))
     sem_texto = sum(linha["uce_id"] not in textos for linha in meta)
     if sem_texto:
         raise CorpusImportError(
@@ -391,7 +403,7 @@ def ler_corpus_colorido(
     rotulos = None
     if caminho_rotulos.is_file():
         rotulos = {int(linha["classe"]): linha["rotulo"]
-                   for linha in _ler_tabela(caminho_rotulos)}
+                   for linha in _ler_tabela(caminho_rotulos, ("classe", "rotulo"))}
     return uces, classes, rotulos, _conferir_chd_contra_meta(linhas_chd, meta)
 
 

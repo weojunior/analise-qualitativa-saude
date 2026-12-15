@@ -924,3 +924,23 @@ def test_main_corpus_colorido_warns_count_of_uces_with_other_n_tokens(
     assert any("n_tokens diferente" in a and ": 3." in a for a in _avisos(saida))
     assert (preparada / "extras" / "corpus_colorido.html").is_file()
 
+
+
+def test_main_corpus_colorido_with_missing_column_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 CSV sem coluna esperada para com ERRO e código 2, sem traceback."""
+    # Arrange
+    (preparada / "chd" / "rotulos_classes.csv").write_text(
+        "classe;n_uce\n1;10\n", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:") and "rotulo" in err
+    assert not (preparada / "extras").exists()
