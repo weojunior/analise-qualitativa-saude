@@ -204,11 +204,12 @@ def tratar_valores_especiais(matriz: np.ndarray) -> np.ndarray:
     """Troca NaN e infinitos como o ``PrintRScript.py:839-865`` do oficial.
 
     NA e NaN viram 0. +Inf vira o máximo finito mais 1 quando esse máximo é
-    positivo, senão 0, como no oficial. No -Inf o oficial lê ``maxmat``, que
-    só existe no ramo do +Inf: sem +Inf o R pararia com "object 'maxmat' not
-    found", e com +Inf o -Inf vira sempre 0. Aqui vale a versão simétrica
-    adotada pelo orquestrador do B3-1: -Inf vira o mínimo finito menos 1
-    quando esse mínimo é negativo, senão 0. Decisão pendente do Dr. Wilson.
+    positivo, senão 0, como no oficial. O -Inf vira sempre 0. No oficial, o
+    ramo do -Inf testa ``maxmat < 0``, mas ``maxmat`` só é criada no ramo do
+    +Inf. Com +Inf ela vale o máximo mais 1 (positivo) ou 0, nunca negativo,
+    e o oficial leva o -Inf a 0. Sem +Inf o R pararia com "object 'maxmat'
+    not found". Aqui o -Inf vai a 0 nos dois casos, o resultado observável do
+    oficial quando ele roda sem erro.
 
     Args:
         matriz: índice cru, com a diagonal já em 0 como no ``as.dist``.
@@ -222,10 +223,8 @@ def tratar_valores_especiais(matriz: np.ndarray) -> np.ndarray:
         maximo = _extremo_finito(tratada, np.max)
         substituto = maximo + INFINITO_INCREMENTO if maximo > 0 else 0.0
         tratada[np.isposinf(tratada)] = substituto
-    if np.isneginf(tratada).any():
-        minimo = _extremo_finito(tratada, np.min)
-        substituto = minimo - INFINITO_INCREMENTO if minimo < 0 else 0.0
-        tratada[np.isneginf(tratada)] = substituto
+    # PrintRScript.py:855-865: maxmat nunca é negativo, e o -Inf vai a 0
+    tratada[np.isneginf(tratada)] = 0.0
     return tratada
 
 

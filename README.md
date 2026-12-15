@@ -584,10 +584,12 @@ Com os dois últimos, o json traz também `index_warning` (o texto do aviso, ou
 
 Depois do índice vem o tratamento do IRaMuTeQ (`PrintRScript.py`, linhas 839
 a 865): NA e NaN viram 0, e Inf vira o maior valor finito mais 1, ou 0 se esse
-valor não for positivo. Para o -Inf o script oficial lê uma variável que só
-existe quando há Inf, e sem Inf o R pararia com erro. Aqui o -Inf vira o menor
-valor finito menos 1, ou 0 se esse valor não for negativo. A decisão é
-provisória e está com o Dr. Wilson.
+valor não for positivo. O -Inf vira sempre 0. O ramo do -Inf do script
+oficial testa se `maxmat` é negativo, mas essa variável só existe quando há
+Inf. Com Inf ela vale o maior valor mais 1 ou 0, nunca um negativo, e o
+oficial leva o -Inf a 0. Sem Inf, o R pararia com erro por `maxmat`
+indefinido. Aqui o -Inf vai a 0 nos dois casos, que é o resultado do oficial
+quando ele roda.
 
 A árvore máxima usa só os valores positivos. Valor zero ou negativo não vira
 aresta, e uma forma sem nenhum valor positivo fica isolada. Isso alcança os
@@ -1058,9 +1060,9 @@ aparecem como pulados quando o pacote falta.
   a partição.
 - Similitude: célula `d = nrow` (UCEs), como no caminho que o IRaMuTeQ executa
   (o trecho do `simi.R` com `ncol` é código morto), e matriz binarizada.
-- Similitude: o -Inf de um índice vira o menor valor finito menos 1 (ou 0),
-  porque o trecho oficial lê uma variável que só existe quando há Inf (ver
-  "Índices de associação da similitude (Parte 4)").
+- Similitude: o -Inf de um índice vira 0 também quando não há Inf, caso em
+  que o trecho oficial para com erro por `maxmat` indefinido (ver "Índices de
+  associação da similitude (Parte 4)").
 - Sentimento: tratamento de negação; léxico embutido e editável (sem download
   remoto não verificado).
 - Emoções: a contagem saiu do `get_nrc_sentiment` do syuzhet, que perdia as
@@ -1163,8 +1165,7 @@ análise anterior, rode o commit em que ela foi feita.
 
 - O **binomial** da similitude satura em 1,0 nos pares muito associados de
   corpus grande, e esses pares empatam na árvore. Use o `binomial_log` para
-  ordená-los. O tratamento do -Inf dos índices (Stiles) é provisório e
-  aguarda decisão do Dr. Wilson.
+  ordená-los.
 
 ## Documentação
 

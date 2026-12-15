@@ -209,15 +209,26 @@ def test_association_matrix_com_indice_desconhecido_levanta_erro() -> None:
     (np.array([[0.0, -2.0, np.inf], [-2.0, 0.0, -1.0], [np.inf, -1.0, 0.0]]),
      np.array([[0.0, -2.0, 0.0], [-2.0, 0.0, -1.0], [0.0, -1.0, 0.0]])),
     (np.array([[0.0, -2.0, -np.inf], [-2.0, 0.0, 1.0], [-np.inf, 1.0, 0.0]]),
-     np.array([[0.0, -2.0, -3.0], [-2.0, 0.0, 1.0], [-3.0, 1.0, 0.0]])),
+     np.array([[0.0, -2.0, 0.0], [-2.0, 0.0, 1.0], [0.0, 1.0, 0.0]])),
     (np.array([[0.0, 2.0, -np.inf], [2.0, 0.0, 1.0], [-np.inf, 1.0, 0.0]]),
      np.array([[0.0, 2.0, 0.0], [2.0, 0.0, 1.0], [0.0, 1.0, 0.0]])),
+    (np.array([[0.0, -2.0, np.inf], [-2.0, 0.0, -np.inf], [np.inf, -np.inf, 0.0]]),
+     np.array([[0.0, -2.0, 0.0], [-2.0, 0.0, 0.0], [0.0, 0.0, 0.0]])),
+    (np.array([[0.0, 2.0, np.inf], [2.0, 0.0, -np.inf], [np.inf, -np.inf, 0.0]]),
+     np.array([[0.0, 2.0, 3.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]])),
 ], ids=["nan_vira_zero", "inf_vira_max_mais_1", "inf_com_max_nao_positivo",
-        "menos_inf_vira_min_menos_1", "menos_inf_com_min_nao_negativo"])
+        "menos_inf_sem_inf_vira_zero_com_min_negativo",
+        "menos_inf_sem_inf_vira_zero_com_min_nao_negativo",
+        "menos_inf_com_inf_e_max_nao_positivo_vira_zero",
+        "menos_inf_com_inf_vira_zero"])
 def test_tratar_valores_especiais_como_no_oficial(
     matriz: np.ndarray, valor: np.ndarray,
 ) -> None:
-    """RN-18 NaN, Inf e -Inf recebem o tratamento do PrintRScript.py:839-865."""
+    """RN-18 NaN, Inf e -Inf recebem o tratamento do PrintRScript.py:839-865.
+
+    O -Inf vai sempre a 0: com +Inf o oficial dá 0 (``maxmat`` nunca é
+    negativo), e sem +Inf o oficial para com ``maxmat`` indefinido.
+    """
     # Act
     tratada = similitude_indices.tratar_valores_especiais(matriz)
 
@@ -260,7 +271,7 @@ def test_association_matrix_trata_valores_especiais_do_r(
     if especial == np.inf:
         substituto = finitos.max() + 1 if finitos.max() > 0 else 0.0
     else:
-        substituto = finitos.min() - 1 if finitos.min() < 0 else 0.0
+        substituto = 0.0          # -Inf vai sempre a 0, como o oficial observável
     esperado[np.isinf(esperado)] = substituto
     binaria = _ler_dtm(matriz)
     cooc, frequencia = similitude.cooccurrence_matrix(binaria)
