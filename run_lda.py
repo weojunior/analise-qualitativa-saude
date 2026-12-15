@@ -4,6 +4,8 @@
 A LDA é estocástica: Python e R usam algoritmos distintos (online/batch vs VEM),
 então não há concordância exata. O cruzamento mede a sobreposição das palavras
 de cada tópico (Jaccard do top-N), validando que ambos recuperam tópicos similares.
+Os tópicos dos dois lados são pareados um a um pelo algoritmo húngaro, e o valor
+gravado é a média dos pares. A estabilidade entre sementes usa o mesmo pareamento.
 
 Uso:
     python run_lda.py --prepared OUT_DIR --k 3 [--level uci] [--n-terms 10]
@@ -19,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import linear_sum_assignment
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import (  # noqa: E402
@@ -40,6 +43,51 @@ MSG_R_SEM_SAIDA = (
     ">>> AVISO: o R não gravou {saida} ou terminou com erro (código {codigo}). A "
     "comparação com o R fica de fora desta rodada."
 )
+
+
+def jaccard(a: set[str], b: set[str]) -> float:
+    """Calcula o índice de Jaccard entre dois conjuntos de formas.
+
+    Args:
+        a: formas de um tópico.
+        b: formas de outro tópico.
+
+    Returns:
+        ``|a & b| / |a | b|``, ou 0 quando os dois conjuntos são vazios.
+    """
+    uniao = a | b
+    return len(a & b) / len(uniao) if uniao else 0.0
+
+
+def parear_topicos(
+    esquerda: list[set[str]], direita: list[set[str]],
+) -> tuple[float, list[tuple[int, int, float]]]:
+    """Pareia os tópicos de dois lados um a um e devolve o Jaccard médio.
+
+    O pareamento maximiza a soma dos Jaccard pelo algoritmo húngaro
+    (``scipy.optimize.linear_sum_assignment``), de modo que cada tópico de um
+    lado casa com no máximo um tópico do outro. Com número de tópicos
+    diferente entre os lados, os tópicos sem par contam como Jaccard 0 e a
+    média é tomada sobre o lado maior, o que nunca infla o valor.
+
+    Args:
+        esquerda: formas de cada tópico do primeiro lado.
+        direita: formas de cada tópico do segundo lado.
+
+    Returns:
+        O Jaccard médio e a lista de pares ``(i, j, jaccard)``, com os índices
+        de cada lado contados a partir de 0, na ordem do lado esquerdo.
+    """
+    total = max(len(esquerda), len(direita))
+    if total == 0:
+        return 0.0, []
+    matriz = np.array([[jaccard(a, b) for b in direita] for a in esquerda],
+                      dtype=float).reshape(len(esquerda), len(direita))
+    linhas, colunas = linear_sum_assignment(matriz, maximize=True)
+    pares = [(int(i), int(j), float(matriz[i, j]))
+             for i, j in zip(linhas, colunas)]
+    media = sum(valor for _, _, valor in pares) / total
+    return media, pares
 
 
 def load_prepared(prepared: Path) -> dict:
@@ -165,23 +213,18 @@ def _executar(args: argparse.Namespace) -> int:
         print("\nTópicos (R / topicmodels):")
         for t, words in r_topics.items():
             print(f"  Tópico {t}: {', '.join(words)}")
-        # alinha cada tópico Python ao tópico R de maior sobreposição (Jaccard)
-        jaccards = []
-        for pt_words in py_topics.values():
-            best = 0.0
-            sp = set(pt_words)
-            for r_words in r_topics.values():
-                sr = set(r_words)
-                j = len(sp & sr) / len(sp | sr) if (sp | sr) else 0.0
-                best = max(best, j)
-            jaccards.append(best)
-        comparison["mean_topic_top_terms_jaccard"] = round(float(np.mean(jaccards)), 4)
+        # pareia os tópicos Python e R um a um (algoritmo húngaro, Jaccard)
+        media, _pares = parear_topicos(
+            [set(w) for w in py_topics.values()],
+            [set(w) for w in r_topics.values()],
+        )
+        comparison["mean_topic_top_terms_jaccard"] = round(media, 4)
         print(f"\n>>> Sobreposição média das palavras por tópico (Python x R): "
               f"{comparison['mean_topic_top_terms_jaccard']} "
               f"(LDA é estocástica; ~1.0 indica tópicos equivalentes)")
     if args.stability:
         print("\n[estabilidade] Repetindo a LDA com várias sementes ...")
-        ref = {t: set(py_topics[t]) for t in py_topics}
+        ref = [set(py_topics[t]) for t in py_topics]
         jacc = []
         for s in range(1, 6):
             other = LatentDirichletAllocation(
@@ -189,9 +232,8 @@ def _executar(args: argparse.Namespace) -> int:
                 learning_method="batch", max_iter=50).fit(counts).components_
             other_topics = [set(forms[i] for i in np.argsort(other[t])[::-1][: args.n_terms])
                             for t in range(args.k)]
-            for rt in ref.values():           # alinha cada tópico de referência ao melhor
-                best = max((len(rt & ot) / len(rt | ot)) for ot in other_topics)
-                jacc.append(best)
+            # pareia os tópicos de referência e os da nova semente um a um
+            jacc.append(parear_topicos(ref, other_topics)[0])
         comparison["topic_stability_jaccard"] = round(float(np.mean(jacc)), 4)
         print(f">>> Estabilidade dos tópicos entre sementes: "
               f"{comparison['topic_stability_jaccard']} (perto de 1 = tópicos reprodutíveis)")
