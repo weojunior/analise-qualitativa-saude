@@ -7,9 +7,11 @@ a matriz que o R gravou em ``tests/fixtures/similitude`` (origem e comando no
 README da pasta). NaN, Inf e -Inf contam como iguais quando o R dá o mesmo. O
 teste roda sem R.
 
-O ``binomial_z`` não tem referência no R: é conferido por fórmula escrita à
-mão numa tabela 2x2 pequena e pela propriedade de que pares com z menor ou
-igual a zero ficam fora da árvore máxima e das comunidades.
+O ``binomial_z`` não existe no IRaMuTeQ: a referência é a fórmula escrita de
+novo no script R do fixture, mais dois casos à mão (z positivo e negativo) e a
+propriedade de que pares com z menor ou igual a zero ficam fora da árvore
+máxima e das comunidades. A matriz ``grande`` leva a cauda do binomial abaixo
+do menor número representável, e o ``binomial_log`` precisa sair finito.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from labiialex_pipeline import similitude, similitude_indices
 from labiialex_pipeline.errors import PipelineError, SimilitudeError
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "similitude"
-MATRIZES = ("pequena", "saturacao")
+MATRIZES = ("pequena", "saturacao", "grande")
 #: Tolerância absoluta pedida pelo critério de aceite do B3-1.
 TOLERANCIA = 1e-10
 #: Sufixo do arquivo do R de cada índice com referência no fixture.
@@ -60,6 +62,7 @@ ARQUIVO_DO_INDICE = {
     "pearson": "pearson",
     "binomial": "binomial",
     "binomial_log": "binomial_log",
+    "binomial_z": "binomial_z",
 }
 #: Índices que o R grava só no triângulo inferior (molde do ``binom.sim``).
 SO_TRIANGULO_INFERIOR = {"binomial", "binomial_log"}
@@ -533,3 +536,86 @@ def test_build_similitude_guarda_o_aviso_do_binomial() -> None:
     # Assert
     assert graph.index_warning.campo == "binomial_saturated_pairs"
     assert graph.index_warning.pares == 1
+
+
+def test_binomial_log_finito_com_cauda_abaixo_do_subnormal() -> None:
+    """RN-18 O binomial_log não satura quando a cauda some no ponto flutuante."""
+    # Arrange: alfa x alfe, cauda de cerca de e elevado a -884
+    tabela = _tabela("grande")
+
+    # Act
+    valores = similitude_indices.indice_cru("binomial_log", tabela)
+    final = similitude_indices.matriz_indice("binomial_log", tabela)
+
+    # Assert: valor do R, e os dois pares saturados não empatam
+    assert valores[1, 0] == pytest.approx(884.23094511864576, abs=TOLERANCIA)
+    assert valores[3, 2] == pytest.approx(726.27537964310307, abs=TOLERANCIA)
+    assert np.isfinite(valores).all()
+    assert final[1, 0] > final[3, 2] > 0
+
+
+def test_binomial_z_negativo_por_formula_escrita_a_mao() -> None:
+    """RN-18 Par que se evita tem z negativo: (0 - 2) / raiz(1,6)."""
+    # Arrange: n = 10, forma 0 em 4 UCEs, forma 1 em 5, nunca juntas
+    binaria = _binaria_da_tabela(10, a=0, b=4, c=5)
+    cooc, frequencia = similitude.cooccurrence_matrix(binaria)
+    tabela = similitude_indices.tabela_2x2(cooc, frequencia, 10)
+
+    # Act
+    obtido = similitude_indices.indice_cru("binomial_z", tabela)
+
+    # Assert
+    assert obtido[1, 0] == pytest.approx(-2 / math.sqrt(1.6), abs=TOLERANCIA)
+
+
+def test_binomial_z_forma_que_evita_as_outras_fica_isolada(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-18 Forma só com z negativo não ganha aresta nem entra em comunidade."""
+    # Arrange: formas 0 e 1 juntas em 6 UCEs, forma 2 só nas outras 4
+    recebidas: list[list[tuple[int, int, float]]] = []
+
+    def _detectar(n_nodes: int, edges: list[tuple[int, int, float]]):
+        recebidas.append(list(edges))
+        return similitude._no_detection(n_nodes)
+
+    monkeypatch.setattr(similitude, "detect_communities", _detectar)
+    binaria = np.array([[1, 1, 0]] * 6 + [[0, 0, 1]] * 4, dtype=float)
+
+    # Act
+    graph = similitude.build_similitude(binaria, ["a", "b", "c"], 10,
+                                        index="binomial_z")
+
+    # Assert: só a aresta a x b; c fica isolada
+    assert [(i, j) for i, j, _ in graph.mst_edges] in ([(0, 1)], [(1, 0)])
+    assert recebidas == [graph.mst_edges]
+    assert (graph.similarity[2, :2] < 0).all()
+
+
+def test_contar_binomial_saturado_ignora_valor_perto_de_1() -> None:
+    """RN-18 Só conta o binomial igual a 1,0, não o que fica logo abaixo."""
+    # Arrange: n = 100, fi = fj = 20, a = 18, binomial de cerca de 0,9999999
+    binaria = _binaria_da_tabela(100, a=18, b=2, c=2)
+    cooc, frequencia = similitude.cooccurrence_matrix(binaria)
+    tabela = similitude_indices.tabela_2x2(cooc, frequencia, 100)
+    valores = similitude_indices.indice_cru("binomial", tabela)
+    assert 0.999999 < valores[1, 0] < 1.0
+
+    # Act
+    saturados = similitude_indices.contar_binomial_saturado(tabela, valores)
+
+    # Assert
+    assert saturados == 0
+
+
+def test_finalizar_matriz_zera_a_diagonal_antes_do_infinito() -> None:
+    """RN-18 Como o as.dist do oficial, a diagonal sai antes do máximo do +Inf."""
+    # Arrange: diagonal 10, maior que o máximo fora dela (2)
+    cru = np.array([[10.0, 2.0, np.inf], [2.0, 10.0, 1.0], [np.inf, 1.0, 10.0]])
+
+    # Act
+    final = similitude_indices.finalizar_matriz(cru)
+
+    # Assert: o +Inf vira 2 + 1, e não 10 + 1
+    assert final[0, 2] == final[2, 0] == 3.0
+    assert (np.diag(final) == 0).all()
