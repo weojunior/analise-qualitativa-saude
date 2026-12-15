@@ -1008,6 +1008,38 @@ def test_build_report_without_class_labels_file_omits_table(tmp_path: Path) -> N
     assert ROTULOS_TITULO not in section
 
 
+def test_build_report_keeps_empty_label_and_form_na_as_text(tmp_path: Path) -> None:
+    # Arrange: classe sem rótulo e a forma "na", que o pandas leria como ausente
+    files = {
+        "rotulos_classes.csv": "classe;n_uce;rotulo;termos\n"
+                               "1;6;;\n"
+                               "2;5;na;na\n",
+    }
+
+    # Act
+    section = _chd_section_with_files(tmp_path, files)
+
+    # Assert
+    assert "NaN" not in section
+    assert "<td>1</td>\n      <td>6</td>\n      <td></td>\n      <td></td>" in section
+    assert "<td>na</td>" in section
+
+
+def test_build_report_with_header_only_class_labels_shows_empty_message(
+    tmp_path: Path,
+) -> None:
+    # Arrange: CHD sem divisão
+    files = {"rotulos_classes.csv": "classe;n_uce;rotulo;termos\n"}
+
+    # Act
+    section = _chd_section_with_files(tmp_path, files)
+
+    # Assert
+    assert ROTULOS_TITULO in section
+    assert f"<p class='muted'>{report.EMPTY_TABLE_MSG}</p>" in section
+    assert "<table" not in section.split(ROTULOS_TITULO, 1)[1].split("<h3>", 1)[0]
+
+
 # ---------------------------------------------------------------- emoções
 
 
