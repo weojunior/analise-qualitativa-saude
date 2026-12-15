@@ -12,7 +12,9 @@ Escolhas de cálculo em relação ao ``simi.R`` original:
   tratamento de NaN e infinitos do oficial.
 
 A árvore máxima (``arbre maximum``) é o grafo de similitude canônico: liga todas
-as formas pelos vínculos mais fortes sem ciclos.
+as formas pelos vínculos mais fortes sem ciclos. O grafo completo (``max.tree =
+FALSE`` do oficial) leva todo par de peso positivo. Comunidades, layout, GEXF e
+figura seguem o grafo escolhido.
 
 As comunidades saem do Louvain com reinícios de semente fixa. O Louvain do igraph
 sorteia a ordem dos nós, e a mesma árvore dava partições diferentes a cada
@@ -31,9 +33,16 @@ import numpy as np
 from scipy.sparse.csgraph import minimum_spanning_tree
 
 from labiialex_pipeline import similitude_indices
+from labiialex_pipeline.errors import SimilitudeError
 
 #: Índices de associação suportados (lista em ``similitude_indices``).
 INDICES = similitude_indices.INDICES
+
+#: Grafo desenhado: a árvore máxima (padrão, ``max.tree = TRUE`` do oficial) ou
+#: o grafo completo com todos os pares de peso positivo (``max.tree = FALSE``).
+GRAPH_TREE = "arvore"
+GRAPH_COMPLETE = "completo"
+GRAPHS = (GRAPH_TREE, GRAPH_COMPLETE)
 
 #: Reinícios do Louvain; fica a partição de maior modularidade entre eles.
 LOUVAIN_RESTARTS = 20
@@ -107,6 +116,11 @@ class SimilitudeGraph:
     detection: CommunityDetection    # como a partição foi escolhida
     #: aviso do binomial ou do binomial_z; None nos demais índices
     index_warning: similitude_indices.AvisoIndice | None = None
+    #: (i, j, peso) do grafo desenhado; a árvore máxima no padrão
+    edges: list[tuple[int, int, float]] | None = None
+    #: índices das formas que ficam no grafo desenhado, em ordem crescente
+    nodes: list[int] | None = None
+    grafo: str = GRAPH_TREE          # "arvore" ou "completo"
 
 
 def cooccurrence_matrix(binary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -136,6 +150,62 @@ def association_matrix(
     """
     tabela = similitude_indices.tabela_2x2(cooc, frequency, n_uce)
     return similitude_indices.matriz_indice(index, tabela)
+
+
+def complete_graph_edges(
+    similarity: np.ndarray,
+) -> list[tuple[int, int, float]]:
+    """Grafo completo: todo par de formas com peso positivo.
+
+    Segue a regra de positividade da árvore máxima: o par de peso zero ou
+    negativo não vira aresta. O oficial (``simi.R:140``) cria aresta para todo
+    valor diferente de zero.
+
+    Args:
+        similarity: matriz forma x forma simétrica do índice.
+
+    Returns:
+        Arestas (i, j, peso) com i < j, na ordem das linhas e depois das colunas.
+    """
+    rows, cols = np.nonzero(np.triu(similarity, k=1) > 0)
+    return [(int(i), int(j), float(similarity[i, j])) for i, j in zip(rows, cols)]
+
+
+def graph_edges(
+    similarity: np.ndarray, grafo: str,
+) -> tuple[list[tuple[int, int, float]], list[tuple[int, int, float]]]:
+    """Arestas da árvore máxima e do grafo escolhido.
+
+    Args:
+        similarity: matriz forma x forma do índice.
+        grafo: ``"arvore"`` ou ``"completo"``.
+
+    Returns:
+        A árvore máxima e as arestas do grafo escolhido (a própria árvore no
+        padrão).
+
+    Raises:
+        SimilitudeError: tipo de grafo desconhecido.
+    """
+    validate_graph(grafo)
+    tree = maximum_spanning_tree(similarity)
+    if grafo == GRAPH_TREE:
+        return tree, tree
+    return tree, complete_graph_edges(similarity)
+
+
+def validate_graph(grafo: str) -> None:
+    """Confere o tipo de grafo.
+
+    Args:
+        grafo: nome recebido.
+
+    Raises:
+        SimilitudeError: nome fora de ``GRAPHS``.
+    """
+    if grafo not in GRAPHS:
+        raise SimilitudeError(
+            f"grafo desconhecido: {grafo!r}; use um de {', '.join(GRAPHS)}")
 
 
 def maximum_spanning_tree(similarity: np.ndarray) -> list[tuple[int, int, float]]:
@@ -250,30 +320,35 @@ def build_similitude(
     forms: list[str],
     n_uce: int,
     index: str = "cooccurrence",
+    grafo: str = GRAPH_TREE,
 ) -> SimilitudeGraph:
-    """Pipeline completo: coocorrência, associação, árvore máxima e comunidades.
+    """Pipeline completo: coocorrência, associação, grafo e comunidades.
 
     Args:
         binary: matriz binária UCE x forma.
         forms: formas, na ordem das colunas.
         n_uce: número de UCEs.
         index: nome Python do índice de associação.
+        grafo: ``"arvore"`` (árvore máxima, padrão) ou ``"completo"``.
 
     Returns:
-        O grafo, com o aviso do índice quando ele tem um.
+        O grafo, com o aviso do índice quando ele tem um. A árvore máxima fica
+        em ``mst_edges`` também no grafo completo, para o cruzamento com o R.
 
     Raises:
-        SimilitudeError: índice desconhecido.
+        SimilitudeError: índice ou tipo de grafo desconhecido.
     """
+    validate_graph(grafo)
     cooc, frequency = cooccurrence_matrix(binary)
     tabela = similitude_indices.tabela_2x2(cooc, frequency, n_uce)
     cru = similitude_indices.indice_cru(index, tabela)
     sim = similitude_indices.finalizar_matriz(cru)
-    edges = maximum_spanning_tree(sim)
+    tree, edges = graph_edges(sim, grafo)
     detection = detect_communities(len(forms), edges)
     return SimilitudeGraph(
         forms=forms, frequency=frequency, cooccurrence=cooc, similarity=sim,
-        mst_edges=edges, communities=detection.membership, index=index,
+        mst_edges=tree, communities=detection.membership, index=index,
         detection=detection,
         index_warning=similitude_indices.aviso_do_indice(index, tabela, cru),
+        edges=edges, nodes=list(range(len(forms))), grafo=grafo,
     )

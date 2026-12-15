@@ -1,4 +1,4 @@
-# Requisitos: RN-07, RNF-01
+# Requisitos: RN-07, RN-19, RNF-01
 """Testes da similitude: Louvain com reinícios fixos e partição reprodutível.
 
 Sem o igraph, as comunidades ficam marcadas como ausentes, nunca como 0.
@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 
 from labiialex_pipeline import similitude
+from labiialex_pipeline.errors import SimilitudeError
 
 HIGH = [0, 0, 1, 1, 2, 2]
 HIGH_RELABELED = [2, 2, 0, 0, 1, 1]
@@ -221,3 +222,73 @@ def test_community_detection_summary_reports_stability(
 
     # Assert
     assert summary == expected
+
+
+#: Similaridade de 4 formas: o grafo completo tem 5 arestas positivas, e o par
+#: (0, 3) fica de fora por ter valor negativo.
+SIMILARITY = np.array([
+    [0.0, 0.9, 0.4, -0.2],
+    [0.9, 0.0, 0.7, 0.1],
+    [0.4, 0.7, 0.0, 0.3],
+    [-0.2, 0.1, 0.3, 0.0],
+])
+#: Matriz binária em que a forma "d" não coocorre com nenhuma outra.
+BINARY_WITH_LONE_FORM = np.array([
+    [1, 1, 0, 0],
+    [1, 1, 1, 0],
+    [0, 1, 1, 0],
+    [1, 0, 1, 0],
+    [0, 0, 0, 1],
+])
+FOUR_FORMS = ["a", "b", "c", "d"]
+
+
+def test_complete_graph_edges_keeps_positive_pairs_in_row_order() -> None:
+    """RN-19 O grafo completo leva todo par de peso positivo, sem o negativo."""
+    # Act
+    edges = similitude.complete_graph_edges(SIMILARITY)
+
+    # Assert
+    assert edges == [(0, 1, 0.9), (0, 2, 0.4), (1, 2, 0.7), (1, 3, 0.1),
+                     (2, 3, 0.3)]
+
+
+def test_build_similitude_with_complete_graph_uses_every_positive_pair(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-19 O grafo completo segue para as comunidades, e a árvore continua."""
+    # Arrange
+    monkeypatch.setitem(sys.modules, "igraph", None)
+
+    # Act
+    graph = similitude.build_similitude(
+        BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, grafo="completo")
+
+    # Assert: a, b e c coocorrem dois a dois; d fica sem aresta
+    assert [(i, j) for i, j, _ in graph.edges] == [(0, 1), (0, 2), (1, 2)]
+    assert len(graph.mst_edges) == 2
+    assert graph.grafo == "completo"
+
+
+def test_build_similitude_default_graph_is_the_tree(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-19 Sem opção, o grafo desenhado é a árvore máxima com todas as formas."""
+    # Arrange
+    monkeypatch.setitem(sys.modules, "igraph", None)
+
+    # Act
+    graph = similitude.build_similitude(BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5)
+
+    # Assert
+    assert graph.edges == graph.mst_edges
+    assert graph.nodes == [0, 1, 2, 3]
+    assert graph.grafo == "arvore"
+
+
+def test_build_similitude_with_unknown_graph_raises_similitude_error() -> None:
+    """RN-19 Tipo de grafo desconhecido para com SimilitudeError."""
+    # Act / Assert
+    with pytest.raises(SimilitudeError, match="estrela"):
+        similitude.build_similitude(
+            BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, grafo="estrela")
