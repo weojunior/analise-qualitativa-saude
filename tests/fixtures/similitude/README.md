@@ -139,3 +139,84 @@ As matrizes `cooc*` (coocorrência) e `jacc*` (Jaccard) saíram do `labiialex_pi
 As matrizes `limcooc` e `limjacc` têm 4 formas (`a` a `d`) e servem ao limiar. Na árvore, o R compara o limiar com o peso transformado e desfeito: `1 / (1 / 49)` vale 49,000000000000007 e fica acima do limiar 49, `1 - (1 - 0,3)` vale 0,30000000000000004 e fica acima de 0,3, e `1 - (1 - 0,1)` vale 0,09999999999999998 e sai com 0,1. No grafo completo o peso não passa por essa volta, e a aresta de 49 sai com o limiar 49.
 
 Os grafos `eb_empate_zero` (caminho de 4 vértices) e `eb_empate_positivo` (7 vértices, pesos 1, 2 e 4) têm dois cortes do dendrograma com a mesma modularidade, exata em ponto flutuante (0 e 0,05517578125). O R fica com o primeiro corte, o de mais comunidades.
+
+## Sensibilidade das comunidades e rede de uma palavra (B3-3)
+
+Os arquivos `sens_*`, `palavra_casos.csv`, `mat_palavra_jacc.csv` e `pal_*` congelam o que o `igraph` do R calcula para a conferência do B3-3. Servem de referência aos testes do B3-3, que rodam sem R. Os que dependem do python-igraph devem pular quando ele não está instalado, e os de NMI, ARI e modularidade sobre as partições fixas, calculados pelo pipeline, devem rodar no CI.
+
+### Versões
+
+Gerado em 15/12/2026 sobre a base a7ab171 da branch `bloco/3-similitude`, com R 4.4.3 (x86_64-apple-darwin20), `igraph` 2.3.1 (conferidos com `packageVersion` e `R.version.string`, que os dois scripts imprimem no fim) e locale `en_US.UTF-8`. Duas execuções seguidas de cada script dão arquivos idênticos (conferido com `shasum`, ver o fim da seção). Nenhum arquivo de seções anteriores mudou.
+
+### Como regenerar
+
+A partir da raiz do repositório:
+
+```
+LC_ALL=en_US.UTF-8 /usr/local/bin/Rscript r/simi_sensibilidade_reference.R
+LC_ALL=en_US.UTF-8 /usr/local/bin/Rscript r/simi_palavra_reference.R
+```
+
+Cada script aceita uma pasta como argumento, para gerar em rascunho. Nenhum pacote além do `igraph` é necessário. Os dois scripts leem os arquivos de entrada listados abaixo, que ficam congelados, e reescrevem os de saída. O `simi_palavra_reference.R` lê também `pequena_cooccurrence.csv` e `pequena_jaccard.csv` do B3-1. O teste `test_r_packages_match_driver_libraries` continua verde sem mexer em `FIXTURE_ONLY_R_SCRIPTS`, porque o `simi_reference.R` já carrega o `igraph`.
+
+### Sensibilidade: arquivos
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `sens_grafos.csv` | Entrada. Nome e número de vértices de cada grafo (`nome;n_vertices`). |
+| `sens_<grafo>_arestas.csv` | Entrada. Arestas na ordem em que entram no grafo (`i;j;peso`), vértices a partir de 0. |
+| `sens_<grafo>_particoes.csv` | Entrada. Oito partições fixas por grafo (`particao;vertice;comunidade`), rótulos de 1 a k. |
+| `sens_<grafo>_modularidade.csv` | Saída. `modularity(g, membership, weights = E(g)$weight)` de cada partição (`particao;modularidade`). |
+| `sens_<grafo>_comparacao.csv` | Saída. `compare(a, b, method = "nmi")` e `"adjusted.rand"` de todos os pares ordenados, inclusive cada partição contra ela mesma (`a;b;nmi;ari`). O teste usa as linhas com `a = referencia`. |
+
+Números com 17 algarismos significativos. `NaN` sai como `NaN`.
+
+Grafos (inventados para este fixture, pesos decimais):
+
+- **`tres_grupos`:** 12 vértices e 23 arestas. Três grupos de 4 vértices ({0..3}, {4..7}, {8..11}) com pesos de 0,5 a 1,0 dentro e cinco arestas fracas (0,05 a 0,25) entre eles.
+- **`desconexo`:** 10 vértices e 10 arestas. Dois componentes ({0..4} e {5..8}), pesos de 0,05 a 3,5, e o vértice 9 sem aresta. A referência tem 5 comunidades, uma delas só com o vértice isolado.
+
+Partições, as mesmas oito nos dois grafos: `referencia`, `permutada` (a referência com os rótulos permutados), `uma_comunidade`, `cada_no_sozinho`, `fusao` (duas comunidades juntas), `divisao` (uma comunidade em duas), `no_trocado` (um vértice na comunidade vizinha) e `cruzada` (vértice i na comunidade i mod 3, sem relação com a estrutura).
+
+Valores que o teste precisa aceitar:
+
+1. **ARI contra si mesma no grafo `desconexo`.** `referencia` contra `referencia` dá `0.99999999999999956`, e `referencia` contra `uma_comunidade` dá `-1.3147377923192642e-16`. O resultado do igraph tem erro de arredondamento da ordem de 1e-16, e a tolerância de 1e-10 cobre os dois.
+2. **Partição trivial contra ela mesma.** `uma_comunidade` contra `uma_comunidade` e `cada_no_sozinho` contra `cada_no_sozinho` dão NMI 1 e ARI `NaN`. `uma_comunidade` contra `cada_no_sozinho` dá NMI 0 e ARI 0.
+3. **Rótulos permutados.** `permutada` tem NMI e ARI iguais a 1 contra a referência, e modularidade que difere da referência só no último algarismo (`0.61407037018925115` e `0.61407037018925126` no `tres_grupos`), pela ordem das somas.
+4. **Modularidade negativa.** `cada_no_sozinho` e `cruzada` dão modularidade negativa nos dois grafos. `uma_comunidade` dá 0.
+
+### Rede de uma palavra: arquivos
+
+O `simi_palavra_reference.R` reproduz, sobre uma matriz de índice, o caminho do IRaMuTeQ 0.8a7: `as.dist` e NA para 0 (`PrintRScript.py:845-848`), `graph.word` (`Rscripts/simi.R:407-412`, copiada sem alteração de lógica, crédito a Pierre Ratinaud, GPL), remoção das colunas e linhas zeradas (`PrintRScript.py:867-878`) e o `do.simi` (`simi.R:136-170`) com `graph_from_adjacency_matrix(mode = "lower", weighted = TRUE)`, árvore máxima pela árvore mínima e limiar, como no script do edge betweenness. O tratamento de `Inf` e `-Inf` não está aplicado, porque nenhuma das matrizes tem valor infinito (o script para se tiver). O `drop = FALSE` em `tirar_zeradas` não existe no oficial e não muda o resultado.
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `palavra_casos.csv` | Entrada. `caso;arquivo;metodo;forma;seuil`. `arquivo` é a matriz forma x forma, sem `.csv`. `metodo` é `cooc` ou `outro`. `seuil` é `NA` quando desligado. |
+| `mat_palavra_jacc.csv` | Entrada. Matriz inventada de 8 formas fictícias (`aqua` a `hera`), pesos decimais de 0,1 a 0,7, diagonal 0. `gato` tem um único vizinho (`aqua`, 0,1) e `hera` nenhum. |
+| `pal_<caso>_<grafo>_arestas.csv` | Saída. Arestas do `g.toplot` na ordem do R (`forma_i;forma_j;peso`). `<grafo>` é `completo` ou `arvore`. |
+| `pal_<caso>_<grafo>_vizinhos.csv` | Saída. Vizinhos da forma na ordem dos vértices (`vizinho;peso`). |
+| `pal_medidas.csv` | Saída. `caso;grafo;forma;n_vertices;n_arestas;vizinhos;grau;forca`, com `degree` e `strength(weights = E(g)$weight)` da forma. |
+| `pal_erros.csv` | Saída. Casos em que a forma não chega ao grafo (`caso;grafo;mensagem`). |
+
+Casos:
+
+| Caso | Matriz | Forma | Observação |
+| --- | --- | --- | --- |
+| `cooc_hira` | `pequena_cooccurrence` | `hira` | 9 vizinhos, todas as formas. |
+| `cooc_jeno` | `pequena_cooccurrence` | `jeno` | 5 vizinhos, todos com peso 1. As formas `cora`, `filo`, `gume` e `kupa` saem da rede. |
+| `jacc_hira` | `pequena_jaccard` | `hira` | 9 vizinhos. |
+| `jacc_jeno` | `pequena_jaccard` | `jeno` | 5 vizinhos. |
+| `jacc_hira_limiar` | `pequena_jaccard` | `hira` | Limiar 0,2: ficam 5 vizinhos. |
+| `cooc_hira_limiar` | `pequena_cooccurrence` | `hira` | Limiar 5: ficam 4 vizinhos (pesos 6, 8, 8 e 15). |
+| `solo_gato` | `mat_palavra_jacc` | `gato` | Um único vizinho. A aresta de peso 0,1 vira 0,099999999999999978 na árvore (`1 - (1 - w)`). |
+| `solo_aqua` | `mat_palavra_jacc` | `aqua` | 4 vizinhos (peso 0,1 repetido). |
+| `solo_bolo_limiar` | `mat_palavra_jacc` | `bolo` | Limiar 0,3. O completo tira a aresta de 0,3 e fica com 2 vizinhos. A árvore a mantém (`1 - (1 - 0,3)` vale 0,30000000000000004) e fica com 3. |
+| `sem_vizinho_hera` | `mat_palavra_jacc` | `hera` | Forma sem nenhuma associação. Sem arquivos de arestas e vizinhos, só a linha em `pal_erros.csv`. |
+
+Convenções que o teste Python precisa respeitar:
+
+1. **A rede de uma palavra é uma estrela.** Todas as arestas contêm a forma, então a árvore máxima tem as mesmas arestas do grafo completo (conferido nos casos sem limiar e nos dois com limiar sobre `pequena_*`). Só o peso muda, pela volta `1 - (1 - w)`, nos três casos `solo_*` (o `cooc`, com pesos inteiros, volta igual). O limiar é que separa os dois grafos, em `solo_bolo_limiar`.
+2. **Diagonal e triângulo superior.** A matriz de coocorrência traz a contagem de cada forma na diagonal. O `as.dist` do oficial descarta a diagonal, e a rede não tem laço.
+3. **Formas sem associação com a escolhida saem da rede** antes do grafo. O vértice só existe se a forma tem peso diferente de zero com ele.
+4. **Forma sem nenhuma associação.** O código oficial literal (sem a verificação do script) devolve um grafo de 0 vértices, sem erro nessa etapa (conferido com `graph.adjacency` na matriz 0 x 0). O erro do `SimilitudeError` da implementação Python é decisão do projeto, não reprodução do oficial.
+5. **Limiar.** `seuil >= max(mat)` usa o máximo da matriz da palavra (já filtrada), como no oficial, onde `mat.simi` é a matriz que entra no `do.simi`.
