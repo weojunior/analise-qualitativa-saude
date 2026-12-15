@@ -242,10 +242,6 @@ def test_score_text_negation_already_stops_at_semicolon(
 # ----------------------------------------------- D13: expressões multipalavra
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D13: o sentimento não aplica as expressões do estudo ao texto",
-)
 @pytest.mark.parametrize(
     ("expressions_in", "text", "lexicon"),
     [
@@ -267,6 +263,32 @@ def test_score_text_counts_a_multiword_expression_as_one_form(
 
     # Act
     result = score_text(text, processor, frozenset({lexicon}), frozenset())
+
+    # Assert
+    assert result == (1, 1, 0)
+
+
+def test_score_text_expression_counts_as_one_token_in_the_negation_scope() -> None:
+    # Arrange: fundida, a expressão deixa "bom" a 3 tokens da negação
+    config = PreprocessConfig(
+        user_expressions={("plano", "de", "saúde"): "plano_de_saúde"},
+    )
+    processor = Preprocessor(Lexique(dict(FORMS), dict(KEYS), {}), config)
+
+    # Act
+    result = score_text("Não tem plano de saúde bom.", processor)
+
+    # Assert
+    assert result == (-1, 0, 1)
+
+
+def test_score_text_comma_interrupts_the_expression_like_the_matrix() -> None:
+    # Arrange
+    config = PreprocessConfig(user_expressions={("boa", "vontade"): "boa_vontade"})
+    processor = Preprocessor(Lexique(dict(FORMS), dict(KEYS), {}), config)
+
+    # Act: com a vírgula no meio, "boa" volta a ser forma do léxico semente
+    result = score_text("tem boa, vontade", processor, frozenset({"bom"}), frozenset())
 
     # Assert
     assert result == (1, 1, 0)

@@ -237,10 +237,6 @@ def test_yake_keyphrases_joins_the_given_stopwords_to_the_builtin_ones() -> None
 # --------------------------------------------- D13: expressões multipalavra
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D13: a árvore de palavras não aplica as expressões do estudo",
-)
 @pytest.mark.parametrize(
     ("query", "expected"),
     [("plano de saúde", 1), ("plano_de_saúde", 1), ("plano", 1)],

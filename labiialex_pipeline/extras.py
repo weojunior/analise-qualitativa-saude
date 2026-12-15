@@ -11,10 +11,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .corpus import Uce
+from .corpus import Uce, text_tokens
 from .lexique import Lexique
 from .preprocess import Preprocessor
-from .tokenize import normalize_text, tokenize
 
 
 # --------------------------------------------------------------- n-gramas
@@ -59,10 +58,15 @@ def word_tree(
 ) -> WordTreeNode:
     """Árvore de palavras: o que segue (right) ou precede (left) a palavra-chave.
 
+    O texto e a consulta passam pelas expressões do estudo, como na matriz
+    (``corpus.text_tokens`` e ``Preprocessor.query_form``), e a expressão é um
+    token só na árvore.
+
     Args:
         ucis: Documentos do corpus.
         processor: Léxico ou pré-processador que dá o lema de cada token.
-        query: Palavra-chave, casada pelo lema.
+        query: Palavra-chave ou expressão (com espaço ou sublinhado), casada
+            pelo lema.
         direction: ``right`` (o que segue) ou ``left`` (o que precede).
         depth: Quantos tokens a árvore desce a partir da palavra-chave.
 
@@ -77,11 +81,11 @@ def word_tree(
             f"direção desconhecida {direction!r}; use uma de {WORD_TREE_DIRECTIONS}"
         )
     pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
-    target = pre.lemma(normalize_text(query).lower().strip())
+    target = pre.lemma(pre.query_form(query))
     root = WordTreeNode(word=query, count=0)
     step = 1 if direction == "right" else -1
     for uci in ucis:
-        tokens = tokenize(uci.text)
+        tokens = text_tokens(uci.text, pre)
         lemmas = [pre.lemma(t) for t in tokens]
         for pos, lemma in enumerate(lemmas):
             if lemma != target:

@@ -6,7 +6,8 @@ ferramenta clínica validada. Corrige dois problemas do código original:
 * trata a NEGAÇÃO (não, nunca, sem, nem, jamais): inverte a polaridade dos
   próximos tokens dentro de uma janela ("não bom" deixa de contar como positivo).
   A janela para no fim da frase e na vírgula, no ponto e vírgula e nos
-  dois-pontos dentro dela ("Não, foi bom." conta como positivo);
+  dois-pontos dentro dela ("Não, foi bom." conta como positivo). As expressões
+  do estudo são fundidas antes, como na matriz;
 * não baixa léxico remoto não verificado: o léxico é embutido e EDITÁVEL pelo
   usuário (parâmetro ``extra_lexicon``).
 
@@ -15,12 +16,12 @@ O léxico-semente é pequeno e cobre termos gerais; amplie-o para o seu domínio
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
+from .corpus import text_tokens_by_clause
 from .lexique import Lexique
 from .preprocess import Preprocessor
-from .tokenize import normalize_text, split_sentences, tokenize
+from .tokenize import split_sentences
 
 #: Gatilhos de negação que invertem a polaridade dos tokens seguintes.
 NEGATIONS: frozenset[str] = frozenset(
@@ -33,7 +34,6 @@ NEGATION_SCOPE: int = 3
 #: Pontuação interna que encerra o escopo da negação dentro da frase (decisão
 #: 4a). O ponto e vírgula também corta a frase em ``split_sentences``.
 NEGATION_BREAKS: str = ",;:"
-_NEGATION_BREAK_RE = re.compile(f"[{re.escape(NEGATION_BREAKS)}]")
 
 #: Léxico-semente pt-BR (lemas). Amplie conforme o seu corpus.
 SEED_POSITIVE: frozenset[str] = frozenset({
@@ -75,30 +75,6 @@ def _polarity(lemma: str, positive: frozenset[str], negative: frozenset[str]) ->
     return 0
 
 
-def _tokens_por_trecho(sentence: str) -> tuple[list[str], list[int]]:
-    """Tokeniza a frase e numera o trecho de cada token.
-
-    Os trechos são separados pela pontuação de ``NEGATION_BREAKS``, procurada
-    depois da NFKC, a mesma normalização do ``tokenize``. Como a pontuação não
-    faz parte de nenhum token, os tokens saem iguais aos de
-    ``tokenize(sentence)``.
-
-    Args:
-        sentence: Uma frase, como devolve ``split_sentences``.
-
-    Returns:
-        Os tokens da frase e, na mesma ordem, o número do trecho de cada um.
-    """
-    tokens: list[str] = []
-    trechos: list[int] = []
-    partes_da_frase = _NEGATION_BREAK_RE.split(normalize_text(sentence))
-    for indice, trecho in enumerate(partes_da_frase):
-        partes = tokenize(trecho)
-        tokens.extend(partes)
-        trechos.extend([indice] * len(partes))
-    return tokens, trechos
-
-
 def score_text(
     text: str,
     processor: "Preprocessor | Lexique",
@@ -109,7 +85,9 @@ def score_text(
 
     A negação inverte a polaridade dos ``NEGATION_SCOPE`` tokens seguintes,
     sem passar do fim da frase nem da vírgula, do ponto e vírgula ou dos
-    dois-pontos dentro dela.
+    dois-pontos dentro dela. Cada frase passa pelas expressões do estudo,
+    como na matriz, e a expressão conta como uma forma só, inclusive no
+    escopo da negação.
 
     Args:
         text: Texto a pontuar.
@@ -125,7 +103,7 @@ def score_text(
     pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
     score = n_pos = n_neg = 0
     for sentence in split_sentences(text):
-        tokens, trechos = _tokens_por_trecho(sentence)
+        tokens, trechos = text_tokens_by_clause(sentence, pre, NEGATION_BREAKS)
         negate_until = -1
         trecho_negado = -1
         for pos, (token, trecho) in enumerate(zip(tokens, trechos)):

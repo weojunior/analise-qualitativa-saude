@@ -192,10 +192,6 @@ def test_concordance_walks_the_documents_in_order(processor: Preprocessor) -> No
 # ------------------------------------------------ D13: expressões multipalavra
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D13: o KWIC não aplica as expressões do estudo ao texto nem à consulta",
-)
 @pytest.mark.parametrize(
     ("query", "mode", "expected"),
     [
@@ -222,6 +218,40 @@ def test_concordance_matches_the_multiword_expression_as_one_form(
 
     # Assert
     assert [line.keyword for line in lines] == expected
+
+
+@pytest.mark.parametrize("mode", ["exact", "lemma"])
+def test_concordance_multiword_query_without_expression_finds_nothing(
+    mode: str,
+) -> None:
+    """Consulta multipalavra que não forma expressão não casa, como antes."""
+    # Arrange
+    config = PreprocessConfig(
+        user_expressions={("plano", "de", "saúde"): "plano_de_saúde"},
+    )
+    processor = Preprocessor(Lexique(dict(FORMS), dict(KEYS), {}), config)
+    ucis = [Uci("ENT01", {}, "o plano é bom.")]
+
+    # Act
+    lines = concordance(ucis, processor, "plano é", mode=mode)
+
+    # Assert
+    assert lines == []
+
+
+def test_concordance_context_shows_the_expression_as_one_token() -> None:
+    # Arrange
+    config = PreprocessConfig(
+        user_expressions={("plano", "de", "saúde"): "plano_de_saúde"},
+    )
+    processor = Preprocessor(Lexique(dict(FORMS), dict(KEYS), {}), config)
+    ucis = [Uci("ENT01", {}, "o plano de saúde cobre")]
+
+    # Act
+    lines = concordance(ucis, processor, "cobre", mode="exact")
+
+    # Assert
+    assert (lines[0].left, lines[0].position) == ("o plano_de_saúde", 2)
 
 
 # ----------------------------------------------- D18: modo inválido na API
