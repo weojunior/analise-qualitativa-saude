@@ -33,6 +33,7 @@ na comunidade 0, e a saída parecia um resultado de uma comunidade só.
 from __future__ import annotations
 
 import random
+import types
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -412,7 +413,7 @@ def validate_community_algorithm(algorithm: str) -> None:
 
 
 def edge_betweenness_removals(
-    igraph_module, n_nodes: int, edges: list[tuple[int, int, float]],
+    igraph_module: types.ModuleType, n_nodes: int, edges: list[tuple[int, int, float]],
 ) -> list[int]:
     """Ordem em que o edge betweenness (Girvan e Newman) tira as arestas.
 
@@ -445,7 +446,7 @@ def edge_betweenness_removals(
 
 
 def _edge_betweenness_detection(
-    igraph_module, n_nodes: int, edges: list[tuple[int, int, float]],
+    igraph_module: types.ModuleType, n_nodes: int, edges: list[tuple[int, int, float]],
 ) -> CommunityDetection:
     """Corta o dendrograma do edge betweenness na maior modularidade.
 
