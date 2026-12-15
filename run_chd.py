@@ -20,6 +20,7 @@ do corpus ficaram classificadas.
 Saídas em OUT_DIR/chd/:
     chd_classes.csv          uce_id, uci_id, variáveis, classe_py, classe_r
     characteristic_terms.csv classe, forma, qui2, sinal (motor Python)
+    rotulos_classes.csv      classe, n_uce, rótulo sugerido e termos principais
     comparison.json          concordância Python x R (Rand ajustado) e resumo
 """
 
@@ -44,9 +45,13 @@ from labiialex_pipeline.errors import (  # noqa: E402
     PipelineError,
 )
 from labiialex_pipeline.reinert import (  # noqa: E402
-    MINCL_AUTO, NBCL_P1, chd_stability, mincl_auto, run_chd, select_classes,
+    MINCL_AUTO, NBCL_P1, CharacteristicTerm, chd_stability, mincl_auto, run_chd,
+    select_classes,
 )
 from labiialex_pipeline.dendrogram import render_dendrogram  # noqa: E402
+from labiialex_pipeline.rotulos import (  # noqa: E402
+    COLUNAS_ROTULOS, RotuloClasse, rotular_classes,
+)
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
 #: Rscripts do IRaMuTeQ (CHD.R e anacor.R). Não redistribuídos; defina o caminho
@@ -67,6 +72,8 @@ SELECTION_IRAMUTEQ = "iramuteq"
 MIN_NBCL_P1 = 2
 #: Casas decimais do percentual de UCEs classificadas.
 PERCENT_DIGITS = 1
+#: Sem divisão da CHD não há perfil de classe, e o rótulo sai só com o cabeçalho.
+MIN_CLASSES_ROTULO = 2
 
 
 def load_dtm(dtm_path: Path) -> tuple[sparse.csr_matrix, list[str], list[str]]:
@@ -76,6 +83,35 @@ def load_dtm(dtm_path: Path) -> tuple[sparse.csr_matrix, list[str], list[str]]:
     forms = list(frame.columns[1:])
     values = frame.iloc[:, 1:].to_numpy(dtype=np.int8)
     return sparse.csr_matrix(values), forms, uce_ids
+
+
+def write_class_labels(
+    result_terms: dict[int, list[CharacteristicTerm]],
+    n_classes: int,
+    classes_py: pd.Series,
+    out_dir: Path,
+) -> list[RotuloClasse]:
+    """Grava o ``rotulos_classes.csv`` com o rótulo sugerido de cada classe.
+
+    Args:
+        result_terms: formas características de cada classe, da CHD em Python.
+        n_classes: número de classes que a CHD formou.
+        classes_py: coluna ``classe_py`` do ``chd_classes.csv``, de onde sai o
+            número de UCEs de cada classe.
+        out_dir: pasta ``chd`` da rodada.
+
+    Returns:
+        Os rótulos gravados, vazio quando a CHD não dividiu o corpus.
+    """
+    rotulos: list[RotuloClasse] = []
+    if n_classes >= MIN_CLASSES_ROTULO:
+        n_uce = {int(c): int(n) for c, n in classes_py.value_counts().items()}
+        rotulos = rotular_classes(result_terms, n_uce)
+    pd.DataFrame(
+        [[r.classe, r.n_uce, r.rotulo, r.termos] for r in rotulos],
+        columns=list(COLUNAS_ROTULOS),
+    ).to_csv(out_dir / "rotulos_classes.csv", sep=";", index=False, encoding="utf-8")
+    return rotulos
 
 
 def r_reference_skip_reason(n_classes: int) -> str | None:
@@ -325,6 +361,14 @@ def _executar(args: argparse.Namespace) -> int:
     pd.DataFrame(rows, columns=term_columns).to_csv(
         out_dir / "characteristic_terms.csv", sep=";", index=False, encoding="utf-8"
     )
+
+    # ----- rótulo sugerido das classes (a revisar pelo pesquisador) -----
+    rotulos = write_class_labels(
+        result.characteristic_terms, result.n_classes, meta["classe_py"], out_dir)
+    for rotulo in rotulos:
+        if not rotulo.rotulo:
+            print(f"\n>>> AVISO: classe {rotulo.classe} sem forma positiva que "
+                  "entre no rótulo; o rótulo ficou vazio.")
 
     # ----- segmentos típicos por classe (trechos reais para interpretar) -----
     texts_path = prepared / "uce_texts.csv"

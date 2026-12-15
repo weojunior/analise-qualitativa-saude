@@ -603,3 +603,65 @@ def test_main_with_invalid_number_stops_at_argparse(
     assert stop.value.code == 2
     assert opcao in err
     assert "Traceback" not in err
+
+
+#: UCEs de dois blocos que a CHD separa em 2 classes de 6.
+DOIS_BLOCOS = [f"ALI01__uce{i:04d}" for i in range(12)]
+
+
+def _write_dois_blocos(prepared: Path) -> None:
+    """Grava 12 UCEs: 6 só com ``_ctx`` e ``2024``, 6 com ``enjoo`` e ``dose``."""
+    linhas = [
+        f"{u};1;1;0;0\n" if i < 6 else f"{u};0;0;1;1\n"
+        for i, u in enumerate(DOIS_BLOCOS)
+    ]
+    (prepared / "dtm.csv").write_text(
+        "uce_id;2024;_ctx;dose;enjoo\n" + "".join(linhas), encoding="utf-8")
+    (prepared / "uce_meta.csv").write_text(
+        "uce_id;tema\n" + "".join(f"{u};alimentacao\n" for u in DOIS_BLOCOS),
+        encoding="utf-8")
+
+
+def test_main_with_single_class_writes_rotulos_header(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _run_main(monkeypatch, tmp_path, "--n-classes", "1")
+
+    # Assert
+    csv_path = tmp_path / "chd" / "rotulos_classes.csv"
+    assert csv_path.read_text(encoding="utf-8").splitlines() == [
+        "classe;n_uce;rotulo;termos",
+    ]
+
+
+def test_main_writes_rotulos_and_warns_class_without_label(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    _write_dois_blocos(tmp_path)
+    monkeypatch.setattr(run_chd, "run_r_reference", lambda *args: None)
+    monkeypatch.setattr(sys, "argv", [
+        "run_chd.py", "--prepared", str(tmp_path), "--n-classes", "2",
+    ])
+
+    # Act
+    code = run_chd.main()
+
+    # Assert
+    chd = tmp_path / "chd"
+    rotulos = pd.read_csv(chd / "rotulos_classes.csv", sep=";", dtype=str,
+                          keep_default_na=False, encoding="utf-8")
+    classes = pd.read_csv(chd / "chd_classes.csv", sep=";", encoding="utf-8")
+    por_rotulo = dict(zip(rotulos["rotulo"], rotulos["classe"]))
+    sem_rotulo = por_rotulo[""]
+    assert code == 0
+    assert list(rotulos.columns) == ["classe", "n_uce", "rotulo", "termos"]
+    assert rotulos["classe"].tolist() == ["1", "2"]
+    assert set(rotulos["rotulo"]) == {"dose / enjoo", ""}
+    assert rotulos["n_uce"].tolist() == [
+        str(n) for n in classes["classe_py"].value_counts().sort_index()
+    ]
+    assert f">>> AVISO: classe {sem_rotulo} sem forma positiva" in (
+        capsys.readouterr().out)
