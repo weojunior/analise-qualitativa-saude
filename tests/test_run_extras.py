@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-08
+# Requisitos: RNF-01, RNF-08, RN-17
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -281,6 +281,7 @@ def test_main_with_invalid_number_stops_at_argparse(
 def test_do_heatmap_breaks_a_tie_by_the_form_alphabetically(
     tmp_path: Path, figures: list[Figure],
 ) -> None:
+    """RN-17 O heatmap decide o empate pela forma em ordem alfabética."""
     # Arrange: as quatro formas aparecem em duas UCEs cada uma, e as colunas
     # ficam numa ordem em que nem o índice crescente nem o decrescente dá a, b
     _write_study(tmp_path, ["c", "a", "d", "b"], [

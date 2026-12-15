@@ -286,10 +286,17 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   entre rodadas na mesma máquina, sem garantia entre máquinas). O layout é o
   ForceAtlas2 com gravidade na forma da forte (força proporcional à distância do
   nó ao centro), e não a gravidade comum do Gephi.
-- LDA: tópicos no terminal e em `lda/`.
+- LDA: tópicos no terminal e em `lda/`. O Jaccard Python x R e a estabilidade
+  entre sementes pareiam os tópicos um a um e ficam iguais ou menores que os de
+  rodadas feitas antes dessa correção.
 - KWIC: `kwic/kwic_<palavra>_<modo>.csv` (contextos de uso), com a palavra em
   NFC e o modo `lemma` ou `exact`. Uma variável do corpus com o nome de uma
-  coluna do KWIC sai como `var_<nome>`.
+  coluna do KWIC sai como `var_<nome>`. KWIC, árvore de palavras e sentimento
+  usam as expressões do estudo como a matriz: "plano de saúde" acha a
+  expressão, e "plano" não conta as ocorrências de dentro dela.
+- Sentimento: `sentiment/`. A negação para na vírgula e nos dois-pontos. No
+  `--lexicon`, a polaridade do usuário substitui a da semente (`neu` tira o
+  termo do léxico), e com o termo repetido vale a última linha.
 - Emoções: `emotions/`. O R só exporta o léxico NRC em português do syuzhet
   1.0.7, e a contagem é do Python, por ocorrência: cada token que casa soma 1
   em cada emoção da entrada, e a palavra repetida conta de novo. O casamento é

@@ -22,8 +22,8 @@ package "Etapas run_*.py" {
   [run_afc_spec.py] as afcspec
   [run_simi.py] as simi
   [run_labbe.py] as labbe
-  [run_lda.py] as lda
-  [run_emotions.py\nrun_extras.py\nrun_kwic.py] as outras
+  [run_lda.py\nRN-16] as lda
+  [run_emotions.py\nrun_extras.py\nrun_kwic.py\nrun_sentiment.py] as outras
   [run_saturation.py\nRN-13\nfora do run_all] as sat
 }
 
@@ -39,7 +39,9 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [preflight.py e doctor.py\nRNF-05] as preflight
   [manifesto.py\nRNF-06, RNF-07] as manif
   [emotions.py\nRN-12] as emo
-  [Demais módulos\nreaders, lexique, preprocess,\nmatrix, extras, kwic] as demais
+  [sentiment.py\nRN-14] as senti
+  [kwic.py e extras.py\nRN-15, RN-17] as consultas
+  [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
 package "Referência R (r/, P-02). CI: R 4.4.3 (fixada) e R release (atual)" {
@@ -91,6 +93,10 @@ lda --> rlda
 labbe --> labbepy
 outras --> demais
 outras --> emo
+outras --> senti
+outras --> consultas
+senti --> corp
+consultas --> corp
 sat --> reinert
 outras --> remo
 emo --> tok

@@ -299,14 +299,39 @@ gravam arquivos separados. A árvore de palavras grava
 corpus com o nome de uma coluna do KWIC (`uci_id`, `esquerda`, `palavra` ou
 `direita`) entra no CSV como `var_<nome>`.
 
+KWIC e árvore de palavras aplicam as expressões do estudo (as do `--expressions`
+e as do dicionário) ao texto e à consulta, como a matriz (RN-15). A consulta
+"plano de saúde" ou "plano_de_saúde" acha a expressão `plano_de_saúde`, e
+"plano" deixa de contar as ocorrências de dentro dela. A expressão é um token
+só no contexto, na posição e nos ramos da árvore. Vírgula, ponto, dois-pontos,
+ponto e vírgula e número interrompem a expressão, como na segmentação. Consulta
+de duas ou mais palavras que não forma expressão não acha nada, como antes.
+
 No sentimento (`run_sentiment.py`), o `--lexicon` é um CSV com as colunas
 `forma` e `polaridade`. O separador (tab, ponto e vírgula ou vírgula) sai da
-primeira linha. A polaridade é `pos`, `neg` ou `neu`, e o `neu` não entra em
-nenhum dos dois conjuntos. Outra polaridade para com "ERRO: ..." e o número da
-linha. O termo do usuário só acrescenta à semente e não troca a polaridade de
-um termo dela.
+primeira linha. A polaridade é `pos`, `neg` ou `neu`. A entrada do usuário
+substitui a da semente: `pos` e `neg` põem o termo só no conjunto indicado, e
+`neu` o tira dos dois. Com o mesmo termo (ou o mesmo lema) em mais de uma
+linha, vale a última. Outra polaridade para com "ERRO: ..." e o número da
+linha. A negação inverte os 3 tokens seguintes e para no fim da frase e na
+vírgula, no ponto e vírgula e nos dois-pontos: "Não, foi bom." conta como
+positivo. Cada frase passa pelas expressões do estudo, e a expressão conta
+como uma forma só, também na janela da negação (RN-14).
 
 Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre sementes.
+Os tópicos do Python e do R, e os de cada semente nova e os da referência, são
+pareados um a um pelo algoritmo húngaro (`scipy.optimize.linear_sum_assignment`,
+maximizando a soma dos Jaccard das N palavras de cada tópico), e o valor gravado
+é a média dos pares. Dois tópicos não casam com o mesmo parceiro. Com número de
+tópicos diferente entre os lados, o tópico sem par conta 0. As chaves do
+`lda_comparison.json` seguem as mesmas (`mean_topic_top_terms_jaccard` e
+`topic_stability_jaccard`), e os valores ficam iguais ou menores que os da
+versão anterior, que tomava o maior Jaccard de cada tópico (RN-16).
+
+No heatmap do `run_extras.py`, entram as `--top` formas presentes em mais UCEs.
+No empate da frequência, decide a forma em ordem alfabética (comparação em
+NFC), e não a posição da coluna na matriz. As linhas saem em ordem alfabética
+(RN-17).
 A saída do R da rodada anterior (`lda_topics_r.csv`, `lda_ktuning.csv` e
 `lda_ktuning.png`) é apagada antes de chamar o R. Se o R falha ou não grava a
 saída, o console avisa com `>>>` e a comparação com o R e o `--ktuning` ficam
@@ -856,7 +881,8 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - Emoções: contagem igual à de um script R independente
   (`r/emotions_count_reference.R`, léxico do syuzhet 1.0.7) no fixture
   acentuado `tests/fixtures/emocoes`, com e sem o R instalado.
-- Sentimento: negação corrigida ("não bom" → negativo).
+- Sentimento: negação corrigida ("não bom" → negativo), parando na vírgula e
+  nos dois-pontos.
 
 ## Testes
 
@@ -986,6 +1012,8 @@ análise anterior, rode o commit em que ela foi feita.
   `k`.
 - A **LDA é estocástica** e sensível ao tamanho do documento; rode várias
   sementes e compare. A baixa concordância Python x R é um alerta de instabilidade.
+  Desde o pareamento um a um, o Jaccard e a estabilidade ficam iguais ou menores
+  que os das rodadas anteriores, e os dois números não se comparam entre versões.
 - O **sentimento** é um baseline lexical, não validado clinicamente; amplie o
   léxico ao seu domínio com `--lexicon`.
 - As **emoções** usam o NRC traduzido automaticamente para o português. Palavra

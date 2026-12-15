@@ -1,4 +1,4 @@
-# Requisitos: RNF-08
+# Requisitos: RNF-08, RN-14
 """Testes do run_sentiment.py: léxico do usuário (--lexicon)."""
 
 from __future__ import annotations
@@ -94,6 +94,7 @@ def test_load_extra_lexicon_with_empty_file_keeps_the_seed(
 def test_load_extra_lexicon_replaces_the_polarity_of_a_seed_term(
     tmp_path: Path, processor: Preprocessor,
 ) -> None:
+    """RN-14 neg do usuário tira o termo da semente positiva."""
     # Arrange: "forte" é semente positiva e o usuário a marca como negativa
     path = _write_lexicon(tmp_path, "forma,polaridade\nforte,neg\n")
 
@@ -109,6 +110,7 @@ def test_load_extra_lexicon_replaces_the_polarity_of_a_seed_term(
 def test_load_extra_lexicon_moves_a_negative_seed_term_to_positive(
     tmp_path: Path, processor: Preprocessor,
 ) -> None:
+    """RN-14 pos do usuário tira o termo da semente negativa."""
     # Arrange
     path = _write_lexicon(tmp_path, "forma,polaridade\ndor,pos\n")
 
@@ -123,6 +125,7 @@ def test_load_extra_lexicon_moves_a_negative_seed_term_to_positive(
 def test_load_extra_lexicon_neutral_removes_the_term_from_both_sets(
     tmp_path: Path, processor: Preprocessor,
 ) -> None:
+    """RN-14 neu tira o termo dos dois conjuntos."""
     # Arrange
     path = _write_lexicon(tmp_path, "forma,polaridade\nforte,neu\n")
 
@@ -146,6 +149,7 @@ def test_load_extra_lexicon_repeated_term_keeps_the_last_line(
     tmp_path: Path, processor: Preprocessor, content: str,
     esperado_pos: bool, esperado_neg: bool,
 ) -> None:
+    """RN-14 Com o termo repetido, vale a última linha."""
     # Arrange: o mesmo termo aparece duas vezes, com polaridades diferentes
     path = _write_lexicon(tmp_path, "forma,polaridade\n" + content)
     termo = content.split(",", 1)[0]

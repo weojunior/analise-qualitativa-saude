@@ -1,4 +1,4 @@
-# Requisitos: RN-02, RN-11, RNF-07
+# Requisitos: RN-02, RN-11, RNF-07, RN-14, RN-15
 """Testes de caracterização da importação e da segmentação do corpus (corpus.py).
 
 Os corpora são sintéticos e ficam em ``tmp_path``. O léxico é montado em
@@ -1006,6 +1006,7 @@ def _processador_com_expressao() -> Preprocessor:
 def test_text_tokens_without_expressions_gives_the_tokens_of_tokenize(
     text: str,
 ) -> None:
+    """RN-15 Sem expressões, os tokens são os do tokenize."""
     # Arrange
     processor = Preprocessor(Lexique({}, {}, {}))
 
@@ -1030,6 +1031,7 @@ def test_text_tokens_without_expressions_gives_the_tokens_of_tokenize(
 def test_text_tokens_fuses_the_expression_like_the_matrix(
     text: str, expected: list[str],
 ) -> None:
+    """RN-15 A expressão é fundida, e separador e número a interrompem."""
     # Arrange
     processor = _processador_com_expressao()
 
@@ -1041,6 +1043,7 @@ def test_text_tokens_fuses_the_expression_like_the_matrix(
 
 
 def test_text_tokens_by_clause_numbers_the_clauses_at_the_given_breaks() -> None:
+    """RN-14 Os trechos da negação saem dos separadores pedidos."""
     # Arrange
     processor = _processador_com_expressao()
 

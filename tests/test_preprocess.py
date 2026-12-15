@@ -1,4 +1,4 @@
-# Requisitos: RN-11, RNF-08
+# Requisitos: RN-11, RNF-08, RN-15
 """Testes de caracterização do pré-processamento configurável.
 
 O léxico é sintético e fica em memória, porque os dicionários do IRaMuTeQ não
@@ -833,6 +833,7 @@ def test_rtf_magic_matches_doctor() -> None:
 def test_query_form_fuses_only_a_query_that_forms_an_expression(
     lexique: Lexique, query: str, expected: str,
 ) -> None:
+    """RN-15 Só a consulta que forma expressão vira a expressão fundida."""
     # Arrange
     processor = Preprocessor(
         lexique, PreprocessConfig(user_expressions=dict(USER_EXPRESSIONS)),
