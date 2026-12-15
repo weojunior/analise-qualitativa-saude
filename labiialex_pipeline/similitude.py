@@ -33,6 +33,7 @@ na comunidade 0, e a saída parecia um resultado de uma comunidade só.
 from __future__ import annotations
 
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -50,6 +51,9 @@ GRAPH_TREE = "arvore"
 GRAPH_COMPLETE = "completo"
 GRAPHS = (GRAPH_TREE, GRAPH_COMPLETE)
 
+#: Índice que o oficial chama de ``cooc``: a árvore usa ``1 / w``, e os demais
+#: índices ``1 - w`` (``simi.R:142-147``).
+TREE_INVERSE_INDEX = "cooccurrence"
 #: Comunidade das formas que o limiar tira do grafo.
 NO_COMMUNITY = -1
 #: Aviso quando o limiar é igual ou maior que o maior valor do índice. O
@@ -283,6 +287,7 @@ def apply_threshold(
     edges: list[tuple[int, int, float]],
     seuil: float | None,
     maximum: float,
+    weight_as_r: Callable[[float], float] | None = None,
 ) -> ThresholdResult:
     """Limiar de aresta como o ``seuil`` do oficial (``simi.R:159-170``).
 
@@ -296,6 +301,9 @@ def apply_threshold(
         edges: arestas (i, j, peso) do grafo escolhido.
         seuil: limiar; None desliga o limiar e mantém o grafo inteiro.
         maximum: maior valor da matriz do índice.
+        weight_as_r: peso que o R compara com o limiar, a partir do peso da
+            aresta (``tree_weight_as_r`` na árvore). None compara o próprio
+            peso, como no grafo completo.
 
     Returns:
         Arestas e formas que ficam, e se o limiar foi ignorado.
@@ -303,9 +311,30 @@ def apply_threshold(
     if seuil is None:
         return ThresholdResult(list(edges), list(range(n_nodes)), ignored=False)
     ignored = seuil >= maximum
-    kept = list(edges) if ignored else [e for e in edges if e[2] > seuil]
+    compared = weight_as_r or (lambda weight: weight)
+    kept = (list(edges) if ignored
+            else [e for e in edges if compared(e[2]) > seuil])
     linked = {node for i, j, _ in kept for node in (i, j)}
     return ThresholdResult(kept, sorted(linked), ignored=ignored)
+
+
+def tree_weight_as_r(index: str) -> Callable[[float], float]:
+    """Peso que o ``do.simi`` guarda na árvore máxima, para o limiar.
+
+    O oficial (``simi.R:141-155``) troca o peso por ``1 / w`` na coocorrência e
+    por ``1 - w`` nos demais índices, tira a árvore e desfaz a troca. O peso
+    desfeito pode diferir do original na última casa (``1 / (1 / 49)`` vale
+    49,000000000000007), e é ele que o limiar compara.
+
+    Args:
+        index: nome Python do índice.
+
+    Returns:
+        Função do peso original para o peso desfeito.
+    """
+    if index == TREE_INVERSE_INDEX:
+        return lambda weight: 1 / (1 / weight)
+    return lambda weight: 1 - (1 - weight)
 
 
 def maximum_spanning_tree(similarity: np.ndarray) -> list[tuple[int, int, float]]:
@@ -555,7 +584,7 @@ def build_similitude(
     tabela = similitude_indices.tabela_2x2(cooc, frequency, n_uce)
     cru = similitude_indices.indice_cru(index, tabela)
     sim = similitude_indices.finalizar_matriz(cru)
-    selection = select_graph(sim, grafo, seuil)
+    selection = select_graph(sim, grafo, seuil, index)
     tree, kept, maximum = selection.tree, selection.kept, selection.maximum
     detection = detect_communities(
         len(kept.nodes), community_edges(kept, comunidades), comunidades)
@@ -586,6 +615,7 @@ class GraphSelection:
 
 def select_graph(
     similarity: np.ndarray, grafo: str, seuil: float | None,
+    index: str = "cooccurrence",
 ) -> GraphSelection:
     """Árvore ou grafo completo, com o limiar, a partir da matriz do índice.
 
@@ -593,6 +623,8 @@ def select_graph(
         similarity: matriz forma x forma do índice, já finalizada.
         grafo: ``"arvore"`` ou ``"completo"``.
         seuil: limiar de aresta; None desliga.
+        index: nome Python do índice, que decide o peso comparado com o
+            limiar na árvore (``tree_weight_as_r``).
 
     Returns:
         A árvore máxima inteira, o grafo escolhido depois do limiar e o maior
@@ -604,7 +636,9 @@ def select_graph(
     """
     tree, edges = graph_edges(similarity, grafo)
     maximum = float(similarity.max()) if similarity.size else 0.0
-    kept = apply_threshold(len(similarity), edges, seuil, maximum)
+    kept = apply_threshold(
+        len(similarity), edges, seuil, maximum,
+        tree_weight_as_r(index) if grafo == GRAPH_TREE else None)
     if not kept.nodes:
         raise SimilitudeError(
             f"o limiar {seuil} não deixa nenhuma forma no grafo; "

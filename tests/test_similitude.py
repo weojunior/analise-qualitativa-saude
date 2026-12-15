@@ -656,3 +656,45 @@ def test_community_edges_keeps_louvain_order_and_sorts_edge_betweenness() -> Non
     # Assert: formas renumeradas 0, 1, 2
     assert louvain == [(1, 2, 1.0), (0, 2, 2.0), (0, 1, 3.0)]
     assert edge_betweenness == [(0, 1, 3.0), (0, 2, 2.0), (1, 2, 1.0)]
+
+
+#: Casos do fixture com limiar e o índice Python de cada método do R.
+THRESHOLD_CASES = ["jacc20_arvore_limiar", "limcooc_arvore_49",
+                   "limcooc_completo_49", "limjacc_arvore_03", "limjacc_arvore_01"]
+R_METHOD_INDEX = {"cooc": "cooccurrence", "outro": "jaccard"}
+
+
+@pytest.mark.parametrize("case", THRESHOLD_CASES)
+def test_threshold_matches_do_simi_in_r(case: str) -> None:
+    """RN-19 O limiar dá as arestas e as formas do do.simi no R.
+
+    Na árvore, o R compara o peso transformado e desfeito: 1/(1/49) fica acima
+    de 49, 1-(1-0,3) acima de 0,3 e 1-(1-0,1) abaixo de 0,1.
+    """
+    # Arrange
+    row, matrix = _read_do_simi_case(case)
+    forms = list(matrix.columns)
+    partition = pd.read_csv(EB_FIXTURE_DIR / f"ds_{case}_particao.csv", sep=";")
+
+    # Act
+    kept = similitude.select_graph(
+        matrix.to_numpy(float), row["grafo"], float(row["seuil"]),
+        R_METHOD_INDEX[row["metodo"]]).kept
+
+    # Assert
+    assert {frozenset((forms[i], forms[j])) for i, j, _ in kept.edges} == (
+        _r_edge_set(case))
+    assert [forms[k] for k in kept.nodes] == partition["forma"].tolist()
+
+
+@pytest.mark.parametrize(("index", "weight", "expected"), [
+    ("cooccurrence", 49.0, 49.000000000000007),
+    ("jaccard", 0.3, 0.30000000000000004),
+    ("jaccard", 0.1, 0.09999999999999998),
+])
+def test_tree_weight_as_r_keeps_rounding_of_the_round_trip(
+    index: str, weight: float, expected: float,
+) -> None:
+    """RN-19 O peso da árvore no R passa por 1/(1/w) ou 1-(1-w)."""
+    # Act / Assert
+    assert similitude.tree_weight_as_r(index)(weight) == expected
