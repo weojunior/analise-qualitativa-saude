@@ -175,6 +175,22 @@ def test_sensibilidade_lists_every_restart_against_chosen_partition() -> None:
     assert resultado.resumo["deterministico"] is False
 
 
+def test_sensibilidade_summarizes_restarts_and_unstable_forms() -> None:
+    """RN-21 O resumo traz médias, mínimos e formas instáveis dos reinícios."""
+    # Act
+    resumo = sens.sensibilidade(_deteccao_louvain(), list("abcdef")).resumo
+
+    # Assert: só o reinício 1 se afasta, e só a forma c muda de comunidade
+    nmis = [r["nmi"] for r in resumo["reinicios"]]
+    aris = [r["ari"] for r in resumo["reinicios"]]
+    assert resumo["reinicios_iguais_a_escolhida"] == 2
+    assert resumo["formas_instaveis"] == 1
+    assert resumo["nmi_minimo"] == nmis[1] < 1.0
+    assert resumo["ari_minimo"] == aris[1] < 1.0
+    assert resumo["nmi_medio"] == pytest.approx(sum(nmis) / 3, abs=1e-6)
+    assert resumo["ari_medio"] == pytest.approx(sum(aris) / 3, abs=1e-6)
+
+
 def test_sensibilidade_counts_stability_per_form() -> None:
     """RN-21 A fração por forma conta os reinícios na comunidade pareada."""
     # Act
