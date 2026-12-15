@@ -12,13 +12,15 @@ Indicadores por passo k (primeiros k grupos):
   - estabilidade da CHD: índice de Rand ajustado entre o passo k-1 e o k, nas UCEs
     classificadas nos dois passos (a classe 0 fica fora);
   - sobreposição (Jaccard) das principais formas características entre k-1 e k;
-  - cobertura das categorias temáticas (sementes editáveis abaixo).
+  - cobertura das categorias temáticas, só com ``--categorias`` (arquivo com
+    as colunas categoria e semente).
 
 Ponto de saturação: primeiro k em que as três condições se sustentam.
 
 Uso:
     python run_saturation.py --prepared OUT_DIR [--n-classes 4] [--min-freq 3]
         [--runs 10] [--topn 20] [--thematic-k K] [--ordem 3,1,2]
+        [--categorias categorias.csv] [--variavel grupo]
 
 Sem ``--thematic-k`` não há saturação temática declarada: a figura não traz a
 linha, o JSON grava ``null`` e o console não cita a temática.
@@ -27,6 +29,7 @@ linha, o JSON grava ``null`` e o console não cita a temática.
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import random
 import re
@@ -51,15 +54,20 @@ from labiialex_pipeline.errors import (  # noqa: E402
     ConfigError,
     PipelineError,
 )
+from labiialex_pipeline.preprocess import (  # noqa: E402
+    SYNONYM_DELIMITERS,
+    read_config_text,
+)
 from labiialex_pipeline.reinert import run_chd  # noqa: E402
 
-# Sementes das 4 categorias temáticas (formas canônicas; edite conforme o estudo)
-CATEGORIAS = {
-    "alimentacao": ["comer", "comida", "alimentacao", "alimentação", "fruta", "verdura", "legume"],
-    "higiene": ["higiene", "lavar", "lava", "hipoclorito", "sanitário", "cru"],
-    "sintomas_gi": ["vomitar", "náusea", "enjoo", "intestino", "preso", "diarreia"],
-    "terapias_sne": ["sonda", "suplemento", "gastrostomia"],
-}
+#: Variável do ``uce_meta.csv`` que define o grupo, quando ``--variavel`` não vem.
+VARIAVEL_PADRAO = "grupo"
+#: Coluna do ``uce_meta.csv`` usada como grupo quando falta a variável.
+COLUNA_UCI = "uci_id"
+#: Nomes do cabeçalho opcional do arquivo de categorias (``--categorias``).
+CABECALHO_CATEGORIAS = frozenset({"categoria", "semente"})
+#: Cobertura a partir da qual a categoria conta como totalmente coberta.
+COBERTURA_TOTAL = 0.999
 
 # Limiares do critério de saturação
 THR_NEW_RATIO = 0.05
@@ -80,16 +88,92 @@ METRICAS_DA_CHD = frozenset({"chd_ari", "char_jaccard"})
 _NUMEROS_DO_ROTULO = re.compile(r"([0-9]+)")
 
 
-def load(prepared: Path):
+def load(prepared: Path, variavel: str = VARIAVEL_PADRAO):
+    """Lê a matriz e o grupo de cada UCE da pasta preparada.
+
+    Args:
+        prepared: pasta preparada, com ``dtm.csv`` e ``uce_meta.csv``.
+        variavel: coluna do ``uce_meta.csv`` que define o grupo.
+
+    Returns:
+        A matriz, as formas, os IDs das UCEs, o grupo de cada UCE e a coluna
+        usada como grupo (``uci_id`` quando falta ``variavel``).
+    """
     frame = pd.read_csv(prepared / "dtm.csv", sep=";", dtype=str, encoding="utf-8")
     uce_ids = frame.iloc[:, 0].astype(str).tolist()
     forms = list(frame.columns[1:])
     matrix = frame.iloc[:, 1:].to_numpy(dtype=np.int8)
     meta = pd.read_csv(prepared / "uce_meta.csv", sep=";", dtype=str, encoding="utf-8")
-    gcol = "grupo" if "grupo" in meta.columns else "uci_id"
+    gcol = variavel if variavel in meta.columns else COLUNA_UCI
     gmap = dict(zip(meta["uce_id"].astype(str), meta[gcol].astype(str)))
     groups = np.array([gmap.get(u, "?") for u in uce_ids])
-    return matrix, np.array(forms), np.array(uce_ids), groups
+    return matrix, np.array(forms), np.array(uce_ids), groups, gcol
+
+
+def load_categorias(path: str | Path) -> dict[str, list[str]]:
+    """Lê as categorias temáticas e as sementes de cada uma.
+
+    O arquivo é lido como os sinônimos: NFKC, separador (tab, ponto e vírgula
+    ou vírgula) tirado da primeira linha e cabeçalho ``categoria`` e
+    ``semente`` opcional. Categoria e semente passam a minúsculas. Linha com
+    menos de duas colunas preenchidas fica de fora, e a semente repetida na
+    mesma categoria entra uma vez.
+
+    Args:
+        path: caminho do arquivo de categorias.
+
+    Returns:
+        As sementes de cada categoria, na ordem do arquivo.
+
+    Raises:
+        ConfigError: se o arquivo não pode ser lido (ausente, RTF, fora do
+            UTF-8) ou não traz nenhuma categoria com semente.
+    """
+    lines = read_config_text(path).splitlines()
+    categorias: dict[str, list[str]] = {}
+    if lines:
+        delimiter = next((d for d in SYNONYM_DELIMITERS if d in lines[0]), ",")
+        rows = list(csv.reader(lines, delimiter=delimiter))
+        header = {h.strip().lower() for h in rows[0]} if rows else set()
+        start = 1 if header & CABECALHO_CATEGORIAS else 0
+        for row in rows[start:]:
+            if len(row) < 2 or not row[0].strip() or not row[1].strip():
+                continue
+            sementes = categorias.setdefault(row[0].strip().lower(), [])
+            semente = row[1].strip().lower()
+            if semente not in sementes:
+                sementes.append(semente)
+    if not categorias:
+        raise ConfigError(
+            f"Categorias {path}: nenhuma linha com categoria e semente "
+            "(esperado categoria;semente)."
+        )
+    return categorias
+
+
+def sementes_ausentes(
+    categorias: dict[str, list[str]], forms: np.ndarray,
+) -> dict[str, list[str]]:
+    """Sementes que não são forma da matriz do corpus inteiro.
+
+    Args:
+        categorias: sementes de cada categoria.
+        forms: formas da matriz, que já são lemas.
+
+    Returns:
+        As sementes ausentes de cada categoria que tem alguma.
+    """
+    vocabulario = set(forms.tolist())
+    ausentes = {cat: [s for s in sementes if s not in vocabulario]
+                for cat, sementes in categorias.items()}
+    return {cat: lista for cat, lista in ausentes.items() if lista}
+
+
+def _cobertura_completa_em(rows: list[dict], cat: str) -> int | None:
+    """Primeiro k em que a categoria fica totalmente coberta e assim permanece."""
+    chave = f"cat_{cat}"
+    return next((r["k"] for i, r in enumerate(rows)
+                 if all(r2[chave] >= COBERTURA_TOTAL for r2 in rows[i:])), None)
 
 
 def _natural_key(label: str) -> tuple[tuple[str | int, ...], str]:
@@ -207,7 +291,25 @@ def _chd_ari(prev_assign: dict[str, int], assign: dict[str, int]) -> float:
     return round(float(adjusted_rand_score(a, b)), 4)
 
 
-def metrics_for_ordering(matrix, forms, uce_ids, groups, order, min_freq, n_classes, topn):
+def metrics_for_ordering(matrix, forms, uce_ids, groups, order, min_freq, n_classes,
+                         topn, categorias: dict[str, list[str]] | None = None):
+    """Métricas de cada passo de uma ordem dos grupos.
+
+    Args:
+        matrix: matriz UCE x forma do corpus inteiro.
+        forms: formas, na ordem das colunas.
+        uce_ids: IDs das UCEs, na ordem das linhas.
+        groups: grupo de cada UCE.
+        order: rótulos dos grupos, na ordem dos passos.
+        min_freq: frequência mínima para a forma entrar no vocabulário.
+        n_classes: classes pedidas à CHD.
+        topn: quantas formas características entram no conjunto.
+        categorias: sementes de cada categoria temática, ou None para não
+            calcular a cobertura.
+
+    Returns:
+        Uma linha por passo, com uma coluna ``cat_<categoria>`` por categoria.
+    """
     rows = []
     prev = None
     for k in range(1, len(order) + 1):
@@ -218,7 +320,7 @@ def metrics_for_ordering(matrix, forms, uce_ids, groups, order, min_freq, n_clas
                "novas": np.nan, "new_ratio": np.nan, "chd_ari": np.nan,
                "char_jaccard": np.nan, "chd_erro": erro}
         # cobertura das categorias
-        for cat, seeds in CATEGORIAS.items():
+        for cat, seeds in (categorias or {}).items():
             present = sum(1 for s in seeds if s in vocab)
             rec[f"cat_{cat}"] = round(present / len(seeds), 2)
         if prev is not None:
@@ -350,6 +452,11 @@ def main() -> int:
     p.add_argument("--ordem", default="",
                    help="ordem explícita dos grupos, rótulos separados por vírgula "
                         "(padrão: ordem natural pelos números do rótulo)")
+    p.add_argument("--categorias", default="",
+                   help="arquivo de categorias temáticas (colunas categoria e "
+                        "semente); sem ele, a cobertura não é calculada")
+    p.add_argument("--variavel", default=VARIAVEL_PADRAO,
+                   help="coluna do uce_meta.csv que define o grupo (padrão: grupo)")
     args = p.parse_args()
 
     try:
@@ -361,6 +468,7 @@ def main() -> int:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "saturation", args, Path(args.prepared),
             le_dicionario=False,
+            arquivos={"categorias": args.categorias or None},
         )
         for linha in linhas:
             print(linha)
@@ -377,13 +485,23 @@ def _executar(args: argparse.Namespace) -> int:
         O código de saída da etapa. O manifesto só é gravado com código 0.
 
     Raises:
-        ConfigError: se ``--ordem`` é inválida ou se ``--thematic-k`` passa do
-            número de grupos.
+        ConfigError: se ``--ordem`` é inválida, se ``--thematic-k`` passa do
+            número de grupos ou se o arquivo de ``--categorias`` é inválido.
     """
     prepared = Path(args.prepared)
+    categorias = load_categorias(args.categorias) if args.categorias else None
     out = prepared / "saturation"
     out.mkdir(parents=True, exist_ok=True)
-    matrix, forms, uce_ids, groups = load(prepared)
+    matrix, forms, uce_ids, groups, gcol = load(prepared, args.variavel)
+    if gcol != args.variavel:
+        print(f">>> AVISO: a variável '{args.variavel}' não está no uce_meta.csv; "
+              f"o grupo passa a ser o {COLUNA_UCI}, e cada documento vira um grupo.")
+    if categorias:
+        ausentes = sementes_ausentes(categorias, forms)
+        if ausentes:
+            lista = "; ".join(f"{cat}: {', '.join(sem)}" for cat, sem in ausentes.items())
+            print(f">>> AVISO: sementes fora do vocabulário do corpus inteiro "
+                  f"(comparadas como escritas com as formas da matriz): {lista}")
     # ignora UCEs sem rótulo de grupo válido (nan/vazio/?)
     validos = {g for g in groups.tolist() if g.lower() not in ROTULOS_INVALIDOS}
     uniq = ordenar_grupos(sorted(validos), args.ordem)
@@ -400,7 +518,8 @@ def _executar(args: argparse.Namespace) -> int:
 
     # ordem dos grupos
     chrono = metrics_for_ordering(matrix, forms, uce_ids, groups, uniq,
-                                  args.min_freq, args.n_classes, args.topn)
+                                  args.min_freq, args.n_classes, args.topn,
+                                  categorias)
     bd = saturation_breakdown(chrono)
     sat_chrono = bd["combinada"]
     pd.DataFrame(chrono).to_csv(out / "saturation_chronological.csv", sep=";", index=False, encoding="utf-8")
@@ -410,9 +529,10 @@ def _executar(args: argparse.Namespace) -> int:
 
     print("\nOrdem dos grupos (k | grupos | vocab | new_ratio | CHD_ARI | char_Jaccard):")
     for r in chrono:
-        cats = " ".join(f"{c[:4]}={r[f'cat_{c}']:.2f}" for c in CATEGORIAS)
+        cats = " ".join(f"{c[:4]}={r[f'cat_{c}']:.2f}" for c in categorias or {})
         print(f"  {r['k']} | {r['grupos']:26s} | voc {r['vocab']:4d} | "
-              f"new {r['new_ratio']!s:7} | ari {r['chd_ari']!s:7} | jac {r['char_jaccard']!s:7} | {cats}")
+              f"new {r['new_ratio']!s:7} | ari {r['chd_ari']!s:7} | jac {r['char_jaccard']!s:7}"
+              f"{f' | {cats}' if cats else ''}")
 
     def _fmt(k):
         return f"grupo {k}" if k else "não atingida"
@@ -454,13 +574,9 @@ def _executar(args: argparse.Namespace) -> int:
     else:
         print(f"\n>>> Saturação estrutural em ordens aleatórias: nenhuma das {args.runs} saturou")
 
-    cobertura = {cat: chrono[-1][f"cat_{cat}"] for cat in CATEGORIAS}
-    # 1º k em que cada categoria temática fica totalmente coberta e assim permanece
-    cobertura_em = {}
-    for cat in CATEGORIAS:
-        kk = next((r["k"] for i, r in enumerate(chrono)
-                   if all(r2[f"cat_{cat}"] >= 0.999 for r2 in chrono[i:])), None)
-        cobertura_em[cat] = kk
+    # sem --categorias, os dois campos ficam vazios
+    cobertura = {cat: chrono[-1][f"cat_{cat}"] for cat in categorias or {}}
+    cobertura_em = {cat: _cobertura_completa_em(chrono, cat) for cat in categorias or {}}
     summary = {
         "ordem_dos_grupos": uniq,
         "saturacao_lexical_cronologica": sat_chrono,

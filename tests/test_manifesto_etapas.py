@@ -280,6 +280,30 @@ def test_saturation_grava_o_manifesto(
               {"runs": 2, "seed": 0})
 
 
+def test_saturation_grava_o_manifesto_com_o_arquivo_de_categorias(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    categorias = tmp_path / "minhas_categorias.csv"
+    categorias.write_text("categoria;semente\ntema;comida\n", encoding="utf-8")
+
+    # Act
+    codigo = _rodar(run_saturation, monkeypatch, "--prepared", str(preparada),
+                    "--runs", "2", "--categorias", str(categorias))
+
+    # Assert
+    assert codigo == 0
+    dados = _conferir(
+        preparada / "saturation" / "manifesto_saturation.json", "saturation",
+        {"runs": 2, "variavel": "grupo"},
+    )
+    assert "categorias" not in dados["parametros"]
+    assert dados["configuracao"]["categorias"] == {
+        "nome": "minhas_categorias.csv", "tamanho": categorias.stat().st_size,
+        "sha256": manifesto.sha256_arquivo(categorias),
+    }
+
+
 def test_sentiment_grava_o_manifesto_com_o_lexico_extra(
     preparada: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:

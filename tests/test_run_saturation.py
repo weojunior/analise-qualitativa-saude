@@ -28,7 +28,7 @@ from labiialex_pipeline import errors  # noqa: E402
 #: Guarda o ``plt.close`` verdadeiro, para fechar as figuras capturadas.
 _REAL_CLOSE = pyplot.close
 NAN = float("nan")
-#: Categorias do estudo de oncologia pediátrica que o código traz fixas (D8).
+#: Categorias do estudo de oncologia pediátrica que o código trazia fixas (D8).
 CATEGORIAS_DO_ESTUDO = {"alimentacao", "higiene", "sintomas_gi", "terapias_sne"}
 #: Critérios de saturação que o ``saturation_breakdown`` devolve.
 CRITERIOS = {"vocabulario", "chd_estabilidade", "formas_caracteristicas",
@@ -400,18 +400,23 @@ def test_main_without_the_group_column_uses_the_uci_id_as_group(
 def test_main_reports_the_coverage_of_each_category_in_the_summary(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
-    # Arrange
+    # Arrange: "fora" não tem semente no vocabulário, "comum" está em todo grupo
     prepared = _write_prepared(tmp_path / "prep", LABELS)
+    path = (tmp_path / "categorias.csv")
+    path.write_text("categoria;semente\nfora;sonda\nfora;suplemento\n"
+                    "geral;comum\n", encoding="utf-8")
 
     # Act
-    _saturar(rodar, prepared)
+    _saturar(rodar, prepared, "--categorias", str(path))
 
-    # Assert: as sementes das categorias não estão no vocabulário sintético
+    # Assert
     summary = _summary(prepared)
-    coverage = summary["cobertura_categorias_no_corpus_completo"]
-    assert all(value == 0.0 for value in coverage.values())
-    assert all(k is None for k in
-               summary["categoria_totalmente_coberta_no_grupo"].values())
+    assert summary["cobertura_categorias_no_corpus_completo"] == {
+        "fora": 0.0, "geral": 1.0}
+    assert summary["categoria_totalmente_coberta_no_grupo"] == {
+        "fora": None, "geral": 1}
+    table = _chrono(prepared)
+    assert {"cat_fora", "cat_geral"} <= set(table.columns)
 
 
 def test_main_with_thematic_k_records_it_in_the_summary_and_the_figure(
@@ -701,10 +706,6 @@ def _write_categories(tmp_path: Path, lines: list[str]) -> Path:
     return path
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D8: sem --categorias o JSON traz as 4 categorias do estudo de oncologia",
-)
 def test_main_without_categories_records_no_study_category(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
@@ -722,10 +723,6 @@ def test_main_without_categories_records_no_study_category(
         summary["categoria_totalmente_coberta_no_grupo"])
 
 
-@pytest.mark.xfail(
-    strict=True, raises=SystemExit,
-    reason="D8: não há --categorias para dar as categorias e as sementes do estudo",
-)
 def test_main_categories_file_sets_the_categories_of_the_summary(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
@@ -748,10 +745,6 @@ def test_main_categories_file_sets_the_categories_of_the_summary(
     assert coverage["tema_a"] < 1.0
 
 
-@pytest.mark.xfail(
-    strict=True, raises=SystemExit,
-    reason="D8: a semente fora do vocabulário do corpus não gera aviso",
-)
 def test_main_warns_about_a_seed_missing_from_the_vocabulary(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     capsys: pytest.CaptureFixture[str],
@@ -769,10 +762,6 @@ def test_main_warns_about_a_seed_missing_from_the_vocabulary(
     assert len(avisos) == 1
 
 
-@pytest.mark.xfail(
-    strict=True, raises=SystemExit,
-    reason="D8: não há --variavel, e o agrupamento é fixo na coluna grupo",
-)
 def test_main_variavel_option_groups_by_that_column_of_the_meta(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
@@ -790,10 +779,6 @@ def test_main_variavel_option_groups_by_that_column_of_the_meta(
         "alfa", "alfa+beta", "alfa+beta+gama"]
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D8: sem a coluna grupo o script usa o uci_id sem avisar",
-)
 def test_main_warns_when_it_falls_back_to_the_uci_id(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     capsys: pytest.CaptureFixture[str],
@@ -808,6 +793,90 @@ def test_main_warns_when_it_falls_back_to_the_uci_id(
     avisos = [line for line in capsys.readouterr().out.splitlines()
               if ">>> AVISO" in line and "uci_id" in line]
     assert len(avisos) == 1
+
+
+def test_main_without_categories_writes_no_coverage_column(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    summary = _summary(prepared)
+    assert summary["cobertura_categorias_no_corpus_completo"] == {}
+    assert summary["categoria_totalmente_coberta_no_grupo"] == {}
+    assert not any(c.startswith("cat_") for c in _chrono(prepared).columns)
+
+
+@pytest.mark.parametrize(
+    "conteudo",
+    [
+        "categoria\tsemente\nTema_A\tT0_0\ntema_a\tt0_0\ntema_b\tcomum\n",
+        "tema_a,t0_0\ntema_b,comum\n",
+        "tema_a;\uff54\uff10_0\ntema_b;comum\nsem_semente;\n",
+    ],
+    ids=["tab-cabecalho-caixa", "virgula-sem-cabecalho", "nfkc-linha-incompleta"],
+)
+def test_load_categorias_reads_like_the_synonyms(tmp_path: Path, conteudo: str) -> None:
+    # Arrange
+    path = tmp_path / "categorias.csv"
+    path.write_text(conteudo, encoding="utf-8")
+
+    # Act
+    result = run_saturation.load_categorias(path)
+
+    # Assert
+    assert result == {"tema_a": ["t0_0"], "tema_b": ["comum"]}
+
+
+@pytest.mark.parametrize(
+    ("conteudo", "mensagem"),
+    [
+        (b"", "nenhuma linha com categoria e semente"),
+        (b"categoria;semente\n", "nenhuma linha com categoria e semente"),
+        (b"{\\rtf1\\ansi tema;semente}", "RTF"),
+        (b"tema;cora\xe7\xe3o\n", "UTF-8"),
+    ],
+    ids=["vazio", "so-cabecalho", "rtf", "latin1"],
+)
+def test_main_invalid_categories_file_stops_with_config_error(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str], conteudo: bytes, mensagem: str,
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    path = tmp_path / "categorias.csv"
+    path.write_bytes(conteudo)
+
+    # Act
+    code = _saturar(rodar, prepared, "--categorias", str(path))
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert err.startswith("ERRO: ")
+    assert mensagem in err
+
+
+def test_main_warns_when_the_chosen_variable_is_missing(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    # Act
+    code = _saturar(rodar, prepared, "--variavel", "turma")
+
+    # Assert
+    avisos = [line for line in capsys.readouterr().out.splitlines()
+              if ">>> AVISO" in line and "'turma'" in line and "uci_id" in line]
+    assert code == 0
+    assert len(avisos) == 1
+    assert _chrono(prepared)["grupos"].iloc[-1] == "+".join(LABELS)
 
 
 # ----------------------------------------------- D9: nomes da saturação
