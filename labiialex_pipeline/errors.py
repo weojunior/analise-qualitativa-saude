@@ -43,6 +43,10 @@ class SimilitudeError(PipelineError):
     """Falha na similitude (índice de associação desconhecido)."""
 
 
+class NgramaError(PipelineError):
+    """Falha na rede de n-gramas (n, índice, K ou frequência mínima inválidos)."""
+
+
 class ConfigError(PipelineError):
     """Arquivo de configuração ou argumento inválido (ausente, RTF, não UTF-8)."""
 
