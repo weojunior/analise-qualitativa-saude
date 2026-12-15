@@ -286,6 +286,11 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   entre rodadas na mesma máquina, sem garantia entre máquinas). O layout é o
   ForceAtlas2 com gravidade na forma da forte (força proporcional à distância do
   nó ao centro), e não a gravidade comum do Gephi.
+  A rede usa a coocorrência como índice de associação. O `run_simi.py --index`
+  troca por outro índice do IRaMuTeQ (por exemplo `jaccard`, `phi` ou
+  `binomial_log`). A lista, a fonte de cada um e os cuidados com valores
+  negativos e com o binomial saturado estão no README, seção "Índices de
+  associação da similitude (Parte 4)".
 - LDA: tópicos no terminal e em `lda/`. O Jaccard Python x R e a estabilidade
   entre sementes pareiam os tópicos um a um e ficam iguais ou menores que os de
   rodadas feitas antes dessa correção.

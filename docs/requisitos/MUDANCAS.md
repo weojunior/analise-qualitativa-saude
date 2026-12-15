@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.10, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 3, item B3-1: índices de associação da similitude e binomial em três índices (seção 10, decisão 3).
+Criados: RN-18. Alterados: RN-06 (o índice de coocorrência passa a ser o padrão, e os demais ficam em RN-18), RNF-08 (índice de associação desconhecido entra entre os erros esperados). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` segue chamando a similitude com `--index cooccurrence`.
+- Estados: nenhum.
+- Telas: o `--index` do `run_simi.py` aceita 31 nomes, e a ajuda lista todos. Nome desconhecido sai com "ERRO: ..." e código 2, em vez da mensagem do `argparse`. Com o `binomial` e o `binomial_z`, o console ganha uma linha `>>> AVISO` quando algum par entra no aviso. O `report.html` já mostrava o nome do índice e não muda.
+- Dados: com o índice padrão e com os quatro índices anteriores (`jaccard`, `dice`, `cosine` e `phi`), as saídas ficam iguais, bit a bit na matriz do índice. Os índices novos dão outra matriz de similaridade, outra árvore e outras comunidades. Com o `binomial` e o `binomial_z`, o `simi_comparison.json` ganha `index_warning` e `binomial_saturated_pairs` ou `binomial_z_low_expected_pairs`. Com os demais índices o json não muda.
+- Testes: `tests/test_similitude_indices.py` cobre RN-18 contra o fixture `tests/fixtures/similitude`, sem R. `tests/test_run_simi.py` cobre o `--index` e o erro do nome desconhecido (RNF-08). `tests/test_errors.py` cobre a `SimilitudeError`. `tests/test_doctor.py` deixa de fora o `r/simi_indices_reference.R`, que só regenera o fixture.
+- IA: nenhum.
+- Requisitos vizinhos: RN-07 (as comunidades saem da árvore do índice escolhido, sem mudar o Louvain). RNF-03 (a referência é o R, externa ao código do pipeline, salvo o `binomial_z`, conferido por fórmula). RN-10 (as matrizes do fixture são sintéticas). RNF-05 (o `proxy` não entra nas dependências checadas, porque só o script do fixture o usa).
+Diagramas refeitos: arquitetura (`similitude_indices.py` com RN-18).
+
 ## v1.9, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-F: variantes do Acordo Ortográfico de 1990 no léxico NRC (adendo do orquestrador geral de 14/12/2026 e decisão do Dr. Wilson sobre a grafia lusitana de 15/12/2026).
 Criados: nenhum. Alterados: RN-12. Substituídos: nenhum.
