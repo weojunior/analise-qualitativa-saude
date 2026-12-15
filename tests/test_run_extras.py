@@ -1,13 +1,15 @@
-# Requisitos: RNF-01, RNF-08, RN-17, RN-25
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
 
+import csv
 import inspect
 import sys
 import types
 import unicodedata
 from collections.abc import Callable, Iterator
+from html.parser import HTMLParser
 from pathlib import Path
 from random import Random
 
@@ -509,3 +511,458 @@ def test_parametros_do_manifesto_of_ngram_net_keep_its_options() -> None:
     # Assert
     assert parametros["indice"] == "pmi"
     assert parametros["min_freq"] == 2
+
+
+# ---------------------------------------------------------- corpus colorido
+
+#: Trechos inventados que entram no texto de algumas UCEs da cópia preparada,
+#: para a releitura conferir o escape de ``<``, ``&`` e aspas.
+TRECHOS_ESPECIAIS = ('<b>negrito</b> & "aspas"', "x < y & d'água", "<script>")
+#: Marca única no texto de uma UCE, que não pode aparecer no console.
+MARCA_NO_TEXTO = "zzmarcaquenaopodevazarzz"
+
+
+class _LeitorDoCorpus(HTMLParser):
+    """Relê o corpus colorido: UCEs, variáveis de cada UCI e legenda.
+
+    Attributes:
+        uces: [id, selo, texto] de cada ``div.uce``, na ordem do arquivo.
+        variaveis: texto do ``p.variaveis`` de cada UCI, na ordem do arquivo.
+        legenda: células de cada linha da tabela da legenda, sem o cabeçalho.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.uces: list[list[str]] = []
+        self.variaveis: list[str] = []
+        self.legenda: list[list[str]] = []
+        self._campo: int | None = None
+        self._na_variavel = False
+        self._celula: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        atributos = dict(attrs)
+        classes = (atributos.get("class") or "").split()
+        if tag == "div" and "uce" in classes:
+            self.uces.append([atributos.get("data-uce") or "", "", ""])
+        elif tag == "span" and self.uces and "selo" in classes:
+            self._campo = 1
+        elif tag == "span" and self.uces and "texto" in classes:
+            self._campo = 2
+        elif tag == "p" and "variaveis" in classes:
+            self.variaveis.append("")
+            self._na_variavel = True
+        elif tag == "tr" and not self.uces:
+            self.legenda.append([])
+        elif tag == "td" and self.legenda:
+            self._celula = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "span":
+            self._campo = None
+        elif tag == "p":
+            self._na_variavel = False
+        elif tag == "td" and self._celula is not None:
+            self.legenda[-1].append("".join(self._celula))
+            self._celula = None
+
+    def handle_data(self, data: str) -> None:
+        if self._campo is not None:
+            self.uces[-1][self._campo] += data
+        elif self._na_variavel:
+            self.variaveis[-1] += data
+        elif self._celula is not None:
+            self._celula.append(data)
+
+
+def _reler(preparada: Path) -> _LeitorDoCorpus:
+    """Relê o ``extras/corpus_colorido.html`` da pasta preparada."""
+    leitor = _LeitorDoCorpus()
+    leitor.feed((preparada / "extras" / "corpus_colorido.html")
+                .read_text(encoding="utf-8"))
+    leitor.close()
+    return leitor
+
+
+def _ler_tabela(caminho: Path) -> list[dict[str, str]]:
+    """Lê um CSV com ``;`` e cabeçalho, uma linha por registro."""
+    with caminho.open(encoding="utf-8", newline="") as arquivo:
+        return list(csv.DictReader(arquivo, delimiter=";"))
+
+
+def _marcar_textos(preparada: Path) -> None:
+    """Põe os trechos especiais e a marca em UCEs da cópia preparada."""
+    caminho = preparada / "uce_texts.csv"
+    linhas = _ler_tabela(caminho)
+    for linha, trecho in zip(linhas, TRECHOS_ESPECIAIS):
+        linha["texto"] = f"{trecho} {linha['texto']}"
+    linhas[-1]["texto"] += f" {MARCA_NO_TEXTO}"
+    with caminho.open("w", encoding="utf-8", newline="") as arquivo:
+        escritor = csv.writer(arquivo, delimiter=";")
+        escritor.writerow(["uce_id", "texto"])
+        escritor.writerows([linha["uce_id"], linha["texto"]] for linha in linhas)
+
+
+def _tirar_uma_uce_da_matriz(preparada: Path) -> str:
+    """Apaga a última UCE do chd_classes.csv e devolve o id dela."""
+    caminho = preparada / "chd" / "chd_classes.csv"
+    linhas = caminho.read_text(encoding="utf-8").splitlines()
+    caminho.write_text("\n".join(linhas[:-1]) + "\n", encoding="utf-8")
+    return linhas[-1].split(";")[0]
+
+
+def _selo_esperado(classe: str | None) -> str:
+    """Selo que a UCE de classe ``classe`` (None fora da matriz) deve ter."""
+    if classe is None:
+        return "Fora da matriz"
+    return "Sem classe" if int(classe) == 0 else f"Classe {int(classe)}"
+
+
+def test_main_corpus_colorido_matches_texts_and_classes_uce_by_uce(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-27 Texto e selo de cada UCE batem com o uce_texts e o chd_classes."""
+    # Arrange
+    _marcar_textos(preparada)
+    fora = _tirar_uma_uce_da_matriz(preparada)
+    textos = {linha["uce_id"]: linha["texto"]
+              for linha in _ler_tabela(preparada / "uce_texts.csv")}
+    classes = {linha["uce_id"]: linha["classe_py"]
+               for linha in _ler_tabela(preparada / "chd" / "chd_classes.csv")}
+    ordem = [linha["uce_id"] for linha in _ler_tabela(preparada / "uce_meta.csv")]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    leitor = _LeitorDoCorpus()
+    leitor.feed((preparada / "extras" / "corpus_colorido.html")
+                .read_text(encoding="utf-8"))
+    assert code == 0
+    assert [u for u, _, _ in leitor.uces] == ordem
+    for uce_id, selo, texto in leitor.uces:
+        assert texto == textos[uce_id]
+        assert selo == _selo_esperado(classes.get(uce_id))
+    assert dict((u, s) for u, s, _ in leitor.uces)[fora] == "Fora da matriz"
+    assert any(TRECHOS_ESPECIAIS[0] in texto for _, _, texto in leitor.uces)
+
+
+def test_main_corpus_colorido_console_shows_no_uce_text(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-27 O console mostra caminho e contagens, nunca texto de UCE."""
+    # Arrange
+    _marcar_textos(preparada)
+    textos = [linha["texto"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    assert code == 0
+    assert MARCA_NO_TEXTO not in console
+    assert not any(trecho in console for trecho in TRECHOS_ESPECIAIS)
+    assert not any(texto in console for texto in textos)
+    assert "corpus_colorido.html" in console
+    assert "Sem classe: " in console and "Fora da matriz: " in console
+    assert any(linha.startswith(">>> AVISO") and "texto do corpus" in linha
+               for linha in saida.out.splitlines())
+
+
+def test_main_corpus_colorido_writes_manifest_without_reading_dictionary(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: reler o corpus ou o dicionário quebra o teste
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("o corpus colorido não relê o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    manifesto = preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "corpus_colorido")
+    assert code == 0
+    assert manifesto.is_file()
+    assert "corpus_colorido" not in run_extras.LEEM_O_DICIONARIO
+
+
+def test_main_corpus_colorido_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    html = preparada / "extras" / "corpus_colorido.html"
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+    primeira = html.read_bytes()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    assert code == 0
+    assert html.read_bytes() == primeira
+
+
+def test_main_corpus_colorido_without_chd_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 Sem a CHD, para com ERRO e código 2, antes de gravar."""
+    # Arrange
+    (preparada / "chd" / "chd_classes.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert "chd_classes.csv" in err
+    assert not (preparada / "extras").exists()
+    assert not (preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "corpus_colorido")).exists()
+
+
+def test_main_corpus_colorido_without_labels_warns_and_writes(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "chd" / "rotulos_classes.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    html = (preparada / "extras" / "corpus_colorido.html").read_text(
+        encoding="utf-8")
+    assert code == 0
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO")]
+    assert any("rotulos_classes.csv" in linha for linha in avisos)
+    assert run_extras.corpus_colorido.SEM_ROTULO in html
+
+
+def test_main_corpus_colorido_legend_uses_labels_of_rotulos_csv(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    rotulos = _ler_tabela(preparada / "chd" / "rotulos_classes.csv")
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    html = (preparada / "extras" / "corpus_colorido.html").read_text(
+        encoding="utf-8")
+    assert rotulos
+    for linha in rotulos:
+        assert run_extras.corpus_colorido.html.escape(linha["rotulo"]) in html
+
+
+def test_parametros_do_manifesto_of_corpus_colorido_skip_ngram_net_options(
+) -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="corpus_colorido", n=2, query="", direction="right",
+        depth=2, top=30, indice="frequencia", min_freq=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert "indice" not in parametros and "min_freq" not in parametros
+
+
+def _inverter_ucis(preparada: Path) -> list[str]:
+    """Inverte a ordem das UCIs no ``uce_meta.csv`` e devolve a ordem nova.
+
+    Dentro de cada UCI as UCEs ficam na ordem original. A ordem nova não é a
+    alfabética do id, que é a do ``corpus_synth``.
+    """
+    caminho = preparada / "uce_meta.csv"
+    cabecalho, *linhas = caminho.read_text(encoding="utf-8").splitlines()
+    ucis: dict[str, list[str]] = {}
+    for linha in linhas:
+        ucis.setdefault(linha.split(";")[1], []).append(linha)
+    novas = [linha for uci in reversed(list(ucis)) for linha in ucis[uci]]
+    caminho.write_text("\n".join([cabecalho, *novas]) + "\n", encoding="utf-8")
+    return [linha.split(";")[0] for linha in novas]
+
+
+def test_main_corpus_colorido_follows_uce_meta_order_not_alphabetical(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-27 UCIs e UCEs saem na ordem do uce_meta.csv, não na do id."""
+    # Arrange
+    ordem = _inverter_ucis(preparada)
+    assert ordem != sorted(ordem)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    assert code == 0
+    assert [u for u, _, _ in _reler(preparada).uces] == ordem
+
+
+def test_main_corpus_colorido_legend_ties_each_label_to_its_class(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-27 Cada linha "Classe N" da legenda traz o rótulo da classe N."""
+    # Arrange
+    rotulos = {f"Classe {int(linha['classe'])}": linha["rotulo"]
+               or run_extras.corpus_colorido.SEM_ROTULO
+               for linha in _ler_tabela(preparada / "chd" / "rotulos_classes.csv")}
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    legenda = {linha[0]: linha[1] for linha in _reler(preparada).legenda
+               if linha and linha[0].startswith("Classe ")}
+    assert len(set(rotulos.values())) > 1
+    assert legenda == rotulos
+
+
+def test_main_corpus_colorido_shows_uci_variables_without_counts(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-27 Variáveis da UCI são as colunas do corpus, sem n_tokens e n_active."""
+    # Arrange
+    meta = _ler_tabela(preparada / "uce_meta.csv")
+    fora = {"uce_id", "uci_id", "n_tokens", "n_active"}
+    esperado: dict[str, str] = {}
+    for linha in meta:
+        esperado.setdefault(linha["uci_id"], "; ".join(
+            f"{nome}: {valor}" for nome, valor in linha.items() if nome not in fora))
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    variaveis = _reler(preparada).variaveis
+    assert variaveis == list(esperado.values())
+    assert all(v and "n_tokens" not in v and "n_active" not in v for v in variaveis)
+
+
+def _avisos(saida: str) -> list[str]:
+    """Linhas ``>>> AVISO`` do console."""
+    return [linha for linha in saida.splitlines() if linha.startswith(">>> AVISO")]
+
+
+def test_main_corpus_colorido_without_mismatch_gives_no_preparation_warning(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    assert not any("outra preparação" in a for a in _avisos(capsys.readouterr().out))
+
+
+def test_main_corpus_colorido_warns_count_of_chd_uces_missing_from_meta(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-27 UCE do chd_classes ausente do uce_meta dá aviso só com o número."""
+    # Arrange
+    caminho = preparada / "chd" / "chd_classes.csv"
+    linhas = caminho.read_text(encoding="utf-8").splitlines()
+    estranhas = [linhas[1].replace(linhas[1].split(";")[0], f"ZZZ{i}__uce0000", 1)
+                 for i in range(2)]
+    caminho.write_text("\n".join([*linhas, *estranhas]) + "\n", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert any("fora do uce_meta.csv: 2." in a for a in _avisos(saida))
+    assert "ZZZ0" not in saida
+    assert (preparada / "extras" / "corpus_colorido.html").is_file()
+
+
+def test_main_corpus_colorido_warns_count_of_uces_with_other_n_tokens(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-27 n_tokens diferente entre chd_classes e uce_meta dá aviso e segue."""
+    # Arrange: três UCEs do uce_meta ganham outro n_tokens
+    caminho = preparada / "uce_meta.csv"
+    cabecalho, *linhas = caminho.read_text(encoding="utf-8").splitlines()
+    coluna = cabecalho.split(";").index("n_tokens")
+    for k in range(3):
+        campos = linhas[k].split(";")
+        campos[coluna] = str(int(campos[coluna]) + 1)
+        linhas[k] = ";".join(campos)
+    caminho.write_text("\n".join([cabecalho, *linhas]) + "\n", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert any("n_tokens diferente" in a and ": 3." in a for a in _avisos(saida))
+    assert (preparada / "extras" / "corpus_colorido.html").is_file()
+
+
+
+def test_main_corpus_colorido_with_missing_column_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 CSV sem coluna esperada para com ERRO e código 2, sem traceback."""
+    # Arrange
+    (preparada / "chd" / "rotulos_classes.csv").write_text(
+        "classe;n_uce\n1;10\n", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:") and "rotulo" in err
+    assert not (preparada / "extras").exists()
+
+
+def test_main_corpus_colorido_writes_lf_line_endings_on_any_platform(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-27 O HTML grava LF, para os bytes não mudarem no Windows."""
+    # Arrange: guarda o newline pedido na gravação do HTML
+    pedidos: list[object] = []
+    original = Path.write_text
+
+    def _espiar(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        if self.name == "corpus_colorido.html":
+            pedidos.append(kwargs.get("newline"))
+        return original(self, data, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", _espiar)
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    assert pedidos == ["\n"]

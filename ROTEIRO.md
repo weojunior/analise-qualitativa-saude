@@ -252,6 +252,19 @@ estão no README, seção "Rede de n-gramas (Parte 9)". Mantenha o `--min-freq` 
 2 ou mais com `--indice pmi`, porque o PMI dá o maior valor ao n-grama visto
 uma vez só.
 
+O corpus colorido por classe também fica fora do comando único. Rode depois da
+CHD, quando quiser ler os trechos de cada classe dentro do documento:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what corpus_colorido
+```
+
+Abra `extras/corpus_colorido.html` no navegador. Cada trecho traz o selo da
+classe em texto ("Classe N", "Sem classe" ou "Fora da matriz") e a cor de
+fundo. Atenção: o arquivo contém o texto do corpus inteiro. Deixe-o na pasta
+de saída, fora do Git, e não o envie nem o anexe a relatório. Detalhes no
+README, seção "Corpus colorido por classe (Parte 9)".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância
@@ -362,7 +375,8 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   Ele fica só na pasta de saída. Não o envie a repositório, a anexo público
   nem a coautor fora da equipe autorizada, e retire-o antes de compartilhar a
   pasta `emotions/`.
-- Complementares: `extras/`.
+- Complementares: `extras/`. O `extras/corpus_colorido.html`, quando pedido,
+  traz o texto do corpus inteiro e fica fora do Git.
 
 ### Saturação lexical
 

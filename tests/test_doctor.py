@@ -620,6 +620,20 @@ def test_check_output_inside_repo_without_ignore_fails(tmp_path: Path) -> None:
     assert [c.level for c in checks] == [Level.OK, Level.FAIL]
 
 
+def test_check_output_inside_repo_without_ignore_cites_files_with_corpus_text(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    facts = OutputFacts(tmp_path, False, False, 0, True, False, "código 1")
+
+    # Act
+    falha = doctor.check_output(facts)[-1]
+
+    # Assert
+    assert "chd/typical_segments.csv" in falha.message
+    assert "extras/corpus_colorido.html" in falha.message
+
+
 def test_check_output_existing_folder_with_content_warns(tmp_path: Path) -> None:
     # Arrange
     facts = OutputFacts(tmp_path, True, True, 3, True, True, "código 0")
