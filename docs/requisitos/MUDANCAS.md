@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.9, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-F: variantes do Acordo Ortográfico de 1990 no léxico NRC (adendo do orquestrador geral de 14/12/2026 e decisão do Dr. Wilson sobre a grafia lusitana de 15/12/2026).
+Criados: nenhum. Alterados: RN-12. Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` chama as mesmas etapas.
+- Estados: nenhum.
+- Telas: o console das emoções diz quantas palavras tem o léxico exportado e ganha uma linha com as variantes aplicadas (acrescentadas e substituídas), as já presentes, as originais fora do léxico, as grafias lusitanas tiradas e as palavras no casamento. O `report.html` não cita as variantes e só muda quando os números das emoções mudam.
+- Dados: a tabela `labiialex_pipeline/variantes_acordo1990.csv` entra no pacote (24 linhas, 19 `acrescentar` e 5 `substituir`). Com o syuzhet 1.0.7, entram 19 variantes acrescentadas e 4 substituídas, a forma brasileira "distração" já estava no léxico e fica como estava, nenhuma original falta, saem as 5 grafias lusitanas, e as palavras no casamento passam de 5.228 a 5.246. As contagens de emoções sobem nos documentos que trazem as 23 grafias brasileiras novas e descem nos que trazem as 5 lusitanas. No `corpus_synth` nenhum token é uma das 48 grafias da tabela, e os números das emoções ficam iguais. O `emotions.json` ganha o bloco `variantes` (fonte, norma, SHA-256 do arquivo da tabela e as contagens), e o `sha256_normalizado` continua o do léxico exportado. O `emotions_auditoria_tokens.csv` ganha a coluna `variante_de`.
+- Testes: `tests/test_emotions.py` cobre a leitura e a validação da tabela, a tabela versionada (linhas, tratamentos e regras), a aplicação ao léxico e a marca na auditoria. `tests/test_run_emotions.py` cobre a contagem com as variantes, o bloco do `emotions.json` e a coluna nova da auditoria. A conferência contra a referência do R segue sobre o léxico sem as variantes.
+- IA: nenhum.
+- Requisitos vizinhos: RNF-03 (a referência do R usa o léxico exportado, sem as variantes, e as palavras do fixture não estão na tabela). RN-10 (a tabela traz palavras do léxico, sem texto de corpus). RNF-02 (a aplicação não sorteia nada, e duas rodadas dão as mesmas saídas). P-02 (a tabela foi levantada no léxico do syuzhet 1.0.7, e outra versão do syuzhet pode deixar originais fora do léxico, contadas em `n_ausentes`).
+Diagramas refeitos: arquitetura (`emotions.py` com a tabela de variantes).
+
 ## v1.8, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-E: sentimento, KWIC e LDA (defeitos D4, D10, D12, D13 e D20).
 Criados: RN-14, RN-15, RN-16, RN-17. Alterados: nenhum. Substituídos: nenhum.

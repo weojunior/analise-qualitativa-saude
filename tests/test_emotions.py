@@ -12,7 +12,9 @@ O último teste exporta o léxico do syuzhet instalado por
 
 from __future__ import annotations
 
+import hashlib
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -21,10 +23,14 @@ import pytest
 from labiialex_pipeline import emotions
 from labiialex_pipeline.emotions import (
     SENTIMENTOS,
+    TABELA_VARIANTES,
     LinhaAuditoria,
+    TabelaVariantes,
+    aplicar_variantes,
     contar_documento,
     contar_documentos,
     ler_lexico,
+    ler_variantes,
     montar_lexico,
 )
 from labiialex_pipeline.errors import EmotionsError, PipelineError
@@ -314,6 +320,266 @@ def test_contar_documentos_returns_the_audit_lines_of_every_document(
         ("a", 1), ("b", 1), ("b", 2)]
 
 
+# ------------------------------------------ variantes do Acordo de 1990
+
+#: Cabeçalho da tabela de variantes.
+CABECALHO_VARIANTES = "entrada_original;variante;tratamento;regra;fonte"
+#: Fonte de uma linha sintética da tabela.
+FONTE_TESTE = "VOLP ABL, consulta em 15/12/2026"
+
+
+def _tabela(tmp_path: Path, *linhas: str) -> TabelaVariantes:
+    """Grava uma tabela de variantes sintética e a lê pelo caminho de produção.
+
+    Args:
+        tmp_path: pasta temporária do teste.
+        linhas: linhas da tabela, sem o cabeçalho.
+
+    Returns:
+        A tabela lida por ``ler_variantes``.
+    """
+    caminho = tmp_path / "variantes.csv"
+    caminho.write_text("\n".join([CABECALHO_VARIANTES, *linhas]) + "\n",
+                       encoding="utf-8")
+    return ler_variantes(caminho)
+
+
+def test_ler_variantes_reads_the_versioned_table() -> None:
+    """RN-12 A tabela versionada tem 24 linhas, com as regras do Acordo."""
+    # Act
+    tabela = ler_variantes()
+
+    # Assert
+    tratamentos = Counter(v.tratamento for v in tabela.variantes)
+    regras = Counter(v.regra for v in tabela.variantes)
+    assert len(tabela.variantes) == 24
+    assert tratamentos == {"acrescentar": 19, "substituir": 5}
+    assert regras == {
+        "Base XIV": 7, "Base IX, 3º": 10, "Base IX, 8º": 1, "Base X, 4º": 1,
+        "Base IV, 1º, b": 3, "Base XI, 3º": 2,
+    }
+    assert all(v.fonte.startswith("VOLP ABL") for v in tabela.variantes)
+    assert {v.original for v in tabela.variantes
+            if v.tratamento == "substituir"} == {
+        "distracção", "desafectada", "projécteis", "incómodo", "vómitos"}
+
+
+def test_ler_variantes_hashes_the_bytes_of_the_file() -> None:
+    # Act
+    tabela = ler_variantes()
+
+    # Assert
+    assert tabela.nome == TABELA_VARIANTES.name
+    assert tabela.sha256 == hashlib.sha256(
+        TABELA_VARIANTES.read_bytes()).hexdigest()
+
+
+def test_aplicar_variantes_adds_the_variant_and_keeps_the_original(
+    tmp_path: Path,
+) -> None:
+    """RN-12 A variante acrescentada conta e a original continua contando."""
+    # Arrange
+    lexico = montar_lexico([("freqüente", "negative"), ("medo", "fear")])
+    tabela = _tabela(
+        tmp_path, f"freqüente;frequente;acrescentar;Base XIV;{FONTE_TESTE}")
+
+    # Act
+    com_variantes, resumo = aplicar_variantes(lexico, tabela)
+    contagem, _ = contar_documento("d", "frequente e freqüente",
+                                   com_variantes)
+
+    # Assert
+    assert contagem.contagens["negative"] == 2
+    assert com_variantes.sentimentos_por_palavra["frequente"] == ("negative",)
+    assert resumo.n_acrescentadas == 1
+    assert resumo.n_lusitanas_fora == 0
+
+
+def test_aplicar_variantes_replaces_the_lusitanian_spelling(
+    tmp_path: Path,
+) -> None:
+    """RN-12 A lusitana substituída deixa de contar e a brasileira passa a contar."""
+    # Arrange
+    lexico = montar_lexico([("vómitos", "negative")])
+    tabela = _tabela(
+        tmp_path, f"vómitos;vômitos;substituir;Base XI, 3º;{FONTE_TESTE}")
+
+    # Act
+    com_variantes, resumo = aplicar_variantes(lexico, tabela)
+    lusitana, _ = contar_documento("a", "vómitos", com_variantes)
+    brasileira, _ = contar_documento("b", "vômitos", com_variantes)
+
+    # Assert
+    assert lusitana.n_casados == 0
+    assert brasileira.contagens["negative"] == 1
+    assert "vómitos" not in com_variantes.sentimentos_por_palavra
+    assert resumo.n_substituidas == 1
+    assert resumo.n_lusitanas_fora == 1
+
+
+def test_aplicar_variantes_keeps_the_brazilian_form_already_present(
+    tmp_path: Path,
+) -> None:
+    """RN-12 A lusitana sai e a forma brasileira já presente não muda."""
+    # Arrange
+    lexico = montar_lexico([("distracção", "anger"), ("distracção", "negative"),
+                            ("distração", "negative")])
+    tabela = _tabela(
+        tmp_path, f"distracção;distração;substituir;Base IV, 1º, b;{FONTE_TESTE}")
+
+    # Act
+    com_variantes, resumo = aplicar_variantes(lexico, tabela)
+    lusitana, _ = contar_documento("a", "distracção", com_variantes)
+    brasileira, auditoria = contar_documento("b", "distração", com_variantes)
+
+    # Assert
+    assert lusitana.n_casados == 0
+    assert brasileira.contagens["negative"] == 1
+    assert brasileira.contagens["anger"] == 0
+    assert auditoria[0].variante_de == ""
+    assert resumo.n_ja_presentes == 1
+    assert resumo.n_substituidas == 0
+    assert resumo.n_lusitanas_fora == 1
+
+
+def test_aplicar_variantes_does_not_merge_a_variant_already_present(
+    tmp_path: Path,
+) -> None:
+    """RN-12 Em acrescentar, a variante que já existe fica como está."""
+    # Arrange
+    lexico = montar_lexico([("jóia", "joy"), ("joia", "trust")])
+    tabela = _tabela(tmp_path, f"jóia;joia;acrescentar;Base IX, 3º;{FONTE_TESTE}")
+
+    # Act
+    com_variantes, resumo = aplicar_variantes(lexico, tabela)
+
+    # Assert
+    assert com_variantes.sentimentos_por_palavra == {
+        "jóia": ("joy",), "joia": ("trust",)}
+    assert resumo.n_ja_presentes == 1
+    assert resumo.n_acrescentadas == 0
+
+
+def test_aplicar_variantes_counts_the_original_out_of_the_lexicon(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    lexico = montar_lexico([("medo", "fear")])
+    tabela = _tabela(
+        tmp_path, f"vôo;voo;acrescentar;Base IX, 8º;{FONTE_TESTE}",
+        f"incómodo;incômodo;substituir;Base XI, 3º;{FONTE_TESTE}")
+
+    # Act
+    com_variantes, resumo = aplicar_variantes(lexico, tabela)
+
+    # Assert
+    assert com_variantes.sentimentos_por_palavra == {"medo": ("fear",)}
+    assert resumo.n_ausentes == 2
+    assert resumo.n_linhas == 2
+
+
+def test_aplicar_variantes_keeps_the_hash_and_totals_of_the_source(
+    tmp_path: Path,
+) -> None:
+    """RN-12 O hash do léxico identifica a fonte, sem as variantes."""
+    # Arrange
+    lexico = montar_lexico([("vôo", "fear"), ("vôo", "fear"),
+                            ("café da manhã", "joy")])
+    tabela = _tabela(tmp_path, f"vôo;voo;acrescentar;Base IX, 8º;{FONTE_TESTE}")
+
+    # Act
+    com_variantes, _ = aplicar_variantes(lexico, tabela)
+
+    # Assert
+    assert com_variantes.sha256_normalizado == lexico.sha256_normalizado
+    assert com_variantes.n_linhas == 3
+    assert com_variantes.n_repetidas == 1
+    assert com_variantes.n_multipalavra == 1
+
+
+def test_contar_documento_marks_the_token_matched_by_a_variant(
+    tmp_path: Path,
+) -> None:
+    """RN-12 A auditoria traz a entrada original do token casado por variante."""
+    # Arrange
+    lexico = montar_lexico([("feiúra", "disgust"), ("incómodo", "anger")])
+    tabela = _tabela(
+        tmp_path, f"feiúra;feiura;acrescentar;Base X, 4º;{FONTE_TESTE}",
+        f"incómodo;incômodo;substituir;Base XI, 3º;{FONTE_TESTE}")
+    com_variantes, _ = aplicar_variantes(lexico, tabela)
+
+    # Act
+    _, auditoria = contar_documento("d", "feiura feiúra incômodo medo",
+                                    com_variantes)
+
+    # Assert
+    assert [linha.variante_de for linha in auditoria] == [
+        "feiúra", "", "incómodo", ""]
+    assert auditoria[0].sentimentos == ("disgust",)
+
+
+def test_aplicar_variantes_to_the_r_reference_keeps_the_fixture_counts(
+    lexico_minimo: emotions.LexicoNrc,
+) -> None:
+    """RN-12 RNF-03 O fixture do R não tem grafia da tabela: as contagens ficam."""
+    # Arrange
+    docs = _ler_fixture("docs.csv")
+    sem, _ = contar_documentos(zip(docs["doc_id"], docs["texto"]), lexico_minimo)
+    com_variantes, resumo = aplicar_variantes(lexico_minimo, ler_variantes())
+
+    # Act
+    com, _ = contar_documentos(zip(docs["doc_id"], docs["texto"]),
+                               com_variantes)
+
+    # Assert
+    assert resumo.n_ausentes == 24
+    assert [c.contagens for c in com] == [c.contagens for c in sem]
+
+
+@pytest.mark.parametrize(
+    ("conteudo", "trecho"),
+    [
+        ("original;variante;tratamento;regra;fonte\n", "linha 1"),
+        (f"{CABECALHO_VARIANTES}\nvôo;voo;acrescentar;Base IX, 8º\n", "linha 2"),
+        (f"{CABECALHO_VARIANTES}\nVôo;voo;acrescentar;Base IX, 8º;f\n",
+         "linha 2"),
+        (f"{CABECALHO_VARIANTES}\n"
+         f"{unicodedata.normalize('NFD', 'vôo')};voo;acrescentar;Base;f\n",
+         "linha 2"),
+        (f"{CABECALHO_VARIANTES}\nvoo;voo;acrescentar;Base IX, 8º;f\n",
+         "linha 2"),
+        (f"{CABECALHO_VARIANTES}\nvôo;voo;trocar;Base IX, 8º;f\n", "linha 2"),
+        (f"{CABECALHO_VARIANTES}\nvôo;voo;acrescentar;;f\n", "linha 2"),
+        (f"{CABECALHO_VARIANTES}\nvôo;;acrescentar;Base IX, 8º;f\n",
+         "linha 2"),
+        (f"{CABECALHO_VARIANTES}\nvôo;voo;acrescentar;Base IX, 8º;f\n"
+         "vôo;vou;acrescentar;Base IX, 8º;f\n", "linha 3"),
+        (f"{CABECALHO_VARIANTES}\njóia;joia;acrescentar;Base IX, 3º;f\n"
+         "jõia;joia;acrescentar;Base IX, 3º;f\n", "linha 3"),
+    ],
+    ids=["cabecalho", "quatro_campos", "maiuscula", "nfd", "variante_igual",
+         "tratamento", "regra_vazia", "variante_vazia", "original_repetida",
+         "variante_repetida"],
+)
+def test_ler_variantes_with_invalid_table_raises_emotions_error(
+    tmp_path: Path, conteudo: str, trecho: str,
+) -> None:
+    """RN-12 A tabela inválida para com o número da linha."""
+    # Arrange
+    caminho = tmp_path / "variantes.csv"
+    caminho.write_text(conteudo, encoding="utf-8")
+
+    # Act / Assert
+    with pytest.raises(EmotionsError, match=trecho):
+        ler_variantes(caminho)
+
+
+def test_ler_variantes_without_file_raises_emotions_error(tmp_path: Path) -> None:
+    # Act / Assert
+    with pytest.raises(EmotionsError, match="não encontrada"):
+        ler_variantes(tmp_path / "nao_existe.csv")
+
+
 # ------------------------------------------------- léxico do syuzhet de verdade
 
 
@@ -342,3 +608,28 @@ def test_r_exported_lexicon_matches_the_r_reference_counts(
     pd.testing.assert_frame_equal(obtido, referencia[obtido.columns])
     assert lexico.n_multipalavra > 0
     assert lexico.n_repetidas > 0
+
+
+def test_aplicar_variantes_on_the_real_lexicon_gives_the_documented_counts(
+    r_com_syuzhet: None, tmp_path: Path,
+) -> None:
+    """RN-12 A tabela versionada aplicada ao léxico do syuzhet dá os números
+    do README: 19 acrescentadas, 4 substituídas, 1 já presente, 0 ausentes,
+    5 lusitanas fora e 5.246 palavras no casamento."""
+    # Arrange
+    lexico_csv = tmp_path / "lexico.csv"
+    versao_txt = tmp_path / "versao.txt"
+    processo = run_rscript(R_EXPORTA_LEXICO, lexico_csv, versao_txt)
+    assert processo.returncode == 0, processo.stderr
+    lexico = ler_lexico(lexico_csv)
+
+    # Act
+    com_variantes, resumo = aplicar_variantes(lexico, ler_variantes())
+
+    # Assert
+    assert (resumo.n_linhas, resumo.n_acrescentadas, resumo.n_substituidas,
+            resumo.n_ja_presentes, resumo.n_ausentes,
+            resumo.n_lusitanas_fora) == (24, 19, 4, 1, 0, 5)
+    assert len(lexico.sentimentos_por_palavra) == 5228
+    assert len(com_variantes.sentimentos_por_palavra) == 5246
+    assert com_variantes.sha256_normalizado == lexico.sha256_normalizado
