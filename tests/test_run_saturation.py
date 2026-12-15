@@ -721,6 +721,30 @@ def test_main_warns_about_chd_failures_in_the_random_orderings(
     assert ">>> AVISO: a CHD falhou em 1 passo(s) das 1 ordens aleatórias" in out
 
 
+def test_main_records_a_svd_that_does_not_converge_as_chd_error(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: o SVD da CHD não converge no passo 5 (20 UCEs)
+    prepared = _write_prepared(tmp_path / "prep", [f"g{i:02d}" for i in range(1, 8)])
+    original = run_saturation.run_chd
+
+    def svd_falho(dtm: object, *args: object, **kwargs: object) -> object:
+        if dtm.shape[0] == 20:
+            raise np.linalg.LinAlgError("SVD did not converge")
+        return original(dtm, *args, **kwargs)
+
+    monkeypatch.setattr(run_saturation, "run_chd", svd_falho)
+
+    # Act
+    code = _saturar(rodar, prepared)
+
+    # Assert
+    erro = _chrono(prepared).loc[lambda t: t["k"] == 5, "chd_erro"].item()
+    assert code == 0
+    assert erro == "LinAlgError: SVD did not converge"
+
+
 def test_main_lets_an_unexpected_chd_exception_propagate(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     monkeypatch: pytest.MonkeyPatch,
