@@ -27,6 +27,8 @@ não completa as divisões, como na p35.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -1143,3 +1145,80 @@ def test_chd_stability_with_selection_counts_run_without_classes_as_zero(
     # Assert
     assert stability["n_classes_by_run"] == [0, 2]
     assert stability["stability"] == 1.0
+
+
+# ------------------------------- perfil das classes contra o new.build.prof do R
+#: Fixture do perfil gerado pelo ``r/chd_perfil_reference.R`` (IRaMuTeQ 0.8a7).
+PERFIL_DIR = Path(__file__).resolve().parent / "fixtures" / "chd_perfil"
+#: Tolerância da comparação do qui-quadrado com o R (17 algarismos gravados).
+PERFIL_TOLERANCIA = 1e-10
+#: Classes do fixture, numeradas de 1 a 3 (a classe 0 fica fora da população).
+PERFIL_N_CLASSES = 3
+
+
+def _perfil_python() -> dict[tuple[int, str], reinert.CharacteristicTerm]:
+    """Roda o ``_class_profiles`` sobre a matriz e a partição do fixture."""
+    matriz = pd.read_csv(PERFIL_DIR / "matriz.csv", sep=";", encoding="utf-8")
+    particao = pd.read_csv(PERFIL_DIR / "particao.csv", sep=";", encoding="utf-8")
+    classes = matriz["uce_id"].map(dict(zip(particao["uce_id"], particao["classe"])))
+    forms = list(matriz.columns[1:])
+    _, termos = reinert._class_profiles(
+        matriz[forms].to_numpy(), classes.to_numpy(), PERFIL_N_CLASSES, forms,
+        reinert.CHI2_THRESHOLD,
+    )
+    return {(c, t.form): t for c, lista in termos.items() for t in lista}
+
+
+def _perfil_r_acima_do_corte() -> pd.DataFrame:
+    """Linhas do perfil do R com qui-quadrado acima do corte de 3,84."""
+    perfil = pd.read_csv(
+        PERFIL_DIR / "perfil_r.csv", sep=";", encoding="utf-8", dtype={"forma": str}
+    )
+    return perfil[perfil["qui2"] > reinert.CHI2_THRESHOLD]
+
+
+def test_class_profiles_chi2_and_sign_match_r_profile() -> None:
+    # Arrange
+    perfil_r = _perfil_r_acima_do_corte()
+
+    # Act
+    nosso = _perfil_python()
+
+    # Assert: toda forma que o nosso lista tem o qui-quadrado e o sinal do R
+    assert nosso
+    for _, linha in perfil_r.iterrows():
+        termo = nosso.get((int(linha["classe"]), linha["forma"]))
+        if termo is None:
+            continue
+        assert termo.chi2 == pytest.approx(linha["qui2"], abs=PERFIL_TOLERANCIA)
+        assert termo.sign == linha["sinal"]
+        assert termo.n_in_class == linha["n_classe"]
+        assert termo.n_total == linha["n_total"]
+
+
+def test_class_profiles_lists_only_forms_above_threshold_in_r_profile() -> None:
+    # Arrange
+    perfil_r = _perfil_r_acima_do_corte()
+    chaves_r = {(int(c), f) for c, f in zip(perfil_r["classe"], perfil_r["forma"])}
+
+    # Act
+    nosso = _perfil_python()
+
+    # Assert
+    assert set(nosso) <= chaves_r
+
+
+def test_class_profiles_leaves_out_only_negative_forms_absent_from_class() -> None:
+    # Arrange: o nosso exige a > 0, o R põe essas formas no antiperfil
+    perfil_r = _perfil_r_acima_do_corte()
+
+    # Act
+    nosso = _perfil_python()
+
+    # Assert
+    fora = perfil_r[[
+        (int(c), f) not in nosso for c, f in zip(perfil_r["classe"], perfil_r["forma"])
+    ]]
+    assert not fora.empty
+    assert set(fora["sinal"]) == {"-"}
+    assert set(fora["n_classe"]) == {0}
