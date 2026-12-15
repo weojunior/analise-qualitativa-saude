@@ -9,11 +9,14 @@ Uso:
     python run_extras.py --prepared OUT_DIR --what yake --n 3
     python run_extras.py --prepared OUT_DIR --what ngram_net --n 2 --indice g2 \
         --top 30 --min-freq 2                   (fora do run_all)
+    python run_extras.py --prepared OUT_DIR --what corpus_colorido
+                                                (requer a Parte 2, fora do run_all)
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import sys
 from pathlib import Path
@@ -32,13 +35,24 @@ from labiialex_pipeline import (  # noqa: E402
     segment_uces,
 )
 from labiialex_pipeline.corpus import import_prepared  # noqa: E402
-from labiialex_pipeline import extras, manifesto, ngramas_rede  # noqa: E402
+from labiialex_pipeline import (  # noqa: E402
+    corpus_colorido,
+    extras,
+    manifesto,
+    ngramas_rede,
+)
+from labiialex_pipeline.corpus_colorido import UceDoCorpus  # noqa: E402
 from labiialex_pipeline.kwic import query_file_stem  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.tokenize import tokenize  # noqa: E402
-from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    ChdError,
+    CorpusImportError,
+    PipelineError,
+)
 
 #: Subcomandos que carregam o dicionário. Os outros leem só a matriz da preparação.
 LEEM_O_DICIONARIO = ("ngrams", "wordtree", "yake", "ngram_net")
@@ -65,6 +79,12 @@ COR_DO_NO_DA_REDE_NGRAMAS = "lightsteelblue"
 LARGURA_MINIMA_DA_ARESTA = 0.8
 LARGURA_EXTRA_DA_ARESTA = 3.2
 NOMES_DOS_NGRAMAS = {2: "bigramas", 3: "trigramas"}
+#: Arquivo do corpus colorido por classe, na pasta ``extras``.
+ARQUIVO_DO_CORPUS_COLORIDO = "corpus_colorido.html"
+#: Colunas do ``uce_meta.csv`` que não são variáveis da UCI.
+COLUNAS_FIXAS_DO_META = ("uce_id", "uci_id", "n_tokens", "n_active")
+#: Coluna da classe do pipeline no ``chd_classes.csv``.
+COLUNA_DA_CLASSE = "classe_py"
 
 
 def _load(prepared: Path):
@@ -275,6 +295,105 @@ def do_yake(prepared, out_dir, processor, ucis, info, n):
         print(f"  {r['score_yake']:.4f}  {r['expressao']}")
 
 
+def _ler_tabela(caminho: Path) -> list[dict[str, str]]:
+    """Lê um CSV com ``;`` e cabeçalho, em UTF-8, como texto.
+
+    Args:
+        caminho: arquivo CSV.
+
+    Returns:
+        Uma linha por registro, com o cabeçalho como chave.
+    """
+    with caminho.open(encoding="utf-8", newline="") as arquivo:
+        return list(csv.DictReader(arquivo, delimiter=";"))
+
+
+def ler_corpus_colorido(
+    prepared: Path,
+) -> tuple[list[UceDoCorpus], dict[str, int], dict[int, str] | None]:
+    """Lê da pasta preparada o que o corpus colorido usa, sem reler o corpus.
+
+    Args:
+        prepared: pasta preparada, com a CHD feita.
+
+    Returns:
+        As UCEs na ordem do ``uce_meta.csv``, a classe de cada UCE do
+        ``chd/chd_classes.csv`` e o rótulo de cada classe do
+        ``chd/rotulos_classes.csv``, ou None quando esse arquivo não existe.
+
+    Raises:
+        ChdError: sem o ``chd/chd_classes.csv``.
+        CorpusImportError: sem o ``uce_meta.csv`` ou o ``uce_texts.csv``, ou
+            com UCE do ``uce_meta.csv`` sem texto.
+    """
+    chd = prepared / "chd" / "chd_classes.csv"
+    if not chd.is_file():
+        raise ChdError(f"o corpus colorido requer a Parte 2 (run_chd.py): "
+                       f"falta {chd}")
+    for nome in ("uce_meta.csv", "uce_texts.csv"):
+        if not (prepared / nome).is_file():
+            raise CorpusImportError(
+                f"o corpus colorido requer a preparação: falta {prepared / nome}")
+    classes = {linha["uce_id"]: int(linha[COLUNA_DA_CLASSE])
+               for linha in _ler_tabela(chd)}
+    textos = {linha["uce_id"]: linha["texto"]
+              for linha in _ler_tabela(prepared / "uce_texts.csv")}
+    meta = _ler_tabela(prepared / "uce_meta.csv")
+    sem_texto = sum(linha["uce_id"] not in textos for linha in meta)
+    if sem_texto:
+        raise CorpusImportError(
+            f"{sem_texto} UCEs do uce_meta.csv sem texto no uce_texts.csv")
+    uces = [
+        UceDoCorpus(
+            uce_id=linha["uce_id"], uci_id=linha["uci_id"],
+            texto=textos[linha["uce_id"]],
+            variaveis=tuple((nome, valor) for nome, valor in linha.items()
+                            if nome not in COLUNAS_FIXAS_DO_META),
+        )
+        for linha in meta
+    ]
+    caminho_rotulos = prepared / "chd" / "rotulos_classes.csv"
+    rotulos = None
+    if caminho_rotulos.is_file():
+        rotulos = {int(linha["classe"]): linha["rotulo"]
+                   for linha in _ler_tabela(caminho_rotulos)}
+    return uces, classes, rotulos
+
+
+def do_corpus_colorido(prepared: Path, out_dir: Path) -> None:
+    """Grava o corpus colorido por classe, lendo só os CSV da pasta preparada.
+
+    Lê tudo antes de criar a pasta ``extras``: sem a CHD, nada é gravado. O
+    console mostra o caminho e as contagens, nunca o texto de uma UCE.
+
+    Args:
+        prepared: pasta preparada, com a CHD feita.
+        out_dir: pasta ``extras``.
+
+    Raises:
+        ChdError: sem o ``chd/chd_classes.csv``.
+        CorpusImportError: preparação incompleta.
+    """
+    uces, classes, rotulos = ler_corpus_colorido(prepared)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    caminho = out_dir / ARQUIVO_DO_CORPUS_COLORIDO
+    caminho.write_text(
+        corpus_colorido.montar_corpus_colorido(uces, classes, rotulos or {}),
+        encoding="utf-8")
+    contagem = corpus_colorido.contar_por_selo(uces, classes)
+    por_classe = [f"{corpus_colorido.selo(c)}: {contagem[c]}"
+                  for c in sorted(c for c in contagem if c is not None)]
+    por_classe.append(f"{corpus_colorido.SELO_FORA_DA_MATRIZ}: "
+                      f"{contagem.get(None, 0)}")
+    print(f"Corpus colorido por classe -> {caminho}")
+    print(f"  {len(uces)} UCEs ({'; '.join(por_classe)})")
+    if rotulos is None:
+        print(">>> AVISO: sem chd/rotulos_classes.csv; a legenda segue sem "
+              "rótulo sugerido.")
+    print(">>> AVISO: o corpus_colorido.html contém o texto do corpus. "
+          "Não o versione nem o compartilhe.")
+
+
 def _variante(args: argparse.Namespace) -> str:
     """Nomeia a chamada do extras, para o manifesto não sobrescrever outro.
 
@@ -299,7 +418,7 @@ def main() -> int:
     p.add_argument("--prepared", required=True)
     p.add_argument("--what", required=True,
                    choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
-                            "ngram_net"])
+                            "ngram_net", "corpus_colorido"])
     p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
     p.add_argument("--query", default="", help="palavra-chave (wordtree)")
     p.add_argument("--direction", choices=["right", "left"], default="right")
@@ -358,6 +477,10 @@ def _executar(args: argparse.Namespace) -> int:
         ngramas_rede.validar_opcoes(args.n, args.indice)
     prepared = Path(args.prepared)
     out_dir = prepared / "extras"
+    if args.what == "corpus_colorido":
+        # lê os CSV antes de criar a pasta: sem a CHD, nada é gravado
+        do_corpus_colorido(prepared, out_dir)
+        return 0
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if args.what == "wordcloud":
