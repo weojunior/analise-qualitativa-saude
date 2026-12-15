@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -1401,3 +1402,72 @@ def test_main_exports_keep_console(
     assert "simi_graph.net" not in out
     assert not {k for k in _read_comparison(simi)
                 if "pajek" in k or "graphml" in k}
+
+
+# ------------------------------------------- janela de ponta a ponta (texto)
+#: Léxico sintético do estado do lema (tests/fixtures/lema): faum (nom, ativa)
+#: e fadois (pre, suplementar) são do mesmo lema, lemaum.
+LEMMA_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "lema"
+#: Dois documentos de frases curtas. faum aparece antes de fadois, então o
+#: lemaum é ativo (RN-11) e fadois entra na sequência como lemaum. Com
+#: --uce-size 3, cada documento vira três UCEs. As demais formas ficam fora do
+#: léxico e são ativas, com lema igual à forma.
+WINDOW_DOCUMENTS = {
+    "doc1.txt": ("faum gato zebu. casa fadois gato. zebu casa gato. "
+                 "fadois zebu casa. gato casa zebu. zebu gato fadois.\n"),
+    "doc2.txt": ("casa zebu gato. fadois casa zebu. gato fadois casa. "
+                 "zebu gato casa. casa gato zebu. gato zebu fadois.\n"),
+}
+#: Contagem por janela de 1 posição, refeita à mão sobre as seis UCEs.
+#: Sequência em ordem alfabética, lemaum suplementar (sem o estado do lema)
+#: ou o --uce-size padrão (duas UCEs) dariam outros números.
+WINDOW_TEXT_WEIGHTS = {
+    frozenset(("casa", "gato")): 5.0, frozenset(("casa", "lemaum")): 3.0,
+    frozenset(("casa", "zebu")): 6.0, frozenset(("gato", "lemaum")): 5.0,
+    frozenset(("gato", "zebu")): 7.0, frozenset(("lemaum", "zebu")): 2.0,
+}
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_window_counts_pairs_from_prepared_text(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-22 RN-11 Do texto à aresta: ordem, estado do lema e --uce-size.
+
+    O corpus é preparado com --uce-size 3, e a janela relê a mesma
+    sequência: na ordem do texto, com fadois no lema ativo de faum e com o
+    corte em UCEs da preparação.
+    """
+    # Arrange
+    import run_prepare
+    from labiialex_pipeline import rscript
+
+    dictionary = tmp_path / "dicionario"
+    dictionary.mkdir()
+    for name in ("lexique_pt.txt", "key.cfg"):
+        shutil.copy(LEMMA_FIXTURE / name, dictionary / name)
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    for name, text in WINDOW_DOCUMENTS.items():
+        (corpus / name).write_text(text, encoding="utf-8")
+    prepared = tmp_path / "saida"
+    monkeypatch.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
+    monkeypatch.setattr(sys, "argv", [
+        "run_prepare.py", "--corpus", str(corpus), "--out", str(prepared),
+        "--dictionaries", str(dictionary), "--uce-size", "3",
+        "--min-freq", "1"])
+    assert run_prepare.main() == 0
+    monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
+    monkeypatch.setattr(sys, "argv", [
+        "run_simi.py", "--prepared", str(prepared), "--janela", "1",
+        "--grafo", "completo"])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    edges = pd.read_csv(prepared / "simi" / "simi_edges.csv", sep=";")
+    weights = {frozenset((i, j)): w for i, j, w in
+               zip(edges["forma_i"], edges["forma_j"], edges["peso"])}
+    assert code == 0
+    assert weights == WINDOW_TEXT_WEIGHTS
