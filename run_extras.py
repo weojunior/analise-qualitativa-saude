@@ -13,6 +13,8 @@ Uso:
                                                 (requer a Parte 2, fora do run_all)
     python run_extras.py --prepared OUT_DIR --what associacoes \
         --query termo1,termo2 --top 30 --min-freq 2      (fora do run_all)
+    python run_extras.py --prepared OUT_DIR --what expressoes \
+        --top 30 --min-freq 2                   (fora do run_all)
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline import (  # noqa: E402
     associacoes,
     corpus_colorido,
+    expressoes,
     extras,
     manifesto,
     ngramas_rede,
@@ -63,7 +66,9 @@ from labiialex_pipeline.errors import (  # noqa: E402
 )
 
 #: Subcomandos que carregam o dicionário. Os outros leem só a matriz da preparação.
-LEEM_O_DICIONARIO = ("ngrams", "wordtree", "yake", "ngram_net", "associacoes")
+LEEM_O_DICIONARIO = (
+    "ngrams", "wordtree", "yake", "ngram_net", "associacoes", "expressoes",
+)
 #: Com menos de 2 colunas a figura do heatmap fica mais estreita que o título.
 HEATMAP_MIN_COLUMNS = 2
 #: Semente da nuvem: fixa a posição e a cor das palavras, e a imagem se repete.
@@ -73,11 +78,14 @@ WORDCLOUD_RANDOM_STATE = 0
 OPCOES_DA_REDE_NGRAMAS = ("indice", "min_freq")
 #: Opções que só as associações por G2 usam, fora do manifesto dos outros.
 OPCOES_DAS_ASSOCIACOES = ("min_freq",)
+#: Opções que só os candidatos a expressão usam, fora do manifesto dos outros.
+OPCOES_DAS_EXPRESSOES = ("min_freq",)
 #: Opções próprias de cada subcomando. As que aparecem aqui ficam fora do
 #: manifesto dos subcomandos que não as listam.
 OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
     "ngram_net": OPCOES_DA_REDE_NGRAMAS,
     "associacoes": OPCOES_DAS_ASSOCIACOES,
+    "expressoes": OPCOES_DAS_EXPRESSOES,
 }
 #: Índice padrão da rede de n-gramas: a contagem, que vale para n = 2 e 3.
 INDICE_PADRAO_DA_REDE = "frequencia"
@@ -105,6 +113,8 @@ COLUNA_DA_CLASSE = "classe_py"
 PREFIXO_DAS_ASSOCIACOES = "associacoes"
 #: Colocados de cada foco mostrados no console.
 COLOCADOS_NO_CONSOLE = 10
+#: Nome dos arquivos dos candidatos a expressão (CSV, TXT e manifesto).
+NOME_DAS_EXPRESSOES = "expressoes_candidatas"
 
 
 def _load(prepared: Path):
@@ -584,6 +594,74 @@ def do_associacoes(
     return [Path(nome).stem for nome in nomes]
 
 
+def _uces_de_superficie(
+    ucis, processor: Preprocessor, info: dict,
+) -> list[list[tuple[str, bool]]]:
+    """(token, ativo) de cada UCE, com as formas de superfície do texto.
+
+    Args:
+        ucis: documentos do corpus.
+        processor: pré-processador com o estado dos lemas.
+        info: conteúdo do ``prepared.json``.
+
+    Returns:
+        Os ``Uce.tokens`` de cada UCE, na ordem do texto, com o
+        ``is_active`` de cada um.
+    """
+    return [[(token, processor.is_active(token)) for token in uce.tokens]
+            for uce in _segment(ucis, processor, info)]
+
+
+def do_expressoes(
+    out_dir: Path, processor: Preprocessor, ucis, info: dict,
+    top: int, min_freq: int,
+) -> None:
+    """Grava os candidatos a expressão multipalavra (RN-29).
+
+    Relê o corpus e o dicionário como o ``do_ngrams``. Tudo é calculado antes
+    de criar a pasta ``extras``. O console mostra os caminhos e as contagens,
+    nunca um candidato nem texto de UCE.
+
+    Args:
+        out_dir: pasta ``extras``.
+        processor: pré-processador com o estado dos lemas.
+        ucis: documentos do corpus.
+        info: conteúdo do ``prepared.json``.
+        top: K, candidatos de cada tamanho.
+        min_freq: frequência mínima do n-grama.
+
+    Raises:
+        NgramaError: K ou frequência mínima inválidos.
+    """
+    uces = _uces_de_superficie(ucis, processor, info)
+    por_tamanho = {
+        n: expressoes.selecionar_candidatos(
+            expressoes.associar_candidatos(uces, n), top, min_freq)
+        for n in expressoes.TAMANHOS_DOS_CANDIDATOS
+    }
+    selecionados = [c for n in expressoes.TAMANHOS_DOS_CANDIDATOS
+                    for c in por_tamanho[n]]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = out_dir / f"{NOME_DAS_EXPRESSOES}.csv"
+    txt_path = out_dir / f"{NOME_DAS_EXPRESSOES}.txt"
+    csv_path.write_text(
+        "\n".join(expressoes.linhas_do_csv(selecionados)) + "\n",
+        encoding="utf-8", newline="\n")
+    linhas_txt = expressoes.linhas_do_txt(selecionados)
+    txt_path.write_text("".join(f"{linha}\n" for linha in linhas_txt),
+                        encoding="utf-8", newline="\n")
+    contagens = " e ".join(f"{len(por_tamanho[n])} {NOMES_DOS_NGRAMAS[n]}"
+                           for n in expressoes.TAMANHOS_DOS_CANDIDATOS)
+    print(f"Candidatos a expressão -> {csv_path} e {txt_path}")
+    print(f"  {contagens}, frequência mínima {min_freq}, até {top} de cada")
+    if not selecionados:
+        print(f">>> AVISO: nenhum candidato chega à frequência mínima "
+              f"{min_freq}; o CSV saiu só com o cabeçalho e o TXT vazio.")
+    print(">>> AVISO: os candidatos são vocabulário do corpus e podem trazer "
+          "nome próprio que escapou da anonimização. Revise a lista antes de "
+          "usá-la no --expressions.")
+
+
 def _variante(args: argparse.Namespace) -> str:
     """Nomeia a chamada do extras, para o manifesto não sobrescrever outro.
 
@@ -593,7 +671,8 @@ def _variante(args: argparse.Namespace) -> str:
     Returns:
         O subcomando, com o n nos n-gramas e no YAKE e com o termo em NFC e a
         direção na árvore de palavras, como no nome do arquivo da árvore. As
-        associações nomeiam o manifesto pelo foco (``do_associacoes``).
+        associações nomeiam o manifesto pelo foco (``do_associacoes``), e os
+        candidatos a expressão pelo nome do CSV e do TXT.
     """
     if args.what in ("ngrams", "yake"):
         return f"{args.what}_n{args.n}"
@@ -601,6 +680,8 @@ def _variante(args: argparse.Namespace) -> str:
         return _nome_da_rede_ngramas(args.n, args.indice)
     if args.what == "wordtree":
         return f"wordtree_{query_file_stem(args.query)}_{args.direction}"
+    if args.what == "expressoes":
+        return NOME_DAS_EXPRESSOES
     return args.what
 
 
@@ -609,7 +690,8 @@ def main() -> int:
     p.add_argument("--prepared", required=True)
     p.add_argument("--what", required=True,
                    choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
-                            "ngram_net", "corpus_colorido", "associacoes"])
+                            "ngram_net", "corpus_colorido", "associacoes",
+                            "expressoes"])
     p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
     p.add_argument("--query", default="",
                    help="palavra-chave (wordtree); de 1 a 6 termos separados "
@@ -618,14 +700,16 @@ def main() -> int:
     p.add_argument("--depth", type=positive_int, default=2)
     p.add_argument("--top", type=positive_int, default=30,
                    help="formas no heatmap; n-gramas na rede (ngram_net); "
-                        "colocados por foco (associacoes)")
+                        "colocados por foco (associacoes); candidatos de "
+                        "cada tamanho (expressoes)")
     p.add_argument("--indice", choices=list(ngramas_rede.INDICES_DA_REDE),
                    default=INDICE_PADRAO_DA_REDE,
                    help="índice da rede de n-gramas (g2 só com --n 2)")
     p.add_argument("--min-freq", type=positive_int,
                    default=ngramas_rede.MIN_FREQ_PADRAO,
                    help="frequência mínima do n-grama na rede (ngram_net); "
-                        "mínimo de UCEs do colocado (associacoes)")
+                        "mínimo de UCEs do colocado (associacoes); "
+                        "frequência mínima do candidato (expressoes)")
     args = p.parse_args()
 
     try:
@@ -704,6 +788,11 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         # calcula tudo antes de criar a pasta: com erro, nada é gravado
         return 0, do_associacoes(prepared, out_dir, args.query, args.top,
                                  args.min_freq)
+    if args.what == "expressoes":
+        # relê o corpus e calcula antes de criar a pasta
+        info, processor, ucis = _load(prepared)
+        do_expressoes(out_dir, processor, ucis, info, args.top, args.min_freq)
+        return 0, [_variante(args)]
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if args.what == "wordcloud":

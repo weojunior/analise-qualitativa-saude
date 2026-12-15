@@ -21,6 +21,7 @@ from matplotlib.figure import Figure
 
 import run_extras
 from labiialex_pipeline.corpus import Uce
+from labiialex_pipeline.preprocess import PreprocessConfig
 
 #: Guarda o ``plt.close`` verdadeiro, para fechar as figuras capturadas.
 _REAL_CLOSE = plt.close
@@ -1340,3 +1341,235 @@ def test_parametros_do_manifesto_of_other_extras_skip_associacoes_options(
     # Assert
     assert set(parametros) == {"prepared", "what", "n", "query", "direction",
                                "depth", "top"}
+
+
+# ------------------------------------------------------- candidatos a expressão
+
+#: Arquivos dos candidatos a expressão, na pasta ``extras``.
+CSV_DAS_EXPRESSOES = "expressoes_candidatas.csv"
+TXT_DAS_EXPRESSOES = "expressoes_candidatas.txt"
+
+
+def _esperado_das_expressoes(
+    preparada: Path, top: int, min_freq: int,
+) -> tuple[str, str]:
+    """CSV e TXT que a função pura dá sobre as UCEs relidas da preparação."""
+    info, processor, ucis = run_extras._load(preparada)
+    uces = [[(t, processor.is_active(t)) for t in uce.tokens]
+            for uce in run_extras._segment(ucis, processor, info)]
+    selecionados = [
+        candidato
+        for n in run_extras.expressoes.TAMANHOS_DOS_CANDIDATOS
+        for candidato in run_extras.expressoes.selecionar_candidatos(
+            run_extras.expressoes.associar_candidatos(uces, n), top, min_freq)
+    ]
+    csv_texto = "\n".join(run_extras.expressoes.linhas_do_csv(selecionados)) + "\n"
+    linhas_txt = run_extras.expressoes.linhas_do_txt(selecionados)
+    txt_texto = "\n".join(linhas_txt) + "\n" if linhas_txt else ""
+    return csv_texto, txt_texto
+
+
+def _manifesto_das_expressoes(preparada: Path) -> Path:
+    """Manifesto dos candidatos, com o mesmo nome dos arquivos."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "expressoes_candidatas")
+
+
+def test_main_expressoes_writes_csv_txt_and_manifest(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    csv_esperado, txt_esperado = _esperado_das_expressoes(preparada, 30, 2)
+    assert code == 0
+    assert (extras_dir / CSV_DAS_EXPRESSOES).read_text(
+        encoding="utf-8") == csv_esperado
+    assert (extras_dir / TXT_DAS_EXPRESSOES).read_text(
+        encoding="utf-8") == txt_esperado
+    assert _manifesto_das_expressoes(preparada).is_file()
+    assert sorted(p.name for p in extras_dir.glob("manifesto_extras_*")) == [
+        "manifesto_extras_expressoes_candidatas.json"]
+    assert not list(extras_dir.glob("*.png"))
+
+
+def test_main_expressoes_csv_has_both_sizes_in_order_and_active_borders(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    caminho = preparada / "extras" / CSV_DAS_EXPRESSOES
+    linhas = _ler_tabela(caminho)
+    assert caminho.read_text(encoding="utf-8").splitlines()[0] == (
+        "expressao;n;frequencia;n_uce;pmi;g2")
+    tamanhos = [int(linha["n"]) for linha in linhas]
+    assert tamanhos == sorted(tamanhos) and set(tamanhos) == {2, 3}
+    for n in (2, 3):
+        do_tamanho = [linha for linha in linhas if linha["n"] == str(n)]
+        chaves = [(-int(linha["frequencia"]), -int(linha["n_uce"]),
+                   linha["expressao"]) for linha in do_tamanho]
+        assert chaves == sorted(chaves)
+        assert all(len(linha["expressao"].split(" ")) == n for linha in do_tamanho)
+        assert all(int(linha["frequencia"]) >= 2 for linha in do_tamanho)
+    assert all(linha["g2"] == "" for linha in linhas if linha["n"] == "3")
+    assert all(linha["g2"] != "" for linha in linhas if linha["n"] == "2")
+
+
+def test_main_expressoes_txt_reloads_as_the_csv_expressions(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """O .txt relido pelo load_expressions dá as expressões do CSV."""
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    expressoes = [linha["expressao"]
+                  for linha in _ler_tabela(extras_dir / CSV_DAS_EXPRESSOES)]
+    relidas = PreprocessConfig.load_expressions(
+        extras_dir / TXT_DAS_EXPRESSOES)
+    assert expressoes
+    assert [" ".join(partes) for partes in relidas] == expressoes
+
+
+def test_main_expressoes_applies_top_and_min_freq(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "expressoes", "--top", "3", "--min-freq", "3")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    linhas = _ler_tabela(extras_dir / CSV_DAS_EXPRESSOES)
+    csv_esperado, txt_esperado = _esperado_das_expressoes(preparada, 3, 3)
+    assert code == 0
+    assert all(int(linha["frequencia"]) >= 3 for linha in linhas)
+    assert sum(linha["n"] == "2" for linha in linhas) <= 3
+    assert sum(linha["n"] == "3" for linha in linhas) <= 3
+    assert (extras_dir / CSV_DAS_EXPRESSOES).read_text(
+        encoding="utf-8") == csv_esperado
+    assert (extras_dir / TXT_DAS_EXPRESSOES).read_text(
+        encoding="utf-8") == txt_esperado
+
+
+def test_main_expressoes_study_expression_arrives_fused_and_is_not_a_candidate(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange: o primeiro bigrama de uma rodada vira expressão do estudo
+    rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+    primeiro = next(linha["expressao"] for linha in _ler_tabela(
+        preparada / "extras" / CSV_DAS_EXPRESSOES) if linha["n"] == "2")
+    expressoes = preparada / "expressoes.txt"
+    expressoes.write_text(f"{primeiro}\n", encoding="utf-8")
+    info_path = preparada / "prepared.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    info["preprocess"]["expressions"] = str(expressoes)
+    info_path.write_text(json.dumps(info), encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    linhas = _ler_tabela(preparada / "extras" / CSV_DAS_EXPRESSOES)
+    assert code == 0
+    assert not any(primeiro in linha["expressao"] for linha in linhas)
+
+
+def test_main_expressoes_without_candidates_writes_header_and_warns(
+    preparada: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "expressoes", "--min-freq", "100000")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    console = capsys.readouterr().out
+    assert code == 0
+    assert (extras_dir / CSV_DAS_EXPRESSOES).read_text(encoding="utf-8") == (
+        "expressao;n;frequencia;n_uce;pmi;g2\n")
+    assert (extras_dir / TXT_DAS_EXPRESSOES).read_text(encoding="utf-8") == ""
+    assert ">>> AVISO: nenhum candidato" in console
+
+
+def test_main_expressoes_console_shows_only_counts(
+    preparada: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
+) -> None:
+    """O console não mostra texto de UCE nem os candidatos, só contagens."""
+    # Arrange
+    textos = [linha["texto"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    console = capsys.readouterr()
+    saida = console.out + console.err
+    expressoes = [linha["expressao"] for linha in _ler_tabela(
+        preparada / "extras" / CSV_DAS_EXPRESSOES)]
+    assert code == 0
+    assert expressoes
+    assert not any(texto in saida for texto in textos)
+    assert not any(expressao in saida for expressao in expressoes)
+    bigramas = sum(len(e.split(" ")) == 2 for e in expressoes)
+    assert f"{bigramas} bigramas" in saida
+    assert f"{len(expressoes) - bigramas} trigramas" in saida
+
+
+def test_main_expressoes_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes no CSV e no TXT."""
+    # Arrange
+    argumentos = ("--prepared", str(preparada), "--what", "expressoes")
+    rodar(run_extras, *argumentos)
+    extras_dir = preparada / "extras"
+    primeira = {p.name: p.read_bytes()
+                for p in extras_dir.glob("expressoes_candidatas.*")}
+
+    # Act
+    code = rodar(run_extras, *argumentos)
+
+    # Assert
+    segunda = {p.name: p.read_bytes()
+               for p in extras_dir.glob("expressoes_candidatas.*")}
+    assert code == 0
+    assert sorted(segunda) == [CSV_DAS_EXPRESSOES, TXT_DAS_EXPRESSOES]
+    assert segunda == primeira
+
+
+def test_main_expressoes_manifest_reads_dictionary_and_keeps_min_freq(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "expressoes", "--top", "5", "--min-freq", "3")
+
+    # Assert
+    manifesto = json.loads(_manifesto_das_expressoes(preparada)
+                           .read_text(encoding="utf-8"))
+    assert code == 0
+    assert "expressoes" in run_extras.LEEM_O_DICIONARIO
+    assert manifesto["dicionario"]["fonte"] == "em uso"
+    assert manifesto["parametros"]["top"] == 5
+    assert manifesto["parametros"]["min_freq"] == 3
+    assert "indice" not in manifesto["parametros"]
+
+
+def test_parametros_do_manifesto_of_expressoes_keep_min_freq_only() -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="expressoes", n=2, query="", direction="right",
+        depth=2, top=30, indice="frequencia", min_freq=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "min_freq"}
