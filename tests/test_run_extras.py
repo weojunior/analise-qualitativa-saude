@@ -857,3 +857,70 @@ def test_main_corpus_colorido_shows_uci_variables_without_counts(
     variaveis = _reler(preparada).variaveis
     assert variaveis == list(esperado.values())
     assert all(v and "n_tokens" not in v and "n_active" not in v for v in variaveis)
+
+
+def _avisos(saida: str) -> list[str]:
+    """Linhas ``>>> AVISO`` do console."""
+    return [linha for linha in saida.splitlines() if linha.startswith(">>> AVISO")]
+
+
+def test_main_corpus_colorido_without_mismatch_gives_no_preparation_warning(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    assert not any("outra preparação" in a for a in _avisos(capsys.readouterr().out))
+
+
+def test_main_corpus_colorido_warns_count_of_chd_uces_missing_from_meta(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-27 UCE do chd_classes ausente do uce_meta dá aviso só com o número."""
+    # Arrange
+    caminho = preparada / "chd" / "chd_classes.csv"
+    linhas = caminho.read_text(encoding="utf-8").splitlines()
+    estranhas = [linhas[1].replace(linhas[1].split(";")[0], f"ZZZ{i}__uce0000", 1)
+                 for i in range(2)]
+    caminho.write_text("\n".join([*linhas, *estranhas]) + "\n", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert any("fora do uce_meta.csv: 2." in a for a in _avisos(saida))
+    assert "ZZZ0" not in saida
+    assert (preparada / "extras" / "corpus_colorido.html").is_file()
+
+
+def test_main_corpus_colorido_warns_count_of_uces_with_other_n_tokens(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-27 n_tokens diferente entre chd_classes e uce_meta dá aviso e segue."""
+    # Arrange: três UCEs do uce_meta ganham outro n_tokens
+    caminho = preparada / "uce_meta.csv"
+    cabecalho, *linhas = caminho.read_text(encoding="utf-8").splitlines()
+    coluna = cabecalho.split(";").index("n_tokens")
+    for k in range(3):
+        campos = linhas[k].split(";")
+        campos[coluna] = str(int(campos[coluna]) + 1)
+        linhas[k] = ";".join(campos)
+    caminho.write_text("\n".join([cabecalho, *linhas]) + "\n", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert any("n_tokens diferente" in a and ": 3." in a for a in _avisos(saida))
+    assert (preparada / "extras" / "corpus_colorido.html").is_file()
+
