@@ -522,7 +522,7 @@ def _arquivo_das_associacoes(foco: str) -> str:
 
 def do_associacoes(
     prepared: Path, out_dir: Path, query: str, top: int, min_freq: int,
-) -> None:
+) -> list[str]:
     """Grava as associações por G2 de cada foco (RN-28).
 
     Lê o dicionário só para resolver os termos e a matriz do ``dtm.csv``, sem
@@ -536,6 +536,10 @@ def do_associacoes(
         query: o ``--query``, de 1 a 6 termos separados por vírgula.
         top: K, colocados por foco.
         min_freq: mínimo de UCEs com o colocado.
+
+    Returns:
+        A variante do manifesto de cada foco, igual ao nome do CSV sem a
+        extensão (``associacoes_<nome seguro do foco>``), na ordem dos focos.
 
     Raises:
         ConfigError: consulta sem termo, com mais de 6, sem termo na matriz
@@ -576,6 +580,7 @@ def do_associacoes(
                   f"mínima {min_freq}; o CSV saiu só com o cabeçalho.")
         for a in lista[:COLOCADOS_NO_CONSOLE]:
             print(f"  {a.g2:10.4f} {a.sinal}  {a.colocado}")
+    return [Path(nome).stem for nome in nomes]
 
 
 def _variante(args: argparse.Namespace) -> str:
@@ -585,9 +590,9 @@ def _variante(args: argparse.Namespace) -> str:
         args: argumentos da linha de comando.
 
     Returns:
-        O subcomando, com o n nos n-gramas e no YAKE, com o termo em NFC e a
-        direção na árvore de palavras, como no nome do arquivo da árvore, e
-        com a consulta em NFC nas associações.
+        O subcomando, com o n nos n-gramas e no YAKE e com o termo em NFC e a
+        direção na árvore de palavras, como no nome do arquivo da árvore. As
+        associações nomeiam o manifesto pelo foco (``do_associacoes``).
     """
     if args.what in ("ngrams", "yake"):
         return f"{args.what}_n{args.n}"
@@ -595,8 +600,6 @@ def _variante(args: argparse.Namespace) -> str:
         return _nome_da_rede_ngramas(args.n, args.indice)
     if args.what == "wordtree":
         return f"wordtree_{query_file_stem(args.query)}_{args.direction}"
-    if args.what == "associacoes":
-        return f"{PREFIXO_DAS_ASSOCIACOES}_{query_file_stem(args.query)}"
     return args.what
 
 
@@ -625,18 +628,37 @@ def main() -> int:
     args = p.parse_args()
 
     try:
-        codigo = _executar(args)
+        codigo, variantes = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
-        codigo, linhas = manifesto.registrar_etapa_cli(
+        codigo = _registrar_manifestos(args, variantes)
+    return codigo
+
+
+def _registrar_manifestos(args: argparse.Namespace, variantes: list[str]) -> int:
+    """Grava um manifesto por variante e mostra os avisos uma vez só.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+        variantes: nome de cada manifesto. As associações gravam um por foco.
+
+    Returns:
+        0, ou o código da primeira falha ao gravar um manifesto.
+    """
+    codigo, mostradas = 0, set()
+    for variante in variantes:
+        codigo_desta, linhas = manifesto.registrar_etapa_cli(
             "extras", _parametros_do_manifesto(args), Path(args.prepared),
-            variante=_variante(args),
+            variante=variante,
             le_dicionario=args.what in LEEM_O_DICIONARIO,
         )
+        codigo = codigo or codigo_desta
         for linha in linhas:
-            print(linha)
+            if linha not in mostradas:
+                mostradas.add(linha)
+                print(linha)
     return codigo
 
 
@@ -657,14 +679,16 @@ def _parametros_do_manifesto(args: argparse.Namespace) -> dict[str, object]:
             if chave not in proprias or chave in desta}
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Roda a análise complementar pedida.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e a variante de cada manifesto a gravar.
+        O manifesto só é gravado com código 0. As associações têm um
+        manifesto por foco, com o nome do CSV, e os outros subcomandos um só.
     """
     if args.what == "ngram_net":
         # erro de uso para antes de ler o dicionário e de gravar
@@ -677,11 +701,11 @@ def _executar(args: argparse.Namespace) -> int:
     if args.what == "corpus_colorido":
         # lê os CSV antes de criar a pasta: sem a CHD, nada é gravado
         do_corpus_colorido(prepared, out_dir)
-        return 0
+        return 0, [_variante(args)]
     if args.what == "associacoes":
         # calcula tudo antes de criar a pasta: com erro, nada é gravado
-        do_associacoes(prepared, out_dir, args.query, args.top, args.min_freq)
-        return 0
+        return 0, do_associacoes(prepared, out_dir, args.query, args.top,
+                                 args.min_freq)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if args.what == "wordcloud":
@@ -694,7 +718,8 @@ def _executar(args: argparse.Namespace) -> int:
             do_ngrams(prepared, out_dir, processor, ucis, info, args.n)
         elif args.what == "wordtree":
             if not args.query:
-                print("Informe --query para a árvore de palavras."); return 2
+                print("Informe --query para a árvore de palavras.")
+                return 2, []
             do_wordtree(prepared, out_dir, processor, ucis, args.query,
                         args.direction, args.depth)
         elif args.what == "yake":
@@ -702,7 +727,7 @@ def _executar(args: argparse.Namespace) -> int:
         elif args.what == "ngram_net":
             do_ngram_net(prepared, out_dir, processor, ucis, info, args.n,
                          args.indice, args.top, args.min_freq)
-    return 0
+    return 0, [_variante(args)]
 
 
 if __name__ == "__main__":

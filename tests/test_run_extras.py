@@ -975,11 +975,10 @@ def test_main_corpus_colorido_writes_lf_line_endings_on_any_platform(
 FOCOS_DO_SYNTH = ("comida", "criança")
 
 
-def _manifesto_das_associacoes(preparada: Path, consulta: str) -> Path:
-    """Caminho do manifesto das associações para a consulta dada."""
+def _manifesto_do_foco(preparada: Path, nome: str) -> Path:
+    """Manifesto do foco de nome seguro ``nome``, o mesmo do CSV."""
     return preparada / run_extras.manifesto.caminho_relativo_manifesto(
-        "extras", run_extras._variante(run_extras.argparse.Namespace(
-            what="associacoes", query=consulta)))
+        "extras", f"associacoes_{nome}")
 
 
 def _esperado_das_associacoes(
@@ -1018,7 +1017,8 @@ def test_main_associacoes_writes_one_csv_per_focus_and_manifest(
     for foco, nome in zip(FOCOS_DO_SYNTH, ("comida", "crianca")):
         assert (extras_dir / f"associacoes_{nome}.csv").read_text(
             encoding="utf-8") == _esperado_das_associacoes(preparada, foco, 30, 2)
-    assert _manifesto_das_associacoes(preparada, ",".join(FOCOS_DO_SYNTH)).is_file()
+    assert _manifesto_do_foco(preparada, "comida").is_file()
+    assert _manifesto_do_foco(preparada, "crianca").is_file()
     assert not list(extras_dir.glob("*.png"))
 
 
@@ -1128,8 +1128,7 @@ def test_main_associacoes_without_any_term_in_matrix_prints_error_and_returns_2(
     assert saida.err.startswith("ERRO:")
     assert "matriz" in saida.err
     assert not (preparada / "extras").exists()
-    assert not _manifesto_das_associacoes(
-        preparada, "palavrainexistente,outrainexistente").exists()
+    assert not list(preparada.rglob("manifesto_extras_associacoes*"))
 
 
 @pytest.mark.parametrize(
@@ -1236,7 +1235,7 @@ def test_main_associacoes_reads_dictionary_but_not_corpus(
 
     # Assert
     console = capsys.readouterr()
-    manifesto = json.loads(_manifesto_das_associacoes(preparada, "comida")
+    manifesto = json.loads(_manifesto_do_foco(preparada, "comida")
                            .read_text(encoding="utf-8"))
     assert code == 0
     assert "associacoes" in run_extras.LEEM_O_DICIONARIO
@@ -1244,12 +1243,28 @@ def test_main_associacoes_reads_dictionary_but_not_corpus(
     assert not any(texto in console.out + console.err for texto in textos)
 
 
-def test_variante_of_associacoes_carries_the_query() -> None:
-    # Arrange
-    args = run_extras.argparse.Namespace(what="associacoes", query="comida, dor")
+def test_main_associacoes_manifest_follows_the_csv_of_each_focus(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-28 O manifesto do foco traz os parâmetros do CSV que está no disco."""
+    # Arrange: a primeira chamada grava comida com o --top padrão
+    rodar(run_extras, "--prepared", str(preparada), "--what", "associacoes",
+          "--query", "comida")
 
-    # Act / Assert
-    assert run_extras._variante(args) == "associacoes_comida_dor"
+    # Act: a segunda regrava comida com --top 4
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida,criança", "--top", "4")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    manifesto = json.loads(_manifesto_do_foco(preparada, "comida")
+                           .read_text(encoding="utf-8"))
+    assert code == 0
+    assert len(_ler_tabela(extras_dir / "associacoes_comida.csv")) == 4
+    assert manifesto["parametros"]["top"] == 4
+    assert sorted(p.name for p in extras_dir.glob("manifesto_extras_associacoes*")
+                  ) == ["manifesto_extras_associacoes_comida.json",
+                        "manifesto_extras_associacoes_crianca.json"]
 
 
 def test_parametros_do_manifesto_of_associacoes_keep_min_freq_only() -> None:
