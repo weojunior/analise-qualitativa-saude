@@ -1,4 +1,5 @@
-# Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18, RN-19, RN-20, RN-21
+# Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18, RN-19, RN-20, RN-21,
+# RN-22, RN-23
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -1022,3 +1023,115 @@ def test_build_report_emotions_without_json_shows_only_the_figures(
     # Assert
     secao = html.split("<h2>7. Emoções")[1].split("<h2>")[0]
     assert "por ocorrência" not in secao
+
+
+# ------------------------------------------------------- janela e centralidades
+def test_build_report_shows_window_option(tmp_path: Path) -> None:
+    """RN-22 A janela aparece nas opções da similitude."""
+    # Arrange
+    comparison = {**_louvain_comparison(0.5, 1.0, 20), "janela": 3}
+
+    # Act
+    section = _simi_section(tmp_path, SIMI_NODES, comparison)
+
+    # Assert
+    assert ("<p class='muted'>Opções da similitude: janela de 3 posições.</p>"
+            in section)
+
+
+def test_build_report_warns_about_word_network_with_other_window(
+    tmp_path: Path,
+) -> None:
+    """RN-20 RN-22 Rede da palavra sem a janela da rede padrão ganha aviso."""
+    # Arrange: a rede padrão usou --janela 3, a da palavra não
+    summary = {"forma": "ação", "n_vizinhos": 1, "grau": 1, "forca": 2.0,
+               "vizinhos": [{"forma": "sonda", "peso": 2.0}], "aviso": None}
+    comparison = {**_louvain_comparison(0.5, 1.0, 20), "n_forms": 2,
+                  "janela": 3}
+
+    # Act
+    section = _word_section(tmp_path, summary, comparison)
+
+    # Assert
+    assert ("<p class='warn'>Aviso: a rede da palavra é de outra rodada, com "
+            "opções diferentes das da rede padrão (janela).</p>" in section)
+
+
+def test_build_report_shows_window_of_word_network(tmp_path: Path) -> None:
+    """RN-20 RN-22 A janela da rede da palavra entra nas opções dela."""
+    # Arrange
+    summary = {"forma": "ação", "janela": 3, "n_vizinhos": 1, "grau": 1,
+               "forca": 2.0, "vizinhos": [{"forma": "sonda", "peso": 2.0}],
+               "aviso": None}
+    comparison = {**_louvain_comparison(0.5, 1.0, 20), "n_forms": 2,
+                  "janela": 3}
+
+    # Act
+    section = _word_section(tmp_path, summary, comparison)
+
+    # Assert
+    assert ("sem limiar, 2 formas selecionadas, janela de 3 posições.</p>"
+            in section)
+    assert "outra rodada" not in section
+
+
+#: Oito formas: cinco com intermediação positiva, uma abaixo do corte, uma com
+#: zero e uma vazia (isolada).
+CENTRALITIES = (
+    "forma;grau;forca;intermediacao;proximidade;autovetor\n"
+    "comida;3;5.0;0.25;0.6;1.0\n"
+    "sonda;2;3.0;0.5;0.75;0.8\n"
+    "febre;1;1.0;0.0;0.5;0.2\n"
+    "dieta;2;2.0;0.125;0.6;0.4\n"
+    "ação;2;2.0;0.5;0.6;0.4\n"
+    "agua;2;2.0;0.0625;0.6;0.4\n"
+    "leite;2;2.0;0.03125;0.6;0.4\n"
+    "solo;0;0.0;;;0.0\n"
+)
+
+
+def _centralities_section(out_dir: Path, centralities: str | None) -> str:
+    """Grava a pasta simi com as centralidades e devolve a seção 4."""
+    simi = out_dir / "simi"
+    simi.mkdir(parents=True)
+    if centralities is not None:
+        (simi / "simi_centralidades.csv").write_text(centralities,
+                                                     encoding="utf-8")
+    (simi / "simi_nodes.csv").write_text(SIMI_NODES, encoding="utf-8")
+    (simi / "simi_comparison.json").write_text(
+        json.dumps(_louvain_comparison(0.5, 1.0, 20)), encoding="utf-8")
+    html = report.build_report(out_dir).read_text(encoding="utf-8")
+    section = html.split("<h2>4. Análise de similitude</h2>", 1)[1]
+    return section.split("<p class='muted'>Gerado", 1)[0]
+
+
+def test_build_report_shows_five_forms_of_highest_betweenness(
+    tmp_path: Path,
+) -> None:
+    """RN-23 As cinco formas de maior intermediação, com o empate na ordem."""
+    # Act
+    section = _centralities_section(tmp_path, CENTRALITIES)
+
+    # Assert: sonda e ação empatam e ficam na ordem do arquivo
+    assert ("<p class='muted'>Formas de maior intermediação: sonda (0,5), "
+            "ação (0,5), comida (0,25), dieta (0,125), agua (0,0625).</p>"
+            in section)
+    assert "leite" not in section
+
+
+@pytest.mark.parametrize("centralities", [
+    None,
+    "forma;grau;forca;intermediacao;proximidade;autovetor\n"
+    "comida;1;2.0;;1.0;1.0\nsonda;1;2.0;;1.0;1.0\n",
+    "forma;grau;forca;intermediacao;proximidade;autovetor\n"
+    "comida;0;0.0;0.0;;1.0\nsonda;0;0.0;0.0;;1.0\nfebre;0;0.0;0.0;;1.0\n",
+], ids=["sem_arquivo", "duas_formas", "sem_arestas"])
+def test_build_report_without_positive_betweenness_has_no_line(
+    tmp_path: Path, centralities: str | None,
+) -> None:
+    """RN-23 Sem o arquivo ou sem intermediação positiva, a linha não sai."""
+    # Act
+    section = _centralities_section(tmp_path, centralities)
+
+    # Assert
+    assert "intermediação" not in section
