@@ -686,6 +686,28 @@ def test_build_report_warns_about_word_network_of_another_run(
             in section)
 
 
+@pytest.mark.parametrize(("option", "value", "label"), [
+    ("grafo", "completo", "grafo"),
+    ("comunidades", "edge_betweenness", "comunidades"),
+])
+def test_build_report_warns_about_word_network_with_other_graph_or_communities(
+    tmp_path: Path, option: str, value: str, label: str,
+) -> None:
+    """RN-20 Grafo ou comunidades diferentes dos da rede padrão também avisam."""
+    # Arrange: a rede padrão mudou a opção, a da palavra ficou no padrão
+    summary = {"forma": "ação", "n_vizinhos": 1, "grau": 1, "forca": 2.0,
+               "vizinhos": [{"forma": "sonda", "peso": 2.0}], "aviso": None}
+    comparison = {**_louvain_comparison(0.5, 1.0, 20), "n_forms": 2,
+                  option: value}
+
+    # Act
+    section = _word_section(tmp_path, summary, comparison)
+
+    # Assert
+    assert ("<p class='warn'>Aviso: a rede da palavra é de outra rodada, com "
+            f"opções diferentes das da rede padrão ({label}).</p>" in section)
+
+
 def test_build_report_warns_about_word_network_of_another_top(
     tmp_path: Path,
 ) -> None:

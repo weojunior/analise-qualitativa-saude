@@ -114,6 +114,13 @@ def test_comparison_of_invalid_partitions_raises_similitude_error(
         sens.ari(a, b)
 
 
+def test_formas_estaveis_with_forms_of_other_size_raises_similitude_error() -> None:
+    """RN-21 A lista de formas precisa ter o tamanho das partições."""
+    # Act / Assert
+    with pytest.raises(SimilitudeError, match="formas"):
+        sens.formas_na_comunidade_pareada([0, 0, 1], [0, 1, 1], ["a", "b"])
+
+
 def test_modularidade_without_edges_is_nan() -> None:
     """RN-21 Sem peso total, a modularidade é indefinida (NaN), como no igraph."""
     # Act / Assert
