@@ -1,3 +1,4 @@
+# Requisitos: RN-29
 """Testes dos candidatos a expressão multipalavra (labiialex_pipeline/expressoes.py).
 
 A referência é o que o ``r/expressoes_reference.R`` calcula por laço explícito
@@ -98,7 +99,7 @@ def _candidato(
 
 
 def test_associar_candidatos_equals_r_reference_row_by_row() -> None:
-    """Expressão, contagens, pmi, g2 e borda iguais aos do R, na ordem do R."""
+    """RN-29 Expressão, contagens, pmi, g2 e borda iguais aos do R, na ordem do R."""
     # Arrange
     referencia = _referencia()
 
@@ -130,7 +131,7 @@ def test_associar_candidatos_total_is_count_of_ngram_positions(n: int) -> None:
 
 
 def test_associar_candidatos_matches_hand_computed_cases() -> None:
-    """Os três cálculos à mão do README do fixture."""
+    """RN-29 Os três cálculos à mão do README do fixture."""
     # Act
     por_expressao = {c.expressao: c for c in _todos()}
 
@@ -235,7 +236,7 @@ def test_quebrar_sequencias_breaks_at_tokens_without_letter_or_with_underscore(
 def test_ordenar_candidatos_follows_r_order_from_any_input_order(
     semente: int,
 ) -> None:
-    """A ordem não vem da entrada: frequência, n_uce e expressão decidem."""
+    """RN-29 A ordem não vem da entrada: frequência, n_uce e expressão decidem."""
     # Arrange
     candidatos = _todos()
     bigramas = [c for c in candidatos if c.n == 2]
@@ -276,7 +277,7 @@ def test_ordenar_candidatos_breaks_tie_by_expression_in_code_point_order() -> No
 
 
 def test_ordenar_candidatos_compares_expressions_in_nfc() -> None:
-    """Em NFD, "água" começaria por "a" e viria antes de "vento"."""
+    """RN-29 Em NFD, "água" começaria por "a" e viria antes de "vento"."""
     # Arrange
     nfd = unicodedata.normalize("NFD", "água limpa")
     entrada = [_candidato(nfd, 2, 2), _candidato("vento forte", 2, 2)]
@@ -414,7 +415,7 @@ def test_linhas_do_csv_without_candidates_is_only_the_header() -> None:
 
 
 def test_linhas_do_txt_reloads_as_the_same_expressions(tmp_path: Path) -> None:
-    """O .txt relido pelo load_expressions dá as mesmas expressões."""
+    """RN-29 O .txt relido pelo load_expressions dá as mesmas expressões."""
     # Arrange
     uces = _uces_do_fixture()
     selecionados = (selecionar_candidatos(associar_candidatos(uces, 2), 30, 2)

@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -1378,6 +1378,7 @@ def _manifesto_das_expressoes(preparada: Path) -> Path:
 def test_main_expressoes_writes_csv_txt_and_manifest(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
+    """RN-29 CSV e TXT iguais aos da função pura, e o manifesto de mesmo nome."""
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
 
@@ -1422,7 +1423,7 @@ def test_main_expressoes_csv_has_both_sizes_in_order_and_active_borders(
 def test_main_expressoes_txt_reloads_as_the_csv_expressions(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """O .txt relido pelo load_expressions dá as expressões do CSV."""
+    """RN-29 O .txt relido pelo load_expressions dá as expressões do CSV."""
     # Act
     rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
 
@@ -1500,7 +1501,7 @@ def test_main_expressoes_without_candidates_writes_header_and_warns(
 def test_main_expressoes_console_shows_only_counts(
     preparada: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """O console não mostra texto de UCE nem os candidatos, só contagens."""
+    """RN-29 O console não mostra texto de UCE nem os candidatos, só contagens."""
     # Arrange
     textos = [linha["texto"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
 
