@@ -33,6 +33,11 @@ from labiialex_pipeline.similitude import (  # noqa: E402
     COMMUNITY_ALGORITHM,
     EDGE_BETWEENNESS_ALGORITHM,
 )
+from labiialex_pipeline.similitude_palavra import PREFIXO_ARQUIVO  # noqa: E402
+from labiialex_pipeline.similitude_sensibilidade import (  # noqa: E402
+    ARQUIVO_FORMAS,
+    ARQUIVO_JSON,
+)
 
 CSS = """
 body{font-family:-apple-system,Helvetica,Arial,sans-serif;max-width:980px;margin:24px auto;
@@ -53,6 +58,13 @@ code{background:#f4f4f4;padding:1px 4px;border-radius:3px}
 EMPTY_TABLE_MSG = "Tabela sem linhas."
 #: Aviso no lugar do KWIC de um termo que não aparece no corpus.
 EMPTY_KWIC_MSG = "Nenhuma ocorrência do termo no corpus."
+#: Valor ausente (ARI indefinido entre partições triviais) nas tabelas.
+UNDEFINED_VALUE = "indefinido"
+#: Formas instáveis listadas na sensibilidade e vizinhos na rede da palavra.
+MAX_UNSTABLE_FORMS = 10
+MAX_WORD_NEIGHBORS = 20
+#: Casas decimais da fração por forma na lista das formas instáveis.
+STABILITY_DECIMALS = 2
 #: O que o modo do KWIC acrescenta ao título da seção (o lema é o padrão).
 KWIC_MODE_LABELS = {"lemma": "", "exact": " (forma exata)"}
 
@@ -114,6 +126,89 @@ def _simi_options(scmp: dict) -> str:
                      f"({', '.join(removed)})")
         parts.append(text)
     return ", ".join(parts)
+
+
+def _decimal_or_undefined(value: float | None) -> str:
+    """Número com vírgula decimal, ou ``UNDEFINED_VALUE`` para None."""
+    return UNDEFINED_VALUE if value is None else _decimal(value)
+
+
+def _simi_sensitivity(simi: Path) -> str:
+    """Sensibilidade das comunidades, a partir do simi_sensibilidade.json.
+
+    Args:
+        simi: pasta simi/ da saída.
+
+    Returns:
+        A subseção (tabela curta e formas instáveis no Louvain, ou a nota do
+        edge betweenness), ou texto vazio sem o arquivo (sem comunidades).
+    """
+    info = _read_json(simi / ARQUIVO_JSON)
+    if info is None:
+        return ""
+    parts = ["<h3>Sensibilidade das comunidades</h3>"]
+    if info.get("deterministico"):
+        parts.append("<p class='muted'>Edge betweenness é determinístico: a "
+                     "partição não depende de sorteio, e não há reinícios.</p>")
+        return "".join(parts)
+    table = pd.DataFrame([{
+        "reinícios iguais à escolhida": (f"{info['reinicios_iguais_a_escolhida']}"
+                                         f" de {info['n_reinicios']}"),
+        "NMI médio": _decimal_or_undefined(info.get("nmi_medio")),
+        "NMI mínimo": _decimal_or_undefined(info.get("nmi_minimo")),
+        "ARI médio": _decimal_or_undefined(info.get("ari_medio")),
+        "ARI mínimo": _decimal_or_undefined(info.get("ari_minimo")),
+    }])
+    parts.append("<p class='muted'>Cada reinício do Louvain comparado com a "
+                 "partição escolhida, que não muda.</p>")
+    parts.append(table.to_html(index=False, border=0))
+    forms_path = simi / ARQUIVO_FORMAS
+    if forms_path.exists():
+        forms = pd.read_csv(forms_path, sep=";")
+        unstable = forms[forms["fracao_mesma_comunidade"] < 1].sort_values(
+            "fracao_mesma_comunidade", kind="stable").head(MAX_UNSTABLE_FORMS)
+        if unstable.empty:
+            parts.append("<p class='muted'>Nenhuma forma muda de comunidade "
+                         "entre os reinícios.</p>")
+        else:
+            listed = ", ".join(
+                f"{html.escape(str(form), quote=False)} "
+                f"({_decimal(round(fraction, STABILITY_DECIMALS))})"
+                for form, fraction in zip(unstable["forma"],
+                                          unstable["fracao_mesma_comunidade"]))
+            parts.append("<p class='muted'>Formas que mudam de comunidade em "
+                         f"algum reinício: {listed}.</p>")
+    return "".join(parts)
+
+
+def _simi_word_networks(simi: Path) -> str:
+    """Redes de uma palavra pedidas pelo --palavra (simi_palavra_*.json).
+
+    Args:
+        simi: pasta simi/ da saída.
+
+    Returns:
+        Uma subseção por palavra, em ordem de nome de arquivo, ou texto vazio.
+    """
+    parts = []
+    for path in sorted(simi.glob(f"{PREFIXO_ARQUIVO}*.json")):
+        info = _read_json(path) or {}
+        form = html.escape(str(info.get("forma", "?")), quote=False)
+        parts.append(f"<h3>Rede da palavra '{form}'</h3>")
+        if info.get("aviso"):
+            warning = html.escape(info["aviso"], quote=False)
+            parts.append(f"<p class='warn'>Aviso: {warning}.</p>")
+            continue
+        parts.append(f"<p class='muted'>{info.get('n_vizinhos', 0)} vizinhos, "
+                     f"força {_decimal(info.get('forca', 0.0))}.</p>")
+        parts.append(_img(path.with_suffix(".png"), f"rede da palavra {form}"))
+        neighbors = pd.DataFrame(info.get("vizinhos", []))
+        if not neighbors.empty:
+            neighbors = neighbors.head(MAX_WORD_NEIGHBORS)
+            neighbors["peso"] = neighbors["peso"].map(_decimal)
+            neighbors.columns = ["vizinho", "peso"]
+            parts.append(neighbors.to_html(index=False, border=0))
+    return "".join(parts)
 
 
 def _percent(value: float) -> str:
@@ -309,6 +404,8 @@ def build_report(out_dir: Path) -> Path:
                 lambda s: ", ".join(s.head(10))).reset_index()
             comm.columns = ["comunidade", "formas (top)"]
             parts.append(comm.to_html(index=False, border=0))
+        parts.append(_simi_sensitivity(simi))     # só com comunidades
+        parts.append(_simi_word_networks(simi))   # só com --palavra
 
     # --- LDA ---
     lda = out_dir / "lda"

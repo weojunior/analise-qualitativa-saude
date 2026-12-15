@@ -1,4 +1,4 @@
-# Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18, RN-19
+# Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18, RN-19, RN-20, RN-21
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -514,6 +514,136 @@ def test_build_report_shows_ignored_threshold_warning(tmp_path: Path) -> None:
     # Assert
     assert "Opções da similitude: limiar 5.</p>" in section
     assert f"<p class='warn'>Aviso do limiar: {warning}.</p>" in section
+
+
+def _sensitivity_section(out_dir: Path, sensitivity: dict,
+                         forms: str | None = None) -> str:
+    """Grava a sensibilidade junto da pasta simi e devolve a seção 4."""
+    simi = out_dir / "simi"
+    simi.mkdir(parents=True)
+    (simi / "simi_sensibilidade.json").write_text(json.dumps(sensitivity),
+                                                  encoding="utf-8")
+    if forms is not None:
+        (simi / "simi_sensibilidade_formas.csv").write_text(forms,
+                                                            encoding="utf-8")
+    (simi / "simi_nodes.csv").write_text(SIMI_NODES, encoding="utf-8")
+    (simi / "simi_comparison.json").write_text(
+        json.dumps(_louvain_comparison(0.5, 0.65, 13)), encoding="utf-8")
+    html = report.build_report(out_dir).read_text(encoding="utf-8")
+    section = html.split("<h2>4. Análise de similitude</h2>", 1)[1]
+    return section.split("<p class='muted'>Gerado", 1)[0]
+
+
+def _louvain_sensitivity(ari_medio: float | None) -> dict:
+    """Monta o simi_sensibilidade.json de um Louvain com 20 reinícios."""
+    return {"algoritmo": "louvain", "deterministico": False,
+            "modularidade_escolhida": 0.5, "n_reinicios": 20,
+            "reinicios_iguais_a_escolhida": 13, "nmi_medio": 0.91,
+            "nmi_minimo": 0.75, "ari_medio": ari_medio,
+            "ari_minimo": None if ari_medio is None else 0.6,
+            "formas_instaveis": 1, "reinicios": []}
+
+
+def test_build_report_shows_louvain_sensitivity_table(tmp_path: Path) -> None:
+    """RN-21 A sensibilidade do Louvain vira uma tabela curta e as formas instáveis."""
+    # Arrange
+    forms = ("forma;comunidade;fracao_mesma_comunidade\n"
+             "comida;0;1.0\nsonda;1;0.65\n")
+
+    # Act
+    section = _sensitivity_section(tmp_path, _louvain_sensitivity(0.8), forms)
+
+    # Assert
+    assert "<h3>Sensibilidade das comunidades</h3>" in section
+    assert "<td>13 de 20</td>" in section
+    assert "<td>0,91</td>" in section and "<td>0,6</td>" in section
+    assert ("Formas que mudam de comunidade em algum reinício: sonda (0,65)."
+            in section)
+
+
+def test_build_report_shows_undefined_ari_in_sensitivity(tmp_path: Path) -> None:
+    """RN-21 O ARI null (partições triviais) aparece como indefinido."""
+    # Arrange
+    forms = "forma;comunidade;fracao_mesma_comunidade\ncomida;0;1.0\n"
+
+    # Act
+    section = _sensitivity_section(tmp_path, _louvain_sensitivity(None), forms)
+
+    # Assert
+    assert "<td>indefinido</td>" in section
+    assert "Nenhuma forma muda de comunidade entre os reinícios." in section
+
+
+def test_build_report_shows_edge_betweenness_is_deterministic(
+    tmp_path: Path,
+) -> None:
+    """RN-21 No edge betweenness, o relatório diz que não há reinícios."""
+    # Arrange
+    sensitivity = {"algoritmo": "edge_betweenness", "deterministico": True,
+                   "n_reinicios": 0, "reinicios": []}
+
+    # Act
+    section = _sensitivity_section(tmp_path, sensitivity)
+
+    # Assert
+    assert ("<p class='muted'>Edge betweenness é determinístico: a partição "
+            "não depende de sorteio, e não há reinícios.</p>") in section
+
+
+def test_build_report_without_sensitivity_has_no_heading(tmp_path: Path) -> None:
+    """RN-21 Sem comunidades, o relatório não ganha a sensibilidade."""
+    # Act
+    section = _simi_section(tmp_path, SIMI_NODES, _louvain_comparison(0.5, 1.0, 20))
+
+    # Assert
+    assert "Sensibilidade" not in section
+    assert "Rede da palavra" not in section
+
+
+def _word_section(out_dir: Path, summary: dict) -> str:
+    """Grava a rede da palavra junto da pasta simi e devolve a seção 4."""
+    simi = out_dir / "simi"
+    simi.mkdir(parents=True)
+    (simi / "simi_palavra_acao.json").write_text(json.dumps(summary),
+                                                 encoding="utf-8")
+    (simi / "simi_nodes.csv").write_text(SIMI_NODES, encoding="utf-8")
+    (simi / "simi_comparison.json").write_text(
+        json.dumps(_louvain_comparison(0.5, 1.0, 20)), encoding="utf-8")
+    html = report.build_report(out_dir).read_text(encoding="utf-8")
+    section = html.split("<h2>4. Análise de similitude</h2>", 1)[1]
+    return section.split("<p class='muted'>Gerado", 1)[0]
+
+
+def test_build_report_shows_word_network(tmp_path: Path) -> None:
+    """RN-20 A rede da palavra pedida aparece com vizinhos, força e tabela."""
+    # Arrange
+    summary = {"forma": "ação", "n_vizinhos": 2, "grau": 2, "forca": 3.5,
+               "vizinhos": [{"forma": "sonda", "peso": 2.5},
+                            {"forma": "febre", "peso": 1.0}],
+               "aviso": None}
+
+    # Act
+    section = _word_section(tmp_path, summary)
+
+    # Assert
+    assert "<h3>Rede da palavra 'ação'</h3>" in section
+    assert "<p class='muted'>2 vizinhos, força 3,5.</p>" in section
+    assert "<td>sonda</td>" in section and "<td>2,5</td>" in section
+
+
+def test_build_report_shows_empty_word_network_warning(tmp_path: Path) -> None:
+    """RN-20 A forma sem associação aparece com o aviso, sem tabela."""
+    # Arrange
+    warning = "a forma 'ação' não tem associação positiva com nenhuma outra"
+    summary = {"forma": "ação", "n_vizinhos": 0, "grau": 0, "forca": 0.0,
+               "vizinhos": [], "aviso": warning}
+
+    # Act
+    section = _word_section(tmp_path, summary)
+
+    # Assert
+    assert f"<p class='warn'>Aviso: {warning}.</p>" in section
+    assert "vizinho</th>" not in section
 
 
 # ------------------------------------------------------- checagem do ambiente
