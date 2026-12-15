@@ -511,6 +511,113 @@ O bloco `selecao` tem `modo`, `n_uce_total`, `classificadas`, `percentual`,
 UCE fora por falta de forma é a que a matriz descarta ou a que fica sem forma
 num subconjunto da CHD.
 
+## Índices de associação da similitude (Parte 4)
+
+O `--index` do `run_simi.py` escolhe o índice de associação entre as formas. O
+padrão é `cooccurrence`, e o `run_all.py` usa sempre ele. Os nomes são os da
+lista `indices_simi` do IRaMuTeQ 0.8a7 (`functions.py:47`), em minúsculas e
+com sublinhado, mais dois índices que o IRaMuTeQ não tem. A lista fica em
+`labiialex_pipeline/similitude_indices.py` (`INDICES_IRAMUTEQ`), e um nome
+desconhecido sai com `ERRO:` e código 2.
+
+Cada índice parte da tabela 2x2 de um par de formas sobre as UCEs: `a` conta
+as UCEs com as duas formas, `b` e `c` as UCEs com só uma delas e `d` as UCEs
+sem nenhuma, com `n` igual ao número de UCEs.
+
+| `--index` | Nome no IRaMuTeQ | Fonte da fórmula |
+| --- | --- | --- |
+| `cooccurrence` | cooccurrence | `make.a` do `simi.R` (contagem `a`) |
+| `prcooc` | pourcentage de cooccurrence | `proxy`, método `Russel` (`a / n`) |
+| `russel` | Russel | `proxy` |
+| `jaccard` | Jaccard | `proxy` (o IRaMuTeQ usa o `sparse.jaccard`) |
+| `kulczynski1`, `kulczynski2` | Kulczynski1, Kulczynski2 | `proxy` |
+| `mountford` | Mountford | `proxy` |
+| `fager` | Fager | `proxy` |
+| `simple_matching` | simple matching | `proxy` |
+| `hamman` | Hamman | `proxy` |
+| `faith` | Faith | `proxy` |
+| `tanimoto` | Tanimoto | `proxy` |
+| `dice` | Dice | `proxy` |
+| `phi` | Phi | `proxy` |
+| `stiles` | Stiles | `proxy` |
+| `michael` | Michael | `proxy` |
+| `mozley` | Mozley | `proxy` |
+| `yule`, `yule2` | Yule, Yule2 | `proxy` |
+| `ochiai`, `cosine` | Ochiai | `proxy` (o `cosine` é o nome anterior) |
+| `simpson` | Simpson | `proxy` |
+| `braun_blanquet` | Braun-Blanquet | `proxy` |
+| `chi_squared`, `phi_squared` | Chi-squared, Phi-squared | `proxy` |
+| `tschuprow`, `cramer`, `pearson` | Tschuprow, Cramer, Pearson | `proxy` |
+| `binomial` | binomial | `binom.sim` do `simi.R` |
+| `binomial_log` | (não existe) | menos o log da cauda superior do binomial |
+| `binomial_z` | (não existe) | escore z do labiia_lex 1.20.1, reescrito |
+
+Os índices do `proxy` seguem as funções `pr_*` do pacote `proxy` 0.4.27, que
+o IRaMuTeQ chama com `simil(dm, method = ..., by_rows = FALSE)`. Cada um bate
+com o R, com tolerância absoluta de 1e-10, em três matrizes sintéticas
+gravadas em `tests/fixtures/similitude` (o README da pasta traz as versões e o
+comando). O teste roda sem R. O `proxy` calcula só o triângulo inferior, e o
+IRaMuTeQ o espelha. O Fager é o único índice assimétrico da lista: o termo da
+raiz usa a frequência da forma que vem antes nas colunas da matriz, e o valor
+depende da ordem das colunas, como no R.
+
+O binomial vem em três índices de nomes distintos:
+
+- `binomial` é o `binom.sim` do IRaMuTeQ: a probabilidade de ver menos que `a`
+  UCEs com as duas formas se elas fossem independentes, com `p` igual ao
+  produto das frequências relativas, e 0 quando `a` é 0. Em corpus grande, o
+  par muito associado chega a 1,0 na precisão da máquina, e os pares saturados
+  empatam no valor máximo do índice. O `simi_comparison.json` grava o número desses
+  pares em `binomial_saturated_pairs`, e o console avisa quando há algum.
+- `binomial_log` é menos o log da cauda superior. Ordena os pares como o
+  `binomial` e não satura. Quando a cauda fica abaixo de e elevado a -600, ela
+  é somada termo a termo em escala log, porque em ponto flutuante comum some
+  abaixo de e elevado a -745. A matriz `grande` do fixture (5000 UCEs) tem um
+  par com cauda de e elevado a -884, e o valor bate com o R.
+- `binomial_z` é a coocorrência menos a esperada, dividida pelo desvio padrão
+  da binomial, e vale 0 quando a variância é zero. Pares com z menor ou igual
+  a zero ficam fora da árvore e das comunidades. Com coocorrência esperada
+  menor que 5, a aproximação é fraca, e o `simi_comparison.json` grava o
+  número desses pares em `binomial_z_low_expected_pairs`, com aviso no
+  console. A contagem inclui os pares com coocorrência positiva e z menor ou
+  igual a zero, que não entram na árvore, como pede a especificação. O
+  `binomial_z` não existe no R do IRaMuTeQ. A referência é a mesma fórmula
+  escrita de novo no script R do fixture, mais dois casos à mão.
+
+Com o `binomial` e o `binomial_z`, o json traz também `index_warning` (o
+texto do aviso, ou `null` sem par no aviso), e o `report.html` mostra o aviso
+abaixo do nome do índice. Com os demais índices, esses campos não aparecem.
+
+Depois do índice vem o tratamento do IRaMuTeQ (`PrintRScript.py`, linhas 839
+a 865): NA e NaN viram 0, e Inf vira o maior valor finito mais 1, ou 0 se esse
+valor não for positivo. O -Inf vira sempre 0. O ramo do -Inf do script
+oficial testa se `maxmat` é negativo, mas essa variável só existe quando há
+Inf. Com Inf ela vale o maior valor mais 1 ou 0, nunca um negativo, e o
+oficial leva o -Inf a 0. Sem Inf, o R pararia com erro por `maxmat`
+indefinido. Aqui o -Inf vai a 0 nos dois casos, que é o resultado do oficial
+quando ele roda.
+
+A árvore máxima usa só os valores positivos. Valor zero ou negativo não vira
+aresta, e uma forma sem nenhum valor positivo fica isolada. Isso alcança os
+índices que podem dar valor negativo: `phi`, `hamman`, `stiles`, `michael`,
+`yule`, `yule2`, `fager` e `binomial_z`. No Fager das matrizes do fixture
+todos os valores são negativos e a árvore sai sem arestas. Valores maiores que
+1 (`cooccurrence`, `mozley`, `kulczynski1`, `chi_squared`, `stiles`,
+`binomial_log`, `binomial_z`) entram como estão. Os índices do qui-quadrado
+(`chi_squared`, `phi_squared`, `tschuprow`, `cramer` e `pearson`) não têm
+sinal: um par que se evita recebe valor positivo e pode virar aresta. O
+`simple_matching`, o `faith` e o `tanimoto` contam as UCEs sem nenhuma das
+duas formas e dão valor positivo a pares que nunca coocorrem.
+
+Essa árvore diverge da do IRaMuTeQ nos índices com sinal. No oficial
+(`simi.R`, linhas 140 a 156), o `graph.adjacency` cria aresta para todo valor
+diferente de zero, inclusive negativo, e a árvore máxima sai da árvore mínima
+sobre `1 - peso` (sobre `1 / peso` na coocorrência). Aqui valor negativo não
+vira aresta, como já valia para o `phi` antes dos índices novos. Por isso a
+árvore daqui pode ter menos arestas que a do oficial, e no Fager sai vazia
+aqui e completa lá. A divergência é deliberada, para não mudar as saídas
+anteriores do `phi`.
+
 ## Comunidades da similitude (Parte 4)
 
 As comunidades da similitude saem do algoritmo de Louvain (python-igraph)
@@ -894,6 +1001,11 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
+- Índices de associação da similitude: os 25 do `proxy` 0.4.27, o `binom.sim`
+  do `simi.R`, o `binomial_log` e o `binomial_z` (fórmula refeita em R) iguais
+  ao R, com tolerância absoluta de 1e-10, em três matrizes sintéticas
+  (`tests/fixtures/similitude`, R 4.4.3), uma delas com 5000 UCEs e cauda do
+  binomial abaixo do menor número representável.
 - Distância de Labbé: igual, bit a bit, ao `distance-labbe.R` do IRaMuTeQ
   0.8a7 no fixture `tests/fixtures/labbe` e no corpus sintético (R 4.4.3).
 - Emoções: contagem igual à de um script R independente
@@ -965,6 +1077,9 @@ aparecem como pulados quando o pacote falta.
   a partição.
 - Similitude: célula `d = nrow` (UCEs), como no caminho que o IRaMuTeQ executa
   (o trecho do `simi.R` com `ncol` é código morto), e matriz binarizada.
+- Similitude: o -Inf de um índice vira 0 também quando não há Inf, caso em
+  que o trecho oficial para com erro por `maxmat` indefinido (ver "Índices de
+  associação da similitude (Parte 4)").
 - Sentimento: tratamento de negação; léxico embutido e editável (sem download
   remoto não verificado).
 - Emoções: a contagem saiu do `get_nrc_sentiment` do syuzhet, que perdia as
@@ -1064,6 +1179,14 @@ análise anterior, rode o commit em que ela foi feita.
   tabela fica no turno anterior e sai junto com ele quando esse turno é de um
   falante a descartar. Confira as transcrições em tabela ou prepare-as com
   `--keep-all-speakers`.
+
+- O **binomial** da similitude satura em 1,0 nos pares muito associados de
+  corpus grande, e esses pares empatam no valor máximo do índice. Use o
+  `binomial_log` para ordená-los.
+- A **árvore máxima** da similitude não cria aresta para valor negativo, e o
+  IRaMuTeQ cria. Com índices de sinal (Fager, Phi, Yule e outros) a rede daqui
+  pode ter menos arestas que a do IRaMuTeQ (ver "Índices de associação da
+  similitude (Parte 4)").
 
 ## Documentação
 

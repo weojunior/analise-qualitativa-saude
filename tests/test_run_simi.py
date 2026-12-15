@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-08
+# Requisitos: RN-18, RNF-01, RNF-08
 """Testes do run_simi.py: comunidades sem o igraph, GEXF do Gephi e layout.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
@@ -404,3 +404,96 @@ def test_main_with_invalid_number_stops_at_argparse(
     assert stop.value.code == 2
     assert opcao in err
     assert "Traceback" not in err
+
+
+def _run_with_index(run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch,
+                    tmp_path: Path, index: str) -> int:
+    """Roda o run_simi.py com o --index dado e devolve o código de saída."""
+    (tmp_path / "dtm.csv").write_text(DTM, encoding="utf-8")
+    monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared",
+                                      str(tmp_path), "--index", index])
+    return run_simi.main()
+
+
+def test_main_with_unknown_index_stops_with_error_code_2(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-18 RNF-08 Índice desconhecido sai com ERRO: e código 2, sem traceback."""
+    # Act
+    code = _run_with_index(run_simi, monkeypatch, tmp_path, "inexistente")
+
+    # Assert: nada foi gravado na pasta da similitude
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "inexistente" in err
+    assert "Traceback" not in err
+    assert not (tmp_path / "simi").exists()
+
+
+@pytest.mark.usefixtures("with_communities")
+@pytest.mark.parametrize("index", ["prcooc", "stiles", "chi_squared",
+                                   "binomial_log", "yule2"])
+def test_main_accepts_new_index_names(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    index: str,
+) -> None:
+    """RN-18 O --index aceita os nomes novos e registra o índice no json."""
+    # Act
+    code = _run_with_index(run_simi, monkeypatch, tmp_path, index)
+
+    # Assert
+    assert code == 0
+    assert _read_comparison(tmp_path / "simi")["index"] == index
+
+
+@pytest.mark.usefixtures("with_communities")
+def test_main_with_cooccurrence_writes_no_index_warning_fields(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-18 Com o índice padrão o json não ganha campo novo."""
+    # Act
+    comparison = _read_comparison(_run(run_simi, monkeypatch, tmp_path))
+
+    # Assert
+    assert not {"index_warning", "binomial_saturated_pairs",
+                "binomial_z_low_expected_pairs"} & set(comparison)
+    assert "AVISO" not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("with_communities")
+def test_main_with_binomial_records_saturated_pairs_in_json(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-18 O binomial grava no json os pares saturados, sem aviso quando 0."""
+    # Act
+    code = _run_with_index(run_simi, monkeypatch, tmp_path, "binomial")
+
+    # Assert: 5 UCEs não saturam nenhum par
+    comparison = _read_comparison(tmp_path / "simi")
+    assert code == 0
+    assert comparison["binomial_saturated_pairs"] == 0
+    assert comparison["index_warning"] is None
+    assert "AVISO" not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("with_communities")
+def test_main_with_binomial_z_warns_about_low_expected_pairs(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-18 O binomial_z avisa no console e no json os pares de esperada baixa."""
+    # Act
+    code = _run_with_index(run_simi, monkeypatch, tmp_path, "binomial_z")
+
+    # Assert: em 5 UCEs todo par com coocorrência tem esperada menor que 5
+    comparison = _read_comparison(tmp_path / "simi")
+    out = capsys.readouterr().out
+    assert code == 0
+    assert comparison["binomial_z_low_expected_pairs"] == 4
+    assert comparison["index_warning"]
+    assert f">>> AVISO: {comparison['index_warning']}" in out.splitlines()

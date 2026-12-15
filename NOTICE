@@ -27,5 +27,16 @@ O cálculo de labiialex_pipeline/labbe.py foi reescrito em Python a partir do
 script Rscripts/distance-labbe.R do IRaMuTeQ 0.8 alpha 7 (Pierre Ratinaud,
 Copyright (c) 2008-2020, GNU GPL). O código R não é redistribuído aqui.
 
+Índices de associação da similitude
+Os índices de labiialex_pipeline/similitude_indices.py foram reescritos em
+Python. O binomial segue a função binom.sim do Rscripts/simi.R do IRaMuTeQ
+0.8 alpha 7 (Pierre Ratinaud, GNU GPL), e os demais índices do IRaMuTeQ seguem
+as funções pr_* do pacote R proxy 0.4.27 (David Meyer e Christian Buchta,
+GPL-2), que o IRaMuTeQ chama. O binomial_z reescreve a ideia do escore
+binomial de src/analysis/similitude/matrix.py do labiia_lex 1.20.1 (Prof.
+Rafael Cardoso Sampaio e equipe, GNU GPL v3). Nenhum desses códigos é
+redistribuído aqui, salvo as funções make.a, make.bin e binom.sim do simi.R,
+reproduzidas com crédito em r/simi_indices_reference.R para gerar o fixture.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

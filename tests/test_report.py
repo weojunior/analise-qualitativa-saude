@@ -1,4 +1,4 @@
-# Requisitos: RNF-05, RNF-06, RN-12, RN-10
+# Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -370,6 +370,40 @@ def test_build_report_with_communities_shows_count_and_table(
     assert "2 comunidades; índice 'cooccurrence'." in section
     assert "formas (top)" in section
     assert "class='warn'" not in section
+
+
+INDEX_WARNING = ("1 de 15 pares com coocorrência positiva têm binomial igual "
+                 "a 1,0 e empatam no valor máximo do índice; o binomial_log "
+                 "ordena esses pares sem saturar")
+
+
+def test_build_report_shows_binomial_index_warning(tmp_path: Path) -> None:
+    """RN-18 O aviso do binomial chega ao relatório, com o nome do índice."""
+    # Arrange
+    comparison = {**_louvain_comparison(0.6773, 0.65, 13), "index": "binomial",
+                  "index_warning": INDEX_WARNING, "binomial_saturated_pairs": 1}
+
+    # Act
+    section = _simi_section(tmp_path, SIMI_NODES, comparison)
+
+    # Assert
+    assert "índice 'binomial'" in section
+    assert f"<p class='warn'>Aviso do índice: {INDEX_WARNING}.</p>" in section
+
+
+@pytest.mark.parametrize("extra", [{}, {"index_warning": None,
+                                        "binomial_z_low_expected_pairs": 0}])
+def test_build_report_without_index_warning_shows_no_warning(
+    tmp_path: Path, extra: dict,
+) -> None:
+    # Arrange
+    comparison = {**_louvain_comparison(0.6773, 0.65, 13), **extra}
+
+    # Act
+    section = _simi_section(tmp_path, SIMI_NODES, comparison)
+
+    # Assert
+    assert "Aviso do índice" not in section
 
 
 @pytest.mark.parametrize(

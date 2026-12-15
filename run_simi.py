@@ -4,6 +4,9 @@
 Uso:
     python run_simi.py --prepared OUT_DIR [--index cooccurrence] [--top 60]
 
+    --index aceita os índices de labiialex_pipeline/similitude_indices.py
+    (INDICES). Nome desconhecido sai com "ERRO: ..." e código 2.
+
 Saídas em OUT_DIR/simi/:
     simi_nodes.csv     forma, frequência, comunidade (vazia sem o python-igraph)
     simi_edges.csv     forma_i, forma_j, coocorrência, phi
@@ -16,6 +19,7 @@ Saídas em OUT_DIR/simi/:
                            + comunidades (algoritmo, reinícios, modularidade,
                            estabilidade, aviso de igraph ausente)
                            + layout (algoritmo, iterações, convergência, aviso)
+                           + aviso do índice (só no binomial e no binomial_z)
 """
 
 from __future__ import annotations
@@ -39,6 +43,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.similitude import build_similitude  # noqa: E402
+from labiialex_pipeline.similitude_indices import (  # noqa: E402
+    INDICES,
+    validar_indice,
+)
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
@@ -164,8 +172,9 @@ def write_gexf_without_date(g, out_path: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Similitude (Python x R igraph)")
     parser.add_argument("--prepared", required=True)
+    # sem choices: nome desconhecido para com SimilitudeError ("ERRO:", código 2)
     parser.add_argument("--index", default="cooccurrence",
-                        choices=["cooccurrence", "jaccard", "dice", "cosine", "phi"])
+                        help="índice de associação: " + ", ".join(INDICES))
     parser.add_argument("--top", type=positive_int, default=60,
                         help="nº de formas mais frequentes")
     parser.add_argument("--layout", choices=["fa2", "spring"], default="fa2",
@@ -196,6 +205,7 @@ def _executar(args: argparse.Namespace) -> int:
     Returns:
         O código de saída da etapa. O manifesto só é gravado com código 0.
     """
+    validar_indice(args.index)
     prepared = Path(args.prepared)
     out_dir = prepared / "simi"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -251,6 +261,13 @@ def _executar(args: argparse.Namespace) -> int:
                   "index": args.index,
                   "n_communities": graph.detection.n_communities,
                   **graph.detection.summary(), **layout_info}
+    if graph.index_warning is not None:
+        # só no binomial e no binomial_z: o json do índice padrão não muda
+        comparison["index_warning"] = graph.index_warning.mensagem
+        comparison[graph.index_warning.campo] = graph.index_warning.pares
+        if graph.index_warning.mensagem:
+            # o marcador >>> faz o run_all repassar o aviso ao console
+            print(f"\n>>> AVISO: {graph.index_warning.mensagem}")
     py_w = sum(w for _, _, w in graph.mst_edges)
     comparison["python_mst_total_weight"] = round(float(py_w), 4)
     if r_edges.exists():
