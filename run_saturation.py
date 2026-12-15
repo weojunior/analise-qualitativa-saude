@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Análise de saturação lexical incremental (grupo a grupo).
 
-Mede, ao acrescentar cada grupo (ordem cronológica e ordens aleatórias), quando a
-estrutura lexical estabiliza, e compara com a saturação temática declarada.
+Mede, ao acrescentar cada grupo (na ordem dos grupos e em ordens aleatórias),
+quando a estrutura lexical estabiliza, e compara com a saturação temática declarada.
+
+A ordem dos grupos é a natural pelos números do rótulo (1, 2, ..., 10), ou a
+ordem explícita de ``--ordem`` (rótulos separados por vírgula).
 
 Indicadores por passo k (primeiros k grupos):
   - proporção de formas ativas NOVAS (estabilização do vocabulário relevante);
@@ -15,7 +18,7 @@ Ponto de saturação: primeiro k em que as três condições se sustentam.
 
 Uso:
     python run_saturation.py --prepared OUT_DIR [--n-classes 4] [--min-freq 3]
-        [--runs 10] [--topn 20] [--thematic-k 3]
+        [--runs 10] [--topn 20] [--thematic-k 3] [--ordem 3,1,2]
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 from pathlib import Path
 
 import numpy as np
@@ -37,6 +41,11 @@ import matplotlib.pyplot as plt  # noqa: E402
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    ConfigError,
+    PipelineError,
+)
 from labiialex_pipeline.reinert import run_chd  # noqa: E402
 
 # Sementes das 4 categorias temáticas (formas canônicas; edite conforme o estudo)
@@ -53,6 +62,12 @@ THR_ARI = 0.80
 THR_JACCARD = 0.80
 # Menor número de UCEs comuns para o Rand da CHD entre dois passos
 MIN_COMMON_UCES = 5
+#: Rótulos de grupo que não são grupo (célula vazia, NaN do pandas, "?").
+ROTULOS_INVALIDOS = frozenset({"", "nan", "none", "?"})
+#: Separador dos rótulos em ``--ordem``.
+SEPARADOR_ORDEM = ","
+#: Trechos de algarismos do rótulo, comparados como número na ordem natural.
+_NUMEROS_DO_ROTULO = re.compile(r"([0-9]+)")
 
 
 def load(prepared: Path):
@@ -65,6 +80,59 @@ def load(prepared: Path):
     gmap = dict(zip(meta["uce_id"].astype(str), meta[gcol].astype(str)))
     groups = np.array([gmap.get(u, "?") for u in uce_ids])
     return matrix, np.array(forms), np.array(uce_ids), groups
+
+
+def _natural_key(label: str) -> tuple[tuple[str | int, ...], str]:
+    """Chave da ordem natural de um rótulo de grupo.
+
+    Os trechos de algarismos valem como número e o resto como texto, então
+    "2" vem antes de "10" e "G2" antes de "G10". Rótulo sem algarismo fica na
+    ordem de texto. O próprio rótulo desempata ("01" e "1").
+
+    Args:
+        label: rótulo do grupo.
+
+    Returns:
+        A chave de ordenação.
+    """
+    parts = _NUMEROS_DO_ROTULO.split(label)
+    key = tuple(int(part) if i % 2 else part for i, part in enumerate(parts))
+    return key, label
+
+
+def ordenar_grupos(grupos: list[str], ordem: str = "") -> list[str]:
+    """Põe os grupos na ordem natural ou na ordem explícita de ``--ordem``.
+
+    Args:
+        grupos: rótulos válidos dos grupos, sem repetição.
+        ordem: rótulos separados por vírgula, ou vazio para a ordem natural.
+
+    Returns:
+        Os rótulos na ordem dos passos.
+
+    Raises:
+        ConfigError: se ``ordem`` traz rótulo vazio, repetido ou que não é
+            grupo do corpus, ou deixa de fora algum grupo.
+    """
+    if not ordem.strip():
+        return sorted(grupos, key=_natural_key)
+    rotulos = [r.strip() for r in ordem.split(SEPARADOR_ORDEM)]
+    if any(not r for r in rotulos):
+        raise ConfigError(f"--ordem tem rótulo vazio: {ordem!r}")
+    repetidos = sorted({r for r in rotulos if rotulos.count(r) > 1}, key=_natural_key)
+    if repetidos:
+        raise ConfigError(f"--ordem repete o rótulo: {', '.join(repetidos)}")
+    desconhecidos = [r for r in rotulos if r not in grupos]
+    if desconhecidos:
+        raise ConfigError(
+            f"--ordem traz rótulo que não é grupo do corpus: "
+            f"{', '.join(desconhecidos)} (grupos: "
+            f"{', '.join(sorted(grupos, key=_natural_key))})"
+        )
+    faltam = sorted(set(grupos) - set(rotulos), key=_natural_key)
+    if faltam:
+        raise ConfigError(f"--ordem deixa de fora o grupo: {', '.join(faltam)}")
+    return rotulos
 
 
 def step_state(matrix, forms, uce_ids, groups, chosen, min_freq, n_classes, topn):
@@ -209,7 +277,7 @@ def plot(rows, sat_k, thematic_k, path):
     if sat_k:
         ax.axvline(sat_k, color="green", ls="--", label=f"saturação lexical (G{sat_k})")
     ax.set_xlabel("nº de grupos acumulados"); ax.set_ylabel("valor")
-    ax.set_title("Saturação lexical incremental (ordem cronológica)")
+    ax.set_title("Saturação lexical incremental (ordem dos grupos)")
     ax.legend(fontsize=8, loc="center right")
     fig.tight_layout(); fig.savefig(path, dpi=300); plt.close(fig)
 
@@ -223,9 +291,16 @@ def main() -> int:
     p.add_argument("--topn", type=int, default=20)
     p.add_argument("--thematic-k", type=int, default=3, help="grupo da saturação temática declarada")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--ordem", default="",
+                   help="ordem explícita dos grupos, rótulos separados por vírgula "
+                        "(padrão: ordem natural pelos números do rótulo)")
     args = p.parse_args()
 
-    codigo = _executar(args)
+    try:
+        codigo = _executar(args)
+    except PipelineError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "saturation", args, Path(args.prepared),
@@ -244,20 +319,24 @@ def _executar(args: argparse.Namespace) -> int:
 
     Returns:
         O código de saída da etapa. O manifesto só é gravado com código 0.
+
+    Raises:
+        ConfigError: se ``--ordem`` é inválida.
     """
     prepared = Path(args.prepared)
     out = prepared / "saturation"
     out.mkdir(parents=True, exist_ok=True)
     matrix, forms, uce_ids, groups = load(prepared)
     # ignora UCEs sem rótulo de grupo válido (nan/vazio/?)
-    invalid = {"", "nan", "none", "?"}
-    uniq = sorted(g for g in set(groups.tolist()) if g and g.lower() not in invalid)
-    n_sem_grupo = int(sum(1 for g in groups if (not g) or g.lower() in invalid))
-    print(f"{len(uniq)} grupos: {uniq} | {matrix.shape[0]} UCEs"
+    validos = {g for g in groups.tolist() if g.lower() not in ROTULOS_INVALIDOS}
+    uniq = ordenar_grupos(sorted(validos), args.ordem)
+    n_sem_grupo = int(sum(1 for g in groups if g.lower() in ROTULOS_INVALIDOS))
+    origem = "--ordem" if args.ordem.strip() else "natural pelos números do rótulo"
+    print(f"{len(uniq)} grupos ({origem}): {uniq} | {matrix.shape[0]} UCEs"
           f"{f' ({n_sem_grupo} sem grupo, ignoradas)' if n_sem_grupo else ''}"
           f", {matrix.shape[1]} formas")
 
-    # ordem cronológica
+    # ordem dos grupos
     chrono = metrics_for_ordering(matrix, forms, uce_ids, groups, uniq,
                                   args.min_freq, args.n_classes, args.topn)
     bd = saturation_breakdown(chrono)
@@ -265,7 +344,7 @@ def _executar(args: argparse.Namespace) -> int:
     pd.DataFrame(chrono).to_csv(out / "saturation_chronological.csv", sep=";", index=False, encoding="utf-8")
     plot(chrono, bd["estrutural"] or sat_chrono, args.thematic_k, out / "saturation_curve.png")
 
-    print("\nOrdem cronológica (k | grupos | vocab | new_ratio | CHD_ARI | char_Jaccard):")
+    print("\nOrdem dos grupos (k | grupos | vocab | new_ratio | CHD_ARI | char_Jaccard):")
     for r in chrono:
         cats = " ".join(f"{c[:4]}={r[f'cat_{c}']:.2f}" for c in CATEGORIAS)
         print(f"  {r['k']} | {r['grupos']:26s} | voc {r['vocab']:4d} | "
@@ -273,7 +352,7 @@ def _executar(args: argparse.Namespace) -> int:
 
     def _fmt(k):
         return f"grupo {k}" if k else "não atingida"
-    print("\n>>> Saturação por critério (cronológica):")
+    print("\n>>> Saturação por critério (ordem dos grupos):")
     print(f"    vocabulário (formas novas < {THR_NEW_RATIO:.0%}):   {_fmt(bd['vocabulario'])}")
     print(f"    estrutura CHD (Rand >= {THR_ARI:.2f}):           {_fmt(bd['chd_estabilidade'])}")
     print(f"    formas características (Jaccard >= {THR_JACCARD:.2f}): {_fmt(bd['formas_caracteristicas'])}")
@@ -312,6 +391,7 @@ def _executar(args: argparse.Namespace) -> int:
                    if all(r2[f"cat_{cat}"] >= 0.999 for r2 in chrono[i:])), None)
         cobertura_em[cat] = kk
     summary = {
+        "ordem_dos_grupos": uniq,
         "saturacao_lexical_cronologica": sat_chrono,
         "saturacao_por_criterio": bd,
         "saturacao_tematica_declarada": args.thematic_k,

@@ -435,10 +435,6 @@ def test_main_with_thematic_k_records_it_in_the_summary_and_the_figure(
 # ------------------------------------------------------- D5: ordem dos grupos
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D5: a ordem cronológica é a alfabética dos rótulos (1, 10, 11...)",
-)
 def test_main_orders_numeric_group_labels_by_number(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
@@ -454,10 +450,6 @@ def test_main_orders_numeric_group_labels_by_number(
     assert grupos[-1] == "+".join(str(i) for i in range(1, 11))
 
 
-@pytest.mark.xfail(
-    strict=True, raises=SystemExit,
-    reason="D5: não há --ordem para dar a ordem explícita dos grupos",
-)
 def test_main_ordem_option_sets_the_order_of_the_groups(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
@@ -470,6 +462,55 @@ def test_main_ordem_option_sets_the_order_of_the_groups(
     # Assert
     assert code == 0
     assert _chrono(prepared)["grupos"].tolist() == ["3", "3+1", "3+1+2"]
+
+
+@pytest.mark.parametrize(
+    ("ordem", "mensagem"),
+    [
+        ("3,1,1,2", "repete o rótulo: 1"),
+        ("3,1,2,9", "não é grupo do corpus: 9"),
+        ("3,1", "deixa de fora o grupo: 2"),
+        ("3,,1,2", "rótulo vazio"),
+    ],
+    ids=["repetido", "desconhecido", "faltando", "vazio"],
+)
+def test_main_invalid_ordem_stops_with_config_error(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str], ordem: str, mensagem: str,
+) -> None:
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", ["1", "2", "3"], per_group=6)
+
+    # Act
+    code = _saturar(rodar, prepared, "--ordem", ordem)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert err.startswith("ERRO: ")
+    assert mensagem in err
+    assert "Traceback" not in err
+    assert not (prepared / "saturation" / "saturation_summary.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("grupos", "esperado"),
+    [
+        (["10", "2", "1"], ["1", "2", "10"]),
+        (["G10", "G2", "G1"], ["G1", "G2", "G10"]),
+        (["beta", "alfa"], ["alfa", "beta"]),
+        (["1", "01"], ["01", "1"]),
+    ],
+    ids=["numeros", "prefixo", "sem-numero", "zero-a-esquerda"],
+)
+def test_ordenar_grupos_without_ordem_uses_the_natural_order(
+    grupos: list[str], esperado: list[str],
+) -> None:
+    # Act
+    result = run_saturation.ordenar_grupos(grupos)
+
+    # Assert
+    assert result == esperado
 
 
 # ------------------------------------------------------ D6: saturação temática
