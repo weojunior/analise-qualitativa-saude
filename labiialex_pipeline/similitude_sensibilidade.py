@@ -372,19 +372,40 @@ def _contingencia(
 
 
 def _arredondar(valor: float | None) -> float | None:
-    """Arredonda para o json, com None no lugar de NaN e de None."""
+    """Arredonda para o json, com None no lugar de NaN e de None.
+
+    Args:
+        valor: número, NaN ou None.
+
+    Returns:
+        O número com ``DECIMAIS`` casas, ou None quando indefinido.
+    """
     if valor is None or math.isnan(valor):
         return None
     return round(float(valor), DECIMAIS)
 
 
 def _media(valores: Iterable[float | None]) -> float | None:
-    """Média dos valores definidos, ou None se nenhum for."""
+    """Média dos valores definidos.
+
+    Args:
+        valores: números, com None nos indefinidos.
+
+    Returns:
+        A média arredondada dos que não são None, ou None se nenhum for.
+    """
     definidos = [v for v in valores if v is not None]
     return _arredondar(float(np.mean(definidos))) if definidos else None
 
 
 def _minimo(valores: Iterable[float | None]) -> float | None:
-    """Menor dos valores definidos, ou None se nenhum for."""
+    """Menor dos valores definidos.
+
+    Args:
+        valores: números, com None nos indefinidos.
+
+    Returns:
+        O menor dos que não são None, ou None se nenhum for.
+    """
     definidos = [v for v in valores if v is not None]
     return min(definidos) if definidos else None

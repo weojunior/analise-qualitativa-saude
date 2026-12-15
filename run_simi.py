@@ -86,6 +86,7 @@ from labiialex_pipeline.similitude import (  # noqa: E402
     GRAPH_COMPLETE,
     GRAPH_TREE,
     GRAPHS,
+    SimilitudeGraph,
     build_similitude,
     top_form_indices,
 )
@@ -329,7 +330,7 @@ def selection_summary(graph) -> dict[str, object]:
     return summary
 
 
-def write_sensitivity(graph, out_dir: Path) -> None:
+def write_sensitivity(graph: SimilitudeGraph, out_dir: Path) -> None:
     """Grava a sensibilidade das comunidades, sem nada no console (RN-21).
 
     Sem comunidades (grafo sem arestas ou igraph ausente), apaga os arquivos
@@ -355,7 +356,9 @@ def write_sensitivity(graph, out_dir: Path) -> None:
         result.formas.to_csv(forms_path, sep=";", index=False, encoding="utf-8")
 
 
-def write_word_network(graph, args: argparse.Namespace, out_dir: Path) -> None:
+def write_word_network(
+    graph: SimilitudeGraph, args: argparse.Namespace, out_dir: Path,
+) -> None:
     """Grava a rede da palavra do ``--palavra`` em arquivos próprios (RN-20).
 
     Args:
@@ -411,7 +414,12 @@ def write_word_network(graph, args: argparse.Namespace, out_dir: Path) -> None:
 
 
 def _write_json(path: Path, content: dict[str, object]) -> None:
-    """Grava o json com acentos e recuo de 2, como o simi_comparison.json."""
+    """Grava o json com acentos e recuo de 2, como o simi_comparison.json.
+
+    Args:
+        path: caminho do arquivo.
+        content: conteúdo do json.
+    """
     path.write_text(json.dumps(content, ensure_ascii=False, indent=2),
                     encoding="utf-8")
 
