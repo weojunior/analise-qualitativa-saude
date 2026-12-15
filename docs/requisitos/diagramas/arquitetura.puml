@@ -38,7 +38,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [labbe.py\nRN-09] as labbepy
   [preflight.py e doctor.py\nRNF-05] as preflight
   [manifesto.py\nRNF-06, RNF-07] as manif
-  [emotions.py\nRN-12] as emo
+  [emotions.py\nRN-12\nvariantes_acordo1990.csv] as emo
   [sentiment.py\nRN-14] as senti
   [kwic.py e extras.py\nRN-15, RN-17] as consultas
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais

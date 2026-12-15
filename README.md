@@ -606,6 +606,19 @@ com estas regras:
   palavra e sentimento (1.536 das 13.901 no syuzhet 1.0.7) e as entradas com
   espaço ou hífen (258, como "café da manhã" e "bem-aventurado"). Ficam 5.228
   palavras.
+- Variantes do Acordo Ortográfico de 1990 (Decreto 6.583/2008): a tabela
+  `labiialex_pipeline/variantes_acordo1990.csv` traz 24 entradas do léxico
+  escritas antes do Acordo ou em português lusitano, a grafia brasileira
+  vigente de cada uma, a base do Acordo que a fundamenta e a consulta ao VOLP
+  da ABL. Nas 19 grafias anteriores ao Acordo (trema, éi e ói, voo, feiura), a
+  variante recebe os sentimentos da entrada original, e a original continua:
+  "diarreia" e "diarréia" casam. Nas 5 lusitanas (distracção, desafectada,
+  projécteis, incómodo, vómitos), a original sai do casamento, e a forma
+  brasileira recebe os sentimentos dela. "distração" já estava no léxico e fica
+  como estava, sem os sentimentos de "distracção". Forma brasileira que já está
+  no léxico nunca é fundida. Com o syuzhet 1.0.7, entram 23 formas e saem 5, e
+  ficam 5.246 palavras no casamento. O hash do léxico no `emotions.json`
+  continua o do léxico exportado, sem as variantes.
 - Texto: o mesmo tokenizador das outras etapas, seguido de NFC.
 - Casamento exato, com acento: "esperança" casa com "esperança", e "forca"
   não casa com "força". Não há modo sem acento, porque ele junta palavras de
@@ -621,8 +634,8 @@ Grava em `emotions/`:
 | Arquivo | Conteúdo |
 |---|---|
 | `emotions_per_doc.csv` | Uma linha por documento: as 10 contagens em português, `n_tokens`, `n_casados` (tokens com pelo menos um sentimento) e as variáveis do metadata. |
-| `emotions_auditoria_tokens.csv` | Uma linha por token: `doc_id`, `posicao`, `token` e os sentimentos casados, separados por barra vertical. Traz o texto do corpus, então fica só na pasta de saída. |
-| `emotions.json` | Versão do syuzhet, hash normalizado do léxico (pares únicos em ordem de bytes), linhas lidas, repetidas, multipalavra e palavras no casamento, e os totais de tokens e de tokens casados. |
+| `emotions_auditoria_tokens.csv` | Uma linha por token: `doc_id`, `posicao`, `token`, os sentimentos casados, separados por barra vertical, e `variante_de`, a entrada original quando o token casou por uma variante do Acordo de 1990 (vazia nos demais casos). Traz o texto do corpus, então fica só na pasta de saída. |
+| `emotions.json` | Versão do syuzhet, hash normalizado do léxico exportado (pares únicos em ordem de bytes), linhas lidas, repetidas, multipalavra e palavras do léxico. No bloco `variantes`, a tabela, o SHA-256 do arquivo dela, as variantes acrescentadas, substituídas, já presentes e com a original fora do léxico, as grafias lusitanas tiradas e as palavras no casamento. Por fim, os totais de tokens e de tokens casados. |
 | `emotions_overall.csv` e `.png` | Média de ocorrências por documento de cada emoção no corpus. |
 | `emotions_by_<variável>.csv` e `.png` | A mesma média por valor da variável. |
 | `_lexico_nrc.csv` e `_syuzhet_versao.txt` | O léxico e a versão exportados pelo R. São apagados antes de cada chamada ao R. |
@@ -957,6 +970,9 @@ aparecem como pulados quando o pacote falta.
 - Emoções: a contagem saiu do `get_nrc_sentiment` do syuzhet, que perdia as
   palavras acentuadas, e passou ao Python, por ocorrência e com casamento
   exato com acento (ver "Emoções (léxico NRC)").
+- Emoções: o léxico NRC ganha a grafia brasileira vigente de 24 entradas
+  escritas antes do Acordo Ortográfico de 1990 ou em português lusitano, e as
+  5 lusitanas saem do casamento (ver "Emoções (léxico NRC)").
 - Segmentação em UCEs com o corte do IRaMuTeQ (ver "Segmentação em UCEs
   (Parte 1)"). Antes, as sentenças se juntavam até passar de `--uce-size` tokens, sem
   teto, e texto sem pontuação virava uma UCE só.
@@ -1023,7 +1039,8 @@ análise anterior, rode o commit em que ela foi feita.
   léxico ao seu domínio com `--lexicon`.
 - As **emoções** usam o NRC traduzido automaticamente para o português. Palavra
   escrita sem acento no corpus ("remedio") ou com grafia diferente da do
-  léxico ("diarreia" contra "diarréia") não casa. Entradas multipalavra do NRC
+  léxico não casa. A exceção são as 24 entradas da tabela de variantes do
+  Acordo de 1990 ("diarreia" casa como "diarréia"). Entradas multipalavra do NRC
   ficam fora. Confira os casamentos no `emotions_auditoria_tokens.csv`.
 - A **tokenização** separa palavras no hífen e no apóstrofo, como o IRaMuTeQ.
   "pós-operatório" vira "pós" (lematizado como "pó") e "operatório". Para

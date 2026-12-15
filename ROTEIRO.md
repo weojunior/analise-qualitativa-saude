@@ -302,10 +302,14 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   em cada emoção da entrada, e a palavra repetida conta de novo. O casamento é
   exato, com acento ("esperança" casa, "forca" não vira "força"). Linhas
   repetidas do léxico e entradas com espaço ou hífen ("café da manhã") ficam
-  fora, e as partes delas casam sozinhas. O `emotions_per_doc.csv` traz
-  `n_tokens` e `n_casados`, o `emotions_auditoria_tokens.csv` traz cada token
-  com os sentimentos casados, e o `emotions.json` traz a versão do syuzhet e
-  os totais do léxico. O README, seção "Emoções (léxico NRC)", detalha.
+  fora, e as partes delas casam sozinhas. O léxico ganha a grafia brasileira
+  vigente de 19 entradas escritas antes do Acordo Ortográfico de 1990
+  ("diarreia" casa como "diarréia"), e 5 grafias lusitanas saem do casamento,
+  trocadas pela brasileira ("vômitos" no lugar de "vómitos"). O `emotions_per_doc.csv` traz `n_tokens` e `n_casados`, o
+  `emotions_auditoria_tokens.csv` traz cada token com os sentimentos casados e,
+  na coluna `variante_de`, a entrada original do token que casou por variante,
+  e o `emotions.json` traz a versão do syuzhet, os totais do léxico e as
+  contagens das variantes. O README, seção "Emoções (léxico NRC)", detalha.
 - O `emotions_auditoria_tokens.csv` traz o texto do corpus, token a token.
   Ele fica só na pasta de saída. Não o envie a repositório, a anexo público
   nem a coautor fora da equipe autorizada, e retire-o antes de compartilhar a
@@ -449,7 +453,8 @@ sozinho não reproduz a rodada.
   passo 2). Para similitude, nuvem e LDA, uma limpeza mais agressiva ajuda.
 - LDA, emoções e sentimento são exploratórios. O léxico NRC das emoções foi
   traduzido automaticamente para o português. Palavra sem acento no corpus
-  ("remedio") ou com grafia diferente da do léxico não casa. Antes de
+  ("remedio") ou com grafia diferente da do léxico não casa, salvo as 24 da
+  tabela de variantes do Acordo de 1990. Antes de
   interpretar, confira no `emotions_auditoria_tokens.csv` quais palavras
   casaram.
 - Em corpora pequenos e homogêneos, espere classes da CHD menos estáveis;
