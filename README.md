@@ -303,8 +303,9 @@ KWIC e árvore de palavras aplicam as expressões do estudo (as do `--expression
 e as do dicionário) ao texto e à consulta, como a matriz (RN-15). A consulta
 "plano de saúde" ou "plano_de_saúde" acha a expressão `plano_de_saúde`, e
 "plano" deixa de contar as ocorrências de dentro dela. A expressão é um token
-só no contexto, na posição e nos ramos da árvore. Vírgula, ponto, dois-pontos,
-ponto e vírgula e número interrompem a expressão, como na segmentação. Consulta
+só no contexto, na posição e nos ramos da árvore. Vírgula, ponto, interrogação,
+exclamação, dois-pontos, ponto e vírgula e número interrompem a expressão,
+como na segmentação. Consulta
 de duas ou mais palavras que não forma expressão não acha nada, como antes.
 
 No sentimento (`run_sentiment.py`), o `--lexicon` é um CSV com as colunas
@@ -316,7 +317,10 @@ linha, vale a última. Outra polaridade para com "ERRO: ..." e o número da
 linha. A negação inverte os 3 tokens seguintes e para no fim da frase e na
 vírgula, no ponto e vírgula e nos dois-pontos: "Não, foi bom." conta como
 positivo. Cada frase passa pelas expressões do estudo, e a expressão conta
-como uma forma só, também na janela da negação (RN-14).
+como uma forma só, também na janela da negação (RN-14). A frase do sentimento
+também termina na quebra de linha, então uma expressão partida por quebra de
+linha casa na matriz e no KWIC e não no sentimento. Uma expressão do usuário
+que começa pela negação ("sem dor") é uma forma só e deixa de negar.
 
 Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre sementes.
 Os tópicos do Python e do R, e os de cada semente nova e os da referência, são
@@ -328,14 +332,15 @@ tópicos diferente entre os lados, o tópico sem par conta 0. As chaves do
 `topic_stability_jaccard`), e os valores ficam iguais ou menores que os da
 versão anterior, que tomava o maior Jaccard de cada tópico (RN-16).
 
-No heatmap do `run_extras.py`, entram as `--top` formas presentes em mais UCEs.
-No empate da frequência, decide a forma em ordem alfabética (comparação em
-NFC), e não a posição da coluna na matriz. As linhas saem em ordem alfabética
-(RN-17).
 A saída do R da rodada anterior (`lda_topics_r.csv`, `lda_ktuning.csv` e
 `lda_ktuning.png`) é apagada antes de chamar o R. Se o R falha ou não grava a
 saída, o console avisa com `>>>` e a comparação com o R e o `--ktuning` ficam
 de fora da rodada.
+
+No heatmap do `run_extras.py`, entram as `--top` formas presentes em mais UCEs.
+No empate da frequência, decide a forma em ordem alfabética (comparação em
+NFC), e não a posição da coluna na matriz. As linhas saem em ordem alfabética
+(RN-17).
 
 Número inválido na linha de comando (`--uce-size 0`, `--min-freq 0`,
 `--window -1`, `--n 0`) para no `argparse`, com o nome da opção e código 2.
