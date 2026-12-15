@@ -147,7 +147,7 @@ def with_communities(monkeypatch: pytest.MonkeyPatch) -> None:
     detection = similitude.CommunityDetection(
         np.array([0, 0, 1, 1]), "louvain", 20, 20, 0.5)
     monkeypatch.setattr(similitude, "detect_communities",
-                        lambda n_nodes, edges: detection)
+                        lambda n_nodes, edges, algorithm="louvain": detection)
 
 
 @pytest.mark.usefixtures("without_igraph")

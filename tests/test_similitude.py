@@ -308,7 +308,7 @@ def test_apply_threshold_drops_light_edges_and_isolated_forms() -> None:
 
 
 def test_apply_threshold_at_or_above_maximum_keeps_every_edge() -> None:
-    """RN-19 Limiar igual ou acima do máximo não tira aresta, como o -Inf do oficial."""
+    """RN-19 Limiar igual ou acima do máximo não tira aresta (o -Inf do oficial)."""
     # Act
     result = similitude.apply_threshold(5, CHAIN_WITH_LONE_NODE, 0.9, 0.9)
 
@@ -386,3 +386,111 @@ def test_build_similitude_threshold_leaving_no_form_raises_similitude_error() ->
     # Act / Assert
     with pytest.raises(SimilitudeError, match="nenhuma forma"):
         similitude.build_similitude(binary, ["a", "b", "c"], n_uce=3, seuil=-1.0)
+
+#: Grafo de 9 formas com três grupos; pesos inteiros, lidos como distância.
+RING_EDGES = [(0, 1, 5.0), (1, 2, 1.0), (2, 3, 4.0), (3, 0, 1.0), (2, 4, 3.0),
+              (4, 5, 2.0), (5, 6, 6.0), (6, 4, 1.0), (0, 7, 2.0), (7, 8, 3.0)]
+
+
+def test_edge_betweenness_removal_order_reads_weights_as_distances() -> None:
+    """RN-19 A ordem de remoção é a do cluster_edge_betweenness do R com pesos."""
+    # Arrange
+    igraph = pytest.importorskip("igraph")
+
+    # Act
+    order = similitude.edge_betweenness_removals(igraph, 9, RING_EDGES)
+
+    # Assert: igraph 2.3.1 do R, removed.edges menos 1
+    assert order == [4, 8, 2, 0, 5, 6, 1, 3, 7, 9]
+
+
+def test_detect_communities_with_edge_betweenness_cuts_at_highest_modularity() -> None:
+    """RN-19 O edge betweenness corta o dendrograma na maior modularidade."""
+    # Arrange
+    pytest.importorskip("igraph")
+
+    # Act
+    detection = similitude.detect_communities(9, RING_EDGES, "edge_betweenness")
+
+    # Assert: partição e modularidade do igraph 2.3.1 do R
+    assert detection.membership.tolist() == [0, 0, 0, 0, 1, 1, 1, 2, 2]
+    assert detection.modularity == pytest.approx(0.427933673469388, abs=1e-12)
+    assert (detection.algorithm, detection.restarts) == ("edge_betweenness", 0)
+
+
+def test_detect_communities_with_unknown_algorithm_raises_similitude_error() -> None:
+    """RN-19 Algoritmo de comunidades desconhecido para com SimilitudeError."""
+    # Act / Assert
+    with pytest.raises(SimilitudeError, match="walktrap"):
+        similitude.detect_communities(3, CHAIN_EDGES[:2], "walktrap")
+
+
+def test_detect_communities_edge_betweenness_without_igraph_names_algorithm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-19 Sem igraph, o aviso cita o edge betweenness pedido."""
+    # Arrange
+    monkeypatch.setitem(sys.modules, "igraph", None)
+
+    # Act
+    summary = similitude.detect_communities(
+        3, CHAIN_EDGES[:2], "edge_betweenness").summary()
+
+    # Assert
+    assert summary["community_algorithm"] == "ausente"
+    assert summary["community_warning"] == (
+        "python-igraph não instalado; comunidades de edge betweenness não "
+        "calculadas")
+
+
+def test_detect_communities_edge_betweenness_without_edges_returns_single_community(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _install_fake_igraph(monkeypatch, [HIGH, LOW], {})
+
+    # Act
+    detection = similitude.detect_communities(3, [], "edge_betweenness")
+
+    # Assert
+    assert detection.membership.tolist() == [0, 0, 0]
+    assert detection.algorithm == "nenhum"
+
+
+def test_community_detection_summary_of_edge_betweenness_has_no_stability() -> None:
+    """RN-19 O edge betweenness não sorteia: sem reinícios nem estabilidade."""
+    # Arrange
+    detection = similitude.CommunityDetection(
+        np.array([0, 1]), "edge_betweenness", 0, 0, 0.427933673)
+
+    # Act
+    summary = detection.summary()
+
+    # Assert
+    assert summary["community_modularity"] == 0.4279
+    assert summary["community_stability"] is None
+    assert summary["community_warning"] is None
+
+
+def test_build_similitude_passes_community_algorithm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-19 O algoritmo pedido chega à detecção de comunidades."""
+    # Arrange
+    algorithms: list[str] = []
+
+    def fake_detect(n_nodes: int, edges: list[tuple[int, int, float]],
+                    algorithm: str = "louvain") -> similitude.CommunityDetection:
+        algorithms.append(algorithm)
+        return similitude.CommunityDetection(
+            np.zeros(n_nodes, dtype=int), "edge_betweenness", 0, 0, 0.0)
+
+    monkeypatch.setattr(similitude, "detect_communities", fake_detect)
+
+    # Act
+    graph = similitude.build_similitude(
+        BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, comunidades="edge_betweenness")
+
+    # Assert
+    assert algorithms == ["edge_betweenness"]
+    assert graph.comunidades == "edge_betweenness"
