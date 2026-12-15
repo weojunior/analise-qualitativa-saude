@@ -292,3 +292,97 @@ def test_build_similitude_with_unknown_graph_raises_similitude_error() -> None:
     with pytest.raises(SimilitudeError, match="estrela"):
         similitude.build_similitude(
             BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, grafo="estrela")
+
+CHAIN_WITH_LONE_NODE = [(0, 1, 0.9), (1, 2, 0.3), (2, 3, 0.5)]
+
+
+def test_apply_threshold_drops_light_edges_and_isolated_forms() -> None:
+    """RN-19 O limiar tira as arestas de peso até ele e as formas que ficam soltas."""
+    # Act
+    result = similitude.apply_threshold(5, CHAIN_WITH_LONE_NODE, 0.3, 0.9)
+
+    # Assert: a forma 4 já estava solta e sai também, como no oficial
+    assert result.edges == [(0, 1, 0.9), (2, 3, 0.5)]
+    assert result.nodes == [0, 1, 2, 3]
+    assert result.ignored is False
+
+
+def test_apply_threshold_at_or_above_maximum_keeps_every_edge() -> None:
+    """RN-19 Limiar igual ou acima do máximo não tira aresta, como o -Inf do oficial."""
+    # Act
+    result = similitude.apply_threshold(5, CHAIN_WITH_LONE_NODE, 0.9, 0.9)
+
+    # Assert: a forma solta sai mesmo assim
+    assert result.edges == CHAIN_WITH_LONE_NODE
+    assert result.nodes == [0, 1, 2, 3]
+    assert result.ignored is True
+
+
+def test_apply_threshold_without_value_keeps_graph_intact() -> None:
+    """RN-19 Sem limiar, nenhuma aresta e nenhuma forma saem."""
+    # Act
+    result = similitude.apply_threshold(5, CHAIN_WITH_LONE_NODE, None, 0.9)
+
+    # Assert
+    assert result.edges == CHAIN_WITH_LONE_NODE
+    assert result.nodes == [0, 1, 2, 3, 4]
+    assert result.ignored is False
+
+
+def test_build_similitude_with_threshold_detects_communities_on_kept_forms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-19 As comunidades saem do grafo depois do limiar; a forma tirada fica sem."""
+    # Arrange
+    calls: list[tuple[int, list[tuple[int, int, float]]]] = []
+
+    def fake_detect(n_nodes: int, edges: list[tuple[int, int, float]],
+                    algorithm: str = "louvain") -> similitude.CommunityDetection:
+        calls.append((n_nodes, edges))
+        return similitude.CommunityDetection(
+            np.array([0, 0, 1]), "louvain", 20, 20, 0.1)
+
+    monkeypatch.setattr(similitude, "detect_communities", fake_detect)
+
+    # Act: no completo, a, b e c coocorrem; d fica solta e sai
+    graph = similitude.build_similitude(
+        BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, grafo="completo", seuil=0.0)
+
+    # Assert
+    assert graph.nodes == [0, 1, 2]
+    assert graph.removed_forms == ["d"]
+    assert calls[0][0] == 3
+    assert graph.communities.tolist() == [0, 0, 1, -1]
+
+
+def test_build_similitude_with_threshold_above_maximum_warns() -> None:
+    """RN-19 O limiar ignorado deixa um aviso com o limiar e o máximo."""
+    # Act
+    graph = similitude.build_similitude(
+        BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, seuil=100.0)
+
+    # Assert
+    assert graph.seuil == 100.0
+    assert graph.seuil_warning.startswith("limiar 100.0 maior ou igual")
+    assert graph.removed_forms == ["d"]
+
+
+def test_build_similitude_without_threshold_has_no_warning() -> None:
+    """RN-19 Sem limiar não há aviso nem forma tirada."""
+    # Act
+    graph = similitude.build_similitude(BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5)
+
+    # Assert
+    assert graph.seuil is None
+    assert graph.seuil_warning is None
+    assert graph.removed_forms == []
+
+
+def test_build_similitude_threshold_leaving_no_form_raises_similitude_error() -> None:
+    """RN-19 Se nenhuma forma fica no grafo, a similitude para com SimilitudeError."""
+    # Arrange: formas que nunca coocorrem dão índice zero em todo par
+    binary = np.eye(3, dtype=int)
+
+    # Act / Assert
+    with pytest.raises(SimilitudeError, match="nenhuma forma"):
+        similitude.build_similitude(binary, ["a", "b", "c"], n_uce=3, seuil=-1.0)

@@ -14,7 +14,8 @@ Escolhas de cálculo em relação ao ``simi.R`` original:
 A árvore máxima (``arbre maximum``) é o grafo de similitude canônico: liga todas
 as formas pelos vínculos mais fortes sem ciclos. O grafo completo (``max.tree =
 FALSE`` do oficial) leva todo par de peso positivo. Comunidades, layout, GEXF e
-figura seguem o grafo escolhido.
+figura seguem o grafo escolhido. O limiar de aresta (``seuil``) tira, desse
+grafo, as arestas de peso até ele e as formas que ficam sem aresta.
 
 As comunidades saem do Louvain com reinícios de semente fixa. O Louvain do igraph
 sorteia a ordem dos nós, e a mesma árvore dava partições diferentes a cada
@@ -43,6 +44,17 @@ INDICES = similitude_indices.INDICES
 GRAPH_TREE = "arvore"
 GRAPH_COMPLETE = "completo"
 GRAPHS = (GRAPH_TREE, GRAPH_COMPLETE)
+
+#: Comunidade das formas que o limiar tira do grafo.
+NO_COMMUNITY = -1
+#: Aviso quando o limiar é igual ou maior que o maior valor do índice. O
+#: oficial (``simi.R:160``) troca o limiar por -Inf, e nenhuma aresta sai.
+SEUIL_IGNORED_WARNING = (
+    "limiar {seuil} maior ou igual ao maior valor do índice ({maximum}); "
+    "nenhuma aresta tirada, só as formas sem aresta, como no IRaMuTeQ"
+)
+#: Casas decimais do maior valor do índice no aviso do limiar.
+SEUIL_WARNING_DECIMALS = 4
 
 #: Reinícios do Louvain; fica a partição de maior modularidade entre eles.
 LOUVAIN_RESTARTS = 20
@@ -121,6 +133,26 @@ class SimilitudeGraph:
     #: índices das formas que ficam no grafo desenhado, em ordem crescente
     nodes: list[int] | None = None
     grafo: str = GRAPH_TREE          # "arvore" ou "completo"
+    seuil: float | None = None       # limiar de aresta; None quando desligado
+    #: aviso do limiar igual ou acima do máximo; None nos demais casos
+    seuil_warning: str | None = None
+
+    @property
+    def removed_forms(self) -> list[str]:
+        """Formas que o limiar tirou do grafo desenhado, na ordem das colunas."""
+        if self.nodes is None:
+            return []
+        kept = set(self.nodes)
+        return [form for k, form in enumerate(self.forms) if k not in kept]
+
+
+@dataclass
+class ThresholdResult:
+    """Grafo depois do limiar de aresta."""
+
+    edges: list[tuple[int, int, float]]   # arestas que ficam
+    nodes: list[int]                      # formas que ficam, em ordem crescente
+    ignored: bool                         # limiar igual ou acima do máximo
 
 
 def cooccurrence_matrix(binary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -206,6 +238,36 @@ def validate_graph(grafo: str) -> None:
     if grafo not in GRAPHS:
         raise SimilitudeError(
             f"grafo desconhecido: {grafo!r}; use um de {', '.join(GRAPHS)}")
+
+
+def apply_threshold(
+    n_nodes: int,
+    edges: list[tuple[int, int, float]],
+    seuil: float | None,
+    maximum: float,
+) -> ThresholdResult:
+    """Limiar de aresta como o ``seuil`` do oficial (``simi.R:159-170``).
+
+    Tira as arestas de peso menor ou igual ao limiar e, depois, toda forma sem
+    aresta, inclusive a que já estava solta antes do limiar. Se o limiar for
+    igual ou maior que o maior valor do índice, o oficial o troca por -Inf:
+    nenhuma aresta sai, mas as formas sem aresta saem do mesmo jeito.
+
+    Args:
+        n_nodes: número de formas.
+        edges: arestas (i, j, peso) do grafo escolhido.
+        seuil: limiar; None desliga o limiar e mantém o grafo inteiro.
+        maximum: maior valor da matriz do índice.
+
+    Returns:
+        Arestas e formas que ficam, e se o limiar foi ignorado.
+    """
+    if seuil is None:
+        return ThresholdResult(list(edges), list(range(n_nodes)), ignored=False)
+    ignored = seuil >= maximum
+    kept = list(edges) if ignored else [e for e in edges if e[2] > seuil]
+    linked = {node for i, j, _ in kept for node in (i, j)}
+    return ThresholdResult(kept, sorted(linked), ignored=ignored)
 
 
 def maximum_spanning_tree(similarity: np.ndarray) -> list[tuple[int, int, float]]:
@@ -321,6 +383,7 @@ def build_similitude(
     n_uce: int,
     index: str = "cooccurrence",
     grafo: str = GRAPH_TREE,
+    seuil: float | None = None,
 ) -> SimilitudeGraph:
     """Pipeline completo: coocorrência, associação, grafo e comunidades.
 
@@ -330,13 +393,17 @@ def build_similitude(
         n_uce: número de UCEs.
         index: nome Python do índice de associação.
         grafo: ``"arvore"`` (árvore máxima, padrão) ou ``"completo"``.
+        seuil: limiar de aresta (``apply_threshold``); None desliga.
 
     Returns:
         O grafo, com o aviso do índice quando ele tem um. A árvore máxima fica
-        em ``mst_edges`` também no grafo completo, para o cruzamento com o R.
+        em ``mst_edges`` inteira, também no grafo completo e com limiar, para o
+        cruzamento com o R. As comunidades saem do grafo depois do limiar, e a
+        forma tirada fica com ``NO_COMMUNITY``.
 
     Raises:
-        SimilitudeError: índice ou tipo de grafo desconhecido.
+        SimilitudeError: índice ou tipo de grafo desconhecido, ou limiar que
+            não deixa nenhuma forma no grafo.
     """
     validate_graph(grafo)
     cooc, frequency = cooccurrence_matrix(binary)
@@ -344,11 +411,47 @@ def build_similitude(
     cru = similitude_indices.indice_cru(index, tabela)
     sim = similitude_indices.finalizar_matriz(cru)
     tree, edges = graph_edges(sim, grafo)
-    detection = detect_communities(len(forms), edges)
+    maximum = float(sim.max()) if sim.size else 0.0
+    kept = apply_threshold(len(forms), edges, seuil, maximum)
+    if not kept.nodes:
+        raise SimilitudeError(
+            f"o limiar {seuil} não deixa nenhuma forma no grafo; "
+            "nenhum par tem índice positivo acima dele")
+    position = {node: k for k, node in enumerate(kept.nodes)}
+    detection = detect_communities(
+        len(kept.nodes),
+        [(position[i], position[j], w) for i, j, w in kept.edges])
     return SimilitudeGraph(
         forms=forms, frequency=frequency, cooccurrence=cooc, similarity=sim,
-        mst_edges=tree, communities=detection.membership, index=index,
-        detection=detection,
+        mst_edges=tree,
+        communities=_spread_communities(detection.membership, kept.nodes,
+                                         len(forms)),
+        index=index, detection=detection,
         index_warning=similitude_indices.aviso_do_indice(index, tabela, cru),
-        edges=edges, nodes=list(range(len(forms))), grafo=grafo,
+        edges=kept.edges, nodes=kept.nodes, grafo=grafo, seuil=seuil,
+        seuil_warning=(
+            SEUIL_IGNORED_WARNING.format(
+                seuil=seuil, maximum=round(maximum, SEUIL_WARNING_DECIMALS))
+            if kept.ignored else None),
     )
+
+
+def _spread_communities(
+    membership: np.ndarray | None, nodes: list[int], n_forms: int,
+) -> np.ndarray | None:
+    """Leva a partição do grafo depois do limiar para todas as formas.
+
+    Args:
+        membership: comunidade de cada forma que ficou; None sem igraph.
+        nodes: índices das formas que ficaram.
+        n_forms: número de formas antes do limiar.
+
+    Returns:
+        Comunidade por forma, com ``NO_COMMUNITY`` nas formas tiradas, ou
+        None sem igraph. Sem forma tirada, a própria partição.
+    """
+    if membership is None or len(nodes) == n_forms:
+        return membership
+    spread = np.full(n_forms, NO_COMMUNITY, dtype=int)
+    spread[nodes] = membership
+    return spread
