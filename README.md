@@ -945,8 +945,13 @@ sobre as r formas que alcança, r / soma das distâncias, como se o componente
 fosse o grafo inteiro, e a forma isolada fica vazia. O autovetor é o do maior
 autovalor da matriz de adjacência ponderada, com o maior valor igual a 1. Fora
 desse componente vale 0, onde o igraph dá ruído de 1e-17. Sem arestas vale 1
-em todas as formas, como no igraph. Se dois componentes empatam no maior
-autovalor, o vetor é uma combinação qualquer dos dois, aqui e no igraph. O
+em todas as formas, como no igraph. Quando dois ou mais componentes empatam
+no maior autovalor (diferença relativa até 1e-9), o igraph devolve uma
+combinação que muda com a semente do R, às vezes com um componente zerado, e
+o cálculo direto daria valores negativos. Aqui cada componente empatado recebe
+o seu próprio vetor, com máximo 1, e os demais componentes ficam com 0. O
+fixture traz dois casos, dois triângulos intercalados e três componentes
+empatados com um quarto de autovalor menor, com o igraph em cinco sementes. O
 `scale = TRUE` está obsoleto desde o igraph 2.1.1, que sempre escala.
 
 O cálculo fica em `labiialex_pipeline/similitude_centralidades.py`, com numpy,
