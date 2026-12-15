@@ -13,8 +13,10 @@ from __future__ import annotations
 import random
 import sys
 import types
+from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from labiialex_pipeline import similitude
@@ -494,3 +496,53 @@ def test_build_similitude_passes_community_algorithm(
     # Assert
     assert algorithms == ["edge_betweenness"]
     assert graph.comunidades == "edge_betweenness"
+
+
+EB_FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "similitude"
+EB_GRAPHS = ["aneis", "arvore", "desconexo", "completo"]
+#: Tolerância da modularidade contra o R (17 algarismos no fixture).
+EB_MODULARITY_TOLERANCE = 1e-10
+
+
+def _read_eb_fixture(name: str) -> tuple[int, list[tuple[int, int, float]]]:
+    """Número de vértices e arestas de um grafo do fixture do edge betweenness."""
+    sizes = pd.read_csv(EB_FIXTURE_DIR / "eb_grafos.csv", sep=";")
+    n_nodes = int(sizes.loc[sizes["nome"] == name, "n_vertices"].iloc[0])
+    frame = pd.read_csv(EB_FIXTURE_DIR / f"eb_{name}_arestas.csv", sep=";")
+    edges = [(int(i), int(j), float(w))
+             for i, j, w in zip(frame["i"], frame["j"], frame["peso"])]
+    return n_nodes, edges
+
+
+@pytest.mark.parametrize("name", EB_GRAPHS)
+def test_edge_betweenness_removal_order_matches_r_fixture(name: str) -> None:
+    """RN-19 A ordem de remoção é a do igraph 2.3.1 do R, sem R no teste."""
+    # Arrange
+    igraph = pytest.importorskip("igraph")
+    n_nodes, edges = _read_eb_fixture(name)
+    expected = pd.read_csv(EB_FIXTURE_DIR / f"eb_{name}_remocao.csv", sep=";")
+
+    # Act
+    order = similitude.edge_betweenness_removals(igraph, n_nodes, edges)
+
+    # Assert
+    assert order == expected["aresta"].tolist()
+
+
+@pytest.mark.parametrize("name", EB_GRAPHS)
+def test_edge_betweenness_partition_matches_r_fixture(name: str) -> None:
+    """RN-19 Partição e modularidade iguais às do igraph 2.3.1 do R."""
+    # Arrange
+    pytest.importorskip("igraph")
+    n_nodes, edges = _read_eb_fixture(name)
+    partition = pd.read_csv(EB_FIXTURE_DIR / f"eb_{name}_particao.csv", sep=";")
+    modularity = pd.read_csv(EB_FIXTURE_DIR / f"eb_{name}_modularidade.csv")
+
+    # Act
+    detection = similitude.detect_communities(n_nodes, edges, "edge_betweenness")
+
+    # Assert: rótulos do R renumerados pela ordem da primeira forma
+    expected = similitude._canonical_labels(partition["comunidade"].tolist())
+    assert tuple(detection.membership.tolist()) == expected
+    assert detection.modularity == pytest.approx(
+        float(modularity["modularidade"].iloc[0]), abs=EB_MODULARITY_TOLERANCE)
