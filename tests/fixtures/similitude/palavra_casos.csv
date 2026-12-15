@@ -1,0 +1,11 @@
+caso;arquivo;metodo;forma;seuil
+cooc_hira;pequena_cooccurrence;cooc;hira;NA
+cooc_jeno;pequena_cooccurrence;cooc;jeno;NA
+jacc_hira;pequena_jaccard;outro;hira;NA
+jacc_jeno;pequena_jaccard;outro;jeno;NA
+jacc_hira_limiar;pequena_jaccard;outro;hira;0.2
+cooc_hira_limiar;pequena_cooccurrence;cooc;hira;5
+solo_gato;mat_palavra_jacc;outro;gato;NA
+solo_aqua;mat_palavra_jacc;outro;aqua;NA
+solo_bolo_limiar;mat_palavra_jacc;outro;bolo;0.3
+sem_vizinho_hera;mat_palavra_jacc;outro;hera;NA

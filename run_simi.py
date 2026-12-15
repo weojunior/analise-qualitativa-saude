@@ -4,7 +4,7 @@
 Uso:
     python run_simi.py --prepared OUT_DIR [--index cooccurrence] [--top 60]
         [--grafo arvore|completo] [--comunidades louvain|edge_betweenness]
-        [--seuil X]
+        [--seuil X] [--palavra FORMA]
 
     --index aceita os índices de labiialex_pipeline/similitude_indices.py
     (INDICES). Nome desconhecido sai com "ERRO: ..." e código 2.
@@ -19,6 +19,11 @@ Uso:
     a --seuil 0.2). As formas tiradas somem dos CSV, do PNG e do GEXF
     e ficam em seuil_removed_forms no json. Limiar que não deixa nenhuma forma
     sai com "ERRO: ..." e código 2.
+    --palavra FORMA monta também a rede de uma palavra (desligada por padrão):
+    só as associações da forma com as demais, com o mesmo --grafo, --seuil e
+    --comunidades. Forma fora da matriz ou do --top sai com "ERRO: ..." e
+    código 2. Forma sem associação: aviso, json com 0 vizinhos e código 0. As
+    saídas da rede padrão não mudam.
 
 Saídas em OUT_DIR/simi/:
     simi_nodes.csv     forma, frequência, comunidade (vazia sem o python-igraph)
@@ -28,6 +33,20 @@ Saídas em OUT_DIR/simi/:
                        a data do dia no <meta>; como o PNG, é figura: igual
                        entre rodadas na mesma máquina, sem garantia entre
                        máquinas (compare os CSV e o JSON)
+    simi_sensibilidade.json   sensibilidade das comunidades (RN-21), só quando
+                       há comunidades: cada reinício do Louvain (semente,
+                       modularidade, comunidades, NMI e ARI contra a partição
+                       escolhida) ou o registro de que o edge betweenness é
+                       determinístico
+    simi_sensibilidade_formas.csv   forma, comunidade e fração dos reinícios
+                       na comunidade pareada (só no Louvain)
+    simi_palavra_<nome>.json   rede da palavra (só com --palavra): vizinhos,
+                       grau, força, peso de cada aresta, comunidades e aviso.
+                       <nome> é a forma sem acento, em minúsculas, com a-z,
+                       0-9 e sublinhado (até 60 caracteres)
+    simi_palavra_<nome>_arestas.csv, _nos.csv, .png e .gexf   o grafo da
+                       rede da palavra, como os da rede padrão (sem eles
+                       quando a forma não tem associação)
     simi_comparison.json   cruzamento Python x R
                            + comunidades (algoritmo, reinícios, modularidade,
                            estabilidade, aviso de igraph ausente)
@@ -57,6 +76,8 @@ import networkx as nx  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline import similitude_palavra  # noqa: E402
+from labiialex_pipeline import similitude_sensibilidade  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.similitude import (  # noqa: E402
     COMMUNITY_ALGORITHM,
@@ -65,6 +86,7 @@ from labiialex_pipeline.similitude import (  # noqa: E402
     GRAPH_COMPLETE,
     GRAPH_TREE,
     GRAPHS,
+    SimilitudeGraph,
     build_similitude,
     top_form_indices,
 )
@@ -96,6 +118,16 @@ SELECTION_DEFAULTS: dict[str, object] = {
     "comunidades": COMMUNITY_ALGORITHM,
     "seuil": None,
 }
+#: Padrão do --palavra: desligado. Fica fora do manifesto quando não é pedido.
+WORD_DEFAULT: str | None = None
+#: Opções que só entram no manifesto quando diferem do padrão.
+MANIFEST_DEFAULTS: dict[str, object] = {**SELECTION_DEFAULTS,
+                                        "palavra": WORD_DEFAULT}
+#: Arquivos de grafo da rede da palavra, além do json.
+WORD_GRAPH_SUFFIXES = ("_arestas.csv", "_nos.csv", ".png", ".gexf")
+#: Título da figura da rede padrão e da rede da palavra.
+PLOT_HEADING = "Análise de similitude"
+WORD_PLOT_HEADING = "Rede da palavra '{forma}'"
 #: Título da figura por tipo de grafo.
 PLOT_TITLES = {GRAPH_TREE: "árvore máxima", GRAPH_COMPLETE: "grafo completo"}
 
@@ -155,11 +187,12 @@ def compute_positions(graph, g, layout: str):
     return nx.spring_layout(g, weight="weight", seed=42, k=0.6), info
 
 
-def plot_graph(graph, g, pos, freq, communities, out_path):
+def plot_graph(graph, g, pos, freq, communities, out_path,
+               heading: str = PLOT_HEADING):
     """Desenha o grafo; ``freq`` traz a frequência só das formas desenhadas."""
     fig, ax = plt.subplots(figsize=(11, 9))
     sizes = 120 + 700 * (freq / freq.max())
-    title = f"Análise de similitude ({PLOT_TITLES[graph.grafo]}"
+    title = f"{heading} ({PLOT_TITLES[graph.grafo]}"
     if communities is None:                    # sem igraph: uma cor só
         colors = [plt.cm.tab10(0)] * len(g.nodes())
         title += ")"
@@ -231,6 +264,10 @@ def main() -> int:
                         default=SELECTION_DEFAULTS["comunidades"],
                         help="louvain (20 reinícios) ou edge_betweenness "
                              "(padrão da interface do IRaMuTeQ)")
+    parser.add_argument("--palavra", metavar="FORMA", default=WORD_DEFAULT,
+                        help="monta também a rede de uma palavra: só as "
+                             "associações dessa forma (uma das formas do "
+                             "--top), com o mesmo grafo, limiar e comunidades")
     parser.add_argument("--seuil", type=finite_float,
                         default=SELECTION_DEFAULTS["seuil"],
                         help="limiar de aresta na escala do índice: tira as "
@@ -262,11 +299,12 @@ def manifest_parameters(args: argparse.Namespace) -> dict[str, object]:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        Os argumentos, menos grafo, comunidades e limiar quando valem o padrão.
-        Assim o manifesto do run_all fica igual ao de antes das opções.
+        Os argumentos, menos grafo, comunidades, limiar e palavra quando valem
+        o padrão. Assim o manifesto do run_all fica igual ao de antes das
+        opções.
     """
     return {key: value for key, value in vars(args).items()
-            if key not in SELECTION_DEFAULTS or value != SELECTION_DEFAULTS[key]}
+            if key not in MANIFEST_DEFAULTS or value != MANIFEST_DEFAULTS[key]}
 
 
 def selection_summary(graph) -> dict[str, object]:
@@ -292,6 +330,100 @@ def selection_summary(graph) -> dict[str, object]:
     return summary
 
 
+def write_sensitivity(graph: SimilitudeGraph, out_dir: Path) -> None:
+    """Grava a sensibilidade das comunidades, sem nada no console (RN-21).
+
+    Sem comunidades (grafo sem arestas ou igraph ausente), apaga os arquivos
+    de uma rodada anterior, para o relatório não mostrar outra rede.
+
+    Args:
+        graph: resultado da similitude.
+        out_dir: pasta simi/.
+    """
+    json_path = out_dir / similitude_sensibilidade.ARQUIVO_JSON
+    forms_path = out_dir / similitude_sensibilidade.ARQUIVO_FORMAS
+    result = similitude_sensibilidade.sensibilidade(
+        graph.detection, [graph.forms[i] for i in graph.nodes])
+    if result is None:
+        json_path.unlink(missing_ok=True)
+        forms_path.unlink(missing_ok=True)
+        return
+    json_path.write_text(json.dumps(result.resumo, ensure_ascii=False, indent=2),
+                         encoding="utf-8")
+    if result.formas is None:
+        forms_path.unlink(missing_ok=True)
+    else:
+        result.formas.to_csv(forms_path, sep=";", index=False, encoding="utf-8")
+
+
+def write_word_network(
+    graph: SimilitudeGraph, args: argparse.Namespace, out_dir: Path,
+) -> None:
+    """Grava a rede da palavra do ``--palavra`` em arquivos próprios (RN-20).
+
+    Args:
+        graph: resultado da similitude da rede inteira.
+        args: argumentos da linha de comando, com ``palavra`` preenchido.
+        out_dir: pasta simi/.
+
+    Raises:
+        SimilitudeError: limiar que não deixa nenhuma forma na rede da palavra.
+    """
+    rede = similitude_palavra.montar_rede_palavra(
+        graph.similarity, graph.forms, graph.frequency, args.palavra,
+        index=args.index, grafo=args.grafo, seuil=args.seuil,
+        comunidades=args.comunidades)
+    stem = similitude_palavra.PREFIXO_ARQUIVO + similitude_palavra.nome_seguro(
+        args.palavra)
+    graph_files = {suffix: out_dir / f"{stem}{suffix}"
+                   for suffix in WORD_GRAPH_SUFFIXES}
+    summary = rede.resumo()
+    if rede.vazia:
+        for path in graph_files.values():      # de uma rodada anterior
+            path.unlink(missing_ok=True)
+        _write_json(out_dir / f"{stem}.json", summary)
+        # o marcador >>> faz o run_all repassar o aviso ao console
+        print(f"\n>>> AVISO: {rede.aviso}")
+        return
+    pd.DataFrame({
+        "forma": [rede.forms[i] for i in rede.nodes],
+        "frequencia": rede.frequency[rede.nodes].astype(int),
+        "comunidade": (rede.communities[rede.nodes]
+                       if rede.communities is not None
+                       else [None] * len(rede.nodes)),
+    }).to_csv(graph_files["_nos.csv"], sep=";", index=False, encoding="utf-8")
+    pd.DataFrame([
+        {"forma_i": rede.forms[i], "forma_j": rede.forms[j],
+         "peso": round(w, 4), "coocorrencia": int(graph.cooccurrence[i, j])}
+        for i, j, w in rede.edges
+    ]).to_csv(graph_files["_arestas.csv"], sep=";", index=False,
+              encoding="utf-8")
+    g = build_nx_graph(rede)
+    pos, layout_info = compute_positions(rede, g, args.layout)
+    plot_graph(rede, g, pos, rede.frequency[rede.nodes], rede.communities,
+               graph_files[".png"],
+               heading=WORD_PLOT_HEADING.format(forma=rede.forma))
+    nx.set_node_attributes(g, gexf_positions(pos), "viz")
+    write_gexf_without_date(g, graph_files[".gexf"])
+    _write_json(out_dir / f"{stem}.json", {**summary, **layout_info})
+    print(f"\nRede da palavra '{rede.forma}': {len(rede.vizinhos)} vizinhos "
+          f"(grau {rede.grau}, força {round(rede.forca, 4)}); arquivos "
+          f"{stem}.* em {out_dir}/")
+    if rede.seuil_warning:
+        print(f"\n>>> AVISO: rede da palavra: {rede.seuil_warning}")
+
+
+def _write_json(path: Path, content: dict[str, object]) -> None:
+    """Grava o json com acentos e recuo de 2, como o simi_comparison.json.
+
+    Args:
+        path: caminho do arquivo.
+        content: conteúdo do json.
+    """
+    path.write_text(json.dumps(content, ensure_ascii=False, indent=2),
+                    encoding="utf-8")
+
+
 def _executar(args: argparse.Namespace) -> int:
     """Roda a análise de similitude.
 
@@ -304,7 +436,6 @@ def _executar(args: argparse.Namespace) -> int:
     validar_indice(args.index)
     prepared = Path(args.prepared)
     out_dir = prepared / "simi"
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     values, forms = load_dtm(prepared / "dtm.csv")
     n_uce = values.shape[0]
@@ -312,6 +443,11 @@ def _executar(args: argparse.Namespace) -> int:
     keep = top_form_indices(freq_all, args.top)
     sub = values[:, keep]
     sub_forms = [forms[i] for i in keep]
+    if args.palavra is not None:
+        # antes de gravar qualquer arquivo; o manifesto registra a forma em NFC
+        args.palavra = similitude_palavra.normalizar_palavra(args.palavra)
+        similitude_palavra.validar_palavra(args.palavra, sub_forms, forms)
+    out_dir.mkdir(parents=True, exist_ok=True)
     print(f"Similitude sobre {len(sub_forms)} formas (top por frequência), "
           f"{n_uce} UCEs, índice '{args.index}'.")
 
@@ -391,6 +527,9 @@ def _executar(args: argparse.Namespace) -> int:
 
     (out_dir / "simi_comparison.json").write_text(
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_sensitivity(graph, out_dir)
+    if args.palavra is not None:
+        write_word_network(graph, args, out_dir)
     if comparison["community_warning"]:
         # o marcador >>> faz o run_all repassar o aviso ao console
         print(f"\n>>> AVISO: {comparison['community_warning']}")

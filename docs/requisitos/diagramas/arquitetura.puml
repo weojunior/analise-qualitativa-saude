@@ -35,6 +35,8 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [specificities.py\nRN-05] as spec
   [similitude.py\nRN-06, RN-07, RN-19, RNF-01] as simil
   [similitude_indices.py\nRN-18] as indices
+  [similitude_palavra.py\nRN-20] as palavra
+  [similitude_sensibilidade.py\nRN-21] as sensib
   [layout.py\nRN-08, RNF-01] as layout
   [labbe.py\nRN-09] as labbepy
   [preflight.py e doctor.py\nRNF-05] as preflight
@@ -89,6 +91,10 @@ afcspec --> rafc
 afcspec --> rspec
 simi --> simil
 simil --> indices
+simi --> palavra
+simi --> sensib
+palavra --> simil
+sensib --> simil
 simi --> layout
 simi --> rsimi
 lda --> rlda

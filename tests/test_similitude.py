@@ -1,4 +1,4 @@
-# Requisitos: RN-07, RN-19, RNF-01
+# Requisitos: RN-07, RN-19, RN-21, RNF-01
 """Testes da similitude: Louvain com reinícios fixos e partição reprodutível.
 
 Sem o igraph, as comunidades ficam marcadas como ausentes, nunca como 0.
@@ -144,6 +144,42 @@ def test_detect_communities_counts_relabeled_partition_as_same(
     # Assert: comunidade 0 é a da primeira forma, e os 20 reinícios concordam
     assert detection.membership.tolist() == HIGH
     assert detection.restarts_best == detection.restarts == 20
+
+
+def test_detect_communities_keeps_every_louvain_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-21 Cada reinício fica guardado com semente, partição e modularidade."""
+    # Arrange: o 1º reinício (semente 0) cai em LOW
+    _install_fake_igraph(monkeypatch, [HIGH, LOW],
+                         {tuple(HIGH): 0.5, tuple(LOW): 0.4})
+
+    # Act
+    detection = similitude.detect_communities(6, CHAIN_EDGES)
+
+    # Assert: sementes 0 a 19, rótulos canônicos, a escolha não muda
+    assert [run.seed for run in detection.runs] == list(range(20))
+    assert detection.runs[0].membership == tuple(LOW)
+    assert detection.runs[0].modularity == 0.4
+    assert sum(run.membership == tuple(HIGH) for run in detection.runs) == 12
+    assert detection.membership.tolist() == HIGH
+
+
+def test_detect_communities_summary_ignores_restart_details(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-21 Os reinícios guardados não entram no simi_comparison.json."""
+    # Arrange
+    _install_fake_igraph(monkeypatch, [HIGH, LOW],
+                         {tuple(HIGH): 0.5, tuple(LOW): 0.4})
+
+    # Act
+    summary = similitude.detect_communities(6, CHAIN_EDGES).summary()
+
+    # Assert
+    assert set(summary) == {
+        "community_algorithm", "community_restarts", "community_restarts_best",
+        "community_modularity", "community_stability", "community_warning"}
 
 
 def test_detect_communities_without_edges_returns_single_community(

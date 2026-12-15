@@ -205,6 +205,9 @@ $PY run_simi.py --prepared output/MEU --layout fa2   # gera simi_graph.gexf
 $PY run_simi.py --prepared output/MEU --grafo completo --seuil 2 \
     --comunidades edge_betweenness
 
+# Parte 4 com a rede de uma palavra (ver "Rede de uma palavra (Parte 4)")
+$PY run_simi.py --prepared output/MEU --top 80 --palavra comida
+
 # Parte 9. Complementares
 $PY run_extras.py --prepared output/MEU --what wordcloud
 $PY run_extras.py --prepared output/MEU --what ngrams --n 2   # e --n 3
@@ -660,6 +663,62 @@ No `corpus_synth`, com o comando da seção seguinte, a partição escolhida tem
 modularidade entre 0,6815 e 0,6866. A leitura da estabilidade está no passo 5
 do `ROTEIRO.md`.
 
+### Sensibilidade das comunidades
+
+Sempre que há comunidades, o `run_simi.py` grava também o
+`simi/simi_sensibilidade.json`, que mede quanto os reinícios do Louvain se
+afastam da partição escolhida. A escolha não muda, e o console e o
+`simi_comparison.json` ficam como antes. Para cada reinício, o json traz a
+semente, a modularidade, o número de comunidades, o NMI e o ARI contra a
+partição escolhida e se o reinício chegou a ela (`igual_a_escolhida`). O
+resumo traz a semente escolhida (a do primeiro reinício que chegou à
+partição), os reinícios iguais a ela, o NMI e o ARI médios e mínimos e o
+número de formas instáveis. O `simi/simi_sensibilidade_formas.csv` traz, para
+cada forma do grafo desenhado, a comunidade escolhida e a fração dos
+reinícios em que a forma cai na comunidade pareada com a sua
+(`fracao_mesma_comunidade`).
+
+O pareamento das comunidades de um reinício com as da partição escolhida é um
+a um e maximiza o número de formas em comum, pelo mesmo algoritmo húngaro do
+Jaccard da LDA (`linear_sum_assignment`). Quando um reinício tem mais
+comunidades que a partição escolhida, a comunidade sem par não conta como a
+mesma para nenhuma forma. Quando o reinício junta duas comunidades da partição
+escolhida, a comunidade fundida pareia com uma delas, a outra fica sem par, e
+todas as formas dela contam como mudança, mesmo que continuem juntas. No
+empate do pareamento (duas comunidades com o mesmo número de formas em
+comum), as comunidades entram na tabela pela menor forma de cada uma, com as
+formas em NFC na ordem do `sorted` do Python (letras acentuadas depois do
+z), e o resultado não depende dos números das comunidades. Na fusão de duas
+comunidades do mesmo tamanho, fica com o par a que tem a menor forma.
+
+NMI, ARI e modularidade seguem as fórmulas do igraph. O NMI é o de Danon e
+colegas, com logaritmo natural, e vale 1 quando as duas partições têm uma
+comunidade só. O ARI é o de Hubert e Arabie. Entre duas partições triviais
+iguais (uma comunidade só, ou cada forma sozinha, nas duas) ele é
+indefinido: o igraph do R devolve `NaN`, o json grava `null`, e as médias
+deixam o reinício de fora. O cálculo fica em
+`labiialex_pipeline/similitude_sensibilidade.py`, com numpy, e é igual ao
+`compare` e ao `modularity` do igraph 2.3.1 do R, com tolerância de 1e-10, em
+dois grafos sintéticos com oito partições cada (`tests/fixtures/similitude`,
+arquivos `sens_*`). Esse teste roda sem o R e sem o python-igraph, também no
+CI.
+
+Com `--comunidades edge_betweenness`, que não sorteia, o json registra
+`"deterministico": true`, não repete reinícios, e o CSV por forma não sai.
+Sem comunidades (grafo sem arestas ou sem o python-igraph) não há
+sensibilidade, e os dois arquivos de uma rodada anterior saem da pasta.
+
+No `corpus_synth`, com o comando do README, os 20 reinícios dão NMI médio
+0,9705 (mínimo 0,8799) e ARI médio 0,9459 (mínimo 0,7767). Onze formas mudam
+de comunidade em algum reinício: nutricionista em metade deles (fração 0,5),
+apetite, fome, nutrição e refeição em 4 de 20 (0,8) e outras seis em 1 de 20
+(0,95). As quatro com 0,8 formam, com nutricionista, uma comunidade que, nos
+4 reinícios de 5 comunidades (modularidade 0,6815), se junta inteira à de
+comida, prato e sabor, a maior das duas: elas continuam juntas, e a fração
+baixa vem da fusão. O `report.html` mostra uma
+tabela curta e as dez formas menos estáveis, e diz quantas ficaram fora da
+lista.
+
 ## Opções de seleção da similitude (Parte 4)
 
 Quatro opções do `run_simi.py` escolhem o que entra na rede. Com os padrões a
@@ -764,6 +823,63 @@ matrizes de índice (coocorrência e Jaccard, árvore e grafo completo, arquivos
 e no R. No `corpus_synth` com `--top 80`, o edge betweenness dá
 6 comunidades na árvore (modularidade 0,6841) e 4 no grafo completo
 (modularidade 0,2834).
+
+## Rede de uma palavra (Parte 4)
+
+O `--palavra FORMA` do `run_simi.py`, desligado por padrão, monta também a
+rede de uma forma, como a opção do IRaMuTeQ 0.8a7. Depois do índice de
+associação, ficam só as associações da forma com as demais (`graph.word`,
+`Rscripts/simi.R`, linhas 407 a 412) e saem as formas sem associação
+(`PrintRScript.py`, linhas 867 a 878). O grafo segue o mesmo `--grafo`,
+`--seuil` e `--comunidades` da rede padrão, inclusive o limiar sobre o peso
+desfeito na árvore, e o limiar compara com o maior valor da matriz da
+palavra, como o oficial. A rede é uma estrela: toda aresta tem a forma
+escolhida numa ponta, e a árvore máxima tem as mesmas arestas do grafo
+completo. Só o limiar separa os dois.
+
+A forma precisa estar entre as formas do `--top`, escrita como no
+`simi_nodes.csv` (minúsculas, com acento). A forma pedida passa a NFC antes da
+busca, e a colada de um nome de arquivo do macOS, em NFD, também é achada.
+Forma que não aparece na matriz, ou que ficou fora do `--top`, sai com "ERRO:
+..." e código 2, antes de gravar qualquer arquivo. O oficial acrescenta a
+forma de fora do corte às colunas selecionadas e segue (`PrintRScript.py`,
+linhas 753 a 760 e 786 a 794). Aqui a etapa para, porque a rede da palavra
+viria de outra seleção de formas que a rede padrão. Forma sem nenhuma associação positiva não para a etapa: o
+console avisa com `>>> AVISO`, o json da palavra sai com 0 vizinhos, nenhum
+arquivo de grafo da palavra é gravado e o código é 0. O oficial devolve um
+grafo sem vértices, também sem erro. Como na rede padrão, só associação
+positiva entra (ver "Índices de associação da similitude (Parte 4)").
+
+Os arquivos ficam na pasta `simi/`, ao lado da rede padrão, que não muda:
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `simi_palavra_<nome>.json` | Forma, opções, número de vizinhos, grau e força da forma, vizinhos e peso de cada aresta, formas tiradas pelo limiar, comunidades, layout e aviso. |
+| `simi_palavra_<nome>_arestas.csv` | Arestas na ordem do `g.toplot` do R (`forma_i`, `forma_j`, `peso`, `coocorrencia`). |
+| `simi_palavra_<nome>_nos.csv` | Forma, frequência e comunidade. |
+| `simi_palavra_<nome>.png` e `simi_palavra_<nome>.gexf` | Figura e grafo para o Gephi, como os da rede padrão. |
+
+O `<nome>` é a forma sem acento (decomposição NFKD), em minúsculas, com cada
+sequência de caracteres fora de a-z e 0-9 trocada por um sublinhado, sem
+sublinhado nas pontas e com até 60 caracteres. Uma forma sem letra nem
+algarismo vira `forma`. Formas diferentes podem dar o mesmo nome (`ação` e
+`acao`), e o json guarda a forma original. A palavra entra no
+`simi/manifesto_simi.json` só quando é pedida, e o `report.html` ganha uma
+subseção para cada rede de uma palavra da pasta, com as opções dela por
+extenso (índice, grafo, comunidades, limiar e número de formas selecionadas
+pelo `--top`, o `n_forms` do json). Os arquivos da palavra ficam na pasta
+entre rodadas. Quando as opções diferem das da rede padrão, a subseção avisa
+que a rede é de outra rodada, e quando a forma não está no `simi_nodes.csv`
+atual nem entre as formas tiradas pelo limiar, avisa também.
+
+Vizinhos, grau, força e o peso de cada aresta são iguais aos do igraph 2.3.1
+do R, com tolerância de 1e-10, em dez casos (`tests/fixtures/similitude`,
+arquivos `pal_*`): coocorrência e Jaccard, árvore e grafo completo, com e sem
+limiar, uma forma com um só vizinho e uma sem nenhum. Com o limiar 0,3, a
+aresta de Jaccard 0,3 fica na árvore e sai do grafo completo, como no R,
+porque o peso desfeito da árvore vale 0,30000000000000004. No `corpus_synth`
+com `--top 80`, `--palavra comida` dá 19 vizinhos e força 230 (a soma das
+coocorrências).
 
 ## Distância de Labbé entre grupos
 
@@ -1119,6 +1235,12 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
   seis grafos sintéticos (`tests/fixtures/similitude`, arquivos `eb_*`), e
   partição e limiar iguais aos do `do.simi` refeito no R a partir de matrizes
   de índice (arquivos `mat_*` e `ds_*`).
+- Sensibilidade das comunidades: NMI, ARI e modularidade iguais ao `compare`
+  e ao `modularity` do igraph 2.3.1 do R, com tolerância de 1e-10, em dois
+  grafos sintéticos com oito partições cada (arquivos `sens_*`), sem R e sem
+  python-igraph no teste.
+- Rede de uma palavra: vizinhos, grau, força e pesos iguais aos do igraph
+  2.3.1 do R, com tolerância de 1e-10, em dez casos (arquivos `pal_*`).
 - Índices de associação da similitude: os 25 do `proxy` 0.4.27, o `binom.sim`
   do `simi.R`, o `binomial_log` e o `binomial_z` (fórmula refeita em R) iguais
   ao R, com tolerância absoluta de 1e-10, em três matrizes sintéticas
