@@ -197,10 +197,6 @@ def test_label_for_maps_the_sign_of_the_score(score: int, label: str) -> None:
 # ------------------------------------------------- D12: pontuação interna
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D12: a negação atravessa a vírgula (decisão 4a: para na pontuação)",
-)
 @pytest.mark.parametrize("text", ["Não, foi bom.", "Não: bom"],
                          ids=["virgula", "dois-pontos"])
 def test_score_text_negation_stops_at_comma_and_colon(
@@ -213,10 +209,29 @@ def test_score_text_negation_stops_at_comma_and_colon(
     assert result == (1, 1, 0)
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Não bom, ruim", (-2, 0, 2)),
+        ("Não foi bom: ruim", (-2, 0, 2)),
+        ("Não\uff0c bom", (1, 1, 0)),
+    ],
+    ids=["antes-da-virgula", "antes-dos-dois-pontos", "virgula-larga-nfkc"],
+)
+def test_score_text_negation_inverts_only_inside_its_clause(
+    processor: Preprocessor, text: str, expected: tuple[int, int, int],
+) -> None:
+    # Act
+    result = score_text(text, processor)
+
+    # Assert
+    assert result == expected
+
+
 def test_score_text_negation_already_stops_at_semicolon(
     processor: Preprocessor,
 ) -> None:
-    """O ponto e vírgula já corta a negação hoje, e a decisão 4a o mantém."""
+    """O ponto e vírgula já cortava a negação antes, e a decisão 4a o mantém."""
     # Act
     result = score_text("Não; bom", processor)
 
