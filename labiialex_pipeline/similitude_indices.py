@@ -13,6 +13,18 @@ da lista, usa no termo da raiz a frequência da forma de coluna anterior, e o
 resultado depende da ordem das colunas, como no R. A referência congelada
 está em ``tests/fixtures/similitude``.
 
+O binomial vem em três índices de nomes distintos. O ``binomial`` é o
+``binom.sim`` do ``Rscripts/simi.R`` oficial (linhas 64 a 91): a cauda
+inferior ``binom.test(a - 1, n, p, "less")``, com ``p = (fi / n)(fj / n)``, e
+0 quando ``a = 0``. Satura em 1,0 quando a cauda superior fica abaixo da
+precisão da máquina, e os pares saturados empatam. O ``binomial_log`` é
+``-log`` da cauda superior, ``-pbinom(a - 1, n, p, lower.tail = FALSE,
+log.p = TRUE)``, com a mesma ordenação e sem saturar. O ``binomial_z`` é
+``(a - esperado) / raiz(variância)``, com ``esperado = n p`` e ``variância =
+esperado (1 - p)``, ideia do labiia_lex 1.20.1
+(``src/analysis/similitude/matrix.py``, linhas 240 a 250) reescrita aqui, e
+vale 0 com variância zero. Sem referência no R.
+
 Os cinco índices anteriores ao B3-1 (``cooccurrence``, ``jaccard``, ``dice``,
 ``cosine`` e ``phi``) mantêm as fórmulas e os bits de antes, sem o espelho.
 
@@ -26,6 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.stats import binom
 
 from labiialex_pipeline.errors import SimilitudeError
 
@@ -61,6 +74,9 @@ INDICES_IRAMUTEQ: dict[str, str | None] = {
     "tschuprow": "Tschuprow",
     "cramer": "Cramer",
     "pearson": "Pearson",
+    "binomial": "binomial",
+    "binomial_log": None,
+    "binomial_z": None,
 }
 #: Índices anteriores ao B3-1: fórmula e bits de antes, sem espelho.
 INDICES_ANTERIORES = ("cooccurrence", "jaccard", "dice", "cosine", "phi")
@@ -70,6 +86,39 @@ STILES_CORRECAO = 0.5
 MICHAEL_FATOR = 4.0
 #: Incremento do valor finito que substitui o infinito no oficial.
 INFINITO_INCREMENTO = 1.0
+#: Valor do ``binomial`` saturado: a cauda superior sumiu na precisão da máquina.
+BINOMIAL_SATURADO = 1.0
+#: Coocorrência esperada abaixo da qual a aproximação normal do
+#: ``binomial_z`` é fraca (regra usual de 5 esperados por célula).
+COOCORRENCIA_ESPERADA_MINIMA = 5
+#: Chaves do simi_comparison.json com a contagem de pares do aviso.
+CAMPO_BINOMIAL_SATURADO = "binomial_saturated_pairs"
+CAMPO_ESPERADA_BAIXA = "binomial_z_low_expected_pairs"
+#: Avisos do binomial e do binomial_z.
+AVISO_BINOMIAL_SATURADO = (
+    "{pares} de {positivos} pares com coocorrência positiva têm binomial igual "
+    "a 1,0 e empatam no topo da árvore; o binomial_log ordena esses pares sem "
+    "saturar")
+AVISO_ESPERADA_BAIXA = (
+    "{pares} de {positivos} pares com coocorrência positiva têm coocorrência "
+    "esperada menor que {minimo}; nesses pares o binomial_z é aproximação fraca")
+
+
+@dataclass(frozen=True)
+class AvisoIndice:
+    """Aviso de um índice para o console e o simi_comparison.json.
+
+    Attributes:
+        campo: chave do json com a contagem de pares.
+        pares: pares com coocorrência positiva que entram no aviso.
+        positivos: pares com coocorrência positiva.
+        mensagem: texto do aviso, ou None quando ``pares`` é 0.
+    """
+
+    campo: str
+    pares: int
+    positivos: int
+    mensagem: str | None
 
 
 @dataclass(frozen=True)
@@ -210,6 +259,95 @@ def matriz_indice(nome: str, tabela: Tabela2x2) -> np.ndarray:
     return finalizar_matriz(indice_cru(nome, tabela))
 
 
+def contar_binomial_saturado(tabela: Tabela2x2, valores: np.ndarray) -> int:
+    """Conta os pares com coocorrência positiva e ``binomial`` igual a 1,0.
+
+    Args:
+        tabela: tabela 2x2 de todos os pares.
+        valores: ``binomial`` cru de ``indice_cru``.
+
+    Returns:
+        Número de pares (cada par uma vez) saturados.
+    """
+    return int((_pares_positivos(tabela) & (valores == BINOMIAL_SATURADO)).sum())
+
+
+def contar_esperada_baixa(tabela: Tabela2x2) -> int:
+    """Conta os pares com coocorrência positiva e esperada menor que o mínimo.
+
+    Args:
+        tabela: tabela 2x2 de todos os pares.
+
+    Returns:
+        Número de pares (cada par uma vez) com ``n p`` abaixo de
+        ``COOCORRENCIA_ESPERADA_MINIMA``.
+    """
+    esperada = tabela.n * _probabilidade_conjunta(tabela)
+    baixa = esperada < COOCORRENCIA_ESPERADA_MINIMA
+    return int((_pares_positivos(tabela) & baixa).sum())
+
+
+def aviso_do_indice(
+    nome: str, tabela: Tabela2x2, valores: np.ndarray,
+) -> AvisoIndice | None:
+    """Aviso do ``binomial`` (pares saturados) e do ``binomial_z`` (esperada baixa).
+
+    Args:
+        nome: nome Python do índice.
+        tabela: tabela 2x2 de todos os pares.
+        valores: índice cru de ``indice_cru``.
+
+    Returns:
+        O aviso, com a mensagem só quando algum par entra nele, ou None para
+        os demais índices.
+    """
+    positivos = int(_pares_positivos(tabela).sum())
+    if nome == "binomial":
+        pares = contar_binomial_saturado(tabela, valores)
+        campo, modelo = CAMPO_BINOMIAL_SATURADO, AVISO_BINOMIAL_SATURADO
+    elif nome == "binomial_z":
+        pares = contar_esperada_baixa(tabela)
+        campo, modelo = CAMPO_ESPERADA_BAIXA, AVISO_ESPERADA_BAIXA
+    else:
+        return None
+    mensagem = (modelo.format(pares=pares, positivos=positivos,
+                              minimo=COOCORRENCIA_ESPERADA_MINIMA)
+                if pares else None)
+    return AvisoIndice(campo=campo, pares=pares, positivos=positivos,
+                       mensagem=mensagem)
+
+
+def _pares_positivos(tabela: Tabela2x2) -> np.ndarray:
+    """Triângulo inferior (cada par uma vez) com coocorrência positiva."""
+    inferior = np.tril(np.ones(tabela.a.shape, dtype=bool), k=-1)
+    return inferior & (tabela.a > 0)
+
+
+def _probabilidade_conjunta(tabela: Tabela2x2) -> np.ndarray:
+    """``p = (fi / n)(fj / n)``, como o ``make.bin`` do ``simi.R``."""
+    return ((tabela.a + tabela.c) / tabela.n) * ((tabela.a + tabela.b) / tabela.n)
+
+
+def _binomial(t: Tabela2x2) -> np.ndarray:
+    """``binom.sim``: cauda inferior até ``a - 1``; 0 quando ``a = 0``."""
+    return np.where(t.a > 0, binom.cdf(t.a - 1, t.n, _probabilidade_conjunta(t)),
+                    0.0)
+
+
+def _binomial_log(t: Tabela2x2) -> np.ndarray:
+    """Menos o log da cauda superior a partir de ``a``; 0 quando ``a = 0``."""
+    return np.where(t.a > 0, -binom.logsf(t.a - 1, t.n, _probabilidade_conjunta(t)),
+                    0.0)
+
+
+def _binomial_z(t: Tabela2x2) -> np.ndarray:
+    """Escore z da coocorrência contra a esperada; 0 com variância zero."""
+    p = _probabilidade_conjunta(t)
+    esperada = t.n * p
+    variancia = np.maximum(esperada * np.maximum(1.0 - p, 0.0), 0.0)
+    return np.where(variancia > 0, (t.a - esperada) / np.sqrt(variancia), 0.0)
+
+
 def _extremo_finito(
     matriz: np.ndarray, extremo: Callable[[np.ndarray], np.floating],
 ) -> float:
@@ -324,6 +462,9 @@ _FORMULAS: dict[str, Callable[[Tabela2x2], np.ndarray]] = {
     "tschuprow": _tschuprow_ou_cramer,
     "cramer": _tschuprow_ou_cramer,
     "pearson": _pearson,
+    "binomial": _binomial,
+    "binomial_log": _binomial_log,
+    "binomial_z": _binomial_z,
 }
 
 #: Nomes aceitos pelo ``--index``, na ordem da lista do IRaMuTeQ.

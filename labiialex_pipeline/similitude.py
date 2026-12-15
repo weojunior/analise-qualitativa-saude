@@ -105,6 +105,8 @@ class SimilitudeGraph:
     communities: np.ndarray | None   # comunidade por forma; None sem igraph
     index: str
     detection: CommunityDetection    # como a partição foi escolhida
+    #: aviso do binomial ou do binomial_z; None nos demais índices
+    index_warning: similitude_indices.AvisoIndice | None = None
 
 
 def cooccurrence_matrix(binary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -249,13 +251,29 @@ def build_similitude(
     n_uce: int,
     index: str = "cooccurrence",
 ) -> SimilitudeGraph:
-    """Pipeline completo: coocorrência -> associação -> árvore máxima -> comunidades."""
+    """Pipeline completo: coocorrência, associação, árvore máxima e comunidades.
+
+    Args:
+        binary: matriz binária UCE x forma.
+        forms: formas, na ordem das colunas.
+        n_uce: número de UCEs.
+        index: nome Python do índice de associação.
+
+    Returns:
+        O grafo, com o aviso do índice quando ele tem um.
+
+    Raises:
+        SimilitudeError: índice desconhecido.
+    """
     cooc, frequency = cooccurrence_matrix(binary)
-    sim = association_matrix(cooc, frequency, n_uce, index=index)
+    tabela = similitude_indices.tabela_2x2(cooc, frequency, n_uce)
+    cru = similitude_indices.indice_cru(index, tabela)
+    sim = similitude_indices.finalizar_matriz(cru)
     edges = maximum_spanning_tree(sim)
     detection = detect_communities(len(forms), edges)
     return SimilitudeGraph(
         forms=forms, frequency=frequency, cooccurrence=cooc, similarity=sim,
         mst_edges=edges, communities=detection.membership, index=index,
         detection=detection,
+        index_warning=similitude_indices.aviso_do_indice(index, tabela, cru),
     )
