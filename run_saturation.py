@@ -463,12 +463,11 @@ def plot(rows, bd, thematic_k, path):
     if thematic_k:
         ax.axvline(thematic_k, color="orange", ls="--",
                    label=f"saturação temática ({_grupos_acumulados(thematic_k)})")
-    if bd["estrutural"]:
-        ax.axvline(bd["estrutural"], color="green", ls="--",
-                   label=f"saturação estrutural ({_grupos_acumulados(bd['estrutural'])})")
-    elif bd["combinada"]:
-        ax.axvline(bd["combinada"], color="green", ls="--",
-                   label=f"saturação combinada ({_grupos_acumulados(bd['combinada'])})")
+    nome, k_sat = ("estrutural", bd["estrutural"]) if bd["estrutural"] else (
+        "combinada", bd["combinada"])
+    if k_sat:
+        ax.axvline(k_sat, color="green", ls="--",
+                   label=f"saturação {nome} ({_grupos_acumulados(k_sat)})")
     ax.set_xlabel("nº de grupos acumulados"); ax.set_ylabel("valor")
     ax.set_title("Saturação lexical incremental (ordem dos grupos)")
     ax.legend(fontsize=8, loc="center right")
@@ -536,7 +535,8 @@ def _executar(args: argparse.Namespace) -> int:
     if categorias:
         ausentes = sementes_ausentes(categorias, forms)
         if ausentes:
-            lista = "; ".join(f"{cat}: {', '.join(sem)}" for cat, sem in ausentes.items())
+            lista = "; ".join(f"{cat}: {', '.join(sem)}"
+                              for cat, sem in ausentes.items())
             print(f">>> AVISO: sementes fora do vocabulário do corpus inteiro "
                   f"(comparadas como escritas com as formas da matriz): {lista}")
     # ignora UCEs sem rótulo de grupo válido (nan/vazio/?)
@@ -563,12 +563,13 @@ def _executar(args: argparse.Namespace) -> int:
     for linha in _avisos_da_chd(chrono):
         print(linha)
 
-    print("\nOrdem dos grupos (k | grupos | vocab | new_ratio | CHD_ARI | char_Jaccard):")
+    print("\nOrdem dos grupos "
+          "(k | grupos | vocab | new_ratio | CHD_ARI | char_Jaccard):")
     for r in chrono:
         cats = " ".join(f"{c[:4]}={r[f'cat_{c}']:.2f}" for c in categorias or {})
         print(f"  {r['k']} | {r['grupos']:26s} | voc {r['vocab']:4d} | "
-              f"new {r['new_ratio']!s:7} | ari {r['chd_ari']!s:7} | jac {r['char_jaccard']!s:7}"
-              f"{f' | {cats}' if cats else ''}")
+              f"new {r['new_ratio']!s:7} | ari {r['chd_ari']!s:7} | "
+              f"jac {r['char_jaccard']!s:7}{f' | {cats}' if cats else ''}".rstrip())
 
     def _fmt(k):
         return descrever_passo(k, uniq)
@@ -612,7 +613,8 @@ def _executar(args: argparse.Namespace) -> int:
 
     # sem --categorias, os dois campos ficam vazios
     cobertura = {cat: chrono[-1][f"cat_{cat}"] for cat in categorias or {}}
-    cobertura_em = {cat: _cobertura_completa_em(chrono, cat) for cat in categorias or {}}
+    cobertura_em = {cat: _cobertura_completa_em(chrono, cat)
+                    for cat in categorias or {}}
     summary = {
         "ordem_dos_grupos": uniq,
         "saturacao_estrutural": bd["estrutural"],
