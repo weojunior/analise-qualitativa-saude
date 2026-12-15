@@ -225,7 +225,7 @@ def tratar_valores_especiais(matriz: np.ndarray) -> np.ndarray:
     tratada = np.array(matriz, dtype=float, copy=True)
     tratada[np.isnan(tratada)] = 0.0
     if np.isposinf(tratada).any():
-        maximo = _extremo_finito(tratada, np.max)
+        maximo = _maximo_finito(tratada)
         substituto = maximo + INFINITO_INCREMENTO if maximo > 0 else 0.0
         tratada[np.isposinf(tratada)] = substituto
     # PrintRScript.py:855-865: maxmat nunca é negativo, e o -Inf vai a 0
@@ -370,12 +370,10 @@ def _binomial_z(t: Tabela2x2) -> np.ndarray:
     return np.where(variancia > 0, (t.a - esperada) / np.sqrt(variancia), 0.0)
 
 
-def _extremo_finito(
-    matriz: np.ndarray, extremo: Callable[[np.ndarray], np.floating],
-) -> float:
-    """Máximo ou mínimo dos valores finitos, ou 0 sem nenhum finito."""
+def _maximo_finito(matriz: np.ndarray) -> float:
+    """Máximo dos valores finitos, ou 0 sem nenhum finito."""
     finitos = matriz[np.isfinite(matriz)]
-    return float(extremo(finitos)) if finitos.size else 0.0
+    return float(finitos.max()) if finitos.size else 0.0
 
 
 def _espelhar_triangulo_inferior(valores: np.ndarray) -> np.ndarray:
