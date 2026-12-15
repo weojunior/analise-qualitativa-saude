@@ -608,3 +608,28 @@ def test_r_exported_lexicon_matches_the_r_reference_counts(
     pd.testing.assert_frame_equal(obtido, referencia[obtido.columns])
     assert lexico.n_multipalavra > 0
     assert lexico.n_repetidas > 0
+
+
+def test_aplicar_variantes_on_the_real_lexicon_gives_the_documented_counts(
+    r_com_syuzhet: None, tmp_path: Path,
+) -> None:
+    """RN-12 A tabela versionada aplicada ao léxico do syuzhet dá os números
+    do README: 19 acrescentadas, 4 substituídas, 1 já presente, 0 ausentes,
+    5 lusitanas fora e 5.246 palavras no casamento."""
+    # Arrange
+    lexico_csv = tmp_path / "lexico.csv"
+    versao_txt = tmp_path / "versao.txt"
+    processo = run_rscript(R_EXPORTA_LEXICO, lexico_csv, versao_txt)
+    assert processo.returncode == 0, processo.stderr
+    lexico = ler_lexico(lexico_csv)
+
+    # Act
+    com_variantes, resumo = aplicar_variantes(lexico, ler_variantes())
+
+    # Assert
+    assert (resumo.n_linhas, resumo.n_acrescentadas, resumo.n_substituidas,
+            resumo.n_ja_presentes, resumo.n_ausentes,
+            resumo.n_lusitanas_fora) == (24, 19, 4, 1, 0, 5)
+    assert len(lexico.sentimentos_por_palavra) == 5228
+    assert len(com_variantes.sentimentos_por_palavra) == 5246
+    assert com_variantes.sha256_normalizado == lexico.sha256_normalizado
