@@ -291,6 +291,17 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   `binomial_log`). A lista, a fonte de cada um e os cuidados com valores
   negativos e com o binomial saturado estão no README, seção "Índices de
   associação da similitude (Parte 4)".
+  O `--top` é o número máximo de formas (as presentes em mais UCEs). O
+  `--grafo completo` troca a árvore máxima por todos os pares de índice
+  positivo, o `--seuil X` tira as arestas de peso até X e as formas que ficam
+  soltas, e o `--comunidades edge_betweenness` usa o algoritmo padrão da
+  interface do IRaMuTeQ. Quando alguma difere do padrão, o `report.html` mostra
+  a linha "Opções da similitude", e as formas tiradas pelo limiar ficam
+  listadas no `simi/simi_comparison.json`. O `--seuil` está na escala do
+  índice: fora da coocorrência, a interface do IRaMuTeQ pede milésimos (200 na
+  tela com Jaccard equivale a `--seuil 0.2`). Para o método do artigo, cite as
+  opções que usou. O README, seção "Opções de seleção da similitude (Parte 4)",
+  traz o detalhe.
 - LDA: tópicos no terminal e em `lda/`. O Jaccard Python x R e a estabilidade
   entre sementes pareiam os tópicos um a um e ficam iguais ou menores que os de
   rodadas feitas antes dessa correção.
@@ -380,7 +391,8 @@ conta para a saturação estrutural.
 
 O `simi/simi_comparison.json` traz a modularidade da partição escolhida
 (`community_modularity`) e a estabilidade (`community_stability`), que é a
-fração dos 20 reinícios do Louvain que chegaram a essa partição. O README, na
+fração dos 20 reinícios do Louvain que chegaram a essa partição. Com o
+`--comunidades edge_betweenness` não há sorteio, e a estabilidade fica vazia. O README, na
 seção "Comunidades da similitude (Parte 4)", descreve os reinícios e os demais
 campos.
 

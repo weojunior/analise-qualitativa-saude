@@ -1,4 +1,4 @@
-# Fixture dos índices de associação da similitude
+# Fixture dos índices de associação e do edge betweenness da similitude
 
 Estes arquivos congelam o que o R calcula para os índices de associação entre formas que o IRaMuTeQ 0.8a7 oferece na análise de similitude. Servem de referência para os testes de igualdade dos índices em Python (B3-1), que rodam sem R. As três matrizes de entrada são sintéticas e inventadas para este fixture, com formas fictícias. Nenhum texto de corpus real entra nesta pasta.
 
@@ -88,3 +88,54 @@ Fica de fora o `sparse.jaccard` do IRaMuTeQ. O `binomial_z` não existe no IRaMu
 4. **Binomial e binomial_log.** Só o triângulo inferior (linha j maior que a coluna i) é preenchido, como no `binom.sim` oficial. A diagonal e o triângulo superior valem 0. O `binomial` é `binom.test(a - 1, n, p, "less")$p.value` com p = (cs_i / n) (cs_j / n), e vale 0 quando a = 0. O `binomial_log` é `-pbinom(a - 1, n, p, lower.tail = FALSE, log.p = TRUE)`, também 0 quando a = 0.
 5. **Valores especiais.** `NaN` aparece onde há 0/0, `Inf` e `-Inf` onde só o denominador é zero ou o argumento do logaritmo é negativo. Nos arquivos de índice, o teste deve distinguir o `NA` da diagonal dos `NaN` e infinitos fora da diagonal. O trecho do IRaMuTeQ (`PrintRScript.py`) troca `NA` e `NaN` por 0. Troca `Inf` pelo máximo da matriz mais 1 (ou por 0 se esse máximo não for positivo). Troca `-Inf` por 0, ou pelo mínimo menos 1 se a variável `maxmat` for negativa. Particularidade observada no código: o ramo de `-Inf` lê `maxmat`, que só é criada no ramo de `Inf`. Numa réplica desse trecho dentro de uma função, o `Stiles` da `pequena_dtm.csv` (tem `-Inf` e não tem `Inf`) para com "object 'maxmat' not found". Não foi verificado se o IRaMuTeQ real escapa do erro por haver `maxmat` no ambiente global. O comportamento a reproduzir nesse caso é decisão do implementador e do Wilson. Decisão tomada no B3-1 (commit 90c74d3): o -Inf vai sempre a 0, que é o resultado do oficial quando ele roda (com `Inf`, `maxmat` nunca é negativo), e também quando não há `Inf`.
 6. **binomial_z.** `(a - E) / sqrt(Var)`, com E = n p, Var = E (1 - p) e p = (cs_i / n) (cs_j / n). Vale 0 quando Var = 0. Matriz cheia e simétrica, com diagonal 0.
+
+## Edge betweenness (B3-2)
+
+Os arquivos `eb_*` congelam a partição que o `cluster_edge_betweenness` do igraph do R dá sobre quatro grafos sintéticos, com vértices numerados e pesos inventados para este fixture. Servem de referência para os testes do `--comunidades edge_betweenness` (`tests/test_similitude.py`), que rodam sem R e pulam quando o python-igraph não está instalado.
+
+### Versões
+
+Gerado em 15/12/2026 sobre a base 2ed9cd8 da branch `bloco/3-similitude`, com R 4.4.3 (x86_64-apple-darwin20), `igraph` 2.3.1 (conferidos com `packageVersion` e `R.version.string`, que o script imprime no fim) e locale `en_US.UTF-8`. Duas execuções seguidas dão arquivos idênticos (conferido com `shasum`).
+
+### Como regenerar
+
+A partir da raiz do repositório:
+
+```
+LC_ALL=en_US.UTF-8 /usr/local/bin/Rscript r/simi_edge_betweenness_reference.R
+```
+
+O script lê `eb_grafos.csv` e os `eb_<nome>_arestas.csv`, que ficam congelados como entrada, e reescreve os `eb_<nome>_particao.csv`, `eb_<nome>_remocao.csv` e `eb_<nome>_modularidade.csv`. Nenhum pacote além do `igraph` é necessário.
+
+### Chamada
+
+O `do.simi` do IRaMuTeQ 0.8a7 (`Rscripts/simi.R`, linha 254) chama `edge.betweenness.community(g.toplot)` sem o argumento `weights`. O `cluster_edge_betweenness` do igraph 2.3.1 lê então o atributo `weight` do grafo (conferido no corpo da função com `body(cluster_edge_betweenness)`) e o usa como comprimento da aresta nos caminhos mínimos. A modularidade que escolhe o corte do dendrograma também é ponderada. O script faz a mesma chamada, com o grafo montado na ordem das arestas do arquivo, porque o desempate da intermediação vai para a aresta de menor índice. O igraph avisa que a partição sai da maior modularidade, e o script silencia esse aviso.
+
+O python-igraph 1.0.0 lê o peso de outro jeito no `community_edge_betweenness` (razão entre a intermediação e o peso, segundo a documentação da função). No grafo `aneis` ele dá outra ordem de fusões e quatro comunidades, contra três do R. Por isso o laço de remoção fica no `labiialex_pipeline/similitude.py`, e o python-igraph só calcula a intermediação de cada passo e a modularidade.
+
+### Arquivos
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `eb_grafos.csv` | Nome e número de vértices de cada grafo (`nome;n_vertices`). |
+| `eb_<nome>_arestas.csv` | Arestas na ordem em que entram no grafo (`i;j;peso`), vértices a partir de 0. |
+| `eb_<nome>_particao.csv` | Comunidade de cada vértice (`vertice;comunidade`), rótulos do R a partir de 1. O teste renumera os dois lados pela ordem da primeira forma. |
+| `eb_<nome>_remocao.csv` | Ordem de remoção das arestas (`passo;aresta`), índice da aresta a partir de 0 (o `removed.edges` do R menos 1). |
+| `eb_<nome>_modularidade.csv` | Maior modularidade ponderada (`max(com$modularity)`), com 17 algarismos significativos. |
+
+### Grafos
+
+- **`aneis`:** 9 vértices e 10 arestas, com dois ciclos e uma cauda. Pesos inteiros de 1 a 6. Sem os pesos, o R tira as arestas em outra ordem (conferido com `weights = NA`).
+- **`arvore`:** árvore de 12 vértices. Numa árvore a intermediação não depende do peso, e várias arestas empatam. O caso fixa o desempate pela aresta de menor índice: com o desempate pela de maior índice, a ordem muda.
+- **`desconexo`:** 10 vértices em dois componentes de 4 e dois vértices sem aresta, que ficam cada um na sua comunidade.
+- **`completo`:** grafo completo de 8 vértices (28 arestas), com peso `0,6 + ((i + 7j) mod 11) / 50` dentro dos grupos {0..3} e {4..7} e `0,15 + ((i + 7j) mod 11) / 50` entre eles, arredondado a duas casas. O R separa {0..4} de {5..7}.
+
+### Casos a partir de uma matriz de índice (revisão 1 do B3-2)
+
+Os arquivos `mat_*` e `ds_*` conferem o grafo inteiro como o `do.simi` monta, e não só o laço do edge betweenness. O script lê `ds_casos.csv` (`caso;matriz;metodo;grafo;seuil`, com `seuil` `NA` quando desligado) e, para cada caso, a matriz `mat_<matriz>.csv` (forma x forma, separador `;`, valores com 17 algarismos). Monta o grafo com `graph_from_adjacency_matrix(mat, mode = "lower", weighted = TRUE)`, tira a árvore máxima pela árvore mínima sobre `1 / w` (método `cooc`) ou `1 - w` (método `outro`) e desfaz o peso, aplica o limiar como o `simi.R` (linhas 159 a 170) e chama o `cluster_edge_betweenness`. Grava `ds_<caso>_arestas.csv` (`forma_i;forma_j;peso`, as arestas do `g.toplot` na ordem do R, peso com 17 algarismos) e `ds_<caso>_particao.csv` (`forma;comunidade`, só as formas que ficam).
+
+As matrizes `cooc*` (coocorrência) e `jacc*` (Jaccard) saíram do `labiialex_pipeline` sobre DTMs sintéticas de 40 UCEs e 10 formas fictícias (`f00` a `f09`), sorteadas com `numpy.random.default_rng(7)`. Entre 60 candidatas, ficaram as sete em que a árvore máxima do Python e a do R têm as mesmas arestas, porque a árvore difere da do R nos empates de peso (pendência de antes do B3-2, fora deste fixture). Em `cooc00_completo`, `jacc04_completo`, `jacc20_arvore`, `jacc26_arvore` e `jacc28_completo`, dar as arestas ao edge betweenness em outra ordem que a do R muda a partição.
+
+As matrizes `limcooc` e `limjacc` têm 4 formas (`a` a `d`) e servem ao limiar. Na árvore, o R compara o limiar com o peso transformado e desfeito: `1 / (1 / 49)` vale 49,000000000000007 e fica acima do limiar 49, `1 - (1 - 0,3)` vale 0,30000000000000004 e fica acima de 0,3, e `1 - (1 - 0,1)` vale 0,09999999999999998 e sai com 0,1. No grafo completo o peso não passa por essa volta, e a aresta de 49 sai com o limiar 49.
+
+Os grafos `eb_empate_zero` (caminho de 4 vértices) e `eb_empate_positivo` (7 vértices, pesos 1, 2 e 4) têm dois cortes do dendrograma com a mesma modularidade, exata em ponto flutuante (0 e 0,05517578125). O R fica com o primeiro corte, o de mais comunidades.

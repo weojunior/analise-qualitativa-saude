@@ -1,4 +1,4 @@
-# Requisitos: RN-07, RNF-01
+# Requisitos: RN-07, RN-19, RNF-01
 """Testes da similitude: Louvain com reinícios fixos e partição reprodutível.
 
 Sem o igraph, as comunidades ficam marcadas como ausentes, nunca como 0.
@@ -13,11 +13,14 @@ from __future__ import annotations
 import random
 import sys
 import types
+from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from labiialex_pipeline import similitude
+from labiialex_pipeline.errors import SimilitudeError
 
 HIGH = [0, 0, 1, 1, 2, 2]
 HIGH_RELABELED = [2, 2, 0, 0, 1, 1]
@@ -221,3 +224,497 @@ def test_community_detection_summary_reports_stability(
 
     # Assert
     assert summary == expected
+
+
+#: Similaridade de 4 formas: o grafo completo tem 5 arestas positivas, e o par
+#: (0, 3) fica de fora por ter valor negativo.
+SIMILARITY = np.array([
+    [0.0, 0.9, 0.4, -0.2],
+    [0.9, 0.0, 0.7, 0.1],
+    [0.4, 0.7, 0.0, 0.3],
+    [-0.2, 0.1, 0.3, 0.0],
+])
+#: Matriz binária em que a forma "d" não coocorre com nenhuma outra.
+BINARY_WITH_LONE_FORM = np.array([
+    [1, 1, 0, 0],
+    [1, 1, 1, 0],
+    [0, 1, 1, 0],
+    [1, 0, 1, 0],
+    [0, 0, 0, 1],
+])
+FOUR_FORMS = ["a", "b", "c", "d"]
+
+
+def test_complete_graph_edges_keeps_positive_pairs_in_row_order() -> None:
+    """RN-19 O grafo completo leva todo par de peso positivo, sem o negativo."""
+    # Act
+    edges = similitude.complete_graph_edges(SIMILARITY)
+
+    # Assert
+    assert edges == [(0, 1, 0.9), (0, 2, 0.4), (1, 2, 0.7), (1, 3, 0.1),
+                     (2, 3, 0.3)]
+
+
+def test_build_similitude_with_complete_graph_uses_every_positive_pair(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-19 O grafo completo segue para as comunidades, e a árvore continua."""
+    # Arrange
+    monkeypatch.setitem(sys.modules, "igraph", None)
+
+    # Act
+    graph = similitude.build_similitude(
+        BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, grafo="completo")
+
+    # Assert: a, b e c coocorrem dois a dois; d fica sem aresta
+    assert [(i, j) for i, j, _ in graph.edges] == [(0, 1), (0, 2), (1, 2)]
+    assert len(graph.mst_edges) == 2
+    assert graph.grafo == "completo"
+
+
+def test_build_similitude_default_graph_is_the_tree(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-19 Sem opção, o grafo desenhado é a árvore máxima com todas as formas."""
+    # Arrange
+    monkeypatch.setitem(sys.modules, "igraph", None)
+
+    # Act
+    graph = similitude.build_similitude(BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5)
+
+    # Assert
+    assert graph.edges == graph.mst_edges
+    assert graph.nodes == [0, 1, 2, 3]
+    assert graph.grafo == "arvore"
+
+
+def test_build_similitude_with_unknown_graph_raises_similitude_error() -> None:
+    """RN-19 Tipo de grafo desconhecido para com SimilitudeError."""
+    # Act / Assert
+    with pytest.raises(SimilitudeError, match="estrela"):
+        similitude.build_similitude(
+            BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, grafo="estrela")
+
+CHAIN_WITH_LONE_NODE = [(0, 1, 0.9), (1, 2, 0.3), (2, 3, 0.5)]
+
+
+def test_apply_threshold_drops_light_edges_and_isolated_forms() -> None:
+    """RN-19 O limiar tira as arestas de peso até ele e as formas que ficam soltas."""
+    # Act
+    result = similitude.apply_threshold(5, CHAIN_WITH_LONE_NODE, 0.3, 0.9)
+
+    # Assert: a forma 4 já estava solta e sai também, como no oficial
+    assert result.edges == [(0, 1, 0.9), (2, 3, 0.5)]
+    assert result.nodes == [0, 1, 2, 3]
+    assert result.ignored is False
+
+
+def test_apply_threshold_at_or_above_maximum_keeps_every_edge() -> None:
+    """RN-19 Limiar igual ou acima do máximo não tira aresta (o -Inf do oficial)."""
+    # Act
+    result = similitude.apply_threshold(5, CHAIN_WITH_LONE_NODE, 0.9, 0.9)
+
+    # Assert: a forma solta sai mesmo assim
+    assert result.edges == CHAIN_WITH_LONE_NODE
+    assert result.nodes == [0, 1, 2, 3]
+    assert result.ignored is True
+
+
+def test_apply_threshold_without_value_keeps_graph_intact() -> None:
+    """RN-19 Sem limiar, nenhuma aresta e nenhuma forma saem."""
+    # Act
+    result = similitude.apply_threshold(5, CHAIN_WITH_LONE_NODE, None, 0.9)
+
+    # Assert
+    assert result.edges == CHAIN_WITH_LONE_NODE
+    assert result.nodes == [0, 1, 2, 3, 4]
+    assert result.ignored is False
+
+
+def test_build_similitude_with_threshold_detects_communities_on_kept_forms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-19 As comunidades saem do grafo depois do limiar; a forma tirada fica sem."""
+    # Arrange
+    calls: list[tuple[int, list[tuple[int, int, float]]]] = []
+
+    def fake_detect(n_nodes: int, edges: list[tuple[int, int, float]],
+                    algorithm: str = "louvain") -> similitude.CommunityDetection:
+        calls.append((n_nodes, edges))
+        return similitude.CommunityDetection(
+            np.array([0, 0, 1]), "louvain", 20, 20, 0.1)
+
+    monkeypatch.setattr(similitude, "detect_communities", fake_detect)
+
+    # Act: no completo, a, b e c coocorrem; d fica solta e sai
+    graph = similitude.build_similitude(
+        BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, grafo="completo", seuil=0.0)
+
+    # Assert
+    assert graph.nodes == [0, 1, 2]
+    assert graph.removed_forms == ["d"]
+    assert calls[0][0] == 3
+    assert graph.communities.tolist() == [0, 0, 1, -1]
+
+
+def test_build_similitude_with_threshold_above_maximum_warns() -> None:
+    """RN-19 O limiar ignorado deixa um aviso com o limiar e o máximo."""
+    # Act
+    graph = similitude.build_similitude(
+        BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, seuil=100.0)
+
+    # Assert
+    assert graph.seuil == 100.0
+    assert graph.seuil_warning.startswith("limiar 100.0 maior ou igual")
+    assert graph.removed_forms == ["d"]
+
+
+def test_build_similitude_without_threshold_has_no_warning() -> None:
+    """RN-19 Sem limiar não há aviso nem forma tirada."""
+    # Act
+    graph = similitude.build_similitude(BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5)
+
+    # Assert
+    assert graph.seuil is None
+    assert graph.seuil_warning is None
+    assert graph.removed_forms == []
+
+
+def test_build_similitude_threshold_leaving_no_form_raises_similitude_error() -> None:
+    """RN-19 Se nenhuma forma fica no grafo, a similitude para com SimilitudeError."""
+    # Arrange: formas que nunca coocorrem dão índice zero em todo par
+    binary = np.eye(3, dtype=int)
+
+    # Act / Assert
+    with pytest.raises(SimilitudeError, match="nenhuma forma"):
+        similitude.build_similitude(binary, ["a", "b", "c"], n_uce=3, seuil=-1.0)
+
+#: Grafo de 9 formas com três grupos; pesos inteiros, lidos como distância.
+RING_EDGES = [(0, 1, 5.0), (1, 2, 1.0), (2, 3, 4.0), (3, 0, 1.0), (2, 4, 3.0),
+              (4, 5, 2.0), (5, 6, 6.0), (6, 4, 1.0), (0, 7, 2.0), (7, 8, 3.0)]
+
+
+def test_edge_betweenness_removal_order_reads_weights_as_distances() -> None:
+    """RN-19 A ordem de remoção é a do cluster_edge_betweenness do R com pesos."""
+    # Arrange
+    igraph = pytest.importorskip("igraph")
+
+    # Act
+    order = similitude.edge_betweenness_removals(igraph, 9, RING_EDGES)
+
+    # Assert: igraph 2.3.1 do R, removed.edges menos 1
+    assert order == [4, 8, 2, 0, 5, 6, 1, 3, 7, 9]
+
+
+def test_detect_communities_with_edge_betweenness_cuts_at_highest_modularity() -> None:
+    """RN-19 O edge betweenness corta o dendrograma na maior modularidade."""
+    # Arrange
+    pytest.importorskip("igraph")
+
+    # Act
+    detection = similitude.detect_communities(9, RING_EDGES, "edge_betweenness")
+
+    # Assert: partição e modularidade do igraph 2.3.1 do R
+    assert detection.membership.tolist() == [0, 0, 0, 0, 1, 1, 1, 2, 2]
+    assert detection.modularity == pytest.approx(0.427933673469388, abs=1e-12)
+    assert (detection.algorithm, detection.restarts) == ("edge_betweenness", 0)
+
+
+def test_detect_communities_with_unknown_algorithm_raises_similitude_error() -> None:
+    """RN-19 Algoritmo de comunidades desconhecido para com SimilitudeError."""
+    # Act / Assert
+    with pytest.raises(SimilitudeError, match="walktrap"):
+        similitude.detect_communities(3, CHAIN_EDGES[:2], "walktrap")
+
+
+def test_detect_communities_edge_betweenness_without_igraph_names_algorithm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-19 Sem igraph, o aviso cita o edge betweenness pedido."""
+    # Arrange
+    monkeypatch.setitem(sys.modules, "igraph", None)
+
+    # Act
+    summary = similitude.detect_communities(
+        3, CHAIN_EDGES[:2], "edge_betweenness").summary()
+
+    # Assert
+    assert summary["community_algorithm"] == "ausente"
+    assert summary["community_warning"] == (
+        "python-igraph não instalado; comunidades de edge betweenness não "
+        "calculadas")
+
+
+def test_detect_communities_edge_betweenness_without_edges_returns_single_community(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _install_fake_igraph(monkeypatch, [HIGH, LOW], {})
+
+    # Act
+    detection = similitude.detect_communities(3, [], "edge_betweenness")
+
+    # Assert
+    assert detection.membership.tolist() == [0, 0, 0]
+    assert detection.algorithm == "nenhum"
+
+
+def test_community_detection_summary_of_edge_betweenness_has_no_stability() -> None:
+    """RN-19 O edge betweenness não sorteia: sem reinícios nem estabilidade."""
+    # Arrange
+    detection = similitude.CommunityDetection(
+        np.array([0, 1]), "edge_betweenness", 0, 0, 0.427933673)
+
+    # Act
+    summary = detection.summary()
+
+    # Assert
+    assert summary["community_modularity"] == 0.4279
+    assert summary["community_stability"] is None
+    assert summary["community_warning"] is None
+
+
+def test_build_similitude_passes_community_algorithm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-19 O algoritmo pedido chega à detecção de comunidades."""
+    # Arrange
+    algorithms: list[str] = []
+
+    def fake_detect(n_nodes: int, edges: list[tuple[int, int, float]],
+                    algorithm: str = "louvain") -> similitude.CommunityDetection:
+        algorithms.append(algorithm)
+        return similitude.CommunityDetection(
+            np.zeros(n_nodes, dtype=int), "edge_betweenness", 0, 0, 0.0)
+
+    monkeypatch.setattr(similitude, "detect_communities", fake_detect)
+
+    # Act
+    graph = similitude.build_similitude(
+        BINARY_WITH_LONE_FORM, FOUR_FORMS, n_uce=5, comunidades="edge_betweenness")
+
+    # Assert
+    assert algorithms == ["edge_betweenness"]
+    assert graph.comunidades == "edge_betweenness"
+
+
+EB_FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "similitude"
+#: empate_zero e empate_positivo têm dois cortes de mesma modularidade; o R
+#: fica com o primeiro, o de mais comunidades.
+EB_GRAPHS = ["aneis", "arvore", "desconexo", "completo", "empate_zero",
+             "empate_positivo"]
+#: Tolerância da modularidade contra o R (17 algarismos no fixture).
+EB_MODULARITY_TOLERANCE = 1e-10
+
+
+def _read_eb_fixture(name: str) -> tuple[int, list[tuple[int, int, float]]]:
+    """Número de vértices e arestas de um grafo do fixture do edge betweenness."""
+    sizes = pd.read_csv(EB_FIXTURE_DIR / "eb_grafos.csv", sep=";")
+    n_nodes = int(sizes.loc[sizes["nome"] == name, "n_vertices"].iloc[0])
+    frame = pd.read_csv(EB_FIXTURE_DIR / f"eb_{name}_arestas.csv", sep=";")
+    edges = [(int(i), int(j), float(w))
+             for i, j, w in zip(frame["i"], frame["j"], frame["peso"])]
+    return n_nodes, edges
+
+
+@pytest.mark.parametrize("name", EB_GRAPHS)
+def test_edge_betweenness_removal_order_matches_r_fixture(name: str) -> None:
+    """RN-19 A ordem de remoção é a do igraph 2.3.1 do R, sem R no teste."""
+    # Arrange
+    igraph = pytest.importorskip("igraph")
+    n_nodes, edges = _read_eb_fixture(name)
+    expected = pd.read_csv(EB_FIXTURE_DIR / f"eb_{name}_remocao.csv", sep=";")
+
+    # Act
+    order = similitude.edge_betweenness_removals(igraph, n_nodes, edges)
+
+    # Assert
+    assert order == expected["aresta"].tolist()
+
+
+@pytest.mark.parametrize("name", EB_GRAPHS)
+def test_edge_betweenness_partition_matches_r_fixture(name: str) -> None:
+    """RN-19 Partição e modularidade iguais às do igraph 2.3.1 do R."""
+    # Arrange
+    pytest.importorskip("igraph")
+    n_nodes, edges = _read_eb_fixture(name)
+    partition = pd.read_csv(EB_FIXTURE_DIR / f"eb_{name}_particao.csv", sep=";")
+    modularity = pd.read_csv(EB_FIXTURE_DIR / f"eb_{name}_modularidade.csv")
+
+    # Act
+    detection = similitude.detect_communities(n_nodes, edges, "edge_betweenness")
+
+    # Assert: rótulos do R renumerados pela ordem da primeira forma
+    expected = similitude._canonical_labels(partition["comunidade"].tolist())
+    assert tuple(detection.membership.tolist()) == expected
+    assert detection.modularity == pytest.approx(
+        float(modularity["modularidade"].iloc[0]), abs=EB_MODULARITY_TOLERANCE)
+
+
+@pytest.mark.parametrize(("frequency", "top", "expected"), [
+    ([3, 5, 5, 1, 5, 2], 4, [0, 1, 2, 4]),
+    ([3, 5, 5, 1, 5, 2], 3, [1, 2, 4]),
+    ([1, 4, 2], 10, [0, 1, 2]),
+], ids=["corte_sem_empate", "empatadas_todas_dentro", "top_maior"])
+def test_top_form_indices_keeps_most_frequent_without_tie_at_cut(
+    frequency: list[int], top: int, expected: list[int],
+) -> None:
+    """RN-19 Sem empate no corte, o --top fica com as N mais frequentes."""
+    # Act
+    selected = similitude.top_form_indices(np.array(frequency), top)
+
+    # Assert: índices em ordem crescente, a ordem das colunas da DTM
+    assert selected.tolist() == expected
+
+
+def test_top_form_indices_tie_at_cut_follows_numpy_sort_without_fixed_rule() -> None:
+    """RN-19 No empate do corte, a escolha segue o argsort do numpy, sem regra.
+
+    O teste não fixa quais formas empatadas entram, só que as mais frequentes
+    entram todas e que o total é o do --top. A regra estável é proposta
+    pendente (README, seção Opções de seleção da similitude).
+    """
+    # Arrange: 3 formas com 2 UCEs e 300 empatadas com 1
+    frequency = np.array([2, 2, 2] + [1] * 300)
+
+    # Act
+    selected = similitude.top_form_indices(frequency, 10)
+
+    # Assert
+    assert len(selected) == 10
+    assert {0, 1, 2} <= set(selected.tolist())
+    assert selected.tolist() == sorted(selected.tolist())
+
+
+#: Casos do fixture que partem de uma matriz de índice, sem limiar.
+DO_SIMI_CASES = ["cooc15_arvore", "cooc00_completo", "cooc26_completo",
+                 "jacc20_arvore", "jacc26_arvore", "jacc04_completo",
+                 "jacc28_completo"]
+
+
+def _read_do_simi_case(case: str) -> tuple[pd.Series, pd.DataFrame]:
+    """Linha do caso em ds_casos.csv e a matriz do índice, com as formas."""
+    cases = pd.read_csv(EB_FIXTURE_DIR / "ds_casos.csv", sep=";")
+    row = cases.loc[cases["caso"] == case].iloc[0]
+    matrix = pd.read_csv(EB_FIXTURE_DIR / f"mat_{row['matriz']}.csv", sep=";",
+                         index_col=0)
+    return row, matrix
+
+
+def _r_edge_set(case: str) -> set[frozenset[str]]:
+    """Arestas do g.toplot do R para o caso, como pares de formas."""
+    edges = pd.read_csv(EB_FIXTURE_DIR / f"ds_{case}_arestas.csv", sep=";")
+    return {frozenset(pair) for pair in zip(edges["forma_i"], edges["forma_j"])}
+
+
+@pytest.mark.parametrize("case", DO_SIMI_CASES)
+def test_edge_betweenness_from_index_matrix_matches_do_simi_in_r(case: str) -> None:
+    """RN-19 Edge betweenness igual ao do do.simi no R, a partir da matriz.
+
+    O R monta o grafo com graph.adjacency(mode = "lower"), e a ordem das
+    arestas decide o desempate da intermediação.
+    """
+    # Arrange
+    pytest.importorskip("igraph")
+    row, matrix = _read_do_simi_case(case)
+    forms = list(matrix.columns)
+    partition = pd.read_csv(EB_FIXTURE_DIR / f"ds_{case}_particao.csv", sep=";")
+
+    # Act
+    selection = similitude.select_graph(matrix.to_numpy(float), row["grafo"], None)
+    kept = selection.kept
+    detection = similitude.detect_communities(
+        len(kept.nodes), similitude.community_edges(kept, "edge_betweenness"),
+        "edge_betweenness")
+
+    # Assert: mesmo grafo (a árvore não tem empate de peso nestes casos) e
+    # mesma partição, com os rótulos renumerados pela ordem das formas
+    assert {frozenset((forms[i], forms[j])) for i, j, _ in kept.edges} == (
+        _r_edge_set(case))
+    assert [forms[k] for k in kept.nodes] == partition["forma"].tolist()
+    assert tuple(detection.membership.tolist()) == similitude._canonical_labels(
+        partition["comunidade"].tolist())
+
+
+def test_edge_order_like_r_follows_lower_triangle_by_column() -> None:
+    """RN-19 A ordem do graph.adjacency(mode = "lower") vai pela forma maior."""
+    # Act
+    ordered = similitude.edge_order_like_r(
+        [(0, 3, 1.0), (2, 1, 2.0), (0, 1, 3.0), (0, 2, 4.0)])
+
+    # Assert
+    assert ordered == [(0, 1, 3.0), (0, 2, 4.0), (1, 2, 2.0), (0, 3, 1.0)]
+
+
+def test_community_edges_keeps_louvain_order_and_sorts_edge_betweenness() -> None:
+    """RN-19 Só o edge betweenness recebe a ordem do R; o Louvain fica igual."""
+    # Arrange
+    kept = similitude.ThresholdResult(
+        [(1, 3, 1.0), (0, 3, 2.0), (0, 1, 3.0)], [0, 1, 3], ignored=False)
+
+    # Act
+    louvain = similitude.community_edges(kept, "louvain")
+    edge_betweenness = similitude.community_edges(kept, "edge_betweenness")
+
+    # Assert: formas renumeradas 0, 1, 2
+    assert louvain == [(1, 2, 1.0), (0, 2, 2.0), (0, 1, 3.0)]
+    assert edge_betweenness == [(0, 1, 3.0), (0, 2, 2.0), (1, 2, 1.0)]
+
+
+#: Casos do fixture com limiar e o índice Python de cada método do R.
+THRESHOLD_CASES = ["jacc20_arvore_limiar", "limcooc_arvore_49",
+                   "limcooc_completo_49", "limjacc_arvore_03", "limjacc_arvore_01"]
+R_METHOD_INDEX = {"cooc": "cooccurrence", "outro": "jaccard"}
+
+
+@pytest.mark.parametrize("case", THRESHOLD_CASES)
+def test_threshold_matches_do_simi_in_r(case: str) -> None:
+    """RN-19 O limiar dá as arestas e as formas do do.simi no R.
+
+    Na árvore, o R compara o peso transformado e desfeito: 1/(1/49) fica acima
+    de 49, 1-(1-0,3) acima de 0,3 e 1-(1-0,1) abaixo de 0,1.
+    """
+    # Arrange
+    row, matrix = _read_do_simi_case(case)
+    forms = list(matrix.columns)
+    partition = pd.read_csv(EB_FIXTURE_DIR / f"ds_{case}_particao.csv", sep=";")
+
+    # Act
+    kept = similitude.select_graph(
+        matrix.to_numpy(float), row["grafo"], float(row["seuil"]),
+        R_METHOD_INDEX[row["metodo"]]).kept
+
+    # Assert
+    assert {frozenset((forms[i], forms[j])) for i, j, _ in kept.edges} == (
+        _r_edge_set(case))
+    assert [forms[k] for k in kept.nodes] == partition["forma"].tolist()
+
+
+@pytest.mark.parametrize(("index", "weight", "expected"), [
+    ("cooccurrence", 49.0, 49.000000000000007),
+    ("jaccard", 0.3, 0.30000000000000004),
+    ("jaccard", 0.1, 0.09999999999999998),
+])
+def test_tree_weight_as_r_keeps_rounding_of_the_round_trip(
+    index: str, weight: float, expected: float,
+) -> None:
+    """RN-19 O peso da árvore no R passa por 1/(1/w) ou 1-(1-w)."""
+    # Act / Assert
+    assert similitude.tree_weight_as_r(index)(weight) == expected
+
+
+@pytest.mark.parametrize(("name", "n_communities"),
+                         [("empate_zero", 2), ("empate_positivo", 4)])
+def test_edge_betweenness_modularity_tie_keeps_first_cut(
+    name: str, n_communities: int,
+) -> None:
+    """RN-19 No empate de modularidade vale o primeiro corte, como no R."""
+    # Arrange
+    pytest.importorskip("igraph")
+    n_nodes, edges = _read_eb_fixture(name)
+
+    # Act
+    detection = similitude.detect_communities(n_nodes, edges, "edge_betweenness")
+
+    # Assert: o corte seguinte tem a mesma modularidade e uma comunidade a menos
+    assert detection.n_communities == n_communities

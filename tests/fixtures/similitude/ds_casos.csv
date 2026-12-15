@@ -1,0 +1,13 @@
+caso;matriz;metodo;grafo;seuil
+cooc15_arvore;cooc15;cooc;arvore;NA
+cooc00_completo;cooc00;cooc;completo;NA
+cooc26_completo;cooc26;cooc;completo;NA
+jacc20_arvore;jacc20;outro;arvore;NA
+jacc26_arvore;jacc26;outro;arvore;NA
+jacc04_completo;jacc04;outro;completo;NA
+jacc28_completo;jacc28;outro;completo;NA
+jacc20_arvore_limiar;jacc20;outro;arvore;0.2
+limcooc_arvore_49;limcooc;cooc;arvore;49
+limcooc_completo_49;limcooc;cooc;completo;49
+limjacc_arvore_03;limjacc;outro;arvore;0.3
+limjacc_arvore_01;limjacc;outro;arvore;0.1

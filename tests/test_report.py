@@ -1,4 +1,4 @@
-# Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18
+# Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18, RN-19
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -463,6 +463,57 @@ def test_build_report_without_edges_omits_modularity_and_stability(
     assert "1 comunidades; índice 'cooccurrence'." in section
     assert "modularidade" not in section
     assert "estabilidade" not in section
+
+
+def test_build_report_with_default_options_shows_no_option_line(
+    tmp_path: Path,
+) -> None:
+    """RN-19 Com os padrões, o relatório não ganha a linha das opções."""
+    # Act
+    section = _simi_section(tmp_path, SIMI_NODES, _louvain_comparison(0.5, 1.0, 20))
+
+    # Assert
+    assert "Opções da similitude" not in section
+
+
+def test_build_report_shows_selection_options(tmp_path: Path) -> None:
+    """RN-19 Grafo, comunidades e limiar fora do padrão aparecem no relatório."""
+    # Arrange
+    comparison = {"index": "cooccurrence", "n_communities": 2,
+                  "community_algorithm": "edge_betweenness",
+                  "community_restarts": 0, "community_restarts_best": 0,
+                  "community_modularity": 0.4279, "community_stability": None,
+                  "community_warning": None, "grafo": "completo",
+                  "comunidades": "edge_betweenness", "seuil": 0.25,
+                  "seuil_warning": None,
+                  "seuil_removed_forms": ["dieta", "febre"]}
+
+    # Act
+    section = _simi_section(tmp_path, SIMI_NODES, comparison)
+
+    # Assert
+    assert ("<p class='muted'>Opções da similitude: grafo completo, "
+            "comunidades edge_betweenness, limiar 0,25 com 2 formas fora do "
+            "grafo (dieta, febre).</p>") in section
+    assert ("<p class='muted'>Edge betweenness: modularidade 0,4279.</p>"
+            in section)
+    assert "Louvain" not in section
+
+
+def test_build_report_shows_ignored_threshold_warning(tmp_path: Path) -> None:
+    """RN-19 O aviso do limiar ignorado chega ao relatório."""
+    # Arrange
+    warning = ("limiar 5.0 maior ou igual ao maior valor do índice (2.0); "
+               "nenhuma aresta tirada, só as formas sem aresta, como no IRaMuTeQ")
+    comparison = {**_louvain_comparison(0.5, 1.0, 20), "seuil": 5.0,
+                  "seuil_warning": warning, "seuil_removed_forms": []}
+
+    # Act
+    section = _simi_section(tmp_path, SIMI_NODES, comparison)
+
+    # Assert
+    assert "Opções da similitude: limiar 5.</p>" in section
+    assert f"<p class='warn'>Aviso do limiar: {warning}.</p>" in section
 
 
 # ------------------------------------------------------- checagem do ambiente

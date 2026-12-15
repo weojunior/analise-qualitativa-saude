@@ -12,11 +12,19 @@ Escolhas de cálculo em relação ao ``simi.R`` original:
   tratamento de NaN e infinitos do oficial.
 
 A árvore máxima (``arbre maximum``) é o grafo de similitude canônico: liga todas
-as formas pelos vínculos mais fortes sem ciclos.
+as formas pelos vínculos mais fortes sem ciclos. O grafo completo (``max.tree =
+FALSE`` do oficial) leva todo par de peso positivo. Comunidades, layout, GEXF e
+figura seguem o grafo escolhido. O limiar de aresta (``seuil``) tira, desse
+grafo, as arestas de peso até ele e as formas que ficam sem aresta.
 
 As comunidades saem do Louvain com reinícios de semente fixa. O Louvain do igraph
 sorteia a ordem dos nós, e a mesma árvore dava partições diferentes a cada
 execução. Fica a partição de maior modularidade entre os reinícios.
+
+O edge betweenness (``--comunidades edge_betweenness``, padrão da interface do
+IRaMuTeQ) não sorteia nada. Lê o peso como comprimento da aresta, como o
+``cluster_edge_betweenness`` do igraph do R que o oficial chama, e corta o
+dendrograma na maior modularidade ponderada.
 
 Sem o igraph, as comunidades ficam ausentes (None). Antes todas as formas caíam
 na comunidade 0, e a saída parecia um resultado de uma comunidade só.
@@ -25,15 +33,38 @@ na comunidade 0, e a saída parecia um resultado de uma comunidade só.
 from __future__ import annotations
 
 import random
+import types
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 from scipy.sparse.csgraph import minimum_spanning_tree
 
 from labiialex_pipeline import similitude_indices
+from labiialex_pipeline.errors import SimilitudeError
 
 #: Índices de associação suportados (lista em ``similitude_indices``).
 INDICES = similitude_indices.INDICES
+
+#: Grafo desenhado: a árvore máxima (padrão, ``max.tree = TRUE`` do oficial) ou
+#: o grafo completo com todos os pares de peso positivo (``max.tree = FALSE``).
+GRAPH_TREE = "arvore"
+GRAPH_COMPLETE = "completo"
+GRAPHS = (GRAPH_TREE, GRAPH_COMPLETE)
+
+#: Índice que o oficial chama de ``cooc``: a árvore usa ``1 / w``, e os demais
+#: índices ``1 - w`` (``simi.R:142-147``).
+TREE_INVERSE_INDEX = "cooccurrence"
+#: Comunidade das formas que o limiar tira do grafo.
+NO_COMMUNITY = -1
+#: Aviso quando o limiar é igual ou maior que o maior valor do índice. O
+#: oficial (``simi.R:160``) troca o limiar por -Inf, e nenhuma aresta sai.
+SEUIL_IGNORED_WARNING = (
+    "limiar {seuil} maior ou igual ao maior valor do índice ({maximum}); "
+    "nenhuma aresta tirada, só as formas sem aresta, como no IRaMuTeQ"
+)
+#: Casas decimais do maior valor do índice no aviso do limiar.
+SEUIL_WARNING_DECIMALS = 4
 
 #: Reinícios do Louvain; fica a partição de maior modularidade entre eles.
 LOUVAIN_RESTARTS = 20
@@ -45,11 +76,18 @@ MODULARITY_TOLERANCE = 1e-12
 SUMMARY_DECIMALS = 4
 #: Algoritmo registrado nas saídas: com detecção, sem arestas e sem igraph.
 COMMUNITY_ALGORITHM = "louvain"
+EDGE_BETWEENNESS_ALGORITHM = "edge_betweenness"
 NO_COMMUNITY_ALGORITHM = "nenhum"
 MISSING_COMMUNITY_ALGORITHM = "ausente"
+#: Algoritmos de comunidades aceitos; o primeiro é o padrão (RN-07).
+COMMUNITY_ALGORITHMS = (COMMUNITY_ALGORITHM, EDGE_BETWEENNESS_ALGORITHM)
 #: Aviso das saídas quando o igraph não está instalado.
 MISSING_IGRAPH_WARNING = (
     "python-igraph não instalado; comunidades de Louvain não calculadas"
+)
+#: O mesmo aviso quando o algoritmo pedido é o edge betweenness.
+MISSING_IGRAPH_WARNING_EB = (
+    "python-igraph não instalado; comunidades de edge betweenness não calculadas"
 )
 
 
@@ -62,6 +100,7 @@ class CommunityDetection:
     restarts: int                # reinícios executados
     restarts_best: int           # reinícios que chegaram à partição escolhida
     modularity: float | None     # modularidade ponderada da partição escolhida
+    requested: str = COMMUNITY_ALGORITHM   # algoritmo pedido na linha de comando
 
     @property
     def n_communities(self) -> int | None:
@@ -90,7 +129,9 @@ class CommunityDetection:
             "community_modularity": modularity,
             "community_stability": stability,
             "community_warning": (
-                MISSING_IGRAPH_WARNING
+                (MISSING_IGRAPH_WARNING_EB
+                 if self.requested == EDGE_BETWEENNESS_ALGORITHM
+                 else MISSING_IGRAPH_WARNING)
                 if self.algorithm == MISSING_COMMUNITY_ALGORITHM else None),
         }
 
@@ -107,6 +148,32 @@ class SimilitudeGraph:
     detection: CommunityDetection    # como a partição foi escolhida
     #: aviso do binomial ou do binomial_z; None nos demais índices
     index_warning: similitude_indices.AvisoIndice | None = None
+    #: (i, j, peso) do grafo desenhado; a árvore máxima no padrão
+    edges: list[tuple[int, int, float]] | None = None
+    #: índices das formas que ficam no grafo desenhado, em ordem crescente
+    nodes: list[int] | None = None
+    grafo: str = GRAPH_TREE          # "arvore" ou "completo"
+    comunidades: str = COMMUNITY_ALGORITHM   # "louvain" ou "edge_betweenness"
+    seuil: float | None = None       # limiar de aresta; None quando desligado
+    #: aviso do limiar igual ou acima do máximo; None nos demais casos
+    seuil_warning: str | None = None
+
+    @property
+    def removed_forms(self) -> list[str]:
+        """Formas que o limiar tirou do grafo desenhado, na ordem das colunas."""
+        if self.nodes is None:
+            return []
+        kept = set(self.nodes)
+        return [form for k, form in enumerate(self.forms) if k not in kept]
+
+
+@dataclass
+class ThresholdResult:
+    """Grafo depois do limiar de aresta."""
+
+    edges: list[tuple[int, int, float]]   # arestas que ficam
+    nodes: list[int]                      # formas que ficam, em ordem crescente
+    ignored: bool                         # limiar igual ou acima do máximo
 
 
 def cooccurrence_matrix(binary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -115,6 +182,28 @@ def cooccurrence_matrix(binary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     cooc = binary.T @ binary                           # a[i,j] = UCEs com i e j
     frequency = np.diag(cooc).copy()
     return cooc, frequency
+
+
+def top_form_indices(frequency: np.ndarray, top: int) -> np.ndarray:
+    """Formas do ``--top``: as mais frequentes, como antes do B3-2.
+
+    Usa o ``argsort`` padrão do numpy (não estável), invertido, como o
+    ``run_simi.py`` sempre fez. No empate de frequência na fronteira do corte,
+    a forma escolhida depende da ordenação do numpy e não segue regra fixa
+    (pode mudar com o tamanho do vetor). A ordenação estável, com desempate
+    pela coluna anterior, mudou o corpus do estudo e ficou como proposta
+    pendente para o Dr. Wilson.
+
+    Args:
+        frequency: número de UCEs de cada forma, na ordem das colunas.
+        top: número máximo de formas.
+
+    Returns:
+        Índices das formas escolhidas, em ordem crescente.
+    """
+    frequency = np.asarray(frequency)
+    order = np.argsort(frequency)[::-1][: min(top, len(frequency))]
+    return np.sort(order)
 
 
 def association_matrix(
@@ -138,6 +227,117 @@ def association_matrix(
     return similitude_indices.matriz_indice(index, tabela)
 
 
+def complete_graph_edges(
+    similarity: np.ndarray,
+) -> list[tuple[int, int, float]]:
+    """Grafo completo: todo par de formas com peso positivo.
+
+    Segue a regra de positividade da árvore máxima: o par de peso zero ou
+    negativo não vira aresta. O oficial (``simi.R:140``) cria aresta para todo
+    valor diferente de zero.
+
+    Args:
+        similarity: matriz forma x forma simétrica do índice.
+
+    Returns:
+        Arestas (i, j, peso) com i < j, na ordem das linhas e depois das colunas.
+    """
+    rows, cols = np.nonzero(np.triu(similarity, k=1) > 0)
+    return [(int(i), int(j), float(similarity[i, j])) for i, j in zip(rows, cols)]
+
+
+def graph_edges(
+    similarity: np.ndarray, grafo: str,
+) -> tuple[list[tuple[int, int, float]], list[tuple[int, int, float]]]:
+    """Arestas da árvore máxima e do grafo escolhido.
+
+    Args:
+        similarity: matriz forma x forma do índice.
+        grafo: ``"arvore"`` ou ``"completo"``.
+
+    Returns:
+        A árvore máxima e as arestas do grafo escolhido (a própria árvore no
+        padrão).
+
+    Raises:
+        SimilitudeError: tipo de grafo desconhecido.
+    """
+    validate_graph(grafo)
+    tree = maximum_spanning_tree(similarity)
+    if grafo == GRAPH_TREE:
+        return tree, tree
+    return tree, complete_graph_edges(similarity)
+
+
+def validate_graph(grafo: str) -> None:
+    """Confere o tipo de grafo.
+
+    Args:
+        grafo: nome recebido.
+
+    Raises:
+        SimilitudeError: nome fora de ``GRAPHS``.
+    """
+    if grafo not in GRAPHS:
+        raise SimilitudeError(
+            f"grafo desconhecido: {grafo!r}; use um de {', '.join(GRAPHS)}")
+
+
+def apply_threshold(
+    n_nodes: int,
+    edges: list[tuple[int, int, float]],
+    seuil: float | None,
+    maximum: float,
+    weight_as_r: Callable[[float], float] | None = None,
+) -> ThresholdResult:
+    """Limiar de aresta como o ``seuil`` do oficial (``simi.R:159-170``).
+
+    Tira as arestas de peso menor ou igual ao limiar e, depois, toda forma sem
+    aresta, inclusive a que já estava solta antes do limiar. Se o limiar for
+    igual ou maior que o maior valor do índice, o oficial o troca por -Inf:
+    nenhuma aresta sai, mas as formas sem aresta saem do mesmo jeito.
+
+    Args:
+        n_nodes: número de formas.
+        edges: arestas (i, j, peso) do grafo escolhido.
+        seuil: limiar; None desliga o limiar e mantém o grafo inteiro.
+        maximum: maior valor da matriz do índice.
+        weight_as_r: peso que o R compara com o limiar, a partir do peso da
+            aresta (``tree_weight_as_r`` na árvore). None compara o próprio
+            peso, como no grafo completo.
+
+    Returns:
+        Arestas e formas que ficam, e se o limiar foi ignorado.
+    """
+    if seuil is None:
+        return ThresholdResult(list(edges), list(range(n_nodes)), ignored=False)
+    ignored = seuil >= maximum
+    compared = weight_as_r or (lambda weight: weight)
+    kept = (list(edges) if ignored
+            else [e for e in edges if compared(e[2]) > seuil])
+    linked = {node for i, j, _ in kept for node in (i, j)}
+    return ThresholdResult(kept, sorted(linked), ignored=ignored)
+
+
+def tree_weight_as_r(index: str) -> Callable[[float], float]:
+    """Peso que o ``do.simi`` guarda na árvore máxima, para o limiar.
+
+    O oficial (``simi.R:141-155``) troca o peso por ``1 / w`` na coocorrência e
+    por ``1 - w`` nos demais índices, tira a árvore e desfaz a troca. O peso
+    desfeito pode diferir do original na última casa (``1 / (1 / 49)`` vale
+    49,000000000000007), e é ele que o limiar compara.
+
+    Args:
+        index: nome Python do índice.
+
+    Returns:
+        Função do peso original para o peso desfeito.
+    """
+    if index == TREE_INVERSE_INDEX:
+        return lambda weight: 1 / (1 / weight)
+    return lambda weight: 1 - (1 - weight)
+
+
 def maximum_spanning_tree(similarity: np.ndarray) -> list[tuple[int, int, float]]:
     """Árvore máxima: MST sobre o negativo da similaridade (apenas pesos > 0)."""
     sim = np.where(similarity > 0, similarity, 0.0)
@@ -148,30 +348,40 @@ def maximum_spanning_tree(similarity: np.ndarray) -> list[tuple[int, int, float]
 
 
 def detect_communities(
-    n_nodes: int, edges: list[tuple[int, int, float]]
+    n_nodes: int,
+    edges: list[tuple[int, int, float]],
+    algorithm: str = COMMUNITY_ALGORITHM,
 ) -> CommunityDetection:
-    """Comunidades (Louvain via igraph) sobre o grafo da árvore máxima.
+    """Comunidades (Louvain ou edge betweenness via igraph) sobre o grafo.
 
-    Roda LOUVAIN_RESTARTS reinícios, cada um com semente própria, e fica com a
-    partição de maior modularidade. No empate vale o primeiro reinício. O
-    estado do ``random`` global não muda o resultado.
+    No Louvain, roda LOUVAIN_RESTARTS reinícios, cada um com semente própria, e
+    fica com a partição de maior modularidade. No empate vale o primeiro
+    reinício. O estado do ``random`` global não muda o resultado. O edge
+    betweenness não sorteia nada (``_edge_betweenness_detection``).
 
     Args:
         n_nodes: número de formas (nós do grafo).
-        edges: arestas (i, j, peso) da árvore máxima.
+        edges: arestas (i, j, peso) do grafo desenhado.
+        algorithm: ``"louvain"`` (padrão) ou ``"edge_betweenness"``.
 
     Returns:
-        Partição escolhida e quantos reinícios chegaram a ela. Sem o igraph,
-        partição None e algoritmo "ausente".
+        Partição escolhida e, no Louvain, quantos reinícios chegaram a ela. Sem
+        o igraph, partição None e algoritmo "ausente".
+
+    Raises:
+        SimilitudeError: algoritmo desconhecido.
     """
+    validate_community_algorithm(algorithm)
     try:
         import igraph
     except ImportError:
-        return _missing_detection()
+        return _missing_detection(algorithm)
     g = igraph.Graph(n=n_nodes, edges=[(i, j) for i, j, _ in edges])
     g.es["weight"] = [w for _, _, w in edges]
     if g.ecount() == 0:
-        return _no_detection(n_nodes)
+        return _no_detection(n_nodes, algorithm)
+    if algorithm == EDGE_BETWEENNESS_ALGORITHM:
+        return _edge_betweenness_detection(igraph, n_nodes, edges)
     runs = [_louvain_run(igraph, g, LOUVAIN_SEED_BASE + k)
             for k in range(LOUVAIN_RESTARTS)]
     best_partition, best_modularity = runs[0]
@@ -184,6 +394,96 @@ def detect_communities(
         restarts=LOUVAIN_RESTARTS,
         restarts_best=sum(partition == best_partition for partition, _ in runs),
         modularity=float(best_modularity),
+    )
+
+
+def validate_community_algorithm(algorithm: str) -> None:
+    """Confere o algoritmo de comunidades.
+
+    Args:
+        algorithm: nome recebido.
+
+    Raises:
+        SimilitudeError: nome fora de ``COMMUNITY_ALGORITHMS``.
+    """
+    if algorithm not in COMMUNITY_ALGORITHMS:
+        raise SimilitudeError(
+            f"algoritmo de comunidades desconhecido: {algorithm!r}; use um de "
+            f"{', '.join(COMMUNITY_ALGORITHMS)}")
+
+
+def edge_betweenness_removals(
+    igraph_module: types.ModuleType, n_nodes: int, edges: list[tuple[int, int, float]],
+) -> list[int]:
+    """Ordem em que o edge betweenness (Girvan e Newman) tira as arestas.
+
+    Como o ``cluster_edge_betweenness`` do igraph 2.3.1 do R, que o oficial
+    chama sobre o grafo com o atributo ``weight``: o peso entra como
+    comprimento da aresta nos caminhos mínimos. A cada passo sai a aresta de
+    maior intermediação no grafo que sobrou, e no empate a de menor índice.
+    O python-igraph 1.0 lê o peso de outro jeito (razão entre intermediação e
+    peso), por isso o laço fica aqui e o igraph só calcula a intermediação.
+
+    Args:
+        igraph_module: o módulo igraph importado.
+        n_nodes: número de formas.
+        edges: arestas (i, j, peso), com peso positivo.
+
+    Returns:
+        Índices das arestas em ``edges``, na ordem de remoção.
+    """
+    graph = igraph_module.Graph(n=n_nodes, edges=[(i, j) for i, j, _ in edges])
+    weights = [w for _, _, w in edges]
+    alive = list(range(len(edges)))
+    order: list[int] = []
+    while alive:
+        betweenness = graph.edge_betweenness(directed=False, weights=weights)
+        position = betweenness.index(max(betweenness))
+        order.append(alive.pop(position))
+        weights.pop(position)
+        graph.delete_edges(position)
+    return order
+
+
+def _edge_betweenness_detection(
+    igraph_module: types.ModuleType, n_nodes: int, edges: list[tuple[int, int, float]],
+) -> CommunityDetection:
+    """Corta o dendrograma do edge betweenness na maior modularidade.
+
+    As arestas voltam na ordem inversa da remoção, e cada uma que liga dois
+    grupos é uma fusão, como os ``merges`` do igraph. A modularidade ponderada
+    de cada passo é a do grafo inteiro. Vale o primeiro passo de maior
+    modularidade (mais comunidades no empate), como o ``which.max`` do R.
+
+    Args:
+        igraph_module: o módulo igraph importado.
+        n_nodes: número de formas.
+        edges: arestas (i, j, peso) do grafo desenhado.
+
+    Returns:
+        A partição em rótulos canônicos, sem reinícios.
+    """
+    graph = igraph_module.Graph(n=n_nodes, edges=[(i, j) for i, j, _ in edges])
+    weights = [w for _, _, w in edges]
+    group = list(range(n_nodes))
+    best = tuple(group)
+    best_modularity = graph.modularity(list(best), weights=weights)
+    for k in reversed(edge_betweenness_removals(igraph_module, n_nodes, edges)):
+        i, j, _ = edges[k]
+        old, new = group[j], group[i]
+        if old == new:
+            continue
+        group = [new if g == old else g for g in group]
+        modularity = graph.modularity(group, weights=weights)
+        if modularity > best_modularity + MODULARITY_TOLERANCE:
+            best, best_modularity = tuple(group), modularity
+    return CommunityDetection(
+        membership=np.asarray(_canonical_labels(list(best)), dtype=int),
+        algorithm=EDGE_BETWEENNESS_ALGORITHM,
+        restarts=0,
+        restarts_best=0,
+        modularity=float(best_modularity),
+        requested=EDGE_BETWEENNESS_ALGORITHM,
     )
 
 
@@ -223,18 +523,21 @@ def _canonical_labels(membership: list[int]) -> tuple[int, ...]:
     return tuple(labels.setdefault(c, len(labels)) for c in membership)
 
 
-def _no_detection(n_nodes: int) -> CommunityDetection:
-    """Todas as formas numa comunidade só: a árvore não tem arestas."""
+def _no_detection(
+    n_nodes: int, requested: str = COMMUNITY_ALGORITHM,
+) -> CommunityDetection:
+    """Todas as formas numa comunidade só: o grafo não tem arestas."""
     return CommunityDetection(
         membership=np.zeros(n_nodes, dtype=int),
         algorithm=NO_COMMUNITY_ALGORITHM,
         restarts=0,
         restarts_best=0,
         modularity=None,
+        requested=requested,
     )
 
 
-def _missing_detection() -> CommunityDetection:
+def _missing_detection(requested: str = COMMUNITY_ALGORITHM) -> CommunityDetection:
     """Comunidades ausentes: o igraph não está instalado."""
     return CommunityDetection(
         membership=None,
@@ -242,6 +545,7 @@ def _missing_detection() -> CommunityDetection:
         restarts=0,
         restarts_best=0,
         modularity=None,
+        requested=requested,
     )
 
 
@@ -250,30 +554,158 @@ def build_similitude(
     forms: list[str],
     n_uce: int,
     index: str = "cooccurrence",
+    grafo: str = GRAPH_TREE,
+    seuil: float | None = None,
+    comunidades: str = COMMUNITY_ALGORITHM,
 ) -> SimilitudeGraph:
-    """Pipeline completo: coocorrência, associação, árvore máxima e comunidades.
+    """Pipeline completo: coocorrência, associação, grafo e comunidades.
 
     Args:
         binary: matriz binária UCE x forma.
         forms: formas, na ordem das colunas.
         n_uce: número de UCEs.
         index: nome Python do índice de associação.
+        grafo: ``"arvore"`` (árvore máxima, padrão) ou ``"completo"``.
+        seuil: limiar de aresta (``apply_threshold``); None desliga.
+        comunidades: ``"louvain"`` (padrão) ou ``"edge_betweenness"``.
 
     Returns:
-        O grafo, com o aviso do índice quando ele tem um.
+        O grafo, com o aviso do índice quando ele tem um. A árvore máxima fica
+        em ``mst_edges`` inteira, também no grafo completo e com limiar, para o
+        cruzamento com o R. As comunidades saem do grafo depois do limiar, e a
+        forma tirada fica com ``NO_COMMUNITY``.
 
     Raises:
-        SimilitudeError: índice desconhecido.
+        SimilitudeError: índice, tipo de grafo ou algoritmo de comunidades
+            desconhecido, ou limiar que não deixa nenhuma forma no grafo.
     """
+    validate_graph(grafo)
+    validate_community_algorithm(comunidades)
     cooc, frequency = cooccurrence_matrix(binary)
     tabela = similitude_indices.tabela_2x2(cooc, frequency, n_uce)
     cru = similitude_indices.indice_cru(index, tabela)
     sim = similitude_indices.finalizar_matriz(cru)
-    edges = maximum_spanning_tree(sim)
-    detection = detect_communities(len(forms), edges)
+    selection = select_graph(sim, grafo, seuil, index)
+    tree, kept, maximum = selection.tree, selection.kept, selection.maximum
+    detection = detect_communities(
+        len(kept.nodes), community_edges(kept, comunidades), comunidades)
     return SimilitudeGraph(
         forms=forms, frequency=frequency, cooccurrence=cooc, similarity=sim,
-        mst_edges=edges, communities=detection.membership, index=index,
-        detection=detection,
+        mst_edges=tree,
+        communities=_spread_communities(detection.membership, kept.nodes,
+                                         len(forms)),
+        index=index, detection=detection,
         index_warning=similitude_indices.aviso_do_indice(index, tabela, cru),
+        edges=kept.edges, nodes=kept.nodes, grafo=grafo,
+        comunidades=comunidades, seuil=seuil,
+        seuil_warning=(
+            SEUIL_IGNORED_WARNING.format(
+                seuil=seuil, maximum=round(maximum, SEUIL_WARNING_DECIMALS))
+            if kept.ignored else None),
     )
+
+
+@dataclass
+class GraphSelection:
+    """Grafo escolhido a partir da matriz do índice, antes das comunidades."""
+
+    tree: list[tuple[int, int, float]]   # árvore máxima inteira
+    kept: ThresholdResult                # grafo escolhido depois do limiar
+    maximum: float                       # maior valor da matriz do índice
+
+
+def select_graph(
+    similarity: np.ndarray, grafo: str, seuil: float | None,
+    index: str = "cooccurrence",
+) -> GraphSelection:
+    """Árvore ou grafo completo, com o limiar, a partir da matriz do índice.
+
+    Args:
+        similarity: matriz forma x forma do índice, já finalizada.
+        grafo: ``"arvore"`` ou ``"completo"``.
+        seuil: limiar de aresta; None desliga.
+        index: nome Python do índice, que decide o peso comparado com o
+            limiar na árvore (``tree_weight_as_r``).
+
+    Returns:
+        A árvore máxima inteira, o grafo escolhido depois do limiar e o maior
+        valor da matriz.
+
+    Raises:
+        SimilitudeError: tipo de grafo desconhecido ou limiar que não deixa
+            nenhuma forma no grafo.
+    """
+    tree, edges = graph_edges(similarity, grafo)
+    maximum = float(similarity.max()) if similarity.size else 0.0
+    kept = apply_threshold(
+        len(similarity), edges, seuil, maximum,
+        tree_weight_as_r(index) if grafo == GRAPH_TREE else None)
+    if not kept.nodes:
+        raise SimilitudeError(
+            f"o limiar {seuil} não deixa nenhuma forma no grafo; "
+            "nenhum par tem índice positivo acima dele")
+    return GraphSelection(tree=tree, kept=kept, maximum=maximum)
+
+
+def community_edges(
+    kept: ThresholdResult, algorithm: str,
+) -> list[tuple[int, int, float]]:
+    """Arestas do grafo depois do limiar, renumeradas para a detecção.
+
+    No edge betweenness a ordem das arestas decide o desempate da
+    intermediação, e elas vão na ordem do ``g.toplot`` do oficial
+    (``edge_order_like_r``). No Louvain a ordem fica a de sempre.
+
+    Args:
+        kept: grafo depois do limiar.
+        algorithm: algoritmo de comunidades.
+
+    Returns:
+        Arestas (i, j, peso) com as formas renumeradas de 0 em diante, na
+        ordem de ``kept.nodes``.
+    """
+    edges = kept.edges
+    if algorithm == EDGE_BETWEENNESS_ALGORITHM:
+        edges = edge_order_like_r(edges)
+    position = {node: k for k, node in enumerate(kept.nodes)}
+    return [(position[i], position[j], w) for i, j, w in edges]
+
+
+def edge_order_like_r(
+    edges: list[tuple[int, int, float]],
+) -> list[tuple[int, int, float]]:
+    """Ordena as arestas como o ``graph.adjacency(mode = "lower")`` do R.
+
+    O R percorre o triângulo inferior por coluna: a aresta entra pela forma de
+    maior índice e, dentro dela, pela de menor índice. O ``mst`` do igraph
+    guarda essa ordem, e o limiar e a retirada de formas também.
+
+    Args:
+        edges: arestas (i, j, peso) em qualquer ordem.
+
+    Returns:
+        As mesmas arestas, com i < j, em ordem de (j, i).
+    """
+    pairs = [(min(i, j), max(i, j), w) for i, j, w in edges]
+    return sorted(pairs, key=lambda e: (e[1], e[0]))
+
+
+def _spread_communities(
+    membership: np.ndarray | None, nodes: list[int], n_forms: int,
+) -> np.ndarray | None:
+    """Leva a partição do grafo depois do limiar para todas as formas.
+
+    Args:
+        membership: comunidade de cada forma que ficou; None sem igraph.
+        nodes: índices das formas que ficaram.
+        n_forms: número de formas antes do limiar.
+
+    Returns:
+        Comunidade por forma, com ``NO_COMMUNITY`` nas formas tiradas, ou
+        None sem igraph. Sem forma tirada, a própria partição.
+    """
+    if membership is None or len(nodes) == n_forms:
+        return membership
+    spread = np.full(n_forms, NO_COMMUNITY, dtype=int)
+    spread[nodes] = membership
+    return spread
