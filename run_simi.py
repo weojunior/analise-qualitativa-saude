@@ -584,7 +584,8 @@ def _executar(args: argparse.Namespace) -> int:
     print(f"Similitude sobre {len(sub_forms)} formas (top por frequência), "
           f"{n_uce} UCEs, índice '{args.index}'.")
     if args.janela is not None:
-        print(f"Coocorrência por janela de {args.janela} posições na UCE.")
+        print(f"Coocorrência por "
+              f"{similitude_janela.descrever_janela(args.janela)} na UCE.")
 
     graph = build_similitude(sub, sub_forms, n_uce, index=args.index,
                              grafo=args.grafo, seuil=args.seuil,

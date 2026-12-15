@@ -1030,6 +1030,7 @@ def _fake_sequences(monkeypatch: pytest.MonkeyPatch,
 @pytest.mark.usefixtures("without_igraph")
 def test_main_with_window_uses_window_counts_as_edge_weights(
     run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """RN-22 Com --janela, o peso da aresta é a contagem por janela."""
     # Arrange
@@ -1047,6 +1048,8 @@ def test_main_with_window_uses_window_counts_as_edge_weights(
                        frozenset(("sonda", "febre")): 1.0,
                        frozenset(("dieta", "febre")): 2.0}
     assert _read_comparison(simi)["janela"] == 1
+    assert ("Coocorrência por janela de 1 posição na UCE."
+            in capsys.readouterr().out.splitlines())
 
 
 @pytest.mark.usefixtures("without_igraph")

@@ -28,6 +28,18 @@ INDICE_DA_JANELA = "cooccurrence"
 JANELA_MINIMA = 1
 
 
+def descrever_janela(janela: int) -> str:
+    """Texto da janela para o console e o relatório.
+
+    Args:
+        janela: número de posições da janela.
+
+    Returns:
+        "janela de 1 posição" ou "janela de N posições".
+    """
+    return f"janela de {janela} {'posição' if janela == 1 else 'posições'}"
+
+
 def validar_janela(janela: int | None, indice: str) -> None:
     """Confere a janela e o índice pedido junto com ela.
 

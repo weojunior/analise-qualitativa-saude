@@ -15,7 +15,11 @@ import pandas as pd
 import pytest
 
 from labiialex_pipeline.errors import SimilitudeError
-from labiialex_pipeline.similitude_janela import matriz_janela, validar_janela
+from labiialex_pipeline.similitude_janela import (
+    descrever_janela,
+    matriz_janela,
+    validar_janela,
+)
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "similitude"
 #: Tolerância absoluta da comparação com o R (as contagens são inteiras).
@@ -144,3 +148,12 @@ def test_validar_janela_accepts_cooccurrence_or_no_window(
     """RN-22 Sem janela, qualquer índice segue; com janela, a coocorrência."""
     # Act / Assert: não levanta
     validar_janela(janela, indice)
+
+
+@pytest.mark.parametrize(("janela", "esperado"), [
+    (1, "janela de 1 posição"), (3, "janela de 3 posições"),
+])
+def test_descrever_janela_uses_singular_for_one(janela: int, esperado: str) -> None:
+    """RN-22 O texto da janela concorda em número com N."""
+    # Act / Assert
+    assert descrever_janela(janela) == esperado

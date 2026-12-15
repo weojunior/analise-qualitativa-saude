@@ -1026,17 +1026,21 @@ def test_build_report_emotions_without_json_shows_only_the_figures(
 
 
 # ------------------------------------------------------- janela e centralidades
-def test_build_report_shows_window_option(tmp_path: Path) -> None:
-    """RN-22 A janela aparece nas opções da similitude."""
+@pytest.mark.parametrize(("window", "text"), [
+    (3, "janela de 3 posições"), (1, "janela de 1 posição"),
+])
+def test_build_report_shows_window_option(
+    tmp_path: Path, window: int, text: str,
+) -> None:
+    """RN-22 A janela aparece nas opções da similitude, no singular com 1."""
     # Arrange
-    comparison = {**_louvain_comparison(0.5, 1.0, 20), "janela": 3}
+    comparison = {**_louvain_comparison(0.5, 1.0, 20), "janela": window}
 
     # Act
     section = _simi_section(tmp_path, SIMI_NODES, comparison)
 
     # Assert
-    assert ("<p class='muted'>Opções da similitude: janela de 3 posições.</p>"
-            in section)
+    assert f"<p class='muted'>Opções da similitude: {text}.</p>" in section
 
 
 def test_build_report_warns_about_word_network_with_other_window(

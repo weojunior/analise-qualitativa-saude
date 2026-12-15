@@ -38,6 +38,7 @@ from labiialex_pipeline.similitude import (  # noqa: E402
 from labiialex_pipeline.similitude_centralidades import (  # noqa: E402
     ARQUIVO_CENTRALIDADES,
 )
+from labiialex_pipeline.similitude_janela import descrever_janela  # noqa: E402
 from labiialex_pipeline.similitude_palavra import PREFIXO_ARQUIVO  # noqa: E402
 from labiialex_pipeline.similitude_sensibilidade import (  # noqa: E402
     ARQUIVO_FORMAS,
@@ -147,7 +148,7 @@ def _simi_options(scmp: dict) -> str:
                      f"({', '.join(removed)})")
         parts.append(text)
     if "janela" in scmp:
-        parts.append(f"janela de {scmp['janela']} posições")
+        parts.append(descrever_janela(scmp["janela"]))
     return ", ".join(parts)
 
 
@@ -225,7 +226,7 @@ def _word_options(info: dict) -> str:
             + ("sem limiar" if seuil is None else f"limiar {_decimal(seuil)}")
             + f", {info.get('n_forms', '?')} formas selecionadas")
     if info.get("janela") is not None:
-        text += f", janela de {info['janela']} posições"
+        text += f", {descrever_janela(info['janela'])}"
     return text
 
 
