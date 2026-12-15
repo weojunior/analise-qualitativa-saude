@@ -6,7 +6,8 @@ o manifesto da preparação (manifesto_prepare.json), diagnóstico, CHD (classes
 palavras características, segmentos típicos), AFC, especificidades, AFC por
 variável, similitude (com as formas de maior intermediação, a sensibilidade das
 comunidades e as redes de uma palavra do --palavra), LDA, emoções, nuvem,
-n-gramas, YAKE e KWIC, com as figuras embutidas (base64). Seções sem arquivos são omitidas.
+n-gramas, YAKE e KWIC, com as figuras embutidas (base64). Seções sem arquivos
+são omitidas.
 
 Uso: python report.py --prepared OUT_DIR
 """
