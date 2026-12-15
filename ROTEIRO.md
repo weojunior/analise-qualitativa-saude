@@ -352,8 +352,10 @@ $PY run_saturation.py --prepared output/ESTUDO --variavel grupo \
 ```
 
 As sementes são comparadas como escritas com as formas da matriz, que já são
-lemas. Escreva o lema ("comer", não "comeu"). O console lista numa linha
-`>>> AVISO` as sementes que não aparecem no corpus. Se a CHD falhar num passo,
+lemas. Escreva o lema ("comer", não "comeu"). O exemplo acima reproduz a lista
+antiga como estava, com formas flexionadas como "lava", que não casam com o
+lema. O console lista numa linha `>>> AVISO` as sementes que não aparecem no
+corpus e as que aparecem abaixo do `--min-freq`. Se a CHD falhar num passo,
 o motivo fica na coluna `chd_erro` da tabela, o console avisa, e o passo não
 conta para a saturação estrutural.
 

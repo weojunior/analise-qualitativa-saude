@@ -622,8 +622,11 @@ a combinada junta os três critérios. O `run_all.py` não roda esta etapa.
 
 - Grupo: a coluna `--variavel` do `uce_meta.csv` (padrão `grupo`). Sem ela, o
   script avisa com `>>> AVISO` e usa o `uci_id`, e cada documento vira um grupo.
+  Variável sem nenhum rótulo válido (todos vazios, `nan` ou `?`) para com
+  "ERRO: ..." e código 2.
 - Ordem: natural pelos números do rótulo (1, 2, ..., 10; G2 antes de G10). O
-  `--ordem 3,1,2` dá a ordem explícita. Rótulo vazio, repetido, que não é grupo
+  texto fora dos números compara com caixa, como na ordem de texto: "Grupo 10"
+  vem antes de "grupo 3". O `--ordem 3,1,2` dá a ordem explícita. Rótulo vazio, repetido, que não é grupo
   do corpus ou grupo deixado de fora param com "ERRO: ..." e código 2.
 - Saturação temática: só com `--thematic-k`, o número de grupos acumulados em
   que a equipe declarou a saturação temática. Sem a opção, a figura não traz a
@@ -632,8 +635,10 @@ a combinada junta os três critérios. O `run_all.py` não roda esta etapa.
   `categoria` e `semente`, lido como os sinônimos (separador tirado da primeira
   linha, NFKC, minúsculas, cabeçalho opcional). As sementes são comparadas como
   escritas com as formas da matriz, que já são lemas. Uma linha `>>> AVISO`
-  lista as sementes que faltam no vocabulário do corpus inteiro. Sem o arquivo,
-  a cobertura não é calculada. O ROTEIRO traz um exemplo.
+  lista as sementes que não são forma da matriz e as que são, mas ficam abaixo
+  do `--min-freq` no corpus inteiro e por isso não contam na cobertura. Sem o
+  arquivo, a cobertura não é calculada (`{}` no JSON). O ROTEIRO traz um
+  exemplo.
 - Falha da CHD num passo: o motivo fica na coluna `chd_erro`, o console avisa
   com `>>> AVISO`, e o passo quebra a sustentação do Rand, do Jaccard e da
   combinada. O critério do vocabulário não depende da CHD.
@@ -734,8 +739,9 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
 
 - `etapa` e `parametros`: os parâmetros efetivos, ou seja, os da linha de
   comando depois dos padrões. Caminhos de entrada e de saída não entram. Os
-  rótulos de `--drop-speakers` também não, porque podem ser nomes de pessoas:
-  o manifesto guarda só a quantidade e o SHA-256 da lista.
+  rótulos de `--drop-speakers` e os de grupo do `--ordem` da saturação também
+  não, porque podem ser nomes de pessoas: o manifesto guarda só a quantidade e
+  o SHA-256 da lista.
 - `commit` e `commit_sujo`: o `git rev-parse HEAD` da pasta do pipeline e se há
   arquivo versionado alterado. Fora de um clone, os dois ficam `null`.
   `versao_pipeline` fica `null` até o pipeline ter número de versão.
