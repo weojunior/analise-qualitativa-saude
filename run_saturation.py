@@ -47,6 +47,7 @@ from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
+    ChdError,
     ConfigError,
     PipelineError,
 )
@@ -70,6 +71,11 @@ MIN_COMMON_UCES = 5
 ROTULOS_INVALIDOS = frozenset({"", "nan", "none", "?"})
 #: Separador dos rótulos em ``--ordem``.
 SEPARADOR_ORDEM = ","
+#: Falhas esperadas da CHD num passo: nenhuma classe possível (``ChdError``) e
+#: SVD que não converge. O passo grava o motivo em ``chd_erro``.
+ERROS_DA_CHD: tuple[type[Exception], ...] = (ChdError, np.linalg.LinAlgError)
+#: Métricas que dependem da CHD do passo e que a falha dela invalida.
+METRICAS_DA_CHD = frozenset({"chd_ari", "char_jaccard"})
 #: Trechos de algarismos do rótulo, comparados como número na ordem natural.
 _NUMEROS_DO_ROTULO = re.compile(r"([0-9]+)")
 
@@ -140,26 +146,43 @@ def ordenar_grupos(grupos: list[str], ordem: str = "") -> list[str]:
 
 
 def step_state(matrix, forms, uce_ids, groups, chosen, min_freq, n_classes, topn):
-    """Estado lexical com os grupos 'chosen': vocab retido, partição CHD, formas característ."""
+    """Estado lexical com os grupos ``chosen``.
+
+    Args:
+        matrix: matriz UCE x forma do corpus inteiro.
+        forms: formas, na ordem das colunas.
+        uce_ids: IDs das UCEs, na ordem das linhas.
+        groups: grupo de cada UCE.
+        chosen: grupos acumulados até o passo.
+        min_freq: frequência mínima para a forma entrar no vocabulário.
+        n_classes: classes pedidas à CHD.
+        topn: quantas formas características entram no conjunto.
+
+    Returns:
+        O vocabulário retido, a classe de cada UCE na CHD, o conjunto das
+        formas características e o motivo da falha da CHD (vazio quando ela
+        rodou ou quando o passo é pequeno demais para rodá-la). Com falha, a
+        partição e as formas características ficam vazias.
+    """
     mask = np.isin(groups, chosen)
     sub = matrix[mask]
     col = sub.sum(axis=0)
     keep = col >= min_freq
     vocab = set(forms[keep])
     ids = uce_ids[mask]
-    assign, charset = {}, set()
+    assign, charset, erro = {}, set(), ""
     if keep.sum() >= 2 and mask.sum() >= 10:
         try:
             res = run_chd(sparse.csr_matrix(sub[:, keep]), list(forms[keep]),
                           list(ids), n_classes=n_classes)
-            assign = {u: int(c) for u, c in zip(res.uce_ids, res.assignments)}
-            terms = [(t.chi2, t.form) for cid in res.characteristic_terms
-                     for t in res.characteristic_terms[cid] if t.sign == "+"]
-            terms.sort(reverse=True)
-            charset = {f for _, f in terms[:topn]}
-        except Exception:
-            pass
-    return vocab, assign, charset
+        except ERROS_DA_CHD as exc:
+            return vocab, {}, set(), f"{type(exc).__name__}: {exc}"
+        assign = {u: int(c) for u, c in zip(res.uce_ids, res.assignments)}
+        terms = [(t.chi2, t.form) for cid in res.characteristic_terms
+                 for t in res.characteristic_terms[cid] if t.sign == "+"]
+        terms.sort(reverse=True)
+        charset = {f for _, f in terms[:topn]}
+    return vocab, assign, charset, erro
 
 
 def _chd_ari(prev_assign: dict[str, int], assign: dict[str, int]) -> float:
@@ -189,10 +212,11 @@ def metrics_for_ordering(matrix, forms, uce_ids, groups, order, min_freq, n_clas
     prev = None
     for k in range(1, len(order) + 1):
         chosen = order[:k]
-        vocab, assign, charset = step_state(matrix, forms, uce_ids, groups,
-                                            chosen, min_freq, n_classes, topn)
+        vocab, assign, charset, erro = step_state(
+            matrix, forms, uce_ids, groups, chosen, min_freq, n_classes, topn)
         rec = {"k": k, "grupos": "+".join(chosen), "vocab": len(vocab),
-               "novas": np.nan, "new_ratio": np.nan, "chd_ari": np.nan, "char_jaccard": np.nan}
+               "novas": np.nan, "new_ratio": np.nan, "chd_ari": np.nan,
+               "char_jaccard": np.nan, "chd_erro": erro}
         # cobertura das categorias
         for cat, seeds in CATEGORIAS.items():
             present = sum(1 for s in seeds if s in vocab)
@@ -215,22 +239,31 @@ def _is_nan(v) -> bool:
     return v is None or (isinstance(v, float) and np.isnan(v))
 
 
+def _chd_falhou(row: dict) -> bool:
+    """Diz se a CHD falhou no passo (coluna ``chd_erro`` preenchida)."""
+    return bool(row.get("chd_erro"))
+
+
 def _first_sustained(rows, key, thr, direction):
     """Primeiro k (>=2) em que rows[i][key] cruza o limiar e assim se mantém até o fim.
 
     direction '<' para new_ratio (cai e fica abaixo); '>=' para ARI/Jaccard (atinge
     e fica no/acima). Passos sem valor (NaN) não invalidam a sustentação, mas o
-    próprio passo de início precisa ter valor que satisfaça o critério.
+    próprio passo de início precisa ter valor que satisfaça o critério. O passo
+    em que a CHD falhou quebra a sustentação do Rand e do Jaccard.
     """
-    def ok(v):
+    def ok(r2):
+        if key in METRICAS_DA_CHD and _chd_falhou(r2):
+            return False
+        v = r2[key]
         if _is_nan(v):
             return True
         return v < thr if direction == "<" else v >= thr
 
     for i, r in enumerate(rows):
-        if r["k"] < 2 or _is_nan(r[key]) or not ok(r[key]):
+        if r["k"] < 2 or _is_nan(r[key]) or not ok(r):
             continue
-        if all(ok(r2[key]) for r2 in rows[i:]):
+        if all(ok(r2) for r2 in rows[i:]):
             return r["k"]
     return None
 
@@ -248,7 +281,8 @@ def saturation_breakdown(rows):
             continue
         def all_ok(r2):
             return (
-                (_is_nan(r2["new_ratio"]) or r2["new_ratio"] < THR_NEW_RATIO)
+                not _chd_falhou(r2)
+                and (_is_nan(r2["new_ratio"]) or r2["new_ratio"] < THR_NEW_RATIO)
                 and (_is_nan(r2["chd_ari"]) or r2["chd_ari"] >= THR_ARI)
                 and (_is_nan(r2["char_jaccard"]) or r2["char_jaccard"] >= THR_JACCARD)
             )
@@ -266,6 +300,22 @@ def saturation_breakdown(rows):
 def saturation_point(rows):
     """Compatibilidade: ponto de saturação combinado (3 critérios juntos)."""
     return saturation_breakdown(rows)["combinada"]
+
+
+def _avisos_da_chd(rows: list[dict]) -> list[str]:
+    """Linhas de aviso, uma por passo em que a CHD falhou.
+
+    Args:
+        rows: métricas por passo, com a coluna ``chd_erro``.
+
+    Returns:
+        As linhas, com o marcador ``>>> AVISO``, na ordem dos passos.
+    """
+    return [
+        f">>> AVISO: a CHD falhou no passo {r['k']} ({r['grupos']}): "
+        f"{r['chd_erro']}. O passo quebra a sustentação do critério."
+        for r in rows if _chd_falhou(r)
+    ]
 
 
 def plot(rows, sat_k, thematic_k, path):
@@ -355,6 +405,8 @@ def _executar(args: argparse.Namespace) -> int:
     sat_chrono = bd["combinada"]
     pd.DataFrame(chrono).to_csv(out / "saturation_chronological.csv", sep=";", index=False, encoding="utf-8")
     plot(chrono, bd["estrutural"] or sat_chrono, args.thematic_k, out / "saturation_curve.png")
+    for linha in _avisos_da_chd(chrono):
+        print(linha)
 
     print("\nOrdem dos grupos (k | grupos | vocab | new_ratio | CHD_ARI | char_Jaccard):")
     for r in chrono:
@@ -376,14 +428,20 @@ def _executar(args: argparse.Namespace) -> int:
     # ordens aleatórias: robustez da saturação ESTRUTURAL ao efeito de ordem
     rng = random.Random(args.seed)
     sat_points = []
+    falhas_aleatorias = 0
     for _ in range(args.runs):
         order = uniq[:]
         rng.shuffle(order)
         recs = metrics_for_ordering(matrix, forms, uce_ids, groups, order,
                                     args.min_freq, args.n_classes, args.topn)
+        falhas_aleatorias += sum(1 for r in recs if _chd_falhou(r))
         sp = saturation_breakdown(recs)["estrutural"]
         if sp is not None:
             sat_points.append(sp)
+    if falhas_aleatorias:
+        print(f">>> AVISO: a CHD falhou em {falhas_aleatorias} passo(s) das "
+              f"{args.runs} ordens aleatórias; cada passo com falha quebra a "
+              "sustentação do critério estrutural naquela ordem.")
     rand_summary = {}
     if sat_points:
         arr = np.array(sat_points)

@@ -601,10 +601,6 @@ def _chd_que_falha_com(n_uces: int) -> Callable[..., object]:
     return falho
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D7: passo com erro da CHD fica NaN, e o NaN conta como critério cumprido",
-)
 def test_saturation_breakdown_a_failed_step_breaks_the_sustained_run() -> None:
     # Arrange: a CHD falhou no passo 5, e o 6 fica sem valor por causa dela
     rows = _breakdown_rows(
@@ -622,10 +618,6 @@ def test_saturation_breakdown_a_failed_step_breaks_the_sustained_run() -> None:
     assert result["estrutural"] is None
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D7: a falha da CHD num passo some sem coluna chd_erro nem aviso",
-)
 def test_main_records_the_chd_error_of_the_failed_step(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
@@ -646,6 +638,57 @@ def test_main_records_the_chd_error_of_the_failed_step(
     assert table["chd_erro"].fillna("").tolist()[:4] == [""] * 4
     assert "falha simulada" in table.loc[table["k"] == 5, "chd_erro"].item()
     assert any(re.search(r"\b5\b", line) for line in avisos)
+
+
+def test_saturation_breakdown_a_failed_step_keeps_the_vocabulary_criterion() -> None:
+    # Arrange: a CHD falhou no passo 3, e o vocabulário não depende dela
+    rows = _breakdown_rows(
+        new=[NAN, 0.02, 0.02, 0.02], ari=[NAN, 0.90, NAN, NAN],
+        jac=[NAN, 0.90, NAN, NAN])
+    for row in rows:
+        row["chd_erro"] = ""
+    rows[2]["chd_erro"] = "falha simulada"
+
+    # Act
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert result["vocabulario"] == 2
+    assert result["chd_estabilidade"] is None
+    assert result["combinada"] is None
+
+
+def test_main_warns_about_chd_failures_in_the_random_orderings(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: todo passo com 20 UCEs falha, também nas ordens aleatórias
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    monkeypatch.setattr(run_saturation, "run_chd", _chd_que_falha_com(20))
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    out = capsys.readouterr().out
+    assert ">>> AVISO: a CHD falhou em 1 passo(s) das 1 ordens aleatórias" in out
+
+
+def test_main_lets_an_unexpected_chd_exception_propagate(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: erro que não é falha esperada da CHD
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+
+    def quebrado(*args: object, **kwargs: object) -> object:
+        raise RuntimeError("defeito no código")
+
+    monkeypatch.setattr(run_saturation, "run_chd", quebrado)
+
+    # Act / Assert
+    with pytest.raises(RuntimeError, match="defeito no código"):
+        _saturar(rodar, prepared)
 
 
 # ----------------------------------------------- D8: categorias e variável
