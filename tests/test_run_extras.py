@@ -1,10 +1,11 @@
-# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
 
 import csv
 import inspect
+import json
 import sys
 import types
 import unicodedata
@@ -966,3 +967,376 @@ def test_main_corpus_colorido_writes_lf_line_endings_on_any_platform(
 
     # Assert
     assert pedidos == ["\n"]
+
+
+# ------------------------------------------------- associações por G2
+
+#: Dois focos presentes na matriz do corpus_synth da preparação de teste.
+FOCOS_DO_SYNTH = ("comida", "criança")
+#: Dicionário sintético das preparações de teste (lexique e key.cfg).
+FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
+
+
+def _manifesto_do_foco(preparada: Path, nome: str) -> Path:
+    """Manifesto do foco de nome seguro ``nome``, o mesmo do CSV."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", f"associacoes_{nome}")
+
+
+def _esperado_das_associacoes(
+    preparada: Path, foco: str, top: int, min_freq: int,
+) -> str:
+    """CSV que a função pura dá sobre o dtm.csv da pasta preparada."""
+    matriz, formas = run_extras._ler_matriz(preparada)
+    selecionadas = run_extras.associacoes.selecionar_associacoes(
+        run_extras.associacoes.associar_foco(matriz, formas, foco), top, min_freq)
+    return "\n".join(run_extras.associacoes.linhas_do_csv(selecionadas)) + "\n"
+
+
+def _apontar_sinonimos(preparada: Path, linhas: str) -> None:
+    """Grava um sinônimos.csv e o liga ao prepared.json da cópia."""
+    sinonimos = preparada / "sinonimos.csv"
+    sinonimos.write_text(linhas, encoding="utf-8")
+    info_path = preparada / "prepared.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    info["preprocess"]["synonyms"] = str(sinonimos)
+    info_path.write_text(json.dumps(info), encoding="utf-8")
+
+
+def test_main_associacoes_writes_one_csv_per_focus_and_manifest(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-28 Um CSV por foco, igual ao da função pura, e o manifesto."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", ",".join(FOCOS_DO_SYNTH))
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert sorted(p.name for p in extras_dir.glob("associacoes_*.csv")) == [
+        "associacoes_comida.csv", "associacoes_crianca.csv"]
+    for foco, nome in zip(FOCOS_DO_SYNTH, ("comida", "crianca")):
+        assert (extras_dir / f"associacoes_{nome}.csv").read_text(
+            encoding="utf-8") == _esperado_das_associacoes(preparada, foco, 30, 2)
+    assert _manifesto_do_foco(preparada, "comida").is_file()
+    assert _manifesto_do_foco(preparada, "crianca").is_file()
+    assert not list(extras_dir.glob("*.png"))
+
+
+def test_main_associacoes_csv_has_header_order_and_both_signs(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "associacoes",
+          "--query", "comida", "--min-freq", "1", "--top", "1000")
+
+    # Assert
+    caminho = preparada / "extras" / "associacoes_comida.csv"
+    assert caminho.read_text(encoding="utf-8").splitlines()[0] == (
+        "foco;colocado;g2;sinal;conjunto;n_foco;n_colocado;n_uce;esperado;p_valor")
+    linhas = _ler_tabela(caminho)
+    chaves = [(-float(linha["g2"]), linha["colocado"]) for linha in linhas]
+    assert chaves == sorted(chaves)
+    assert {linha["sinal"] for linha in linhas} == {"+", "-"}
+    assert {linha["foco"] for linha in linhas} == {"comida"}
+    assert "comida" not in {linha["colocado"] for linha in linhas}
+
+
+def test_main_associacoes_applies_top_and_min_freq(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida", "--top", "4",
+                 "--min-freq", "5")
+
+    # Assert
+    caminho = preparada / "extras" / "associacoes_comida.csv"
+    linhas = _ler_tabela(caminho)
+    assert code == 0
+    assert len(linhas) == 4
+    assert all(int(linha["n_colocado"]) >= 5 for linha in linhas)
+    assert caminho.read_text(encoding="utf-8") == _esperado_das_associacoes(
+        preparada, "comida", 4, 5)
+
+
+def test_main_associacoes_resolves_query_like_kwic(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-28 O termo passa pelo sinônimo, pela NFKC e pelas minúsculas."""
+    # Arrange: sinônimo do estudo, maiúscula e consulta em NFD
+    _apontar_sinonimos(preparada, "variante;canonico\ncomidinha;comida\n")
+    consulta = ",".join(["Comidinha", unicodedata.normalize("NFD", "criança")])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", consulta)
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert {linha["foco"] for linha in _ler_tabela(
+        extras_dir / "associacoes_comida.csv")} == {"comida"}
+    assert {linha["foco"] for linha in _ler_tabela(
+        extras_dir / "associacoes_crianca.csv")} == {"criança"}
+
+
+def test_main_associacoes_resolves_study_expression_and_dictionary_lemma(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-28 "plano de saúde" vira a expressão e "comidas" o lema comida."""
+    # Arrange: dicionário com comidas -> comida, expressão do estudo e uma
+    # matriz inventada com as duas formas resolvidas
+    dicionario = tmp_path / "dicionario_lema"
+    dicionario.mkdir()
+    for nome in ("lexique_pt.txt", "key.cfg"):
+        (dicionario / nome).write_text(
+            (FIXTURE_LEMA / nome).read_text(encoding="utf-8"), encoding="utf-8")
+    with (dicionario / "lexique_pt.txt").open("a", encoding="utf-8") as lexico:
+        lexico.write("comidas\tcomida\tnom\n")
+    expressoes = preparada / "expressoes.txt"
+    expressoes.write_text("plano de saúde\n", encoding="utf-8")
+    info_path = preparada / "prepared.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    info["dictionaries"] = str(dicionario)
+    info["preprocess"]["expressions"] = str(expressoes)
+    info_path.write_text(json.dumps(info), encoding="utf-8")
+    (preparada / "dtm.csv").write_text(
+        "uce_id;comida;dor;plano_de_saúde\n"
+        "A__uce0000;1;0;1\nA__uce0001;1;1;1\nA__uce0002;0;1;0\n",
+        encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "plano de saúde,comidas",
+                 "--min-freq", "1")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert {linha["foco"] for linha in _ler_tabela(
+        extras_dir / "associacoes_plano_de_saude.csv")} == {"plano_de_saúde"}
+    assert {linha["foco"] for linha in _ler_tabela(
+        extras_dir / "associacoes_comida.csv")} == {"comida"}
+
+
+def test_main_associacoes_term_outside_matrix_warns_and_goes_on(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-28 Termo fora da matriz dá aviso, e os outros focos seguem."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida,palavrainexistente")
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert any(linha.startswith(">>> AVISO") and "palavrainexistente" in linha
+               for linha in saida.splitlines())
+    assert [p.name for p in (preparada / "extras").glob("associacoes_*.csv")] == [
+        "associacoes_comida.csv"]
+
+
+def test_main_associacoes_repeated_focus_is_written_once(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida,COMIDA")
+
+    # Assert
+    assert code == 0
+    assert ">>> AVISO" in capsys.readouterr().out
+    assert [p.name for p in (preparada / "extras").glob("associacoes_*.csv")] == [
+        "associacoes_comida.csv"]
+
+
+def test_main_associacoes_without_any_term_in_matrix_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 Sem termo na matriz, para com ERRO e código 2, sem gravar."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "palavrainexistente,outrainexistente")
+
+    # Assert
+    saida = capsys.readouterr()
+    assert code == 2
+    assert saida.err.startswith("ERRO:")
+    assert "matriz" in saida.err
+    assert not (preparada / "extras").exists()
+    assert not list(preparada.rglob("manifesto_extras_associacoes*"))
+
+
+@pytest.mark.parametrize(
+    "args",
+    [[], ["--query", ""], ["--query", " , "],
+     ["--query", ",".join(f"t{i}" for i in range(7))]],
+    ids=["sem-query", "query-vazia", "so-virgulas", "sete-termos"],
+)
+def test_main_associacoes_with_bad_query_stops_before_dictionary(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    args: list[str],
+) -> None:
+    """RNF-08 Consulta inválida para com ERRO antes de ler o dicionário."""
+    # Arrange: ler o dicionário quebra o teste
+    def _nao_carregar(*_: object, **__: object) -> None:
+        raise AssertionError("a consulta inválida para antes do dicionário")
+
+    monkeypatch.setattr(run_extras.Lexique, "load", _nao_carregar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", *args)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert "--query" in err or "6" in err
+    assert not (preparada / "extras").exists()
+
+
+def test_main_associacoes_with_two_focuses_on_same_file_name_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: duas formas da matriz com o mesmo nome seguro
+    (preparada / "dtm.csv").write_text(
+        "uce_id;acao;ação;comida\nA__uce0000;1;0;1\nA__uce0001;0;1;1\n",
+        encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "acao,ação")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:") and "associacoes_acao.csv" in err
+    assert not (preparada / "extras").exists()
+
+
+def test_main_associacoes_without_collocate_writes_header_and_warns(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida", "--min-freq", "100000")
+
+    # Assert
+    caminho = preparada / "extras" / "associacoes_comida.csv"
+    assert code == 0
+    assert caminho.read_text(encoding="utf-8").splitlines() == [
+        ";".join(run_extras.associacoes.COLUNAS_DAS_ASSOCIACOES)]
+    assert ">>> AVISO" in capsys.readouterr().out
+
+
+def test_main_associacoes_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes nos CSV."""
+    # Arrange
+    argumentos = ("--prepared", str(preparada), "--what", "associacoes",
+                  "--query", ",".join(FOCOS_DO_SYNTH))
+    rodar(run_extras, *argumentos)
+    extras_dir = preparada / "extras"
+    primeira = {p.name: p.read_bytes() for p in extras_dir.glob("associacoes_*")}
+
+    # Act
+    code = rodar(run_extras, *argumentos)
+
+    # Assert
+    segunda = {p.name: p.read_bytes() for p in extras_dir.glob("associacoes_*")}
+    assert code == 0
+    assert segunda == primeira
+
+
+def test_main_associacoes_reads_dictionary_but_not_corpus(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: reler o corpus quebra o teste
+    def _nao_reler(*_: object, **__: object) -> None:
+        raise AssertionError("as associações não releem o corpus")
+
+    monkeypatch.setattr(run_extras, "import_prepared", _nao_reler)
+    monkeypatch.setattr(run_extras, "_load", _nao_reler)
+    textos = [linha["texto"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida")
+
+    # Assert
+    console = capsys.readouterr()
+    manifesto = json.loads(_manifesto_do_foco(preparada, "comida")
+                           .read_text(encoding="utf-8"))
+    assert code == 0
+    assert "associacoes" in run_extras.LEEM_O_DICIONARIO
+    assert manifesto["dicionario"]["fonte"] == "em uso"
+    assert not any(texto in console.out + console.err for texto in textos)
+
+
+def test_main_associacoes_manifest_follows_the_csv_of_each_focus(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-28 O manifesto do foco traz os parâmetros do CSV que está no disco."""
+    # Arrange: a primeira chamada grava comida com o --top padrão
+    rodar(run_extras, "--prepared", str(preparada), "--what", "associacoes",
+          "--query", "comida")
+
+    # Act: a segunda regrava comida com --top 4
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida,criança", "--top", "4")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    manifesto = json.loads(_manifesto_do_foco(preparada, "comida")
+                           .read_text(encoding="utf-8"))
+    assert code == 0
+    assert len(_ler_tabela(extras_dir / "associacoes_comida.csv")) == 4
+    assert manifesto["parametros"]["top"] == 4
+    assert sorted(p.name for p in extras_dir.glob("manifesto_extras_associacoes*")
+                  ) == ["manifesto_extras_associacoes_comida.json",
+                        "manifesto_extras_associacoes_crianca.json"]
+
+
+def test_parametros_do_manifesto_of_associacoes_keep_min_freq_only() -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="associacoes", n=2, query="comida", direction="right",
+        depth=2, top=30, indice="frequencia", min_freq=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "min_freq"}
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido"])
+def test_parametros_do_manifesto_of_other_extras_skip_associacoes_options(
+    what: str,
+) -> None:
+    """RN-28 O manifesto dos outros extras não ganha o --min-freq."""
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what=what, n=2, query="", direction="right", depth=2,
+        top=30, indice="frequencia", min_freq=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top"}

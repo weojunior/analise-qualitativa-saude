@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.17, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-3: associações de palavra-chave por G2.
+Criados: RN-28 (associações de palavra-chave por G2). Alterados: RNF-08 (associações sem `--query`, com mais de 6 termos, sem termo na matriz ou com dois focos no mesmo nome de arquivo entram entre os erros esperados). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what associacoes`, e o `--query`, o `--top` e o `--min-freq` ganham o uso nas associações. O console mostra o caminho de cada CSV, o número de colocados e os 10 de maior `g2`, mais `>>> AVISO` para termo fora da matriz, termo repetido e foco sem colocado. Consulta inválida sai com "ERRO: ..." e código 2. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha um `associacoes_<foco>.csv` por foco, só com formas e números, e um manifesto por foco, `manifesto_extras_associacoes_<foco>.json`, com o mesmo nome do CSV. Nenhum arquivo que já existia muda, e os manifestos dos outros subcomandos ficam com os mesmos parâmetros.
+- Testes: `tests/test_associacoes.py` cobre RN-28 contra o fixture do R `tests/fixtures/associacoes` (igualdade a 1e-10, conferência pelo `scipy.stats.power_divergence`, cálculo à mão, ordem com as colunas invertidas, empate com sinal e com forma em NFD, filtro, corte e formato do CSV, com o zero negativo). `tests/test_run_extras.py` cobre a entrada nova sobre a preparação do `corpus_synth` (CSV igual ao da função pura, resolução do termo pelo sinônimo, pela NFD, pela expressão do estudo e pelo lema do dicionário, manifesto de cada foco atualizado pela segunda chamada, aviso do termo fora da matriz, erros da consulta antes do dicionário, mesmos bytes em duas rodadas, corpus não relido, parâmetros do manifesto de cada subcomando).
+- IA: nenhum.
+- Requisitos vizinhos: RN-25 (a conta do `g2` é o `g2_tabela` da rede de n-gramas, sem mudança). RN-15 (os termos são resolvidos como no KWIC). RN-10 (o CSV não traz texto do corpus). RNF-01 (sem sorteio e sem data no CSV, os bytes se repetem).
+Diagramas refeitos: arquitetura (`associacoes.py` com RN-28, fora do `run_all`).
+
 ## v1.16, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-2: corpus colorido por classe em HTML.
 Criados: RN-27 (corpus colorido por classe). Alterados: RNF-08 (corpus colorido sem o `chd/chd_classes.csv` ou com coluna faltando num CSV que ele lê entra entre os erros esperados). Substituídos: nenhum.

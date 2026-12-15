@@ -11,6 +11,8 @@ Uso:
         --top 30 --min-freq 2                   (fora do run_all)
     python run_extras.py --prepared OUT_DIR --what corpus_colorido
                                                 (requer a Parte 2, fora do run_all)
+    python run_extras.py --prepared OUT_DIR --what associacoes \
+        --query termo1,termo2 --top 30 --min-freq 2      (fora do run_all)
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from labiialex_pipeline import (  # noqa: E402
 )
 from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline import (  # noqa: E402
+    associacoes,
     corpus_colorido,
     extras,
     manifesto,
@@ -45,17 +48,22 @@ from labiialex_pipeline.corpus_colorido import UceDoCorpus  # noqa: E402
 from labiialex_pipeline.kwic import query_file_stem  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.argtypes import positive_int  # noqa: E402
-from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
+from labiialex_pipeline.preprocess import (  # noqa: E402
+    Preprocessor,
+    load_preprocessor,
+)
+from labiialex_pipeline.similitude_palavra import nome_seguro  # noqa: E402
 from labiialex_pipeline.tokenize import tokenize  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
     ChdError,
+    ConfigError,
     CorpusImportError,
     PipelineError,
 )
 
 #: Subcomandos que carregam o dicionário. Os outros leem só a matriz da preparação.
-LEEM_O_DICIONARIO = ("ngrams", "wordtree", "yake", "ngram_net")
+LEEM_O_DICIONARIO = ("ngrams", "wordtree", "yake", "ngram_net", "associacoes")
 #: Com menos de 2 colunas a figura do heatmap fica mais estreita que o título.
 HEATMAP_MIN_COLUMNS = 2
 #: Semente da nuvem: fixa a posição e a cor das palavras, e a imagem se repete.
@@ -63,6 +71,14 @@ WORDCLOUD_RANDOM_STATE = 0
 #: Opções que só a rede de n-gramas usa. Ficam fora do manifesto dos outros
 #: subcomandos, para o manifesto do run_all seguir igual ao de antes do B3-5.
 OPCOES_DA_REDE_NGRAMAS = ("indice", "min_freq")
+#: Opções que só as associações por G2 usam, fora do manifesto dos outros.
+OPCOES_DAS_ASSOCIACOES = ("min_freq",)
+#: Opções próprias de cada subcomando. As que aparecem aqui ficam fora do
+#: manifesto dos subcomandos que não as listam.
+OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
+    "ngram_net": OPCOES_DA_REDE_NGRAMAS,
+    "associacoes": OPCOES_DAS_ASSOCIACOES,
+}
 #: Índice padrão da rede de n-gramas: a contagem, que vale para n = 2 e 3.
 INDICE_PADRAO_DA_REDE = "frequencia"
 #: Cabeçalho do CSV da rede de n-gramas.
@@ -85,6 +101,10 @@ ARQUIVO_DO_CORPUS_COLORIDO = "corpus_colorido.html"
 COLUNAS_FIXAS_DO_META = ("uce_id", "uci_id", "n_tokens", "n_active")
 #: Coluna da classe do pipeline no ``chd_classes.csv``.
 COLUNA_DA_CLASSE = "classe_py"
+#: Prefixo do CSV das associações de cada foco, na pasta ``extras``.
+PREFIXO_DAS_ASSOCIACOES = "associacoes"
+#: Colocados de cada foco mostrados no console.
+COLOCADOS_NO_CONSOLE = 10
 
 
 def _load(prepared: Path):
@@ -442,6 +462,128 @@ def do_corpus_colorido(prepared: Path, out_dir: Path) -> None:
           "Não o versione nem o compartilhe.")
 
 
+def _ler_matriz(prepared: Path) -> tuple[np.ndarray, list[str]]:
+    """Lê a matriz binária UCE x forma do ``dtm.csv`` da preparação.
+
+    Args:
+        prepared: pasta preparada.
+
+    Returns:
+        A matriz (0 ou 1) e a forma de cada coluna, na ordem do arquivo.
+
+    Raises:
+        CorpusImportError: sem o ``dtm.csv``.
+    """
+    caminho = prepared / "dtm.csv"
+    if not caminho.is_file():
+        raise CorpusImportError(
+            f"as associações requerem a preparação: falta {caminho}")
+    frame = pd.read_csv(caminho, sep=";", dtype=str, encoding="utf-8")
+    return frame.iloc[:, 1:].to_numpy(dtype=int), list(frame.columns[1:])
+
+
+def _resolver_focos(
+    termos: list[str], processor: Preprocessor, formas: list[str],
+) -> tuple[list[str], list[str]]:
+    """Forma da matriz de cada termo, resolvida como no KWIC.
+
+    O termo passa pela forma de busca (expressão, NFKC e minúsculas) e vira o
+    lema com os sinônimos do estudo, que é o que a matriz guarda.
+
+    Args:
+        termos: termos do ``--query``.
+        processor: pré-processador da preparação.
+        formas: formas da matriz.
+
+    Returns:
+        Os focos sem repetição, na ordem dos termos, e os avisos dos termos
+        fora da matriz ou repetidos, sem o marcador ``>>>``.
+    """
+    na_matriz = set(formas)
+    focos: list[str] = []
+    avisos: list[str] = []
+    for termo in termos:
+        forma = processor.lemma(processor.query_form(termo))
+        if forma not in na_matriz:
+            avisos.append(f"o termo {termo!r} (forma {forma!r}) está fora da "
+                          "matriz; as associações seguem sem ele.")
+        elif forma in focos:
+            avisos.append(f"o termo {termo!r} repete o foco {forma!r}; "
+                          "entra uma vez só.")
+        else:
+            focos.append(forma)
+    return focos, avisos
+
+
+def _arquivo_das_associacoes(foco: str) -> str:
+    """Nome do CSV do foco: ``associacoes_<nome seguro do foco>.csv``."""
+    return f"{PREFIXO_DAS_ASSOCIACOES}_{nome_seguro(foco)}.csv"
+
+
+def do_associacoes(
+    prepared: Path, out_dir: Path, query: str, top: int, min_freq: int,
+) -> list[str]:
+    """Grava as associações por G2 de cada foco (RN-28).
+
+    Lê o dicionário só para resolver os termos e a matriz do ``dtm.csv``, sem
+    reler o corpus. Tudo é calculado antes de criar a pasta ``extras``: com
+    erro, nada é gravado. O console mostra o caminho, as contagens e os
+    colocados de maior G2, nunca texto de UCE.
+
+    Args:
+        prepared: pasta preparada.
+        out_dir: pasta ``extras``.
+        query: o ``--query``, de 1 a 6 termos separados por vírgula.
+        top: K, colocados por foco.
+        min_freq: mínimo de UCEs com o colocado.
+
+    Returns:
+        A variante do manifesto de cada foco, igual ao nome do CSV sem a
+        extensão (``associacoes_<nome seguro do foco>``), na ordem dos focos.
+
+    Raises:
+        ConfigError: consulta sem termo, com mais de 6, sem termo na matriz
+            ou com dois focos no mesmo nome de arquivo.
+        CorpusImportError: sem o ``dtm.csv``.
+    """
+    # a consulta é conferida só aqui, antes de ler o dicionário e de gravar
+    termos = associacoes.separar_focos(query)
+    info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
+    lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
+    processor = load_preprocessor(info, lexique)
+    matriz, formas = _ler_matriz(prepared)
+    focos, avisos = _resolver_focos(termos, processor, formas)
+    for aviso in avisos:
+        print(f">>> AVISO: {aviso}")
+    if not focos:
+        raise ConfigError("nenhum termo do --query está na matriz; "
+                          "nada foi gravado")
+    nomes = [_arquivo_das_associacoes(foco) for foco in focos]
+    repetidos = sorted({nome for nome in nomes if nomes.count(nome) > 1})
+    if repetidos:
+        raise ConfigError(f"focos diferentes dão o mesmo arquivo "
+                          f"{', '.join(repetidos)}; rode um de cada vez")
+    selecionadas = [
+        associacoes.selecionar_associacoes(
+            associacoes.associar_foco(matriz, formas, foco), top, min_freq)
+        for foco in focos
+    ]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for foco, nome, lista in zip(focos, nomes, selecionadas):
+        caminho = out_dir / nome
+        caminho.write_text(
+            "\n".join(associacoes.linhas_do_csv(lista)) + "\n",
+            encoding="utf-8", newline="\n")
+        print(f"Associações de {foco!r} por G2 -> {caminho} "
+              f"({len(lista)} colocados, frequência mínima {min_freq})")
+        if not lista:
+            print(f">>> AVISO: nenhum colocado de {foco!r} chega à frequência "
+                  f"mínima {min_freq}; o CSV saiu só com o cabeçalho.")
+        for a in lista[:COLOCADOS_NO_CONSOLE]:
+            print(f"  {a.g2:10.4f} {a.sinal}  {a.colocado}")
+    return [Path(nome).stem for nome in nomes]
+
+
 def _variante(args: argparse.Namespace) -> str:
     """Nomeia a chamada do extras, para o manifesto não sobrescrever outro.
 
@@ -450,7 +592,8 @@ def _variante(args: argparse.Namespace) -> str:
 
     Returns:
         O subcomando, com o n nos n-gramas e no YAKE e com o termo em NFC e a
-        direção na árvore de palavras, como no nome do arquivo da árvore.
+        direção na árvore de palavras, como no nome do arquivo da árvore. As
+        associações nomeiam o manifesto pelo foco (``do_associacoes``).
     """
     if args.what in ("ngrams", "yake"):
         return f"{args.what}_n{args.n}"
@@ -466,59 +609,87 @@ def main() -> int:
     p.add_argument("--prepared", required=True)
     p.add_argument("--what", required=True,
                    choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
-                            "ngram_net", "corpus_colorido"])
+                            "ngram_net", "corpus_colorido", "associacoes"])
     p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
-    p.add_argument("--query", default="", help="palavra-chave (wordtree)")
+    p.add_argument("--query", default="",
+                   help="palavra-chave (wordtree); de 1 a 6 termos separados "
+                        "por vírgula (associacoes)")
     p.add_argument("--direction", choices=["right", "left"], default="right")
     p.add_argument("--depth", type=positive_int, default=2)
     p.add_argument("--top", type=positive_int, default=30,
-                   help="formas no heatmap; n-gramas na rede (ngram_net)")
+                   help="formas no heatmap; n-gramas na rede (ngram_net); "
+                        "colocados por foco (associacoes)")
     p.add_argument("--indice", choices=list(ngramas_rede.INDICES_DA_REDE),
                    default=INDICE_PADRAO_DA_REDE,
                    help="índice da rede de n-gramas (g2 só com --n 2)")
     p.add_argument("--min-freq", type=positive_int,
                    default=ngramas_rede.MIN_FREQ_PADRAO,
-                   help="frequência mínima do n-grama na rede (ngram_net)")
+                   help="frequência mínima do n-grama na rede (ngram_net); "
+                        "mínimo de UCEs do colocado (associacoes)")
     args = p.parse_args()
 
     try:
-        codigo = _executar(args)
+        codigo, variantes = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
-        codigo, linhas = manifesto.registrar_etapa_cli(
+        codigo = _registrar_manifestos(args, variantes)
+    return codigo
+
+
+def _registrar_manifestos(args: argparse.Namespace, variantes: list[str]) -> int:
+    """Grava um manifesto por variante e mostra os avisos uma vez só.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+        variantes: nome de cada manifesto. As associações gravam um por foco.
+
+    Returns:
+        0, ou o código da primeira falha ao gravar um manifesto.
+    """
+    codigo, mostradas = 0, set()
+    for variante in variantes:
+        codigo_desta, linhas = manifesto.registrar_etapa_cli(
             "extras", _parametros_do_manifesto(args), Path(args.prepared),
-            variante=_variante(args),
+            variante=variante,
             le_dicionario=args.what in LEEM_O_DICIONARIO,
         )
+        codigo = codigo or codigo_desta
         for linha in linhas:
-            print(linha)
+            if linha not in mostradas:
+                mostradas.add(linha)
+                print(linha)
     return codigo
 
 
 def _parametros_do_manifesto(args: argparse.Namespace) -> dict[str, object]:
-    """Argumentos do manifesto, sem as opções da rede nos outros subcomandos.
+    """Argumentos do manifesto, sem as opções próprias de outro subcomando.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        Os argumentos. Fora do ``ngram_net`` saem ``OPCOES_DA_REDE_NGRAMAS``,
-        e o manifesto do run_all fica igual ao de antes do B3-5.
+        Os argumentos. Cada opção de ``OPCOES_PROPRIAS`` só fica no manifesto
+        do subcomando que a lista, e o manifesto do run_all fica igual ao de
+        antes do B3-5.
     """
+    proprias = {opcao for opcoes in OPCOES_PROPRIAS.values() for opcao in opcoes}
+    desta = OPCOES_PROPRIAS.get(args.what, ())
     return {chave: valor for chave, valor in vars(args).items()
-            if args.what == "ngram_net" or chave not in OPCOES_DA_REDE_NGRAMAS}
+            if chave not in proprias or chave in desta}
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Roda a análise complementar pedida.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e a variante de cada manifesto a gravar.
+        O manifesto só é gravado com código 0. As associações têm um
+        manifesto por foco, com o nome do CSV, e os outros subcomandos um só.
     """
     if args.what == "ngram_net":
         # erro de uso para antes de ler o dicionário e de gravar
@@ -528,7 +699,11 @@ def _executar(args: argparse.Namespace) -> int:
     if args.what == "corpus_colorido":
         # lê os CSV antes de criar a pasta: sem a CHD, nada é gravado
         do_corpus_colorido(prepared, out_dir)
-        return 0
+        return 0, [_variante(args)]
+    if args.what == "associacoes":
+        # calcula tudo antes de criar a pasta: com erro, nada é gravado
+        return 0, do_associacoes(prepared, out_dir, args.query, args.top,
+                                 args.min_freq)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if args.what == "wordcloud":
@@ -541,7 +716,8 @@ def _executar(args: argparse.Namespace) -> int:
             do_ngrams(prepared, out_dir, processor, ucis, info, args.n)
         elif args.what == "wordtree":
             if not args.query:
-                print("Informe --query para a árvore de palavras."); return 2
+                print("Informe --query para a árvore de palavras.")
+                return 2, []
             do_wordtree(prepared, out_dir, processor, ucis, args.query,
                         args.direction, args.depth)
         elif args.what == "yake":
@@ -549,7 +725,7 @@ def _executar(args: argparse.Namespace) -> int:
         elif args.what == "ngram_net":
             do_ngram_net(prepared, out_dir, processor, ucis, info, args.n,
                          args.indice, args.top, args.min_freq)
-    return 0
+    return 0, [_variante(args)]
 
 
 if __name__ == "__main__":

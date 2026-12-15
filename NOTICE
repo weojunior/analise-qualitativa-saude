@@ -56,5 +56,14 @@ função make_colored_corpus de corpus.py do IRaMuTeQ 0.8 alpha 7 (Pierre
 Ratinaud, GNU GPL). O código não é copiado: a paleta, as categorias Sem
 classe e Fora da matriz e o escape do texto são próprios.
 
+Associações de palavra-chave por G2
+O labiialex_pipeline/associacoes.py reescreve a ideia de
+src/analysis/keyword_associations_analysis.py do labiia_lex 1.20.1 (Prof.
+Rafael Cardoso Sampaio e equipe, GNU GPL v3): G2 de Dunning sobre a presença
+na UCE, de 1 a 6 termos focais. O código não é copiado: os dois sinais, o
+filtro pela frequência do colocado, o desempate e o formato da saída são
+próprios, e o arquivo de exemplos com trechos de UCE do 1.20.1 não é
+reproduzido.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.
