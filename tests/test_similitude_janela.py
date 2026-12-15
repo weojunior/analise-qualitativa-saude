@@ -122,6 +122,24 @@ def test_matriz_janela_keeps_position_of_unselected_forms(
     assert matriz.shape == (2, 2)
 
 
+def test_matriz_janela_with_short_and_empty_uces_counts_what_fits() -> None:
+    """RN-22 UCE vazia, de uma forma ou mais curta que a janela.
+
+    A UCE vazia e a de uma forma não dão par. A UCE de duas formas com
+    janela 5 dá o único par que tem, e a janela não passa para a UCE
+    seguinte.
+    """
+    # Arrange
+    sequencias = [[], ["ana"], ["ana", "bia"], ["bia"], ["cris", "ana"]]
+
+    # Act
+    matriz = matriz_janela(sequencias, ["ana", "bia", "cris"], 5)
+
+    # Assert
+    np.testing.assert_array_equal(
+        matriz, [[0, 1, 1], [1, 0, 0], [1, 0, 0]])
+
+
 def test_matriz_janela_with_zero_window_raises_similitude_error() -> None:
     """RN-22 Janela menor que 1 para com SimilitudeError."""
     # Act / Assert
