@@ -1,5 +1,5 @@
 # Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18, RN-19, RN-20, RN-21,
-# RN-22, RN-23
+# RN-22, RN-23, RN-26
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -960,6 +960,52 @@ def test_build_report_with_classes_by_run_lists_them(tmp_path: Path) -> None:
     # Assert
     assert ("Classes da seleção nas subamostras: 7, 6, 7, 6.</p>"
             in section)
+
+
+#: Cabeçalho da tabela de rótulos na seção da CHD.
+ROTULOS_TITULO = "<h3>Rótulos sugeridos das classes</h3>"
+
+
+def _chd_section_with_files(out_dir: Path, files: dict[str, str]) -> str:
+    """Seção da CHD com o comparison.json mínimo e os CSVs dados."""
+    chd = out_dir / "chd"
+    chd.mkdir(parents=True)
+    for name, text in files.items():
+        (chd / name).write_text(text, encoding="utf-8")
+    comparison = {"python": {"n_classes": 2, "class_sizes": {"1": 6, "2": 6}}}
+    (chd / "comparison.json").write_text(json.dumps(comparison), encoding="utf-8")
+    html = report.build_report(out_dir).read_text(encoding="utf-8")
+    return html.split("<h2>2. ", 1)[1].split("<h2>", 1)[0]
+
+
+def test_build_report_shows_class_labels_before_characteristic_terms(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    files = {
+        "rotulos_classes.csv": "classe;n_uce;rotulo;termos\n"
+                               "1;6;dose / enjoo;dose, enjoo\n",
+        "characteristic_terms.csv": "classe;forma;qui2;sinal;n_classe;n_total\n"
+                                    "1;dose;12.0;+;6;6\n",
+    }
+
+    # Act
+    section = _chd_section_with_files(tmp_path, files)
+
+    # Assert
+    assert ROTULOS_TITULO in section
+    assert "<td>dose / enjoo</td>" in section
+    assert report.CLASS_LABELS_NOTE in section
+    assert section.index(ROTULOS_TITULO) < section.index(
+        "<h3>Palavras características</h3>")
+
+
+def test_build_report_without_class_labels_file_omits_table(tmp_path: Path) -> None:
+    # Act
+    section = _chd_section_with_files(tmp_path, {})
+
+    # Assert
+    assert ROTULOS_TITULO not in section
 
 
 # ---------------------------------------------------------------- emoções
