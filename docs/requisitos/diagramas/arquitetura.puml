@@ -47,6 +47,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [emotions.py\nRN-12\nvariantes_acordo1990.csv] as emo
   [sentiment.py\nRN-14] as senti
   [kwic.py e extras.py\nRN-15, RN-17] as consultas
+  [ngramas_rede.py\nRN-25\nfora do run_all] as ngramas
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
@@ -110,6 +111,8 @@ outras --> demais
 outras --> emo
 outras --> senti
 outras --> consultas
+outras --> ngramas
+outras --> layout
 senti --> corp
 consultas --> corp
 sat --> reinert

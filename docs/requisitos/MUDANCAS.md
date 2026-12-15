@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.14, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 3, item B3-5: redes de bigramas e trigramas com índice de associação.
+Criados: RN-25 (rede de n-gramas com PMI e G2). Alterados: RNF-08 (rede de n-gramas com `--n` fora de 2 e 3 ou com `--indice g2` em trigramas entra entre os erros esperados). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what ngram_net`, `--indice {frequencia,pmi,g2}` (padrão `frequencia`) e `--min-freq` (inteiro a partir de 1, padrão 2), e o `--top` passa a valer também para a rede (padrão 30). Com a entrada nova, o console mostra os caminhos e os 12 primeiros n-gramas com o valor do índice, ou um `>>> AVISO` quando nenhum n-grama chega à frequência mínima. `--n` fora de 2 e 3 ou `g2` em trigramas sai com "ERRO: ..." e código 2. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha `ngram_net_n<n>_<índice>.csv`, `.png` e o manifesto `manifesto_extras_ngram_net_n<n>_<índice>.json`. Nenhum arquivo que já existia muda: o `do_ngrams` não foi tocado, e as opções novas ficam fora do manifesto dos outros subcomandos.
+- Testes: `tests/test_ngramas_rede.py` cobre RN-25 contra o fixture `tests/fixtures/ngramas`, sem R, o `g2` à mão, a ligação com o `extras.ngram_counts`, a seleção, o desempate e as arestas. `tests/test_run_extras.py` cobre a entrada nova, as frequências iguais às do `--what ngrams`, os bytes iguais em duas rodadas, a rede vazia, os erros e o manifesto. `tests/test_errors.py` cobre a `NgramaError`.
+- IA: nenhum.
+- Requisitos vizinhos: RN-11 (a sequência usa o mesmo estado do lema da preparação). RN-17 (o `--top` do heatmap não muda). RNF-01 (o PNG usa layout e semente fixos). RNF-03 (a referência é um laço explícito em R, externo ao código do pipeline). RNF-06 (o manifesto registra `indice` e `min_freq` só no `ngram_net`).
+Diagramas refeitos: arquitetura (`ngramas_rede.py` com RN-25, fora do `run_all`).
+
 ## v1.13, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 3, item B3-4: janela deslizante, centralidades, Pajek e GraphML da similitude.
 Criados: RN-22 (coocorrência por janela), RN-23 (centralidades), RN-24 (exportação em Pajek e GraphML). Alterados: RNF-08 (`--janela` com índice que não a coocorrência, ou sem o `prepared.json`, entra entre os erros esperados). Substituídos: nenhum.

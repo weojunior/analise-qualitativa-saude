@@ -218,6 +218,11 @@ $PY run_extras.py --prepared output/MEU --what ngrams --n 2   # e --n 3
 $PY run_extras.py --prepared output/MEU --what wordtree --query criança --direction right
 $PY run_extras.py --prepared output/MEU --what heatmap
 $PY run_extras.py --prepared output/MEU --what yake --n 3
+
+# Parte 9 fora do run_all: rede de bigramas com G2 (ver "Rede de n-gramas
+# (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what ngram_net --n 2 --indice g2 \
+    --top 30 --min-freq 2
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -1003,6 +1008,85 @@ igraph 2.3.1 lê nos dois arquivos 39 vértices, 38 arestas e os mesmos pesos do
 `simi_edges.csv`, com a forma no nome do vértice (Pajek) e no atributo `forma`
 (GraphML).
 
+## Rede de n-gramas (Parte 9)
+
+O `run_extras.py --what ngram_net` monta a rede de bigramas (`--n 2`) ou de
+trigramas (`--n 3`) com um índice de associação. Nem o IRaMuTeQ 0.8a7 nem o
+`bigram_network.R` do labiia_lex 1.20.1 trazem índice para n-gramas (o 1.20.1
+só conta), e a definição abaixo é própria do projeto. O `run_all.py` não chama
+esta entrada, e o `report.html` não a mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what ngram_net --n 2 --indice g2 \
+    --top 30 --min-freq 2
+```
+
+A sequência é a mesma do `--what ngrams`: as formas ativas de cada UCE, na
+ordem do texto, com janela deslizante que não atravessa UCE. Os arquivos
+`extras/bigramas.csv` e `extras/trigramas.csv` não mudam.
+
+### Fórmulas
+
+Bigramas (x seguido de y, a ordem importa). N é o número de posições de
+bigrama no corpus (soma, sobre as UCEs, do comprimento menos 1). f(xy) é a
+contagem do bigrama, f(x.) quantas vezes x abre um bigrama e f(.y) quantas
+vezes y fecha um.
+
+- `pmi` = log2( f(xy) N / ( f(x.) f(.y) ) ).
+- `g2` = 2 soma O ln(O / E) sobre a tabela 2x2 abaixo, com logaritmo natural e
+  0 ln 0 = 0. E de cada célula é a soma da linha vezes a soma da coluna,
+  dividida por N. O valor não é cortado em zero.
+
+| | y na 2ª posição | outra forma na 2ª posição |
+| --- | --- | --- |
+| x na 1ª posição | O11 = f(xy) | O12 = f(x.) - f(xy) |
+| outra forma na 1ª posição | O21 = f(.y) - f(xy) | O22 = N - O11 - O12 - O21 |
+
+Trigramas (x, y, z). N é o número de posições de trigrama (comprimento menos 2,
+somado sobre as UCEs). f(x..), f(.y.) e f(..z) contam cada forma na sua
+posição (1ª, 2ª e 3ª) dentro das posições de trigrama.
+
+- `pmi` = log2( f(xyz) N² / ( f(x..) f(.y.) f(..z) ) ).
+- Não há `g2`, que pediria a tabela 2x2x2. `--n 3 --indice g2` sai com
+  "ERRO: ..." e código 2.
+
+### Seleção e rede
+
+O `--indice` aceita `frequencia` (padrão), `pmi` e `g2`. Entram os n-gramas com
+frequência a partir do `--min-freq` (padrão 2), para o PMI não dar o maior
+valor ao n-grama visto uma vez só. Deles ficam os `--top` (padrão 30) de maior
+índice, e o empate se decide pelo n-grama em ordem alfabética (NFC). Os nós
+são formas. Cada bigrama x y vira a aresta dirigida x para y. Cada trigrama
+x y z vira as arestas x para y e y para z, e o valor do índice do trigrama soma
+em cada uma, como somam as arestas repetidas por n-gramas diferentes.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/ngram_net_n<n>_<índice>.csv` | `ngrama;frequencia;indice;valor`, do maior índice para o menor, com o valor em seis casas. |
+| `extras/ngram_net_n<n>_<índice>.png` | Rede dirigida. ForceAtlas2 com semente 42 sobre os pares ligados, com peso 1, porque o PMI pode ser negativo. A largura da aresta cresce com o peso. |
+| `extras/manifesto_extras_ngram_net_n<n>_<índice>.json` | Manifesto da chamada, com `indice` e `min_freq`. |
+
+Sem n-grama na frequência mínima, o CSV sai só com o cabeçalho, o PNG de uma
+rodada anterior é apagado e o console mostra um `>>> AVISO`. `--n` fora de 2 e
+3 para com "ERRO: ..." e código 2 antes de ler o dicionário, e `--min-freq 0`
+ou um `--indice` desconhecido param no `argparse`. Duas rodadas na mesma
+máquina gravam os mesmos bytes no CSV e no PNG. As opções novas entram só no
+manifesto do `ngram_net`, e o manifesto dos outros subcomandos fica como antes.
+
+### Conferência
+
+Contagens, margens, tabela 2x2, `pmi` e `g2` são iguais aos do laço explícito
+do R (`r/ngram_assoc_reference.R`), com tolerância absoluta de 1e-10, num
+fixture sintético de 8 UCEs (`tests/fixtures/ngramas`, 24 bigramas e 29
+trigramas). O fixture cobre o bigrama raro, o bigrama que só aparece no fim de
+UCE, o trigrama repetido e seis pares que só se formariam atravessando UCE. O
+`g2` do bigrama `sigm piro` também bate com o cálculo à mão do README do
+fixture (13,289257). As mesmas sequências, passadas como UCEs, dão as
+contagens do `extras.ngram_counts`, e o CSV da rede traz as mesmas
+frequências do `--what ngrams`.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -1230,7 +1314,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3` e `wordtree_<termo>_<direção>`, com o termo em NFC. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, e `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o

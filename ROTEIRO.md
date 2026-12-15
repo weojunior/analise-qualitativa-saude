@@ -239,6 +239,19 @@ $PY report.py        --prepared output/ESTUDO
 O `run_saturation.py` fica fora do comando único e do `report.html`. Ver
 "Saturação lexical" no passo 5.
 
+A rede de bigramas ou trigramas com índice de associação também fica fora do
+comando único e do `report.html`. Rode à parte quando quiser ver quais
+sequências de formas se repetem mais do que o acaso explicaria:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what ngram_net --n 2 --indice g2 --top 30 --min-freq 2
+```
+
+As saídas são `extras/ngram_net_n2_g2.csv` e `.png`. As fórmulas e os limites
+estão no README, seção "Rede de n-gramas (Parte 9)". Mantenha o `--min-freq` em
+2 ou mais com `--indice pmi`, porque o PMI dá o maior valor ao n-grama visto
+uma vez só.
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância
