@@ -91,6 +91,15 @@ MISSING_IGRAPH_WARNING_EB = (
 )
 
 
+@dataclass(frozen=True)
+class LouvainRun:
+    """Um reinício do Louvain, guardado para a sensibilidade (RN-21)."""
+
+    seed: int                    # semente do reinício
+    membership: tuple[int, ...]  # partição em rótulos canônicos
+    modularity: float            # modularidade ponderada da partição
+
+
 @dataclass
 class CommunityDetection:
     """Partição escolhida entre os reinícios do Louvain."""
@@ -101,6 +110,9 @@ class CommunityDetection:
     restarts_best: int           # reinícios que chegaram à partição escolhida
     modularity: float | None     # modularidade ponderada da partição escolhida
     requested: str = COMMUNITY_ALGORITHM   # algoritmo pedido na linha de comando
+    #: cada reinício do Louvain, na ordem das sementes; vazio nos demais casos.
+    #: Fica fora do ``summary``, e o simi_comparison.json não muda.
+    runs: tuple[LouvainRun, ...] = ()
 
     @property
     def n_communities(self) -> int | None:
@@ -365,8 +377,9 @@ def detect_communities(
         algorithm: ``"louvain"`` (padrão) ou ``"edge_betweenness"``.
 
     Returns:
-        Partição escolhida e, no Louvain, quantos reinícios chegaram a ela. Sem
-        o igraph, partição None e algoritmo "ausente".
+        Partição escolhida e, no Louvain, quantos reinícios chegaram a ela e
+        cada reinício (``runs``, para a sensibilidade de RN-21). Sem o igraph,
+        partição None e algoritmo "ausente".
 
     Raises:
         SimilitudeError: algoritmo desconhecido.
@@ -382,8 +395,8 @@ def detect_communities(
         return _no_detection(n_nodes, algorithm)
     if algorithm == EDGE_BETWEENNESS_ALGORITHM:
         return _edge_betweenness_detection(igraph, n_nodes, edges)
-    runs = [_louvain_run(igraph, g, LOUVAIN_SEED_BASE + k)
-            for k in range(LOUVAIN_RESTARTS)]
+    seeds = [LOUVAIN_SEED_BASE + k for k in range(LOUVAIN_RESTARTS)]
+    runs = [_louvain_run(igraph, g, seed) for seed in seeds]
     best_partition, best_modularity = runs[0]
     for partition, modularity in runs[1:]:
         if modularity > best_modularity + MODULARITY_TOLERANCE:
@@ -394,6 +407,8 @@ def detect_communities(
         restarts=LOUVAIN_RESTARTS,
         restarts_best=sum(partition == best_partition for partition, _ in runs),
         modularity=float(best_modularity),
+        runs=tuple(LouvainRun(seed, partition, float(modularity))
+                   for seed, (partition, modularity) in zip(seeds, runs)),
     )
 
 
