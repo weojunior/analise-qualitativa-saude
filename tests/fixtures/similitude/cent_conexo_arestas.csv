@@ -1,0 +1,14 @@
+forma_i;forma_j;peso
+tilo;mura;3
+tilo;zeba;1.5
+tilo;quen;0.5
+mura;quen;2.25
+mura;pavi;4
+quen;pavi;1
+quen;rosu;0.75
+pavi;rosu;5.5
+rosu;delo;2
+delo;nixa;1.25
+delo;vemo;3.5
+nixa;vemo;0.25
+vemo;çuma;6
