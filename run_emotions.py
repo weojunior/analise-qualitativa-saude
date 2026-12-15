@@ -6,7 +6,9 @@ Completa o módulo de sentimento com as 8 categorias de emoção de Plutchik/NRC
 valência (negativo/positivo). O R só exporta o léxico NRC em português do
 syuzhet instalado (``r/emotions_reference.R``). A contagem é do Python
 (``labiialex_pipeline/emotions.py``, RN-12): tokenizador do pipeline, casamento
-exato com acento depois do NFC e contagem por ocorrência.
+exato com acento depois do NFC e contagem por ocorrência. Ao léxico exportado
+se somam as grafias brasileiras vigentes da tabela de variantes do Acordo
+Ortográfico de 1990 (``labiialex_pipeline/variantes_acordo1990.csv``).
 
 Saídas em ``<prepared>/emotions/``: ``emotions_per_doc.csv``,
 ``emotions_auditoria_tokens.csv``, ``emotions.json``, as médias gerais e por
@@ -36,11 +38,16 @@ from labiialex_pipeline.emotions import (  # noqa: E402
     EMOCOES,
     NOMES_PT,
     SENTIMENTOS,
+    TABELA_VARIANTES,
     ContagemDocumento,
     LexicoNrc,
     LinhaAuditoria,
+    ResumoVariantes,
+    TabelaVariantes,
+    aplicar_variantes,
     contar_documentos,
     ler_lexico,
+    ler_variantes,
 )
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
@@ -74,6 +81,13 @@ CODIGO_FALHA_R = 3
 LIMITE_STDERR = 400
 #: Origem do léxico, como o ``emotions.json`` a registra.
 FONTE_LEXICO = 'syuzhet::get_sentiment_dictionary("nrc", language = "portuguese")'
+#: Tabela de variantes como o ``emotions.json`` a registra, relativa à raiz.
+FONTE_VARIANTES = f"{TABELA_VARIANTES.parent.name}/{TABELA_VARIANTES.name}"
+#: Base normativa da tabela de variantes.
+NORMA_VARIANTES = (
+    "Acordo Ortográfico da Língua Portuguesa de 1990, Decreto 6.583/2008, "
+    "formas conferidas no VOLP da ABL"
+)
 #: Rótulo do eixo das médias.
 ROTULO_MEDIA = "ocorrências médias por documento"
 #: Nomes em português das 8 emoções, na ordem das colunas.
@@ -122,7 +136,8 @@ def _executar(args: argparse.Namespace) -> int:
 
     Raises:
         RscriptError: se o R não exporta o léxico.
-        EmotionsError: se o léxico exportado é inválido.
+        EmotionsError: se o léxico exportado ou a tabela de variantes é
+            inválido.
     """
     prepared = Path(args.prepared)
     out_dir = prepared / "emotions"
@@ -145,15 +160,25 @@ def _executar(args: argparse.Namespace) -> int:
 
     print(f"Exportando o léxico NRC do syuzhet e contando emoções em "
           f"{len(docs)} documentos ...")
-    lexico, versao = _exportar_lexico(out_dir)
-    print(f"Léxico NRC (syuzhet {versao}): {lexico.n_linhas} linhas, "
-          f"{lexico.n_repetidas} repetidas e {lexico.n_multipalavra} multipalavra "
-          f"fora, {len(lexico.sentimentos_por_palavra)} palavras no casamento.")
+    fonte, versao = _exportar_lexico(out_dir)
+    tabela = ler_variantes()
+    lexico, resumo = aplicar_variantes(fonte, tabela)
+    print(f"Léxico NRC (syuzhet {versao}): {fonte.n_linhas} linhas, "
+          f"{fonte.n_repetidas} repetidas e {fonte.n_multipalavra} multipalavra "
+          f"fora, {len(fonte.sentimentos_por_palavra)} palavras no léxico.")
+    print(f"Variantes do Acordo de 1990 ({tabela.nome}): "
+          f"{resumo.n_acrescentadas + resumo.n_substituidas} variantes aplicadas "
+          f"({resumo.n_acrescentadas} acrescentadas, {resumo.n_substituidas} "
+          f"substituídas), {resumo.n_ja_presentes} já presentes, "
+          f"{resumo.n_ausentes} originais fora do léxico, "
+          f"{resumo.n_lusitanas_fora} grafias lusitanas fora. "
+          f"{len(lexico.sentimentos_por_palavra)} palavras no casamento.")
     contagens, auditoria = contar_documentos(
         zip(docs["doc_id"], docs["texto"]), lexico)
 
     _gravar_auditoria(auditoria, out_dir / NOME_AUDITORIA)
-    _gravar_json(lexico, versao, contagens, out_dir / NOME_JSON)
+    _gravar_json(fonte, versao, (tabela, resumo, lexico), contagens,
+                 out_dir / NOME_JSON)
     emo = _quadro_por_documento(contagens)
     emo = emo.merge(docs[["doc_id", *var_names]], on="doc_id", how="left")
     emo.to_csv(out_dir / NOME_POR_DOC, sep=";", index=False, encoding="utf-8")
@@ -245,21 +270,37 @@ def _quadro_por_documento(contagens: list[ContagemDocumento]) -> pd.DataFrame:
 
 
 def _gravar_auditoria(auditoria: list[LinhaAuditoria], destino: Path) -> None:
-    """Grava uma linha por token: documento, posição, token e sentimentos."""
+    """Grava uma linha por token, com a marca do casamento por variante.
+
+    As colunas são documento, posição, token, sentimentos e ``variante_de``,
+    a entrada original quando o token casou por uma variante do Acordo de 1990.
+    """
     quadro = pd.DataFrame(
         [(linha.doc_id, linha.posicao, linha.token,
-          SEPARADOR_SENTIMENTOS.join(NOMES_PT[s] for s in linha.sentimentos))
+          SEPARADOR_SENTIMENTOS.join(NOMES_PT[s] for s in linha.sentimentos),
+          linha.variante_de)
          for linha in auditoria],
-        columns=["doc_id", "posicao", "token", "sentimentos"],
+        columns=["doc_id", "posicao", "token", "sentimentos", "variante_de"],
     )
     quadro.to_csv(destino, sep=";", index=False, encoding="utf-8")
 
 
 def _gravar_json(
-    lexico: LexicoNrc, versao: str, contagens: list[ContagemDocumento],
-    destino: Path,
+    lexico: LexicoNrc, versao: str,
+    variantes: tuple[TabelaVariantes, ResumoVariantes, LexicoNrc],
+    contagens: list[ContagemDocumento], destino: Path,
 ) -> None:
-    """Grava a versão e os totais do léxico e os totais da contagem."""
+    """Grava a versão e os totais do léxico, as variantes e a contagem.
+
+    Args:
+        lexico: léxico exportado pelo R, sem as variantes.
+        versao: versão do syuzhet.
+        variantes: a tabela lida, o resumo da aplicação e o léxico de
+            casamento que resultou dela.
+        contagens: contagem de cada documento.
+        destino: caminho do ``emotions.json``.
+    """
+    tabela, resumo, casamento = variantes
     dados = {
         "lexico": {
             "fonte": FONTE_LEXICO,
@@ -269,6 +310,18 @@ def _gravar_json(
             "n_repetidas": lexico.n_repetidas,
             "n_multipalavra": lexico.n_multipalavra,
             "n_palavras": len(lexico.sentimentos_por_palavra),
+        },
+        "variantes": {
+            "fonte": FONTE_VARIANTES,
+            "norma": NORMA_VARIANTES,
+            "sha256": tabela.sha256,
+            "n_linhas": resumo.n_linhas,
+            "n_acrescentadas": resumo.n_acrescentadas,
+            "n_substituidas": resumo.n_substituidas,
+            "n_ja_presentes": resumo.n_ja_presentes,
+            "n_ausentes": resumo.n_ausentes,
+            "n_lusitanas_fora": resumo.n_lusitanas_fora,
+            "n_palavras_casamento": len(casamento.sentimentos_por_palavra),
         },
         "contagem": {
             "metodo": "ocorrência",

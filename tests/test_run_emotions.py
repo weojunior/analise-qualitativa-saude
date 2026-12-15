@@ -10,6 +10,7 @@ verdade e são pulados sem o ``Rscript`` ou sem o pacote syuzhet (com
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from collections.abc import Callable
@@ -131,7 +132,8 @@ def test_main_writes_one_audit_line_per_token(
         dtype=str, keep_default_na=False)
     frame = _por_doc(preparada)
     assert list(auditoria.columns) == ["doc_id", "posicao", "token",
-                                       "sentimentos"]
+                                       "sentimentos", "variante_de"]
+    assert set(auditoria["variante_de"]) == {""}
     assert len(auditoria) == frame["n_tokens"].sum()
     casados = auditoria[auditoria["sentimentos"] != ""]
     assert set(casados["token"]) == {"náusea"}
@@ -341,6 +343,74 @@ def test_main_second_run_with_r_code_0_and_no_lexicon_returns_3(
     assert code == 3
     assert erro.startswith("ERRO: Falha ao calcular emoções")
     assert "código 0" in erro
+
+
+# ------------------------------------------ variantes do Acordo de 1990
+
+#: Léxico sintético com uma grafia anterior ao Acordo e uma lusitana da tabela.
+LEXICO_COM_VARIANTES = (
+    "palavra;sentimento\n"
+    "freqüente;negative\n"
+    "vómitos;disgust\n"
+    "vómitos;negative\n"
+)
+
+
+def test_main_counts_the_words_of_the_variants_table(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-12 A variante conta, a original continua e a lusitana sai."""
+    # Arrange
+    _r_falso(monkeypatch, lexico=LEXICO_COM_VARIANTES)
+    prepared = _preparada_minima(
+        tmp_path, "frequente e freqüente. vômitos e vómitos. ")
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    frame = _por_doc(prepared)
+    auditoria = pd.read_csv(
+        prepared / "emotions" / "emotions_auditoria_tokens.csv", sep=";",
+        dtype=str, keep_default_na=False)
+    casados = auditoria[auditoria["sentimentos"] != ""]
+    assert code == 0
+    assert (frame["negativo"] == 6 * 3).all()
+    assert (frame["nojo"] == 6).all()
+    assert set(zip(casados["token"], casados["variante_de"])) == {
+        ("frequente", "freqüente"), ("freqüente", ""), ("vômitos", "vómitos")}
+
+
+def test_main_writes_the_variants_block_in_the_json(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-12 O emotions.json traz a tabela de variantes, o hash e as contagens."""
+    # Arrange
+    _r_falso(monkeypatch, lexico=LEXICO_COM_VARIANTES)
+    prepared = _preparada_minima(tmp_path, "frequente. ")
+
+    # Act
+    rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    dados = json.loads((prepared / "emotions" / "emotions.json").read_text(
+        encoding="utf-8"))
+    variantes = dados["variantes"]
+    assert variantes["fonte"] == "labiialex_pipeline/variantes_acordo1990.csv"
+    assert variantes["sha256"] == hashlib.sha256(
+        run_emotions.TABELA_VARIANTES.read_bytes()).hexdigest()
+    assert variantes["n_linhas"] == 24
+    assert variantes["n_acrescentadas"] == 1
+    assert variantes["n_substituidas"] == 1
+    assert variantes["n_ja_presentes"] == 0
+    assert variantes["n_ausentes"] == 22
+    assert variantes["n_lusitanas_fora"] == 1
+    assert variantes["n_palavras_casamento"] == 3
+    assert dados["lexico"]["n_palavras"] == 2
+    saida = capsys.readouterr().out
+    assert "2 variantes aplicadas" in saida
+    assert "1 grafias lusitanas fora" in saida
 
 
 # ---------------------------------------------------- D1: palavras acentuadas
