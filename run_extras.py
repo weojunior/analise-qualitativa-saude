@@ -381,10 +381,9 @@ def do_corpus_colorido(prepared: Path, out_dir: Path) -> None:
         corpus_colorido.montar_corpus_colorido(uces, classes, rotulos or {}),
         encoding="utf-8")
     contagem = corpus_colorido.contar_por_selo(uces, classes)
-    por_classe = [f"{corpus_colorido.selo(c)}: {contagem[c]}"
-                  for c in sorted(c for c in contagem if c is not None)]
-    por_classe.append(f"{corpus_colorido.SELO_FORA_DA_MATRIZ}: "
-                      f"{contagem.get(None, 0)}")
+    selos = [*sorted(c for c in contagem if c is not None and c > 0),
+             corpus_colorido.CLASSE_SEM_CLASSE, None]
+    por_classe = [f"{corpus_colorido.selo(c)}: {contagem.get(c, 0)}" for c in selos]
     print(f"Corpus colorido por classe -> {caminho}")
     print(f"  {len(uces)} UCEs ({'; '.join(por_classe)})")
     if rotulos is None:

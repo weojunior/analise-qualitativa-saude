@@ -632,6 +632,7 @@ def test_main_corpus_colorido_console_shows_no_uce_text(
     assert not any(trecho in console for trecho in TRECHOS_ESPECIAIS)
     assert not any(texto in console for texto in textos)
     assert "corpus_colorido.html" in console
+    assert "Sem classe: " in console and "Fora da matriz: " in console
 
 
 def test_main_corpus_colorido_writes_manifest_without_reading_dictionary(
