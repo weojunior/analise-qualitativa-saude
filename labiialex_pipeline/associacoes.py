@@ -194,6 +194,17 @@ def selecionar_associacoes(
     return candidatas[:top]
 
 
+def _decimal(valor: float) -> str:
+    """Valor com ``CASAS_DAS_ASSOCIACOES`` casas, sem o sinal de um zero.
+
+    Um ``g2`` da ordem de -1e-15 arredonda para ``-0.000000``, e o R do
+    fixture grava -0 como 0. Só a escrita muda: o valor guardado não é
+    cortado.
+    """
+    texto = f"{valor:.{CASAS_DAS_ASSOCIACOES}f}"
+    return texto[1:] if texto.startswith("-") and float(texto) == 0 else texto
+
+
 def linhas_do_csv(associacoes: Iterable[Associacao]) -> list[str]:
     """Linhas do CSV de um foco, com o cabeçalho.
 
@@ -202,14 +213,15 @@ def linhas_do_csv(associacoes: Iterable[Associacao]) -> list[str]:
 
     Returns:
         O cabeçalho e uma linha por associação, sem quebra de linha. ``g2`` e
-        ``esperado`` com seis casas, ``p_valor`` com seis algarismos (``%g``).
+        ``esperado`` com seis casas (zero negativo sai sem sinal),
+        ``p_valor`` com seis algarismos (``%g``).
     """
     linhas = [SEPARADOR_DO_CSV.join(COLUNAS_DAS_ASSOCIACOES)]
     for a in associacoes:
         campos = (
-            a.foco, a.colocado, f"{a.g2:.{CASAS_DAS_ASSOCIACOES}f}", a.sinal,
+            a.foco, a.colocado, _decimal(a.g2), a.sinal,
             str(a.conjunto), str(a.n_foco), str(a.n_colocado), str(a.n_uce),
-            f"{a.esperado:.{CASAS_DAS_ASSOCIACOES}f}",
+            _decimal(a.esperado),
             f"{a.p_valor:.{ALGARISMOS_DO_P_VALOR}g}",
         )
         linhas.append(SEPARADOR_DO_CSV.join(campos))

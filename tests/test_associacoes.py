@@ -369,3 +369,18 @@ def test_colunas_das_associacoes_follow_the_brief() -> None:
         "foco", "colocado", "g2", "sinal", "conjunto", "n_foco", "n_colocado",
         "n_uce", "esperado", "p_valor",
     )
+
+
+def test_linhas_do_csv_writes_tiny_negative_g2_as_zero() -> None:
+    """RN-28 Um g2 da ordem de -1e-15 sai 0.000000, como o -0 do R sai 0."""
+    # Arrange: o g2_tabela não corta em zero
+    quase_zero = Associacao(
+        foco="foco", colocado="colocado", conjunto=2, n_foco=4, n_colocado=5,
+        n_uce=10, esperado=2.0, g2=-1e-15, sinal="+", p_valor=1.0)
+
+    # Act
+    linha = linhas_do_csv([quase_zero])[1]
+
+    # Assert: o valor guardado não muda, só a escrita
+    assert linha.split(";")[2] == "0.000000"
+    assert quase_zero.g2 == -1e-15
