@@ -499,7 +499,10 @@ def test_build_similitude_passes_community_algorithm(
 
 
 EB_FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "similitude"
-EB_GRAPHS = ["aneis", "arvore", "desconexo", "completo"]
+#: empate_zero e empate_positivo têm dois cortes de mesma modularidade; o R
+#: fica com o primeiro, o de mais comunidades.
+EB_GRAPHS = ["aneis", "arvore", "desconexo", "completo", "empate_zero",
+             "empate_positivo"]
 #: Tolerância da modularidade contra o R (17 algarismos no fixture).
 EB_MODULARITY_TOLERANCE = 1e-10
 
@@ -698,3 +701,20 @@ def test_tree_weight_as_r_keeps_rounding_of_the_round_trip(
     """RN-19 O peso da árvore no R passa por 1/(1/w) ou 1-(1-w)."""
     # Act / Assert
     assert similitude.tree_weight_as_r(index)(weight) == expected
+
+
+@pytest.mark.parametrize(("name", "n_communities"),
+                         [("empate_zero", 2), ("empate_positivo", 4)])
+def test_edge_betweenness_modularity_tie_keeps_first_cut(
+    name: str, n_communities: int,
+) -> None:
+    """RN-19 No empate de modularidade vale o primeiro corte, como no R."""
+    # Arrange
+    pytest.importorskip("igraph")
+    n_nodes, edges = _read_eb_fixture(name)
+
+    # Act
+    detection = similitude.detect_communities(n_nodes, edges, "edge_betweenness")
+
+    # Assert: o corte seguinte tem a mesma modularidade e uma comunidade a menos
+    assert detection.n_communities == n_communities
