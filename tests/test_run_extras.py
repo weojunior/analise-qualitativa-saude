@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-08, RN-17
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -310,3 +310,201 @@ def test_do_functions_name_the_preprocessor_parameter_processor(
     # Assert
     assert "processor" in parameters
     assert "lexique" not in parameters
+
+
+# ------------------------------------------- B3-5: rede de n-gramas (RN-25)
+
+#: Sequências sintéticas do fixture da associação de n-gramas.
+FIXTURE_NGRAMAS = (Path(__file__).resolve().parent / "fixtures" / "ngramas"
+                   / "entrada_formas.csv")
+
+
+def _uces_do_fixture() -> list[Uce]:
+    """UCEs com as formas do fixture como lemas ativos, na ordem do texto."""
+    linhas = FIXTURE_NGRAMAS.read_text(encoding="utf-8").splitlines()[1:]
+    por_uce: dict[str, list[tuple[int, str]]] = {}
+    for linha in linhas:
+        uce, posicao, forma = linha.split(";")
+        por_uce.setdefault(uce, []).append((int(posicao), forma))
+    return [Uce(uci_id="SIN01", index=i, text="",
+                active_lemmas=[forma for _, forma in sorted(formas)])
+            for i, (_, formas) in enumerate(sorted(por_uce.items()))]
+
+
+@pytest.fixture
+def uces_ngramas(monkeypatch: pytest.MonkeyPatch) -> list[Uce]:
+    """Troca a segmentação pelas UCEs do fixture de n-gramas."""
+    uces = _uces_do_fixture()
+    monkeypatch.setattr(run_extras, "_segment", lambda ucis, processor, info: uces)
+    return uces
+
+
+def _ler_csv(path: Path) -> list[list[str]]:
+    return [linha.split(";")
+            for linha in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_do_ngram_net_writes_csv_and_png_with_own_names(
+    uces_ngramas: list[Uce], tmp_path: Path,
+) -> None:
+    """RN-25 CSV com n-grama, frequência e índice, e PNG da rede, em extras/."""
+    # Act
+    run_extras.do_ngram_net(tmp_path, tmp_path, None, [], {}, 2, "pmi", 5, 2)
+
+    # Assert
+    linhas = _ler_csv(tmp_path / "ngram_net_n2_pmi.csv")
+    assert linhas[0] == ["ngrama", "frequencia", "indice", "valor"]
+    assert len(linhas) == 6
+    assert {linha[2] for linha in linhas[1:]} == {"pmi"}
+    assert all(int(linha[1]) >= 2 for linha in linhas[1:])
+    valores = [float(linha[3]) for linha in linhas[1:]]
+    assert valores == sorted(valores, reverse=True)
+    assert (tmp_path / "ngram_net_n2_pmi.png").read_bytes().startswith(b"\x89PNG")
+    assert not (tmp_path / "bigramas.csv").exists()
+
+
+@pytest.mark.parametrize("n", [2, 3])
+def test_do_ngram_net_frequencies_equal_do_ngrams_counts(
+    uces_ngramas: list[Uce], tmp_path: Path, n: int,
+) -> None:
+    """RN-25 A frequência da rede é a mesma contagem do ``--what ngrams``."""
+    # Act
+    run_extras.do_ngrams(tmp_path, tmp_path, None, [], {}, n)
+    run_extras.do_ngram_net(tmp_path, tmp_path, None, [], {}, n,
+                            "frequencia", 200, 1)
+
+    # Assert
+    nome = {2: "bigramas", 3: "trigramas"}[n]
+    contagem = {linha[0]: linha[1]
+                for linha in _ler_csv(tmp_path / f"{nome}.csv")[1:]}
+    rede = {linha[0]: linha[1]
+            for linha in _ler_csv(tmp_path / f"ngram_net_n{n}_frequencia.csv")[1:]}
+    assert rede == contagem
+
+
+def test_do_ngram_net_repeats_same_bytes(
+    uces_ngramas: list[Uce], tmp_path: Path,
+) -> None:
+    """RNF-01 Duas rodadas gravam o mesmo CSV e o mesmo PNG."""
+    # Arrange
+    primeira, segunda = tmp_path / "r1", tmp_path / "r2"
+    primeira.mkdir()
+    segunda.mkdir()
+
+    # Act
+    for pasta in (primeira, segunda):
+        run_extras.do_ngram_net(tmp_path, pasta, None, [], {}, 3, "pmi", 10, 2)
+
+    # Assert
+    for nome in ("ngram_net_n3_pmi.csv", "ngram_net_n3_pmi.png"):
+        assert (primeira / nome).read_bytes() == (segunda / nome).read_bytes()
+
+
+def test_do_ngram_net_without_ngrams_writes_header_and_no_png(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-25 Sem n-grama na frequência mínima: só o cabeçalho, com aviso."""
+    # Arrange: um PNG de rodada anterior não pode ficar
+    uce = Uce(uci_id="A", index=0, text="", active_lemmas=["ana", "bia"])
+    monkeypatch.setattr(run_extras, "_segment", lambda ucis, processor, info: [uce])
+    (tmp_path / "ngram_net_n2_g2.png").write_bytes(b"antigo")
+
+    # Act
+    run_extras.do_ngram_net(tmp_path, tmp_path, None, [], {}, 2, "g2", 30, 2)
+
+    # Assert
+    assert _ler_csv(tmp_path / "ngram_net_n2_g2.csv") == [
+        ["ngrama", "frequencia", "indice", "valor"]]
+    assert not (tmp_path / "ngram_net_n2_g2.png").exists()
+    assert ">>> AVISO" in capsys.readouterr().out
+
+
+def test_main_ngram_net_writes_outputs_and_manifest(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-25 A entrada nova grava as saídas e o manifesto com nome próprio."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ngram_net",
+                 "--n", "2", "--indice", "g2", "--top", "10", "--min-freq", "1")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert (extras_dir / "ngram_net_n2_g2.csv").is_file()
+    manifesto = preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "ngram_net_n2_g2")
+    assert manifesto.is_file()
+    assert not (extras_dir / "bigramas.csv").exists()
+
+
+@pytest.mark.parametrize(
+    ("args", "trecho"),
+    [(["--n", "3", "--indice", "g2"], "g2"), (["--n", "4"], "--n 4")],
+    ids=["g2-em-trigramas", "n-4"],
+)
+def test_main_ngram_net_with_invalid_option_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], args: list[str], trecho: str,
+) -> None:
+    """RNF-08 Combinação inválida para com ERRO e código 2, sem saída."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ngram_net",
+                 *args)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert trecho in err
+    assert not list((preparada / "extras").glob("ngram_net_*"))
+
+
+@pytest.mark.parametrize(
+    ("args", "option"),
+    [(["--min-freq", "0"], "--min-freq"), (["--indice", "dice"], "--indice")],
+    ids=["min-freq-zero", "indice-desconhecido"],
+)
+def test_main_ngram_net_invalid_argument_stops_at_argparse(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], args: list[str], option: str,
+) -> None:
+    """RNF-08 --min-freq e --indice inválidos param no argparse."""
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        rodar(run_extras, "--prepared", str(preparada), "--what", "ngram_net",
+              *args)
+
+    # Assert
+    assert stop.value.code == 2
+    assert option in capsys.readouterr().err
+
+
+def test_parametros_do_manifesto_of_other_subcommands_skip_ngram_net_options(
+) -> None:
+    """RN-25 O manifesto do ``--what ngrams`` fica igual ao de antes do B3-5."""
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="ngrams", n=2, query="", direction="right", depth=2,
+        top=30, indice="frequencia", min_freq=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top"}
+
+
+def test_parametros_do_manifesto_of_ngram_net_keep_its_options() -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="ngram_net", n=3, query="", direction="right", depth=2,
+        top=10, indice="pmi", min_freq=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert parametros["indice"] == "pmi"
+    assert parametros["min_freq"] == 2
