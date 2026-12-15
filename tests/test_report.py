@@ -561,6 +561,20 @@ def test_build_report_shows_louvain_sensitivity_table(tmp_path: Path) -> None:
             in section)
 
 
+def test_build_report_says_when_unstable_forms_are_cut(tmp_path: Path) -> None:
+    """RN-21 Com mais de dez formas instáveis, a lista diz quantas ficaram fora."""
+    # Arrange: doze formas instáveis
+    rows = "".join(f"f{k:02d};0;0.{50 + k}\n" for k in range(12))
+    forms = "forma;comunidade;fracao_mesma_comunidade\n" + rows
+
+    # Act
+    section = _sensitivity_section(tmp_path, _louvain_sensitivity(0.8), forms)
+
+    # Assert: as dez menores frações e o aviso das duas restantes
+    assert "f09 (0,59), e mais 2 formas." in section
+    assert "f10" not in section
+
+
 def test_build_report_shows_undefined_ari_in_sensitivity(tmp_path: Path) -> None:
     """RN-21 O ARI null (partições triviais) aparece como indefinido."""
     # Arrange
@@ -600,15 +614,22 @@ def test_build_report_without_sensitivity_has_no_heading(tmp_path: Path) -> None
     assert "Rede da palavra" not in section
 
 
-def _word_section(out_dir: Path, summary: dict) -> str:
+#: Opções da rede da palavra iguais às da rede padrão de _louvain_comparison.
+WORD_OPTIONS = {"index": "cooccurrence", "grafo": "arvore",
+                "comunidades": "louvain", "seuil": None}
+
+
+def _word_section(out_dir: Path, summary: dict,
+                  comparison: dict | None = None) -> str:
     """Grava a rede da palavra junto da pasta simi e devolve a seção 4."""
     simi = out_dir / "simi"
     simi.mkdir(parents=True)
-    (simi / "simi_palavra_acao.json").write_text(json.dumps(summary),
-                                                 encoding="utf-8")
+    (simi / "simi_palavra_acao.json").write_text(
+        json.dumps({**WORD_OPTIONS, **summary}), encoding="utf-8")
     (simi / "simi_nodes.csv").write_text(SIMI_NODES, encoding="utf-8")
     (simi / "simi_comparison.json").write_text(
-        json.dumps(_louvain_comparison(0.5, 1.0, 20)), encoding="utf-8")
+        json.dumps(comparison or _louvain_comparison(0.5, 1.0, 20)),
+        encoding="utf-8")
     html = report.build_report(out_dir).read_text(encoding="utf-8")
     section = html.split("<h2>4. Análise de similitude</h2>", 1)[1]
     return section.split("<p class='muted'>Gerado", 1)[0]
@@ -627,8 +648,36 @@ def test_build_report_shows_word_network(tmp_path: Path) -> None:
 
     # Assert
     assert "<h3>Rede da palavra 'ação'</h3>" in section
+    assert ("<p class='muted'>Opções da rede da palavra: índice cooccurrence, "
+            "grafo arvore, comunidades louvain, sem limiar.</p>") in section
     assert "<p class='muted'>2 vizinhos, força 3,5.</p>" in section
     assert "<td>sonda</td>" in section and "<td>2,5</td>" in section
+    assert "outra rodada" not in section
+
+
+def test_build_report_warns_about_word_network_of_another_run(
+    tmp_path: Path,
+) -> None:
+    """RN-20 Rede da palavra com outro índice que a rede padrão ganha aviso.
+
+    Caso do revisor: --palavra com coocorrência e, depois, a rede padrão em
+    Jaccard sem --palavra. O json da palavra fica na pasta.
+    """
+    # Arrange
+    summary = {"forma": "ação", "n_vizinhos": 1, "grau": 1, "forca": 252.0,
+               "vizinhos": [{"forma": "sonda", "peso": 252.0}], "aviso": None}
+    comparison = {**_louvain_comparison(0.5, 1.0, 20), "index": "jaccard",
+                  "seuil": 0.2, "seuil_warning": None, "seuil_removed_forms": []}
+
+    # Act
+    section = _word_section(tmp_path, summary, comparison)
+
+    # Assert
+    assert ("<p class='muted'>Opções da rede da palavra: índice cooccurrence, "
+            "grafo arvore, comunidades louvain, sem limiar.</p>") in section
+    assert ("<p class='warn'>Aviso: a rede da palavra é de outra rodada, com "
+            "opções diferentes das da rede padrão (índice, limiar).</p>"
+            in section)
 
 
 def test_build_report_shows_empty_word_network_warning(tmp_path: Path) -> None:

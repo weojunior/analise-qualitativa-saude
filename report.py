@@ -33,6 +33,7 @@ from labiialex_pipeline.kwic import KWIC_FILE_PREFIX  # noqa: E402
 from labiialex_pipeline.similitude import (  # noqa: E402
     COMMUNITY_ALGORITHM,
     EDGE_BETWEENNESS_ALGORITHM,
+    GRAPH_TREE,
 )
 from labiialex_pipeline.similitude_palavra import PREFIXO_ARQUIVO  # noqa: E402
 from labiialex_pipeline.similitude_sensibilidade import (  # noqa: E402
@@ -64,6 +65,14 @@ UNDEFINED_VALUE = "indefinido"
 #: Formas instáveis listadas na sensibilidade e vizinhos na rede da palavra.
 MAX_UNSTABLE_FORMS = 10
 MAX_WORD_NEIGHBORS = 20
+#: Opções da rede da palavra comparadas com as da rede padrão: chave do json,
+#: nome no relatório e valor quando o simi_comparison.json não traz a chave.
+WORD_OPTION_FIELDS = (("index", "índice", None), ("grafo", "grafo", GRAPH_TREE),
+                      ("comunidades", "comunidades", COMMUNITY_ALGORITHM),
+                      ("seuil", "limiar", None))
+#: Aviso da rede da palavra gravada com outras opções que a rede padrão.
+WORD_OTHER_RUN_WARNING = ("a rede da palavra é de outra rodada, com opções "
+                          "diferentes das da rede padrão ({fields})")
 #: Casas decimais da fração por forma na lista das formas instáveis.
 STABILITY_DECIMALS = 2
 #: O que o modo do KWIC acrescenta ao título da seção (o lema é o padrão).
@@ -177,16 +186,56 @@ def _simi_sensitivity(simi: Path) -> str:
                 f"({_decimal(round(fraction, STABILITY_DECIMALS))})"
                 for form, fraction in zip(unstable["forma"],
                                           unstable["fracao_mesma_comunidade"]))
+            hidden = int((forms["fracao_mesma_comunidade"] < 1).sum()) - len(
+                unstable)
+            if hidden:
+                listed += f", e mais {hidden} formas"
             parts.append("<p class='muted'>Formas que mudam de comunidade em "
                          f"algum reinício: {listed}.</p>")
     return "".join(parts)
 
 
-def _simi_word_networks(simi: Path) -> str:
+def _word_options(info: dict) -> str:
+    """Opções da rede da palavra por extenso.
+
+    Args:
+        info: conteúdo do simi_palavra_<nome>.json.
+
+    Returns:
+        Índice, grafo, comunidades e limiar (ou "sem limiar"), separados por
+        vírgula.
+    """
+    seuil = info.get("seuil")
+    return (f"índice {info.get('index', '?')}, grafo {info.get('grafo', '?')}, "
+            f"comunidades {info.get('comunidades', '?')}, "
+            + ("sem limiar" if seuil is None else f"limiar {_decimal(seuil)}"))
+
+
+def _word_option_mismatch(info: dict, scmp: dict) -> list[str]:
+    """Opções da rede da palavra que diferem das da rede padrão.
+
+    Args:
+        info: conteúdo do simi_palavra_<nome>.json.
+        scmp: conteúdo do simi_comparison.json (as opções de seleção só
+            aparecem fora do padrão).
+
+    Returns:
+        Os nomes das opções diferentes, na ordem de ``WORD_OPTION_FIELDS``.
+    """
+    return [label for key, label, default in WORD_OPTION_FIELDS
+            if info.get(key, default) != scmp.get(key, default)]
+
+
+def _simi_word_networks(simi: Path, scmp: dict) -> str:
     """Redes de uma palavra pedidas pelo --palavra (simi_palavra_*.json).
+
+    Cada subseção mostra as opções da rede da palavra por extenso, e avisa
+    quando elas diferem das da rede padrão: o json fica na pasta entre
+    rodadas, e a rede pode ser de outra rodada.
 
     Args:
         simi: pasta simi/ da saída.
+        scmp: conteúdo do simi_comparison.json da rede padrão.
 
     Returns:
         Uma subseção por palavra, em ordem de nome de arquivo, ou texto vazio.
@@ -196,6 +245,12 @@ def _simi_word_networks(simi: Path) -> str:
         info = _read_json(path) or {}
         form = html.escape(str(info.get("forma", "?")), quote=False)
         parts.append(f"<h3>Rede da palavra '{form}'</h3>")
+        parts.append(f"<p class='muted'>Opções da rede da palavra: "
+                     f"{_word_options(info)}.</p>")
+        mismatch = _word_option_mismatch(info, scmp)
+        if mismatch:
+            warning = WORD_OTHER_RUN_WARNING.format(fields=", ".join(mismatch))
+            parts.append(f"<p class='warn'>Aviso: {warning}.</p>")
         if info.get("aviso"):
             warning = html.escape(info["aviso"], quote=False)
             parts.append(f"<p class='warn'>Aviso: {warning}.</p>")
@@ -406,7 +461,7 @@ def build_report(out_dir: Path) -> Path:
             comm.columns = ["comunidade", "formas (top)"]
             parts.append(comm.to_html(index=False, border=0))
         parts.append(_simi_sensitivity(simi))     # só com comunidades
-        parts.append(_simi_word_networks(simi))   # só com --palavra
+        parts.append(_simi_word_networks(simi, scmp))   # só com --palavra
 
     # --- LDA ---
     lda = out_dir / "lda"
