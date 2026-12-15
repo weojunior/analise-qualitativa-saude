@@ -1265,8 +1265,8 @@ cada foco.
 
 | Arquivo | Conteúdo |
 | --- | --- |
-| `extras/associacoes_<foco>.csv` | `foco;colocado;g2;sinal;conjunto;n_foco;n_colocado;n_uce;esperado;p_valor`, com `conjunto` = a, `n_foco` = a + b, `n_colocado` = a + c' e `n_uce` = N. `g2` e `esperado` com seis casas, `p_valor` com seis algarismos significativos. O nome do arquivo usa a forma do foco sem acento, em minúsculas, com o que não é letra nem dígito trocado por sublinhado. |
-| `extras/manifesto_extras_associacoes_<consulta>.json` | Manifesto da chamada, com `query`, `top` e `min_freq`. |
+| `extras/associacoes_<foco>.csv` | `foco;colocado;g2;sinal;conjunto;n_foco;n_colocado;n_uce;esperado;p_valor`, com `conjunto` = a, `n_foco` = a + b, `n_colocado` = a + c' e `n_uce` = N. `g2` e `esperado` com seis casas (um zero negativo sai `0.000000`), `p_valor` com seis algarismos significativos. O nome do arquivo usa a forma do foco sem acento, em minúsculas, com o que não é letra nem dígito trocado por sublinhado. |
+| `extras/manifesto_extras_associacoes_<foco>.json` | Manifesto do foco, com o mesmo nome do CSV, com `query`, `top` e `min_freq`. Uma chamada que regrava o CSV de um foco regrava também o manifesto dele. |
 
 Não há figura. O CSV traz só formas e números, sem texto do corpus, e o
 console mostra o caminho, o número de colocados e os 10 de maior `g2` de cada
