@@ -1,3 +1,4 @@
+# Requisitos: RN-14
 """Testes do sentimento por léxico e negação (labiialex_pipeline/sentiment.py).
 
 O léxico é o sintético de ``Lexique(formas, chaves, {})``. O ``score_text``
@@ -197,15 +198,12 @@ def test_label_for_maps_the_sign_of_the_score(score: int, label: str) -> None:
 # ------------------------------------------------- D12: pontuação interna
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D12: a negação atravessa a vírgula (decisão 4a: para na pontuação)",
-)
 @pytest.mark.parametrize("text", ["Não, foi bom.", "Não: bom"],
                          ids=["virgula", "dois-pontos"])
 def test_score_text_negation_stops_at_comma_and_colon(
     processor: Preprocessor, text: str,
 ) -> None:
+    """RN-14 A negação para na vírgula e nos dois-pontos."""
     # Act
     result = score_text(text, processor)
 
@@ -213,10 +211,30 @@ def test_score_text_negation_stops_at_comma_and_colon(
     assert result == (1, 1, 0)
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Não bom, ruim", (-2, 0, 2)),
+        ("Não foi bom: ruim", (-2, 0, 2)),
+        ("Não\uff0c bom", (1, 1, 0)),
+    ],
+    ids=["antes-da-virgula", "antes-dos-dois-pontos", "virgula-larga-nfkc"],
+)
+def test_score_text_negation_inverts_only_inside_its_clause(
+    processor: Preprocessor, text: str, expected: tuple[int, int, int],
+) -> None:
+    """RN-14 A negação inverte só dentro do próprio trecho."""
+    # Act
+    result = score_text(text, processor)
+
+    # Assert
+    assert result == expected
+
+
 def test_score_text_negation_already_stops_at_semicolon(
     processor: Preprocessor,
 ) -> None:
-    """O ponto e vírgula já corta a negação hoje, e a decisão 4a o mantém."""
+    """O ponto e vírgula já cortava a negação antes, e a decisão 4a o mantém."""
     # Act
     result = score_text("Não; bom", processor)
 
@@ -227,10 +245,6 @@ def test_score_text_negation_already_stops_at_semicolon(
 # ----------------------------------------------- D13: expressões multipalavra
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D13: o sentimento não aplica as expressões do estudo ao texto",
-)
 @pytest.mark.parametrize(
     ("expressions_in", "text", "lexicon"),
     [
@@ -242,6 +256,7 @@ def test_score_text_negation_already_stops_at_semicolon(
 def test_score_text_counts_a_multiword_expression_as_one_form(
     expressions_in: str, text: str, lexicon: str,
 ) -> None:
+    """RN-14 A expressão do estudo conta como uma forma só."""
     # Arrange
     if expressions_in == "usuario":
         config = PreprocessConfig(user_expressions={("boa", "vontade"): "boa_vontade"})
@@ -252,6 +267,34 @@ def test_score_text_counts_a_multiword_expression_as_one_form(
 
     # Act
     result = score_text(text, processor, frozenset({lexicon}), frozenset())
+
+    # Assert
+    assert result == (1, 1, 0)
+
+
+def test_score_text_expression_counts_as_one_token_in_the_negation_scope() -> None:
+    """RN-14 A expressão conta como um token na janela da negação."""
+    # Arrange: fundida, a expressão deixa "bom" a 3 tokens da negação
+    config = PreprocessConfig(
+        user_expressions={("plano", "de", "saúde"): "plano_de_saúde"},
+    )
+    processor = Preprocessor(Lexique(dict(FORMS), dict(KEYS), {}), config)
+
+    # Act
+    result = score_text("Não tem plano de saúde bom.", processor)
+
+    # Assert
+    assert result == (-1, 0, 1)
+
+
+def test_score_text_comma_interrupts_the_expression_like_the_matrix() -> None:
+    """RN-14 A vírgula interrompe a expressão, como na matriz."""
+    # Arrange
+    config = PreprocessConfig(user_expressions={("boa", "vontade"): "boa_vontade"})
+    processor = Preprocessor(Lexique(dict(FORMS), dict(KEYS), {}), config)
+
+    # Act: com a vírgula no meio, "boa" volta a ser forma do léxico semente
+    result = score_text("tem boa, vontade", processor, frozenset({"bom"}), frozenset())
 
     # Assert
     assert result == (1, 1, 0)

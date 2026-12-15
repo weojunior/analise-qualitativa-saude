@@ -1,4 +1,4 @@
-# Requisitos: RNF-08
+# Requisitos: RNF-08, RN-14
 """Testes do run_sentiment.py: léxico do usuário (--lexicon)."""
 
 from __future__ import annotations
@@ -91,13 +91,10 @@ def test_load_extra_lexicon_with_empty_file_keeps_the_seed(
 # ------------------------------------------------------- D10: troca de polaridade
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D10: o léxico do usuário só acrescenta, sem trocar a semente",
-)
 def test_load_extra_lexicon_replaces_the_polarity_of_a_seed_term(
     tmp_path: Path, processor: Preprocessor,
 ) -> None:
+    """RN-14 neg do usuário tira o termo da semente positiva."""
     # Arrange: "forte" é semente positiva e o usuário a marca como negativa
     path = _write_lexicon(tmp_path, "forma,polaridade\nforte,neg\n")
 
@@ -110,13 +107,10 @@ def test_load_extra_lexicon_replaces_the_polarity_of_a_seed_term(
     assert score_text("A dor forte.", processor, positive, negative) == (-2, 0, 2)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D10: dor,pos acrescenta ao positivo e deixa a semente negativa",
-)
 def test_load_extra_lexicon_moves_a_negative_seed_term_to_positive(
     tmp_path: Path, processor: Preprocessor,
 ) -> None:
+    """RN-14 pos do usuário tira o termo da semente negativa."""
     # Arrange
     path = _write_lexicon(tmp_path, "forma,polaridade\ndor,pos\n")
 
@@ -128,13 +122,10 @@ def test_load_extra_lexicon_moves_a_negative_seed_term_to_positive(
     assert "dor" not in negative
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D10: neu não tira o termo da semente positiva",
-)
 def test_load_extra_lexicon_neutral_removes_the_term_from_both_sets(
     tmp_path: Path, processor: Preprocessor,
 ) -> None:
+    """RN-14 neu tira o termo dos dois conjuntos."""
     # Arrange
     path = _write_lexicon(tmp_path, "forma,polaridade\nforte,neu\n")
 
@@ -144,6 +135,30 @@ def test_load_extra_lexicon_neutral_removes_the_term_from_both_sets(
     # Assert
     assert "forte" not in positive
     assert "forte" not in negative
+
+
+@pytest.mark.parametrize(
+    ("content", "esperado_pos", "esperado_neg"),
+    [
+        pytest.param("forte,neg\nforte,pos\n", True, False, id="neg-depois-pos"),
+        pytest.param("sonda,pos\nsonda,neg\n", False, True, id="pos-depois-neg"),
+        pytest.param("dor,pos\ndor,neu\n", False, False, id="pos-depois-neu"),
+    ],
+)
+def test_load_extra_lexicon_repeated_term_keeps_the_last_line(
+    tmp_path: Path, processor: Preprocessor, content: str,
+    esperado_pos: bool, esperado_neg: bool,
+) -> None:
+    """RN-14 Com o termo repetido, vale a última linha."""
+    # Arrange: o mesmo termo aparece duas vezes, com polaridades diferentes
+    path = _write_lexicon(tmp_path, "forma,polaridade\n" + content)
+    termo = content.split(",", 1)[0]
+
+    # Act
+    positive, negative = run_sentiment.load_extra_lexicon(path, processor)
+
+    # Assert
+    assert (termo in positive, termo in negative) == (esperado_pos, esperado_neg)
 
 
 # -------------------------------------- D11: separador e polaridade desconhecida

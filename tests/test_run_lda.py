@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-06, RN-11, RNF-08
+# Requisitos: RNF-01, RNF-06, RN-11, RNF-08, RN-16
 """Testes do run_lda.py: LDA do sklearn, cruzamento com o R e estabilidade.
 
 O R é trocado por uma função que grava os tópicos esperados, e o sklearn roda
@@ -194,13 +194,10 @@ def _jaccard_matrix(
                       for b in right.values()] for a in left.values()])
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D4: o Jaccard Python x R toma o maior por tópico, sem parear um a um",
-)
 def test_main_jaccard_python_x_r_pairs_the_topics_one_to_one(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RN-16 O Jaccard Python x R pareia os tópicos um a um."""
     # Arrange: R1 = P1, R2 = metade de P2 e metade de P3, R3 sem sobreposição
     def falso(
         _script: Path, _counts: Path, _k: str, out: Path, *_rest: str,
@@ -225,6 +222,54 @@ def test_main_jaccard_python_x_r_pairs_the_topics_one_to_one(
     paired = round(float(matrix[rows, cols].mean()), 4)
     assert paired < round(float(matrix.max(axis=1).mean()), 4)
     assert _comparison(preparada)["mean_topic_top_terms_jaccard"] == paired
+
+
+def test_parear_topicos_does_not_reuse_a_topic_of_the_other_side() -> None:
+    """RN-16 Cada tópico casa com no máximo um tópico do outro lado."""
+    # Arrange: os dois tópicos da esquerda casam melhor com o mesmo da direita
+    esquerda = [{"a", "b"}, {"a", "c"}]
+    direita = [{"a", "b", "c"}, {"x", "y"}]
+
+    # Act
+    media, pares = run_lda.parear_topicos(esquerda, direita)
+
+    # Assert
+    assert sorted(j for _, j, _ in pares) == [0, 1]
+    assert media == pytest.approx((2 / 3 + 0.0) / 2)
+
+
+@pytest.mark.parametrize(
+    ("esquerda", "direita", "esperado"),
+    [
+        pytest.param([{"a"}, {"b"}, {"c"}], [{"a"}, {"b"}], 2 / 3,
+                     id="esquerda-maior"),
+        pytest.param([{"a"}], [{"a"}, {"b"}], 1 / 2, id="direita-maior"),
+    ],
+)
+def test_parear_topicos_with_different_sizes_counts_the_unpaired_as_zero(
+    esquerda: list[set[str]], direita: list[set[str]], esperado: float,
+) -> None:
+    """RN-16 O tópico sem par conta 0 na média."""
+    # Arrange: feito pelos parâmetros
+
+    # Act
+    media, pares = run_lda.parear_topicos(esquerda, direita)
+
+    # Assert
+    assert len(pares) == min(len(esquerda), len(direita))
+    assert media == pytest.approx(esperado)
+
+
+def test_parear_topicos_without_topics_returns_zero() -> None:
+    """RN-16 Sem tópicos, o Jaccard médio é 0."""
+    # Arrange
+    esquerda: list[set[str]] = []
+
+    # Act
+    media, pares = run_lda.parear_topicos(esquerda, [])
+
+    # Assert
+    assert (media, pares) == (0.0, [])
 
 
 class _LdaComComponentesFixos:
@@ -260,13 +305,10 @@ class _LdaComComponentesFixos:
         return np.full((counts.shape[0], self.n_components), 0.5)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D4: a estabilidade entre sementes toma o maior por tópico e infla o valor",
-)
 def test_main_stability_between_seeds_pairs_the_topics_one_to_one(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RN-16 A estabilidade entre sementes pareia os tópicos um a um."""
     # Arrange: dois tópicos de referência casam melhor com o mesmo tópico novo
     monkeypatch.setattr(
         "sklearn.decomposition.LatentDirichletAllocation", _LdaComComponentesFixos)

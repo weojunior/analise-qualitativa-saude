@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.8, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-E: sentimento, KWIC e LDA (defeitos D4, D10, D12, D13 e D20).
+Criados: RN-14, RN-15, RN-16, RN-17. Alterados: nenhum. Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` chama as mesmas etapas.
+- Estados: nenhum.
+- Telas: o console da LDA mostra o Jaccard e a estabilidade pelo pareamento um a um. O heatmap pode trocar uma forma na fronteira do corte quando há empate. O `report.html` não mostra o Jaccard da LDA e não muda.
+- Dados: o `mean_topic_top_terms_jaccard` e o `topic_stability_jaccard` do `lda_comparison.json` ficam iguais ou menores, com as mesmas chaves. No `corpus_synth` preparado com `config_med/stopwords.txt`, com `--k 4 --level uce --stability`, passam de 0,75 a 0,6667 e de 0,829 a 0,796. O sentimento muda quando há negação antes de vírgula ou dois-pontos, expressão do estudo no texto ou léxico do usuário que contradiz a semente. No `corpus_synth` os escores por UCI e por UCE ficam iguais. O KWIC e a árvore de palavras mudam quando a consulta toca uma expressão. No `corpus_synth` as consultas comida e enjoo dão as mesmas linhas. O heatmap muda só no empate da fronteira: no `corpus_synth` com `--top 30`, oito formas empatam com 18 UCEs, e `fome` entra no lugar de `tratamento`. As linhas do heatmap seguem em ordem alfabética, como antes, porque o brief prevê mudança do heatmap só no empate.
+- Testes: `tests/test_run_lda.py` cobre RN-16. `tests/test_sentiment.py`, `tests/test_run_sentiment.py` e `tests/test_corpus.py` cobrem RN-14. `tests/test_kwic.py`, `tests/test_extras.py`, `tests/test_corpus.py` e `tests/test_preprocess.py` cobrem RN-15. `tests/test_extras.py` e `tests/test_run_extras.py` cobrem RN-17. Os 18 xfail de D4, D10, D12, D13 e D20 saíram, e a suíte fica sem xfail.
+- IA: nenhum.
+- Requisitos vizinhos: RN-02 (KWIC, árvore e sentimento passam a usar as unidades da segmentação para fundir as expressões, sem mudar o corte). RN-01 (o tokenizador não muda, e sem expressões os tokens do KWIC são os mesmos). RNF-08 (a polaridade desconhecida do `--lexicon` segue parando com o número da linha). RNF-01 (as sementes da LDA não mudam).
+Diagramas refeitos: arquitetura (`run_lda.py` com RN-16, `sentiment.py` com RN-14, `kwic.py` e `extras.py` com RN-15 e RN-17, `run_sentiment.py` entre as etapas).
+
 ## v1.7, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-C: saturação lexical (defeitos D5 a D9).
 Criados: RN-13. Alterados: RNF-06 (os rótulos do `--ordem` entram no manifesto só como quantidade e SHA-256). Substituídos: nenhum.

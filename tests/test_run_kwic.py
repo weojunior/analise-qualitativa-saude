@@ -19,11 +19,15 @@ HEADER = "uci_id;tema;esquerda;palavra;direita"
 
 
 class _FakeLexique:
-    """Substitui o léxico, que exige os dicionários externos do IRaMuTeQ."""
+    """Substitui o léxico, que exige os dicionários externos do IRaMuTeQ.
+
+    Devolve um léxico vazio, sem formas e sem expressões: o modo ``exact``
+    não usa o lema, mas o texto passa pelas expressões do estudo (D13).
+    """
 
     @classmethod
-    def load(cls, path: Path, lang: str = "pt") -> None:
-        return None
+    def load(cls, path: Path, lang: str = "pt") -> Lexique:
+        return Lexique({}, {}, {})
 
 
 @pytest.fixture

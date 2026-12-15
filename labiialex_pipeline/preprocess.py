@@ -262,6 +262,29 @@ class Preprocessor:
         )
         return self.lex.apply_expressions_grouped(merged, sizes)
 
+    def query_form(self, query: str) -> str:
+        """Forma de busca de uma consulta do KWIC ou da árvore de palavras.
+
+        A consulta passa pela NFKC e fica em minúsculas, como o texto. Quando
+        tem duas ou mais palavras e elas formam uma expressão do usuário ou do
+        léxico, a forma de busca é a expressão fundida ("plano de saúde" vira
+        ``plano_de_saúde``). Nos demais casos é a consulta normalizada, e uma
+        consulta multipalavra que não forma expressão não casa com nenhum
+        token, como antes.
+
+        Args:
+            query: Consulta como veio da linha de comando.
+
+        Returns:
+            A forma a comparar com os tokens do texto.
+        """
+        normalized = normalize_text(query).lower().strip()
+        parts = tokenize(normalized)
+        merged = self.apply_expressions(parts)
+        if len(parts) > 1 and len(merged) == 1:
+            return merged[0]
+        return normalized
+
     def lemma(self, token: str) -> str:
         lem = self.lex.lookup(token).lemme
         if lem in self._syn:

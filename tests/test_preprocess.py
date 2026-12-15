@@ -1,4 +1,4 @@
-# Requisitos: RN-11, RNF-08
+# Requisitos: RN-11, RNF-08, RN-15
 """Testes de caracterização do pré-processamento configurável.
 
 O léxico é sintético e fica em memória, porque os dicionários do IRaMuTeQ não
@@ -814,3 +814,33 @@ def test_rtf_magic_matches_doctor() -> None:
     """A cópia do doctor.py, que não importa o preprocess, não diverge."""
     # Act / Assert
     assert preprocess.RTF_MAGIC == doctor.RTF_MAGIC
+
+
+# ------------------------------------------- D13: forma de busca da consulta
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        pytest.param("dor abdominal", "dor_abdominal", id="expressao-do-usuario"),
+        pytest.param("  De Repente ", "de_repente", id="expressao-do-lexique"),
+        pytest.param("dor-abdominal", "dor_abdominal", id="com-hifen"),
+        pytest.param("dor_abdominal", "dor_abdominal", id="com-sublinhado"),
+        pytest.param("Dor", "dor", id="uma-palavra"),
+        pytest.param("dor muito", "dor muito", id="multipalavra-sem-expressao"),
+    ],
+)
+def test_query_form_fuses_only_a_query_that_forms_an_expression(
+    lexique: Lexique, query: str, expected: str,
+) -> None:
+    """RN-15 Só a consulta que forma expressão vira a expressão fundida."""
+    # Arrange
+    processor = Preprocessor(
+        lexique, PreprocessConfig(user_expressions=dict(USER_EXPRESSIONS)),
+    )
+
+    # Act
+    result = processor.query_form(query)
+
+    # Assert
+    assert result == expected

@@ -1,4 +1,4 @@
-# Requisitos: RN-02, RN-11, RNF-07
+# Requisitos: RN-02, RN-11, RNF-07, RN-14, RN-15
 """Testes de caracterização da importação e da segmentação do corpus (corpus.py).
 
 Os corpora são sintéticos e ficam em ``tmp_path``. O léxico é montado em
@@ -30,10 +30,13 @@ from labiialex_pipeline.corpus import (
     import_directory,
     import_prepared,
     segment_uces,
+    text_tokens,
+    text_tokens_by_clause,
 )
 from labiialex_pipeline.errors import CorpusImportError
 from labiialex_pipeline.lexique import Lexique
 from labiialex_pipeline.preprocess import PreprocessConfig, Preprocessor
+from labiialex_pipeline.tokenize import tokenize
 
 #: Folga do IRaMuTeQ acima do tamanho-alvo da UCE (max_len = ucesize + 15).
 IRAMUTEQ_UCE_SLACK = 15
@@ -982,3 +985,73 @@ def test_build_lemma_states_follows_the_key_of_the_first_form(
 
     # Assert
     assert states["bonito"] is expected
+
+
+# ---------------------------------- D13: tokens com as expressões fundidas
+
+
+def _processador_com_expressao() -> Preprocessor:
+    """Pré-processador sem formas, com a expressão "plano de saúde"."""
+    config = PreprocessConfig(
+        user_expressions={("plano", "de", "saúde"): "plano_de_saúde"},
+    )
+    return Preprocessor(Lexique({}, {}, {}), config)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["O plano, de saúde: 3 dias.", "ﬁlho  bem_estar\nmãe 12x", ""],
+    ids=["pontuacao", "nfkc-sublinhado-numero", "vazio"],
+)
+def test_text_tokens_without_expressions_gives_the_tokens_of_tokenize(
+    text: str,
+) -> None:
+    """RN-15 Sem expressões, os tokens são os do tokenize."""
+    # Arrange
+    processor = Preprocessor(Lexique({}, {}, {}))
+
+    # Act
+    result = text_tokens(text, processor)
+
+    # Assert
+    assert result == tokenize(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param("o plano de saúde cobre", ["o", "plano_de_saúde", "cobre"],
+                     id="funde"),
+        pytest.param("o plano, de saúde", ["o", "plano", "de", "saúde"],
+                     id="virgula-interrompe"),
+        pytest.param("o plano 2 de saúde", ["o", "plano", "de", "saúde"],
+                     id="numero-interrompe"),
+    ],
+)
+def test_text_tokens_fuses_the_expression_like_the_matrix(
+    text: str, expected: list[str],
+) -> None:
+    """RN-15 A expressão é fundida, e separador e número a interrompem."""
+    # Arrange
+    processor = _processador_com_expressao()
+
+    # Act
+    result = text_tokens(text, processor)
+
+    # Assert
+    assert result == expected
+
+
+def test_text_tokens_by_clause_numbers_the_clauses_at_the_given_breaks() -> None:
+    """RN-14 Os trechos da negação saem dos separadores pedidos."""
+    # Arrange
+    processor = _processador_com_expressao()
+
+    # Act
+    tokens, trechos = text_tokens_by_clause(
+        "não, o plano de saúde: bom. fim", processor, ",:",
+    )
+
+    # Assert
+    assert tokens == ["não", "o", "plano_de_saúde", "bom", "fim"]
+    assert trechos == [0, 1, 1, 2, 2]
