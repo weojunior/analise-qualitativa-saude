@@ -3,9 +3,20 @@
 
 Uso:
     python run_simi.py --prepared OUT_DIR [--index cooccurrence] [--top 60]
+        [--grafo arvore|completo] [--comunidades louvain|edge_betweenness]
+        [--seuil X]
 
     --index aceita os índices de labiialex_pipeline/similitude_indices.py
     (INDICES). Nome desconhecido sai com "ERRO: ..." e código 2.
+    --top é o número máximo de formas: as mais frequentes, e no empate a de
+    coluna anterior na DTM (ordem alfabética).
+    --grafo completo leva todo par de índice positivo; o padrão é a árvore.
+    --comunidades edge_betweenness segue o padrão da interface do IRaMuTeQ;
+    o padrão daqui é o Louvain (RN-07).
+    --seuil tira as arestas de peso até X e as formas que ficam sem aresta
+    (desligado por padrão). As formas tiradas somem dos CSV, do PNG e do GEXF
+    e ficam em seuil_removed_forms no json. Limiar que não deixa nenhuma forma
+    sai com "ERRO: ..." e código 2.
 
 Saídas em OUT_DIR/simi/:
     simi_nodes.csv     forma, frequência, comunidade (vazia sem o python-igraph)
@@ -20,6 +31,9 @@ Saídas em OUT_DIR/simi/:
                            estabilidade, aviso de igraph ausente)
                            + layout (algoritmo, iterações, convergência, aviso)
                            + aviso do índice (só no binomial e no binomial_z)
+                           + opções de seleção (só fora do padrão: grafo,
+                           comunidades, seuil, seuil_warning,
+                           seuil_removed_forms)
 """
 
 from __future__ import annotations
@@ -43,6 +57,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.similitude import (  # noqa: E402
+    COMMUNITY_ALGORITHM,
+    COMMUNITY_ALGORITHMS,
+    EDGE_BETWEENNESS_ALGORITHM,
+    GRAPH_COMPLETE,
+    GRAPH_TREE,
+    GRAPHS,
     build_similitude,
     top_form_indices,
 )
@@ -51,7 +71,7 @@ from labiialex_pipeline.similitude_indices import (  # noqa: E402
     validar_indice,
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
-from labiialex_pipeline.argtypes import positive_int  # noqa: E402
+from labiialex_pipeline.argtypes import finite_float, positive_int  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
@@ -67,6 +87,15 @@ GEXF_POSITION_DECIMALS = 2
 #: Aviso quando o ForceAtlas2 para no teto de iterações sem convergir.
 LAYOUT_WARNING = ("ForceAtlas2 não convergiu em {iterations} iterações; "
                   "o simi_graph.png pode mudar entre máquinas")
+#: Padrão das opções de seleção. Com o padrão, a opção fica fora do
+#: simi_comparison.json e do manifesto, e o run_all grava os mesmos arquivos.
+SELECTION_DEFAULTS: dict[str, object] = {
+    "grafo": GRAPH_TREE,
+    "comunidades": COMMUNITY_ALGORITHM,
+    "seuil": None,
+}
+#: Título da figura por tipo de grafo.
+PLOT_TITLES = {GRAPH_TREE: "árvore máxima", GRAPH_COMPLETE: "grafo completo"}
 
 
 def load_dtm(path: Path):
@@ -77,14 +106,19 @@ def load_dtm(path: Path):
 
 
 def build_nx_graph(graph):
-    """Grafo networkx da árvore máxima, com atributos (para plot e GEXF)."""
+    """Grafo networkx do grafo desenhado, com atributos (para plot e GEXF).
+
+    Só entram as formas que ficaram depois do limiar. O nó leva o índice da
+    forma em ``graph.forms``.
+    """
     g = nx.Graph()
-    for i, form in enumerate(graph.forms):
+    for i in graph.nodes:
+        form = graph.forms[i]
         attrs = {"label": form, "forma": form, "frequencia": int(graph.frequency[i])}
         if graph.communities is not None:      # sem igraph, sem atributo
             attrs["comunidade"] = int(graph.communities[i])
         g.add_node(i, **attrs)
-    for i, j, w in graph.mst_edges:
+    for i, j, w in graph.edges:
         g.add_edge(i, j, weight=float(w))
     return g
 
@@ -93,8 +127,8 @@ def compute_positions(graph, g, layout: str):
     """Posições dos nós e o registro do layout para o simi_comparison.json.
 
     Args:
-        graph: resultado da similitude (formas e árvore máxima).
-        g: grafo networkx da árvore máxima.
+        graph: resultado da similitude (formas e grafo desenhado).
+        g: grafo networkx do grafo desenhado.
         layout: "fa2" (ForceAtlas2) ou "spring" (Fruchterman-Reingold).
 
     Returns:
@@ -102,13 +136,17 @@ def compute_positions(graph, g, layout: str):
         aviso valem só para o ForceAtlas2; no spring ficam None).
     """
     if layout == "fa2":
-        result = force_atlas2(len(graph.forms), graph.mst_edges)
+        position = {node: k for k, node in enumerate(graph.nodes)}
+        result = force_atlas2(
+            len(graph.nodes),
+            [(position[i], position[j], w) for i, j, w in graph.edges])
         coords = result.positions
         warning = (None if result.converged
                    else LAYOUT_WARNING.format(iterations=result.iterations))
         info = {"layout_algorithm": "fa2", "layout_iterations": result.iterations,
                 "layout_converged": result.converged, "layout_warning": warning}
-        return ({i: (float(coords[i, 0]), float(coords[i, 1])) for i in g.nodes()},
+        return ({i: (float(coords[position[i], 0]), float(coords[position[i], 1]))
+                 for i in g.nodes()},
                 info)
     info = {"layout_algorithm": "spring", "layout_iterations": None,
             "layout_converged": None, "layout_warning": None}
@@ -116,9 +154,10 @@ def compute_positions(graph, g, layout: str):
 
 
 def plot_graph(graph, g, pos, freq, communities, out_path):
+    """Desenha o grafo; ``freq`` traz a frequência só das formas desenhadas."""
     fig, ax = plt.subplots(figsize=(11, 9))
     sizes = 120 + 700 * (freq / freq.max())
-    title = "Análise de similitude (árvore máxima"
+    title = f"Análise de similitude ({PLOT_TITLES[graph.grafo]}"
     if communities is None:                    # sem igraph: uma cor só
         colors = [plt.cm.tab10(0)] * len(g.nodes())
         title += ")"
@@ -182,6 +221,18 @@ def main() -> int:
                         help="nº de formas mais frequentes")
     parser.add_argument("--layout", choices=["fa2", "spring"], default="fa2",
                         help="fa2 = ForceAtlas2 (Gephi); spring = Fruchterman-Reingold")
+    parser.add_argument("--grafo", choices=GRAPHS,
+                        default=SELECTION_DEFAULTS["grafo"],
+                        help="arvore = árvore máxima; completo = todo par de "
+                             "índice positivo")
+    parser.add_argument("--comunidades", choices=COMMUNITY_ALGORITHMS,
+                        default=SELECTION_DEFAULTS["comunidades"],
+                        help="louvain (20 reinícios) ou edge_betweenness "
+                             "(padrão da interface do IRaMuTeQ)")
+    parser.add_argument("--seuil", type=finite_float,
+                        default=SELECTION_DEFAULTS["seuil"],
+                        help="limiar de aresta: tira as arestas de peso até ele "
+                             "e as formas sem aresta (desligado por padrão)")
     args = parser.parse_args()
 
     try:
@@ -191,12 +242,49 @@ def main() -> int:
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
-            "simi", args, Path(args.prepared),
+            "simi", manifest_parameters(args), Path(args.prepared),
             le_dicionario=False,
         )
         for linha in linhas:
             print(linha)
     return codigo
+
+
+def manifest_parameters(args: argparse.Namespace) -> dict[str, object]:
+    """Parâmetros do manifesto, sem as opções de seleção que estão no padrão.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        Os argumentos, menos grafo, comunidades e limiar quando valem o padrão.
+        Assim o manifesto do run_all fica igual ao de antes das opções.
+    """
+    return {key: value for key, value in vars(args).items()
+            if key not in SELECTION_DEFAULTS or value != SELECTION_DEFAULTS[key]}
+
+
+def selection_summary(graph) -> dict[str, object]:
+    """Opções de seleção fora do padrão, para o simi_comparison.json.
+
+    Args:
+        graph: resultado da similitude.
+
+    Returns:
+        ``grafo`` e ``comunidades`` quando diferem do padrão. Com limiar, o
+        ``seuil``, o ``seuil_warning`` (None se o limiar atuou) e as
+        ``seuil_removed_forms``. Vazio com os padrões.
+    """
+    summary: dict[str, object] = {}
+    if graph.grafo != SELECTION_DEFAULTS["grafo"]:
+        summary["grafo"] = graph.grafo
+    if graph.comunidades != SELECTION_DEFAULTS["comunidades"]:
+        summary["comunidades"] = graph.comunidades
+    if graph.seuil is not None:
+        summary["seuil"] = graph.seuil
+        summary["seuil_warning"] = graph.seuil_warning
+        summary["seuil_removed_forms"] = graph.removed_forms
+    return summary
 
 
 def _executar(args: argparse.Namespace) -> int:
@@ -222,20 +310,29 @@ def _executar(args: argparse.Namespace) -> int:
     print(f"Similitude sobre {len(sub_forms)} formas (top por frequência), "
           f"{n_uce} UCEs, índice '{args.index}'.")
 
-    graph = build_similitude(sub, sub_forms, n_uce, index=args.index)
+    graph = build_similitude(sub, sub_forms, n_uce, index=args.index,
+                             grafo=args.grafo, seuil=args.seuil,
+                             comunidades=args.comunidades)
+    if graph.seuil_warning:
+        # o marcador >>> faz o run_all repassar o aviso ao console
+        print(f"\n>>> AVISO: {graph.seuil_warning}")
+    if graph.removed_forms:
+        print(f"Limiar {graph.seuil}: {len(graph.removed_forms)} formas fora do "
+              f"grafo ({', '.join(graph.removed_forms)}).")
 
-    # nós e arestas
+    # nós e arestas do grafo desenhado (sem as formas que o limiar tirou)
     pd.DataFrame({
-        "forma": graph.forms,
-        "frequencia": graph.frequency.astype(int),
-        "comunidade": (graph.communities if graph.communities is not None
-                       else [None] * len(graph.forms)),   # vazia sem igraph
+        "forma": [graph.forms[i] for i in graph.nodes],
+        "frequencia": graph.frequency[graph.nodes].astype(int),
+        "comunidade": (graph.communities[graph.nodes]
+                       if graph.communities is not None
+                       else [None] * len(graph.nodes)),   # vazia sem igraph
     }).to_csv(out_dir / "simi_nodes.csv", sep=";", index=False, encoding="utf-8")
     edge_rows = [
         {"forma_i": graph.forms[i], "forma_j": graph.forms[j],
          "peso": round(w, 4),
          "coocorrencia": int(graph.cooccurrence[i, j])}
-        for i, j, w in graph.mst_edges
+        for i, j, w in graph.edges
     ]
     pd.DataFrame(edge_rows).to_csv(out_dir / "simi_edges.csv", sep=";", index=False, encoding="utf-8")
 
@@ -244,14 +341,16 @@ def _executar(args: argparse.Namespace) -> int:
     if layout_info["layout_warning"]:
         # o marcador >>> faz o run_all repassar o aviso ao console
         print(f"\n>>> AVISO: {layout_info['layout_warning']}")
-    plot_graph(graph, g, pos, graph.frequency, graph.communities, out_dir / "simi_graph.png")
+    plot_graph(graph, g, pos, graph.frequency[graph.nodes], graph.communities,
+               out_dir / "simi_graph.png")
     # GEXF para abrir no Gephi (atributos: forma, frequência, comunidade; peso
     # nas arestas; posição do PNG em viz)
     nx.set_node_attributes(g, gexf_positions(pos), "viz")
     write_gexf_without_date(g, out_dir / "simi_graph.gexf")
     print(f"GEXF para o Gephi: {out_dir / 'simi_graph.gexf'} (layout '{args.layout}')")
 
-    # cruzamento com R igraph (mesma matriz de similaridade -> árvore máxima)
+    # cruzamento com R igraph (mesma matriz de similaridade -> árvore máxima);
+    # confere a árvore inteira, antes do limiar, também no grafo completo
     sim_path = out_dir / "_sim_matrix.csv"
     pd.DataFrame(graph.similarity, index=graph.forms, columns=graph.forms).to_csv(
         sim_path, sep=";", encoding="utf-8")
@@ -270,6 +369,8 @@ def _executar(args: argparse.Namespace) -> int:
         if graph.index_warning.mensagem:
             # o marcador >>> faz o run_all repassar o aviso ao console
             print(f"\n>>> AVISO: {graph.index_warning.mensagem}")
+    # só fora do padrão: o json do run_all não muda
+    comparison.update(selection_summary(graph))
     py_w = sum(w for _, _, w in graph.mst_edges)
     comparison["python_mst_total_weight"] = round(float(py_w), 4)
     if r_edges.exists():
@@ -295,6 +396,9 @@ def _executar(args: argparse.Namespace) -> int:
         print(f"  Louvain, melhor de {graph.detection.restarts} reinícios: "
               f"modularidade {comparison['community_modularity']}; "
               f"{graph.detection.restarts_best} reinícios chegaram a esta partição")
+    elif graph.detection.algorithm == EDGE_BETWEENNESS_ALGORITHM:
+        print(f"  Edge betweenness: modularidade "
+              f"{comparison['community_modularity']}")
     nodes = pd.read_csv(out_dir / "simi_nodes.csv", sep=";")
     for com in sorted(nodes["comunidade"].unique()):
         top = nodes[nodes["comunidade"] == com].nlargest(8, "frequencia")["forma"].tolist()

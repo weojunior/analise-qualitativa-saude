@@ -510,3 +510,159 @@ def test_main_top_breaks_frequency_tie_by_column_order(
     # Assert
     nodes = pd.read_csv(simi / "simi_nodes.csv", sep=";")
     assert nodes["forma"].tolist() == ["comida", "sonda", "dieta"]
+
+
+#: Chaves das opções de seleção no simi_comparison.json (só fora do padrão).
+OPTION_KEYS = {"grafo", "comunidades", "seuil", "seuil_warning",
+               "seuil_removed_forms"}
+
+
+@pytest.mark.usefixtures("with_communities")
+def test_main_with_default_options_writes_no_option_fields(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-19 Com os padrões o json não ganha campo novo (hash do run_all igual)."""
+    # Act
+    comparison = _read_comparison(_run(run_simi, monkeypatch, tmp_path))
+
+    # Assert
+    assert not OPTION_KEYS & set(comparison)
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_complete_graph_writes_every_positive_pair(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-19 O grafo completo vai ao simi_edges.csv e o json registra a opção."""
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path, "--grafo", "completo")
+
+    # Assert: 4 pares coocorrem; comida x dieta e sonda x febre não
+    edges = pd.read_csv(simi / "simi_edges.csv", sep=";")
+    comparison = _read_comparison(simi)
+    assert len(edges) == 4
+    assert comparison["grafo"] == "completo"
+    assert not {"comunidades", "seuil"} & set(comparison)
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_threshold_drops_forms_from_outputs_and_lists_them(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-19 As formas tiradas somem dos CSV e do GEXF e ficam listadas no json."""
+    # Act: só comida x sonda (2 UCEs) passa de 1
+    simi = _run(run_simi, monkeypatch, tmp_path, "--seuil", "1")
+
+    # Assert
+    nodes = pd.read_csv(simi / "simi_nodes.csv", sep=";")
+    edges = pd.read_csv(simi / "simi_edges.csv", sep=";")
+    gexf = (simi / "simi_graph.gexf").read_text(encoding="utf-8")
+    comparison = _read_comparison(simi)
+    assert nodes["forma"].tolist() == ["comida", "sonda"]
+    assert edges[["forma_i", "forma_j"]].values.tolist() == [["comida", "sonda"]]
+    assert "dieta" not in gexf and "febre" not in gexf
+    assert comparison["seuil"] == 1.0
+    assert comparison["seuil_removed_forms"] == ["dieta", "febre"]
+    assert comparison["seuil_warning"] is None
+    assert comparison["n_forms"] == 4
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_threshold_above_maximum_warns_and_keeps_edges(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-19 Limiar acima do máximo avisa no console e no json, sem tirar aresta."""
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path, "--seuil", "5")
+
+    # Assert
+    comparison = _read_comparison(simi)
+    out = capsys.readouterr().out
+    assert len(pd.read_csv(simi / "simi_edges.csv", sep=";")) == 3
+    assert comparison["seuil_warning"].startswith("limiar 5.0 maior ou igual")
+    assert f">>> AVISO: {comparison['seuil_warning']}" in out.splitlines()
+    assert comparison["seuil_removed_forms"] == []
+
+
+def test_main_with_threshold_leaving_no_form_stops_with_error_code_2(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-19 RNF-08 Limiar sem forma no grafo sai com ERRO: e código 2."""
+    # Arrange: nenhuma forma coocorre com outra
+    (tmp_path / "dtm.csv").write_text(
+        "uce;comida;sonda\n1;1;0\n2;0;1\n", encoding="utf-8")
+    monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path),
+                                      "--seuil", "-1"])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "Traceback" not in err
+    assert not (tmp_path / "simi" / "manifesto_simi.json").exists()
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_with_edge_betweenness_records_option_and_warning(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-19 O json registra o edge betweenness, também no aviso sem igraph."""
+    # Act
+    comparison = _read_comparison(_run(
+        run_simi, monkeypatch, tmp_path, "--comunidades", "edge_betweenness"))
+
+    # Assert
+    assert comparison["comunidades"] == "edge_betweenness"
+    assert "edge betweenness" in comparison["community_warning"]
+
+
+def test_main_with_edge_betweenness_detects_communities(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-19 Com o igraph, o edge betweenness dá a partição e a modularidade."""
+    # Arrange
+    pytest.importorskip("igraph")
+
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path,
+                "--comunidades", "edge_betweenness")
+
+    # Assert
+    comparison = _read_comparison(simi)
+    nodes = pd.read_csv(simi / "simi_nodes.csv", sep=";")
+    assert comparison["community_algorithm"] == "edge_betweenness"
+    assert comparison["community_modularity"] is not None
+    assert comparison["community_stability"] is None
+    assert nodes["comunidade"].notna().all()
+
+
+@pytest.mark.parametrize(
+    ("opcao", "valor"),
+    [("--grafo", "estrela"), ("--comunidades", "walktrap"), ("--seuil", "nan"),
+     ("--seuil", "alto")],
+)
+def test_main_with_invalid_option_value_stops_at_argparse(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], opcao: str, valor: str,
+) -> None:
+    """RN-19 RNF-08 Valor fora das opções para no argparse, com código 2."""
+    # Arrange
+    monkeypatch.setattr(sys, "argv", [
+        "run_simi.py", "--prepared", str(tmp_path / "nao_existe"), opcao, valor,
+    ])
+
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        run_simi.main()
+
+    # Assert
+    err = capsys.readouterr().err
+    assert stop.value.code == 2
+    assert opcao in err
+    assert "Traceback" not in err

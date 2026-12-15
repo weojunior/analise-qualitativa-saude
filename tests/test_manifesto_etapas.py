@@ -1,4 +1,4 @@
-# Requisitos: RNF-06
+# Requisitos: RN-19, RNF-06
 """Testes do manifesto gravado por cada etapa (run_*.py).
 
 A preparação (fixture ``base`` do ``conftest.py``) roda uma vez sobre o
@@ -112,8 +112,26 @@ def test_simi_grava_o_manifesto(
                     "--top", "20", "--layout", "spring")
 
     assert codigo == 0
+    dados = _conferir(preparada / "simi" / "manifesto_simi.json", "simi",
+                      {"top": 20, "layout": "spring", "index": "cooccurrence"})
+    # RN-19: com os padrões, as opções de seleção não entram (hash igual)
+    assert not {"grafo", "comunidades", "seuil"} & set(dados["parametros"])
+
+
+def test_simi_grava_no_manifesto_as_opcoes_fora_do_padrao(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-19 Grafo, comunidades e limiar fora do padrão entram no manifesto."""
+    # Act
+    codigo = _rodar(run_simi, monkeypatch, "--prepared", str(preparada),
+                    "--top", "20", "--layout", "spring", "--grafo", "completo",
+                    "--comunidades", "edge_betweenness", "--seuil", "0")
+
+    # Assert
+    assert codigo == 0
     _conferir(preparada / "simi" / "manifesto_simi.json", "simi",
-              {"top": 20, "layout": "spring", "index": "cooccurrence"})
+              {"grafo": "completo", "comunidades": "edge_betweenness",
+               "seuil": 0.0})
 
 
 def test_lda_grava_o_manifesto(
