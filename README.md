@@ -1183,8 +1183,9 @@ O arquivo:
 | `extras/corpus_colorido.html` | Corpus colorido por classe, com o texto do corpus. Fora do Git. |
 | `extras/manifesto_extras_corpus_colorido.json` | Manifesto da chamada, sem texto do corpus. |
 
-O console mostra só o caminho, o total de UCEs e a contagem por selo, nunca o
-texto de uma UCE, e repete o aviso de que o arquivo não deve ser versionado.
+O console mostra só o caminho, o total de UCEs e a contagem por selo (Sem
+classe e Fora da matriz aparecem mesmo com zero), nunca o texto de uma UCE, e
+repete o aviso de que o arquivo não deve ser versionado.
 Sem o `chd/chd_classes.csv` (CHD não rodada), a entrada para com "ERRO: ..." e
 código 2 antes de gravar. Sem o `chd/rotulos_classes.csv`, segue com um
 `>>> AVISO`, e a legenda mostra "sem rótulo sugerido".
