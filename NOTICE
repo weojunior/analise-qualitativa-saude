@@ -38,5 +38,15 @@ Rafael Cardoso Sampaio e equipe, GNU GPL v3). Nenhum desses códigos é
 redistribuído aqui, salvo as funções make.a, make.bin e binom.sim do simi.R,
 reproduzidas com crédito em r/simi_indices_reference.R para gerar o fixture.
 
+Rótulo sugerido das classes da CHD
+O labiialex_pipeline/rotulos.py reescreve a ideia do rótulo de classe pelas
+formas de maior qui-quadrado de src/analysis/chd_labels.py do labiia_lex
+1.20.1 (Prof. Rafael Cardoso Sampaio e equipe, GNU GPL v3). O código não é
+copiado: o rótulo parte do perfil da CHD deste pipeline, com filtro próprio.
+O r/chd_perfil_reference.R chama a função new.build.prof do
+Rscripts/chdfunct.R do IRaMuTeQ 0.8 alpha 7 (Pierre Ratinaud, GNU GPL) e
+repete o cálculo dela, com crédito e linha de origem, para gerar o fixture. O
+chdfunct.R não é redistribuído aqui.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

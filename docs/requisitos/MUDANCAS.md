@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.15, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-1: rótulo de classe pelos termos de maior qui-quadrado.
+Criados: RN-26 (rótulo sugerido das classes da CHD). Alterados: nenhum. Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_all.py` não muda, e o `run_chd.py` que ele chama passa a gravar o `chd/rotulos_classes.csv`.
+- Estados: nenhum.
+- Telas: o console do `run_chd.py` ganha um `>>> AVISO` por classe sem forma positiva que entre no rótulo. Sem opção nova na linha de comando. O `report.html` ganha, na seção da CHD e antes das palavras características, a tabela "Rótulos sugeridos das classes" com a nota de que o rótulo é sugestão a revisar.
+- Dados: a pasta `chd/` ganha o `rotulos_classes.csv` (`classe;n_uce;rotulo;termos`). O `characteristic_terms.csv`, o `chd_classes.csv`, o `typical_segments.csv`, o dendrograma e o `comparison.json` não mudam, e o cálculo do qui-quadrado e o corte de 3,84 ficam como estavam. O `report.html` muda pela tabela nova.
+- Testes: `tests/test_reinert.py` compara o qui-quadrado, o sinal e as contagens do perfil com o fixture `tests/fixtures/chd_perfil`, gerado pelo `new.build.prof` do IRaMuTeQ 0.8a7, sem R. `tests/test_rotulos.py` cobre o filtro, a ordem, o desempate em NFC, os limites de 3 e 10 formas, a classe sem rótulo, a classe 0 e a `ChdError` de classe sem contagem. `tests/test_run_chd.py` cobre o arquivo com e sem divisão e o aviso. `tests/test_report.py` cobre a tabela.
+- IA: nenhum.
+- Requisitos vizinhos: RN-03 (o rótulo lê o perfil da CHD sem mudá-lo). RNF-01 (o rótulo não sorteia e o desempate é fixo). RNF-03 (a referência é o `chdfunct.R` do oficial, externo ao código do pipeline).
+Diagramas refeitos: arquitetura (`rotulos.py` com RN-26).
+
 ## v1.14, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 3, item B3-5: redes de bigramas e trigramas com índice de associação.
 Criados: RN-25 (rede de n-gramas com PMI e G2). Alterados: RNF-08 (rede de n-gramas com `--n` fora de 2 e 3 ou com `--indice g2` em trigramas entra entre os erros esperados). Substituídos: nenhum.

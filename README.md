@@ -295,6 +295,8 @@ Na CHD (`run_chd.py`):
 - `--stability` estima a estabilidade das classes por subamostragem. A UCE na
   classe 0 fica fora dos pares comparados, na referência e na subamostra em que
   saiu da classificação.
+- Grava `rotulos_classes.csv`, com um rótulo sugerido para cada classe pelas
+  formas de maior qui-quadrado (ver "Rótulo sugerido das classes (Parte 2)").
 - Gera `typical_segments.csv` (trechos reais mais representativos de cada classe) e
   **avisos** (classes pequenas, qui-quadrado com célula esperada <5, classe que não
   pôde ser dividida, UCEs que saíram da classificação).
@@ -527,6 +529,42 @@ O bloco `selecao` tem `modo`, `n_uce_total`, `classificadas`, `percentual`,
 `mincl_automatico` e os tamanhos das classes da fase 1 (`classes_fase1`). A
 UCE fora por falta de forma é a que a matriz descarta ou a que fica sem forma
 num subconjunto da CHD.
+
+## Rótulo sugerido das classes (Parte 2)
+
+O IRaMuTeQ 0.8a7 não dá nome às classes. O `run_chd.py` grava
+`chd/rotulos_classes.csv` com uma sugestão de rótulo por classe, definição
+própria do projeto a partir da ideia do `chd_labels.py` do labiia_lex 1.20.1.
+O rótulo é ponto de partida para o pesquisador, que lê as palavras
+características e os segmentos típicos antes de dar nome à classe.
+
+A regra usa o perfil que a CHD já calcula, sem conta nova:
+
+1. Entram as formas de sinal `+` do `characteristic_terms.csv` (qui-quadrado
+   a partir de 3,84).
+2. Saem a forma que começa ou termina com sublinhado, que é marcador do corpus
+   (`_ctx`, `anon_`), e a forma só de dígitos (`2024`). Forma com sublinhado no
+   meio, como `plano_saúde`, fica. Não há filtro de stopwords, porque as
+   formas da matriz já são as ativas.
+3. As formas seguem a ordem de qui-quadrado decrescente. No empate, vale a
+   ordem alfabética da forma em NFC.
+4. O `rotulo` junta as 3 primeiras com " / ", e `termos` junta as 10
+   primeiras com ", ".
+
+O arquivo usa `;` como separador, UTF-8 e as colunas `classe;n_uce;rotulo;termos`,
+com uma linha por classe a partir da 1, em ordem crescente. O `n_uce` é a
+contagem da classe no `chd_classes.csv`, e a classe 0 fica fora. A classe sem
+forma positiva que passe no filtro recebe rótulo vazio, e o console avisa com
+`>>> AVISO`. Sem divisão da CHD, o arquivo sai só com o cabeçalho, como o
+`characteristic_terms.csv`. O `report.html` mostra a tabela na seção da CHD,
+antes das palavras características. O `characteristic_terms.csv`, o
+`chd_classes.csv`, o dendrograma e o `comparison.json` não mudam.
+
+O qui-quadrado e o sinal do perfil são iguais aos do `new.build.prof` do
+`chdfunct.R` do IRaMuTeQ 0.8a7, com tolerância de 1e-10, para toda forma acima
+de 3,84 que o pipeline lista (`tests/fixtures/chd_perfil`, R 4.4.3). O oficial
+lista também, no antiperfil, as formas ausentes da classe, que o pipeline
+deixa fora. O oficial usa corte 2 (`lim = 2`), e o pipeline segue com 3,84.
 
 ## Índices de associação da similitude (Parte 4)
 
@@ -1433,6 +1471,9 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
   `find.terminales` do `CHD.R`, com 9 divisões, no corpus sintético e na
   matriz aleatória. Com `nbcl_p1 = K` e `mincl = 1`, a seleção dá a CHD do
   modo `k` de 2 a 6 classes.
+- Perfil das classes da CHD: qui-quadrado e sinal iguais aos do
+  `new.build.prof` do IRaMuTeQ 0.8a7, com tolerância de 1e-10, nas formas
+  acima de 3,84 (`tests/fixtures/chd_perfil`).
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.

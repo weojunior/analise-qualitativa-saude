@@ -88,6 +88,10 @@ STABILITY_DECIMALS = 2
 #: Formas de maior intermediação no relatório e casas decimais do valor.
 MAX_BETWEENNESS_FORMS = 5
 BETWEENNESS_DECIMALS = 4
+#: Nota da tabela de rótulos da CHD (definição própria, RN-26).
+CLASS_LABELS_NOTE = ("Sugestão automática pelas formas de sinal + de maior "
+                     "qui-quadrado de cada classe, sem marcadores nem números. "
+                     "Revise antes de dar nome à classe.")
 #: O que o modo do KWIC acrescenta ao título da seção (o lema é o padrão).
 KWIC_MODE_LABELS = {"lemma": "", "exact": " (forma exata)"}
 
@@ -390,6 +394,26 @@ def _selection_line(selection: dict, n_classes: object) -> str:
     return f"{selection['n_classes_pedido']} classes pedidas. {classified}"
 
 
+def _class_labels(path: Path) -> str:
+    """Tabela do ``rotulos_classes.csv``, com o rótulo vazio em branco.
+
+    Args:
+        path: caminho do ``chd/rotulos_classes.csv``.
+
+    Returns:
+        O título, a nota e a tabela, ou vazio quando o arquivo não existe.
+    """
+    if not path.exists():
+        return ""
+    # Texto puro: rótulo vazio fica vazio, e forma como "na" não vira NaN.
+    frame = pd.read_csv(path, sep=";", dtype=str, keep_default_na=False,
+                        encoding="utf-8")
+    table = (frame.to_html(index=False, border=0) if not frame.empty
+             else f"<p class='muted'>{EMPTY_TABLE_MSG}</p>")
+    return ("<h3>Rótulos sugeridos das classes</h3>"
+            f"<p class='muted'>{CLASS_LABELS_NOTE}</p>{table}")
+
+
 def build_report(out_dir: Path) -> Path:
     out_dir = Path(out_dir)
     parts: list[str] = ["<html><head><meta charset='utf-8'>",
@@ -449,6 +473,7 @@ def build_report(out_dir: Path) -> Path:
         if (chd / "dendrogram.png").exists():
             parts.append("<h3>Dendrograma da CHD</h3>")
             parts.append(_img(chd / "dendrogram.png", "árvore de divisões"))
+        parts.append(_class_labels(chd / "rotulos_classes.csv"))
         parts.append("<h3>Palavras características</h3>")
         parts.append(_table(chd / "characteristic_terms.csv", maxrows=60))
         parts.append("<h3>Segmentos típicos</h3>")
