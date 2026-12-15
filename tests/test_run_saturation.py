@@ -651,6 +651,42 @@ def test_main_records_the_chd_error_of_the_failed_step(
     assert any(re.search(r"\b5\b", line) for line in avisos)
 
 
+def _rows_com_falha(n: int, falha: int) -> list[dict]:
+    """``n`` passos com Rand e Jaccard 0,90, e a CHD falha no passo ``falha``.
+
+    O passo da falha fica sem valor, e o seguinte também, porque compara com
+    a partição vazia do passo que falhou.
+    """
+    sem_valor = {1, falha, falha + 1}
+    valores = [NAN if k in sem_valor else 0.90 for k in range(1, n + 1)]
+    rows = _breakdown_rows(new=[NAN] + [0.02] * (n - 1), ari=valores,
+                           jac=list(valores))
+    for row in rows:
+        row["chd_erro"] = "falha simulada" if row["k"] == falha else ""
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("falha", "esperado"),
+    [(3, 5), (8, None), (1, 3)],
+    ids=["recupera-em-k-mais-2", "ultimo-passo", "primeiro-passo"],
+)
+def test_saturation_breakdown_after_a_failed_step(
+    falha: int, esperado: int | None,
+) -> None:
+    """RN-13 A sustentação recomeça depois da falha, nunca no passo dela."""
+    # Arrange
+    rows = _rows_com_falha(8, falha)
+
+    # Act
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert result["estrutural"] == esperado
+    assert result["combinada"] == esperado
+    assert result["vocabulario"] == 2
+
+
 def test_saturation_breakdown_a_failed_step_keeps_the_vocabulary_criterion() -> None:
     # Arrange: a CHD falhou no passo 3, e o vocabulário não depende dela
     rows = _breakdown_rows(
