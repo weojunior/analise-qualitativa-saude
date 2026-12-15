@@ -581,3 +581,78 @@ def test_top_form_indices_tie_at_cut_follows_numpy_sort_without_fixed_rule() -> 
     assert len(selected) == 10
     assert {0, 1, 2} <= set(selected.tolist())
     assert selected.tolist() == sorted(selected.tolist())
+
+
+#: Casos do fixture que partem de uma matriz de índice, sem limiar.
+DO_SIMI_CASES = ["cooc15_arvore", "cooc00_completo", "cooc26_completo",
+                 "jacc20_arvore", "jacc26_arvore", "jacc04_completo",
+                 "jacc28_completo"]
+
+
+def _read_do_simi_case(case: str) -> tuple[pd.Series, pd.DataFrame]:
+    """Linha do caso em ds_casos.csv e a matriz do índice, com as formas."""
+    cases = pd.read_csv(EB_FIXTURE_DIR / "ds_casos.csv", sep=";")
+    row = cases.loc[cases["caso"] == case].iloc[0]
+    matrix = pd.read_csv(EB_FIXTURE_DIR / f"mat_{row['matriz']}.csv", sep=";",
+                         index_col=0)
+    return row, matrix
+
+
+def _r_edge_set(case: str) -> set[frozenset[str]]:
+    """Arestas do g.toplot do R para o caso, como pares de formas."""
+    edges = pd.read_csv(EB_FIXTURE_DIR / f"ds_{case}_arestas.csv", sep=";")
+    return {frozenset(pair) for pair in zip(edges["forma_i"], edges["forma_j"])}
+
+
+@pytest.mark.parametrize("case", DO_SIMI_CASES)
+def test_edge_betweenness_from_index_matrix_matches_do_simi_in_r(case: str) -> None:
+    """RN-19 Edge betweenness igual ao do do.simi no R, a partir da matriz.
+
+    O R monta o grafo com graph.adjacency(mode = "lower"), e a ordem das
+    arestas decide o desempate da intermediação.
+    """
+    # Arrange
+    pytest.importorskip("igraph")
+    row, matrix = _read_do_simi_case(case)
+    forms = list(matrix.columns)
+    partition = pd.read_csv(EB_FIXTURE_DIR / f"ds_{case}_particao.csv", sep=";")
+
+    # Act
+    selection = similitude.select_graph(matrix.to_numpy(float), row["grafo"], None)
+    kept = selection.kept
+    detection = similitude.detect_communities(
+        len(kept.nodes), similitude.community_edges(kept, "edge_betweenness"),
+        "edge_betweenness")
+
+    # Assert: mesmo grafo (a árvore não tem empate de peso nestes casos) e
+    # mesma partição, com os rótulos renumerados pela ordem das formas
+    assert {frozenset((forms[i], forms[j])) for i, j, _ in kept.edges} == (
+        _r_edge_set(case))
+    assert [forms[k] for k in kept.nodes] == partition["forma"].tolist()
+    assert tuple(detection.membership.tolist()) == similitude._canonical_labels(
+        partition["comunidade"].tolist())
+
+
+def test_edge_order_like_r_follows_lower_triangle_by_column() -> None:
+    """RN-19 A ordem do graph.adjacency(mode = "lower") vai pela forma maior."""
+    # Act
+    ordered = similitude.edge_order_like_r(
+        [(0, 3, 1.0), (2, 1, 2.0), (0, 1, 3.0), (0, 2, 4.0)])
+
+    # Assert
+    assert ordered == [(0, 1, 3.0), (0, 2, 4.0), (1, 2, 2.0), (0, 3, 1.0)]
+
+
+def test_community_edges_keeps_louvain_order_and_sorts_edge_betweenness() -> None:
+    """RN-19 Só o edge betweenness recebe a ordem do R; o Louvain fica igual."""
+    # Arrange
+    kept = similitude.ThresholdResult(
+        [(1, 3, 1.0), (0, 3, 2.0), (0, 1, 3.0)], [0, 1, 3], ignored=False)
+
+    # Act
+    louvain = similitude.community_edges(kept, "louvain")
+    edge_betweenness = similitude.community_edges(kept, "edge_betweenness")
+
+    # Assert: formas renumeradas 0, 1, 2
+    assert louvain == [(1, 2, 1.0), (0, 2, 2.0), (0, 1, 3.0)]
+    assert edge_betweenness == [(0, 1, 3.0), (0, 2, 2.0), (1, 2, 1.0)]

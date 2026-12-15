@@ -555,18 +555,10 @@ def build_similitude(
     tabela = similitude_indices.tabela_2x2(cooc, frequency, n_uce)
     cru = similitude_indices.indice_cru(index, tabela)
     sim = similitude_indices.finalizar_matriz(cru)
-    tree, edges = graph_edges(sim, grafo)
-    maximum = float(sim.max()) if sim.size else 0.0
-    kept = apply_threshold(len(forms), edges, seuil, maximum)
-    if not kept.nodes:
-        raise SimilitudeError(
-            f"o limiar {seuil} não deixa nenhuma forma no grafo; "
-            "nenhum par tem índice positivo acima dele")
-    position = {node: k for k, node in enumerate(kept.nodes)}
+    selection = select_graph(sim, grafo, seuil)
+    tree, kept, maximum = selection.tree, selection.kept, selection.maximum
     detection = detect_communities(
-        len(kept.nodes),
-        [(position[i], position[j], w) for i, j, w in kept.edges],
-        comunidades)
+        len(kept.nodes), community_edges(kept, comunidades), comunidades)
     return SimilitudeGraph(
         forms=forms, frequency=frequency, cooccurrence=cooc, similarity=sim,
         mst_edges=tree,
@@ -581,6 +573,86 @@ def build_similitude(
                 seuil=seuil, maximum=round(maximum, SEUIL_WARNING_DECIMALS))
             if kept.ignored else None),
     )
+
+
+@dataclass
+class GraphSelection:
+    """Grafo escolhido a partir da matriz do índice, antes das comunidades."""
+
+    tree: list[tuple[int, int, float]]   # árvore máxima inteira
+    kept: ThresholdResult                # grafo escolhido depois do limiar
+    maximum: float                       # maior valor da matriz do índice
+
+
+def select_graph(
+    similarity: np.ndarray, grafo: str, seuil: float | None,
+) -> GraphSelection:
+    """Árvore ou grafo completo, com o limiar, a partir da matriz do índice.
+
+    Args:
+        similarity: matriz forma x forma do índice, já finalizada.
+        grafo: ``"arvore"`` ou ``"completo"``.
+        seuil: limiar de aresta; None desliga.
+
+    Returns:
+        A árvore máxima inteira, o grafo escolhido depois do limiar e o maior
+        valor da matriz.
+
+    Raises:
+        SimilitudeError: tipo de grafo desconhecido ou limiar que não deixa
+            nenhuma forma no grafo.
+    """
+    tree, edges = graph_edges(similarity, grafo)
+    maximum = float(similarity.max()) if similarity.size else 0.0
+    kept = apply_threshold(len(similarity), edges, seuil, maximum)
+    if not kept.nodes:
+        raise SimilitudeError(
+            f"o limiar {seuil} não deixa nenhuma forma no grafo; "
+            "nenhum par tem índice positivo acima dele")
+    return GraphSelection(tree=tree, kept=kept, maximum=maximum)
+
+
+def community_edges(
+    kept: ThresholdResult, algorithm: str,
+) -> list[tuple[int, int, float]]:
+    """Arestas do grafo depois do limiar, renumeradas para a detecção.
+
+    No edge betweenness a ordem das arestas decide o desempate da
+    intermediação, e elas vão na ordem do ``g.toplot`` do oficial
+    (``edge_order_like_r``). No Louvain a ordem fica a de sempre.
+
+    Args:
+        kept: grafo depois do limiar.
+        algorithm: algoritmo de comunidades.
+
+    Returns:
+        Arestas (i, j, peso) com as formas renumeradas de 0 em diante, na
+        ordem de ``kept.nodes``.
+    """
+    edges = kept.edges
+    if algorithm == EDGE_BETWEENNESS_ALGORITHM:
+        edges = edge_order_like_r(edges)
+    position = {node: k for k, node in enumerate(kept.nodes)}
+    return [(position[i], position[j], w) for i, j, w in edges]
+
+
+def edge_order_like_r(
+    edges: list[tuple[int, int, float]],
+) -> list[tuple[int, int, float]]:
+    """Ordena as arestas como o ``graph.adjacency(mode = "lower")`` do R.
+
+    O R percorre o triângulo inferior por coluna: a aresta entra pela forma de
+    maior índice e, dentro dela, pela de menor índice. O ``mst`` do igraph
+    guarda essa ordem, e o limiar e a retirada de formas também.
+
+    Args:
+        edges: arestas (i, j, peso) em qualquer ordem.
+
+    Returns:
+        As mesmas arestas, com i < j, em ordem de (j, i).
+    """
+    pairs = [(min(i, j), max(i, j), w) for i, j, w in edges]
+    return sorted(pairs, key=lambda e: (e[1], e[0]))
 
 
 def _spread_communities(
