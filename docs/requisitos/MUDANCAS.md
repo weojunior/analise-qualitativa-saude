@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.7, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-C: saturação lexical (defeitos D5 a D9).
+Criados: RN-13. Alterados: RNF-06 (os rótulos do `--ordem` entram no manifesto só como quantidade e SHA-256). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não chama a saturação.
+- Estados: nenhum.
+- Telas: o console da saturação diz "após k grupos acumulados (último: <rótulo>)", deixa de chamar a ordem de cronológica, ganha as linhas `>>> AVISO` da variável ausente, das sementes ausentes (fora da matriz e abaixo do `--min-freq`) e da falha da CHD, e só cita a temática com `--thematic-k`. A figura chama a linha verde de "saturação estrutural (k grupos acumulados)" (ou "saturação combinada", quando só ela foi atingida) e só desenha a linha da temática com `--thematic-k`. O `report.html` não mostra a saturação e não muda.
+- Dados: a ordem dos passos passa a ser a natural pelos números do rótulo. O `saturation_summary.json` troca `saturacao_lexical_cronologica` por `saturacao_estrutural` e `saturacao_combinada`, ganha `ordem_dos_grupos`, grava `null` em `saturacao_tematica_declarada` sem `--thematic-k` e grava `{}` nos dois campos de cobertura sem `--categorias`. A tabela ganha a coluna `chd_erro` e só tem colunas `cat_` com `--categorias`. No `corpus_synth` (variável `grupo` ausente, 12 documentos como grupos, ordem igual à anterior), os critérios não mudam: vocabulário em 10, Rand, Jaccard, estrutural e combinada em 12, e 6 de 10 ordens aleatórias saturam (mediana 10, de 7 a 12). Com as sementes antigas passadas por `--categorias`, a cobertura e a tabela ficam iguais às de antes, mais a coluna `chd_erro`. Um passo com falha da CHD, que antes contava como critério cumprido, agora quebra a sustentação.
+- Testes: `tests/test_run_saturation.py` cobre RN-13, e os 15 xfail de D5 a D9 saíram. `tests/test_manifesto_etapas.py` cobre o arquivo de categorias e o `--ordem` no manifesto (RNF-06). `tests/test_preprocess.py` cobre o leitor de pares que os sinônimos e as categorias passam a dividir.
+- IA: nenhum.
+- Requisitos vizinhos: RNF-06 (o arquivo de `--categorias` entra no manifesto por nome e hash, sem caminho, como os demais arquivos de configuração, e o `--ordem` só como quantidade e hash). RN-10 (rótulo de grupo pode ser nome de documento ou de pessoa). RN-03 (a CHD de cada passo é a mesma, só a falha dela passa a ser registrada). RNF-01 (as ordens aleatórias seguem com semente fixa). RNF-08 (`--ordem` inválida, variável sem grupo válido, `--thematic-k` acima do número de grupos e arquivo de categorias inválido terminam com "ERRO: ..." e código 2).
+Diagramas refeitos: arquitetura (`run_saturation.py` com RN-13).
+
 ## v1.6, 2026-12-14
 Origem: especificação 1.0.0, seção 4, Bloco 2, item B2-B: robustez das saídas (defeitos D2, D3, D11, D14 a D19, D21, D22 e D23).
 Criados: RNF-07, RNF-08. Alterados: RN-11, RNF-05. Substituídos: nenhum.

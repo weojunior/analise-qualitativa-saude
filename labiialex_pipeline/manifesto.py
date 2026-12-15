@@ -74,12 +74,14 @@ MODELO_EXPRESSAO = "expression_{lang}.txt"
 #: os arquivos que eles apontam entram como nome e hash.
 PARAMETROS_DE_CAMINHO = frozenset({
     "corpus", "out", "prepared", "dictionaries", "stopwords", "synonyms",
-    "expressions", "rscripts", "lexicon",
+    "expressions", "rscripts", "lexicon", "categorias",
 })
 
-#: Parâmetros que listam rótulos de falante, que podem ser nome de pessoa. Entram
-#: no manifesto só como quantidade e SHA-256 da lista (RN-10).
-PARAMETROS_DE_ROTULOS = frozenset({"drop_speakers"})
+#: Parâmetros que listam rótulos de falante ou de grupo (``--ordem`` da
+#: saturação, que pode trazer nome de documento ou de participante). Podem ser
+#: nome de pessoa e entram no manifesto só como quantidade e SHA-256 da lista
+#: (RN-10).
+PARAMETROS_DE_ROTULOS = frozenset({"drop_speakers", "ordem"})
 SEPARADOR_DE_LISTA = ","
 
 #: Pacotes Python do manifesto e os nomes de distribuição que os instalam.

@@ -24,6 +24,7 @@ package "Etapas run_*.py" {
   [run_labbe.py] as labbe
   [run_lda.py] as lda
   [run_emotions.py\nrun_extras.py\nrun_kwic.py] as outras
+  [run_saturation.py\nRN-13\nfora do run_all] as sat
 }
 
 package "labiialex_pipeline/ (Python 3.12, P-01)" {
@@ -90,6 +91,7 @@ lda --> rlda
 labbe --> labbepy
 outras --> demais
 outras --> emo
+sat --> reinert
 outras --> remo
 emo --> tok
 
@@ -100,6 +102,7 @@ simi --> saidas
 labbe --> saidas
 lda --> saidas
 outras --> saidas
+sat --> saidas
 saidas --> relatorio
 
 runall --> manif
@@ -110,6 +113,7 @@ simi --> manif
 labbe --> manif
 lda --> manif
 outras --> manif
+sat --> manif
 manif --> manifestos
 checagem --> manif
 manifestos --> relatorio
