@@ -500,16 +500,16 @@ def test_main_with_binomial_z_warns_about_low_expected_pairs(
 
 
 @pytest.mark.usefixtures("without_igraph")
-def test_main_top_breaks_frequency_tie_by_column_order(
+def test_main_top_keeps_most_frequent_forms(
     run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """RN-19 O --top corta pela frequência; dieta e febre empatam, e fica dieta."""
+    """RN-19 O --top 2 fica com comida e sonda (3 UCEs), sem empate no corte."""
     # Act
-    simi = _run(run_simi, monkeypatch, tmp_path, "--top", "3")
+    simi = _run(run_simi, monkeypatch, tmp_path, "--top", "2")
 
     # Assert
     nodes = pd.read_csv(simi / "simi_nodes.csv", sep=";")
-    assert nodes["forma"].tolist() == ["comida", "sonda", "dieta"]
+    assert nodes["forma"].tolist() == ["comida", "sonda"]
 
 
 #: Chaves das opções de seleção no simi_comparison.json (só fora do padrão).

@@ -8,8 +8,8 @@ Uso:
 
     --index aceita os índices de labiialex_pipeline/similitude_indices.py
     (INDICES). Nome desconhecido sai com "ERRO: ..." e código 2.
-    --top é o número máximo de formas: as mais frequentes, e no empate a de
-    coluna anterior na DTM (ordem alfabética).
+    --top é o número máximo de formas: as mais frequentes. No empate na
+    fronteira do corte, a escolha segue o argsort do numpy, sem regra fixa.
     --grafo completo leva todo par de índice positivo; o padrão é a árvore.
     --comunidades edge_betweenness segue o padrão da interface do IRaMuTeQ;
     o padrão daqui é o Louvain (RN-07).

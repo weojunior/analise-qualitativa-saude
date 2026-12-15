@@ -668,7 +668,7 @@ do `--top`.
 
 | Opção | Padrão | O que faz |
 | --- | --- | --- |
-| `--top N` | 60 (80 no `run_all.py`) | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate do corte entra a forma de coluna anterior na DTM, que está em ordem alfabética. |
+| `--top N` | 60 (80 no `run_all.py`) | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate na fronteira do corte, a escolha segue a ordenação do numpy, sem regra fixa (ver abaixo). |
 | `--grafo {arvore,completo}` | `arvore` | `arvore` liga as formas pela árvore máxima. `completo` liga todo par de índice positivo, como o `max.tree = FALSE` do IRaMuTeQ. |
 | `--comunidades {louvain,edge_betweenness}` | `louvain` | Algoritmo das comunidades. O `edge_betweenness` é o padrão da interface do IRaMuTeQ (`guifunct.py`, linha 398). O Louvain segue como padrão daqui (RN-07). |
 | `--seuil X` | desligado | Limiar de aresta. Tira as arestas de peso menor ou igual a X e as formas que ficam sem aresta. |
@@ -682,11 +682,18 @@ json, as chaves são `grafo`, `comunidades`, `seuil`, `seuil_warning` e
 
 ### Desempate do `--top`
 
-A ordenação é estável. Antes deste ajuste o corte
-usava uma ordenação sem regra fixa no empate, e com mais de 16 formas empatadas
-a escolha mudava com o tamanho do vetor. No `corpus_synth` (39 formas, `--top`
-60 ou 80) nada muda. Num corpus com empate na fronteira do corte, a forma
-escolhida pode ser outra que a de rodadas anteriores.
+O corte usa o `argsort` padrão do numpy, invertido, que não é estável. Fora do
+empate o resultado é sempre o das N formas mais frequentes. No empate de
+frequência na fronteira do corte, a forma que entra não segue regra fixa: com
+mais de 16 formas empatadas, a escolha muda com o tamanho do vetor, e pode
+mudar entre versões do numpy e entre processadores. Na mesma máquina e com a
+mesma versão, duas rodadas dão a mesma escolha.
+
+Proposta pendente para o Dr. Wilson: trocar por ordenação estável, em que no
+empate entra a forma de coluna anterior na DTM (ordem alfabética). A troca
+foi feita e desfeita no B3-2, porque mudou a pasta `simi/` do corpus do estudo
+preparado com `config_med/stopwords.txt` e `config_med/synonyms.csv` (o corte
+passou a pegar outras formas). No `corpus_synth` (39 formas) ela não muda nada.
 
 ### Grafo completo
 

@@ -549,15 +549,14 @@ def test_edge_betweenness_partition_matches_r_fixture(name: str) -> None:
 
 
 @pytest.mark.parametrize(("frequency", "top", "expected"), [
-    ([3, 5, 5, 1, 5, 2], 2, [1, 2]),
     ([3, 5, 5, 1, 5, 2], 4, [0, 1, 2, 4]),
-    ([2, 2, 2, 2], 3, [0, 1, 2]),
+    ([3, 5, 5, 1, 5, 2], 3, [1, 2, 4]),
     ([1, 4, 2], 10, [0, 1, 2]),
-], ids=["empate_no_corte", "corte_sem_empate", "tudo_empatado", "top_maior"])
-def test_top_form_indices_keeps_most_frequent_and_breaks_ties_by_column(
+], ids=["corte_sem_empate", "empatadas_todas_dentro", "top_maior"])
+def test_top_form_indices_keeps_most_frequent_without_tie_at_cut(
     frequency: list[int], top: int, expected: list[int],
 ) -> None:
-    """RN-19 O --top fica com as mais frequentes; no empate, a coluna anterior."""
+    """RN-19 Sem empate no corte, o --top fica com as N mais frequentes."""
     # Act
     selected = similitude.top_form_indices(np.array(frequency), top)
 
@@ -565,13 +564,20 @@ def test_top_form_indices_keeps_most_frequent_and_breaks_ties_by_column(
     assert selected.tolist() == expected
 
 
-def test_top_form_indices_ignores_array_size_in_tie_break() -> None:
-    """RN-19 O desempate não muda com o tamanho do vetor (ordenação estável)."""
-    # Arrange: 300 formas empatadas em 1 e as 3 primeiras com 2
+def test_top_form_indices_tie_at_cut_follows_numpy_sort_without_fixed_rule() -> None:
+    """RN-19 No empate do corte, a escolha segue o argsort do numpy, sem regra.
+
+    O teste não fixa quais formas empatadas entram, só que as mais frequentes
+    entram todas e que o total é o do --top. A regra estável é proposta
+    pendente (README, seção Opções de seleção da similitude).
+    """
+    # Arrange: 3 formas com 2 UCEs e 300 empatadas com 1
     frequency = np.array([2, 2, 2] + [1] * 300)
 
     # Act
     selected = similitude.top_form_indices(frequency, 10)
 
     # Assert
-    assert selected.tolist() == list(range(10))
+    assert len(selected) == 10
+    assert {0, 1, 2} <= set(selected.tolist())
+    assert selected.tolist() == sorted(selected.tolist())

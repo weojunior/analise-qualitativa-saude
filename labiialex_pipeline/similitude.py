@@ -180,12 +180,14 @@ def cooccurrence_matrix(binary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def top_form_indices(frequency: np.ndarray, top: int) -> np.ndarray:
-    """Formas do ``--top``: as mais frequentes, com desempate pela coluna.
+    """Formas do ``--top``: as mais frequentes, como antes do B3-2.
 
-    A ordenação é estável: entre formas de mesma frequência fica a de coluna
-    anterior na DTM, que está em ordem alfabética (``matrix.build_dtm``). A
-    versão anterior (``argsort`` invertido sem ordenação estável) não seguia
-    regra fixa no empate do corte.
+    Usa o ``argsort`` padrão do numpy (não estável), invertido, como o
+    ``run_simi.py`` sempre fez. No empate de frequência na fronteira do corte,
+    a forma escolhida depende da ordenação do numpy e não segue regra fixa
+    (pode mudar com o tamanho do vetor). A ordenação estável, com desempate
+    pela coluna anterior, mudou o corpus do estudo e ficou como proposta
+    pendente para o Dr. Wilson.
 
     Args:
         frequency: número de UCEs de cada forma, na ordem das colunas.
@@ -194,8 +196,9 @@ def top_form_indices(frequency: np.ndarray, top: int) -> np.ndarray:
     Returns:
         Índices das formas escolhidas, em ordem crescente.
     """
-    order = np.argsort(-np.asarray(frequency), kind="stable")
-    return np.sort(order[: min(top, len(order))])
+    frequency = np.asarray(frequency)
+    order = np.argsort(frequency)[::-1][: min(top, len(frequency))]
+    return np.sort(order)
 
 
 def association_matrix(
