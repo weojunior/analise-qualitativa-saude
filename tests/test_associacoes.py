@@ -10,6 +10,7 @@ verossimilhança.
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -209,6 +210,60 @@ def test_selecionar_associacoes_keeps_both_signs() -> None:
 
     # Assert
     assert {a.sinal for a in selecionadas} == {"+", "-"}
+
+
+@pytest.mark.parametrize("foco", FOCOS_DO_R)
+def test_selecionar_associacoes_order_does_not_depend_on_column_order(
+    foco: str,
+) -> None:
+    """RN-28 Colunas em ordem inversa dão a mesma ordem, com o desempate."""
+    # Arrange: a matriz do fixture já vem em ordem de ponto de código, e a
+    # ordem inversa obriga a chave de desempate a trabalhar
+    matriz, formas = _matriz()
+    esperada = [a.colocado for a in selecionar_associacoes(
+        associar_foco(matriz, formas, foco), top=30, min_freq=1)]
+
+    # Act
+    invertidas = associar_foco(matriz[:, ::-1], formas[::-1], foco)
+    obtida = [a.colocado for a in selecionar_associacoes(
+        invertidas, top=30, min_freq=1)]
+
+    # Assert
+    assert obtida == esperada
+
+
+def _associacao(colocado: str, sinal: str, g2: float = 1.5) -> Associacao:
+    """Associação montada à mão, só com o que a seleção lê."""
+    return Associacao(
+        foco="foco", colocado=colocado, conjunto=1, n_foco=2, n_colocado=3,
+        n_uce=10, esperado=0.6, g2=g2, sinal=sinal, p_valor=0.2)
+
+
+def test_selecionar_associacoes_tie_ignores_the_sign() -> None:
+    """RN-28 No empate, o colocado de sinal - vem antes quando é menor."""
+    # Arrange: abraço (-) vem antes de zebra (+) em ponto de código
+    associacoes = [_associacao("zebra", "+"), _associacao("abraço", "-")]
+
+    # Act
+    selecionadas = selecionar_associacoes(associacoes, top=30, min_freq=1)
+
+    # Assert
+    assert [(a.colocado, a.sinal) for a in selecionadas] == [
+        ("abraço", "-"), ("zebra", "+")]
+
+
+def test_selecionar_associacoes_tie_compares_collocates_in_nfc() -> None:
+    """RN-28 O desempate compara a forma em NFC, não como veio."""
+    # Arrange: em NFD, ébano começa por "e" (U+0065) e viria antes de farol;
+    # em NFC começa por U+00E9 e vem depois
+    ebano_nfd = unicodedata.normalize("NFD", "ébano")
+    associacoes = [_associacao(ebano_nfd, "+"), _associacao("farol", "+")]
+
+    # Act
+    selecionadas = selecionar_associacoes(associacoes, top=30, min_freq=1)
+
+    # Assert
+    assert [a.colocado for a in selecionadas] == ["farol", ebano_nfd]
 
 
 @pytest.mark.parametrize(
