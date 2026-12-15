@@ -98,8 +98,8 @@ def _simi_options(scmp: dict) -> str:
         scmp: conteúdo do simi_comparison.json.
 
     Returns:
-        Grafo, comunidades e limiar separados por ponto e vírgula, ou texto
-        vazio com os padrões (o json não traz as chaves).
+        Grafo, comunidades e limiar separados por vírgula, ou texto vazio com
+        os padrões (o json não traz as chaves).
     """
     parts = []
     if "grafo" in scmp:
@@ -110,10 +110,10 @@ def _simi_options(scmp: dict) -> str:
         text = f"limiar {_decimal(scmp['seuil'])}"
         removed = scmp.get("seuil_removed_forms") or []
         if removed:
-            text += (f", {len(removed)} formas fora do grafo "
+            text += (f" com {len(removed)} formas fora do grafo "
                      f"({', '.join(removed)})")
         parts.append(text)
-    return "; ".join(parts)
+    return ", ".join(parts)
 
 
 def _percent(value: float) -> str:

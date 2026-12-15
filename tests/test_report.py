@@ -492,8 +492,8 @@ def test_build_report_shows_selection_options(tmp_path: Path) -> None:
     section = _simi_section(tmp_path, SIMI_NODES, comparison)
 
     # Assert
-    assert ("<p class='muted'>Opções da similitude: grafo completo; "
-            "comunidades edge_betweenness; limiar 0,25, 2 formas fora do "
+    assert ("<p class='muted'>Opções da similitude: grafo completo, "
+            "comunidades edge_betweenness, limiar 0,25 com 2 formas fora do "
             "grafo (dieta, febre).</p>") in section
     assert ("<p class='muted'>Edge betweenness: modularidade 0,4279.</p>"
             in section)
