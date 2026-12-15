@@ -40,6 +40,10 @@ Saídas em OUT_DIR/simi/:
                        a data do dia no <meta>; como o PNG, é figura: igual
                        entre rodadas na mesma máquina, sem garantia entre
                        máquinas (compare os CSV e o JSON)
+    simi_centralidades.csv   forma, grau, força, intermediação, proximidade e
+                       autovetor de cada forma do grafo desenhado (RN-23),
+                       como o igraph 2.3.1; proximidade vazia na forma
+                       isolada e intermediação vazia com menos de 3 formas
     simi_sensibilidade.json   sensibilidade das comunidades (RN-21), só quando
                        há comunidades: cada reinício do Louvain (semente,
                        modularidade, comunidades, NMI e ARI contra a partição
@@ -88,6 +92,7 @@ from labiialex_pipeline import (  # noqa: E402
     segment_uces,
 )
 from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline import similitude_centralidades  # noqa: E402
 from labiialex_pipeline import similitude_janela  # noqa: E402
 from labiialex_pipeline import similitude_palavra  # noqa: E402
 from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE, import_prepared  # noqa: E402
@@ -396,6 +401,35 @@ def load_sequences(prepared: Path) -> list[list[str]]:
             for uce in segment_uces(uci, processor, uce_size=uce_size)]
 
 
+def drawn_edges(graph: SimilitudeGraph) -> list[tuple[int, int, float]]:
+    """Arestas do grafo desenhado, com as formas numeradas pela posição.
+
+    Args:
+        graph: resultado da similitude.
+
+    Returns:
+        Arestas (i, j, peso), com i e j na ordem de ``graph.nodes`` (a do
+        simi_nodes.csv), de 0 em diante.
+    """
+    position = {node: k for k, node in enumerate(graph.nodes)}
+    return [(position[i], position[j], w) for i, j, w in graph.edges]
+
+
+def write_centralities(graph: SimilitudeGraph, out_dir: Path) -> None:
+    """Grava as centralidades do grafo desenhado, sem nada no console (RN-23).
+
+    Args:
+        graph: resultado da similitude.
+        out_dir: pasta simi/.
+    """
+    result = similitude_centralidades.calcular_centralidades(
+        len(graph.nodes), drawn_edges(graph))
+    table = similitude_centralidades.tabela_centralidades(
+        [graph.forms[i] for i in graph.nodes], result)
+    table.to_csv(out_dir / similitude_centralidades.ARQUIVO_CENTRALIDADES,
+                 sep=";", index=False, encoding="utf-8")
+
+
 def write_sensitivity(graph: SimilitudeGraph, out_dir: Path) -> None:
     """Grava a sensibilidade das comunidades, sem nada no console (RN-21).
 
@@ -552,6 +586,7 @@ def _executar(args: argparse.Namespace) -> int:
         for i, j, w in graph.edges
     ]
     pd.DataFrame(edge_rows).to_csv(out_dir / "simi_edges.csv", sep=";", index=False, encoding="utf-8")
+    write_centralities(graph, out_dir)
 
     g = build_nx_graph(graph)
     pos, layout_info = compute_positions(graph, g, args.layout)

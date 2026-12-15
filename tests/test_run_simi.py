@@ -1,4 +1,4 @@
-# Requisitos: RN-18, RN-19, RN-20, RN-21, RN-22, RNF-01, RNF-08
+# Requisitos: RN-18, RN-19, RN-20, RN-21, RN-22, RN-23, RNF-01, RNF-08
 """Testes do run_simi.py: comunidades sem o igraph, GEXF do Gephi e layout.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
@@ -1227,3 +1227,67 @@ def test_main_with_window_on_prepared_folder_reads_dictionary(
     assert _read_comparison(preparada / "simi")["janela"] == 3
     assert manifest["parametros"]["janela"] == 3
     assert manifest["dicionario"]["fonte"] == "em uso"
+
+
+# ------------------------------------------------------------ centralidades
+def _read_centralities(simi: Path) -> pd.DataFrame:
+    """Lê o simi_centralidades.csv da rodada."""
+    return pd.read_csv(simi / "simi_centralidades.csv", sep=";",
+                       encoding="utf-8")
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_writes_centralities_of_drawn_graph(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-23 Uma linha por forma do grafo desenhado, grau e força das arestas."""
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path, "--grafo", "completo")
+
+    # Assert
+    centralities = _read_centralities(simi)
+    nodes = pd.read_csv(simi / "simi_nodes.csv", sep=";")
+    edges = pd.read_csv(simi / "simi_edges.csv", sep=";")
+    assert list(centralities.columns) == ["forma", "grau", "forca",
+                                          "intermediacao", "proximidade",
+                                          "autovetor"]
+    assert centralities["forma"].tolist() == nodes["forma"].tolist()
+    for form, degree, strength in zip(centralities["forma"],
+                                      centralities["grau"],
+                                      centralities["forca"]):
+        touching = edges[(edges["forma_i"] == form) | (edges["forma_j"] == form)]
+        assert degree == len(touching), form
+        assert strength == pytest.approx(touching["peso"].sum()), form
+    assert centralities["autovetor"].max() == 1.0
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_centralities_follow_threshold(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-23 As formas que o limiar tira ficam fora das centralidades."""
+    # Act: no grafo completo, o limiar 1 deixa só comida x sonda (2 UCEs)
+    simi = _run(run_simi, monkeypatch, tmp_path, "--grafo", "completo",
+                "--seuil", "1")
+
+    # Assert
+    centralities = _read_centralities(simi)
+    assert centralities["forma"].tolist() == ["comida", "sonda"]
+    assert centralities["intermediacao"].isna().all()   # 2 formas: NaN no igraph
+    assert centralities["proximidade"].tolist() == [1.0, 1.0]
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_centralities_keep_comparison_and_console(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-23 As centralidades não mudam o simi_comparison.json nem o console."""
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert
+    out = capsys.readouterr().out.lower()
+    assert not {k for k in _read_comparison(simi) if "centralid" in k}
+    assert "centralidade" not in out
+    assert "intermedia" not in out
