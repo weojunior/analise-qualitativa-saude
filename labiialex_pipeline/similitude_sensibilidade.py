@@ -47,6 +47,10 @@ from labiialex_pipeline.similitude import (
     LouvainRun,
 )
 
+#: Arquivos da sensibilidade na pasta simi/: o json sempre que há comunidades,
+#: o CSV por forma só no Louvain.
+ARQUIVO_JSON = "simi_sensibilidade.json"
+ARQUIVO_FORMAS = "simi_sensibilidade_formas.csv"
 #: Menor número de vértices para o índice de Rand, como no igraph.
 MIN_VERTICES_RAND = 2
 #: Casas decimais dos valores gravados no json e no CSV.

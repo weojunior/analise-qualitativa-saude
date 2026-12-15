@@ -1,4 +1,4 @@
-# Requisitos: RN-18, RN-19, RNF-01, RNF-08
+# Requisitos: RN-18, RN-19, RN-21, RNF-01, RNF-08
 """Testes do run_simi.py: comunidades sem o igraph, GEXF do Gephi e layout.
 
 Sem o igraph, a similitude grava a árvore máxima e avisa no console e no
@@ -666,3 +666,123 @@ def test_main_with_invalid_option_value_stops_at_argparse(
     assert stop.value.code == 2
     assert opcao in err
     assert "Traceback" not in err
+
+
+def _louvain_with_runs(n_nodes: int, edges: object,
+                       algorithm: str = "louvain") -> similitude.CommunityDetection:
+    """Detecção falsa com três reinícios guardados; o 2º muda a forma dieta."""
+    chosen = (0, 0, 1, 1)
+    runs = (similitude.LouvainRun(0, chosen, 0.5),
+            similitude.LouvainRun(1, (0, 0, 0, 1), 0.3),
+            similitude.LouvainRun(2, chosen, 0.5))
+    return similitude.CommunityDetection(
+        np.array(chosen), "louvain", 3, 2, 0.5, runs=runs)
+
+
+@pytest.fixture
+def with_louvain_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Louvain falso com reinícios, no lugar do igraph."""
+    monkeypatch.setattr(similitude, "detect_communities", _louvain_with_runs)
+
+
+def _read_sensitivity(simi: Path) -> dict[str, object]:
+    """Lê o simi_sensibilidade.json da rodada."""
+    return json.loads(
+        (simi / "simi_sensibilidade.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.usefixtures("with_louvain_runs")
+def test_main_with_communities_writes_sensitivity_files(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-21 Com comunidades, a pasta simi ganha o json e o CSV por forma."""
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert
+    sensitivity = _read_sensitivity(simi)
+    forms = pd.read_csv(simi / "simi_sensibilidade_formas.csv", sep=";")
+    assert sensitivity["n_reinicios"] == 3
+    assert [r["semente"] for r in sensitivity["reinicios"]] == [0, 1, 2]
+    assert sensitivity["semente_escolhida"] == 0
+    assert forms["forma"].tolist() == ["comida", "sonda", "dieta", "febre"]
+    assert forms["fracao_mesma_comunidade"].tolist() == pytest.approx(
+        [1.0, 1.0, 2 / 3, 1.0])
+
+
+@pytest.mark.usefixtures("with_louvain_runs")
+def test_main_sensitivity_keeps_comparison_and_console(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-21 A sensibilidade não muda o simi_comparison.json nem o console."""
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert: as chaves de antes do B3-3 e nenhuma linha nova no log
+    comparison = _read_comparison(simi)
+    out = capsys.readouterr().out
+    assert not {k for k in comparison if "sensib" in k or "reinicios" in k}
+    assert "sensibilidade" not in out.lower()
+    assert _read_comparison(simi)["community_restarts_best"] == 2
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_without_igraph_writes_no_sensitivity(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-21 Sem comunidades não há sensibilidade, nem arquivo antigo."""
+    # Arrange: arquivos de uma rodada anterior com comunidades
+    simi = tmp_path / "simi"
+    simi.mkdir()
+    (simi / "simi_sensibilidade.json").write_text("{}", encoding="utf-8")
+    (simi / "simi_sensibilidade_formas.csv").write_text("x", encoding="utf-8")
+
+    # Act
+    _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert
+    assert not (simi / "simi_sensibilidade.json").exists()
+    assert not (simi / "simi_sensibilidade_formas.csv").exists()
+
+
+def test_main_with_edge_betweenness_records_deterministic_sensitivity(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-21 No edge betweenness o json registra o determinismo, sem CSV."""
+    # Arrange
+    detection = similitude.CommunityDetection(
+        np.array([0, 0, 1, 1]), "edge_betweenness", 0, 0, 0.4,
+        requested="edge_betweenness")
+    monkeypatch.setattr(similitude, "detect_communities",
+                        lambda n_nodes, edges, algorithm="louvain": detection)
+
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path,
+                "--comunidades", "edge_betweenness")
+
+    # Assert
+    sensitivity = _read_sensitivity(simi)
+    assert sensitivity["algoritmo"] == "edge_betweenness"
+    assert sensitivity["deterministico"] is True
+    assert sensitivity["reinicios"] == []
+    assert not (simi / "simi_sensibilidade_formas.csv").exists()
+
+
+def test_main_with_igraph_writes_twenty_restarts(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-21 Com o python-igraph, os 20 reinícios do Louvain vão ao json."""
+    # Arrange
+    pytest.importorskip("igraph")
+
+    # Act
+    simi = _run(run_simi, monkeypatch, tmp_path)
+
+    # Assert
+    sensitivity = _read_sensitivity(simi)
+    comparison = _read_comparison(simi)
+    assert sensitivity["n_reinicios"] == 20
+    assert [r["semente"] for r in sensitivity["reinicios"]] == list(range(20))
+    assert sensitivity["reinicios_iguais_a_escolhida"] == (
+        comparison["community_restarts_best"])

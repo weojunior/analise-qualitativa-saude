@@ -28,6 +28,13 @@ Saídas em OUT_DIR/simi/:
                        a data do dia no <meta>; como o PNG, é figura: igual
                        entre rodadas na mesma máquina, sem garantia entre
                        máquinas (compare os CSV e o JSON)
+    simi_sensibilidade.json   sensibilidade das comunidades (RN-21), só quando
+                       há comunidades: cada reinício do Louvain (semente,
+                       modularidade, comunidades, NMI e ARI contra a partição
+                       escolhida) ou o registro de que o edge betweenness é
+                       determinístico
+    simi_sensibilidade_formas.csv   forma, comunidade e fração dos reinícios
+                       na comunidade pareada (só no Louvain)
     simi_comparison.json   cruzamento Python x R
                            + comunidades (algoritmo, reinícios, modularidade,
                            estabilidade, aviso de igraph ausente)
@@ -57,6 +64,7 @@ import networkx as nx  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline import similitude_sensibilidade  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.similitude import (  # noqa: E402
     COMMUNITY_ALGORITHM,
@@ -292,6 +300,32 @@ def selection_summary(graph) -> dict[str, object]:
     return summary
 
 
+def write_sensitivity(graph, out_dir: Path) -> None:
+    """Grava a sensibilidade das comunidades, sem nada no console (RN-21).
+
+    Sem comunidades (grafo sem arestas ou igraph ausente), apaga os arquivos
+    de uma rodada anterior, para o relatório não mostrar outra rede.
+
+    Args:
+        graph: resultado da similitude.
+        out_dir: pasta simi/.
+    """
+    json_path = out_dir / similitude_sensibilidade.ARQUIVO_JSON
+    forms_path = out_dir / similitude_sensibilidade.ARQUIVO_FORMAS
+    result = similitude_sensibilidade.sensibilidade(
+        graph.detection, [graph.forms[i] for i in graph.nodes])
+    if result is None:
+        json_path.unlink(missing_ok=True)
+        forms_path.unlink(missing_ok=True)
+        return
+    json_path.write_text(json.dumps(result.resumo, ensure_ascii=False, indent=2),
+                         encoding="utf-8")
+    if result.formas is None:
+        forms_path.unlink(missing_ok=True)
+    else:
+        result.formas.to_csv(forms_path, sep=";", index=False, encoding="utf-8")
+
+
 def _executar(args: argparse.Namespace) -> int:
     """Roda a análise de similitude.
 
@@ -391,6 +425,7 @@ def _executar(args: argparse.Namespace) -> int:
 
     (out_dir / "simi_comparison.json").write_text(
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_sensitivity(graph, out_dir)
     if comparison["community_warning"]:
         # o marcador >>> faz o run_all repassar o aviso ao console
         print(f"\n>>> AVISO: {comparison['community_warning']}")
