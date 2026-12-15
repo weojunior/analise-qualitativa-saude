@@ -200,12 +200,29 @@ $PY run_emotions.py --prepared output/MEU --variables grupo
 # Parte 4 com layout Gephi + GEXF (abre no Gephi com a disposição do PNG)
 $PY run_simi.py --prepared output/MEU --layout fa2   # gera simi_graph.gexf
 
+# Parte 4 com grafo completo, limiar e edge betweenness (ver "Opções de
+# seleção da similitude (Parte 4)")
+$PY run_simi.py --prepared output/MEU --grafo completo --seuil 2 \
+    --comunidades edge_betweenness
+
+# Parte 4 com a rede de uma palavra (ver "Rede de uma palavra (Parte 4)")
+$PY run_simi.py --prepared output/MEU --top 80 --palavra comida
+
+# Parte 4 com coocorrência por janela de 3 posições (ver "Janela,
+# centralidades e exportação da similitude (Parte 4)")
+$PY run_simi.py --prepared output/MEU --top 80 --janela 3
+
 # Parte 9. Complementares
 $PY run_extras.py --prepared output/MEU --what wordcloud
 $PY run_extras.py --prepared output/MEU --what ngrams --n 2   # e --n 3
 $PY run_extras.py --prepared output/MEU --what wordtree --query criança --direction right
 $PY run_extras.py --prepared output/MEU --what heatmap
 $PY run_extras.py --prepared output/MEU --what yake --n 3
+
+# Parte 9 fora do run_all: rede de bigramas com G2 (ver "Rede de n-gramas
+# (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what ngram_net --n 2 --indice g2 \
+    --top 30 --min-freq 2
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -511,6 +528,113 @@ O bloco `selecao` tem `modo`, `n_uce_total`, `classificadas`, `percentual`,
 UCE fora por falta de forma é a que a matriz descarta ou a que fica sem forma
 num subconjunto da CHD.
 
+## Índices de associação da similitude (Parte 4)
+
+O `--index` do `run_simi.py` escolhe o índice de associação entre as formas. O
+padrão é `cooccurrence`, e o `run_all.py` usa sempre ele. Os nomes são os da
+lista `indices_simi` do IRaMuTeQ 0.8a7 (`functions.py:47`), em minúsculas e
+com sublinhado, mais dois índices que o IRaMuTeQ não tem. A lista fica em
+`labiialex_pipeline/similitude_indices.py` (`INDICES_IRAMUTEQ`), e um nome
+desconhecido sai com `ERRO:` e código 2.
+
+Cada índice parte da tabela 2x2 de um par de formas sobre as UCEs: `a` conta
+as UCEs com as duas formas, `b` e `c` as UCEs com só uma delas e `d` as UCEs
+sem nenhuma, com `n` igual ao número de UCEs.
+
+| `--index` | Nome no IRaMuTeQ | Fonte da fórmula |
+| --- | --- | --- |
+| `cooccurrence` | cooccurrence | `make.a` do `simi.R` (contagem `a`) |
+| `prcooc` | pourcentage de cooccurrence | `proxy`, método `Russel` (`a / n`) |
+| `russel` | Russel | `proxy` |
+| `jaccard` | Jaccard | `proxy` (o IRaMuTeQ usa o `sparse.jaccard`) |
+| `kulczynski1`, `kulczynski2` | Kulczynski1, Kulczynski2 | `proxy` |
+| `mountford` | Mountford | `proxy` |
+| `fager` | Fager | `proxy` |
+| `simple_matching` | simple matching | `proxy` |
+| `hamman` | Hamman | `proxy` |
+| `faith` | Faith | `proxy` |
+| `tanimoto` | Tanimoto | `proxy` |
+| `dice` | Dice | `proxy` |
+| `phi` | Phi | `proxy` |
+| `stiles` | Stiles | `proxy` |
+| `michael` | Michael | `proxy` |
+| `mozley` | Mozley | `proxy` |
+| `yule`, `yule2` | Yule, Yule2 | `proxy` |
+| `ochiai`, `cosine` | Ochiai | `proxy` (o `cosine` é o nome anterior) |
+| `simpson` | Simpson | `proxy` |
+| `braun_blanquet` | Braun-Blanquet | `proxy` |
+| `chi_squared`, `phi_squared` | Chi-squared, Phi-squared | `proxy` |
+| `tschuprow`, `cramer`, `pearson` | Tschuprow, Cramer, Pearson | `proxy` |
+| `binomial` | binomial | `binom.sim` do `simi.R` |
+| `binomial_log` | (não existe) | menos o log da cauda superior do binomial |
+| `binomial_z` | (não existe) | escore z do labiia_lex 1.20.1, reescrito |
+
+Os índices do `proxy` seguem as funções `pr_*` do pacote `proxy` 0.4.27, que
+o IRaMuTeQ chama com `simil(dm, method = ..., by_rows = FALSE)`. Cada um bate
+com o R, com tolerância absoluta de 1e-10, em três matrizes sintéticas
+gravadas em `tests/fixtures/similitude` (o README da pasta traz as versões e o
+comando). O teste roda sem R. O `proxy` calcula só o triângulo inferior, e o
+IRaMuTeQ o espelha. O Fager é o único índice assimétrico da lista: o termo da
+raiz usa a frequência da forma que vem antes nas colunas da matriz, e o valor
+depende da ordem das colunas, como no R.
+
+O binomial vem em três índices de nomes distintos:
+
+- `binomial` é o `binom.sim` do IRaMuTeQ: a probabilidade de ver menos que `a`
+  UCEs com as duas formas se elas fossem independentes, com `p` igual ao
+  produto das frequências relativas, e 0 quando `a` é 0. Em corpus grande, o
+  par muito associado chega a 1,0 na precisão da máquina, e os pares saturados
+  empatam no valor máximo do índice. O `simi_comparison.json` grava o número desses
+  pares em `binomial_saturated_pairs`, e o console avisa quando há algum.
+- `binomial_log` é menos o log da cauda superior. Ordena os pares como o
+  `binomial` e não satura. Quando a cauda fica abaixo de e elevado a -600, ela
+  é somada termo a termo em escala log, porque em ponto flutuante comum some
+  abaixo de e elevado a -745. A matriz `grande` do fixture (5000 UCEs) tem um
+  par com cauda de e elevado a -884, e o valor bate com o R.
+- `binomial_z` é a coocorrência menos a esperada, dividida pelo desvio padrão
+  da binomial, e vale 0 quando a variância é zero. Pares com z menor ou igual
+  a zero ficam fora da árvore e das comunidades. Com coocorrência esperada
+  menor que 5, a aproximação é fraca, e o `simi_comparison.json` grava o
+  número desses pares em `binomial_z_low_expected_pairs`, com aviso no
+  console. A contagem inclui os pares com coocorrência positiva e z menor ou
+  igual a zero, que não entram na árvore, como pede a especificação. O
+  `binomial_z` não existe no R do IRaMuTeQ. A referência é a mesma fórmula
+  escrita de novo no script R do fixture, mais dois casos à mão.
+
+Com o `binomial` e o `binomial_z`, o json traz também `index_warning` (o
+texto do aviso, ou `null` sem par no aviso), e o `report.html` mostra o aviso
+abaixo do nome do índice. Com os demais índices, esses campos não aparecem.
+
+Depois do índice vem o tratamento do IRaMuTeQ (`PrintRScript.py`, linhas 839
+a 865): NA e NaN viram 0, e Inf vira o maior valor finito mais 1, ou 0 se esse
+valor não for positivo. O -Inf vira sempre 0. O ramo do -Inf do script
+oficial testa se `maxmat` é negativo, mas essa variável só existe quando há
+Inf. Com Inf ela vale o maior valor mais 1 ou 0, nunca um negativo, e o
+oficial leva o -Inf a 0. Sem Inf, o R pararia com erro por `maxmat`
+indefinido. Aqui o -Inf vai a 0 nos dois casos, que é o resultado do oficial
+quando ele roda.
+
+A árvore máxima usa só os valores positivos. Valor zero ou negativo não vira
+aresta, e uma forma sem nenhum valor positivo fica isolada. Isso alcança os
+índices que podem dar valor negativo: `phi`, `hamman`, `stiles`, `michael`,
+`yule`, `yule2`, `fager` e `binomial_z`. No Fager das matrizes do fixture
+todos os valores são negativos e a árvore sai sem arestas. Valores maiores que
+1 (`cooccurrence`, `mozley`, `kulczynski1`, `chi_squared`, `stiles`,
+`binomial_log`, `binomial_z`) entram como estão. Os índices do qui-quadrado
+(`chi_squared`, `phi_squared`, `tschuprow`, `cramer` e `pearson`) não têm
+sinal: um par que se evita recebe valor positivo e pode virar aresta. O
+`simple_matching`, o `faith` e o `tanimoto` contam as UCEs sem nenhuma das
+duas formas e dão valor positivo a pares que nunca coocorrem.
+
+Essa árvore diverge da do IRaMuTeQ nos índices com sinal. No oficial
+(`simi.R`, linhas 140 a 156), o `graph.adjacency` cria aresta para todo valor
+diferente de zero, inclusive negativo, e a árvore máxima sai da árvore mínima
+sobre `1 - peso` (sobre `1 / peso` na coocorrência). Aqui valor negativo não
+vira aresta, como já valia para o `phi` antes dos índices novos. Por isso a
+árvore daqui pode ter menos arestas que a do oficial, e no Fager sai vazia
+aqui e completa lá. A divergência é deliberada, para não mudar as saídas
+anteriores do `phi`.
+
 ## Comunidades da similitude (Parte 4)
 
 As comunidades da similitude saem do algoritmo de Louvain (python-igraph)
@@ -523,19 +647,22 @@ python-igraph, duas rodadas dão as mesmas comunidades.
 O `simi/simi_comparison.json` registra a partição e como ela foi escolhida:
 
 - `n_communities`: número de comunidades da partição escolhida.
-- `community_algorithm`: `louvain` quando houve detecção, `nenhum` quando a
-  árvore não tem arestas e `ausente` quando o python-igraph não está instalado.
-- `community_restarts`: reinícios executados (20 com detecção, 0 sem ela).
+- `community_algorithm`: `louvain` ou `edge_betweenness` quando houve detecção,
+  `nenhum` quando o grafo não tem arestas e `ausente` quando o python-igraph
+  não está instalado.
+- `community_restarts`: reinícios executados (20 com o Louvain, 0 sem
+  detecção e com o edge betweenness, que não sorteia).
 - `community_restarts_best`: reinícios que chegaram à partição escolhida.
 - `community_modularity`: modularidade ponderada da partição escolhida, com
   quatro casas decimais.
 - `community_stability`: fração dos reinícios que chegaram à partição escolhida
   (`community_restarts_best` dividido por `community_restarts`). Vale 1 quando
   todos chegam à mesma partição.
-- `community_warning`: aviso de python-igraph ausente, ou `null` nos outros
-  casos.
+- `community_warning`: aviso de python-igraph ausente, que cita o algoritmo
+  pedido, ou `null` nos outros casos.
 
-Sem detecção, `community_modularity` e `community_stability` ficam `null`. Sem o
+Sem detecção, `community_modularity` e `community_stability` ficam `null`. Com o
+edge betweenness, só a `community_stability` fica `null`. Sem o
 python-igraph, `n_communities` também fica `null`, a coluna `comunidade` do
 `simi_nodes.csv` sai vazia e o aviso aparece no console e no `report.html`.
 
@@ -544,6 +671,421 @@ No `corpus_synth`, com o comando da seção seguinte, a partição escolhida tem
 (estabilidade 0,45), e os outros 11 dão partições de 5 ou 6 comunidades, com
 modularidade entre 0,6815 e 0,6866. A leitura da estabilidade está no passo 5
 do `ROTEIRO.md`.
+
+### Sensibilidade das comunidades
+
+Sempre que há comunidades, o `run_simi.py` grava também o
+`simi/simi_sensibilidade.json`, que mede quanto os reinícios do Louvain se
+afastam da partição escolhida. A escolha não muda, e o console e o
+`simi_comparison.json` ficam como antes. Para cada reinício, o json traz a
+semente, a modularidade, o número de comunidades, o NMI e o ARI contra a
+partição escolhida e se o reinício chegou a ela (`igual_a_escolhida`). O
+resumo traz a semente escolhida (a do primeiro reinício que chegou à
+partição), os reinícios iguais a ela, o NMI e o ARI médios e mínimos e o
+número de formas instáveis. O `simi/simi_sensibilidade_formas.csv` traz, para
+cada forma do grafo desenhado, a comunidade escolhida e a fração dos
+reinícios em que a forma cai na comunidade pareada com a sua
+(`fracao_mesma_comunidade`).
+
+O pareamento das comunidades de um reinício com as da partição escolhida é um
+a um e maximiza o número de formas em comum, pelo mesmo algoritmo húngaro do
+Jaccard da LDA (`linear_sum_assignment`). Quando um reinício tem mais
+comunidades que a partição escolhida, a comunidade sem par não conta como a
+mesma para nenhuma forma. Quando o reinício junta duas comunidades da partição
+escolhida, a comunidade fundida pareia com uma delas, a outra fica sem par, e
+todas as formas dela contam como mudança, mesmo que continuem juntas. No
+empate do pareamento (duas comunidades com o mesmo número de formas em
+comum), as comunidades entram na tabela pela menor forma de cada uma, com as
+formas em NFC na ordem do `sorted` do Python (letras acentuadas depois do
+z), e o resultado não depende dos números das comunidades. Na fusão de duas
+comunidades do mesmo tamanho, fica com o par a que tem a menor forma.
+
+NMI, ARI e modularidade seguem as fórmulas do igraph. O NMI é o de Danon e
+colegas, com logaritmo natural, e vale 1 quando as duas partições têm uma
+comunidade só. O ARI é o de Hubert e Arabie. Entre duas partições triviais
+iguais (uma comunidade só, ou cada forma sozinha, nas duas) ele é
+indefinido: o igraph do R devolve `NaN`, o json grava `null`, e as médias
+deixam o reinício de fora. O cálculo fica em
+`labiialex_pipeline/similitude_sensibilidade.py`, com numpy, e é igual ao
+`compare` e ao `modularity` do igraph 2.3.1 do R, com tolerância de 1e-10, em
+dois grafos sintéticos com oito partições cada (`tests/fixtures/similitude`,
+arquivos `sens_*`). Esse teste roda sem o R e sem o python-igraph, também no
+CI.
+
+Com `--comunidades edge_betweenness`, que não sorteia, o json registra
+`"deterministico": true`, não repete reinícios, e o CSV por forma não sai.
+Sem comunidades (grafo sem arestas ou sem o python-igraph) não há
+sensibilidade, e os dois arquivos de uma rodada anterior saem da pasta.
+
+No `corpus_synth`, com o comando do README, os 20 reinícios dão NMI médio
+0,9705 (mínimo 0,8799) e ARI médio 0,9459 (mínimo 0,7767). Onze formas mudam
+de comunidade em algum reinício: nutricionista em metade deles (fração 0,5),
+apetite, fome, nutrição e refeição em 4 de 20 (0,8) e outras seis em 1 de 20
+(0,95). As quatro com 0,8 formam, com nutricionista, uma comunidade que, nos
+4 reinícios de 5 comunidades (modularidade 0,6815), se junta inteira à de
+comida, prato e sabor, a maior das duas: elas continuam juntas, e a fração
+baixa vem da fusão. O `report.html` mostra uma
+tabela curta e as dez formas menos estáveis, e diz quantas ficaram fora da
+lista.
+
+## Opções de seleção da similitude (Parte 4)
+
+Quatro opções do `run_simi.py` escolhem o que entra na rede. Com os padrões a
+rede é a mesma de antes das opções. O `run_all.py` não passa nenhuma delas além
+do `--top`.
+
+| Opção | Padrão | O que faz |
+| --- | --- | --- |
+| `--top N` | 60 (80 no `run_all.py`) | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate na fronteira do corte, a escolha segue a ordenação do numpy, sem regra fixa (ver abaixo). |
+| `--grafo {arvore,completo}` | `arvore` | `arvore` liga as formas pela árvore máxima. `completo` liga todo par de índice positivo, como o `max.tree = FALSE` do IRaMuTeQ. |
+| `--comunidades {louvain,edge_betweenness}` | `louvain` | Algoritmo das comunidades. O `edge_betweenness` é o padrão da interface do IRaMuTeQ (`guifunct.py`, linha 398). O Louvain segue como padrão daqui (RN-07). |
+| `--seuil X` | desligado | Limiar de aresta, na escala do índice. Tira as arestas de peso menor ou igual a X e as formas que ficam sem aresta. |
+
+O valor de cada opção entra no `simi/simi_comparison.json` e no
+`simi/manifesto_simi.json` só quando difere do padrão. Assim o `run_all.py`
+grava os mesmos arquivos de antes, e a ausência da chave quer dizer padrão. No
+json, as chaves são `grafo`, `comunidades`, `seuil`, `seuil_warning` e
+`seuil_removed_forms`. No manifesto, `grafo`, `comunidades` e `seuil`. O
+`report.html` ganha uma linha "Opções da similitude" quando alguma difere.
+
+### Desempate do `--top`
+
+O corte usa o `argsort` padrão do numpy, invertido, que não é estável. Fora do
+empate o resultado é sempre o das N formas mais frequentes. No empate de
+frequência na fronteira do corte, a forma que entra não segue regra fixa: com
+mais de 16 formas empatadas, a escolha muda com o tamanho do vetor, e pode
+mudar entre versões do numpy e entre processadores. Na mesma máquina e com a
+mesma versão, duas rodadas dão a mesma escolha.
+
+Proposta pendente para o Dr. Wilson: trocar por ordenação estável, em que no
+empate entra a forma de coluna anterior na DTM (ordem alfabética). A troca
+foi feita e desfeita no B3-2, porque mudou a pasta `simi/` do corpus do estudo
+preparado com `config_med/stopwords.txt` e `config_med/synonyms.csv` (o corte
+passou a pegar outras formas). No `corpus_synth` (39 formas) ela não muda nada.
+
+### Grafo completo
+
+Vale a mesma regra de positividade da árvore: par de valor
+zero ou negativo não vira aresta, e no `binomial_z` o par de z menor ou igual a
+0 fica fora. O oficial cria aresta para todo valor diferente de zero (ver
+"Índices de associação da similitude (Parte 4)"). Comunidades, layout,
+`simi_edges.csv`, PNG e GEXF seguem o grafo escolhido. O cruzamento com o R
+(`simi_edges_r.csv` e `mst_edge_jaccard_py_vs_r`) continua a conferir a árvore
+máxima inteira, também com o grafo completo e com o limiar. No `corpus_synth`
+com `--top 80`, o grafo completo tem 444 arestas entre 39 formas, e o
+ForceAtlas2 para no teto de 50.000 iterações sem convergir (com o aviso de
+sempre). A rodada leva cerca de 4 segundos, contra 1 segundo com a árvore.
+
+### Limiar de aresta
+
+O `--seuil` está na escala do índice. A interface do IRaMuTeQ pede o limiar em
+milésimos fora da coocorrência e divide o valor por 1000 (`PrintRScript.py`,
+linhas 981 a 986): 200 na tela com Jaccard equivale a `--seuil 0.2`. Na
+coocorrência o valor é o mesmo nos dois.
+
+Segue o `do.simi` do oficial (`simi.R`, linhas 159 a 170). O limiar
+atua sobre o grafo escolhido: com a árvore, só sobre as arestas da árvore. Na
+árvore, o oficial troca o peso por `1 / w` (coocorrência) ou `1 - w` (demais
+índices), tira a árvore e desfaz a troca, e o limiar compara o peso desfeito.
+Esse peso pode diferir do original na última casa: `1 / (1 / 49)` vale
+49,000000000000007, e a aresta de coocorrência 49 fica com o limiar 49. O
+pipeline compara o mesmo peso desfeito (`tree_weight_as_r`), e no grafo
+completo, onde o oficial não faz a troca, compara o próprio peso. Sai
+toda aresta de peso menor ou igual a X e, depois, toda forma sem aresta,
+inclusive a que já estava solta antes do limiar. Se X for igual ou maior que o
+maior valor do índice, o oficial troca X por -Inf. Nenhuma aresta sai, as
+formas sem aresta saem do mesmo jeito, e o aviso aparece no console (`>>>
+AVISO`), no json (`seuil_warning`) e no `report.html`. As formas tiradas somem
+do `simi_nodes.csv`, do `simi_edges.csv`, do PNG e do GEXF e ficam listadas em
+`seuil_removed_forms`. O `n_forms` continua o número de formas do `--top`. As
+comunidades saem do grafo depois do limiar, como no oficial, que as calcula
+sobre o grafo já sem as formas tiradas. Com a árvore, cada aresta tirada parte
+a rede, e as comunidades seguem os pedaços. Se nenhuma forma ficar no grafo, o
+que só acontece quando nenhum par tem índice positivo, a etapa sai com "ERRO:
+..." e código 2. No `corpus_synth` com `--top 80`, `--seuil 14` tira 7
+arestas da árvore e 5 formas (casa, comer, dor, família e medicamento).
+
+### Edge betweenness
+
+O oficial chama `edge.betweenness.community(g.toplot)`
+sem o argumento `weights`, e o `cluster_edge_betweenness` do igraph do R usa
+então o atributo `weight` do grafo, que é o valor do índice. Esse peso entra
+como comprimento da aresta nos caminhos mínimos: o par mais associado fica mais
+longe. É o que o R faz com a chamada do oficial, e o pipeline segue o R. A
+modularidade que escolhe o corte do dendrograma é ponderada, com o peso como
+força. Vale o primeiro corte de maior modularidade, o de mais comunidades,
+como no R. Na intermediação empatada sai a aresta de menor índice. O
+edge betweenness recebe as arestas na ordem do `g.toplot` do oficial, a do
+`graph.adjacency(mode = "lower")`: pela forma de maior índice e, dentro dela,
+pela de menor (`edge_order_like_r`). O `simi_edges.csv` e o Louvain seguem com
+a ordem de antes. O python-igraph 1.0.0 lê o peso de outro jeito no
+`community_edge_betweenness`, e por isso o laço de remoção fica no
+`labiialex_pipeline/similitude.py`, com o python-igraph só para a
+intermediação e a modularidade. O algoritmo não sorteia, e o json traz
+`community_restarts` 0 e `community_stability` `null`. A partição, a ordem de
+remoção e a modularidade são iguais às do igraph 2.3.1 do R em seis grafos
+sintéticos, dois deles com empate de modularidade no corte
+(`tests/fixtures/similitude`, arquivos `eb_*`, modularidade com tolerância de
+1e-10). A partição também é igual à do `do.simi` refeito no R a partir de sete
+matrizes de índice (coocorrência e Jaccard, árvore e grafo completo, arquivos
+`mat_*` e `ds_*`), escolhidas entre as que dão a mesma árvore máxima no Python
+e no R. No `corpus_synth` com `--top 80`, o edge betweenness dá
+6 comunidades na árvore (modularidade 0,6841) e 4 no grafo completo
+(modularidade 0,2834).
+
+## Rede de uma palavra (Parte 4)
+
+O `--palavra FORMA` do `run_simi.py`, desligado por padrão, monta também a
+rede de uma forma, como a opção do IRaMuTeQ 0.8a7. Depois do índice de
+associação, ficam só as associações da forma com as demais (`graph.word`,
+`Rscripts/simi.R`, linhas 407 a 412) e saem as formas sem associação
+(`PrintRScript.py`, linhas 867 a 878). O grafo segue o mesmo `--grafo`,
+`--seuil` e `--comunidades` da rede padrão, inclusive o limiar sobre o peso
+desfeito na árvore, e o limiar compara com o maior valor da matriz da
+palavra, como o oficial. A rede é uma estrela: toda aresta tem a forma
+escolhida numa ponta, e a árvore máxima tem as mesmas arestas do grafo
+completo. Só o limiar separa os dois.
+
+A forma precisa estar entre as formas do `--top`, escrita como no
+`simi_nodes.csv` (minúsculas, com acento). A forma pedida passa a NFC antes da
+busca, e a colada de um nome de arquivo do macOS, em NFD, também é achada.
+Forma que não aparece na matriz, ou que ficou fora do `--top`, sai com "ERRO:
+..." e código 2, antes de gravar qualquer arquivo. O oficial acrescenta a
+forma de fora do corte às colunas selecionadas e segue (`PrintRScript.py`,
+linhas 753 a 760 e 786 a 794). Aqui a etapa para, porque a rede da palavra
+viria de outra seleção de formas que a rede padrão. Forma sem nenhuma associação positiva não para a etapa: o
+console avisa com `>>> AVISO`, o json da palavra sai com 0 vizinhos, nenhum
+arquivo de grafo da palavra é gravado e o código é 0. O oficial devolve um
+grafo sem vértices, também sem erro. Como na rede padrão, só associação
+positiva entra (ver "Índices de associação da similitude (Parte 4)").
+
+Os arquivos ficam na pasta `simi/`, ao lado da rede padrão, que não muda:
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `simi_palavra_<nome>.json` | Forma, opções, número de vizinhos, grau e força da forma, vizinhos e peso de cada aresta, formas tiradas pelo limiar, comunidades, layout e aviso. |
+| `simi_palavra_<nome>_arestas.csv` | Arestas na ordem do `g.toplot` do R (`forma_i`, `forma_j`, `peso`, `coocorrencia`). |
+| `simi_palavra_<nome>_nos.csv` | Forma, frequência e comunidade. |
+| `simi_palavra_<nome>.png` e `simi_palavra_<nome>.gexf` | Figura e grafo para o Gephi, como os da rede padrão. |
+
+O `<nome>` é a forma sem acento (decomposição NFKD), em minúsculas, com cada
+sequência de caracteres fora de a-z e 0-9 trocada por um sublinhado, sem
+sublinhado nas pontas e com até 60 caracteres. Uma forma sem letra nem
+algarismo vira `forma`. Formas diferentes podem dar o mesmo nome (`ação` e
+`acao`), e o json guarda a forma original. A palavra entra no
+`simi/manifesto_simi.json` só quando é pedida, e o `report.html` ganha uma
+subseção para cada rede de uma palavra da pasta, com as opções dela por
+extenso (índice, grafo, comunidades, limiar e número de formas selecionadas
+pelo `--top`, o `n_forms` do json). Os arquivos da palavra ficam na pasta
+entre rodadas. Quando as opções diferem das da rede padrão, a subseção avisa
+que a rede é de outra rodada, e quando a forma não está no `simi_nodes.csv`
+atual nem entre as formas tiradas pelo limiar, avisa também.
+
+Vizinhos, grau, força e o peso de cada aresta são iguais aos do igraph 2.3.1
+do R, com tolerância de 1e-10, em dez casos (`tests/fixtures/similitude`,
+arquivos `pal_*`): coocorrência e Jaccard, árvore e grafo completo, com e sem
+limiar, uma forma com um só vizinho e uma sem nenhum. Com o limiar 0,3, a
+aresta de Jaccard 0,3 fica na árvore e sai do grafo completo, como no R,
+porque o peso desfeito da árvore vale 0,30000000000000004. No `corpus_synth`
+com `--top 80`, `--palavra comida` dá 19 vizinhos e força 230 (a soma das
+coocorrências).
+
+## Janela, centralidades e exportação da similitude (Parte 4)
+
+### Coocorrência por janela
+
+O `--janela N` do `run_simi.py`, desligado por padrão, troca a co-presença na
+UCE pela coocorrência por janela. O IRaMuTeQ 0.8a7 não tem rede por janela na
+similitude, e o labiia_lex 1.20.1 trocou a janela pela co-presença por UCE. A
+definição daqui é própria do projeto. Duas formas selecionadas coocorrem
+quando aparecem a até N posições uma da outra dentro da mesma UCE. A sequência
+é a das formas ativas da UCE, na ordem do texto, a mesma de onde a preparação
+tira a matriz (`build_dtm`). A preparação não grava essa sequência, e por isso
+o `run_simi.py` relê o corpus com o dicionário e as opções do `prepared.json`,
+como o `run_lda.py`. Forma ativa fora da seleção (abaixo do `min_freq` ou fora
+do `--top`) ocupa a sua posição e não forma par. Assim a distância entre duas
+formas não muda com o `--top`. Cada par de ocorrências conta 1, nos dois
+sentidos (em `tilo mura tilo`, o par `mura`, `tilo` vale 2 com N = 1), a forma
+consigo mesma fica fora e a janela não atravessa UCE.
+
+A contagem vira o peso da aresta. Árvore, grafo completo, limiar, comunidades
+e rede da palavra seguem iguais sobre essa matriz, e o cruzamento com o R
+confere a árvore máxima dela. A coluna `coocorrencia` do `simi_edges.csv`
+continua a co-presença por UCE, e o `peso` passa a ser a contagem por janela.
+A janela só aceita `--index cooccurrence`. Os demais índices pedem a tabela
+2x2 por UCE, que a janela não tem, e outro índice com `--janela` sai com
+"ERRO: ..." e código 2, antes de gravar qualquer arquivo. A pasta sem
+`prepared.json` também. O valor entra no `simi_comparison.json` (`janela`), no
+`simi/manifesto_simi.json`, com o dicionário em uso, e no json da rede da
+palavra só quando é pedido, e o `report.html` o mostra na linha "Opções da
+similitude". O `run_all.py` não passa o `--janela`.
+
+A matriz é igual à do laço explícito do R (`r/simi_janela_reference.R`) para
+N = 1 e N = 3 num corpus sintético de 6 UCEs (`tests/fixtures/similitude`,
+arquivos `janela_*`), que cobre a forma repetida, a distância igual a N e o
+par que só se encontraria atravessando UCE. No `corpus_synth` preparado com
+`config_med/stopwords.txt`, `--top 80 --janela 3` dá a árvore de peso total
+686 entre 39 formas (629 com a co-presença por UCE), com o mesmo peso no R.
+
+### Centralidades
+
+Sempre que a similitude roda, a pasta `simi/` ganha o `simi_centralidades.csv`,
+com uma linha por forma do grafo desenhado (árvore ou completo, depois do
+limiar), na ordem do `simi_nodes.csv`, que não muda:
+
+| Coluna | Medida | Chamada equivalente no igraph 2.3.1 do R |
+| --- | --- | --- |
+| `grau` | número de arestas da forma | `degree(g)` |
+| `forca` | soma dos pesos das arestas da forma | `strength(g, weights = E(g)$weight)` |
+| `intermediacao` | intermediação sem peso, normalizada | `betweenness(g, weights = NA, normalized = TRUE)` |
+| `proximidade` | proximidade sem peso, normalizada | `closeness(g, weights = NA, normalized = TRUE)` |
+| `autovetor` | autovetor com peso, máximo 1 | `eigen_centrality(g, weights = E(g)$weight)$vector` |
+
+Intermediação e proximidade ignoram o peso. No igraph o peso é comprimento, e
+na similitude é similaridade, então a escolha é a topologia. A intermediação
+divide pelo número de pares de outras formas, (n - 1)(n - 2) / 2, com n do
+grafo inteiro, e fica vazia com menos de 3 formas, onde o igraph dá NaN. A
+proximidade segue o igraph 2.3.1 no grafo desconexo: cada forma é medida só
+sobre as r formas que alcança, r / soma das distâncias, como se o componente
+fosse o grafo inteiro, e a forma isolada fica vazia. O autovetor é o do maior
+autovalor da matriz de adjacência ponderada, com o maior valor igual a 1. Fora
+desse componente vale 0, onde o igraph dá ruído de 1e-17. Sem arestas vale 1
+em todas as formas, como no igraph. Quando dois ou mais componentes empatam
+no maior autovalor (diferença relativa até 1e-9), o igraph devolve uma
+combinação que muda com a semente do R, às vezes com um componente zerado, e
+o cálculo direto daria valores negativos. Aqui cada componente empatado recebe
+o seu próprio vetor, com máximo 1, e os demais componentes ficam com 0. O
+fixture traz dois casos, dois triângulos intercalados e três componentes
+empatados com um quarto de autovalor menor, com o igraph em cinco sementes. O
+`scale = TRUE` está obsoleto desde o igraph 2.1.1, que sempre escala.
+
+O cálculo fica em `labiialex_pipeline/similitude_centralidades.py`, com numpy,
+sem o python-igraph, e as medidas vão com seis casas. As cinco medidas são
+iguais às do igraph 2.3.1 do R, com tolerância absoluta de 1e-10, em dois
+grafos sintéticos ponderados, um conexo e um desconexo com forma isolada
+(`tests/fixtures/similitude`, arquivos `cent_*`), e em grafos de 1, 2 e 3
+formas. O `report.html` mostra as cinco formas de maior intermediação
+positiva, com o empate na ordem do arquivo. No `corpus_synth` preparado com
+`config_med/stopwords.txt`, com `--top 80`, são hospital (0,6984), pensar
+(0,5605), nutricionista (0,4324), remédio (0,4111) e cansaço (0,3784), e o
+igraph do R, sobre o `simi_graph.net` da mesma rodada, dá as mesmas medidas
+até a sexta casa.
+
+### Pajek e GraphML
+
+Sempre que a similitude roda, a pasta `simi/` ganha também o `simi_graph.net`
+(Pajek) e o `simi_graph.graphml` (GraphML), com o grafo desenhado e os mesmos
+atributos do GEXF: forma, frequência, comunidade (só quando há comunidades) e
+peso da aresta. Diferem do GEXF em duas coisas. Não trazem a posição do layout,
+porque são dados e não figura, e por isso não mudam entre máquinas. E são
+escritos à mão (`labiialex_pipeline/similitude_exportacao.py`), sem o
+networkx, para que o texto não dependa da versão dele nem do lxml. Os dois
+saem sem data, com os vértices na ordem do `simi_nodes.csv` e as arestas na
+do `simi_edges.csv`.
+
+No Pajek, `*Vertices n` traz uma linha por forma, com o número (de 1 a n), a
+forma entre aspas, as coordenadas 0 0 e a forma geométrica `ellipse`, como o
+`write_pajek` do networkx, seguidas dos pares `frequencia` e `comunidade`. A
+seção de arestas é `*Edges` (`*Arcs` daria grafo dirigido), com o peso sempre
+gravado, porque o igraph lê a aresta sem peso como 0 ou NaN. O rótulo do Pajek
+não aceita aspas nem quebra de linha, e a forma que as tiver para a etapa com
+"ERRO: ..." e código 2 (o tokenizador não produz essas formas). No GraphML, o
+peso da aresta se chama `weight`, o único nome que o igraph lê como peso sem
+configuração. Os pesos vão com o `repr` do Python, que volta ao mesmo número
+na leitura.
+
+Os testes reabrem os dois arquivos com o networkx e conferem formas,
+frequência, comunidade e pesos. O `r/simi_exportacao_reference.R` reabre os
+mesmos arquivos com o `igraph::read_graph` do R:
+
+```
+LC_ALL=en_US.UTF-8 Rscript r/simi_exportacao_reference.R \
+    output/MEU/simi/simi_graph.net output/MEU/simi/simi_graph.graphml
+```
+
+No `corpus_synth` preparado com `config_med/stopwords.txt`, com `--top 80`, o
+igraph 2.3.1 lê nos dois arquivos 39 vértices, 38 arestas e os mesmos pesos do
+`simi_edges.csv`, com a forma no nome do vértice (Pajek) e no atributo `forma`
+(GraphML).
+
+## Rede de n-gramas (Parte 9)
+
+O `run_extras.py --what ngram_net` monta a rede de bigramas (`--n 2`) ou de
+trigramas (`--n 3`) com um índice de associação. Nem o IRaMuTeQ 0.8a7 nem o
+`bigram_network.R` do labiia_lex 1.20.1 trazem índice para n-gramas (o 1.20.1
+só conta), e a definição abaixo é própria do projeto. O `run_all.py` não chama
+esta entrada, e o `report.html` não a mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what ngram_net --n 2 --indice g2 \
+    --top 30 --min-freq 2
+```
+
+A sequência é a mesma do `--what ngrams`: as formas ativas de cada UCE, na
+ordem do texto, com janela deslizante que não atravessa UCE. Os arquivos
+`extras/bigramas.csv` e `extras/trigramas.csv` não mudam.
+
+### Fórmulas
+
+Bigramas (x seguido de y, a ordem importa). N é o número de posições de
+bigrama no corpus (soma, sobre as UCEs, do comprimento menos 1). f(xy) é a
+contagem do bigrama, f(x.) quantas vezes x abre um bigrama e f(.y) quantas
+vezes y fecha um.
+
+- `pmi` = log2( f(xy) N / ( f(x.) f(.y) ) ).
+- `g2` = 2 soma O ln(O / E) sobre a tabela 2x2 abaixo, com logaritmo natural e
+  0 ln 0 = 0. E de cada célula é a soma da linha vezes a soma da coluna,
+  dividida por N. O valor não é cortado em zero.
+
+| | y na 2ª posição | outra forma na 2ª posição |
+| --- | --- | --- |
+| x na 1ª posição | O11 = f(xy) | O12 = f(x.) - f(xy) |
+| outra forma na 1ª posição | O21 = f(.y) - f(xy) | O22 = N - O11 - O12 - O21 |
+
+Trigramas (x, y, z). N é o número de posições de trigrama (comprimento menos 2,
+somado sobre as UCEs). f(x..), f(.y.) e f(..z) contam cada forma na sua
+posição (1ª, 2ª e 3ª) dentro das posições de trigrama.
+
+- `pmi` = log2( f(xyz) N² / ( f(x..) f(.y.) f(..z) ) ).
+- Não há `g2`, que pediria a tabela 2x2x2. `--n 3 --indice g2` sai com
+  "ERRO: ..." e código 2.
+
+### Seleção e rede
+
+O `--indice` aceita `frequencia` (padrão), `pmi` e `g2`. Entram os n-gramas com
+frequência a partir do `--min-freq` (padrão 2), para o PMI não dar o maior
+valor ao n-grama visto uma vez só. Deles ficam os `--top` (padrão 30) de maior
+índice, e o empate se decide pelo n-grama em ordem alfabética (NFC). O rótulo
+do CSV e os nós saem em NFC. Os nós são formas. Cada bigrama x y vira a aresta dirigida x para y. Cada trigrama
+x y z vira as arestas x para y e y para z, e o valor do índice do trigrama soma
+em cada uma, como somam as arestas repetidas por n-gramas diferentes.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/ngram_net_n<n>_<índice>.csv` | `ngrama;frequencia;indice;valor`, do maior índice para o menor, com o valor em seis casas. |
+| `extras/ngram_net_n<n>_<índice>.png` | Rede dirigida. ForceAtlas2 com semente 42 sobre os pares ligados, com peso 1, porque o PMI pode ser negativo. A largura da aresta cresce com o peso. |
+| `extras/manifesto_extras_ngram_net_n<n>_<índice>.json` | Manifesto da chamada, com `indice` e `min_freq`. |
+
+Sem n-grama na frequência mínima, o CSV sai só com o cabeçalho, o PNG de uma
+rodada anterior é apagado e o console mostra um `>>> AVISO`. `--n` fora de 2 e
+3 para com "ERRO: ..." e código 2 antes de ler o dicionário, e `--min-freq 0`
+ou um `--indice` desconhecido param no `argparse`. Duas rodadas na mesma
+máquina gravam os mesmos bytes no CSV e no PNG. As opções novas entram só no
+manifesto do `ngram_net`, e o manifesto dos outros subcomandos fica como antes.
+
+### Conferência
+
+Contagens, margens, tabela 2x2, `pmi` e `g2` são iguais aos do laço explícito
+do R (`r/ngram_assoc_reference.R`), com tolerância absoluta de 1e-10, num
+fixture sintético de 8 UCEs (`tests/fixtures/ngramas`, 24 bigramas e 29
+trigramas). O fixture cobre o bigrama raro, o bigrama que só aparece no fim de
+UCE, o trigrama repetido e seis pares que só se formariam atravessando UCE. O
+`g2` do bigrama `sigm piro` também bate com o cálculo à mão do README do
+fixture (13,289257). As mesmas sequências, passadas como UCEs, dão as
+contagens do `extras.ngram_counts`, e o CSV da rede traz as mesmas
+frequências do `--what ngrams`.
 
 ## Distância de Labbé entre grupos
 
@@ -772,7 +1314,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3` e `wordtree_<termo>_<direção>`, com o termo em NFC. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, e `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
@@ -894,6 +1436,29 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
+- Comunidades por edge betweenness: partição, ordem de remoção das arestas e
+  modularidade iguais ao `cluster_edge_betweenness` do igraph 2.3.1 do R em
+  seis grafos sintéticos (`tests/fixtures/similitude`, arquivos `eb_*`), e
+  partição e limiar iguais aos do `do.simi` refeito no R a partir de matrizes
+  de índice (arquivos `mat_*` e `ds_*`).
+- Sensibilidade das comunidades: NMI, ARI e modularidade iguais ao `compare`
+  e ao `modularity` do igraph 2.3.1 do R, com tolerância de 1e-10, em dois
+  grafos sintéticos com oito partições cada (arquivos `sens_*`), sem R e sem
+  python-igraph no teste.
+- Rede de uma palavra: vizinhos, grau, força e pesos iguais aos do igraph
+  2.3.1 do R, com tolerância de 1e-10, em dez casos (arquivos `pal_*`).
+- Coocorrência por janela: matriz igual à do laço explícito do R para N = 1 e
+  N = 3, com tolerância de 1e-10 (arquivos `janela_*`).
+- Centralidades: grau, força, intermediação, proximidade e autovetor iguais
+  aos do igraph 2.3.1 do R, com tolerância de 1e-10, num grafo conexo e num
+  desconexo (arquivos `cent_*`), sem R e sem python-igraph no teste.
+- Pajek e GraphML: reabertos pelo networkx no teste e pelo `igraph::read_graph`
+  do R 2.3.1, com os mesmos vértices, arestas e pesos.
+- Índices de associação da similitude: os 25 do `proxy` 0.4.27, o `binom.sim`
+  do `simi.R`, o `binomial_log` e o `binomial_z` (fórmula refeita em R) iguais
+  ao R, com tolerância absoluta de 1e-10, em três matrizes sintéticas
+  (`tests/fixtures/similitude`, R 4.4.3), uma delas com 5000 UCEs e cauda do
+  binomial abaixo do menor número representável.
 - Distância de Labbé: igual, bit a bit, ao `distance-labbe.R` do IRaMuTeQ
   0.8a7 no fixture `tests/fixtures/labbe` e no corpus sintético (R 4.4.3).
 - Emoções: contagem igual à de um script R independente
@@ -965,6 +1530,9 @@ aparecem como pulados quando o pacote falta.
   a partição.
 - Similitude: célula `d = nrow` (UCEs), como no caminho que o IRaMuTeQ executa
   (o trecho do `simi.R` com `ncol` é código morto), e matriz binarizada.
+- Similitude: o -Inf de um índice vira 0 também quando não há Inf, caso em
+  que o trecho oficial para com erro por `maxmat` indefinido (ver "Índices de
+  associação da similitude (Parte 4)").
 - Sentimento: tratamento de negação; léxico embutido e editável (sem download
   remoto não verificado).
 - Emoções: a contagem saiu do `get_nrc_sentiment` do syuzhet, que perdia as
@@ -1064,6 +1632,24 @@ análise anterior, rode o commit em que ela foi feita.
   tabela fica no turno anterior e sai junto com ele quando esse turno é de um
   falante a descartar. Confira as transcrições em tabela ou prepare-as com
   `--keep-all-speakers`.
+
+- O **binomial** da similitude satura em 1,0 nos pares muito associados de
+  corpus grande, e esses pares empatam no valor máximo do índice. Use o
+  `binomial_log` para ordená-los.
+- A **árvore máxima** da similitude não cria aresta para valor negativo, e o
+  IRaMuTeQ cria. Com índices de sinal (Fager, Phi, Yule e outros) a rede daqui
+  pode ter menos arestas que a do IRaMuTeQ (ver "Índices de associação da
+  similitude (Parte 4)"). O grafo completo segue a mesma regra.
+- A **árvore máxima** da similitude pode escolher outra aresta que a do
+  igraph quando há empate de peso (comum na coocorrência, que tem pesos
+  inteiros). O peso total coincide, mas o Louvain, o edge betweenness e o
+  limiar recebem outra árvore. Pendência anterior às opções de seleção.
+- O **edge betweenness** recebe as arestas na ordem do `do.simi`, conferida
+  contra o igraph do R refeito a partir da matriz. Não foi conferido contra o
+  IRaMuTeQ real.
+- A **janela** da similitude (`--janela`) é definição própria do projeto. O
+  IRaMuTeQ 0.8a7 não tem rede por janela, e a rede por janela não tem
+  equivalente para comparar fora da referência do R escrita para este projeto.
 
 ## Documentação
 

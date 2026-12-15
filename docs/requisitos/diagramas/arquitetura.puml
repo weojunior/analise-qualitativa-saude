@@ -33,7 +33,13 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [reinert.py\nRN-03] as reinert
   [afc.py\nRN-04] as afc
   [specificities.py\nRN-05] as spec
-  [similitude.py\nRN-06, RN-07, RNF-01] as simil
+  [similitude.py\nRN-06, RN-07, RN-19, RNF-01] as simil
+  [similitude_indices.py\nRN-18] as indices
+  [similitude_palavra.py\nRN-20] as palavra
+  [similitude_sensibilidade.py\nRN-21] as sensib
+  [similitude_janela.py\nRN-22] as janela
+  [similitude_centralidades.py\nRN-23] as centr
+  [similitude_exportacao.py\nRN-24] as exportacao
   [layout.py\nRN-08, RNF-01] as layout
   [labbe.py\nRN-09] as labbepy
   [preflight.py e doctor.py\nRNF-05] as preflight
@@ -41,6 +47,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [emotions.py\nRN-12\nvariantes_acordo1990.csv] as emo
   [sentiment.py\nRN-14] as senti
   [kwic.py e extras.py\nRN-15, RN-17] as consultas
+  [ngramas_rede.py\nRN-25\nfora do run_all] as ngramas
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
@@ -87,6 +94,15 @@ afcspec --> spec
 afcspec --> rafc
 afcspec --> rspec
 simi --> simil
+simil --> indices
+simi --> palavra
+simi --> sensib
+palavra --> simil
+sensib --> simil
+simi --> janela
+simil --> janela
+simi --> centr
+simi --> exportacao
 simi --> layout
 simi --> rsimi
 lda --> rlda
@@ -95,6 +111,8 @@ outras --> demais
 outras --> emo
 outras --> senti
 outras --> consultas
+outras --> ngramas
+outras --> layout
 senti --> corp
 consultas --> corp
 sat --> reinert

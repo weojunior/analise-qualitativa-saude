@@ -3,6 +3,34 @@
 
 Uso:
     python run_simi.py --prepared OUT_DIR [--index cooccurrence] [--top 60]
+        [--grafo arvore|completo] [--comunidades louvain|edge_betweenness]
+        [--seuil X] [--palavra FORMA] [--janela N]
+
+    --index aceita os índices de labiialex_pipeline/similitude_indices.py
+    (INDICES). Nome desconhecido sai com "ERRO: ..." e código 2.
+    --top é o número máximo de formas: as mais frequentes. No empate na
+    fronteira do corte, a escolha segue o argsort do numpy, sem regra fixa.
+    --grafo completo leva todo par de índice positivo; o padrão é a árvore.
+    --comunidades edge_betweenness segue o padrão da interface do IRaMuTeQ;
+    o padrão daqui é o Louvain (RN-07).
+    --seuil tira as arestas de peso até X e as formas que ficam sem aresta
+    (desligado por padrão). X está na escala do índice: fora da coocorrência,
+    a interface do IRaMuTeQ pede milésimos (200 na tela com Jaccard equivale
+    a --seuil 0.2). As formas tiradas somem dos CSV, do PNG e do GEXF
+    e ficam em seuil_removed_forms no json. Limiar que não deixa nenhuma forma
+    sai com "ERRO: ..." e código 2.
+    --palavra FORMA monta também a rede de uma palavra (desligada por padrão):
+    só as associações da forma com as demais, com o mesmo --grafo, --seuil e
+    --comunidades. Forma fora da matriz ou do --top sai com "ERRO: ..." e
+    código 2. Forma sem associação: aviso, json com 0 vizinhos e código 0. As
+    saídas da rede padrão não mudam.
+    --janela N troca a co-presença na UCE pela coocorrência por janela
+    (desligada por padrão): duas formas coocorrem quando aparecem a até N
+    posições uma da outra na mesma UCE, na sequência de formas ativas da
+    preparação, que é relida do corpus com o dicionário. O peso da aresta
+    passa a ser essa contagem, e a coluna coocorrencia do simi_edges.csv
+    continua a co-presença por UCE. Só aceita --index cooccurrence: outro
+    índice sai com "ERRO: ..." e código 2.
 
 Saídas em OUT_DIR/simi/:
     simi_nodes.csv     forma, frequência, comunidade (vazia sem o python-igraph)
@@ -12,10 +40,35 @@ Saídas em OUT_DIR/simi/:
                        a data do dia no <meta>; como o PNG, é figura: igual
                        entre rodadas na mesma máquina, sem garantia entre
                        máquinas (compare os CSV e o JSON)
+    simi_graph.net     o mesmo grafo em Pajek (forma, frequência, comunidade,
+                       peso), sem layout e sem data (RN-24)
+    simi_graph.graphml o mesmo grafo em GraphML, com o peso em weight (RN-24)
+    simi_centralidades.csv   forma, grau, força, intermediação, proximidade e
+                       autovetor de cada forma do grafo desenhado (RN-23),
+                       como o igraph 2.3.1; proximidade vazia na forma
+                       isolada e intermediação vazia com menos de 3 formas
+    simi_sensibilidade.json   sensibilidade das comunidades (RN-21), só quando
+                       há comunidades: cada reinício do Louvain (semente,
+                       modularidade, comunidades, NMI e ARI contra a partição
+                       escolhida) ou o registro de que o edge betweenness é
+                       determinístico
+    simi_sensibilidade_formas.csv   forma, comunidade e fração dos reinícios
+                       na comunidade pareada (só no Louvain)
+    simi_palavra_<nome>.json   rede da palavra (só com --palavra): vizinhos,
+                       grau, força, peso de cada aresta, comunidades e aviso.
+                       <nome> é a forma sem acento, em minúsculas, com a-z,
+                       0-9 e sublinhado (até 60 caracteres)
+    simi_palavra_<nome>_arestas.csv, _nos.csv, .png e .gexf   o grafo da
+                       rede da palavra, como os da rede padrão (sem eles
+                       quando a forma não tem associação)
     simi_comparison.json   cruzamento Python x R
                            + comunidades (algoritmo, reinícios, modularidade,
                            estabilidade, aviso de igraph ausente)
                            + layout (algoritmo, iterações, convergência, aviso)
+                           + aviso do índice (só no binomial e no binomial_z)
+                           + opções de seleção (só fora do padrão: grafo,
+                           comunidades, seuil, seuil_warning,
+                           seuil_removed_forms, janela)
 """
 
 from __future__ import annotations
@@ -36,12 +89,42 @@ import matplotlib.pyplot as plt  # noqa: E402
 import networkx as nx  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from labiialex_pipeline import (  # noqa: E402
+    Lexique,
+    build_lemma_states,
+    segment_uces,
+)
 from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline import similitude_centralidades  # noqa: E402
+from labiialex_pipeline import similitude_exportacao  # noqa: E402
+from labiialex_pipeline import similitude_janela  # noqa: E402
+from labiialex_pipeline import similitude_palavra  # noqa: E402
+from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE, import_prepared  # noqa: E402
+from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
+from labiialex_pipeline import similitude_sensibilidade  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
-from labiialex_pipeline.similitude import build_similitude  # noqa: E402
+from labiialex_pipeline.similitude import (  # noqa: E402
+    COMMUNITY_ALGORITHM,
+    COMMUNITY_ALGORITHMS,
+    EDGE_BETWEENNESS_ALGORITHM,
+    GRAPH_COMPLETE,
+    GRAPH_TREE,
+    GRAPHS,
+    SimilitudeGraph,
+    build_similitude,
+    top_form_indices,
+)
+from labiialex_pipeline.similitude_indices import (  # noqa: E402
+    INDICES,
+    validar_indice,
+)
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
-from labiialex_pipeline.argtypes import positive_int  # noqa: E402
-from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
+from labiialex_pipeline.argtypes import finite_float, positive_int  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    PipelineError,
+    SimilitudeError,
+)
 
 R_DIR = Path(__file__).resolve().parent / "r"
 #: Data do dia que o networkx grava no <meta> do GEXF. O atributo é opcional no
@@ -56,6 +139,26 @@ GEXF_POSITION_DECIMALS = 2
 #: Aviso quando o ForceAtlas2 para no teto de iterações sem convergir.
 LAYOUT_WARNING = ("ForceAtlas2 não convergiu em {iterations} iterações; "
                   "o simi_graph.png pode mudar entre máquinas")
+#: Padrão das opções de seleção. Com o padrão, a opção fica fora do
+#: simi_comparison.json e do manifesto, e o run_all grava os mesmos arquivos.
+SELECTION_DEFAULTS: dict[str, object] = {
+    "grafo": GRAPH_TREE,
+    "comunidades": COMMUNITY_ALGORITHM,
+    "seuil": None,
+    "janela": None,
+}
+#: Padrão do --palavra: desligado. Fica fora do manifesto quando não é pedido.
+WORD_DEFAULT: str | None = None
+#: Opções que só entram no manifesto quando diferem do padrão.
+MANIFEST_DEFAULTS: dict[str, object] = {**SELECTION_DEFAULTS,
+                                        "palavra": WORD_DEFAULT}
+#: Arquivos de grafo da rede da palavra, além do json.
+WORD_GRAPH_SUFFIXES = ("_arestas.csv", "_nos.csv", ".png", ".gexf")
+#: Título da figura da rede padrão e da rede da palavra.
+PLOT_HEADING = "Análise de similitude"
+WORD_PLOT_HEADING = "Rede da palavra '{forma}'"
+#: Título da figura por tipo de grafo.
+PLOT_TITLES = {GRAPH_TREE: "árvore máxima", GRAPH_COMPLETE: "grafo completo"}
 
 
 def load_dtm(path: Path):
@@ -66,14 +169,19 @@ def load_dtm(path: Path):
 
 
 def build_nx_graph(graph):
-    """Grafo networkx da árvore máxima, com atributos (para plot e GEXF)."""
+    """Grafo networkx do grafo desenhado, com atributos (para plot e GEXF).
+
+    Só entram as formas que ficaram depois do limiar. O nó leva o índice da
+    forma em ``graph.forms``.
+    """
     g = nx.Graph()
-    for i, form in enumerate(graph.forms):
+    for i in graph.nodes:
+        form = graph.forms[i]
         attrs = {"label": form, "forma": form, "frequencia": int(graph.frequency[i])}
         if graph.communities is not None:      # sem igraph, sem atributo
             attrs["comunidade"] = int(graph.communities[i])
         g.add_node(i, **attrs)
-    for i, j, w in graph.mst_edges:
+    for i, j, w in graph.edges:
         g.add_edge(i, j, weight=float(w))
     return g
 
@@ -82,8 +190,8 @@ def compute_positions(graph, g, layout: str):
     """Posições dos nós e o registro do layout para o simi_comparison.json.
 
     Args:
-        graph: resultado da similitude (formas e árvore máxima).
-        g: grafo networkx da árvore máxima.
+        graph: resultado da similitude (formas e grafo desenhado).
+        g: grafo networkx do grafo desenhado.
         layout: "fa2" (ForceAtlas2) ou "spring" (Fruchterman-Reingold).
 
     Returns:
@@ -91,23 +199,29 @@ def compute_positions(graph, g, layout: str):
         aviso valem só para o ForceAtlas2; no spring ficam None).
     """
     if layout == "fa2":
-        result = force_atlas2(len(graph.forms), graph.mst_edges)
+        position = {node: k for k, node in enumerate(graph.nodes)}
+        result = force_atlas2(
+            len(graph.nodes),
+            [(position[i], position[j], w) for i, j, w in graph.edges])
         coords = result.positions
         warning = (None if result.converged
                    else LAYOUT_WARNING.format(iterations=result.iterations))
         info = {"layout_algorithm": "fa2", "layout_iterations": result.iterations,
                 "layout_converged": result.converged, "layout_warning": warning}
-        return ({i: (float(coords[i, 0]), float(coords[i, 1])) for i in g.nodes()},
+        return ({i: (float(coords[position[i], 0]), float(coords[position[i], 1]))
+                 for i in g.nodes()},
                 info)
     info = {"layout_algorithm": "spring", "layout_iterations": None,
             "layout_converged": None, "layout_warning": None}
     return nx.spring_layout(g, weight="weight", seed=42, k=0.6), info
 
 
-def plot_graph(graph, g, pos, freq, communities, out_path):
+def plot_graph(graph, g, pos, freq, communities, out_path,
+               heading: str = PLOT_HEADING):
+    """Desenha o grafo; ``freq`` traz a frequência só das formas desenhadas."""
     fig, ax = plt.subplots(figsize=(11, 9))
     sizes = 120 + 700 * (freq / freq.max())
-    title = "Análise de similitude (árvore máxima"
+    title = f"{heading} ({PLOT_TITLES[graph.grafo]}"
     if communities is None:                    # sem igraph: uma cor só
         colors = [plt.cm.tab10(0)] * len(g.nodes())
         title += ")"
@@ -164,12 +278,37 @@ def write_gexf_without_date(g, out_path: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Similitude (Python x R igraph)")
     parser.add_argument("--prepared", required=True)
+    # sem choices: nome desconhecido para com SimilitudeError ("ERRO:", código 2)
     parser.add_argument("--index", default="cooccurrence",
-                        choices=["cooccurrence", "jaccard", "dice", "cosine", "phi"])
+                        help="índice de associação: " + ", ".join(INDICES))
     parser.add_argument("--top", type=positive_int, default=60,
                         help="nº de formas mais frequentes")
     parser.add_argument("--layout", choices=["fa2", "spring"], default="fa2",
                         help="fa2 = ForceAtlas2 (Gephi); spring = Fruchterman-Reingold")
+    parser.add_argument("--grafo", choices=GRAPHS,
+                        default=SELECTION_DEFAULTS["grafo"],
+                        help="arvore = árvore máxima; completo = todo par de "
+                             "índice positivo")
+    parser.add_argument("--comunidades", choices=COMMUNITY_ALGORITHMS,
+                        default=SELECTION_DEFAULTS["comunidades"],
+                        help="louvain (20 reinícios) ou edge_betweenness "
+                             "(padrão da interface do IRaMuTeQ)")
+    parser.add_argument("--palavra", metavar="FORMA", default=WORD_DEFAULT,
+                        help="monta também a rede de uma palavra: só as "
+                             "associações dessa forma (uma das formas do "
+                             "--top), com o mesmo grafo, limiar e comunidades")
+    parser.add_argument("--seuil", type=finite_float,
+                        default=SELECTION_DEFAULTS["seuil"],
+                        help="limiar de aresta na escala do índice: tira as "
+                             "arestas de peso até ele e as formas sem aresta "
+                             "(desligado por padrão). Fora da coocorrência, o "
+                             "IRaMuTeQ pede milésimos: 200 na tela com Jaccard "
+                             "é --seuil 0.2")
+    parser.add_argument("--janela", type=positive_int, metavar="N",
+                        default=SELECTION_DEFAULTS["janela"],
+                        help="coocorrência por janela: formas a até N "
+                             "posições na mesma UCE (desligada por padrão; "
+                             "só com --index cooccurrence)")
     args = parser.parse_args()
 
     try:
@@ -178,13 +317,239 @@ def main() -> int:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
+        # só a janela relê o corpus com o dicionário
         codigo, linhas = manifesto.registrar_etapa_cli(
-            "simi", args, Path(args.prepared),
-            le_dicionario=False,
+            "simi", manifest_parameters(args), Path(args.prepared),
+            le_dicionario=args.janela is not None,
         )
         for linha in linhas:
             print(linha)
     return codigo
+
+
+def manifest_parameters(args: argparse.Namespace) -> dict[str, object]:
+    """Parâmetros do manifesto, sem as opções de seleção que estão no padrão.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        Os argumentos, menos grafo, comunidades, limiar, janela e palavra
+        quando valem o padrão. Assim o manifesto do run_all fica igual ao de antes das
+        opções.
+    """
+    return {key: value for key, value in vars(args).items()
+            if key not in MANIFEST_DEFAULTS or value != MANIFEST_DEFAULTS[key]}
+
+
+def selection_summary(graph, janela: int | None = None) -> dict[str, object]:
+    """Opções de seleção fora do padrão, para o simi_comparison.json.
+
+    Args:
+        graph: resultado da similitude.
+        janela: janela do ``--janela``; None quando desligada.
+
+    Returns:
+        ``grafo`` e ``comunidades`` quando diferem do padrão. Com limiar, o
+        ``seuil``, o ``seuil_warning`` (None se o limiar atuou) e as
+        ``seuil_removed_forms``. Com janela, a ``janela``. Vazio com os
+        padrões.
+    """
+    summary: dict[str, object] = {}
+    if graph.grafo != SELECTION_DEFAULTS["grafo"]:
+        summary["grafo"] = graph.grafo
+    if graph.comunidades != SELECTION_DEFAULTS["comunidades"]:
+        summary["comunidades"] = graph.comunidades
+    if graph.seuil is not None:
+        summary["seuil"] = graph.seuil
+        summary["seuil_warning"] = graph.seuil_warning
+        summary["seuil_removed_forms"] = graph.removed_forms
+    if janela is not None:
+        summary["janela"] = janela
+    return summary
+
+
+def load_sequences(prepared: Path) -> list[list[str]]:
+    """Formas ativas de cada UCE, na ordem do texto, como na preparação.
+
+    Relê o corpus e refaz o corte em UCEs com o dicionário e as opções do
+    ``prepared.json``, como o run_lda.py, porque a preparação não grava a
+    sequência. É a mesma sequência de onde sai a matriz (``build_dtm``).
+
+    Args:
+        prepared: pasta preparada.
+
+    Returns:
+        Uma lista de formas ativas por UCE, inclusive as abaixo do
+        ``min_freq``, que ocupam a sua posição na janela.
+
+    Raises:
+        SimilitudeError: pasta sem o prepared.json.
+        PipelineError: corpus ou dicionário que não podem ser lidos.
+    """
+    info_path = prepared / "prepared.json"
+    if not info_path.is_file():
+        raise SimilitudeError(
+            f"--janela relê o corpus e precisa do {info_path}; rode antes o "
+            "run_prepare.py nesta pasta")
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
+    processor = load_preprocessor(info, lexique)
+    ucis = import_prepared(info)
+    for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
+        print(linha)
+    # o mesmo estado do lema da preparação, para casar com o dtm.csv (RN-11)
+    processor.set_lemma_states(build_lemma_states(ucis, processor))
+    uce_size = info.get("uce_size_target", DEFAULT_UCE_SIZE)
+    return [uce.active_lemmas for uci in ucis
+            for uce in segment_uces(uci, processor, uce_size=uce_size)]
+
+
+def drawn_edges(graph: SimilitudeGraph) -> list[tuple[int, int, float]]:
+    """Arestas do grafo desenhado, com as formas numeradas pela posição.
+
+    Args:
+        graph: resultado da similitude.
+
+    Returns:
+        Arestas (i, j, peso), com i e j na ordem de ``graph.nodes`` (a do
+        simi_nodes.csv), de 0 em diante.
+    """
+    position = {node: k for k, node in enumerate(graph.nodes)}
+    return [(position[i], position[j], w) for i, j, w in graph.edges]
+
+
+def write_centralities(graph: SimilitudeGraph, out_dir: Path) -> None:
+    """Grava as centralidades do grafo desenhado, sem nada no console (RN-23).
+
+    Args:
+        graph: resultado da similitude.
+        out_dir: pasta simi/.
+    """
+    result = similitude_centralidades.calcular_centralidades(
+        len(graph.nodes), drawn_edges(graph))
+    table = similitude_centralidades.tabela_centralidades(
+        [graph.forms[i] for i in graph.nodes], result)
+    table.to_csv(out_dir / similitude_centralidades.ARQUIVO_CENTRALIDADES,
+                 sep=";", index=False, encoding="utf-8")
+
+
+def write_exports(graph: SimilitudeGraph, out_dir: Path) -> None:
+    """Grava o grafo desenhado em Pajek e GraphML, sem nada no console (RN-24).
+
+    Args:
+        graph: resultado da similitude.
+        out_dir: pasta simi/.
+
+    Raises:
+        SimilitudeError: forma que o rótulo do Pajek não aceita.
+    """
+    similitude_exportacao.gravar_exportacoes(
+        similitude_exportacao.GrafoExportado(
+            formas=[graph.forms[i] for i in graph.nodes],
+            frequencias=[int(graph.frequency[i]) for i in graph.nodes],
+            comunidades=(None if graph.communities is None
+                         else [int(graph.communities[i]) for i in graph.nodes]),
+            arestas=drawn_edges(graph),
+        ),
+        out_dir)
+
+
+def write_sensitivity(graph: SimilitudeGraph, out_dir: Path) -> None:
+    """Grava a sensibilidade das comunidades, sem nada no console (RN-21).
+
+    Sem comunidades (grafo sem arestas ou igraph ausente), apaga os arquivos
+    de uma rodada anterior, para o relatório não mostrar outra rede.
+
+    Args:
+        graph: resultado da similitude.
+        out_dir: pasta simi/.
+    """
+    json_path = out_dir / similitude_sensibilidade.ARQUIVO_JSON
+    forms_path = out_dir / similitude_sensibilidade.ARQUIVO_FORMAS
+    result = similitude_sensibilidade.sensibilidade(
+        graph.detection, [graph.forms[i] for i in graph.nodes])
+    if result is None:
+        json_path.unlink(missing_ok=True)
+        forms_path.unlink(missing_ok=True)
+        return
+    json_path.write_text(json.dumps(result.resumo, ensure_ascii=False, indent=2),
+                         encoding="utf-8")
+    if result.formas is None:
+        forms_path.unlink(missing_ok=True)
+    else:
+        result.formas.to_csv(forms_path, sep=";", index=False, encoding="utf-8")
+
+
+def write_word_network(
+    graph: SimilitudeGraph, args: argparse.Namespace, out_dir: Path,
+) -> None:
+    """Grava a rede da palavra do ``--palavra`` em arquivos próprios (RN-20).
+
+    Args:
+        graph: resultado da similitude da rede inteira.
+        args: argumentos da linha de comando, com ``palavra`` preenchido.
+        out_dir: pasta simi/.
+
+    Raises:
+        SimilitudeError: limiar que não deixa nenhuma forma na rede da palavra.
+    """
+    rede = similitude_palavra.montar_rede_palavra(
+        graph.similarity, graph.forms, graph.frequency, args.palavra,
+        index=args.index, grafo=args.grafo, seuil=args.seuil,
+        comunidades=args.comunidades)
+    stem = similitude_palavra.PREFIXO_ARQUIVO + similitude_palavra.nome_seguro(
+        args.palavra)
+    graph_files = {suffix: out_dir / f"{stem}{suffix}"
+                   for suffix in WORD_GRAPH_SUFFIXES}
+    summary = rede.resumo()
+    if args.janela is not None:
+        # a matriz da palavra é a da janela; o report.html compara a opção
+        summary["janela"] = args.janela
+    if rede.vazia:
+        for path in graph_files.values():      # de uma rodada anterior
+            path.unlink(missing_ok=True)
+        _write_json(out_dir / f"{stem}.json", summary)
+        # o marcador >>> faz o run_all repassar o aviso ao console
+        print(f"\n>>> AVISO: {rede.aviso}")
+        return
+    pd.DataFrame({
+        "forma": [rede.forms[i] for i in rede.nodes],
+        "frequencia": rede.frequency[rede.nodes].astype(int),
+        "comunidade": (rede.communities[rede.nodes]
+                       if rede.communities is not None
+                       else [None] * len(rede.nodes)),
+    }).to_csv(graph_files["_nos.csv"], sep=";", index=False, encoding="utf-8")
+    pd.DataFrame([
+        {"forma_i": rede.forms[i], "forma_j": rede.forms[j],
+         "peso": round(w, 4), "coocorrencia": int(graph.cooccurrence[i, j])}
+        for i, j, w in rede.edges
+    ]).to_csv(graph_files["_arestas.csv"], sep=";", index=False,
+              encoding="utf-8")
+    g = build_nx_graph(rede)
+    pos, layout_info = compute_positions(rede, g, args.layout)
+    plot_graph(rede, g, pos, rede.frequency[rede.nodes], rede.communities,
+               graph_files[".png"],
+               heading=WORD_PLOT_HEADING.format(forma=rede.forma))
+    nx.set_node_attributes(g, gexf_positions(pos), "viz")
+    write_gexf_without_date(g, graph_files[".gexf"])
+    _write_json(out_dir / f"{stem}.json", {**summary, **layout_info})
+    print(f"\nRede da palavra '{rede.forma}': {len(rede.vizinhos)} vizinhos "
+          f"(grau {rede.grau}, força {round(rede.forca, 4)}); arquivos "
+          f"{stem}.* em {out_dir}/")
+    if rede.seuil_warning:
+        print(f"\n>>> AVISO: rede da palavra: {rede.seuil_warning}")
+
+
+def _write_json(path: Path, content: dict[str, object]) -> None:
+    """Grava o json com acentos e recuo de 2, como o simi_comparison.json.
+
+    Args:
+        path: caminho do arquivo.
+        content: conteúdo do json.
+    """
+    path.write_text(json.dumps(content, ensure_ascii=False, indent=2),
+                    encoding="utf-8")
 
 
 def _executar(args: argparse.Namespace) -> int:
@@ -196,50 +561,75 @@ def _executar(args: argparse.Namespace) -> int:
     Returns:
         O código de saída da etapa. O manifesto só é gravado com código 0.
     """
+    validar_indice(args.index)
+    similitude_janela.validar_janela(args.janela, args.index)
     prepared = Path(args.prepared)
     out_dir = prepared / "simi"
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     values, forms = load_dtm(prepared / "dtm.csv")
     n_uce = values.shape[0]
     freq_all = (values > 0).sum(axis=0)
-    keep = np.argsort(freq_all)[::-1][: min(args.top, len(forms))]
-    keep = np.sort(keep)
+    keep = top_form_indices(freq_all, args.top)
     sub = values[:, keep]
     sub_forms = [forms[i] for i in keep]
+    if args.palavra is not None:
+        # antes de gravar qualquer arquivo; o manifesto registra a forma em NFC
+        args.palavra = similitude_palavra.normalizar_palavra(args.palavra)
+        similitude_palavra.validar_palavra(args.palavra, sub_forms, forms)
+    weights = None
+    if args.janela is not None:
+        weights = similitude_janela.matriz_janela(
+            load_sequences(prepared), sub_forms, args.janela)
+    out_dir.mkdir(parents=True, exist_ok=True)
     print(f"Similitude sobre {len(sub_forms)} formas (top por frequência), "
           f"{n_uce} UCEs, índice '{args.index}'.")
+    if args.janela is not None:
+        print(f"Coocorrência por "
+              f"{similitude_janela.descrever_janela(args.janela)} na UCE.")
 
-    graph = build_similitude(sub, sub_forms, n_uce, index=args.index)
+    graph = build_similitude(sub, sub_forms, n_uce, index=args.index,
+                             grafo=args.grafo, seuil=args.seuil,
+                             comunidades=args.comunidades, pesos=weights)
+    if graph.seuil_warning:
+        # o marcador >>> faz o run_all repassar o aviso ao console
+        print(f"\n>>> AVISO: {graph.seuil_warning}")
+    if graph.removed_forms:
+        print(f"Limiar {graph.seuil}: {len(graph.removed_forms)} formas fora do "
+              f"grafo ({', '.join(graph.removed_forms)}).")
 
-    # nós e arestas
+    # nós e arestas do grafo desenhado (sem as formas que o limiar tirou)
     pd.DataFrame({
-        "forma": graph.forms,
-        "frequencia": graph.frequency.astype(int),
-        "comunidade": (graph.communities if graph.communities is not None
-                       else [None] * len(graph.forms)),   # vazia sem igraph
+        "forma": [graph.forms[i] for i in graph.nodes],
+        "frequencia": graph.frequency[graph.nodes].astype(int),
+        "comunidade": (graph.communities[graph.nodes]
+                       if graph.communities is not None
+                       else [None] * len(graph.nodes)),   # vazia sem igraph
     }).to_csv(out_dir / "simi_nodes.csv", sep=";", index=False, encoding="utf-8")
     edge_rows = [
         {"forma_i": graph.forms[i], "forma_j": graph.forms[j],
          "peso": round(w, 4),
          "coocorrencia": int(graph.cooccurrence[i, j])}
-        for i, j, w in graph.mst_edges
+        for i, j, w in graph.edges
     ]
     pd.DataFrame(edge_rows).to_csv(out_dir / "simi_edges.csv", sep=";", index=False, encoding="utf-8")
+    write_centralities(graph, out_dir)
 
     g = build_nx_graph(graph)
     pos, layout_info = compute_positions(graph, g, args.layout)
     if layout_info["layout_warning"]:
         # o marcador >>> faz o run_all repassar o aviso ao console
         print(f"\n>>> AVISO: {layout_info['layout_warning']}")
-    plot_graph(graph, g, pos, graph.frequency, graph.communities, out_dir / "simi_graph.png")
+    plot_graph(graph, g, pos, graph.frequency[graph.nodes], graph.communities,
+               out_dir / "simi_graph.png")
     # GEXF para abrir no Gephi (atributos: forma, frequência, comunidade; peso
     # nas arestas; posição do PNG em viz)
     nx.set_node_attributes(g, gexf_positions(pos), "viz")
     write_gexf_without_date(g, out_dir / "simi_graph.gexf")
+    write_exports(graph, out_dir)
     print(f"GEXF para o Gephi: {out_dir / 'simi_graph.gexf'} (layout '{args.layout}')")
 
-    # cruzamento com R igraph (mesma matriz de similaridade -> árvore máxima)
+    # cruzamento com R igraph (mesma matriz de similaridade -> árvore máxima);
+    # confere a árvore inteira, antes do limiar, também no grafo completo
     sim_path = out_dir / "_sim_matrix.csv"
     pd.DataFrame(graph.similarity, index=graph.forms, columns=graph.forms).to_csv(
         sim_path, sep=";", encoding="utf-8")
@@ -251,6 +641,15 @@ def _executar(args: argparse.Namespace) -> int:
                   "index": args.index,
                   "n_communities": graph.detection.n_communities,
                   **graph.detection.summary(), **layout_info}
+    if graph.index_warning is not None:
+        # só no binomial e no binomial_z: o json do índice padrão não muda
+        comparison["index_warning"] = graph.index_warning.mensagem
+        comparison[graph.index_warning.campo] = graph.index_warning.pares
+        if graph.index_warning.mensagem:
+            # o marcador >>> faz o run_all repassar o aviso ao console
+            print(f"\n>>> AVISO: {graph.index_warning.mensagem}")
+    # só fora do padrão: o json do run_all não muda
+    comparison.update(selection_summary(graph, args.janela))
     py_w = sum(w for _, _, w in graph.mst_edges)
     comparison["python_mst_total_weight"] = round(float(py_w), 4)
     if r_edges.exists():
@@ -266,6 +665,9 @@ def _executar(args: argparse.Namespace) -> int:
 
     (out_dir / "simi_comparison.json").write_text(
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_sensitivity(graph, out_dir)
+    if args.palavra is not None:
+        write_word_network(graph, args, out_dir)
     if comparison["community_warning"]:
         # o marcador >>> faz o run_all repassar o aviso ao console
         print(f"\n>>> AVISO: {comparison['community_warning']}")
@@ -276,6 +678,9 @@ def _executar(args: argparse.Namespace) -> int:
         print(f"  Louvain, melhor de {graph.detection.restarts} reinícios: "
               f"modularidade {comparison['community_modularity']}; "
               f"{graph.detection.restarts_best} reinícios chegaram a esta partição")
+    elif graph.detection.algorithm == EDGE_BETWEENNESS_ALGORITHM:
+        print(f"  Edge betweenness: modularidade "
+              f"{comparison['community_modularity']}")
     nodes = pd.read_csv(out_dir / "simi_nodes.csv", sep=";")
     for com in sorted(nodes["comunidade"].unique()):
         top = nodes[nodes["comunidade"] == com].nlargest(8, "frequencia")["forma"].tolist()

@@ -7,7 +7,7 @@ import argparse
 
 import pytest
 
-from labiialex_pipeline.argtypes import non_negative_int, positive_int
+from labiialex_pipeline.argtypes import finite_float, non_negative_int, positive_int
 
 
 @pytest.mark.parametrize(("text", "expected"), [("1", 1), ("40", 40)])
@@ -53,3 +53,18 @@ def test_positive_int_as_argparse_type_stops_with_the_option_name(
     # Assert
     assert stop.value.code == 2
     assert "--uce-size" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("text", "expected"),
+                         [("0.5", 0.5), ("-2", -2.0), ("3", 3.0), ("1e-3", 0.001)])
+def test_finite_float_accepts_any_finite_number(text: str, expected: float) -> None:
+    # Act / Assert
+    assert finite_float(text) == expected
+
+
+@pytest.mark.parametrize("text", ["nan", "inf", "-inf", "meio", ""])
+def test_finite_float_rejects_non_finite_and_non_number(text: str) -> None:
+    """RNF-08 NaN, infinito e texto não passam."""
+    # Act / Assert
+    with pytest.raises(argparse.ArgumentTypeError, match=repr(text)):
+        finite_float(text)

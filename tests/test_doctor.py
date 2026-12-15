@@ -31,6 +31,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 R_OK_VERSION = "Rscript (R) version 4.4.3 (2025-02-28)"
 RSCRIPT = "/usr/local/bin/Rscript"
 SUBPROCESS_TIMEOUT_S = 120
+#: Scripts R que só regeneram fixture e nenhuma etapa do pipeline roda. O
+#: pacote que o dos índices carrega (proxy) não é dependência do run_all.py. O
+#: do edge betweenness carrega só o igraph, que a similitude já usa.
+FIXTURE_ONLY_R_SCRIPTS = frozenset({"simi_indices_reference.R",
+                                    "simi_edge_betweenness_reference.R"})
 
 
 def _all_r_packages(version: str | None = "1.0") -> dict[str, str | None]:
@@ -855,7 +860,8 @@ def test_fallback_dirs_match_scripts() -> None:
 def test_r_packages_match_driver_libraries() -> None:
     # Arrange
     library_call = re.compile(r"library\((\w+)\)")
-    drivers = sorted((REPO_ROOT / "r").glob("*.R"))
+    drivers = sorted(path for path in (REPO_ROOT / "r").glob("*.R")
+                     if path.name not in FIXTURE_ONLY_R_SCRIPTS)
 
     # Act
     loaded = {

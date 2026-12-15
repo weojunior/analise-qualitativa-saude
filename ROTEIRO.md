@@ -239,6 +239,19 @@ $PY report.py        --prepared output/ESTUDO
 O `run_saturation.py` fica fora do comando único e do `report.html`. Ver
 "Saturação lexical" no passo 5.
 
+A rede de bigramas ou trigramas com índice de associação também fica fora do
+comando único e do `report.html`. Rode à parte quando quiser ver quais
+sequências de formas se repetem mais do que o acaso explicaria:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what ngram_net --n 2 --indice g2 --top 30 --min-freq 2
+```
+
+As saídas são `extras/ngram_net_n2_g2.csv` e `.png`. As fórmulas e os limites
+estão no README, seção "Rede de n-gramas (Parte 9)". Mantenha o `--min-freq` em
+2 ou mais com `--indice pmi`, porque o PMI dá o maior valor ao n-grama visto
+uma vez só.
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância
@@ -286,6 +299,37 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   entre rodadas na mesma máquina, sem garantia entre máquinas). O layout é o
   ForceAtlas2 com gravidade na forma da forte (força proporcional à distância do
   nó ao centro), e não a gravidade comum do Gephi.
+  A rede usa a coocorrência como índice de associação. O `run_simi.py --index`
+  troca por outro índice do IRaMuTeQ (por exemplo `jaccard`, `phi` ou
+  `binomial_log`). A lista, a fonte de cada um e os cuidados com valores
+  negativos e com o binomial saturado estão no README, seção "Índices de
+  associação da similitude (Parte 4)".
+  O `--top` é o número máximo de formas (as presentes em mais UCEs). O
+  `--grafo completo` troca a árvore máxima por todos os pares de índice
+  positivo, o `--seuil X` tira as arestas de peso até X e as formas que ficam
+  soltas, e o `--comunidades edge_betweenness` usa o algoritmo padrão da
+  interface do IRaMuTeQ. Quando alguma difere do padrão, o `report.html` mostra
+  a linha "Opções da similitude", e as formas tiradas pelo limiar ficam
+  listadas no `simi/simi_comparison.json`. O `--seuil` está na escala do
+  índice: fora da coocorrência, a interface do IRaMuTeQ pede milésimos (200 na
+  tela com Jaccard equivale a `--seuil 0.2`). Para o método do artigo, cite as
+  opções que usou. O README, seção "Opções de seleção da similitude (Parte 4)",
+  traz o detalhe.
+  Para olhar uma palavra de perto, o `--palavra FORMA` grava também a rede só
+  das associações dessa forma, com o mesmo grafo, limiar e comunidades, em
+  `simi/simi_palavra_<nome>.*` (vizinhos, grau, força e peso de cada aresta no
+  json). A forma precisa estar entre as do `--top`, e a rede padrão não muda.
+  O README, seção "Rede de uma palavra (Parte 4)", traz o detalhe.
+  A pasta `simi/` traz também o `simi_centralidades.csv` (grau, força,
+  intermediação, proximidade e autovetor de cada forma, como o igraph do R) e
+  o mesmo grafo em `simi_graph.net` (Pajek) e `simi_graph.graphml` (GraphML),
+  para abrir em outro programa de redes. O `report.html` lista as cinco formas
+  de maior intermediação, as que ligam partes da rede. O `--janela N` conta
+  como coocorrência só as formas a até N posições na mesma UCE, em vez da
+  UCE inteira. É definição própria do projeto, sem equivalente no IRaMuTeQ, e
+  só vale com o índice de coocorrência: cite-a no método se usar. O README,
+  seção "Janela, centralidades e exportação da similitude (Parte 4)", traz o
+  detalhe.
 - LDA: tópicos no terminal e em `lda/`. O Jaccard Python x R e a estabilidade
   entre sementes pareiam os tópicos um a um e ficam iguais ou menores que os de
   rodadas feitas antes dessa correção.
@@ -375,7 +419,8 @@ conta para a saturação estrutural.
 
 O `simi/simi_comparison.json` traz a modularidade da partição escolhida
 (`community_modularity`) e a estabilidade (`community_stability`), que é a
-fração dos 20 reinícios do Louvain que chegaram a essa partição. O README, na
+fração dos 20 reinícios do Louvain que chegaram a essa partição. Com o
+`--comunidades edge_betweenness` não há sorteio, e a estabilidade fica vazia. O README, na
 seção "Comunidades da similitude (Parte 4)", descreve os reinícios e os demais
 campos.
 
@@ -399,6 +444,27 @@ aparece também nos tópicos da LDA e nas concordâncias do KWIC sustenta a
 interpretação, e uma comunidade sem esse apoio fica como achado exploratório.
 Registre no método a modularidade e a estabilidade, junto do commit do
 repositório.
+
+O `simi/simi_sensibilidade.json` detalha cada reinício: modularidade, número
+de comunidades, NMI e ARI contra a partição escolhida. NMI e ARI perto de 1
+dizem que o reinício quase não muda a partição, mesmo quando não chega a ela.
+O `simi/simi_sensibilidade_formas.csv` mostra quais formas mudam de
+comunidade e com que frequência, e o `report.html` lista as menos estáveis.
+No `corpus_synth`, nutricionista fica na mesma comunidade em metade dos
+reinícios (fração 0,5), e outras dez formas mudam em 1 a 4 reinícios. O NMI
+médio é 0,9705 e o ARI médio é 0,9459.
+
+A fração tem duas leituras. Fração baixa numa forma sozinha, com as vizinhas
+de comunidade estáveis, indica forma de fronteira entre dois temas: não a use
+sozinha para nomear uma comunidade. Fração igual em todas as formas de uma
+comunidade indica fusão: em alguns reinícios essa comunidade inteira se junta
+a outra, e a fusão conta como mudança das formas da comunidade que fica sem
+par, mesmo que elas continuem juntas. No `corpus_synth`, apetite, fome,
+nutrição e refeição ficam com 0,8 por isso: nos 4 reinícios de 5 comunidades
+elas se juntam à comunidade de comida, prato e sabor. Leia esse caso como
+dois temas que o Louvain ora separa, ora junta, e não como formas instáveis.
+Com o `--comunidades edge_betweenness` o json só registra que o algoritmo é
+determinístico.
 
 ### Registrar a rodada no método do artigo
 

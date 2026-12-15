@@ -7,6 +7,8 @@ Uso:
     python run_extras.py --prepared OUT_DIR --what wordtree --query criança --direction right
     python run_extras.py --prepared OUT_DIR --what heatmap        (requer Parte 2)
     python run_extras.py --prepared OUT_DIR --what yake --n 3
+    python run_extras.py --prepared OUT_DIR --what ngram_net --n 2 --indice g2 \
+        --top 30 --min-freq 2                   (fora do run_all)
 """
 
 from __future__ import annotations
@@ -30,19 +32,39 @@ from labiialex_pipeline import (  # noqa: E402
     segment_uces,
 )
 from labiialex_pipeline.corpus import import_prepared  # noqa: E402
-from labiialex_pipeline import extras, manifesto  # noqa: E402
+from labiialex_pipeline import extras, manifesto, ngramas_rede  # noqa: E402
 from labiialex_pipeline.kwic import query_file_stem  # noqa: E402
+from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.tokenize import tokenize  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
 #: Subcomandos que carregam o dicionário. Os outros leem só a matriz da preparação.
-LEEM_O_DICIONARIO = ("ngrams", "wordtree", "yake")
+LEEM_O_DICIONARIO = ("ngrams", "wordtree", "yake", "ngram_net")
 #: Com menos de 2 colunas a figura do heatmap fica mais estreita que o título.
 HEATMAP_MIN_COLUMNS = 2
 #: Semente da nuvem: fixa a posição e a cor das palavras, e a imagem se repete.
 WORDCLOUD_RANDOM_STATE = 0
+#: Opções que só a rede de n-gramas usa. Ficam fora do manifesto dos outros
+#: subcomandos, para o manifesto do run_all seguir igual ao de antes do B3-5.
+OPCOES_DA_REDE_NGRAMAS = ("indice", "min_freq")
+#: Índice padrão da rede de n-gramas: a contagem, que vale para n = 2 e 3.
+INDICE_PADRAO_DA_REDE = "frequencia"
+#: Cabeçalho do CSV da rede de n-gramas.
+COLUNAS_DA_REDE_NGRAMAS = ("ngrama", "frequencia", "indice", "valor")
+#: Casas decimais do valor do índice no CSV da rede de n-gramas.
+CASAS_DA_REDE_NGRAMAS = 6
+#: Semente da posição inicial do ForceAtlas2 na figura da rede de n-gramas.
+SEMENTE_DA_REDE_NGRAMAS = 42
+#: Tamanho, resolução e estilo da figura da rede de n-gramas.
+FIGURA_DA_REDE_NGRAMAS = (11, 9)
+DPI_DA_REDE_NGRAMAS = 150
+NO_DA_REDE_NGRAMAS = 500
+COR_DO_NO_DA_REDE_NGRAMAS = "lightsteelblue"
+LARGURA_MINIMA_DA_ARESTA = 0.8
+LARGURA_EXTRA_DA_ARESTA = 3.2
+NOMES_DOS_NGRAMAS = {2: "bigramas", 3: "trigramas"}
 
 
 def _load(prepared: Path):
@@ -86,6 +108,122 @@ def do_ngrams(prepared, out_dir, processor, ucis, info, n):
     print(f"{label.capitalize()} -> {path}")
     for r in rows[:12]:
         print(f"  {r['frequencia']:4d}  {r['ngrama']}")
+
+
+def _nome_da_rede_ngramas(n: int, indice: str) -> str:
+    """Nome-base dos arquivos e da variante do manifesto da rede de n-gramas.
+
+    Args:
+        n: tamanho do n-grama.
+        indice: índice da rede.
+
+    Returns:
+        ``ngram_net_n{n}_{indice}``.
+    """
+    return f"ngram_net_n{n}_{indice}"
+
+
+def do_ngram_net(
+    prepared: Path, out_dir: Path, processor, ucis, info: dict,
+    n: int, indice: str, top: int, min_freq: int,
+) -> None:
+    """Grava o CSV e o PNG da rede de bigramas ou trigramas (RN-25).
+
+    A sequência é a mesma do ``do_ngrams``. Sem n-grama na frequência mínima,
+    o CSV sai só com o cabeçalho, a figura de uma rodada anterior é apagada e
+    o console mostra um aviso.
+
+    Args:
+        prepared: pasta preparada.
+        out_dir: pasta ``extras``.
+        processor: pré-processador com o estado dos lemas.
+        ucis: documentos do corpus.
+        info: conteúdo do ``prepared.json``.
+        n: 2 ou 3.
+        indice: ``frequencia``, ``pmi`` ou ``g2`` (só bigramas).
+        top: K, quantos n-gramas entram na rede.
+        min_freq: frequência mínima do n-grama.
+
+    Raises:
+        NgramaError: combinação inválida de ``n``, índice, K ou frequência.
+    """
+    ngramas_rede.validar_opcoes(n, indice)
+    uces = _segment(ucis, processor, info)
+    associacoes = ngramas_rede.associar_ngramas(
+        ngramas_rede.sequencias_das_uces(uces), n)
+    selecionados = ngramas_rede.selecionar_ngramas(
+        associacoes, indice, top, min_freq)
+    nome = _nome_da_rede_ngramas(n, indice)
+    csv_path, png_path = out_dir / f"{nome}.csv", out_dir / f"{nome}.png"
+    linhas = [";".join(COLUNAS_DA_REDE_NGRAMAS)]
+    linhas += [
+        f"{ngramas_rede.rotulo_ngrama(a.ngrama)};{a.frequencia};{indice};"
+        f"{a.indice(indice):.{CASAS_DA_REDE_NGRAMAS}f}"
+        for a in selecionados
+    ]
+    csv_path.write_text("\n".join(linhas) + "\n", encoding="utf-8")
+    rotulo = NOMES_DOS_NGRAMAS[n]
+    if not selecionados:
+        png_path.unlink(missing_ok=True)
+        print(f">>> AVISO: nenhum dos {rotulo} chega à frequência mínima "
+              f"{min_freq}; a rede ficou vazia e o PNG não foi gravado.")
+        print(f"Rede de {rotulo} -> {csv_path}")
+        return
+    titulo = (f"Rede de {rotulo}: {len(selecionados)} de maior {indice}, "
+              f"frequência mínima {min_freq}")
+    _desenhar_rede_ngramas(
+        ngramas_rede.arestas_da_rede(selecionados, indice), titulo, png_path)
+    print(f"Rede de {rotulo} ({indice}) -> {csv_path} e {png_path}")
+    for a in selecionados[:12]:
+        print(f"  {a.indice(indice):10.4f}  {ngramas_rede.rotulo_ngrama(a.ngrama)}")
+
+
+def _desenhar_rede_ngramas(
+    arestas: list[tuple[str, str, float]], titulo: str, png_path: Path,
+) -> None:
+    """Desenha a rede dirigida, com layout e semente fixos.
+
+    O ForceAtlas2 recebe as formas em ordem alfabética e cada par de formas
+    ligado uma vez, com peso 1, porque o PMI pode ser negativo. A largura da
+    aresta cresce com o peso, do menor ao maior da rede.
+
+    Args:
+        arestas: (origem, destino, peso), como ``arestas_da_rede``.
+        titulo: título da figura.
+        png_path: arquivo de saída.
+    """
+    import networkx as nx
+
+    formas = sorted({forma for origem, destino, _ in arestas
+                     for forma in (origem, destino)})
+    posicao = {forma: k for k, forma in enumerate(formas)}
+    pares = sorted({tuple(sorted((posicao[o], posicao[d])))
+                    for o, d, _ in arestas if o != d})
+    layout = force_atlas2(len(formas), [(i, j, 1.0) for i, j in pares],
+                          seed=SEMENTE_DA_REDE_NGRAMAS)
+    pos = {forma: (float(layout.positions[k, 0]), float(layout.positions[k, 1]))
+           for forma, k in posicao.items()}
+    grafo = nx.DiGraph()
+    grafo.add_nodes_from(formas)
+    for origem, destino, peso in arestas:
+        grafo.add_edge(origem, destino, weight=peso)
+    pesos = [peso for _, _, peso in arestas]
+    menor, amplitude = min(pesos), max(pesos) - min(pesos)
+    larguras = [LARGURA_MINIMA_DA_ARESTA + LARGURA_EXTRA_DA_ARESTA
+                * ((grafo[o][d]["weight"] - menor) / amplitude if amplitude else 1.0)
+                for o, d in grafo.edges()]
+    fig, ax = plt.subplots(figsize=FIGURA_DA_REDE_NGRAMAS)
+    nx.draw_networkx_edges(grafo, pos, ax=ax, width=larguras, edge_color="gray",
+                           arrows=True, arrowsize=14,
+                           node_size=NO_DA_REDE_NGRAMAS)
+    nx.draw_networkx_nodes(grafo, pos, ax=ax, node_size=NO_DA_REDE_NGRAMAS,
+                           node_color=COR_DO_NO_DA_REDE_NGRAMAS)
+    nx.draw_networkx_labels(grafo, pos, ax=ax, font_size=8)
+    ax.set_title(titulo)
+    ax.axis("off")
+    fig.tight_layout()
+    fig.savefig(png_path, dpi=DPI_DA_REDE_NGRAMAS)
+    plt.close(fig)
 
 
 def do_wordtree(prepared, out_dir, processor, ucis, query, direction, depth):
@@ -149,6 +287,8 @@ def _variante(args: argparse.Namespace) -> str:
     """
     if args.what in ("ngrams", "yake"):
         return f"{args.what}_n{args.n}"
+    if args.what == "ngram_net":
+        return _nome_da_rede_ngramas(args.n, args.indice)
     if args.what == "wordtree":
         return f"wordtree_{query_file_stem(args.query)}_{args.direction}"
     return args.what
@@ -158,12 +298,20 @@ def main() -> int:
     p = argparse.ArgumentParser(description="Análises complementares")
     p.add_argument("--prepared", required=True)
     p.add_argument("--what", required=True,
-                   choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake"])
+                   choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+                            "ngram_net"])
     p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
     p.add_argument("--query", default="", help="palavra-chave (wordtree)")
     p.add_argument("--direction", choices=["right", "left"], default="right")
     p.add_argument("--depth", type=positive_int, default=2)
-    p.add_argument("--top", type=positive_int, default=30, help="formas no heatmap")
+    p.add_argument("--top", type=positive_int, default=30,
+                   help="formas no heatmap; n-gramas na rede (ngram_net)")
+    p.add_argument("--indice", choices=list(ngramas_rede.INDICES_DA_REDE),
+                   default=INDICE_PADRAO_DA_REDE,
+                   help="índice da rede de n-gramas (g2 só com --n 2)")
+    p.add_argument("--min-freq", type=positive_int,
+                   default=ngramas_rede.MIN_FREQ_PADRAO,
+                   help="frequência mínima do n-grama na rede (ngram_net)")
     args = p.parse_args()
 
     try:
@@ -173,12 +321,27 @@ def main() -> int:
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
-            "extras", args, Path(args.prepared), variante=_variante(args),
+            "extras", _parametros_do_manifesto(args), Path(args.prepared),
+            variante=_variante(args),
             le_dicionario=args.what in LEEM_O_DICIONARIO,
         )
         for linha in linhas:
             print(linha)
     return codigo
+
+
+def _parametros_do_manifesto(args: argparse.Namespace) -> dict[str, object]:
+    """Argumentos do manifesto, sem as opções da rede nos outros subcomandos.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        Os argumentos. Fora do ``ngram_net`` saem ``OPCOES_DA_REDE_NGRAMAS``,
+        e o manifesto do run_all fica igual ao de antes do B3-5.
+    """
+    return {chave: valor for chave, valor in vars(args).items()
+            if args.what == "ngram_net" or chave not in OPCOES_DA_REDE_NGRAMAS}
 
 
 def _executar(args: argparse.Namespace) -> int:
@@ -190,6 +353,9 @@ def _executar(args: argparse.Namespace) -> int:
     Returns:
         O código de saída da etapa. O manifesto só é gravado com código 0.
     """
+    if args.what == "ngram_net":
+        # erro de uso para antes de ler o dicionário e de gravar
+        ngramas_rede.validar_opcoes(args.n, args.indice)
     prepared = Path(args.prepared)
     out_dir = prepared / "extras"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -209,6 +375,9 @@ def _executar(args: argparse.Namespace) -> int:
                         args.direction, args.depth)
         elif args.what == "yake":
             do_yake(prepared, out_dir, processor, ucis, info, args.n)
+        elif args.what == "ngram_net":
+            do_ngram_net(prepared, out_dir, processor, ucis, info, args.n,
+                         args.indice, args.top, args.min_freq)
     return 0
 
 

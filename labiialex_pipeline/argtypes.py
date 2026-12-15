@@ -8,6 +8,7 @@ qualquer etapa rodar.
 from __future__ import annotations
 
 import argparse
+import math
 
 
 def positive_int(text: str) -> int:
@@ -47,6 +48,27 @@ def non_negative_int(text: str) -> int:
         raise argparse.ArgumentTypeError(
             f"deve ser um inteiro maior ou igual a zero: {text!r}"
         )
+    return value
+
+
+def finite_float(text: str) -> float:
+    """Converte o texto num número real finito.
+
+    Args:
+        text: Valor da opção, como veio da linha de comando.
+
+    Returns:
+        O número.
+
+    Raises:
+        argparse.ArgumentTypeError: se o texto não é número, é NaN ou infinito.
+    """
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"não é um número: {text!r}") from exc
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError(f"deve ser um número finito: {text!r}")
     return value
 
 
