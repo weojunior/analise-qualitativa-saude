@@ -973,6 +973,8 @@ def test_main_corpus_colorido_writes_lf_line_endings_on_any_platform(
 
 #: Dois focos presentes na matriz do corpus_synth da preparação de teste.
 FOCOS_DO_SYNTH = ("comida", "criança")
+#: Dicionário sintético das preparações de teste (lexique e key.cfg).
+FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
 
 
 def _manifesto_do_foco(preparada: Path, nome: str) -> Path:
@@ -1078,6 +1080,45 @@ def test_main_associacoes_resolves_query_like_kwic(
         extras_dir / "associacoes_comida.csv")} == {"comida"}
     assert {linha["foco"] for linha in _ler_tabela(
         extras_dir / "associacoes_crianca.csv")} == {"criança"}
+
+
+def test_main_associacoes_resolves_study_expression_and_dictionary_lemma(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-28 "plano de saúde" vira a expressão e "comidas" o lema comida."""
+    # Arrange: dicionário com comidas -> comida, expressão do estudo e uma
+    # matriz inventada com as duas formas resolvidas
+    dicionario = tmp_path / "dicionario_lema"
+    dicionario.mkdir()
+    for nome in ("lexique_pt.txt", "key.cfg"):
+        (dicionario / nome).write_text(
+            (FIXTURE_LEMA / nome).read_text(encoding="utf-8"), encoding="utf-8")
+    with (dicionario / "lexique_pt.txt").open("a", encoding="utf-8") as lexico:
+        lexico.write("comidas\tcomida\tnom\n")
+    expressoes = preparada / "expressoes.txt"
+    expressoes.write_text("plano de saúde\n", encoding="utf-8")
+    info_path = preparada / "prepared.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    info["dictionaries"] = str(dicionario)
+    info["preprocess"]["expressions"] = str(expressoes)
+    info_path.write_text(json.dumps(info), encoding="utf-8")
+    (preparada / "dtm.csv").write_text(
+        "uce_id;comida;dor;plano_de_saúde\n"
+        "A__uce0000;1;0;1\nA__uce0001;1;1;1\nA__uce0002;0;1;0\n",
+        encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "plano de saúde,comidas",
+                 "--min-freq", "1")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert {linha["foco"] for linha in _ler_tabela(
+        extras_dir / "associacoes_plano_de_saude.csv")} == {"plano_de_saúde"}
+    assert {linha["foco"] for linha in _ler_tabela(
+        extras_dir / "associacoes_comida.csv")} == {"comida"}
 
 
 def test_main_associacoes_term_outside_matrix_warns_and_goes_on(
