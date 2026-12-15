@@ -302,6 +302,11 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   tela com Jaccard equivale a `--seuil 0.2`). Para o método do artigo, cite as
   opções que usou. O README, seção "Opções de seleção da similitude (Parte 4)",
   traz o detalhe.
+  Para olhar uma palavra de perto, o `--palavra FORMA` grava também a rede só
+  das associações dessa forma, com o mesmo grafo, limiar e comunidades, em
+  `simi/simi_palavra_<nome>.*` (vizinhos, grau, força e peso de cada aresta no
+  json). A forma precisa estar entre as do `--top`, e a rede padrão não muda.
+  O README, seção "Rede de uma palavra (Parte 4)", traz o detalhe.
 - LDA: tópicos no terminal e em `lda/`. O Jaccard Python x R e a estabilidade
   entre sementes pareiam os tópicos um a um e ficam iguais ou menores que os de
   rodadas feitas antes dessa correção.
@@ -416,6 +421,18 @@ aparece também nos tópicos da LDA e nas concordâncias do KWIC sustenta a
 interpretação, e uma comunidade sem esse apoio fica como achado exploratório.
 Registre no método a modularidade e a estabilidade, junto do commit do
 repositório.
+
+O `simi/simi_sensibilidade.json` detalha cada reinício: modularidade, número
+de comunidades, NMI e ARI contra a partição escolhida. NMI e ARI perto de 1
+dizem que o reinício quase não muda a partição, mesmo quando não chega a ela.
+O `simi/simi_sensibilidade_formas.csv` mostra quais formas mudam de
+comunidade e com que frequência, e o `report.html` lista as menos estáveis.
+No `corpus_synth`, nutricionista fica na mesma comunidade em metade dos
+reinícios (fração 0,5), e outras dez formas mudam em 1 a 4 reinícios. O NMI
+médio é 0,9705 e o ARI médio é 0,9459. Leia a forma instável como fronteira
+entre dois temas, e não a use sozinha para nomear uma comunidade. Com o
+`--comunidades edge_betweenness` o json só registra que o algoritmo é
+determinístico.
 
 ### Registrar a rodada no método do artigo
 
