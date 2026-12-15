@@ -127,7 +127,7 @@ def test_formas_estaveis_pairs_communities_one_to_one() -> None:
     outra = [1, 1, 0, 0, 0, 0]
 
     # Act
-    iguais = sens.formas_na_comunidade_pareada(escolhida, outra)
+    iguais = sens.formas_na_comunidade_pareada(escolhida, outra, list("abcdef"))
 
     # Assert: {0,1,2} pareia com {0,1} e {3,4,5} com {2,3,4,5}
     assert iguais.tolist() == [True, True, False, True, True, True]
@@ -140,10 +140,52 @@ def test_formas_estaveis_with_extra_community_leaves_unpaired_forms_out() -> Non
     outra = [0, 0, 1, 1, 2, 2]
 
     # Act
-    iguais = sens.formas_na_comunidade_pareada(escolhida, outra)
+    iguais = sens.formas_na_comunidade_pareada(escolhida, outra, list("abcdef"))
 
     # Assert: a comunidade 1 pareia com a 1 (2 formas), a 2 fica sem par
     assert iguais.tolist() == [True, True, True, True, False, False]
+
+
+@pytest.mark.parametrize(("escolhida", "outra", "esperado"), [
+    ([0, 0, 1, 1], [0, 0, 0, 0], [True, True, False, False]),
+    ([1, 1, 0, 0], [0, 0, 0, 0], [True, True, False, False]),
+    ([0, 0, 0, 0], [0, 0, 1, 1], [True, True, False, False]),
+    ([0, 0, 0, 0], [1, 1, 0, 0], [True, True, False, False]),
+    ([0, 0, 1, 1], [0, 1, 0, 1], [True, False, False, True]),
+    ([1, 1, 0, 0], [1, 0, 1, 0], [True, False, False, True]),
+], ids=["fusao", "fusao_rotulos_trocados", "divisao", "divisao_rotulos_trocados",
+        "cruzada", "cruzada_rotulos_trocados"])
+def test_formas_estaveis_tie_does_not_depend_on_labels(
+    escolhida: list[int], outra: list[int], esperado: list[bool],
+) -> None:
+    """RN-21 No empate, vale a comunidade com a menor forma, qualquer o rótulo.
+
+    Na fusão, a comunidade com a forma a fica com o par, e as formas da outra
+    contam como mudança, mesmo que continuem juntas.
+    """
+    # Act
+    iguais = sens.formas_na_comunidade_pareada(escolhida, outra,
+                                               ["a", "b", "c", "d"])
+
+    # Assert
+    assert iguais.tolist() == esperado
+
+
+def test_formas_estaveis_compare_forms_in_nfc() -> None:
+    """RN-21 O desempate compara as formas em NFC, como o sorted do Python.
+
+    Em NFC, á (U+00E1) vem depois de d. Em NFD (a mais o acento), viria antes
+    de b, e o par trocaria de comunidade.
+    """
+    # Arrange: empate entre {b, c} e {á, d} na fusão, com á em NFD
+    formas = ["b", "c", "a\u0301", "d"]
+
+    # Act
+    iguais = sens.formas_na_comunidade_pareada([0, 0, 1, 1], [0, 0, 0, 0],
+                                               formas)
+
+    # Assert: a menor forma em NFC é b
+    assert iguais.tolist() == [True, True, False, False]
 
 
 def _deteccao_louvain() -> CommunityDetection:

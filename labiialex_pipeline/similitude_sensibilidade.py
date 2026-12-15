@@ -24,6 +24,12 @@ O pareamento das comunidades de um reinício com as da partição escolhida é u
 a um e maximiza o número de formas em comum (``linear_sum_assignment``, o mesmo
 algoritmo húngaro do Jaccard da LDA). A comunidade que sobra sem par, quando os
 números de comunidades diferem, não conta como a mesma para nenhuma forma.
+Quando o reinício junta duas comunidades da partição escolhida, a fundida
+pareia com uma delas, e todas as formas da outra contam como mudança, mesmo
+que continuem juntas. No empate do pareamento, as comunidades entram na
+tabela pela menor forma de cada uma, com as formas em NFC na ordem do
+``sorted`` do Python (letras acentuadas depois do z). O resultado não depende
+dos rótulos das comunidades.
 
 O edge betweenness não sorteia nada: a sensibilidade registra isso e não
 repete reinícios.
@@ -32,6 +38,7 @@ repete reinícios.
 from __future__ import annotations
 
 import math
+import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
@@ -51,7 +58,9 @@ from labiialex_pipeline.similitude import (
 #: o CSV por forma só no Louvain.
 ARQUIVO_JSON = "simi_sensibilidade.json"
 ARQUIVO_FORMAS = "simi_sensibilidade_formas.csv"
-#: Menor número de vértices para o índice de Rand, como no igraph.
+#: Menor número de vértices para o NMI e o pareamento, e para o índice de
+#: Rand, como no igraph.
+MIN_VERTICES_NMI = 1
 MIN_VERTICES_RAND = 2
 #: Casas decimais dos valores gravados no json e no CSV.
 DECIMAIS = 6
@@ -87,7 +96,7 @@ def nmi(a: Sequence[int], b: Sequence[int]) -> float:
     Raises:
         SimilitudeError: partições vazias ou de tamanhos diferentes.
     """
-    contagem, linhas, colunas = _contingencia(a, b, minimo=1)
+    contagem, linhas, colunas = _contingencia(a, b, minimo=MIN_VERTICES_NMI)
     n = float(contagem.sum())
     p_a = linhas / n
     p_b = colunas / n
@@ -180,16 +189,19 @@ def modularidade(
 
 
 def formas_na_comunidade_pareada(
-    escolhida: Sequence[int], outra: Sequence[int],
+    escolhida: Sequence[int], outra: Sequence[int], formas: Sequence[str],
 ) -> np.ndarray:
     """Diz, por forma, se ela cai na comunidade pareada com a sua.
 
     As comunidades das duas partições são pareadas um a um, maximizando o
-    número de formas em comum (``linear_sum_assignment``).
+    número de formas em comum (``linear_sum_assignment``). Linhas e colunas da
+    tabela vão na ordem da menor forma de cada comunidade (NFC), e o empate
+    não depende dos rótulos.
 
     Args:
         escolhida: partição escolhida.
         outra: partição de um reinício, com as formas na mesma ordem.
+        formas: as formas, na ordem das partições.
 
     Returns:
         Vetor booleano, verdadeiro quando a comunidade da forma em ``outra`` é
@@ -198,13 +210,36 @@ def formas_na_comunidade_pareada(
     Raises:
         SimilitudeError: partições vazias ou de tamanhos diferentes.
     """
-    contagem, _, _ = _contingencia(escolhida, outra, minimo=1)
+    contagem, _, _ = _contingencia(escolhida, outra, minimo=MIN_VERTICES_NMI)
+    if len(formas) != len(escolhida):
+        raise SimilitudeError("as formas precisam ter o tamanho das partições")
     _, codigo_a = np.unique(np.asarray(escolhida), return_inverse=True)
     _, codigo_b = np.unique(np.asarray(outra), return_inverse=True)
-    linhas, colunas = linear_sum_assignment(contagem, maximize=True)
-    par = dict(zip(linhas.tolist(), colunas.tolist()))
+    nfc = [unicodedata.normalize("NFC", forma) for forma in formas]
+    ordem_a = _ordem_pela_menor_forma(codigo_a, nfc)
+    ordem_b = _ordem_pela_menor_forma(codigo_b, nfc)
+    linhas, colunas = linear_sum_assignment(
+        contagem[np.ix_(ordem_a, ordem_b)], maximize=True)
+    par = {int(ordem_a[i]): int(ordem_b[j]) for i, j in zip(linhas, colunas)}
     return np.array([par.get(int(i)) == int(j)
                      for i, j in zip(codigo_a, codigo_b)], dtype=bool)
+
+
+def _ordem_pela_menor_forma(codigos: np.ndarray, formas: list[str]) -> list[int]:
+    """Ordena as comunidades pela menor forma de cada uma.
+
+    Args:
+        codigos: comunidade de cada forma, de 0 a k - 1.
+        formas: as formas em NFC, na mesma ordem.
+
+    Returns:
+        Os códigos das comunidades, da que tem a menor forma à que tem a maior.
+    """
+    menor: dict[int, str] = {}
+    for codigo, forma in zip(codigos.tolist(), formas):
+        if codigo not in menor or forma < menor[codigo]:
+            menor[codigo] = forma
+    return sorted(menor, key=menor.__getitem__)
 
 
 def sensibilidade(
@@ -236,7 +271,7 @@ def sensibilidade(
         return None
     escolhida = [int(c) for c in deteccao.membership]
     reinicios = [_reinicio(run, escolhida) for run in deteccao.runs]
-    estaveis = [formas_na_comunidade_pareada(escolhida, run.membership)
+    estaveis = [formas_na_comunidade_pareada(escolhida, run.membership, formas)
                 for run in deteccao.runs]
     fracao = (np.mean(estaveis, axis=0) if estaveis
               else np.full(len(escolhida), math.nan))
