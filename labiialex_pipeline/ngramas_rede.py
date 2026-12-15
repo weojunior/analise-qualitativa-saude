@@ -136,8 +136,10 @@ def g2_tabela(o11: int, o12: int, o21: int, o22: int) -> float:
     """G2 = 2 soma O ln(O / E) sobre a tabela 2x2, com 0 ln 0 = 0.
 
     E de cada célula é a soma da linha vezes a soma da coluna dividida por N.
-    O valor não é cortado em zero: numa tabela quase independente o ponto
-    flutuante pode dar um negativo da ordem de 1e-15.
+    Os termos somam por ``math.fsum``, e a tabela transposta (O12 e O21
+    trocados) dá o mesmo valor. O valor não é cortado em zero: numa tabela
+    quase independente o ponto flutuante pode dar um negativo da ordem de
+    1e-15.
 
     Args:
         o11: x na 1ª posição e y na 2ª.
@@ -152,13 +154,14 @@ def g2_tabela(o11: int, o12: int, o21: int, o22: int) -> float:
     linhas = (o11 + o12, o21 + o22)
     colunas = (o11 + o21, o12 + o22)
     celulas = ((o11, 0, 0), (o12, 0, 1), (o21, 1, 0), (o22, 1, 1))
-    soma = 0.0
-    for observado, linha, coluna in celulas:
-        if observado == 0:
-            continue
-        esperado = linhas[linha] * colunas[coluna] / total
-        soma += observado * math.log(observado / esperado)
-    return 2 * soma
+    termos = [
+        observado * math.log(observado / (linhas[linha] * colunas[coluna] / total))
+        for observado, linha, coluna in celulas
+        if observado != 0
+    ]
+    # fsum: a soma exata não depende da ordem das células, e a tabela
+    # transposta dá o mesmo G2, bit a bit, para o desempate pelo rótulo
+    return 2 * math.fsum(termos)
 
 
 def associar_ngramas(

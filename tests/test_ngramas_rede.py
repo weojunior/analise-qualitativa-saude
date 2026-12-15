@@ -357,3 +357,26 @@ def test_arestas_da_rede_without_ngrams_is_empty() -> None:
 
     # Assert
     assert arestas == []
+
+
+def test_selecionar_ngramas_breaks_g2_tie_of_transposed_tables_by_label() -> None:
+    """RN-25 Tabelas transpostas têm o mesmo G2, e o empate vai pelo rótulo.
+
+    ``aa bb`` tem a tabela (4, 1, 2, 10) e ``zz yy`` a (4, 2, 1, 10), com
+    N = 17. Somadas em ordem fixa, as quatro células davam G2 diferentes em
+    1 ulp, e o ``zz yy`` passava à frente.
+    """
+    # Arrange: 4 aa bb, 1 aa cc, 2 dd bb; 4 zz yy, 2 zz ww, 1 vv yy; 3 gg hh
+    sequencias = ([["aa", "bb"]] * 4 + [["aa", "cc"]] + [["dd", "bb"]] * 2
+                  + [["zz", "yy"]] * 4 + [["zz", "ww"]] * 2 + [["vv", "yy"]]
+                  + [["gg", "hh"]] * 3)
+    associacoes = _por_rotulo(associar_ngramas(sequencias, 2))
+
+    # Act
+    selecionados = selecionar_ngramas(associacoes.values(), "g2", 2, 2)
+
+    # Assert
+    assert associacoes["aa bb"].tabela == (4, 1, 2, 10)
+    assert associacoes["zz yy"].tabela == (4, 2, 1, 10)
+    assert associacoes["aa bb"].g2 == associacoes["zz yy"].g2
+    assert [rotulo_ngrama(a.ngrama) for a in selecionados] == ["gg hh", "aa bb"]
