@@ -208,6 +208,10 @@ $PY run_simi.py --prepared output/MEU --grafo completo --seuil 2 \
 # Parte 4 com a rede de uma palavra (ver "Rede de uma palavra (Parte 4)")
 $PY run_simi.py --prepared output/MEU --top 80 --palavra comida
 
+# Parte 4 com coocorrência por janela de 3 posições (ver "Janela,
+# centralidades e exportação da similitude (Parte 4)")
+$PY run_simi.py --prepared output/MEU --top 80 --janela 3
+
 # Parte 9. Complementares
 $PY run_extras.py --prepared output/MEU --what wordcloud
 $PY run_extras.py --prepared output/MEU --what ngrams --n 2   # e --n 3
@@ -881,6 +885,119 @@ porque o peso desfeito da árvore vale 0,30000000000000004. No `corpus_synth`
 com `--top 80`, `--palavra comida` dá 19 vizinhos e força 230 (a soma das
 coocorrências).
 
+## Janela, centralidades e exportação da similitude (Parte 4)
+
+### Coocorrência por janela
+
+O `--janela N` do `run_simi.py`, desligado por padrão, troca a co-presença na
+UCE pela coocorrência por janela. O IRaMuTeQ 0.8a7 não tem rede por janela na
+similitude, e o labiia_lex 1.20.1 trocou a janela pela co-presença por UCE. A
+definição daqui é própria do projeto. Duas formas selecionadas coocorrem
+quando aparecem a até N posições uma da outra dentro da mesma UCE. A sequência
+é a das formas ativas da UCE, na ordem do texto, a mesma de onde a preparação
+tira a matriz (`build_dtm`). A preparação não grava essa sequência, e por isso
+o `run_simi.py` relê o corpus com o dicionário e as opções do `prepared.json`,
+como o `run_lda.py`. Forma ativa fora da seleção (abaixo do `min_freq` ou fora
+do `--top`) ocupa a sua posição e não forma par. Assim a distância entre duas
+formas não muda com o `--top`. Cada par de ocorrências conta 1, nos dois
+sentidos (em `tilo mura tilo`, o par `mura`, `tilo` vale 2 com N = 1), a forma
+consigo mesma fica fora e a janela não atravessa UCE.
+
+A contagem vira o peso da aresta. Árvore, grafo completo, limiar, comunidades
+e rede da palavra seguem iguais sobre essa matriz, e o cruzamento com o R
+confere a árvore máxima dela. A coluna `coocorrencia` do `simi_edges.csv`
+continua a co-presença por UCE, e o `peso` passa a ser a contagem por janela.
+A janela só aceita `--index cooccurrence`. Os demais índices pedem a tabela
+2x2 por UCE, que a janela não tem, e outro índice com `--janela` sai com
+"ERRO: ..." e código 2, antes de gravar qualquer arquivo. A pasta sem
+`prepared.json` também. O valor entra no `simi_comparison.json` (`janela`), no
+`simi/manifesto_simi.json`, com o dicionário em uso, e no json da rede da
+palavra só quando é pedido, e o `report.html` o mostra na linha "Opções da
+similitude". O `run_all.py` não passa o `--janela`.
+
+A matriz é igual à do laço explícito do R (`r/simi_janela_reference.R`) para
+N = 1 e N = 3 num corpus sintético de 6 UCEs (`tests/fixtures/similitude`,
+arquivos `janela_*`), que cobre a forma repetida, a distância igual a N e o
+par que só se encontraria atravessando UCE. No `corpus_synth` preparado com
+`config_med/stopwords.txt`, `--top 80 --janela 3` dá a árvore de peso total
+686 entre 39 formas (629 com a co-presença por UCE), com o mesmo peso no R.
+
+### Centralidades
+
+Sempre que a similitude roda, a pasta `simi/` ganha o `simi_centralidades.csv`,
+com uma linha por forma do grafo desenhado (árvore ou completo, depois do
+limiar), na ordem do `simi_nodes.csv`, que não muda:
+
+| Coluna | Medida | Chamada equivalente no igraph 2.3.1 do R |
+| --- | --- | --- |
+| `grau` | número de arestas da forma | `degree(g)` |
+| `forca` | soma dos pesos das arestas da forma | `strength(g, weights = E(g)$weight)` |
+| `intermediacao` | intermediação sem peso, normalizada | `betweenness(g, weights = NA, normalized = TRUE)` |
+| `proximidade` | proximidade sem peso, normalizada | `closeness(g, weights = NA, normalized = TRUE)` |
+| `autovetor` | autovetor com peso, máximo 1 | `eigen_centrality(g, weights = E(g)$weight)$vector` |
+
+Intermediação e proximidade ignoram o peso. No igraph o peso é comprimento, e
+na similitude é similaridade, então a escolha é a topologia. A intermediação
+divide pelo número de pares de outras formas, (n - 1)(n - 2) / 2, com n do
+grafo inteiro, e fica vazia com menos de 3 formas, onde o igraph dá NaN. A
+proximidade segue o igraph 2.3.1 no grafo desconexo: cada forma é medida só
+sobre as r formas que alcança, r / soma das distâncias, como se o componente
+fosse o grafo inteiro, e a forma isolada fica vazia. O autovetor é o do maior
+autovalor da matriz de adjacência ponderada, com o maior valor igual a 1. Fora
+desse componente vale 0, onde o igraph dá ruído de 1e-17. Sem arestas vale 1
+em todas as formas, como no igraph. Se dois componentes empatam no maior
+autovalor, o vetor é uma combinação qualquer dos dois, aqui e no igraph. O
+`scale = TRUE` está obsoleto desde o igraph 2.1.1, que sempre escala.
+
+O cálculo fica em `labiialex_pipeline/similitude_centralidades.py`, com numpy,
+sem o python-igraph, e as medidas vão com seis casas. As cinco medidas são
+iguais às do igraph 2.3.1 do R, com tolerância absoluta de 1e-10, em dois
+grafos sintéticos ponderados, um conexo e um desconexo com forma isolada
+(`tests/fixtures/similitude`, arquivos `cent_*`), e em grafos de 1, 2 e 3
+formas. O `report.html` mostra as cinco formas de maior intermediação
+positiva, com o empate na ordem do arquivo. No `corpus_synth` preparado com
+`config_med/stopwords.txt`, com `--top 80`, são hospital (0,6984), pensar
+(0,5605), nutricionista (0,4324), remédio (0,4111) e cansaço (0,3784), e o
+igraph do R, sobre o `simi_graph.net` da mesma rodada, dá as mesmas medidas
+até a sexta casa.
+
+### Pajek e GraphML
+
+Sempre que a similitude roda, a pasta `simi/` ganha também o `simi_graph.net`
+(Pajek) e o `simi_graph.graphml` (GraphML), com o grafo desenhado e os mesmos
+atributos do GEXF: forma, frequência, comunidade (só quando há comunidades) e
+peso da aresta. Diferem do GEXF em duas coisas. Não trazem a posição do layout,
+porque são dados e não figura, e por isso não mudam entre máquinas. E são
+escritos à mão (`labiialex_pipeline/similitude_exportacao.py`), sem o
+networkx, para que o texto não dependa da versão dele nem do lxml. Os dois
+saem sem data, com os vértices na ordem do `simi_nodes.csv` e as arestas na
+do `simi_edges.csv`.
+
+No Pajek, `*Vertices n` traz uma linha por forma, com o número (de 1 a n), a
+forma entre aspas, as coordenadas 0 0 e a forma geométrica `ellipse`, como o
+`write_pajek` do networkx, seguidas dos pares `frequencia` e `comunidade`. A
+seção de arestas é `*Edges` (`*Arcs` daria grafo dirigido), com o peso sempre
+gravado, porque o igraph lê a aresta sem peso como 0 ou NaN. O rótulo do Pajek
+não aceita aspas nem quebra de linha, e a forma que as tiver para a etapa com
+"ERRO: ..." e código 2 (o tokenizador não produz essas formas). No GraphML, o
+peso da aresta se chama `weight`, o único nome que o igraph lê como peso sem
+configuração. Os pesos vão com o `repr` do Python, que volta ao mesmo número
+na leitura.
+
+Os testes reabrem os dois arquivos com o networkx e conferem formas,
+frequência, comunidade e pesos. O `r/simi_exportacao_reference.R` reabre os
+mesmos arquivos com o `igraph::read_graph` do R:
+
+```
+LC_ALL=en_US.UTF-8 Rscript r/simi_exportacao_reference.R \
+    output/MEU/simi/simi_graph.net output/MEU/simi/simi_graph.graphml
+```
+
+No `corpus_synth` preparado com `config_med/stopwords.txt`, com `--top 80`, o
+igraph 2.3.1 lê nos dois arquivos 39 vértices, 38 arestas e os mesmos pesos do
+`simi_edges.csv`, com a forma no nome do vértice (Pajek) e no atributo `forma`
+(GraphML).
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -1241,6 +1358,13 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
   python-igraph no teste.
 - Rede de uma palavra: vizinhos, grau, força e pesos iguais aos do igraph
   2.3.1 do R, com tolerância de 1e-10, em dez casos (arquivos `pal_*`).
+- Coocorrência por janela: matriz igual à do laço explícito do R para N = 1 e
+  N = 3, com tolerância de 1e-10 (arquivos `janela_*`).
+- Centralidades: grau, força, intermediação, proximidade e autovetor iguais
+  aos do igraph 2.3.1 do R, com tolerância de 1e-10, num grafo conexo e num
+  desconexo (arquivos `cent_*`), sem R e sem python-igraph no teste.
+- Pajek e GraphML: reabertos pelo networkx no teste e pelo `igraph::read_graph`
+  do R 2.3.1, com os mesmos vértices, arestas e pesos.
 - Índices de associação da similitude: os 25 do `proxy` 0.4.27, o `binom.sim`
   do `simi.R`, o `binomial_log` e o `binomial_z` (fórmula refeita em R) iguais
   ao R, com tolerância absoluta de 1e-10, em três matrizes sintéticas
@@ -1434,6 +1558,9 @@ análise anterior, rode o commit em que ela foi feita.
 - O **edge betweenness** recebe as arestas na ordem do `do.simi`, conferida
   contra o igraph do R refeito a partir da matriz. Não foi conferido contra o
   IRaMuTeQ real.
+- A **janela** da similitude (`--janela`) é definição própria do projeto. O
+  IRaMuTeQ 0.8a7 não tem rede por janela, e a rede por janela não tem
+  equivalente para comparar fora da referência do R escrita para este projeto.
 
 ## Documentação
 
