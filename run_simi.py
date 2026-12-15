@@ -14,7 +14,9 @@ Uso:
     --comunidades edge_betweenness segue o padrão da interface do IRaMuTeQ;
     o padrão daqui é o Louvain (RN-07).
     --seuil tira as arestas de peso até X e as formas que ficam sem aresta
-    (desligado por padrão). As formas tiradas somem dos CSV, do PNG e do GEXF
+    (desligado por padrão). X está na escala do índice: fora da coocorrência,
+    a interface do IRaMuTeQ pede milésimos (200 na tela com Jaccard equivale
+    a --seuil 0.2). As formas tiradas somem dos CSV, do PNG e do GEXF
     e ficam em seuil_removed_forms no json. Limiar que não deixa nenhuma forma
     sai com "ERRO: ..." e código 2.
 
@@ -231,8 +233,11 @@ def main() -> int:
                              "(padrão da interface do IRaMuTeQ)")
     parser.add_argument("--seuil", type=finite_float,
                         default=SELECTION_DEFAULTS["seuil"],
-                        help="limiar de aresta: tira as arestas de peso até ele "
-                             "e as formas sem aresta (desligado por padrão)")
+                        help="limiar de aresta na escala do índice: tira as "
+                             "arestas de peso até ele e as formas sem aresta "
+                             "(desligado por padrão). Fora da coocorrência, o "
+                             "IRaMuTeQ pede milésimos: 200 na tela com Jaccard "
+                             "é --seuil 0.2")
     args = parser.parse_args()
 
     try:

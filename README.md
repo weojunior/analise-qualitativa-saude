@@ -671,7 +671,7 @@ do `--top`.
 | `--top N` | 60 (80 no `run_all.py`) | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate na fronteira do corte, a escolha segue a ordenação do numpy, sem regra fixa (ver abaixo). |
 | `--grafo {arvore,completo}` | `arvore` | `arvore` liga as formas pela árvore máxima. `completo` liga todo par de índice positivo, como o `max.tree = FALSE` do IRaMuTeQ. |
 | `--comunidades {louvain,edge_betweenness}` | `louvain` | Algoritmo das comunidades. O `edge_betweenness` é o padrão da interface do IRaMuTeQ (`guifunct.py`, linha 398). O Louvain segue como padrão daqui (RN-07). |
-| `--seuil X` | desligado | Limiar de aresta. Tira as arestas de peso menor ou igual a X e as formas que ficam sem aresta. |
+| `--seuil X` | desligado | Limiar de aresta, na escala do índice. Tira as arestas de peso menor ou igual a X e as formas que ficam sem aresta. |
 
 O valor de cada opção entra no `simi/simi_comparison.json` e no
 `simi/manifesto_simi.json` só quando difere do padrão. Assim o `run_all.py`
@@ -710,8 +710,19 @@ sempre). A rodada leva cerca de 4 segundos, contra 1 segundo com a árvore.
 
 ### Limiar de aresta
 
+O `--seuil` está na escala do índice. A interface do IRaMuTeQ pede o limiar em
+milésimos fora da coocorrência e divide o valor por 1000 (`PrintRScript.py`,
+linhas 981 a 986): 200 na tela com Jaccard equivale a `--seuil 0.2`. Na
+coocorrência o valor é o mesmo nos dois.
+
 Segue o `do.simi` do oficial (`simi.R`, linhas 159 a 170). O limiar
-atua sobre o grafo escolhido: com a árvore, só sobre as arestas da árvore. Sai
+atua sobre o grafo escolhido: com a árvore, só sobre as arestas da árvore. Na
+árvore, o oficial troca o peso por `1 / w` (coocorrência) ou `1 - w` (demais
+índices), tira a árvore e desfaz a troca, e o limiar compara o peso desfeito.
+Esse peso pode diferir do original na última casa: `1 / (1 / 49)` vale
+49,000000000000007, e a aresta de coocorrência 49 fica com o limiar 49. O
+pipeline compara o mesmo peso desfeito (`tree_weight_as_r`), e no grafo
+completo, onde o oficial não faz a troca, compara o próprio peso. Sai
 toda aresta de peso menor ou igual a X e, depois, toda forma sem aresta,
 inclusive a que já estava solta antes do limiar. Se X for igual ou maior que o
 maior valor do índice, o oficial troca X por -Inf. Nenhuma aresta sai, as
@@ -734,16 +745,23 @@ então o atributo `weight` do grafo, que é o valor do índice. Esse peso entra
 como comprimento da aresta nos caminhos mínimos: o par mais associado fica mais
 longe. É o que o R faz com a chamada do oficial, e o pipeline segue o R. A
 modularidade que escolhe o corte do dendrograma é ponderada, com o peso como
-força. Vale o primeiro corte de maior modularidade. Na intermediação empatada
-sai a aresta de menor índice, na ordem das arestas do grafo daqui (a do
-`simi_edges.csv`). O python-igraph 1.0.0 lê o peso de outro jeito no
+força. Vale o primeiro corte de maior modularidade, o de mais comunidades,
+como no R. Na intermediação empatada sai a aresta de menor índice. O
+edge betweenness recebe as arestas na ordem do `g.toplot` do oficial, a do
+`graph.adjacency(mode = "lower")`: pela forma de maior índice e, dentro dela,
+pela de menor (`edge_order_like_r`). O `simi_edges.csv` e o Louvain seguem com
+a ordem de antes. O python-igraph 1.0.0 lê o peso de outro jeito no
 `community_edge_betweenness`, e por isso o laço de remoção fica no
 `labiialex_pipeline/similitude.py`, com o python-igraph só para a
 intermediação e a modularidade. O algoritmo não sorteia, e o json traz
 `community_restarts` 0 e `community_stability` `null`. A partição, a ordem de
-remoção e a modularidade são iguais às do igraph 2.3.1 do R em quatro grafos
-sintéticos (`tests/fixtures/similitude`, arquivos `eb_*`, modularidade com
-tolerância de 1e-10). No `corpus_synth` com `--top 80`, o edge betweenness dá
+remoção e a modularidade são iguais às do igraph 2.3.1 do R em seis grafos
+sintéticos, dois deles com empate de modularidade no corte
+(`tests/fixtures/similitude`, arquivos `eb_*`, modularidade com tolerância de
+1e-10). A partição também é igual à do `do.simi` refeito no R a partir de sete
+matrizes de índice (coocorrência e Jaccard, árvore e grafo completo, arquivos
+`mat_*` e `ds_*`), escolhidas entre as que dão a mesma árvore máxima no Python
+e no R. No `corpus_synth` com `--top 80`, o edge betweenness dá
 6 comunidades na árvore (modularidade 0,6841) e 4 no grafo completo
 (modularidade 0,2834).
 
@@ -1098,7 +1116,9 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
 - Comunidades por edge betweenness: partição, ordem de remoção das arestas e
   modularidade iguais ao `cluster_edge_betweenness` do igraph 2.3.1 do R em
-  quatro grafos sintéticos (`tests/fixtures/similitude`, arquivos `eb_*`).
+  seis grafos sintéticos (`tests/fixtures/similitude`, arquivos `eb_*`), e
+  partição e limiar iguais aos do `do.simi` refeito no R a partir de matrizes
+  de índice (arquivos `mat_*` e `ds_*`).
 - Índices de associação da similitude: os 25 do `proxy` 0.4.27, o `binom.sim`
   do `simi.R`, o `binomial_log` e o `binomial_z` (fórmula refeita em R) iguais
   ao R, com tolerância absoluta de 1e-10, em três matrizes sintéticas
@@ -1285,11 +1305,13 @@ análise anterior, rode o commit em que ela foi feita.
   IRaMuTeQ cria. Com índices de sinal (Fager, Phi, Yule e outros) a rede daqui
   pode ter menos arestas que a do IRaMuTeQ (ver "Índices de associação da
   similitude (Parte 4)"). O grafo completo segue a mesma regra.
-- No **edge betweenness** da similitude, a aresta que sai num empate de
-  intermediação depende da ordem das arestas. A ordem daqui não é a do
-  IRaMuTeQ, e numa árvore, onde os empates são comuns, a partição pode diferir
-  da do oficial mesmo com a mesma matriz. Não foi conferido contra o IRaMuTeQ
-  real.
+- A **árvore máxima** da similitude pode escolher outra aresta que a do
+  igraph quando há empate de peso (comum na coocorrência, que tem pesos
+  inteiros). O peso total coincide, mas o Louvain, o edge betweenness e o
+  limiar recebem outra árvore. Pendência anterior às opções de seleção.
+- O **edge betweenness** recebe as arestas na ordem do `do.simi`, conferida
+  contra o igraph do R refeito a partir da matriz. Não foi conferido contra o
+  IRaMuTeQ real.
 
 ## Documentação
 

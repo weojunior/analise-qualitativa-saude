@@ -297,7 +297,9 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   soltas, e o `--comunidades edge_betweenness` usa o algoritmo padrão da
   interface do IRaMuTeQ. Quando alguma difere do padrão, o `report.html` mostra
   a linha "Opções da similitude", e as formas tiradas pelo limiar ficam
-  listadas no `simi/simi_comparison.json`. Para o método do artigo, cite as
+  listadas no `simi/simi_comparison.json`. O `--seuil` está na escala do
+  índice: fora da coocorrência, a interface do IRaMuTeQ pede milésimos (200 na
+  tela com Jaccard equivale a `--seuil 0.2`). Para o método do artigo, cite as
   opções que usou. O README, seção "Opções de seleção da similitude (Parte 4)",
   traz o detalhe.
 - LDA: tópicos no terminal e em `lda/`. O Jaccard Python x R e a estabilidade
