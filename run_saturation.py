@@ -420,7 +420,39 @@ def _avisos_da_chd(rows: list[dict]) -> list[str]:
     ]
 
 
-def plot(rows, sat_k, thematic_k, path):
+def _grupos_acumulados(k: int) -> str:
+    """Texto "k grupos acumulados", no singular quando k é 1."""
+    return f"{k} grupo acumulado" if k == 1 else f"{k} grupos acumulados"
+
+
+def descrever_passo(k: int | None, ordem: list[str]) -> str:
+    """Descreve o passo k pelos grupos acumulados e pelo último rótulo.
+
+    Args:
+        k: número de grupos acumulados, ou None quando o critério não foi
+            atingido.
+        ordem: rótulos dos grupos, na ordem dos passos.
+
+    Returns:
+        "após k grupos acumulados (último: <rótulo>)" ou "não atingida".
+    """
+    if not k:
+        return "não atingida"
+    return f"após {_grupos_acumulados(k)} (último: {ordem[k - 1]})"
+
+
+def plot(rows, bd, thematic_k, path):
+    """Desenha a curva da saturação na ordem dos grupos.
+
+    A linha verde marca a saturação estrutural. Sem ela, marca a combinada,
+    com o nome dela na legenda.
+
+    Args:
+        rows: métricas por passo.
+        bd: saturação por critério, de ``saturation_breakdown``.
+        thematic_k: saturação temática declarada, ou None para não desenhar.
+        path: arquivo da figura.
+    """
     ks = [r["k"] for r in rows]
     fig, ax = plt.subplots(figsize=(9, 5))
     ax.plot(ks, [r["new_ratio"] for r in rows], "o-", label="formas novas (proporção)")
@@ -429,9 +461,14 @@ def plot(rows, sat_k, thematic_k, path):
     ax.axhline(THR_NEW_RATIO, color="gray", ls=":", lw=0.8)
     ax.axhline(THR_ARI, color="gray", ls=":", lw=0.8)
     if thematic_k:
-        ax.axvline(thematic_k, color="orange", ls="--", label=f"saturação temática (G{thematic_k})")
-    if sat_k:
-        ax.axvline(sat_k, color="green", ls="--", label=f"saturação lexical (G{sat_k})")
+        ax.axvline(thematic_k, color="orange", ls="--",
+                   label=f"saturação temática ({_grupos_acumulados(thematic_k)})")
+    if bd["estrutural"]:
+        ax.axvline(bd["estrutural"], color="green", ls="--",
+                   label=f"saturação estrutural ({_grupos_acumulados(bd['estrutural'])})")
+    elif bd["combinada"]:
+        ax.axvline(bd["combinada"], color="green", ls="--",
+                   label=f"saturação combinada ({_grupos_acumulados(bd['combinada'])})")
     ax.set_xlabel("nº de grupos acumulados"); ax.set_ylabel("valor")
     ax.set_title("Saturação lexical incremental (ordem dos grupos)")
     ax.legend(fontsize=8, loc="center right")
@@ -521,9 +558,8 @@ def _executar(args: argparse.Namespace) -> int:
                                   args.min_freq, args.n_classes, args.topn,
                                   categorias)
     bd = saturation_breakdown(chrono)
-    sat_chrono = bd["combinada"]
     pd.DataFrame(chrono).to_csv(out / "saturation_chronological.csv", sep=";", index=False, encoding="utf-8")
-    plot(chrono, bd["estrutural"] or sat_chrono, args.thematic_k, out / "saturation_curve.png")
+    plot(chrono, bd, args.thematic_k, out / "saturation_curve.png")
     for linha in _avisos_da_chd(chrono):
         print(linha)
 
@@ -535,7 +571,7 @@ def _executar(args: argparse.Namespace) -> int:
               f"{f' | {cats}' if cats else ''}")
 
     def _fmt(k):
-        return f"grupo {k}" if k else "não atingida"
+        return descrever_passo(k, uniq)
     print("\n>>> Saturação por critério (ordem dos grupos):")
     print(f"    vocabulário (formas novas < {THR_NEW_RATIO:.0%}):   {_fmt(bd['vocabulario'])}")
     print(f"    estrutura CHD (Rand >= {THR_ARI:.2f}):           {_fmt(bd['chd_estabilidade'])}")
@@ -543,7 +579,7 @@ def _executar(args: argparse.Namespace) -> int:
     print(f"    ESTRUTURAL (CHD + formas juntas):       {_fmt(bd['estrutural'])}")
     print(f"    COMBINADA (3 critérios juntos):         {_fmt(bd['combinada'])}")
     if args.thematic_k is not None:
-        print(f"    Saturação TEMÁTICA declarada (manual):  grupo {args.thematic_k}")
+        print(f"    Saturação TEMÁTICA declarada (manual):  {_fmt(args.thematic_k)}")
 
     # ordens aleatórias: robustez da saturação ESTRUTURAL ao efeito de ordem
     rng = random.Random(args.seed)
@@ -569,8 +605,8 @@ def _executar(args: argparse.Namespace) -> int:
                         "n_saturadas": len(sat_points), "mediana": float(np.median(arr)),
                         "min": int(arr.min()), "max": int(arr.max())}
         print(f"\n>>> Saturação ESTRUTURAL em {args.runs} ordens aleatórias "
-              f"({len(sat_points)} saturaram): mediana grupo {np.median(arr):.0f} "
-              f"(intervalo {arr.min()}-{arr.max()})")
+              f"({len(sat_points)} saturaram): mediana de {np.median(arr):.0f} "
+              f"grupos acumulados (intervalo {arr.min()}-{arr.max()})")
     else:
         print(f"\n>>> Saturação estrutural em ordens aleatórias: nenhuma das {args.runs} saturou")
 
@@ -579,7 +615,8 @@ def _executar(args: argparse.Namespace) -> int:
     cobertura_em = {cat: _cobertura_completa_em(chrono, cat) for cat in categorias or {}}
     summary = {
         "ordem_dos_grupos": uniq,
-        "saturacao_lexical_cronologica": sat_chrono,
+        "saturacao_estrutural": bd["estrutural"],
+        "saturacao_combinada": bd["combinada"],
         "saturacao_por_criterio": bd,
         "saturacao_tematica_declarada": args.thematic_k,
         "saturacao_lexical_aleatoria": rand_summary,

@@ -433,7 +433,8 @@ def test_main_with_thematic_k_records_it_in_the_summary_and_the_figure(
     labels = figures[0].axes[0].get_legend_handles_labels()[1]
     assert _summary(prepared)["saturacao_tematica_declarada"] == 4
     out = capsys.readouterr().out
-    assert "Saturação TEMÁTICA declarada (manual):  grupo 4" in out
+    assert ("Saturação TEMÁTICA declarada (manual):  "
+            "após 4 grupos acumulados (último: g04)") in out
     assert any("temática" in label for label in labels)
 
 
@@ -888,10 +889,6 @@ def _breakdown_falso(rows: list[dict]) -> dict[str, int | None]:
             "estrutural": 5, "combinada": 6}
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D9: o JSON chama a saturação combinada de saturacao_lexical_cronologica",
-)
 def test_main_summary_names_the_structural_and_the_combined_saturation(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -910,10 +907,6 @@ def test_main_summary_names_the_structural_and_the_combined_saturation(
     assert "saturacao_lexical_cronologica" not in summary
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D9: a figura chama a linha do critério estrutural de saturação lexical",
-)
 def test_main_figure_labels_the_structural_line_as_structural(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     monkeypatch: pytest.MonkeyPatch, figures: list[Figure],
@@ -931,10 +924,6 @@ def test_main_figure_labels_the_structural_line_as_structural(
     assert not any("saturação lexical" in label for label in labels)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="D9: o console diz 'grupo k' para k grupos acumulados",
-)
 def test_main_console_says_how_many_groups_were_accumulated_and_the_last_one(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
@@ -950,3 +939,41 @@ def test_main_console_says_how_many_groups_were_accumulated_and_the_last_one(
     out = capsys.readouterr().out
     assert "após 5 grupos acumulados (último: g05)" in out
     assert "após 6 grupos acumulados (último: g06)" in out
+
+
+def test_main_figure_labels_the_combined_line_when_there_is_no_structural(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch, figures: list[Figure],
+) -> None:
+    # Arrange: só a combinada foi atingida
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    monkeypatch.setattr(
+        run_saturation, "saturation_breakdown",
+        lambda rows: {**_breakdown_falso(rows), "estrutural": None})
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    labels = figures[0].axes[0].get_legend_handles_labels()[1]
+    assert "saturação combinada (6 grupos acumulados)" in labels
+    assert not any("saturação estrutural" in label for label in labels)
+
+
+@pytest.mark.parametrize(
+    ("k", "esperado"),
+    [
+        (None, "não atingida"),
+        (1, "após 1 grupo acumulado (último: 3)"),
+        (3, "após 3 grupos acumulados (último: 2)"),
+    ],
+    ids=["nao-atingida", "singular", "plural"],
+)
+def test_descrever_passo_names_the_accumulated_groups_and_the_last_one(
+    k: int | None, esperado: str,
+) -> None:
+    # Act
+    result = run_saturation.descrever_passo(k, ["3", "1", "2"])
+
+    # Assert
+    assert result == esperado
