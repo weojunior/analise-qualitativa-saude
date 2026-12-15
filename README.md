@@ -1186,9 +1186,13 @@ O arquivo:
 O console mostra só o caminho, o total de UCEs e a contagem por selo (Sem
 classe e Fora da matriz aparecem mesmo com zero), nunca o texto de uma UCE, e
 repete o aviso de que o arquivo não deve ser versionado.
-Sem o `chd/chd_classes.csv` (CHD não rodada), a entrada para com "ERRO: ..." e
-código 2 antes de gravar. Sem o `chd/rotulos_classes.csv`, segue com um
-`>>> AVISO`, e a legenda mostra "sem rótulo sugerido".
+Sem o `chd/chd_classes.csv` (CHD não rodada), ou com coluna faltando num dos
+CSV lidos, a entrada para com "ERRO: ..." e código 2 antes de gravar. Sem o
+`chd/rotulos_classes.csv`, segue com um `>>> AVISO`, e a legenda mostra "sem
+rótulo sugerido". Quando o `chd_classes.csv` traz UCE ausente do
+`uce_meta.csv`, ou o `n_tokens` de uma UCE difere entre os dois, a CHD pode ser
+de outra preparação, e a entrada segue com um `>>> AVISO` que traz só o número
+de UCEs afetadas.
 
 A conferência relê o HTML com o `html.parser` da biblioteca padrão do Python e
 compara, UCE por UCE, o texto com o `uce_texts.csv` e o selo com o
