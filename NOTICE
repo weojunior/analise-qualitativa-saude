@@ -48,5 +48,13 @@ Rscripts/chdfunct.R do IRaMuTeQ 0.8 alpha 7 (Pierre Ratinaud, GNU GPL) e
 repete o cálculo dela, com crédito e linha de origem, para gerar o fixture. O
 chdfunct.R não é redistribuído aqui.
 
+Corpus colorido por classe
+O labiialex_pipeline/corpus_colorido.py reescreve a ideia de
+src/analysis/colored_corpus.py do labiia_lex 1.20.1 (Prof. Rafael Cardoso
+Sampaio e equipe, GNU GPL v3), seção por documento e selo de classe, e a da
+função make_colored_corpus de corpus.py do IRaMuTeQ 0.8 alpha 7 (Pierre
+Ratinaud, GNU GPL). O código não é copiado: a paleta, as categorias Sem
+classe e Fora da matriz e o escape do texto são próprios.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

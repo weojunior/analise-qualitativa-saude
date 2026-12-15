@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-08, RN-17, RN-25
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -584,6 +584,7 @@ def _selo_esperado(classe: str | None) -> str:
 def test_main_corpus_colorido_matches_texts_and_classes_uce_by_uce(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
+    """RN-27 Texto e selo de cada UCE batem com o uce_texts e o chd_classes."""
     # Arrange
     _marcar_textos(preparada)
     fora = _tirar_uma_uce_da_matriz(preparada)
@@ -614,6 +615,7 @@ def test_main_corpus_colorido_console_shows_no_uce_text(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RN-27 O console mostra caminho e contagens, nunca texto de UCE."""
     # Arrange
     _marcar_textos(preparada)
     textos = [linha["texto"] for linha in _ler_tabela(preparada / "uce_texts.csv")]

@@ -223,6 +223,10 @@ $PY run_extras.py --prepared output/MEU --what yake --n 3
 # (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what ngram_net --n 2 --indice g2 \
     --top 30 --min-freq 2
+
+# Parte 9 fora do run_all: corpus colorido por classe, com o texto do corpus
+# (ver "Corpus colorido por classe (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what corpus_colorido
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -1124,6 +1128,70 @@ UCE, o trigrama repetido e seis pares que só se formariam atravessando UCE. O
 fixture (13,289257). As mesmas sequências, passadas como UCEs, dão as
 contagens do `extras.ngram_counts`, e o CSV da rede traz as mesmas
 frequências do `--what ngrams`.
+
+## Corpus colorido por classe (Parte 9)
+
+> Aviso de LGPD: o `extras/corpus_colorido.html` contém o texto de todas
+> as UCEs do corpus e as variáveis de cada documento. Ele fica na pasta de
+> saída, que deve estar fora do Git (`output/` está no `.gitignore`). Não
+> versione, não anexe a relatório e não compartilhe o arquivo. O `run_doctor.py`
+> falha quando a pasta de saída está dentro do repositório e fora do
+> `.gitignore`, e a mensagem cita este arquivo.
+
+O `run_extras.py --what corpus_colorido` grava o corpus com cada UCE marcada
+pela classe da CHD, para ler os trechos de cada classe no contexto do
+documento. O IRaMuTeQ 0.8a7 tem a função (`make_colored_corpus`), e o
+labiia_lex 1.20.1 tem a versão em HTML com selo de classe. A versão daqui é
+reescrita, com regras próprias. O `run_all.py` não chama esta entrada, porque o
+arquivo traz o corpus inteiro e só sai a pedido, e o `report.html` não a
+mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what corpus_colorido
+```
+
+A entrada lê só arquivos da pasta preparada: `uce_meta.csv` (ordem das UCEs,
+UCI e variáveis), `uce_texts.csv` (texto), `chd/chd_classes.csv` (classe da
+coluna `classe_py`) e `chd/rotulos_classes.csv` (rótulo sugerido). Não relê o
+corpus nem o dicionário.
+
+O arquivo:
+
+- Abre com o aviso de que contém o texto do corpus e com a legenda: cada
+  classe, o rótulo sugerido (ver "Rótulo sugerido das classes (Parte 2)") e o
+  número de UCEs, mais as duas categorias à parte.
+- Traz uma seção por documento (UCI), na ordem do `uce_meta.csv`, com o
+  identificador e as variáveis. Dentro dela, cada UCE na ordem, com o selo em
+  texto e o fundo da classe.
+- O selo é "Classe N" para a UCE classificada, "Sem classe" para a classe 0
+  (UCE que saiu da classificação da CHD) e "Fora da matriz" para a UCE ausente
+  do `chd_classes.csv` (sem forma retida). O labiia_lex 1.20.1 junta as duas
+  últimas.
+- A cor nunca é o único sinal: o selo diz a classe. As classes 1 a 10 usam 10
+  cores claras próprias, todas com contraste de pelo menos 4,5:1 contra o
+  texto preto (luminância relativa da WCAG 2.x, conferida em teste). A partir
+  da classe 11 as cores se repetem, e o selo distingue. "Sem classe" tem fundo
+  cinza, e "Fora da matriz" fundo branco com borda tracejada.
+- Todo texto do corpus, das variáveis e dos rótulos passa por `html.escape`,
+  e um `<` no corpus aparece como texto, nunca como marcação. O IRaMuTeQ
+  0.8a7 não escapa o texto.
+- É autocontido: CSS embutido, sem JavaScript, sem recurso externo e sem data.
+  Duas rodadas gravam os mesmos bytes.
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/corpus_colorido.html` | Corpus colorido por classe, com o texto do corpus. Fora do Git. |
+| `extras/manifesto_extras_corpus_colorido.json` | Manifesto da chamada, sem texto do corpus. |
+
+O console mostra só o caminho, o total de UCEs e a contagem por selo, nunca o
+texto de uma UCE, e repete o aviso de que o arquivo não deve ser versionado.
+Sem o `chd/chd_classes.csv` (CHD não rodada), a entrada para com "ERRO: ..." e
+código 2 antes de gravar. Sem o `chd/rotulos_classes.csv`, segue com um
+`>>> AVISO`, e a legenda mostra "sem rótulo sugerido".
+
+A conferência relê o HTML com o `html.parser` da biblioteca padrão do Python e
+compara, UCE por UCE, o texto com o `uce_texts.csv` e o selo com o
+`chd_classes.csv`, num corpus sintético com `<`, `&` e aspas no texto.
 
 ## Distância de Labbé entre grupos
 

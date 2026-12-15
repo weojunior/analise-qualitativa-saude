@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.16, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-2: corpus colorido por classe em HTML.
+Criados: RN-27 (corpus colorido por classe). Alterados: RNF-08 (corpus colorido sem o `chd/chd_classes.csv` entra entre os erros esperados). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what corpus_colorido`. O console mostra o caminho, o total de UCEs, a contagem por selo e um `>>> AVISO` de que o arquivo contém o texto do corpus, mais um `>>> AVISO` quando falta o `rotulos_classes.csv`. Sem o `chd_classes.csv`, sai com "ERRO: ..." e código 2. O aviso do `run_doctor.py` para a pasta de saída dentro do repositório e fora do `.gitignore` passa a citar também o `extras/corpus_colorido.html`. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `corpus_colorido.html`, que traz o texto do corpus e fica fora do Git (RN-10), e o manifesto `manifesto_extras_corpus_colorido.json`. Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais.
+- Testes: `tests/test_corpus_colorido.py` cobre RN-27 num fixture inventado de 7 UCEs (texto com `<`, `&` e aspas, classe 0, UCE fora da matriz, classe 12), relendo o HTML com o `html.parser`, e o contraste da paleta pela fórmula da WCAG. `tests/test_run_extras.py` cobre a entrada nova sobre a preparação do `corpus_synth` (texto e selo UCE por UCE, console sem texto de UCE, manifesto sem ler o dicionário, mesmos bytes em duas rodadas, erro sem a CHD, aviso sem os rótulos). `tests/test_doctor.py` cobre a mensagem nova.
+- IA: nenhum.
+- Requisitos vizinhos: RN-10 (o HTML traz texto do corpus e fica só na pasta de saída). RN-26 (a legenda lê o `rotulos_classes.csv` sem mudá-lo). RNF-01 (sem sorteio e sem data, os bytes se repetem). RNF-06 (o manifesto não traz texto do corpus).
+Diagramas refeitos: arquitetura (`corpus_colorido.py` com RN-27, fora do `run_all`).
+
 ## v1.15, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-1: rótulo de classe pelos termos de maior qui-quadrado.
 Criados: RN-26 (rótulo sugerido das classes da CHD). Alterados: nenhum. Substituídos: nenhum.

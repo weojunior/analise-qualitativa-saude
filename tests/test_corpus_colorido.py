@@ -1,3 +1,4 @@
+# Requisitos: RN-27
 """Testes do corpus colorido por classe (labiialex_pipeline/corpus_colorido.py).
 
 O fixture é inventado: três UCIs, sete UCEs, textos com ``<``, ``&`` e aspas,
@@ -115,6 +116,7 @@ def html() -> str:
 
 
 def test_montar_corpus_colorido_keeps_each_uce_text_after_unescape(html: str) -> None:
+    """RN-27 O texto de cada UCE volta igual depois de desfazer o escape."""
     # Act
     leitor = _ler(html)
 
@@ -126,6 +128,7 @@ def test_montar_corpus_colorido_keeps_each_uce_text_after_unescape(html: str) ->
 def test_montar_corpus_colorido_gives_each_uce_the_seal_of_its_class(
     html: str,
 ) -> None:
+    """RN-27 Selo em texto: Classe N, Sem classe e Fora da matriz à parte."""
     # Arrange
     esperado = [
         "Classe 1", "Classe 2", "Sem classe", "Fora da matriz", "Classe 1",
@@ -252,6 +255,7 @@ def _contraste_com_preto(cor: str) -> float:
 
 
 def test_paleta_has_ten_distinct_colors_with_contrast_against_black() -> None:
+    """RN-27 Dez cores distintas, todas com contraste de 4,5:1 contra preto."""
     # Arrange
     todas = [*cc.PALETA_DAS_CLASSES, cc.COR_SEM_CLASSE, cc.COR_FORA_DA_MATRIZ]
 
