@@ -148,5 +148,20 @@ a ordem e o formato das saídas são próprios, e a página HTML interativa fica
 fora. O R base (stats::cmdscale) só gera o fixture de conferência
 (r/mapa_topicos_reference.R) e não é chamado pelo pipeline.
 
+Mapa temático
+O labiialex_pipeline/mapa_tematico.py reescreve a ideia de
+src/analysis/thematic_map_analysis.py do labiia_lex 1.20.1 (Prof. Rafael
+Cardoso Sampaio e equipe, GNU GPL v3), que segue o diagrama estratégico de
+Callon, Courtial e Laville (1991): rede de coocorrência pelo índice de
+equivalência, com coocorrência mínima 2 e as 400 arestas de maior índice,
+comunidades pelo Louvain do networkx com resolução 0,5 e semente 42, e as
+medidas de centralidade (10 x a soma das arestas externas) e densidade
+(100 x a soma das arestas internas / formas). O código não é copiado: a
+escolha das formas, a ordem de inserção no grafo, a numeração das
+comunidades, a comunidade de 1 forma fora do diagrama, o quadrante pela
+mediana, a ordem e o formato das saídas são próprios, e as frases, os
+documentos e as categorias do 1.20.1 ficam fora. O R base só gera o fixture
+de conferência (r/mapa_tematico_reference.R) e não é chamado pelo pipeline.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

@@ -258,6 +258,10 @@ $PY run_extras.py --prepared output/MEU --what ppmi
 # representativas quando a LDA é por UCE (ver "Mapa entre tópicos da LDA
 # (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what mapa_topicos --frases 3
+
+# Parte 9 fora do run_all: mapa temático (diagrama estratégico) das formas
+# pela coocorrência na UCE (ver "Mapa temático (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what mapa_tematico
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -2216,6 +2220,163 @@ K = 1, K = 2 e o autovalor dos dois lados do limiar. Testes em
 `tests/test_lda_mapa.py`, `tests/test_run_lda.py` e
 `tests/test_run_extras.py`.
 
+## Mapa temático (Parte 9)
+
+O `run_extras.py --what mapa_tematico` agrupa as formas mais frequentes em
+temas pela coocorrência na UCE e põe cada tema num diagrama estratégico: o
+eixo x mede o quanto o tema se liga aos outros (centralidade) e o eixo y o
+quanto as formas do tema se ligam entre si (densidade). O IRaMuTeQ 0.8a7 não
+tem mapa temático. A ideia (rede de coocorrência pelo índice de equivalência,
+comunidades e as medidas de Callon com os quatro quadrantes) vem do
+`thematic_map_analysis.py` do labiia_lex 1.20.1, reescrita sem copiar código,
+e o diagrama estratégico segue Callon, Courtial e Laville (1991,
+[doi:10.1007/BF02019280](https://doi.org/10.1007/BF02019280)). A definição
+abaixo é própria do projeto. A entrada lê só o `dtm.csv` da preparação, sem o
+dicionário e sem o corpus. O `run_all.py` não chama esta entrada, e o
+`report.html` não a mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what mapa_tematico
+$PY run_extras.py --prepared output/MEU --what mapa_tematico \
+    --top 120 --min-cooc 2 --max-arestas 400 --resolucao 0.5
+```
+
+### Fórmulas
+
+B é a matriz de presença UCE x forma do `dtm.csv` (0 ou 1), com as formas em
+NFC. Para a forma i, c_i é o número de UCEs com a forma, e para o par (i, j),
+c_ij é o número de UCEs com as duas.
+
+- Nós: as `--top` formas de maior c_i (padrão 120 nesta entrada), com o
+  empate pela forma em ordem de ponto de código (`zulfo` antes de `zárdio`).
+  A forma sem aresta continua no grafo.
+- Arestas: os pares de nós com c_ij de pelo menos `--min-cooc` (padrão 2),
+  com peso E = c_ij² / (c_i c_j), o índice de equivalência, que vai de 0 a 1
+  e vale 1 quando as duas formas aparecem sempre juntas. A conta usa produto
+  inteiro e uma divisão, e dois pares com a mesma razão empatam bit a bit. A
+  ordem é E decrescente, c_ij decrescente, `forma_a` e `forma_b` em ordem de
+  ponto de código, e ficam as `--max-arestas` primeiras (padrão 400). Ordem e
+  cortes usam o valor exato, não o arredondado do CSV.
+- Comunidades: o `louvain_communities` do `networkx`, com o peso E, a
+  `--resolucao` (padrão 0,5) e a semente 42. O grafo recebe primeiro todos os
+  nós e depois as arestas, nas duas vezes em ordem de ponto de código, porque
+  o Louvain do `networkx` sorteia sobre a ordem de inserção: numa matriz
+  sorteada de 150 formas, 30 ordens de inserção deram 28 partições, e com a
+  ordem fixa deram uma. As comunidades são numeradas por tamanho decrescente
+  e, no empate, pela menor forma em ordem de ponto de código.
+- Centralidade (Callon) = 10 x a soma de E das arestas com uma ponta na
+  comunidade e a outra fora.
+- Densidade (Callon) = 100 x a soma de E das arestas com as duas pontas na
+  comunidade / o número de formas da comunidade.
+- Rótulo: as 2 formas de maior c_i da comunidade, com o empate pela forma.
+
+### Quadrantes pela mediana
+
+Só as comunidades de 2 formas ou mais entram no diagrama. A comunidade de 1
+forma, com ou sem aresta, fica fora do diagrama e das medianas e aparece só
+no `mapa_tematico_nos.csv`. Para cada medida, a mediana é o valor do meio
+entre as comunidades do diagrama, ou a média dos dois do meio quando o número
+é par. A comunidade com a medida maior ou igual à mediana fica acima, e com a
+medida menor fica abaixo:
+
+| Quadrante | Centralidade | Densidade | Leitura |
+| --- | --- | --- | --- |
+| motor | acima | acima | tema desenvolvido e ligado aos outros |
+| básico | acima | abaixo | tema transversal, pouco desenvolvido |
+| especializado | abaixo | acima | tema desenvolvido e isolado |
+| periférico | abaixo | abaixo | tema emergente ou em declínio |
+
+Com 3 comunidades, a do meio fica exatamente na mediana dos dois eixos e cai
+em motor. O quadrante é posição relativa às medianas do próprio corpus e não
+se compara entre corpora.
+
+### Diferença para as comunidades da similitude
+
+A similitude (Parte 4) usa o Louvain do `igraph`, com 20 reinícios, sobre a
+árvore máxima ou o grafo completo e com o índice escolhido em `--index`. O
+mapa temático usa o Louvain do `networkx`, com uma semente, sobre as arestas
+pelo índice de equivalência. Os dois grafos e os dois algoritmos são
+diferentes, e a partição de um pode não ser a do outro, mesmo com as mesmas
+formas. A similitude não muda.
+
+### Diferenças para o labiia_lex 1.20.1
+
+- Quadrante: lá a posição usa a média dos ranks de centralidade e densidade.
+  Aqui usa a mediana de cada medida, com a igualdade contando como acima.
+- Ilhas: lá arestas extras religam as partes do grafo sem ligação entre si,
+  e a forma sem aresta sai do grafo. Aqui não há religação, e a forma sem
+  aresta vira comunidade de 1 forma, fora do diagrama.
+- Formas: lá entram as formas das arestas escolhidas, com teto de nós, e,
+  sem par na coocorrência mínima, o mapa recorre à coocorrência 1 e depois a
+  uma janela de palavras. Aqui as formas são as `--top` de maior c_i, e sem
+  par a entrada para com erro.
+- Rótulo: lá as palavras do rótulo combinam a frequência no tema e o
+  PageRank, como no bibliometrix. Aqui são as 2 formas de maior c_i.
+- Saídas: lá o mapa grava também frases representativas, documentos por tema
+  e temas por categoria. Aqui ficam de fora, e nenhuma saída traz texto do
+  corpus.
+- Ordem: lá as arestas entram no grafo na ordem do ranking. Aqui nós e
+  arestas entram em ordem de ponto de código depois da NFC, e a ordem das
+  linhas e das colunas do `dtm.csv` não muda o resultado.
+
+O índice de equivalência, `min_cooc` 2, `top_edges` 400, a resolução 0,5, a
+semente 42 e os fatores 10 e 100 são os mesmos.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/mapa_tematico_comunidades.csv` | `comunidade;n_formas;centralidade;densidade;quadrante;rotulo;formas`, uma comunidade do diagrama por linha, em ordem numérica. `rotulo` e `formas` vêm unidos por ", ", em ordem de c_i decrescente e de ponto de código. |
+| `extras/mapa_tematico_nos.csv` | `forma;comunidade;n_uce`, todos os nós, inclusive os das comunidades de 1 forma, em ordem de c_i decrescente e de ponto de código. |
+| `extras/mapa_tematico_arestas.csv` | `forma_a;forma_b;coocorrencia;equivalencia`, na ordem de E. |
+| `extras/mapa_tematico.png` | O diagrama estratégico: centralidade no eixo x, densidade no y, círculo de área proporcional ao número de formas com o número e o rótulo da comunidade, as medianas tracejadas e o nome de cada quadrante no canto. |
+| `extras/manifesto_extras_mapa_tematico.json` | Manifesto da chamada, com `top`, `min_cooc`, `max_arestas` e `resolucao`. |
+
+Os CSV têm `;`, UTF-8, LF e números com seis casas, e trazem só formas e
+números, sem texto do corpus. O console mostra os caminhos, as contagens de
+UCEs, formas, pares e arestas, as medianas e, por comunidade do diagrama, o
+número de formas, as duas medidas e o quadrante, nunca uma forma. Avisa que
+os rótulos e os CSV trazem formas do corpus, que podem trazer nome próprio
+que escapou da anonimização. Com `--resolucao` que não é maior que 0, com a
+pasta `extras` ou o caminho de uma saída ocupado por outro tipo de arquivo,
+sem o `dtm.csv`, com ele vazio ou ilegível, com célula que não é inteiro ou
+fora de 0 e 1, com a mesma forma em duas colunas (igual no cabeçalho ou
+depois da NFC), sem par na coocorrência mínima ou com menos de 2 comunidades
+de 2 formas ou mais, a entrada para com "ERRO: ..." e código 2, antes de
+gravar e sem criar a pasta `extras/`. A mensagem não traz forma. `--top 0`,
+`--min-cooc 0`, `--max-arestas 0` e `--resolucao` que não é número finito
+param no `argparse`. Duas rodadas gravam os mesmos bytes, figura inclusive, e
+a ordem das linhas e das colunas do `dtm.csv` e a forma Unicode dos nomes
+(NFC ou NFD) não mudam as saídas. O padrão `--top 120` vale só nesta entrada,
+`max_arestas` e `resolucao` só entram no manifesto do mapa temático, e
+`min_cooc` entra nele e no do PPMI.
+
+O mapa é exploratório. A partição depende da resolução e da versão do
+`networkx` (conferida com a 3.6.1, e o `run_doctor.py` não confere essa
+versão, porque a entrada fica fora do `run_all`), e no fixture duas
+comunidades se fundem com resolução 0,4. Leia as arestas no CSV antes de
+interpretar a figura.
+
+### Conferência
+
+Dada a partição fixada à mão no fixture `tests/fixtures/mapa_tematico` (36
+UCEs sintéticas, 16 formas inventadas com acento, comunidades de 5, 4, 4, 2 e
+1 formas), a coocorrência, a ordem das arestas, os nós, os rótulos e os
+quadrantes são iguais aos do laço explícito do `r/mapa_tematico_reference.R`
+(R 4.4.3, só o R base) sem tolerância, e E, centralidade, densidade e
+medianas com tolerância absoluta de 1e-10. O script não roda Louvain. O
+Louvain do `networkx` 3.6.1 dá a partição do fixture, e o
+`igraph::cluster_louvain` do R (igraph 2.3.1) dá a mesma, só como informação.
+O fixture cobre os quatro quadrantes, a comunidade de 1 forma sem aresta, E
+igual a 1, empate exato de E com coocorrência diferente e com a mesma, um
+empate de quatro arestas que separa o ponto de código da ordem de localidade,
+os cortes do `--min-cooc`, do `--max-arestas` e do `--top` dentro de empate e
+um caso feito à mão. Os testes também cobrem a ordem pelo valor exato de E
+contra o arredondado, o empate na mediana, a comunidade de 1 forma com aresta
+e a partição sem depender da ordem de chegada num grafo em que o `networkx`
+sem a ordenação dá outra. Testes em `tests/test_mapa_tematico.py` e
+`tests/test_run_extras.py`.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -2443,7 +2604,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, e `mapa_topicos`. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, `mapa_topicos` e `mapa_tematico`. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
@@ -2477,8 +2638,8 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
   (LDA, n-gramas, árvore de palavras, YAKE, candidatos a expressão, conceitos,
   keyness, KWIC, sentimento e mapa entre tópicos com a LDA por UCE), `fonte`
   é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
-  similitude, Labbé, emoções, saturação, nuvem, mapa de calor, PPMI e mapa
-  entre tópicos com a LDA por UCI), o campo copia
+  similitude, Labbé, emoções, saturação, nuvem, mapa de calor, PPMI, mapa
+  temático e mapa entre tópicos com a LDA por UCI), o campo copia
   o que o `manifesto_prepare.json` registrou e `fonte` é `preparação`, porque
   essas etapas não usam o dicionário que está no disco agora.
 - `configuracao`: nome, tamanho e SHA-256 dos arquivos de stopwords, sinônimos
@@ -2625,7 +2786,8 @@ Dois workflows do GitHub Actions servem para mudanças no código:
   `tests/test_r_reference.py` e roda os scripts de `r/` que regeneram um
   fixture a partir de entradas congeladas, pelo `tests/test_r_fixtures.py`
   (associações, expressões, n-gramas, similitude, resumo, conceitos,
-  keyness, PPMI e mapa entre tópicos). Roda sob demanda e em PR
+  keyness, PPMI, mapa entre tópicos e mapa temático). Roda sob demanda e em
+  PR
   que mexe em qualquer arquivo de `r/`, nos fixtures ou na comparação, com o
   CRAN congelado em 10/09/2026 e com as versões do dia. Se só a versão do dia
   falhar, o R ou um pacote mudou, e a paridade com o Python precisa ser
