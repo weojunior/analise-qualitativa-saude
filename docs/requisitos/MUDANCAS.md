@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.20, 2026-12-15
+Origem: conferência do Labbé com o método publicado, 15/12/2026 (Labbé e Labbé 2003, https://doi.org/10.4000/corpus.31, e `make_lexitable` do `corpus.py` do IRaMuTeQ 0.8a7). Versão a renumerar no merge se outro PR subir o catálogo antes.
+Criados: nenhum. Alterados: RN-09. Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_prepare.py` grava também o `dtm_contagens.csv`. O `run_labbe.py` soma esse arquivo por grupo no lugar do `dtm.csv` e, sem ele, volta ao `dtm.csv` com aviso. O `run_all.py` não muda.
+- Estados: nenhum.
+- Telas: o console do `run_labbe.py` (e o `logs/labbe.log` do `run_all`) ganha `>>> AVISO` quando o menor total de grupo fica abaixo de 1.000 ocorrências ou a razão entre o maior e o menor total passa de 10, com os totais, e outro `>>> AVISO` quando a pasta preparada não tem o `dtm_contagens.csv`. O Resumo da preparação (e o `logs/preparacao.log`) ganha a linha do `dtm_contagens` no `outputs`. O `report.html` muda só nas duas figuras do Labbé.
+- Dados: arquivo novo `dtm_contagens.csv` na raiz da saída da preparação, com as UCEs, as formas e o formato do `dtm.csv`, fora do Git. O `prepared.json` ganha a chave `dtm_contagens` no `outputs`. O `dtm.csv`, o `forms.csv`, o `uce_meta.csv`, o `uce_texts.csv`, o `corpus_iramuteq.txt`, o `prepared_diagnostics.json`, o `auditoria_preparo.json` e os manifestos ficam com os mesmos bytes, fora a data. A pasta `labbe/` muda: a `_labbe_table.csv` passa a contar ocorrências, e a `labbe_distance.csv`, o heatmap e o dendrograma mudam com ela. No `corpus_synth` com `--uce-size 40 --min-freq 3` e a variável `tema`, os totais por grupo passam de 396, 395 e 374 para 628, 632 e 619, e as distâncias de 0,6056, 0,5894 e 0,5905 para 0,7046, 0,6920 e 0,6785 (alimentacao x familia, alimentacao x sintomas, familia x sintomas). No `run_all` do `corpus_synth` com o `config_med/stopwords.txt`, de 0,6971, 0,7136 e 0,6967 para 0,7871, 0,7976 e 0,7805. A distância de quem analisou com a versão anterior muda ao refazer a preparação e o Labbé.
+- Testes: `tests/test_matrix.py` cobre as contagens (iguais às ocorrências, soma igual à frequência global, mesmas UCEs e formas da binária, binária inalterada, igual ao `build_count_matrix` por UCE, formato do `dtm_contagens.csv`). `tests/test_run_prepare.py` cobre o arquivo gravado e a soma das colunas contra o `forms.csv`, e os testes congelados da base aceitam só o arquivo novo, a chave no `outputs` e a linha dela no Resumo. `tests/test_run_labbe.py` cobre a soma de ocorrências, a volta ao `dtm.csv` com aviso e o aviso de tamanho nos limites (1.000 e 10). `tests/test_labbe.py` e o fixture `tests/fixtures/labbe` não mudam.
+- IA: nenhum.
+- Requisitos vizinhos: RN-03 e os demais consumidores do `dtm.csv` (CHD, AFC, similitude, saturação, extras) não mudam, porque a binária fica com os mesmos bytes. RN-10 (o arquivo novo fica na pasta de saída, fora do Git). RNF-01 (sem sorteio, os bytes se repetem entre rodadas). RN-30 (a auditoria da preparação não muda).
+Diagramas refeitos: arquitetura (`run_labbe.py` com RN-09).
+
 ## v1.19, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-5: auditoria da preparação.
 Criados: RN-30 (auditoria da preparação). Alterados: nenhum. Substituídos: nenhum.

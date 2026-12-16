@@ -21,7 +21,7 @@ package "Etapas run_*.py" {
   [run_chd.py] as chd
   [run_afc_spec.py] as afcspec
   [run_simi.py] as simi
-  [run_labbe.py] as labbe
+  [run_labbe.py\nRN-09\nsoma ocorrências] as labbe
   [run_lda.py\nRN-16] as lda
   [run_emotions.py\nrun_extras.py\nrun_kwic.py\nrun_sentiment.py] as outras
   [run_saturation.py\nRN-13\nfora do run_all] as sat
