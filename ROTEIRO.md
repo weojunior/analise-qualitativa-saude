@@ -372,6 +372,22 @@ chamada. As UCEs sem valor da variável ficam fora dos dois lados. Revise as
 formas antes de publicar: podem trazer nome próprio que escapou da
 anonimização. Detalhes no README, seção "Keyness de dois grupos (Parte 9)".
 
+O PPMI dos pares de formas também fica fora do comando único. Ele mostra
+quais pares de formas aparecem juntos na mesma UCE mais do que o acaso daria,
+e lê só a matriz da preparação:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what ppmi
+```
+
+Sai o `extras/ppmi_pares.csv`, com os 200 pares de maior PPMI (`--top 200`),
+cada um com o número de UCEs em que as duas formas aparecem juntas. Entra o
+par que aparece junto em pelo menos 2 UCEs (`--min-cooc 2`). O `--alpha 0.75`
+(padrão) reduz o peso das formas raras. Com `--alpha 1` não há essa
+suavização. Revise os pares antes de publicar: as formas podem trazer nome
+próprio que escapou da anonimização. Detalhes no README, seção "PPMI dos
+pares de formas (Parte 9)".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância

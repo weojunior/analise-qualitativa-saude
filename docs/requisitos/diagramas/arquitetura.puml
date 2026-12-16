@@ -56,6 +56,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [resumo.py\nRN-31\nfora do run_all] as resumo
   [conceitos.py\nRN-32\nfora do run_all] as conceitos
   [keyness.py\nRN-33\nfora do run_all] as keyness
+  [ppmi.py\nRN-34\nfora do run_all] as ppmi
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
@@ -135,6 +136,7 @@ resumo --> tok
 outras --> conceitos
 conceitos --> exportacao
 outras --> keyness
+outras --> ppmi
 outras --> layout
 senti --> corp
 consultas --> corp

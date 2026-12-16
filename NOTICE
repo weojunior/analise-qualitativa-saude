@@ -119,5 +119,17 @@ a ordem e o formato das saídas são próprios. O R, o quanteda e o
 quanteda.textstats só geram o fixture de conferência (r/keyness_reference.R)
 e não são chamados pelo pipeline.
 
+PPMI dos pares de formas
+O labiialex_pipeline/ppmi.py reescreve a ideia de
+src/analysis/association_metrics.py do labiia_lex 1.20.1 (Prof. Rafael
+Cardoso Sampaio e equipe, GNU GPL v3): coocorrência por UCE com a diagonal
+zerada e PPMI com suavização do contexto (alpha 0,75), com corte por
+coocorrência mínima e os 200 primeiros pares. O código não é copiado: a
+orientação do par por ponto de código depois da NFC, o desempate pelas
+formas, a conferência das opções e da matriz, a ordem e o formato das saídas
+são próprios. A coocorrência é conferida contra a fcm do pacote R quanteda
+(Kenneth Benoit e outros, GNU GPL v3), versão 4.4, que só gera o fixture de
+conferência (r/ppmi_reference.R) e não é chamada pelo pipeline.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

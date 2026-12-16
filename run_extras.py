@@ -24,6 +24,8 @@ Uso:
                                                 (requer a Parte 2, fora do run_all)
     python run_extras.py --prepared OUT_DIR --what keyness \
         --variavel tema --valor familia         (fora do run_all)
+    python run_extras.py --prepared OUT_DIR --what ppmi \
+        --alpha 0.75 --min-cooc 2 --top 200     (fora do run_all)
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ import csv
 import json
 import sys
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -58,6 +61,7 @@ from labiialex_pipeline import (  # noqa: E402
     keyness,
     manifesto,
     ngramas_rede,
+    ppmi,
     resumo,
 )
 from labiialex_pipeline.corpus import text_tokens  # noqa: E402
@@ -79,6 +83,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
     ChdError,
     ConfigError,
     CorpusImportError,
+    MatrixError,
     NgramaError,
     PipelineError,
 )
@@ -108,6 +113,8 @@ OPCOES_DOS_CONCEITOS = ("janela", "conceitos")
 #: Opções que só o keyness usa, fora do manifesto dos outros.
 OPCOES_DO_KEYNESS = ("classe", "variavel", "valor", "medida", "correcao",
                      "min_freq")
+#: Opções que só o PPMI usa, fora do manifesto dos outros.
+OPCOES_DO_PPMI = ("alpha", "min_cooc")
 #: Opções próprias de cada subcomando. As que aparecem aqui ficam fora do
 #: manifesto dos subcomandos que não as listam.
 OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
@@ -117,8 +124,9 @@ OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
     "resumo": OPCOES_DO_RESUMO,
     "conceitos": OPCOES_DOS_CONCEITOS,
     "keyness": OPCOES_DO_KEYNESS,
+    "ppmi": OPCOES_DO_PPMI,
 }
-#: Padrão do ``--top`` em todos os subcomandos menos o keyness.
+#: Padrão do ``--top`` em todos os subcomandos menos o keyness e o PPMI.
 TOP_PADRAO = 30
 #: Índice padrão da rede de n-gramas: a contagem, que vale para n = 2 e 3.
 INDICE_PADRAO_DA_REDE = "frequencia"
@@ -168,6 +176,10 @@ ARQUIVO_DA_MATRIZ = "dtm.csv"
 ARQUIVO_DO_META = "uce_meta.csv"
 #: Prefixo do CSV e do manifesto do keyness, na pasta ``extras``.
 PREFIXO_DO_KEYNESS = "keyness"
+#: Nome do CSV e do manifesto do PPMI, na pasta ``extras``.
+NOME_DO_PPMI = "ppmi_pares"
+#: Pares do PPMI mostrados no console.
+PARES_DO_PPMI_NO_CONSOLE = 10
 
 
 def _load(prepared: Path):
@@ -525,24 +537,48 @@ def do_corpus_colorido(prepared: Path, out_dir: Path) -> None:
           "Não o versione nem o compartilhe.")
 
 
-def _ler_matriz(prepared: Path) -> tuple[np.ndarray, list[str]]:
+def _ler_matriz(
+    prepared: Path, analise: str = "as associações",
+) -> tuple[np.ndarray, list[str]]:
     """Lê a matriz binária UCE x forma do ``dtm.csv`` da preparação.
 
     Args:
         prepared: pasta preparada.
+        analise: quem lê, para a mensagem de erro (``as associações``,
+            ``o PPMI``).
 
     Returns:
         A matriz (0 ou 1) e a forma de cada coluna, na ordem do arquivo.
 
     Raises:
-        CorpusImportError: sem o ``dtm.csv``.
+        CorpusImportError: sem o ``dtm.csv``, com ele vazio ou ilegível, ou
+            com célula que não é inteiro.
+        MatrixError: com a mesma forma em mais de uma coluna.
     """
     caminho = prepared / "dtm.csv"
     if not caminho.is_file():
         raise CorpusImportError(
-            f"as associações requerem a preparação: falta {caminho}")
-    frame = pd.read_csv(caminho, sep=";", dtype=str, encoding="utf-8")
-    return frame.iloc[:, 1:].to_numpy(dtype=int), list(frame.columns[1:])
+            f"{analise} requer{'em' if analise.endswith('s') else ''} a "
+            f"preparação: falta {caminho}")
+    try:
+        # sem cabeçalho no pandas: a coluna repetida não vira "a.1"
+        frame = pd.read_csv(caminho, sep=";", dtype=str, encoding="utf-8",
+                            header=None, keep_default_na=False)
+    except ValueError as erro:
+        # EmptyDataError, ParserError e UnicodeDecodeError são ValueError
+        raise CorpusImportError(
+            f"{caminho} está vazio ou não é um CSV legível") from erro
+    formas = list(frame.iloc[0, 1:])
+    repetidas = sorted(forma for forma, n in Counter(formas).items() if n > 1)
+    if repetidas:
+        raise MatrixError(f"{caminho} tem a mesma forma em mais de uma "
+                          f"coluna: {', '.join(repetidas)}")
+    try:
+        matriz = frame.iloc[1:, 1:].to_numpy(dtype=int)
+    except (TypeError, ValueError) as erro:
+        raise CorpusImportError(
+            f"{caminho} tem célula que não é número inteiro") from erro
+    return matriz, formas
 
 
 def _resolver_focos(
@@ -1234,6 +1270,60 @@ def do_keyness(prepared: Path, out_dir: Path, args: argparse.Namespace) -> list[
     return [nome]
 
 
+def do_ppmi(
+    prepared: Path, out_dir: Path, alpha: float, min_cooc: int, top: int,
+) -> list[str]:
+    """Grava o PPMI dos pares de formas da matriz de presença.
+
+    Lê só o ``dtm.csv``, sem o dicionário e sem o corpus. Confere as opções
+    e calcula antes de criar a pasta ``extras``: com erro, nada é gravado.
+    Sem par que passe, o CSV sai só com o cabeçalho e ``>>> AVISO``. O
+    console mostra o caminho, as contagens e os primeiros pares, nunca
+    texto de UCE.
+
+    Args:
+        prepared: pasta preparada.
+        out_dir: pasta ``extras``.
+        alpha: expoente da suavização do contexto, em (0, 1].
+        min_cooc: mínimo de UCEs com as duas formas.
+        top: pares gravados.
+
+    Returns:
+        A variante do manifesto, igual ao nome do CSV sem a extensão.
+
+    Raises:
+        ConfigError: opção fora do intervalo.
+        CorpusImportError: sem o ``dtm.csv`` ou com célula que não é inteiro.
+        MatrixError: célula fora de 0 e 1 ou forma repetida depois da NFC.
+    """
+    ppmi.validar_opcoes(alpha, min_cooc, top)
+    matriz, formas = _ler_matriz(prepared, "o PPMI")
+    resultado = ppmi.calcular_ppmi(matriz, formas, alpha, min_cooc, top)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    caminho = out_dir / f"{NOME_DO_PPMI}.csv"
+    caminho.write_text(ppmi.texto_do_csv(resultado.pares), encoding="utf-8",
+                       newline="\n")
+    print(f"PPMI dos pares de formas -> {caminho}")
+    print(f"  alpha {alpha}, coocorrência mínima {min_cooc}, até {top} pares")
+    print(f"  {resultado.n_uces} UCEs, {resultado.n_formas} formas, "
+          f"{resultado.pares_com_coocorrencia} pares com coocorrência, "
+          f"{resultado.pares_que_passam} com PPMI > 0 na coocorrência mínima, "
+          f"{len(resultado.pares)} gravados")
+    for par in resultado.pares[:PARES_DO_PPMI_NO_CONSOLE]:
+        print(f"  {par.ppmi:10.4f} {par.coocorrencia:6d}  "
+              f"{par.forma_a} {par.forma_b}")
+    if resultado.formas_sem_coocorrencia:
+        print(f">>> AVISO: {resultado.formas_sem_coocorrencia} formas não "
+              "coocorrem com nenhuma outra e ficam fora dos pares.")
+    if not resultado.pares:
+        print(f">>> AVISO: nenhum par tem PPMI > 0 e coocorrência de pelo "
+              f"menos {min_cooc}; o CSV saiu só com o cabeçalho.")
+    print(">>> AVISO: as formas são vocabulário do corpus e podem trazer nome "
+          "próprio que escapou da anonimização. Revise a lista antes de "
+          "publicá-la.")
+    return [NOME_DO_PPMI]
+
+
 def _variante(args: argparse.Namespace) -> str:
     """Nomeia a chamada do extras, para o manifesto não sobrescrever outro.
 
@@ -1263,7 +1353,8 @@ def main() -> int:
     p.add_argument("--what", required=True,
                    choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
                             "ngram_net", "corpus_colorido", "associacoes",
-                            "expressoes", "resumo", "conceitos", "keyness"])
+                            "expressoes", "resumo", "conceitos", "keyness",
+                            "ppmi"])
     p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
     p.add_argument("--query", default="",
                    help="palavra-chave (wordtree); de 1 a 6 termos separados "
@@ -1274,8 +1365,9 @@ def main() -> int:
                    help="formas no heatmap; n-gramas na rede (ngram_net); "
                         "colocados por foco (associacoes); candidatos de "
                         "cada tamanho (expressoes); formas de cada lado no "
-                        f"console (keyness). Padrão {TOP_PADRAO}, e "
-                        f"{keyness.TOP_PADRAO} no keyness")
+                        "console (keyness); pares gravados (ppmi). Padrão "
+                        f"{TOP_PADRAO}, {keyness.TOP_PADRAO} no keyness e "
+                        f"{ppmi.TOP_PADRAO} no ppmi")
     p.add_argument("--indice", choices=list(ngramas_rede.INDICES_DA_REDE),
                    default=INDICE_PADRAO_DA_REDE,
                    help="índice da rede de n-gramas (g2 só com --n 2)")
@@ -1309,6 +1401,12 @@ def main() -> int:
                    default=keyness.CORRECAO_PADRAO,
                    help="correção do keyness; padrao é o Yates condicional do "
                         "quanteda, williams só com --medida lr")
+    p.add_argument("--alpha", type=float, default=ppmi.ALPHA_PADRAO,
+                   help="expoente da suavização do contexto do PPMI, real "
+                        "maior que 0 e no máximo 1 (1 = sem suavização)")
+    p.add_argument("--min-cooc", type=positive_int,
+                   default=ppmi.MIN_COOC_PADRAO,
+                   help="mínimo de UCEs com as duas formas do par (ppmi)")
     args = _resolver_padroes(p.parse_args())
 
     try:
@@ -1324,8 +1422,9 @@ def main() -> int:
 def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
     """Põe o padrão do ``--top`` e do ``--min-freq`` de cada subcomando.
 
-    O keyness usa 20 e 3, como o labiia_lex 1.20.1. Os outros subcomandos
-    seguem com 30 e 2, e o manifesto deles fica igual ao de antes. O
+    O keyness usa 20 e 3, e o PPMI um ``--top`` de 200, como o labiia_lex
+    1.20.1. Os outros subcomandos seguem com 30 e 2, e o manifesto deles
+    fica igual ao de antes. O
     ``--variavel`` e o ``--valor`` passam a NFC, e o manifesto os grava
     assim.
 
@@ -1341,7 +1440,9 @@ def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
         if getattr(args, opcao) is not None:
             setattr(args, opcao, _nfc(getattr(args, opcao)))
     if args.top is None:
-        args.top = keyness.TOP_PADRAO if do_keyness_ else TOP_PADRAO
+        args.top = (keyness.TOP_PADRAO if do_keyness_
+                    else ppmi.TOP_PADRAO if args.what == "ppmi"
+                    else TOP_PADRAO)
     if args.min_freq is None:
         args.min_freq = (keyness.MIN_FREQ_PADRAO if do_keyness_
                          else ngramas_rede.MIN_FREQ_PADRAO)
@@ -1428,6 +1529,10 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     if args.what == "keyness":
         # confere o alvo e lê a matriz antes do corpus; calcula antes de gravar
         return 0, do_keyness(prepared, out_dir, args)
+    if args.what == "ppmi":
+        # lê só a matriz e calcula antes de criar a pasta
+        return 0, do_ppmi(prepared, out_dir, args.alpha, args.min_cooc,
+                          args.top)
     if args.what == "expressoes":
         # relê o corpus e calcula antes de criar a pasta
         info, processor, ucis = _load(prepared)
