@@ -1947,7 +1947,8 @@ B é a matriz de presença UCE x forma do `dtm.csv` (0 ou 1). A coocorrência é
 C = BᵀB com a diagonal zerada: C_ij conta as UCEs com as formas i e j.
 `total` soma todas as entradas de C, as duas metades. Para o par (i, j):
 
-- p_ij = C_ij / total;
+- p_ij = C_ij / total (o `total` se cancela no PMI, porque p_ij / p_i =
+  C_ij / soma da linha i);
 - p_i = (soma da linha i de C) / total;
 - p_j = (soma da coluna j de C)^alpha / soma sobre k de (soma da coluna k de
   C)^alpha;
@@ -2017,8 +2018,9 @@ avisa que as formas são vocabulário do corpus e podem trazer nome próprio que
 escapou da anonimização. Sem par que passe (matriz com uma forma, sem UCE,
 sem coocorrência ou com `--min-cooc` acima de toda coocorrência), o CSV sai só
 com o cabeçalho e `>>> AVISO`, com código 0. Com `--alpha` fora de (0, 1],
-sem o `dtm.csv`, com célula que não é inteiro ou fora de 0 e 1, ou com duas
-colunas na mesma forma depois da NFC, a entrada para com "ERRO: ..." e
+sem o `dtm.csv`, com ele vazio ou ilegível, com célula que não é inteiro ou
+fora de 0 e 1, ou com a mesma forma em duas colunas (igual no cabeçalho ou
+depois da NFC), a entrada para com "ERRO: ..." e
 código 2, antes de gravar e sem criar a pasta `extras/`. `--min-cooc 0`,
 `--top 0` e `--alpha` que não é número param no `argparse`. Duas rodadas
 gravam os mesmos bytes, e a ordem das linhas e das colunas do `dtm.csv` e a

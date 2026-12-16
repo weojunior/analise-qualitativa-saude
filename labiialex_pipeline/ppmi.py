@@ -15,6 +15,10 @@ de C (as duas metades). Para o par (i, j):
   a suavização do contexto (com alpha 1 não há suavização);
 - PMI = log2(p_ij / (p_i p_j)), -Inf quando C_ij = 0, e PPMI = max(0, PMI).
 
+O ``total`` se cancela no quociente p_ij / p_i = C_ij / (soma da linha i), e
+por isso o PMI não muda com ele. Fica na conta para seguir a fórmula do
+1.20.1 e do ``r/ppmi_reference.R`` passo a passo: não é defeito a corrigir.
+
 O par vai em ordem de ponto de código das formas depois da NFC (``forma_a``
 antes de ``forma_b``), e só o triângulo superior entra. Como p_i usa a linha e
 p_j a coluna suavizada, o PPMI de (i, j) e o de (j, i) diferem quando alpha
