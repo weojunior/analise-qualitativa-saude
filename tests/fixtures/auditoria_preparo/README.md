@@ -13,8 +13,10 @@ Estes arquivos guardam o que o código da base `c6b3504` (B4-1 a B4-4 integrados
 ## Testes
 
 - `tests/test_preprocess.py`, `test_is_active_matches_the_frozen_base_on_every_token`: um teste por caso, o `is_active` da ponta igual ao da lista. Os casos `synth_real_*` precisam da variável `LABIIALEX_DICT` e do dicionário com o mesmo SHA-256, e ficam pulados no CI.
-- `tests/test_run_prepare.py`, `test_run_prepare_keeps_the_base_outputs_byte_for_byte`: a preparação da ponta grava os mesmos bytes e o mesmo `prepared.json`, inclusive o `outputs`.
-- `tests/test_run_prepare.py`, `test_run_prepare_console_is_the_base_plus_the_audit_line` e `test_run_all_preparation_log_is_the_base_plus_the_audit_line`: o console da preparação e o stdout do `logs/preparacao.log` do `run_all` são os da base mais a linha com o caminho do `auditoria_preparo.json`.
+- `tests/test_run_prepare.py`, `test_run_prepare_keeps_the_base_outputs_byte_for_byte`: a preparação da ponta grava os mesmos bytes e o mesmo `prepared.json`. A única diferença aceita é a da matriz de ocorrências (catálogo v1.20): o arquivo `dtm_contagens.csv` na pasta e a chave `dtm_contagens` no `outputs`.
+- `tests/test_run_prepare.py`, `test_run_prepare_console_is_the_base_plus_the_audit_line` e `test_run_all_preparation_log_is_the_base_plus_the_audit_line`: o console da preparação e o stdout do `logs/preparacao.log` do `run_all` são os da base mais a linha com o caminho do `auditoria_preparo.json` e a linha do `dtm_contagens` no `outputs` do Resumo.
+
+O `saidas_base.json` não foi regerado com a matriz de ocorrências: ele guarda a base `c6b3504`, e os testes acrescentam a diferença conhecida.
 
 ## Como foi gerado
 

@@ -7,6 +7,8 @@ Uso:
 
 Saídas em OUT_DIR:
     dtm.csv         matriz binária UCE x forma ativa (para os scripts R)
+    dtm_contagens.csv   ocorrências UCE x forma ativa, com as linhas e as
+                    colunas do dtm.csv (para a distância de Labbé)
     forms.csv       formas ativas retidas (frequência, n_uce)
     uce_meta.csv    metadados por UCE (UCI de origem, variáveis, contagens)
     prepared.json   resumo da preparação
