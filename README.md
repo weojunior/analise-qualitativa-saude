@@ -2259,16 +2259,24 @@ c_ij é o número de UCEs com as duas.
   cortes usam o valor exato, não o arredondado do CSV.
 - Comunidades: o `louvain_communities` do `networkx`, com o peso E, a
   `--resolucao` (padrão 0,5) e a semente 42. O grafo recebe primeiro todos os
-  nós e depois as arestas, nas duas vezes em ordem de ponto de código, porque
-  o Louvain do `networkx` sorteia sobre a ordem de inserção: numa matriz
-  sorteada de 150 formas, 30 ordens de inserção deram 28 partições, e com a
-  ordem fixa deram uma. As comunidades são numeradas por tamanho decrescente
-  e, no empate, pela menor forma em ordem de ponto de código.
-- Centralidade (Callon) = 10 x a soma de E das arestas com uma ponta na
-  comunidade e a outra fora.
-- Densidade (Callon) = 100 x a soma de E das arestas com as duas pontas na
+  nós, em ordem de ponto de código, porque o Louvain do `networkx` sorteia
+  sobre a ordem dos nós: numa matriz sorteada de 150 formas, 30 ordens dos
+  nós deram 26 partições, e com os nós em ordem deram uma. As arestas entram
+  depois, também em ordem de ponto de código, o que fixa a ordem dos
+  vizinhos de cada nó. Com os nós em ordem, 30 ordens das arestas deram a
+  mesma partição, e a ordem das arestas fica por defesa. As comunidades são
+  numeradas por tamanho decrescente e, no empate, pela menor forma em ordem
+  de ponto de código.
+- Centralidade = 10 x a soma de E das arestas com uma ponta na comunidade e
+  a outra fora.
+- Densidade = 100 x a soma de E das arestas com as duas pontas na
   comunidade / o número de formas da comunidade.
 - Rótulo: as 2 formas de maior c_i da comunidade, com o empate pela forma.
+
+Os nomes das duas medidas vêm do diagrama estratégico de Callon, Courtial e
+Laville. Os fatores 10 e 100 e a divisão pelo número de formas seguem o
+`thematic_map_analysis.py` do labiia_lex 1.20.1. Não foi conferido se o
+artigo de 1991 traz esses fatores.
 
 ### Quadrantes pela mediana
 
@@ -2352,9 +2360,13 @@ a ordem das linhas e das colunas do `dtm.csv` e a forma Unicode dos nomes
 `min_cooc` entra nele e no do PPMI.
 
 O mapa é exploratório. A partição depende da resolução e da versão do
-`networkx` (conferida com a 3.6.1, e o `run_doctor.py` não confere essa
-versão, porque a entrada fica fora do `run_all`), e no fixture duas
-comunidades se fundem com resolução 0,4. Leia as arestas no CSV antes de
+`networkx`. A versão conferida é a 3.6.1 (`# testada: 3.6.1` no
+`requirements.txt`). A 3.7, que muda o cálculo do ganho do Louvain, deu a
+mesma partição no fixture e em 40 grafos sorteados (400 UCEs, 150 formas,
+sementes 0 a 39). As versões 3.0 a 3.5, que o `requirements.txt` aceita, não
+foram verificadas. O `run_doctor.py` não confere essa versão, porque a
+entrada fica fora do `run_all`. No fixture, duas comunidades se fundem com
+resolução 0,4, e um teste confere essa fusão. Leia as arestas no CSV antes de
 interpretar a figura.
 
 ### Conferência
@@ -2374,7 +2386,7 @@ os cortes do `--min-cooc`, do `--max-arestas` e do `--top` dentro de empate e
 um caso feito à mão. Os testes também cobrem a ordem pelo valor exato de E
 contra o arredondado, o empate na mediana, a comunidade de 1 forma com aresta
 e a partição sem depender da ordem de chegada num grafo em que o `networkx`
-sem a ordenação dá outra. Testes em `tests/test_mapa_tematico.py` e
+sem a ordem dos nós dá outra. Testes em `tests/test_mapa_tematico.py` e
 `tests/test_run_extras.py`.
 
 ## Distância de Labbé entre grupos
