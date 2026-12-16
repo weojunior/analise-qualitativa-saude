@@ -1879,14 +1879,18 @@ comparam com os do outro.
 | `extras/manifesto_extras_keyness_<alvo>.json` | Manifesto da chamada, com o mesmo nome do CSV, com `classe`, `variavel`, `valor`, `medida`, `correcao`, `min_freq` e `top`. |
 
 O nome dos dois arquivos depende só do alvo. Rodar o mesmo alvo com outra
-medida ou correção regrava os dois, e o manifesto diz qual valeu. Não há
+medida ou correção regrava os dois, e o manifesto diz qual valeu. Alvos
+diferentes podem dar o mesmo nome (`--valor F` e `--valor f`, ou `família` e
+`familia`): a segunda chamada regrava os dois arquivos e mostra um
+`>>> AVISO`. O manifesto grava a variável e o valor em NFC. Não há
 figura. O CSV traz só formas e números, sem texto do corpus. O console mostra
 o caminho, as UCEs e as ocorrências de cada parte, o número de formas no CSV e
 abaixo do corte e até `--top` formas de cada lado (padrão 20), e avisa que as
 formas são vocabulário do corpus e podem trazer nome próprio que escapou da
 anonimização. Sem alvo, com os dois alvos, com variável sem valor ou valor sem
 variável, com variável fora do `uce_meta.csv`, com alvo ou referência sem UCE
-da matriz, com o corte que deixa uma das partes sem ocorrência ou com
+da matriz, com o corte que deixa uma das partes sem ocorrência ou uma forma
+só, com UCE da matriz que o corpus relido não produz ou com
 `--medida chi2 --correcao williams`, a entrada para com "ERRO: ..." e código 2
 antes de gravar. Duas rodadas gravam os mesmos bytes, e a ordem das linhas do
 `chd_classes.csv` e do `uce_meta.csv` não muda o CSV. Os padrões do keyness
