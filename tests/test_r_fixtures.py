@@ -113,6 +113,10 @@ CASOS = (
                      r"semente_\d+"),
                 )),
     CasoFixture("simi_janela_reference.R", "similitude", r"janela_n.+\.csv"),
+    CasoFixture("resumo_reference.R", "resumo", r"resumo_r\.csv"),
+    CasoFixture("conceitos_reference.R", "conceitos", r"conceitos_r_j\d+\.csv"),
+    CasoFixture("keyness_reference.R", "keyness", r"keyness_.+\.csv",
+                pacotes=("quanteda", "quanteda.textstats")),
 )
 
 #: Scripts de ``r/`` que ficam fora da regeneração, com o motivo.
