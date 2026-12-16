@@ -2872,8 +2872,9 @@ def _corpus_synth() -> Path:
 
 
 def _nada_do_keyness_gravado(preparada: Path) -> bool:
-    """Sem CSV nem manifesto do keyness na pasta preparada."""
-    return not list(preparada.rglob("*keyness*"))
+    """Sem a pasta ``extras`` e sem CSV nem manifesto do keyness."""
+    return (not (preparada / "extras").exists()
+            and not list(preparada.rglob("*keyness*")))
 
 
 def test_main_keyness_classe_writes_csv_and_manifest_with_the_same_name(
