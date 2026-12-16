@@ -1652,8 +1652,11 @@ Cuidado;plano de saúde
   O BOM, se houver, é descartado, e arquivo em RTF ou fora do UTF-8 para com
   erro. Linhas vazias são ignoradas, e células vazias no fim da linha também
   (o Excel as grava).
-- O nome do conceito fica como foi escrito, em NFC e sem espaço nas pontas,
-  e não pode ter ponto e vírgula nem aspas. `Dor` e `dor` são dois conceitos.
+- O arquivo inteiro passa pela NFKC, como os outros arquivos de
+  configuração. O nome do conceito sai em NFKC (que já é NFC), sem espaço nas
+  pontas e com as maiúsculas do arquivo, então `m²` vira `m2` e `Dor` e `dor`
+  são dois conceitos. O nome não pode ter ponto e vírgula, aspas nem
+  caractere de controle (a tabulação inclusive).
 - Cada termo vira a forma da matriz como no `--query` das associações:
   forma de busca (NFKC, minúsculas e expressão fundida, então "plano de
   saúde" vira `plano_de_saúde`), depois lema e sinônimo do estudo. Assim
@@ -1696,7 +1699,12 @@ Diferenças em relação ao 1.20.1: lá o termo é comparado com a palavra do
 texto em minúsculas e sem acento, por uma tokenização própria, sem lema, que
 descarta palavra de menos de 3 letras, e a janela corre sobre os tokens do
 segmento. Aqui o termo passa pelo lema e pelos sinônimos do estudo, o acento
-conta, e a janela corre sobre os lemas ativos de cada UCE. Lá o CSV das
+conta, e a janela corre sobre os lemas ativos de cada UCE. Lá o segmento
+menor que a janela não tem janela nenhuma, e os pares dele não contam. Aqui a
+UCE menor que a janela vale uma janela, e com a janela padrão de 10 lemas
+isso alcança boa parte das UCEs, então a rede daqui tende a ter mais pares.
+Lá o total de janelas conta só as que têm 2 conceitos ou mais. Aqui o total
+do console conta todas. Lá o CSV das
 arestas usa vírgula e ordem de peso. Aqui o separador é `;` e o empate segue
 a ordem de ponto de código. A rede é descritiva: a contagem de janelas
 depende do tamanho da janela e do tamanho das UCEs, e não é teste de
@@ -1717,8 +1725,9 @@ pelo pesquisador: não use nome de pessoa. O console mostra os caminhos, o
 número de conceitos, de formas, de pares, de janelas e de UCEs e os avisos
 com números de linha do dicionário, nunca um termo, um conceito ou trecho de
 UCE. Sem `--conceitos`, com arquivo ausente, com `--janela 1`, sem o
-cabeçalho, com linha sem o par, com forma em dois conceitos ou sem termo na
-matriz, a entrada para com "ERRO: ..." e código 2 antes de gravar.
+cabeçalho, com linha sem o par, com conceito que tem ponto e vírgula, aspas ou
+caractere de controle, com forma em dois conceitos ou sem termo na matriz, a
+entrada para com "ERRO: ..." e código 2 antes de gravar.
 `--janela` 0, negativo ou não inteiro para no `argparse`. Duas rodadas
 gravam os mesmos bytes, e a ordem das linhas do dicionário e a forma Unicode
 (NFC ou NFD) dele não mudam as saídas. O `--janela` entra só no manifesto

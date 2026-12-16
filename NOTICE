@@ -98,8 +98,9 @@ src/analysis/cca_analysis.py do labiia_lex 1.20.1 (Prof. Rafael Cardoso
 Sampaio e equipe, GNU GPL v3): dicionário de palavra para conceito, janela
 deslizante dentro do segmento e +1 para cada par de conceitos da janela. O
 código não é copiado: a resolução do termo pelo lema e pelos sinônimos do
-estudo, a janela sobre os lemas ativos da UCE, a ordem e o formato das saídas
-são próprios. O modo automático de sugestão de conceitos do 1.20.1 não é
+estudo, a janela sobre os lemas ativos da UCE, a UCE menor que a janela
+contada como uma janela (no 1.20.1 ela não tem janela), a ordem e o formato
+das saídas são próprios. O modo automático de sugestão de conceitos do 1.20.1 não é
 reproduzido.
 
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
