@@ -2,7 +2,12 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
-## v1.23, 2026-12-16
+## v1.25, 2026-12-16
+Origem: integração da `main` (PRs #71, #73 e #78, de CI e da LDA) na branch do Bloco 5, com os scripts `resumo_reference.R`, `conceitos_reference.R`, `keyness_reference.R` e `ppmi_reference.R` classificados em `tests/test_r_fixtures.py`. As versões 1.20 a 1.23 do bloco passaram a 1.21 a 1.24, porque a `main` usou a 1.20 (#78).
+Criados: nenhum. Alterados: P-02 (os fixtures do keyness e do PPMI passam a ser refeitos no `referencia-r.yml`, com quanteda e quanteda.textstats do CRAN congelado). Substituídos: nenhum.
+Impacto: nenhum. Nenhum resultado de análise muda, e os fixtures e os scripts de `r/` ficam como estavam.
+
+## v1.24, 2026-12-16
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-4: PPMI dos pares de formas, conferido contra a fcm do quanteda.
 Criados: RN-34 (PPMI dos pares de formas). Alterados: RNF-08 (erros do PPMI), P-02 (quanteda 4.4 e Matrix 1.7.2 do fixture do PPMI). Substituídos: nenhum.
 Impacto:
@@ -15,7 +20,7 @@ Impacto:
 - Requisitos vizinhos: RN-25 (o PMI da rede de n-gramas não muda e é outra medida). RN-28 (as associações leem o mesmo `dtm.csv` e seguem iguais). RN-10 (as saídas não trazem texto do corpus). RNF-01 (sem sorteio e sem data, os bytes se repetem). P-02 (versões do R que geraram o fixture).
 Diagramas refeitos: arquitetura (`ppmi.py` com RN-34, fora do `run_all`).
 
-## v1.22, 2026-12-16
+## v1.23, 2026-12-16
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-3: keyness de dois grupos, conferido contra o quanteda.
 Criados: RN-33 (keyness de dois grupos). Alterados: RNF-08 (erros do keyness), P-02 (quanteda 4.4 e quanteda.textstats 0.97.2 do fixture do keyness). Substituídos: nenhum.
 Impacto:
@@ -28,7 +33,7 @@ Impacto:
 - Requisitos vizinhos: RN-05 (as especificidades de Lafon não mudam e seguem como o método do IRaMuTeQ). RN-11 (o estado ativo de cada lema é o da preparação). RN-28 e RN-25 (o `g2_tabela` não muda e serve só de conferência). RN-10 (as saídas não trazem texto do corpus). RNF-01 (sem sorteio e sem data, os bytes se repetem). P-02 (versões do R que geraram o fixture).
 Diagramas refeitos: arquitetura (`keyness.py` com RN-33, fora do `run_all`).
 
-## v1.21, 2026-12-16
+## v1.22, 2026-12-16
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-2: análise de conceitos com dicionário manual.
 Criados: RN-32 (conceitos com dicionário manual). Alterados: RNF-08 (erros dos conceitos). Substituídos: nenhum.
 Impacto:
@@ -41,7 +46,7 @@ Impacto:
 - Requisitos vizinhos: RN-28 (o termo é resolvido como o `--query` das associações). RN-15 (expressão e sinônimo na consulta). RN-11 (o estado ativo de cada lema é o da preparação). RN-24 (o GEXF reaproveita o grafo exportado da similitude, sem mudar o Pajek, o GraphML nem o `simi_graph.gexf`). RN-10 (as saídas não trazem texto do corpus). RNF-01 (sem sorteio e sem data, os bytes se repetem).
 Diagramas refeitos: arquitetura (`conceitos.py` com RN-32, fora do `run_all`).
 
-## v1.20, 2026-12-15
+## v1.21, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-1: resumo extrativo por classe.
 Criados: RN-31 (resumo extrativo por classe). Alterados: RNF-08 (erros do resumo). Substituídos: nenhum.
 Impacto:
@@ -53,6 +58,11 @@ Impacto:
 - IA: nenhum.
 - Requisitos vizinhos: RN-26 (os termos do tema usam o mesmo filtro e a mesma regra de ordem do rótulo, sobre o qui-quadrado de três casas do CSV, e o filtro vem antes do corte em 12, sem mudar o rótulo). RN-03 (o `characteristic_terms.csv` e os segmentos típicos não mudam). RN-11 (o estado ativo de cada lema é o da preparação). RN-01 (corte em frases pelo tokenizador). RN-10 (o CSV traz texto do corpus e fica fora do Git). RNF-01 (sem sorteio e sem data, os bytes se repetem).
 Diagramas refeitos: arquitetura (`resumo.py` com RN-31, fora do `run_all`).
+
+## v1.20, 2026-12-16
+Origem: pendência do Bloco 2 (`_estado/relatorios/bloco2.md`): `run_lda.py --prepared` com pasta inválida saía com traceback e criava a pasta e o `lda/`.
+Criados: nenhum. Alterados: RNF-08 (pasta do `--prepared` da LDA inexistente, que não é pasta, sem `prepared.json`, com `prepared.json` ilegível ou sem `forms.csv` para com "ERRO: ..." e código 2, antes de gravar). Substituídos: nenhum.
+Impacto: nenhum resultado de análise muda. Com pasta válida a LDA grava as mesmas saídas, e o `run_all.py` não muda.
 
 ## v1.19, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-5: auditoria da preparação.
