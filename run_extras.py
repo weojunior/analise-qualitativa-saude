@@ -1655,11 +1655,13 @@ def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> None:
         lda_mapa.texto_das_distancias(mapa), encoding="utf-8", newline="\n")
     _desenhar_mapa_topicos(mapa, out_dir / FIGURA_DO_MAPA)
     frases = out_dir / ARQUIVO_DAS_FRASES_DO_MAPA
+    apagou_frases = False
     if com_frases:
         frases.write_text(lda_mapa.texto_das_frases(blocos), encoding="utf-8",
                           newline="\n")
-    else:
-        frases.unlink(missing_ok=True)  # nunca as frases de outra rodada
+    elif frases.exists():
+        frases.unlink()  # nunca as frases de outra rodada
+        apagou_frases = True
     print(f"Mapa entre tópicos da LDA -> {caminho}")
     print(f"  {len(phi.topicos)} tópicos, {len(theta.documentos)} documentos "
           f"({nivel}), {len(mapa.distancias)} pares de tópicos")
@@ -1679,6 +1681,9 @@ def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> None:
         print(f">>> AVISO: a LDA foi ajustada no nível {nivel}; as frases "
               f"representativas pedem o nível {NIVEL_DAS_FRASES} e ficaram "
               "de fora.")
+    if apagou_frases:
+        print(f">>> AVISO: o {frases} de uma rodada anterior foi apagado, "
+              "porque as frases não valem para esta LDA.")
     print(">>> AVISO: os rótulos do mapa são formas do corpus e podem trazer "
           "nome próprio que escapou da anonimização. Revise antes de "
           "publicar a figura.")

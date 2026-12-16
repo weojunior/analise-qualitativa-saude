@@ -4139,6 +4139,30 @@ def test_main_mapa_topicos_at_uci_level_writes_no_sentence_nor_reads_dictionary(
     assert dados["dicionario"]["fonte"] == run_extras.manifesto.FONTE_PREPARACAO
 
 
+@pytest.mark.parametrize("anterior", [True, False])
+def test_main_mapa_topicos_at_uci_level_warns_only_when_it_removes_old_sentences(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], anterior: bool,
+) -> None:
+    """RN-35 Apagar as frases de uma rodada anterior aparece no console."""
+    # Arrange: com ou sem as frases de uma rodada no nível da UCE
+    if anterior:
+        rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+    _rodar_lda(com_lda, nivel="uci")
+    capsys.readouterr()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO") and "apagad" in linha]
+    assert code == 0
+    assert not (com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA).exists()
+    assert len(avisos) == int(anterior)
+    assert all(CSV_DAS_FRASES_DO_MAPA in linha for linha in avisos)
+
+
 @pytest.mark.parametrize("k", [1, 2])
 def test_main_mapa_topicos_with_one_or_two_topics(
     preparada: Path, rodar: Callable[..., int], k: int,
