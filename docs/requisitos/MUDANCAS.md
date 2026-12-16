@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.22, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-3: keyness de dois grupos, conferido contra o quanteda.
+Criados: RN-33 (keyness de dois grupos). Alterados: RNF-08 (erros do keyness), P-02 (quanteda 4.4 e quanteda.textstats 0.97.2 do fixture do keyness). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what keyness` e as opções `--classe`, `--variavel`, `--valor`, `--medida` e `--correcao`. O `--top` e o `--min-freq` passam a ter padrão por subcomando (20 e 3 no keyness, 30 e 2 nos outros, como antes). O console mostra caminho, contagens e formas de cada lado, com `>>> AVISO` de UCEs sem valor ou sem classe, de alvo diferente regravado no mesmo arquivo e de nome próprio. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `keyness_<alvo>.csv` e o manifesto `manifesto_extras_keyness_<alvo>.json`, só com formas e números. Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais (manifestos inclusive, fora `data` e `commit`).
+- Testes: `tests/test_keyness.py` cobre RN-33 contra o fixture do R `tests/fixtures/keyness` (estatística, `p_valor`, contagens e ordem nas oito combinações, margens depois do corte, `default` igual a `yates`), o `chi2` contra o `chi2_contingency` do scipy com e sem correção, o G2 a menos de 1e-6 do `g2_tabela`, o empate por ponto de código, o a = E negativo, a permutação e a NFD da entrada, o corte, o lado, as taxas, as partes vazias, as opções, o Yates condicional, o fator de Williams, o p-valor do pacote acima de 50 e o limiar 70,14 em que ele vira zero, as duas fronteiras do Yates, a forma única depois do corte e o formato do CSV. `tests/test_run_extras.py` cobre a entrada sobre o `corpus_synth` (CSV e manifesto com o mesmo nome, contagens por classe com a classe 0 na referência e por tema com valores vazios fora contra um laço, recontagem contra o `forms.csv`, valor e células do `uce_meta.csv` em NFD, manifesto em NFC, alvos com o mesmo nome de arquivo, UCE sem linha na CHD, UCE fora da resegmentação, forma única depois do corte, tabelas permutadas, mesmos bytes, console sem texto do corpus, erros sem gravar, `--classe 0` no `argparse`, padrões dos outros subcomandos e opções só no manifesto do keyness) e, com o fixture do lema, o lema contado no lugar da forma e a forma inativa fora.
+- IA: nenhum.
+- Requisitos vizinhos: RN-05 (as especificidades de Lafon não mudam e seguem como o método do IRaMuTeQ). RN-11 (o estado ativo de cada lema é o da preparação). RN-28 e RN-25 (o `g2_tabela` não muda e serve só de conferência). RN-10 (as saídas não trazem texto do corpus). RNF-01 (sem sorteio e sem data, os bytes se repetem). P-02 (versões do R que geraram o fixture).
+Diagramas refeitos: arquitetura (`keyness.py` com RN-33, fora do `run_all`).
+
 ## v1.21, 2026-12-16
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-2: análise de conceitos com dicionário manual.
 Criados: RN-32 (conceitos com dicionário manual). Alterados: RNF-08 (erros dos conceitos). Substituídos: nenhum.

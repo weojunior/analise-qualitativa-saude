@@ -19,6 +19,11 @@ Uso:
                                                 (requer a Parte 2, fora do run_all)
     python run_extras.py --prepared OUT_DIR --what conceitos \
         --conceitos conceitos.csv --janela 10   (fora do run_all)
+    python run_extras.py --prepared OUT_DIR --what keyness --classe 2 \
+        --medida lr --correcao padrao --min-freq 3 --top 20
+                                                (requer a Parte 2, fora do run_all)
+    python run_extras.py --prepared OUT_DIR --what keyness \
+        --variavel tema --valor familia         (fora do run_all)
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ import argparse
 import csv
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +55,7 @@ from labiialex_pipeline import (  # noqa: E402
     corpus_colorido,
     expressoes,
     extras,
+    keyness,
     manifesto,
     ngramas_rede,
     resumo,
@@ -57,6 +64,7 @@ from labiialex_pipeline.corpus import text_tokens  # noqa: E402
 from labiialex_pipeline.corpus_colorido import UceDoCorpus  # noqa: E402
 from labiialex_pipeline.kwic import query_file_stem  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
+from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
 from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.reinert import CharacteristicTerm  # noqa: E402
 from labiialex_pipeline.preprocess import (  # noqa: E402
@@ -78,7 +86,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
 #: Subcomandos que carregam o dicionário. Os outros leem só a matriz da preparação.
 LEEM_O_DICIONARIO = (
     "ngrams", "wordtree", "yake", "ngram_net", "associacoes", "expressoes",
-    "resumo", "conceitos",
+    "resumo", "conceitos", "keyness",
 )
 #: Com menos de 2 colunas a figura do heatmap fica mais estreita que o título.
 HEATMAP_MIN_COLUMNS = 2
@@ -97,6 +105,9 @@ OPCOES_DO_RESUMO = ("frases",)
 #: ``conceitos`` é caminho: no manifesto do próprio subcomando ele sai dos
 #: parâmetros e entra na configuração, por nome e SHA-256.
 OPCOES_DOS_CONCEITOS = ("janela", "conceitos")
+#: Opções que só o keyness usa, fora do manifesto dos outros.
+OPCOES_DO_KEYNESS = ("classe", "variavel", "valor", "medida", "correcao",
+                     "min_freq")
 #: Opções próprias de cada subcomando. As que aparecem aqui ficam fora do
 #: manifesto dos subcomandos que não as listam.
 OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
@@ -105,7 +116,10 @@ OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
     "expressoes": OPCOES_DAS_EXPRESSOES,
     "resumo": OPCOES_DO_RESUMO,
     "conceitos": OPCOES_DOS_CONCEITOS,
+    "keyness": OPCOES_DO_KEYNESS,
 }
+#: Padrão do ``--top`` em todos os subcomandos menos o keyness.
+TOP_PADRAO = 30
 #: Índice padrão da rede de n-gramas: a contagem, que vale para n = 2 e 3.
 INDICE_PADRAO_DA_REDE = "frequencia"
 #: Cabeçalho do CSV da rede de n-gramas.
@@ -149,6 +163,11 @@ ARQUIVO_DO_GRAFO_DOS_CONCEITOS = "conceitos.gexf"
 #: Arquivo da preparação com as formas da matriz e a coluna delas.
 ARQUIVO_DAS_FORMAS = "forms.csv"
 COLUNA_DA_FORMA = "forme"
+#: Matriz UCE x forma e metadados das UCEs, da preparação.
+ARQUIVO_DA_MATRIZ = "dtm.csv"
+ARQUIVO_DO_META = "uce_meta.csv"
+#: Prefixo do CSV e do manifesto do keyness, na pasta ``extras``.
+PREFIXO_DO_KEYNESS = "keyness"
 
 
 def _load(prepared: Path):
@@ -942,6 +961,279 @@ def do_conceitos(
               "aresta.")
 
 
+def _nfc(texto: str) -> str:
+    """O texto em NFC, a normalização das formas e dos metadados (RN-01)."""
+    return unicodedata.normalize(keyness.NORMALIZACAO, texto)
+
+
+def _nome_do_alvo(
+    classe: int | None, variavel: str | None, valor: str | None,
+) -> tuple[str, str]:
+    """Confere o alvo do keyness e dá o nome do arquivo e o rótulo.
+
+    Args:
+        classe: o ``--classe``.
+        variavel: o ``--variavel``.
+        valor: o ``--valor``.
+
+    Returns:
+        O nome do CSV e do manifesto sem a extensão
+        (``keyness_<nome seguro do alvo>``) e o rótulo do alvo no console
+        (``classe K`` ou ``variavel=valor``, em NFC).
+
+    Raises:
+        ConfigError: nenhum alvo, os dois alvos, ou variável sem valor (ou
+            valor sem variável, ou um dos dois vazio).
+    """
+    por_variavel = variavel is not None or valor is not None
+    if (classe is not None) == por_variavel:
+        raise ConfigError("informe um alvo só: --classe K, ou --variavel NOME "
+                          "com --valor V")
+    if classe is not None:
+        return f"{PREFIXO_DO_KEYNESS}_classe_{classe}", f"classe {classe}"
+    if not variavel or not valor:
+        raise ConfigError("o alvo por variável pede --variavel e --valor, "
+                          "os dois preenchidos")
+    variavel, valor = _nfc(variavel), _nfc(valor)
+    return (f"{PREFIXO_DO_KEYNESS}_{nome_seguro(f'{variavel}_{valor}')}",
+            f"{variavel}={valor}")
+
+
+def _ler_uces_e_formas_da_matriz(prepared: Path) -> tuple[list[str], list[str]]:
+    """UCEs (linhas) e formas (colunas) do ``dtm.csv``, sem ler os valores.
+
+    Args:
+        prepared: pasta preparada.
+
+    Returns:
+        Os ``uce_id`` das linhas e as formas das colunas, na ordem do arquivo.
+
+    Raises:
+        CorpusImportError: sem o ``dtm.csv``.
+    """
+    caminho = prepared / ARQUIVO_DA_MATRIZ
+    if not caminho.is_file():
+        raise CorpusImportError(f"o keyness requer a preparação: falta {caminho}")
+    with caminho.open(encoding="utf-8", newline="") as arquivo:
+        leitor = csv.reader(arquivo, delimiter=";")
+        formas = next(leitor, [])[1:]
+        return [linha[0] for linha in leitor if linha], formas
+
+
+def _partes_por_classe(
+    prepared: Path, classe: int, uces: list[str],
+) -> tuple[set[str], set[str], list[str]]:
+    """Alvo (UCEs da classe) e referência (as outras, classe 0 inclusive).
+
+    Args:
+        prepared: pasta preparada, com a CHD feita.
+        classe: a classe do alvo.
+        uces: UCEs da matriz.
+
+    Returns:
+        O alvo, a referência e os avisos, sem o marcador ``>>>``. UCE da
+        matriz sem linha no ``chd_classes.csv`` fica fora das duas partes.
+
+    Raises:
+        ChdError: sem o ``chd/chd_classes.csv``.
+        CorpusImportError: coluna faltando ou classe não numérica.
+    """
+    caminho = prepared / "chd" / ARQUIVO_DAS_CLASSES
+    if not caminho.is_file():
+        raise ChdError(f"o keyness por classe requer a Parte 2 (run_chd.py): "
+                       f"falta {caminho}")
+    classes = {
+        linha["uce_id"]: int(_numero(linha, COLUNA_DA_CLASSE, caminho))
+        for linha in _ler_tabela(caminho, ("uce_id", COLUNA_DA_CLASSE))
+    }
+    alvo = {u for u in uces if classes.get(u) == classe}
+    referencia = {u for u in uces if u in classes and classes[u] != classe}
+    sem_classe = sum(u not in classes for u in uces)
+    avisos = []
+    if sem_classe:
+        avisos.append(f"{sem_classe} UCEs da matriz sem linha no "
+                      f"chd/{ARQUIVO_DAS_CLASSES} ficaram fora do alvo e da "
+                      "referência. A CHD pode ser de outra preparação.")
+    return alvo, referencia, avisos
+
+
+def _partes_por_variavel(
+    prepared: Path, variavel: str, valor: str, uces: list[str],
+) -> tuple[set[str], set[str], list[str]]:
+    """Alvo (UCEs com a variável igual ao valor) e referência (outro valor).
+
+    Variável, valor e células do ``uce_meta.csv`` são comparados em NFC.
+
+    Args:
+        prepared: pasta preparada.
+        variavel: o ``--variavel``.
+        valor: o ``--valor``.
+        uces: UCEs da matriz.
+
+    Returns:
+        O alvo, a referência e os avisos, sem o marcador ``>>>``. UCE da
+        matriz com valor vazio (ou fora do ``uce_meta.csv``) fica fora das
+        duas partes.
+
+    Raises:
+        CorpusImportError: sem o ``uce_meta.csv`` ou sem a coluna ``uce_id``.
+        ConfigError: a variável não é coluna de variável do ``uce_meta.csv``.
+    """
+    caminho = prepared / ARQUIVO_DO_META
+    if not caminho.is_file():
+        raise CorpusImportError(f"o keyness requer a preparação: falta {caminho}")
+    linhas = _ler_tabela(caminho, ("uce_id",))
+    colunas = {_nfc(coluna): coluna for coluna in (linhas[0] if linhas else {})
+               if coluna not in COLUNAS_FIXAS_DO_META}
+    if _nfc(variavel) not in colunas:
+        raise ConfigError(f"a variável {_nfc(variavel)!r} não é coluna de "
+                          f"variável do {caminho}")
+    coluna, pedido = colunas[_nfc(variavel)], _nfc(valor)
+    valores = {linha["uce_id"]: _nfc(linha[coluna] or "") for linha in linhas}
+    alvo = {u for u in uces if valores.get(u) == pedido}
+    referencia = {u for u in uces if valores.get(u) and valores[u] != pedido}
+    sem_valor = sum(not valores.get(u) for u in uces)
+    avisos = []
+    if sem_valor:
+        avisos.append(f"{sem_valor} UCEs da matriz sem valor de {_nfc(variavel)} "
+                      "ficaram fora do alvo e da referência.")
+    return alvo, referencia, avisos
+
+
+def _ocorrencias_das_partes(
+    prepared: Path, formas: list[str], alvo: set[str], referencia: set[str],
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Recontagem das formas da matriz em cada parte, pela preparação.
+
+    Relê o corpus e o dicionário com o estado do lema da preparação (RN-11)
+    e conta as ocorrências dos lemas ativos de cada UCE sobre o vocabulário
+    da matriz (``build_count_matrix``).
+
+    Args:
+        prepared: pasta preparada.
+        formas: vocabulário da matriz.
+        alvo: UCEs do alvo.
+        referencia: UCEs da referência.
+
+    Returns:
+        As ocorrências de cada forma no alvo e na referência.
+
+    Raises:
+        CorpusImportError: UCE de uma parte que a resegmentação não produz.
+    """
+    info, processor, ucis = _load(prepared)
+    partes = alvo | referencia
+    uces = [u for u in _segment(ucis, processor, info) if u.uce_id in partes]
+    contagens, ordem = build_count_matrix(uces, formas, level="uce")
+    faltam = len(partes - set(ordem))
+    if faltam:
+        raise CorpusImportError(
+            f"{faltam} UCEs da matriz não aparecem na resegmentação do corpus. "
+            "A preparação pode ser de outro corpus ou de outro dicionário.")
+    no_alvo = np.array([u in alvo for u in ordem], dtype=bool)
+    soma_alvo = contagens[no_alvo].sum(axis=0)
+    soma_referencia = contagens[~no_alvo].sum(axis=0)
+    return ({f: int(n) for f, n in zip(formas, soma_alvo)},
+            {f: int(n) for f, n in zip(formas, soma_referencia)})
+
+
+def _outro_alvo_no_mesmo_nome(
+    prepared: Path, nome: str, args: argparse.Namespace,
+) -> bool:
+    """Se o manifesto já gravado com este nome é de outro alvo.
+
+    Alvos diferentes podem dar o mesmo nome seguro (``F`` e ``f``,
+    ``família`` e ``familia``), e a chamada nova regrava o CSV e o manifesto.
+
+    Args:
+        prepared: pasta preparada.
+        nome: nome do CSV e do manifesto, sem a extensão.
+        args: argumentos da chamada, com o alvo em NFC.
+
+    Returns:
+        True quando o manifesto existe, é legível e traz outra classe,
+        variável ou valor. Manifesto ausente ou ilegível dá False.
+    """
+    caminho = prepared / manifesto.caminho_relativo_manifesto("extras", nome)
+    try:
+        anterior = json.loads(caminho.read_text(encoding="utf-8"))["parametros"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+    def _texto(valor: object) -> object:
+        return _nfc(valor) if isinstance(valor, str) else valor
+
+    return any(_texto(anterior.get(opcao)) != getattr(args, opcao)
+               for opcao in ("classe", "variavel", "valor"))
+
+
+def do_keyness(prepared: Path, out_dir: Path, args: argparse.Namespace) -> list[str]:
+    """Grava o keyness do alvo contra a referência (o resto da matriz).
+
+    Confere o alvo e as opções e lê a matriz e a CHD (ou o ``uce_meta.csv``)
+    antes do dicionário. A recontagem relê o corpus. Tudo é calculado antes
+    de criar a pasta ``extras``: com erro, nada é gravado. O console mostra
+    caminhos, contagens e formas, nunca texto de UCE.
+
+    Args:
+        prepared: pasta preparada.
+        out_dir: pasta ``extras``.
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        A variante do manifesto, igual ao nome do CSV sem a extensão.
+
+    Raises:
+        ConfigError: alvo inválido, opção inválida, alvo ou referência sem
+            UCE ou sem token depois do corte.
+        ChdError: alvo por classe sem a CHD.
+        CorpusImportError: preparação incompleta ou de outro corpus.
+    """
+    nome, rotulo = _nome_do_alvo(args.classe, args.variavel, args.valor)
+    keyness.validar_opcoes(args.medida, args.correcao, args.min_freq)
+    uces, formas = _ler_uces_e_formas_da_matriz(prepared)
+    if args.classe is not None:
+        alvo, referencia, avisos = _partes_por_classe(prepared, args.classe, uces)
+    else:
+        alvo, referencia, avisos = _partes_por_variavel(
+            prepared, args.variavel, args.valor, uces)
+    if not alvo:
+        raise ConfigError(f"o alvo {rotulo} não tem UCE da matriz")
+    if not referencia:
+        raise ConfigError(f"a referência não tem UCE da matriz (o alvo "
+                          f"{rotulo} tem {len(alvo)})")
+    n_alvo, n_referencia = _ocorrencias_das_partes(
+        prepared, formas, alvo, referencia)
+    resultado = keyness.calcular_keyness(
+        n_alvo, n_referencia, args.medida, args.correcao, args.min_freq)
+    if _outro_alvo_no_mesmo_nome(prepared, nome, args):
+        avisos.append(f"o extras/{nome}.csv e o manifesto dele eram de outro "
+                      "alvo com o mesmo nome de arquivo e foram regravados.")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    caminho = out_dir / f"{nome}.csv"
+    caminho.write_text(keyness.texto_do_csv(resultado), encoding="utf-8",
+                       newline="\n")
+    print(f"Keyness de {rotulo} contra o resto da matriz -> {caminho}")
+    print(f"  medida {args.medida}, correção {args.correcao}, frequência "
+          f"mínima {args.min_freq}")
+    print(f"  alvo: {len(alvo)} UCEs, {resultado.tokens_alvo} ocorrências; "
+          f"referência: {len(referencia)} UCEs, {resultado.tokens_referencia} "
+          f"ocorrências")
+    print(f"  {len(resultado.formas)} formas no CSV, "
+          f"{resultado.formas_cortadas} abaixo da frequência mínima")
+    do_alvo, da_referencia = keyness.formas_do_console(resultado, args.top)
+    for titulo, lista in (("do alvo", do_alvo), ("da referência", da_referencia)):
+        print(f"  Formas do lado {titulo} (até {args.top}):")
+        for f in lista:
+            print(f"    {f.estatistica:12.4f}  {f.forma}")
+    for aviso in avisos:
+        print(f">>> AVISO: {aviso}")
+    print(">>> AVISO: as formas são vocabulário do corpus e podem trazer nome "
+          "próprio que escapou da anonimização. Revise a lista antes de "
+          "publicá-la.")
+    return [nome]
+
+
 def _variante(args: argparse.Namespace) -> str:
     """Nomeia a chamada do extras, para o manifesto não sobrescrever outro.
 
@@ -971,25 +1263,29 @@ def main() -> int:
     p.add_argument("--what", required=True,
                    choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
                             "ngram_net", "corpus_colorido", "associacoes",
-                            "expressoes", "resumo", "conceitos"])
+                            "expressoes", "resumo", "conceitos", "keyness"])
     p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
     p.add_argument("--query", default="",
                    help="palavra-chave (wordtree); de 1 a 6 termos separados "
                         "por vírgula (associacoes)")
     p.add_argument("--direction", choices=["right", "left"], default="right")
     p.add_argument("--depth", type=positive_int, default=2)
-    p.add_argument("--top", type=positive_int, default=30,
+    p.add_argument("--top", type=positive_int, default=None,
                    help="formas no heatmap; n-gramas na rede (ngram_net); "
                         "colocados por foco (associacoes); candidatos de "
-                        "cada tamanho (expressoes)")
+                        "cada tamanho (expressoes); formas de cada lado no "
+                        f"console (keyness). Padrão {TOP_PADRAO}, e "
+                        f"{keyness.TOP_PADRAO} no keyness")
     p.add_argument("--indice", choices=list(ngramas_rede.INDICES_DA_REDE),
                    default=INDICE_PADRAO_DA_REDE,
                    help="índice da rede de n-gramas (g2 só com --n 2)")
-    p.add_argument("--min-freq", type=positive_int,
-                   default=ngramas_rede.MIN_FREQ_PADRAO,
+    p.add_argument("--min-freq", type=positive_int, default=None,
                    help="frequência mínima do n-grama na rede (ngram_net); "
                         "mínimo de UCEs do colocado (associacoes); "
-                        "frequência mínima do candidato (expressoes)")
+                        "frequência mínima do candidato (expressoes); "
+                        "frequência total mínima da forma (keyness). Padrão "
+                        f"{ngramas_rede.MIN_FREQ_PADRAO}, e "
+                        f"{keyness.MIN_FREQ_PADRAO} no keyness")
     p.add_argument("--frases", type=positive_int,
                    default=resumo.FRASES_POR_CLASSE_PADRAO,
                    help="frases gravadas por classe (resumo)")
@@ -1000,7 +1296,20 @@ def main() -> int:
                    default=conceitos.JANELA_PADRAO,
                    help="tamanho da janela deslizante, em lemas ativos, "
                         "2 ou mais (conceitos)")
-    args = p.parse_args()
+    p.add_argument("--classe", type=positive_int, default=None,
+                   help="alvo do keyness: as UCEs desta classe da CHD")
+    p.add_argument("--variavel", default=None,
+                   help="alvo do keyness: variável do uce_meta.csv (com --valor)")
+    p.add_argument("--valor", default=None,
+                   help="alvo do keyness: valor da --variavel")
+    p.add_argument("--medida", choices=list(keyness.MEDIDAS),
+                   default=keyness.MEDIDA_PADRAO,
+                   help="medida do keyness: lr (G2) ou chi2")
+    p.add_argument("--correcao", choices=list(keyness.CORRECOES),
+                   default=keyness.CORRECAO_PADRAO,
+                   help="correção do keyness; padrao é o Yates condicional do "
+                        "quanteda, williams só com --medida lr")
+    args = _resolver_padroes(p.parse_args())
 
     try:
         codigo, variantes = _executar(args)
@@ -1010,6 +1319,33 @@ def main() -> int:
     if codigo == 0:
         codigo = _registrar_manifestos(args, variantes)
     return codigo
+
+
+def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
+    """Põe o padrão do ``--top`` e do ``--min-freq`` de cada subcomando.
+
+    O keyness usa 20 e 3, como o labiia_lex 1.20.1. Os outros subcomandos
+    seguem com 30 e 2, e o manifesto deles fica igual ao de antes. O
+    ``--variavel`` e o ``--valor`` passam a NFC, e o manifesto os grava
+    assim.
+
+    Args:
+        args: argumentos lidos, com None onde a opção não foi dada.
+
+    Returns:
+        Os mesmos argumentos, com os padrões no lugar de None.
+    """
+    do_keyness_ = args.what == "keyness"
+    # o alvo do keyness em NFC, como no nome do arquivo e no manifesto
+    for opcao in ("variavel", "valor"):
+        if getattr(args, opcao) is not None:
+            setattr(args, opcao, _nfc(getattr(args, opcao)))
+    if args.top is None:
+        args.top = keyness.TOP_PADRAO if do_keyness_ else TOP_PADRAO
+    if args.min_freq is None:
+        args.min_freq = (keyness.MIN_FREQ_PADRAO if do_keyness_
+                         else ngramas_rede.MIN_FREQ_PADRAO)
+    return args
 
 
 def _registrar_manifestos(args: argparse.Namespace, variantes: list[str]) -> int:
@@ -1089,6 +1425,9 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         # lê o dicionário e a matriz antes do corpus e calcula antes de gravar
         do_conceitos(prepared, out_dir, args.conceitos, args.janela)
         return 0, [_variante(args)]
+    if args.what == "keyness":
+        # confere o alvo e lê a matriz antes do corpus; calcula antes de gravar
+        return 0, do_keyness(prepared, out_dir, args)
     if args.what == "expressoes":
         # relê o corpus e calcula antes de criar a pasta
         info, processor, ucis = _load(prepared)

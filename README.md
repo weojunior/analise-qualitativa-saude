@@ -245,6 +245,10 @@ $PY run_extras.py --prepared output/MEU --what resumo --frases 3
 # com dicionário manual (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what conceitos \
     --conceitos conceitos.csv --janela 10
+
+# Parte 9 fora do run_all: keyness de um alvo (classe da CHD ou valor de uma
+# variável) contra o resto (ver "Keyness de dois grupos (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what keyness --classe 2
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -1748,6 +1752,173 @@ código contra a de idioma. O README do fixture traz contagens à mão. Sobre o
 os lemas ativos, e um corpus inventado com o fixture do lema confere que a
 forma inativa não ocupa posição e que o termo vira o lema.
 
+## Keyness de dois grupos (Parte 9)
+
+O `run_extras.py --what keyness` compara um alvo com o resto das UCEs da
+matriz e ordena as formas pelo quanto aparecem mais no alvo (no topo) ou mais
+na referência (no fim). O IRaMuTeQ 0.8a7 não tem keyness. A ideia vem do
+`keyness_extra.py` e do `keyness_quanteda.R` do labiia_lex 1.20.1, que chamam
+o `textstat_keyness` do pacote R `quanteda.textstats`. Aqui a conta é
+reescrita em Python, sem copiar código, e dá o mesmo que o `textstat_keyness`
+do `quanteda.textstats` 0.97.2 a 1e-10, sem o R na hora de rodar. O
+`run_all.py` não chama esta entrada, e o `report.html` não a mostra.
+
+```bash
+# alvo: as UCEs da classe 2 da CHD (requer a Parte 2)
+$PY run_extras.py --prepared output/MEU --what keyness --classe 2
+
+# alvo: as UCEs com tema = familia no uce_meta.csv
+$PY run_extras.py --prepared output/MEU --what keyness \
+    --variavel tema --valor familia --medida lr --correcao padrao \
+    --min-freq 3 --top 20
+```
+
+### Alvo e referência
+
+As duas partes saem das UCEs da matriz (as linhas do `dtm.csv`). Cada chamada
+tem um alvo só, dado de um destes dois jeitos:
+
+- `--classe K`: o alvo são as UCEs da classe K na coluna `classe_py` do
+  `chd/chd_classes.csv`, e a referência são as outras UCEs da matriz, com as
+  da classe 0 (fora da classificação). K vale de 1 em diante, e `--classe 0`
+  para no `argparse`. Sem o `chd/chd_classes.csv`, a entrada para com erro.
+- `--variavel NOME --valor V`: o alvo são as UCEs com a variável do
+  `uce_meta.csv` igual a V, e a referência são as UCEs com outro valor da
+  mesma variável. UCE de valor vazio fica fora das duas partes, e o console
+  avisa quantas ficaram. Nome, valor e células são comparados depois da NFC,
+  e o valor copiado de um arquivo do macOS (NFD) acha as mesmas UCEs.
+
+### Unidade e contagem
+
+A unidade é a ocorrência, como no `textstat_keyness`, e não a presença por UCE
+do `dtm.csv`. A entrada relê o corpus e o dicionário com as opções do
+`prepared.json` e o estado do lema da preparação (RN-11) e conta, UCE por UCE,
+os lemas ativos que são formas da matriz, com o `build_count_matrix` da LDA.
+A forma inativa (palavra vazia, suplementar) não conta, e duas grafias com o
+mesmo lema somam na mesma forma. Somadas todas as UCEs, a contagem de cada
+forma é a `frequencia` do `forms.csv`.
+
+### Fórmulas
+
+Para cada forma, com as ocorrências depois do corte:
+
+| | Forma | Outras formas | Soma |
+| --- | --- | --- | --- |
+| Alvo | a | c | tN |
+| Referência | b | d | rN |
+| Soma | a + b | c + d | N |
+
+- Corte: entra a forma com a + b de pelo menos `--min-freq` (padrão 3). tN e
+  rN somam as ocorrências das formas que ficaram, como o `dfm_trim` antes do
+  `textstat_keyness`, e por isso c = tN - a e d = rN - b.
+- `E` = (a + b)(a + c) / N, o esperado de a. O sinal é `+` quando a > E e `-`
+  nos outros casos, inclusive quando a = E.
+- `lr` (padrão): G2 = 2 soma O ln(O / E + 1e-9) nas quatro células, com o
+  esperado de cada célula igual à soma da linha vezes a da coluna, dividida
+  por N. O `1e-9` dentro do logaritmo é o do pacote e deixa o G2 cerca de
+  4,5e-7 acima do G2 exato (o `g2_tabela` da rede de n-gramas). Quando a = E,
+  o resíduo dá -4,5e-7, que o CSV grava como `0.000000`.
+- `chi2`: X² = N (|ad - bc| - N delta)² / ((a + b)(c + d)(a + c)(b + d)), com
+  delta da correção abaixo.
+
+Correções (`--correcao`):
+
+| Correção | O que faz |
+| --- | --- |
+| `padrao` | O `correction = "default"` do pacote. Medido no R (`tests/fixtures/keyness`), dá bit a bit o mesmo que `yates` nas duas medidas. |
+| `yates` | Yates condicional do pacote: delta = 0,5 só quando \|ad - bc\| >= N / 2 e algum dos quatro esperados é menor que 5, e 0 nos outros casos. No `chi2` entra no numerador. No `lr` cada célula anda 0,5 na direção do esperado. Não é o Yates de sempre, e por isso o `chi2_contingency` do scipy com correção só coincide onde o critério do pacote liga. |
+| `nenhuma` | Sem correção. O `chi2` é o de Pearson do `chi2_contingency` do scipy sem correção. |
+| `williams` | Só com `--medida lr`: o G2 sem Yates dividido por q = 1 + (N/(a+b) + N/(c+d) - 1)(N/(a+c) + N/(b+d) - 1) / (6N), e q = 1 quando alguma célula é zero. Com `--medida chi2` a entrada para com erro, porque o pacote multiplica a estatística por q em vez de dividir. |
+
+`p_valor` = 1 - F(\|estatística\|), F a distribuição qui-quadrado com 1 grau de
+liberdade, a mesma conta do pacote. Até a estatística 40 coincide com a cauda
+superior em seis algarismos. Acima de cerca de 50 a subtração perde dígitos,
+e a partir de 70,14 o `p_valor` dá exatamente 0. Com esperado menor que 5 a
+aproximação pela qui-quadrado é fraca, e o `p_valor` serve para ordenar, não
+para teste formal.
+
+A ordem é a do `textstat_keyness` com `sort = TRUE`: estatística decrescente,
+com o sinal, e o empate pela forma em ordem de ponto de código depois da NFC
+(`zelo` vem antes de `ânimo`).
+
+### Diferença para as especificidades
+
+As especificidades (Parte 3, RN-05) são o método do IRaMuTeQ para o que
+distingue uma parte. Usam a lei hipergeométrica de Lafon sobre a tabela forma
+por parte, com todas as partes da variável ao mesmo tempo, contam presenças
+por UCE e dão o escore em log10 de uma probabilidade exata. O keyness compara
+uma parte com o resto numa tabela 2x2 por forma, conta ocorrências e usa uma
+estatística assintótica (G2 ou qui-quadrado). Os números de um não se
+comparam com os do outro.
+
+### Diferenças para o labiia_lex 1.20.1
+
+- Unidade: lá o `quanteda` tokeniza o texto bruto de cada documento, em
+  minúsculas, sem pontuação, número e as palavras vazias do
+  `quanteda::stopwords`, e conta formas de superfície. Aqui contam os lemas ativos da
+  preparação, com o dicionário, as palavras vazias e os sinônimos do estudo.
+- Partes: lá as partes são documentos (UCIs) separados por uma variável, e
+  os documentos sem valor ficam fora, como aqui. Aqui são UCEs, e o alvo
+  também pode ser uma classe da CHD.
+- Medidas: lá há também `exact` (Fisher), e a correção não é escolhida (vale
+  o `default`). Aqui há `lr` e `chi2`, com a correção explícita e o mesmo
+  padrão.
+- Ordem e lado: lá a ordem é pelo valor absoluto do escore, e a direção é do
+  alvo quando o escore é maior ou igual a 0. Aqui a ordem é a do pacote, com o
+  sinal, e o lado é `alvo` só quando a > E.
+- Saídas: lá saem também a figura do `textplot_keyness` e um JSON de resumo,
+  e o `top_n` decide as formas da figura e do resumo. Aqui sai só o CSV, com
+  todas as formas que passam o corte, e o `--top` decide só quantas o
+  console mostra.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/keyness_<alvo>.csv` | `forma;estatistica;p_valor;n_alvo;n_referencia;por_milhao_alvo;por_milhao_referencia;lado`, uma linha por forma que passa o corte, na ordem acima. `n_alvo` = a, `n_referencia` = b, `por_milhao_alvo` = a / tN vezes 1 milhão e `por_milhao_referencia` = b / rN vezes 1 milhão. `lado` é `alvo` quando a > E e `referencia` nos outros casos. `estatistica` e as taxas com seis casas, zero sempre sem sinal, `p_valor` com seis algarismos significativos. `<alvo>` é `classe_K` ou `<variavel>_<valor>`, sem acento, em minúsculas, com o que não é letra nem dígito trocado por sublinhado. |
+| `extras/manifesto_extras_keyness_<alvo>.json` | Manifesto da chamada, com o mesmo nome do CSV, com `classe`, `variavel`, `valor`, `medida`, `correcao`, `min_freq` e `top`. |
+
+O nome dos dois arquivos depende só do alvo. Rodar o mesmo alvo com outra
+medida ou correção regrava os dois, e o manifesto diz qual valeu. Alvos
+diferentes podem dar o mesmo nome (`--valor F` e `--valor f`, ou `família` e
+`familia`): a segunda chamada regrava os dois arquivos e mostra um
+`>>> AVISO`. O manifesto grava a variável e o valor em NFC. Não há
+figura. O CSV traz só formas e números, sem texto do corpus. O console mostra
+o caminho, as UCEs e as ocorrências de cada parte, o número de formas no CSV e
+abaixo do corte e até `--top` formas de cada lado (padrão 20), e avisa que as
+formas são vocabulário do corpus e podem trazer nome próprio que escapou da
+anonimização. Sem alvo, com os dois alvos, com variável sem valor ou valor sem
+variável, com variável fora do `uce_meta.csv`, com alvo ou referência sem UCE
+da matriz, com o corte que deixa uma das partes sem ocorrência ou uma forma
+só, com UCE da matriz que o corpus relido não produz ou com
+`--medida chi2 --correcao williams`, a entrada para com "ERRO: ..." e código 2
+antes de gravar. Duas rodadas gravam os mesmos bytes, e a ordem das linhas do
+`chd_classes.csv` e do `uce_meta.csv` não muda o CSV. Os padrões do keyness
+(`--top 20` e `--min-freq 3`) valem só nele: os outros subcomandos seguem com
+30 e 2, e as opções `classe`, `variavel`, `valor`, `medida` e `correcao` só
+entram no manifesto do keyness.
+
+### Conferência
+
+Estatística, `p_valor`, contagens e ordem são iguais às do `textstat_keyness`
+do `quanteda.textstats` 0.97.2 (com `quanteda` 4.4, R 4.4.3), com tolerância
+absoluta de 1e-10, nas oito combinações de medida e correção do fixture
+`tests/fixtures/keyness` (`r/keyness_reference.R`, 24 UCEs sintéticas em dois
+grupos, 14 formas inventadas). O fixture monta o `dfm` direto das contagens,
+sem tokenizar texto, e cobre forma só no alvo, forma só na referência, formas
+abaixo do corte e uma no limite, empate exato de estatística, a = E e formas
+com o Yates ligado e desligado. O README do fixture traz a leitura do
+`keyness.cpp` do pacote e a medida de que o `default` equivale ao `yates`.
+O `chi2` sem correção também bate com o `chi2_contingency` do scipy, o `chi2`
+com Yates bate com ele nas formas em que o critério do pacote liga, e o G2 sem
+correção fica a menos de 1e-6 do `g2_tabela` exato. Sobre o `corpus_synth`,
+as contagens por classe e por tema batem com um laço sobre os lemas ativos de
+cada UCE, a soma de todas as UCEs bate com o `forms.csv`, e um corpus
+inventado com o fixture do lema confere que a forma inativa não conta e que
+duas grafias do mesmo lema somam juntas. O `chi2` sem correção por classe
+também bate com o scipy. Testes em `tests/test_keyness.py` e
+`tests/test_run_extras.py`.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -1975,7 +2146,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo` e `conceitos`. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos` e `keyness_<alvo>`, com o nome do CSV. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
@@ -2007,7 +2178,7 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
   origem, quando o hash é de um dicionário conhecido. O campo `fonte` diz de
   onde vem a descrição. Na preparação e nas etapas que recarregam o dicionário
   (LDA, n-gramas, árvore de palavras, YAKE, candidatos a expressão, conceitos,
-  KWIC e sentimento), `fonte` é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
+  keyness, KWIC e sentimento), `fonte` é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
   similitude, Labbé, emoções, saturação, nuvem e mapa de calor), o campo copia
   o que o `manifesto_prepare.json` registrou e `fonte` é `preparação`, porque
   essas etapas não usam o dicionário que está no disco agora.
