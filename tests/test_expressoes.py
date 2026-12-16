@@ -608,3 +608,18 @@ def test_pares_da_uce_marks_the_marker_as_the_is_active_anon_rule() -> None:
     assert [token for token, _ in pares] == [
         "dor", "faum", "febre", MARCA_DE_QUEBRA, "tosse"]
     assert not processor.is_active("fazzz")
+
+
+def test_pares_da_uce_error_does_not_show_the_document_id() -> None:
+    """A mensagem do erro não traz o id do documento, que pode identificar."""
+    # Arrange: tokens que o texto não reproduz
+    uce = Uce(uci_id="paciente_joao", index=3, text="dor forte",
+              tokens=["febre"])
+
+    # Act
+    with pytest.raises(NgramaError) as erro:
+        pares_da_uce(uce, _processador())
+
+    # Assert
+    assert "paciente_joao" not in str(erro.value)
+    assert "joao" not in str(erro.value)

@@ -174,8 +174,9 @@ def pares_da_uce(uce: Uce, processor: Preprocessor) -> list[tuple[str, bool]]:
     if _juntar(trechos) != uce.tokens:
         trechos = _trechos(uce.text, processor, NUMERO)
     if _juntar(trechos) != uce.tokens:
+        # sem o uce_id: ele começa pelo nome do documento
         raise NgramaError(
-            f"os trechos da UCE {uce.uce_id} não reproduzem os tokens dela")
+            "os trechos do texto da UCE não reproduzem os tokens dela")
     pares: list[tuple[str, bool]] = []
     for trecho in trechos:
         if pares:

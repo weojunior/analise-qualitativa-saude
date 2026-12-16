@@ -62,6 +62,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
     ChdError,
     ConfigError,
     CorpusImportError,
+    NgramaError,
     PipelineError,
 )
 
@@ -608,9 +609,19 @@ def _uces_de_superficie(
         Os ``Uce.tokens`` de cada UCE, na ordem do texto, com o
         ``is_active`` de cada um e a marca de quebra em pontuação e número
         (``expressoes.pares_da_uce``).
+
+    Raises:
+        NgramaError: os trechos de uma UCE não reproduzem os tokens dela. A
+            mensagem dá a posição da UCE na ordem do corpus, sem o id.
     """
-    return [expressoes.pares_da_uce(uce, processor)
-            for uce in _segment(ucis, processor, info)]
+    uces = []
+    for posicao, uce in enumerate(_segment(ucis, processor, info), start=1):
+        try:
+            uces.append(expressoes.pares_da_uce(uce, processor))
+        except NgramaError as erro:
+            # a posição na ordem do corpus, sem o id do documento
+            raise NgramaError(f"UCE {posicao} na ordem do corpus: {erro}") from erro
+    return uces
 
 
 def do_expressoes(

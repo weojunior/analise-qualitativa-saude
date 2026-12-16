@@ -1706,3 +1706,30 @@ def test_main_expressoes_matches_hand_written_csv_with_inactive_borders(
         encoding="utf-8") == CSV_DA_BORDA
     assert (extras_dir / TXT_DAS_EXPRESSOES).read_text(encoding="utf-8") == (
         "dor forte\ntive febre\nplano de saúde\n")
+
+
+def test_main_expressoes_error_shows_uce_position_not_document_id(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """O erro dos trechos mostra a posição da UCE e o motivo, sem o id."""
+    # Arrange: a segunda UCE tem tokens que o texto não reproduz
+    segmentar = run_extras._segment
+
+    def _segmentar_com_defeito(ucis, processor, info):  # noqa: ANN001, ANN202
+        uces = segmentar(ucis, processor, info)
+        uces[1] = Uce(uci_id="paciente_joao", index=0, text="dor forte",
+                      tokens=["febre"])
+        return uces
+
+    monkeypatch.setattr(run_extras, "_segment", _segmentar_com_defeito)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert "UCE 2 " in erro
+    assert "joao" not in erro
+    assert not (preparada / "extras" / CSV_DAS_EXPRESSOES).exists()
