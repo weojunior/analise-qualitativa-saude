@@ -1497,7 +1497,7 @@ quebra em pontuação e número e o marcador `anonmae`.
 $PY run_labbe.py --prepared output/MEU --by grupo
 ```
 
-O `run_labbe.py` soma a matriz UCE x formas por grupo (variável do metadata,
+O `run_labbe.py` soma a matriz binária UCE x formas por grupo (variável do metadata,
 que sem `--by` é `grupo` ou a primeira disponível) e calcula a distância
 intertextual de Labbé entre cada par de grupos. Grava em `labbe/` a tabela
 forma x grupo (`_labbe_table.csv`), a matriz simétrica com diagonal zero
@@ -1533,6 +1533,54 @@ O `tests/test_labbe.py` compara o port com a saída do script oficial gravada em
 `corpus_synth`, a matriz do port é igual, bit a bit, à do script 0.8a7 e à da
 1.0.9. Em relação ao `labbe_distance.csv` das versões anteriores, que vinha do
 R com 15 algarismos significativos, a maior diferença é 4,4e-16.
+
+### Conferência com o método publicado
+
+Lida em 15/12/2026. A definição seguida é a fórmula (3) de Labbé e Labbé
+(2003), na versão publicada em acesso aberto: Labbé C, Labbé D. La distance
+intertextuelle. Corpus. 2003;(2), parágrafos 11 a 18 e 24,
+https://doi.org/10.4000/corpus.31. O texto menor A tem N_a ocorrências, o
+maior B tem N_b, U = N_a / N_b e a frequência esperada em A de um vocábulo de
+B é E = F_b × U. O cálculo cobre o vocabulário de A e os vocábulos de B com
+E >= 1. A distância é a soma de |F_a − E| nesse conjunto, dividida por N_a
+mais a soma dos E >= 1.
+
+O `distance-labbe.R` 0.8a7 e o port implementam essa fórmula sem desvio: os
+três grupos de formas do numerador, o piso E >= 1 só nas formas ausentes do
+texto menor e o denominador. Os limiares diferentes no numerador e no
+denominador estão no texto publicado. O `>=1` da 0.8a7 é o do texto publicado,
+e a 1.0.9, com `>1`, diverge dele. A fórmula não arredonda as frequências
+esperadas, e o índice fica entre 0 e 1.
+
+Outros textos dos autores trazem outro denominador: a versão preliminar em
+francês de Labbé C, Labbé D. Inter-textual distance and authorship
+attribution: Corneille and Molière. J Quant Linguist. 2001;8(3):213-231,
+https://doi.org/10.1076/jqul.8.3.213.4100 (depósito no HAL, páginas 6 e 7),
+e o 2N_a de Labbé C, Labbé D. A tool for literary studies: intertextual
+distance and tree classification. Lit Linguist Comput. 2006;21(3):311-326,
+https://doi.org/10.1093/llc/fqi063, e de Labbé D. Experiments on authorship
+attribution by intertextual distance in English. J Quant Linguist.
+2007;14(1):33-80, https://doi.org/10.1080/09296170600850601. O IRaMuTeQ e o
+pipeline seguem o texto de 2003. A versão publicada em inglês de 2001 não foi
+lida.
+
+Divergências encontradas, sem mudança de código nesta conferência:
+
+1. Tabela de entrada. Os autores e o IRaMuTeQ (`make_lexitable` no
+   `corpus.py` da 0.8a7) contam ocorrências. O `run_labbe.py` soma a
+   `dtm.csv`, que é binária, e cada célula conta as UCEs do grupo em que a
+   forma aparece. Uma forma repetida na mesma UCE conta uma vez. No
+   `corpus_synth`, com ocorrências, as três distâncias sobem de 0,088 a 0,103.
+2. Corte de 0,5. Os autores eliminam do cálculo as contribuições abaixo de 0,5
+   (2003, parágrafo 24). O IRaMuTeQ e o pipeline não aplicam o corte. No
+   `corpus_synth` o efeito é de no máximo 0,002.
+3. Condições de uso. Os autores pedem texto menor com mais de 1.000 palavras,
+   razão de tamanhos de até 10 e texto lematizado. O pipeline não avisa quando
+   um grupo fica fora dessas condições. No pipeline, N_a é a soma das formas
+   ativas da tabela, menor que a extensão do texto.
+
+A correção da tabela de entrada e o aviso de tamanho são decisões do Dr.
+Wilson.
 
 ## Emoções (léxico NRC)
 
@@ -1999,7 +2047,10 @@ análise anterior, rode o commit em que ela foi feita.
 - A **distância de Labbé** reproduz o `distance-labbe.R` da 0.8a7, que o autor
   marcou como `NEED TEST`, com os limiares diferentes no numerador e no
   denominador (ver "Distância de Labbé entre grupos"). O Dr. Wilson decidiu em
-  14/12/2026 manter esses limiares como no script oficial.
+  14/12/2026 manter esses limiares como no script oficial. Os limiares são os
+  da fórmula publicada em 2003. A tabela de entrada do `run_labbe.py` conta
+  UCEs com a forma, e não ocorrências como o IRaMuTeQ e os autores (ver
+  "Conferência com o método publicado").
 
 - A CHD replica o `CHD.R`, inclusive a fase de **realocação** de UCEs. No empate
   entre duas classes do mesmo tamanho, a escolha depende do sinal do eixo que o SVD
