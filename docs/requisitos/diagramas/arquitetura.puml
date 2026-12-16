@@ -54,6 +54,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [expressoes.py\nRN-29\nfora do run_all] as expressoes
   [auditoria_preparo.py\nRN-30] as auditoria
   [resumo.py\nRN-31\nfora do run_all] as resumo
+  [conceitos.py\nRN-32\nfora do run_all] as conceitos
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
@@ -130,6 +131,8 @@ expressoes --> ngramas
 outras --> resumo
 resumo --> rotulos
 resumo --> tok
+outras --> conceitos
+conceitos --> exportacao
 outras --> layout
 senti --> corp
 consultas --> corp

@@ -1,3 +1,4 @@
+# Requisitos: RN-32, RNF-01
 """Testes da análise de conceitos com dicionário (labiialex_pipeline/conceitos.py).
 
 A referência é o que o ``r/conceitos_reference.R`` calcula por laço explícito
@@ -71,6 +72,7 @@ def _referencia(janela: int, tipo: str) -> list[dict[str, str]]:
 
 @pytest.mark.parametrize("janela", sorted(REFERENCIAS))
 def test_analisar_conceitos_frequencies_equal_r_reference(janela: int) -> None:
+    """RN-32 Frequências iguais às do R, sem tolerância."""
     # Act
     rede = analisar_conceitos(list(_sequencias().values()), _mapa(), janela)
 
@@ -83,6 +85,7 @@ def test_analisar_conceitos_frequencies_equal_r_reference(janela: int) -> None:
 
 @pytest.mark.parametrize("janela", sorted(REFERENCIAS))
 def test_analisar_conceitos_edges_equal_r_reference_in_order(janela: int) -> None:
+    """RN-32 Arestas e ordem iguais às do R, sem tolerância."""
     # Act
     rede = analisar_conceitos(list(_sequencias().values()), _mapa(), janela)
 
@@ -94,6 +97,7 @@ def test_analisar_conceitos_edges_equal_r_reference_in_order(janela: int) -> Non
 
 @pytest.mark.parametrize("janela", sorted(REFERENCIAS))
 def test_analisar_conceitos_totals_equal_r_reference(janela: int) -> None:
+    """RN-32 UCEs, janelas e arestas no total iguais às do R."""
     # Act
     rede = analisar_conceitos(list(_sequencias().values()), _mapa(), janela)
 
@@ -105,7 +109,7 @@ def test_analisar_conceitos_totals_equal_r_reference(janela: int) -> None:
 
 @pytest.mark.parametrize("janela", sorted(REFERENCIAS))
 def test_analisar_conceitos_each_uce_alone_equals_r_reference(janela: int) -> None:
-    """Janelas e conceitos distintos de cada UCE, uma de cada vez."""
+    """RN-32 Janelas e conceitos distintos de cada UCE, uma de cada vez."""
     # Arrange
     sequencias = _sequencias()
 
@@ -122,7 +126,7 @@ def test_analisar_conceitos_each_uce_alone_equals_r_reference(janela: int) -> No
 
 
 def test_analisar_conceitos_hand_count_of_uce_0007() -> None:
-    """Contagem à mão do README do fixture: 3 janelas de bússola;éter."""
+    """RN-32 Contagem à mão do README do fixture: 3 janelas de bússola;éter."""
     # Arrange
     lemas = _sequencias()["CON01__uce0007"]
 
@@ -142,7 +146,7 @@ def test_analisar_conceitos_hand_count_of_uce_0007() -> None:
 def test_analisar_conceitos_ignores_order_of_uces_and_dictionary(
     semente: int,
 ) -> None:
-    """RNF-01 Permutar UCEs e dicionário não muda nenhuma saída."""
+    """RN-32 RNF-01 Permutar UCEs e dicionário não muda nenhuma saída."""
     # Arrange
     sequencias = list(_sequencias().values())
     pares = list(_mapa().items())
@@ -176,7 +180,7 @@ def test_analisar_conceitos_nfd_concept_names_give_the_nfc_result() -> None:
 
 
 def test_analisar_conceitos_orders_by_code_point_not_locale() -> None:
-    """dínamo (U+0064) vem antes de âncora (U+00E2) no par e na lista."""
+    """RN-32 dínamo (U+0064) vem antes de âncora (U+00E2) no par e na lista."""
     # Act
     rede = analisar_conceitos(list(_sequencias().values()), _mapa(), 10)
 
@@ -195,18 +199,21 @@ def test_analisar_conceitos_orders_by_code_point_not_locale() -> None:
 def test_contar_janelas_follows_n_minus_w_plus_one_or_one(
     n: int, janela: int, esperado: int,
 ) -> None:
+    """RN-32 n - w + 1 janelas, 1 com n < w e 0 sem lema."""
     # Act / Assert
     assert contar_janelas(n, janela) == esperado
 
 
 @pytest.mark.parametrize("janela", [1, 0, -3])
 def test_analisar_conceitos_with_window_below_two_raises(janela: int) -> None:
+    """RN-32 Janela menor que 2 para com ConfigError."""
     # Act / Assert
     with pytest.raises(ConfigError, match="janela"):
         analisar_conceitos([["a", "b"]], {"a": "A", "b": "B"}, janela)
 
 
 def test_analisar_conceitos_window_does_not_cross_uces() -> None:
+    """RN-32 A janela não atravessa UCE."""
     # Act
     separadas = analisar_conceitos([["a"], ["b"]], {"a": "A", "b": "B"}, 10)
     juntas = analisar_conceitos([["a", "b"]], {"a": "A", "b": "B"}, 10)
@@ -217,7 +224,7 @@ def test_analisar_conceitos_window_does_not_cross_uces() -> None:
 
 
 def test_analisar_conceitos_lemma_without_concept_takes_a_position() -> None:
-    """Com janela 2, x entre a e b separa os dois conceitos."""
+    """RN-32 Com janela 2, x entre a e b separa os dois conceitos."""
     # Act
     rede = analisar_conceitos([["a", "x", "b"]], {"a": "A", "b": "B"}, 2)
 
@@ -313,6 +320,7 @@ def _gravar(tmp_path: Path, texto: str, nome: str = "conceitos.csv") -> Path:
 def test_ler_dicionario_reads_pairs_with_line_numbers_skipping_blank_lines(
     tmp_path: Path,
 ) -> None:
+    """RN-32 Pares com o número da linha, sem as linhas vazias."""
     # Arrange
     caminho = _gravar(tmp_path, "conceito;termo\nDor;dor\n\n  \nDor;febre alta\n"
                                 "Família; Mãe \n")
@@ -453,6 +461,7 @@ def _termos(*pares: tuple[str, str]) -> list[TermoDoDicionario]:
 
 
 def test_resolver_dicionario_maps_resolved_form_to_concept() -> None:
+    """RN-32 Cada forma resolvida aponta para o seu conceito."""
     # Arrange: o resolvedor faz o papel do lemma(query_form(termo))
     termos = _termos(("Dor", "Dores"), ("Dor", "febre"), ("Família", "mãe"))
     resolver = {"Dores": "dor", "febre": "febre", "mãe": "mãe"}.__getitem__

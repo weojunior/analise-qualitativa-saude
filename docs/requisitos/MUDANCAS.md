@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.21, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-2: análise de conceitos com dicionário manual.
+Criados: RN-32 (conceitos com dicionário manual). Alterados: RNF-08 (erros dos conceitos). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what conceitos` e as opções `--conceitos` e `--janela`. O console mostra os caminhos, as contagens e `>>> AVISO` com números de linha do dicionário para termo fora da matriz, conceito sem termo e rede sem par. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `conceitos_frequencia.csv`, o `conceitos_arestas.csv`, o `conceitos.gexf` e o manifesto `manifesto_extras_conceitos.json`, só com nomes de conceito e números. O `manifesto.py` passa a tratar `conceitos` como caminho, e o dicionário entra em `configuracao.conceitos`. O `similitude_exportacao.py` ganha o `texto_gexf`, e o `simi_graph.gexf` da similitude não muda. Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais.
+- Testes: `tests/test_conceitos.py` cobre RN-32 contra o fixture do R `tests/fixtures/conceitos` (frequências, arestas em ordem, janelas por UCE e totais, nas janelas de 10 e de 3, contagem à mão da UCE 0007), a ordem de ponto de código, a permutação de UCEs e do dicionário, o conceito em NFD, a regra da janela (UCE vazia, menor que a janela, lema sem conceito, conceito repetido, par em todas as janelas, janela que não atravessa UCE), a leitura do dicionário (separadores, BOM, NFD, células vazias no fim, cabeçalho, linha sem o par, conceito com `;`, arquivo ausente e RTF, mensagens só com o número da linha) e a resolução (forma em dois conceitos, termo fora da matriz, nenhum termo). `tests/test_similitude_exportacao.py` cobre o GEXF reaberto pelo networkx. `tests/test_run_extras.py` cobre a entrada sobre o `corpus_synth` (arquivos e manifesto com o SHA-256 do dicionário, frequências contra o `forms.csv`, arestas contra um laço por predicado nas janelas de 10 e de 3, GEXF reaberto, NFD, sinônimo e maiúsculas, dicionário permutado, mesmos bytes, rede sem par, erros sem gravar, `--janela` no `argparse`, `--janela` e `--conceitos` só no manifesto dos conceitos) e, com o fixture do lema, a forma inativa que não ocupa posição, o termo que vira o lema, os avisos com número de linha e termos e texto fora do console e das saídas.
+- IA: nenhum.
+- Requisitos vizinhos: RN-28 (o termo é resolvido como o `--query` das associações). RN-15 (expressão e sinônimo na consulta). RN-11 (o estado ativo de cada lema é o da preparação). RN-24 (o GEXF reaproveita o grafo exportado da similitude, sem mudar o Pajek, o GraphML nem o `simi_graph.gexf`). RN-10 (as saídas não trazem texto do corpus). RNF-01 (sem sorteio e sem data, os bytes se repetem).
+Diagramas refeitos: arquitetura (`conceitos.py` com RN-32, fora do `run_all`).
+
 ## v1.20, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-1: resumo extrativo por classe.
 Criados: RN-31 (resumo extrativo por classe). Alterados: RNF-08 (erros do resumo). Substituídos: nenhum.

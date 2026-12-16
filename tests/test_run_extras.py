@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -2336,6 +2336,7 @@ def _arestas_em_laco(
 def test_main_conceitos_writes_csvs_gexf_and_manifest_with_file_hash(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path,
 ) -> None:
+    """RN-32 Três saídas e o manifesto com o SHA-256 do dicionário."""
     # Arrange
     dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
 
@@ -2365,7 +2366,7 @@ def test_main_conceitos_writes_csvs_gexf_and_manifest_with_file_hash(
 def test_main_conceitos_frequencies_match_forms_csv_of_the_matrix(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path,
 ) -> None:
-    """Ocorrências e UCEs batem com a frequência das formas da preparação."""
+    """RN-32 Ocorrências e UCEs batem com a frequência das formas da preparação."""
     # Arrange
     dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
     formas = _formas_mais_frequentes(preparada, 4)
@@ -2394,6 +2395,7 @@ def test_main_conceitos_frequencies_match_forms_csv_of_the_matrix(
 def test_main_conceitos_edges_equal_window_loop_over_active_lemmas(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path, janela: int,
 ) -> None:
+    """RN-32 Arestas iguais às de um laço por predicado sobre os lemas."""
     # Arrange
     dicionario, mapa = _dicionario_do_synth(preparada, tmp_path)
 
@@ -2413,6 +2415,7 @@ def test_main_conceitos_edges_equal_window_loop_over_active_lemmas(
 def test_main_conceitos_gexf_reopens_with_concepts_and_window_weights(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path,
 ) -> None:
+    """RN-32 O GEXF reaberto traz os conceitos e as janelas."""
     # Arrange
     import networkx as nx
 
@@ -2441,7 +2444,7 @@ def test_main_conceitos_inactive_form_takes_no_position_and_lemma_resolves(
     tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
     janela: int, janelas_do_par: int,
 ) -> None:
-    """Na janela 2, fasup não separa fadez de faum, e zebu separa.
+    """RN-32 Na janela 2, fasup não separa fadez de faum, e zebu separa.
 
     fadezum resolve para lemahom, que também conta fadez. Com a janela 2, o
     par Calor;Unidade aparece no texto 1 (fasup é suplementar e não ocupa
@@ -2471,6 +2474,7 @@ def test_main_conceitos_term_outside_matrix_warns_with_lines_and_goes_on(
     tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RN-32 Termo fora da matriz dá aviso com o número da linha."""
     # Arrange
     preparada = _preparar_textos(tmp_path, rodar, monkeypatch,
                                  TEXTOS_DOS_CONCEITOS)
@@ -2494,7 +2498,7 @@ def test_main_conceitos_never_shows_terms_or_corpus_text(
     tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Termos (que podem ser nomes) e texto do corpus ficam fora do console.
+    """RN-32 Termos (que podem ser nomes) e texto do corpus ficam fora do console.
 
     As saídas só trazem nomes de conceito e números.
     """
@@ -2534,7 +2538,7 @@ def test_main_conceitos_form_in_two_concepts_returns_2_and_writes_nothing(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RNF-08 ERRO com as linhas, sem o termo, e nada gravado."""
+    """RN-32 RNF-08 ERRO com as linhas, sem o termo, e nada gravado."""
     # Arrange
     dicionario = _gravar_dicionario(
         tmp_path, "conceito;termo\nAlimento;comida\nCasa;criança\n"
@@ -2562,7 +2566,7 @@ def test_main_conceitos_with_unusable_dictionary_returns_2_and_writes_nothing(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path,
     capsys: pytest.CaptureFixture[str], texto: str,
 ) -> None:
-    """RNF-08 Sem termo na matriz, sem par ou sem cabeçalho: ERRO e código 2."""
+    """RN-32 RNF-08 Sem termo na matriz, sem par ou sem cabeçalho: ERRO e código 2."""
     # Arrange
     dicionario = _gravar_dicionario(tmp_path, texto)
 
@@ -2583,7 +2587,7 @@ def test_main_conceitos_without_file_or_with_window_1_returns_2(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path,
     capsys: pytest.CaptureFixture[str], argumentos: tuple[str, ...],
 ) -> None:
-    """RNF-08 Sem --conceitos, arquivo ausente ou --janela 1: ERRO e código 2."""
+    """RN-32 RNF-08 Sem --conceitos, arquivo ausente ou --janela 1: ERRO e código 2."""
     # Arrange
     dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
     if "--conceitos" not in argumentos and "--janela" in argumentos:
@@ -2626,7 +2630,7 @@ def _bytes_dos_conceitos(preparada: Path) -> dict[str, bytes]:
 def test_main_conceitos_nfd_dictionary_gives_the_same_bytes(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path,
 ) -> None:
-    """Conceito e termo em NFD dão os mesmos arquivos que em NFC."""
+    """RN-32 Conceito e termo em NFD dão os mesmos arquivos que em NFC."""
     # Arrange
     texto = "conceito;termo\nAção;comida\nCriação;criança\n"
     nfc = _gravar_dicionario(tmp_path, texto, "nfc.csv")
@@ -2650,7 +2654,7 @@ def test_main_conceitos_nfd_dictionary_gives_the_same_bytes(
 def test_main_conceitos_resolves_terms_like_the_query(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path,
 ) -> None:
-    """Sinônimo do estudo e maiúsculas dão o mesmo resultado que a forma."""
+    """RN-32 Sinônimo do estudo e maiúsculas dão o mesmo resultado que a forma."""
     # Arrange
     _apontar_sinonimos(preparada, "variante;canonico\ncomidinha;comida\n")
     direto = _gravar_dicionario(tmp_path, "conceito;termo\nA;comida\nB;criança\n",
@@ -2674,7 +2678,7 @@ def test_main_conceitos_resolves_terms_like_the_query(
 def test_main_conceitos_permuted_dictionary_gives_the_same_bytes(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path, semente: int,
 ) -> None:
-    """RNF-01 A ordem das linhas do dicionário não muda as saídas."""
+    """RN-32 RNF-01 A ordem das linhas do dicionário não muda as saídas."""
     # Arrange
     dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
     cabecalho, *linhas = dicionario.read_text(encoding="utf-8").splitlines()
@@ -2718,7 +2722,7 @@ def test_main_conceitos_without_pair_writes_header_and_warns(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Sem par na janela, o CSV das arestas sai só com o cabeçalho."""
+    """RN-32 Sem par na janela, o CSV das arestas sai só com o cabeçalho."""
     # Arrange: um conceito só não forma par
     dicionario = _gravar_dicionario(tmp_path, "conceito;termo\nA;comida\n")
 
@@ -2737,7 +2741,7 @@ def test_main_conceitos_without_pair_writes_header_and_warns(
 
 
 def test_parametros_do_manifesto_of_conceitos_keep_janela_and_conceitos() -> None:
-    """A janela fica nos parâmetros, e o arquivo sai deles pelo caminho."""
+    """RN-32 A janela fica nos parâmetros, e o arquivo sai deles pelo caminho."""
     # Arrange
     args = run_extras.argparse.Namespace(
         prepared="x", what="conceitos", n=2, query="", direction="right",
@@ -2761,7 +2765,7 @@ def test_parametros_do_manifesto_of_conceitos_keep_janela_and_conceitos() -> Non
 def test_parametros_do_manifesto_of_other_extras_skip_conceitos_options(
     what: str,
 ) -> None:
-    """O manifesto dos outros extras não ganha o --janela nem o --conceitos."""
+    """RN-32 O manifesto dos outros extras não ganha o --janela nem o --conceitos."""
     # Arrange
     args = run_extras.argparse.Namespace(
         prepared="x", what=what, n=2, query="", direction="right", depth=2,

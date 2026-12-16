@@ -325,6 +325,33 @@ interpretação. Atenção: o arquivo traz frases do corpus. Deixe-o na pasta de
 saída, fora do Git, e não o envie nem o anexe a relatório sem revisar.
 Detalhes no README, seção "Resumo extrativo por classe (Parte 9)".
 
+A análise de conceitos com dicionário manual também fica fora do comando
+único. Escreva um CSV `conceito;termo`, um par por linha, com os conceitos
+que interessam ao estudo e as palavras de cada um, num editor de texto puro
+(VS Code ou nano, nunca o TextEdit):
+
+```
+conceito;termo
+Alimentação;comida
+Família;mãe
+```
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what conceitos \
+    --conceitos conceitos.csv --janela 10
+```
+
+Saem o `extras/conceitos_frequencia.csv`, com as ocorrências e as UCEs de
+cada conceito, o `extras/conceitos_arestas.csv`, com o número de janelas de
+10 lemas em que cada par de conceitos aparece junto, e o
+`extras/conceitos.gexf`, a mesma rede para o Gephi. Cada termo passa pelo
+lema e pelos sinônimos do estudo, como no `--query`. O console avisa, pelo
+número da linha, os termos que ficaram fora da matriz. Se dois conceitos
+pegarem a mesma palavra, a entrada para com erro e diz as duas linhas. As
+saídas trazem só os nomes dos conceitos e números: não use nome de pessoa
+como conceito. Detalhes no README, seção "Conceitos com dicionário manual
+(Parte 9)".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância

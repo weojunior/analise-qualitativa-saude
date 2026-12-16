@@ -1,4 +1,4 @@
-# Requisitos: RN-24, RNF-01
+# Requisitos: RN-24, RN-32, RNF-01
 """Testes da exportação do grafo da similitude em Pajek, GraphML e GEXF.
 
 Os arquivos são gravados pelo pipeline e reabertos pelo networkx, como um
@@ -204,7 +204,7 @@ def _ler_gexf(tmp_path: Path, grafo: GrafoExportado) -> nx.Graph:
 def test_gexf_reopened_by_networkx_keeps_attributes_and_weights(
     tmp_path: Path, grafo: GrafoExportado,
 ) -> None:
-    """O GEXF reaberto tem rótulo, forma, frequência, comunidade e peso."""
+    """RN-32 O GEXF reaberto tem rótulo, forma, frequência, comunidade e peso."""
     # Act
     lido = _ler_gexf(tmp_path, grafo)
 
@@ -250,7 +250,7 @@ def test_gexf_without_edges_reopens_with_nodes_only(tmp_path: Path) -> None:
 
 
 def test_gexf_is_deterministic_without_date_or_position() -> None:
-    """RNF-01 Duas gravações dão os mesmos bytes, sem data nem posição."""
+    """RN-32 RNF-01 Duas gravações dão os mesmos bytes, sem data nem posição."""
     # Act
     textos = (texto_gexf(GRAFO), texto_gexf(GRAFO))
 

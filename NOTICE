@@ -92,5 +92,15 @@ entre frases, somado à sobreposição com os termos do alvo. O código não é
 copiado: o tema pela classe da CHD, o PageRank sobre as frases da classe, os
 lemas de cada frase, o desempate e o formato da saída são próprios.
 
+Conceitos com dicionário manual
+O labiialex_pipeline/conceitos.py reescreve a ideia do modo manual de
+src/analysis/cca_analysis.py do labiia_lex 1.20.1 (Prof. Rafael Cardoso
+Sampaio e equipe, GNU GPL v3): dicionário de palavra para conceito, janela
+deslizante dentro do segmento e +1 para cada par de conceitos da janela. O
+código não é copiado: a resolução do termo pelo lema e pelos sinônimos do
+estudo, a janela sobre os lemas ativos da UCE, a ordem e o formato das saídas
+são próprios. O modo automático de sugestão de conceitos do 1.20.1 não é
+reproduzido.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.
