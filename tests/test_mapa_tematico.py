@@ -233,12 +233,14 @@ def test_detectar_comunidades_ignores_order_of_forms_and_edges(semente: int) -> 
 
 
 def test_detectar_comunidades_on_a_larger_graph_ignores_input_order() -> None:
-    """RNF-01 Sem a ordem de ponto de código, este grafo dá outra partição.
+    """RNF-01 Sem a ordem de ponto de código dos nós, este grafo dá outra partição.
 
     O fixture dá a mesma partição em qualquer ordem de inserção. Nesta matriz
     sorteada (400 UCEs, 150 formas, 400 arestas), o Louvain do ``networkx``
     3.6.1 sem ordenar deu 28 partições em 30 ordens, e por isso o teste
-    pega a falta da ordenação.
+    pega a falta da ordem dos nós. Com os nós ordenados e as arestas na
+    ordem de chegada, a partição não mudou: a ordem das arestas fica por
+    defesa e o teste não a cobre.
     """
     # Arrange
     matriz = (np.random.default_rng(7).random((400, 150)) < 0.04).astype(int)

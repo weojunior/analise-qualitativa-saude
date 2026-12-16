@@ -383,8 +383,10 @@ def detectar_comunidades(
     """Comunidades de Louvain do ``networkx``, numeradas de 1 em diante.
 
     O grafo recebe todas as formas como nós (a forma sem aresta vira uma
-    comunidade de 1 forma) e depois as arestas, nas duas vezes em ordem de
-    ponto de código, para que a partição não dependa da ordem de chegada.
+    comunidade de 1 forma), em ordem de ponto de código: o Louvain do
+    ``networkx`` sorteia sobre a ordem dos nós, e é essa ordem que fixa a
+    partição. As arestas entram depois, também em ordem de ponto de código,
+    o que fixa a ordem dos vizinhos de cada nó.
 
     Args:
         formas: formas do grafo, em NFC.
@@ -546,18 +548,18 @@ def calcular_mapa(
     validar_opcoes(top, min_cooc, max_arestas, resolucao)
     contagem = contar_formas(matriz, formas)
     escolhidas = escolher_formas(contagem, top)
-    pares = _pares_na_coocorrencia_minima(contagem, escolhidas, min_cooc)
-    if not pares:
+    n_pares = len(_pares_na_coocorrencia_minima(contagem, escolhidas, min_cooc))
+    if not n_pares:
         raise MatrixError(
             f"nenhum par das {len(escolhidas)} formas do grafo aparece junto em "
             f"pelo menos {min_cooc} UCEs; o mapa temático ficaria sem aresta")
-    arestas = sorted(pares, key=_chave_da_aresta)[:max_arestas]
+    arestas = montar_arestas(contagem, escolhidas, min_cooc, max_arestas)
     nos = [(contagem.formas[k], int(contagem.n_uce[k])) for k in escolhidas]
     particao = detectar_comunidades((f for f, _ in nos), arestas, resolucao)
     medidas = medir_comunidades(nos, arestas, particao)
     return MapaTematico(
         n_uces=contagem.n_uces, n_formas=len(contagem.formas),
-        pares_na_coocorrencia_minima=len(pares),
+        pares_na_coocorrencia_minima=n_pares,
         nos=tuple(No(f, particao[f], n) for f, n in nos),
         arestas=tuple(arestas), comunidades=medidas.comunidades,
         mediana_centralidade=medidas.mediana_centralidade,
