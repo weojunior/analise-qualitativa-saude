@@ -240,6 +240,24 @@ def test_auditar_preparo_counts_the_study_expressions_on_the_synth_corpus() -> N
     assert auditoria["expressoes"]["lexico"]["ocorrencias"] == 0
 
 
+def test_contar_expressoes_finds_the_user_group_after_a_lexicon_expression() -> None:
+    """RN-30 Expressão do léxico antes da do usuário: cada uma na sua origem."""
+    # Arrange: o léxico funde "de repente" antes de "dor_abdominal" na oração
+    processor = _processador_a_mao()
+    ucis = _segmentar([Uci(f"d{i}", {}, "de repente dor abdominal forte")
+                       for i in range(3)], processor)
+
+    # Act
+    expressoes = auditar_preparo(ucis, processor, min_freq=1)["expressoes"]
+
+    # Assert
+    assert expressoes["ocorrencias"] == 6
+    assert expressoes["usuario"]["mais_frequentes"] == [
+        {"forma": "dor_abdominal", "ocorrencias": 3}]
+    assert expressoes["lexico"]["mais_frequentes"] == [
+        {"forma": "de_repente", "ocorrencias": 3}]
+
+
 def test_contar_expressoes_counts_a_user_fusion_swallowed_by_the_lexicon_once() -> None:
     """RN-30 A fusão do usuário que o léxico engole conta só como do léxico."""
     # Arrange: o léxico funde o token do usuário com o vizinho (caso do revisor)
