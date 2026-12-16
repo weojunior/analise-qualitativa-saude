@@ -388,6 +388,26 @@ suavização. Revise os pares antes de publicar: as formas podem trazer nome
 próprio que escapou da anonimização. Detalhes no README, seção "PPMI dos
 pares de formas (Parte 9)".
 
+O mapa entre os tópicos da LDA também fica fora do comando único. Ele põe os
+tópicos num plano, perto quando o vocabulário é parecido, com círculo maior
+para o tópico que cobre mais do corpus, e lê a pasta `lda/` da última LDA:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what mapa_topicos --frases 3
+```
+
+Saem o `extras/mapa_topicos.csv` (posição, proporção e os 3 termos de cada
+tópico), o `extras/mapa_topicos_distancias.csv` e a figura
+`extras/mapa_topicos.png`. Com a LDA por UCE (`--level uce`, o do comando
+único), sai também o `extras/mapa_topicos_frases.csv`, com as 3 frases que
+melhor representam cada tópico (`--frases 3`). Esse arquivo traz texto do
+corpus: não o versione nem o compartilhe. Com a LDA por UCI não há frases, e
+o console avisa. Se a LDA foi rodada antes desta versão, rode o `run_lda.py` de
+novo, porque o mapa precisa do `lda/lda_phi.csv` e do `lda/lda_theta.csv`. O
+mapa é exploratório como a LDA: revise os rótulos antes de publicar a
+figura, porque podem trazer nome próprio. Detalhes no README, seção "Mapa
+entre tópicos da LDA (Parte 9)".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância
@@ -471,7 +491,9 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   detalhe.
 - LDA: tópicos no terminal e em `lda/`. O Jaccard Python x R e a estabilidade
   entre sementes pareiam os tópicos um a um e ficam iguais ou menores que os de
-  rodadas feitas antes dessa correção.
+  rodadas feitas antes dessa correção. O `lda/lda_phi.csv` e o
+  `lda/lda_theta.csv` trazem os pesos completos de cada tópico e de cada
+  documento, que o mapa entre tópicos lê.
 - KWIC: `kwic/kwic_<palavra>_<modo>.csv` (contextos de uso), com a palavra em
   NFC e o modo `lemma` ou `exact`. Uma variável do corpus com o nome de uma
   coluna do KWIC sai como `var_<nome>`. KWIC, árvore de palavras e sentimento
