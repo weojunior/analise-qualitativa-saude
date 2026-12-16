@@ -178,6 +178,22 @@ class _ContadorDeFusoes:
         self.usuario: Counter[str] = Counter()
         self.lexico: Counter[str] = Counter()
 
+    def __getattr__(self, nome: str) -> object:
+        """Para a auditoria se o corte chamar um método que a fachada não tem.
+
+        Raises:
+            PipelineError: para todo atributo público ausente, sem nome de
+                documento na mensagem.
+            AttributeError: para os atributos especiais (``__nome__``), que
+                ``copy`` e ``hasattr`` consultam.
+        """
+        if nome.startswith("__"):
+            raise AttributeError(nome)
+        raise PipelineError(
+            "Auditoria da preparação: o corte em UCEs chamou o método "
+            f"{nome} do pré-processador, que a contagem de expressões não tem."
+        )
+
     def apply_expressions_grouped(
         self, tokens: list[str],
     ) -> tuple[list[str], list[int]]:

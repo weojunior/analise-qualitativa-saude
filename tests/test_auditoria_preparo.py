@@ -430,6 +430,47 @@ def test_contar_expressoes_raises_without_the_document_name() -> None:
     assert "joao" not in str(erro.value)
 
 
+def _ucis_com_expressao_do_usuario() -> tuple[list[Uci], Preprocessor]:
+    """Um documento de nome identificável com uma expressão do usuário."""
+    processor = _processador_a_mao()
+    ucis = _segmentar([Uci("paciente_joao", {}, "dor abdominal na criança")],
+                      processor)
+    return ucis, processor
+
+
+def test_contar_expressoes_raises_when_the_facade_diverges(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-30 Fusão da fachada diferente da do Preprocessor para a auditoria."""
+    # Arrange: a fachada deixa de fundir a expressão do usuário
+    ucis, processor = _ucis_com_expressao_do_usuario()
+    monkeypatch.setattr(auditoria_preparo, "merge_expressions",
+                        lambda tokens, tamanhos, expressoes, maior: (tokens, tamanhos))
+
+    # Act / Assert
+    with pytest.raises(PipelineError, match="recontagem") as erro:
+        contar_expressoes(ucis, processor)
+    assert "joao" not in str(erro.value)
+
+
+def test_contar_expressoes_raises_when_the_cut_calls_another_method(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-30 Método que a fachada não tem vira PipelineError, não AttributeError."""
+    # Arrange: o corte passa a chamar outro método do pré-processador
+    ucis, processor = _ucis_com_expressao_do_usuario()
+
+    def _corte_novo(texto: str, pre: Preprocessor) -> tuple[list[str], list[int]]:
+        return [pre.query_form(texto)], [0]
+
+    monkeypatch.setattr(auditoria_preparo, "text_tokens_by_clause", _corte_novo)
+
+    # Act / Assert
+    with pytest.raises(PipelineError, match="query_form") as erro:
+        contar_expressoes(ucis, processor)
+    assert "joao" not in str(erro.value)
+
+
 def test_contar_motivos_raises_without_the_uce_id_for_another_processor() -> None:
     """RN-30 Outro pré-processador para a auditoria, com a posição da UCE."""
     # Arrange
