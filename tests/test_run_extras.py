@@ -3008,6 +3008,56 @@ def test_main_keyness_nfd_value_gives_the_same_bytes(
     assert len(nfc.splitlines()) > 1
 
 
+def test_main_keyness_manifest_keeps_variable_and_value_in_nfc(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-33 Variável e valor digitados em NFD entram em NFC no manifesto."""
+    # Arrange
+    _reescrever_tabela(
+        preparada / "uce_meta.csv", lambda linha: True,
+        lambda linha: {**linha, "tema": linha["tema"].replace(
+            "familia", "família")})
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--variavel", unicodedata.normalize("NFD", "tema"),
+                 "--valor", unicodedata.normalize("NFD", "família"))
+
+    # Assert
+    dados = json.loads(_manifesto_do_keyness(preparada, "tema_familia").read_text(
+        encoding="utf-8"))
+    assert code == 0
+    assert dados["parametros"]["valor"] == "família"
+    assert unicodedata.is_normalized("NFC", dados["parametros"]["valor"])
+
+
+def test_main_keyness_nfd_cells_of_uce_meta_match_the_nfc_value(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-33 Células do uce_meta.csv em NFD acham o valor pedido em NFC."""
+    # Arrange
+    def _com_acento(forma: str) -> Callable[[dict[str, str]], dict[str, str]]:
+        return lambda linha: {**linha, "tema": unicodedata.normalize(
+            forma, linha["tema"].replace("familia", "família"))}
+
+    _reescrever_tabela(preparada / "uce_meta.csv", lambda linha: True,
+                       _com_acento("NFC"))
+    rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+          "--variavel", "tema", "--valor", "família")
+    com_nfc = _keyness(preparada, "tema_familia").read_bytes()
+    _reescrever_tabela(preparada / "uce_meta.csv", lambda linha: True,
+                       _com_acento("NFD"))
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--variavel", "tema", "--valor", "família")
+
+    # Assert
+    assert code == 0
+    assert _keyness(preparada, "tema_familia").read_bytes() == com_nfc
+    assert len(com_nfc.splitlines()) > 1
+
+
 @pytest.mark.parametrize("semente", [0, 1, 2])
 def test_main_keyness_permuted_tables_give_the_same_bytes(
     preparada: Path, rodar: Callable[..., int], semente: int,

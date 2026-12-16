@@ -1292,7 +1292,9 @@ def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
     """Põe o padrão do ``--top`` e do ``--min-freq`` de cada subcomando.
 
     O keyness usa 20 e 3, como o labiia_lex 1.20.1. Os outros subcomandos
-    seguem com 30 e 2, e o manifesto deles fica igual ao de antes.
+    seguem com 30 e 2, e o manifesto deles fica igual ao de antes. O
+    ``--variavel`` e o ``--valor`` passam a NFC, e o manifesto os grava
+    assim.
 
     Args:
         args: argumentos lidos, com None onde a opção não foi dada.
@@ -1301,6 +1303,10 @@ def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
         Os mesmos argumentos, com os padrões no lugar de None.
     """
     do_keyness_ = args.what == "keyness"
+    # o alvo do keyness em NFC, como no nome do arquivo e no manifesto
+    for opcao in ("variavel", "valor"):
+        if getattr(args, opcao) is not None:
+            setattr(args, opcao, _nfc(getattr(args, opcao)))
     if args.top is None:
         args.top = keyness.TOP_PADRAO if do_keyness_ else TOP_PADRAO
     if args.min_freq is None:
