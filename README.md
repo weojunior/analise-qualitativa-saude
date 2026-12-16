@@ -236,6 +236,10 @@ $PY run_extras.py --prepared output/MEU --what associacoes \
 # Parte 9 fora do run_all: candidatos a expressão multipalavra, para revisar
 # antes do --expressions (ver "Candidatos a expressão multipalavra (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what expressoes --top 30 --min-freq 2
+
+# Parte 9 fora do run_all: resumo extrativo por classe, com frases do corpus
+# (ver "Resumo extrativo por classe (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what resumo --frases 3
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -1491,6 +1495,123 @@ sequências quebradas são os do `Uce.tokens`. Um corpus inventado de 4
 documentos, com o CSV escrito à mão, confere a borda em palavra vazia, a
 quebra em pontuação e número e o marcador `anonmae`.
 
+## Resumo extrativo por classe (Parte 9)
+
+> Aviso de LGPD: o `extras/resumo_classes.csv` traz frases literais do
+> corpus. Ele fica na pasta de saída, que deve estar fora do Git (`output/`
+> está no `.gitignore`). Não versione, não anexe a relatório sem revisar e não
+> compartilhe o arquivo. O `run_doctor.py` falha quando a pasta de saída está
+> dentro do repositório e fora do `.gitignore`, e a mensagem cita este arquivo.
+
+O `run_extras.py --what resumo` escolhe, em cada classe da CHD, as frases que
+melhor representam a classe: frases parecidas com muitas outras frases da
+classe e que trazem as formas características dela. O IRaMuTeQ 0.8a7 não tem
+resumo, e os segmentos típicos da CHD (`chd/typical_segments.csv`) são o
+análogo mais próximo e ficam como estão. A ideia (PageRank sobre a
+similaridade entre frases, somado à sobreposição com os termos do alvo) vem do
+`extractive_summary.py` do labiia_lex 1.20.1, reescrita sem copiar código, e a
+definição abaixo é própria do projeto. O `run_all.py` não chama esta entrada,
+e o `report.html` não a mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what resumo --frases 3
+```
+
+A entrada lê primeiro o `chd/chd_classes.csv` (coluna `classe_py`), o
+`chd/characteristic_terms.csv` e o `uce_texts.csv`. Depois relê o dicionário e
+o corpus com as opções do `prepared.json`, como o `--what ngrams`, só para
+dar a cada frase os lemas ativos com o estado do lema da preparação.
+
+### Tema, frases candidatas e termos
+
+- Tema: cada classe da CHD maior que 0. A classe 0 (UCEs fora da
+  classificação) fica fora.
+- Termos do tema: as formas de sinal `+` do `characteristic_terms.csv` que
+  passam no filtro do rótulo sugerido (sai a forma que começa ou termina com
+  sublinhado e a forma só de dígitos), em qui-quadrado decrescente, com o
+  empate pela forma em ordem de ponto de código depois da NFC. Ficam as 12
+  primeiras depois do filtro: um marcador entre as formas de maior
+  qui-quadrado não reduz o tema a 11 termos. O qui-quadrado do arquivo tem
+  três casas, e por isso duas formas que o rótulo ordena pelo valor completo
+  podem empatar aqui e seguir a ordem da NFC.
+- Frases candidatas: as UCEs da classe, na ordem do `uce_texts.csv`, cortadas
+  em frases no `.`, `!`, `?`, `;` e na quebra de linha (o `split_sentences`
+  do tokenizador). Cada frase recebe os lemas ativos da própria frase, com as
+  expressões fundidas, como na matriz. Frase sem lema ativo fica fora, e
+  frase de texto idêntico a outra da mesma classe entra uma vez, na primeira
+  ocorrência.
+
+### Fórmulas
+
+Para uma classe com n frases candidatas, `A_i` é o conjunto dos lemas ativos
+distintos da frase i:
+
+- Similaridade: Dice, `S[i, j] = 2 |A_i ∩ A_j| / (|A_i| + |A_j|)` para i
+  diferente de j, com a diagonal zero.
+- Transição: `P[i, j] = S[i, j] / soma_k S[i, k]`. A linha de soma zero
+  (frase sem lema em comum com as outras) vale `1/n` em todas as colunas,
+  inclusive a da própria frase, como no 1.20.1.
+- PageRank: `r_0 = 1/n` e `r_t[j] = 0,15/n + 0,85 soma_i P[i, j] r_(t-1)[i]`,
+  com 30 iterações, sem critério de parada. A soma do PageRank da classe vale
+  1.
+- `sobreposicao` = termos do tema presentes em `A_i` / número de termos do
+  tema.
+- `escore` = `pagerank` + `sobreposicao`.
+
+A ordem é de escore decrescente. O empate exato fica com a frase que vem
+antes na ordem do `uce_texts.csv` e, na mesma UCE, com a de menor posição. A
+soma do PageRank corre frase a frase, na ordem, para que duas frases de mesmos
+lemas empatem bit a bit. Ficam as `--frases` primeiras de cada classe (padrão
+3).
+
+Diferenças em relação ao 1.20.1: lá o PageRank corre sobre as frases do
+corpus inteiro e cada frase recebe os lemas do segmento inteiro, e assim as
+frases do mesmo segmento empatam na similaridade. Aqui o PageRank corre sobre
+as frases da classe e cada frase tem os próprios lemas. Lá a frase sem
+nenhum termo do alvo é descartada. Aqui ela continua candidata, com
+sobreposição 0, e pode entrar no resumo de uma classe pequena, em que o
+PageRank de cada frase é alto. Lá os termos casados saem em ordem
+alfabética, e aqui na ordem do tema. Lá a frase repetida é tirada depois do
+corte, e o alvo pode ficar com menos frases que o pedido. Aqui a repetida sai
+antes do corte. O alvo daqui é a classe da CHD, não o tópico da LDA nem a
+comunidade do mapa temático. A sobreposição não é dividida pelo tamanho da frase, então frase longa tende a
+casar mais termos. O resumo é ponto de partida para a leitura das classes,
+não uma interpretação.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/resumo_classes.csv` | `classe;posicao;uce_id;frase;escore;pagerank;sobreposicao;termos_casados`, classes em ordem crescente e frases em ordem de escore, `posicao` de 1 a `--frases` dentro da classe, números com seis casas, `termos_casados` na ordem do tema unidos por ", ". A frase vai entre aspas quando traz `;` ou aspas. Traz texto do corpus. Fora do Git. |
+| `extras/manifesto_extras_resumo.json` | Manifesto da chamada, com `frases`, sem texto do corpus. |
+
+O console mostra só o caminho e, por classe, as UCEs, as frases candidatas,
+as gravadas e os termos do tema, nunca uma frase, e repete o aviso de que o
+arquivo traz texto do corpus. Sem o `chd/chd_classes.csv` ou o
+`chd/characteristic_terms.csv` (CHD não rodada), sem o `uce_texts.csv`, com
+coluna faltando num dos CSV lidos, com célula não numérica onde se espera
+número (a mensagem traz a coluna e o arquivo, sem o valor) ou com UCE de
+classe sem texto no
+`uce_texts.csv` (CHD de outra preparação, a mensagem traz só a contagem), a
+entrada para com "ERRO: ..." e código 2 antes de reler o dicionário e de
+gravar. Classe sem termo do tema ou sem frase candidata fica fora do arquivo,
+com um `>>> AVISO`. Duas rodadas gravam os mesmos bytes. O `--frases` entra
+só no manifesto desta entrada.
+
+### Conferência
+
+`pagerank`, `sobreposicao` e `escore` de todas as frases são iguais aos do
+laço explícito do R (`r/resumo_reference.R`), com tolerância absoluta de
+1e-10, num fixture sintético de 30 frases já lematizadas em 3 temas, com
+palavras inventadas (`tests/fixtures/resumo`). O número de lemas, os termos
+casados e a ordem são iguais sem tolerância, inclusive nos dois empates
+exatos do fixture e no desempate pela ordem do arquivo, que não é a do
+`uce_id`. O fixture cobre a frase isolada (linha de soma zero), a frase com
+todos os termos, a frase sem termo e o lema repetido na frase. O PageRank de
+duas iterações e um Dice do README do fixture batem com as contas à mão, e o
+PageRank de um tema de 40 frases sorteadas é igual, bit a bit, ao de um laço
+em Python puro.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -1718,7 +1839,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, e `expressoes_candidatas`, com o nome do CSV e do TXT. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, e `resumo`. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o

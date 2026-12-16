@@ -15,6 +15,8 @@ Uso:
         --query termo1,termo2 --top 30 --min-freq 2      (fora do run_all)
     python run_extras.py --prepared OUT_DIR --what expressoes \
         --top 30 --min-freq 2                   (fora do run_all)
+    python run_extras.py --prepared OUT_DIR --what resumo --frases 3
+                                                (requer a Parte 2, fora do run_all)
 """
 
 from __future__ import annotations
@@ -46,11 +48,14 @@ from labiialex_pipeline import (  # noqa: E402
     extras,
     manifesto,
     ngramas_rede,
+    resumo,
 )
+from labiialex_pipeline.corpus import text_tokens  # noqa: E402
 from labiialex_pipeline.corpus_colorido import UceDoCorpus  # noqa: E402
 from labiialex_pipeline.kwic import query_file_stem  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.argtypes import positive_int  # noqa: E402
+from labiialex_pipeline.reinert import CharacteristicTerm  # noqa: E402
 from labiialex_pipeline.preprocess import (  # noqa: E402
     Preprocessor,
     load_preprocessor,
@@ -69,6 +74,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
 #: Subcomandos que carregam o dicionário. Os outros leem só a matriz da preparação.
 LEEM_O_DICIONARIO = (
     "ngrams", "wordtree", "yake", "ngram_net", "associacoes", "expressoes",
+    "resumo",
 )
 #: Com menos de 2 colunas a figura do heatmap fica mais estreita que o título.
 HEATMAP_MIN_COLUMNS = 2
@@ -81,12 +87,15 @@ OPCOES_DA_REDE_NGRAMAS = ("indice", "min_freq")
 OPCOES_DAS_ASSOCIACOES = ("min_freq",)
 #: Opções que só os candidatos a expressão usam, fora do manifesto dos outros.
 OPCOES_DAS_EXPRESSOES = ("min_freq",)
+#: Opções que só o resumo extrativo usa, fora do manifesto dos outros.
+OPCOES_DO_RESUMO = ("frases",)
 #: Opções próprias de cada subcomando. As que aparecem aqui ficam fora do
 #: manifesto dos subcomandos que não as listam.
 OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
     "ngram_net": OPCOES_DA_REDE_NGRAMAS,
     "associacoes": OPCOES_DAS_ASSOCIACOES,
     "expressoes": OPCOES_DAS_EXPRESSOES,
+    "resumo": OPCOES_DO_RESUMO,
 }
 #: Índice padrão da rede de n-gramas: a contagem, que vale para n = 2 e 3.
 INDICE_PADRAO_DA_REDE = "frequencia"
@@ -116,6 +125,14 @@ PREFIXO_DAS_ASSOCIACOES = "associacoes"
 COLOCADOS_NO_CONSOLE = 10
 #: Nome dos arquivos dos candidatos a expressão (CSV, TXT e manifesto).
 NOME_DAS_EXPRESSOES = "expressoes_candidatas"
+#: CSV do resumo extrativo por classe, na pasta ``extras``.
+ARQUIVO_DO_RESUMO = "resumo_classes.csv"
+#: Arquivos da CHD e da preparação que o resumo lê.
+ARQUIVO_DAS_CLASSES = "chd_classes.csv"
+ARQUIVO_DOS_TERMOS = "characteristic_terms.csv"
+ARQUIVO_DOS_TEXTOS = "uce_texts.csv"
+#: Colunas do ``chd/characteristic_terms.csv`` que o resumo lê.
+COLUNAS_DOS_TERMOS = ("classe", "forma", "qui2", "sinal", "n_classe", "n_total")
 
 
 def _load(prepared: Path):
@@ -674,6 +691,151 @@ def do_expressoes(
           "usá-la no --expressions.")
 
 
+def _numero(
+    linha: dict[str, str], coluna: str, caminho: Path,
+    tipo: type[int] | type[float] = int,
+) -> int | float:
+    """Converte uma célula de CSV em número.
+
+    Args:
+        linha: registro lido por ``_ler_tabela``.
+        coluna: coluna da célula.
+        caminho: arquivo de onde a linha veio, para a mensagem.
+        tipo: ``int`` ou ``float``.
+
+    Returns:
+        O valor convertido.
+
+    Raises:
+        CorpusImportError: a célula não é número. A mensagem dá a coluna e o
+            arquivo, sem o valor da célula.
+    """
+    try:
+        return tipo(linha[coluna])
+    except (TypeError, ValueError) as erro:
+        raise CorpusImportError(
+            f"valor não numérico na coluna {coluna} de {caminho}") from erro
+
+
+def _ler_insumos_do_resumo(
+    prepared: Path,
+) -> tuple[dict[int, list[tuple[str, str]]], dict[int, list[str]]]:
+    """Lê da pasta preparada as UCEs e os termos de cada classe da CHD.
+
+    Args:
+        prepared: pasta preparada, com a CHD feita.
+
+    Returns:
+        (``uce_id``, texto) das UCEs de cada classe maior que 0, na ordem do
+        ``uce_texts.csv``, e os termos do tema de cada classe
+        (``resumo.termos_do_tema``). Classe sem forma positiva que entre no
+        rótulo fica com a lista vazia.
+
+    Raises:
+        ChdError: sem o ``chd/chd_classes.csv`` ou o
+            ``chd/characteristic_terms.csv``.
+        CorpusImportError: sem o ``uce_texts.csv``, com coluna faltando, com
+            célula não numérica onde se espera número ou com UCE de classe
+            sem texto. A mensagem dá só a contagem, a coluna ou o arquivo.
+    """
+    chd = prepared / "chd"
+    for nome in (ARQUIVO_DAS_CLASSES, ARQUIVO_DOS_TERMOS):
+        if not (chd / nome).is_file():
+            raise ChdError(f"o resumo requer a Parte 2 (run_chd.py): "
+                           f"falta {chd / nome}")
+    textos = prepared / ARQUIVO_DOS_TEXTOS
+    if not textos.is_file():
+        raise CorpusImportError(f"o resumo requer a preparação: falta {textos}")
+    caminho_classes = chd / ARQUIVO_DAS_CLASSES
+    classes = {
+        linha["uce_id"]: int(_numero(linha, COLUNA_DA_CLASSE, caminho_classes))
+        for linha in _ler_tabela(caminho_classes, ("uce_id", COLUNA_DA_CLASSE))
+    }
+    linhas_textos = _ler_tabela(textos, ("uce_id", "texto"))
+    com_texto = {linha["uce_id"] for linha in linhas_textos}
+    sem_texto = sum(c > 0 and u not in com_texto for u, c in classes.items())
+    if sem_texto:
+        raise CorpusImportError(
+            f"{sem_texto} UCEs das classes do chd/{ARQUIVO_DAS_CLASSES} sem "
+            f"texto no {ARQUIVO_DOS_TEXTOS}. A CHD pode ser de outra preparação.")
+    uces: dict[int, list[tuple[str, str]]] = {
+        c: [] for c in sorted(set(classes.values())) if c > 0}
+    for linha in linhas_textos:
+        classe = classes.get(linha["uce_id"], 0)
+        if classe > 0:
+            uces[classe].append((linha["uce_id"], linha["texto"]))
+    caracteristicos: dict[int, list[CharacteristicTerm]] = {}
+    caminho_termos = chd / ARQUIVO_DOS_TERMOS
+    for linha in _ler_tabela(caminho_termos, COLUNAS_DOS_TERMOS):
+        caracteristicos.setdefault(
+            int(_numero(linha, "classe", caminho_termos)), []).append(
+            CharacteristicTerm(
+                form=linha["forma"],
+                chi2=float(_numero(linha, "qui2", caminho_termos, float)),
+                sign=linha["sinal"],
+                n_in_class=int(_numero(linha, "n_classe", caminho_termos)),
+                n_total=int(_numero(linha, "n_total", caminho_termos))))
+    termos = {c: resumo.termos_do_tema(caracteristicos.get(c, [])) for c in uces}
+    return uces, termos
+
+
+def do_resumo(prepared: Path, out_dir: Path, n_frases: int) -> None:
+    """Grava as frases representativas de cada classe da CHD.
+
+    Lê os CSV da CHD e o ``uce_texts.csv`` antes do dicionário: sem a CHD,
+    nada é relido nem gravado. O dicionário e o corpus entram só para os
+    lemas ativos de cada frase, com o estado do lema da preparação (RN-11).
+    Tudo é calculado antes de criar a pasta ``extras``. O console mostra o
+    caminho e as contagens, nunca uma frase.
+
+    Args:
+        prepared: pasta preparada, com a CHD feita.
+        out_dir: pasta ``extras``.
+        n_frases: frases gravadas por classe.
+
+    Raises:
+        ChdError: sem a CHD.
+        CorpusImportError: preparação incompleta ou de outra CHD.
+        ConfigError: ``n_frases`` menor que 1.
+    """
+    uces, termos = _ler_insumos_do_resumo(prepared)
+    _, processor, _ = _load(prepared)
+
+    def _lematizar(frase: str) -> list[str]:
+        return [processor.lemma(t) for t in text_tokens(frase, processor)
+                if processor.is_active(t)]
+
+    blocos, contagens, avisos = [], [], []
+    for classe, uces_da_classe in uces.items():
+        if not termos[classe]:
+            avisos.append(f"classe {classe} sem termo do tema (forma positiva "
+                          "que entre no rótulo); a classe ficou fora do resumo.")
+            continue
+        candidatas = resumo.montar_candidatas(uces_da_classe, _lematizar)
+        if not candidatas:
+            avisos.append(f"classe {classe} sem frase candidata (frase com lema "
+                          "ativo); a classe ficou fora do resumo.")
+            continue
+        escolhidas = resumo.selecionar_frases(
+            resumo.pontuar_frases(candidatas, termos[classe]), n_frases)
+        blocos.append((classe, escolhidas))
+        contagens.append(f"  classe {classe}: {len(uces_da_classe)} UCEs, "
+                         f"{len(candidatas)} frases candidatas, "
+                         f"{len(escolhidas)} gravadas, "
+                         f"{len(termos[classe])} termos do tema")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    caminho = out_dir / ARQUIVO_DO_RESUMO
+    caminho.write_text(resumo.texto_do_csv(blocos), encoding="utf-8", newline="\n")
+    print(f"Resumo extrativo por classe -> {caminho} (até {n_frases} frases "
+          "por classe)")
+    for linha in contagens:
+        print(linha)
+    for aviso in avisos:
+        print(f">>> AVISO: {aviso}")
+    print(f">>> AVISO: o {ARQUIVO_DO_RESUMO} contém o texto do corpus. "
+          "Não o versione nem o compartilhe.")
+
+
 def _variante(args: argparse.Namespace) -> str:
     """Nomeia a chamada do extras, para o manifesto não sobrescrever outro.
 
@@ -703,7 +865,7 @@ def main() -> int:
     p.add_argument("--what", required=True,
                    choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
                             "ngram_net", "corpus_colorido", "associacoes",
-                            "expressoes"])
+                            "expressoes", "resumo"])
     p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
     p.add_argument("--query", default="",
                    help="palavra-chave (wordtree); de 1 a 6 termos separados "
@@ -722,6 +884,9 @@ def main() -> int:
                    help="frequência mínima do n-grama na rede (ngram_net); "
                         "mínimo de UCEs do colocado (associacoes); "
                         "frequência mínima do candidato (expressoes)")
+    p.add_argument("--frases", type=positive_int,
+                   default=resumo.FRASES_POR_CLASSE_PADRAO,
+                   help="frases gravadas por classe (resumo)")
     args = p.parse_args()
 
     try:
@@ -800,6 +965,10 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         # calcula tudo antes de criar a pasta: com erro, nada é gravado
         return 0, do_associacoes(prepared, out_dir, args.query, args.top,
                                  args.min_freq)
+    if args.what == "resumo":
+        # lê a CHD antes do dicionário e calcula antes de criar a pasta
+        do_resumo(prepared, out_dir, args.frases)
+        return 0, [_variante(args)]
     if args.what == "expressoes":
         # relê o corpus e calcula antes de criar a pasta
         info, processor, ucis = _load(prepared)
