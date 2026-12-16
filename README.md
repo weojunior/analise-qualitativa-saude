@@ -1497,8 +1497,8 @@ quebra em pontuação e número e o marcador `anonmae`.
 $PY run_labbe.py --prepared output/MEU --by grupo
 ```
 
-O `run_labbe.py` soma a matriz binária UCE x formas por grupo (variável do metadata,
-que sem `--by` é `grupo` ou a primeira disponível) e calcula a distância
+O `run_labbe.py` soma a matriz binária UCE x formas por grupo (variável do
+metadata, que sem `--by` é `grupo` ou a primeira disponível) e calcula a distância
 intertextual de Labbé entre cada par de grupos. Grava em `labbe/` a tabela
 forma x grupo (`_labbe_table.csv`), a matriz simétrica com diagonal zero
 (`labbe_distance.csv`, separador `;`), o heatmap e, com três grupos ou mais, o
@@ -1518,7 +1518,7 @@ O cabeçalho do `distance-labbe.R` traz o aviso `NEED TEST` do autor: o próprio
 autor marcou o script como não testado. Os limiares do numerador e do
 denominador são diferentes. Uma forma comum com valor reescalado entre 0 e 1
 entra no numerador e fica fora do denominador. O port mantém esses limiares
-como no script oficial, sem ajuste, à espera da decisão do Dr. Wilson.
+como no script oficial, sem ajuste, por decisão do Dr. Wilson de 14/12/2026.
 
 A versão 1.0.9 do IRaMuTeQ, de onde vinham os Rscripts usados até aqui, difere
 da 0.8a7 na linha 32 do script: usa `>1` no lugar de `>=1` na soma do
@@ -1538,7 +1538,7 @@ R com 15 algarismos significativos, a maior diferença é 4,4e-16.
 
 Lida em 15/12/2026. A definição seguida é a fórmula (3) de Labbé e Labbé
 (2003), na versão publicada em acesso aberto: Labbé C, Labbé D. La distance
-intertextuelle. Corpus. 2003;(2), parágrafos 11 a 18 e 24,
+intertextuelle. Corpus. 2003;2, parágrafos 11 a 18 e 24,
 https://doi.org/10.4000/corpus.31. O texto menor A tem N_a ocorrências, o
 maior B tem N_b, U = N_a / N_b e a frequência esperada em A de um vocábulo de
 B é E = F_b × U. O cálculo cobre o vocabulário de A e os vocábulos de B com
@@ -1552,11 +1552,12 @@ denominador estão no texto publicado. O `>=1` da 0.8a7 é o do texto publicado,
 e a 1.0.9, com `>1`, diverge dele. A fórmula não arredonda as frequências
 esperadas, e o índice fica entre 0 e 1.
 
-Outros textos dos autores trazem outro denominador: a versão preliminar em
+Outros textos dos autores trazem outra fórmula: a versão preliminar em
 francês de Labbé C, Labbé D. Inter-textual distance and authorship
 attribution: Corneille and Molière. J Quant Linguist. 2001;8(3):213-231,
-https://doi.org/10.1076/jqul.8.3.213.4100 (depósito no HAL, páginas 6 e 7),
-e o 2N_a de Labbé C, Labbé D. A tool for literary studies: intertextual
+https://doi.org/10.1076/jqul.8.3.213.4100 (depósito no HAL, páginas 6 e 7
+da numeração impressa), com outro denominador, e o denominador 2N_a, sem o
+piso E >= 1, de Labbé C, Labbé D. A tool for literary studies: intertextual
 distance and tree classification. Lit Linguist Comput. 2006;21(3):311-326,
 https://doi.org/10.1093/llc/fqi063, e de Labbé D. Experiments on authorship
 attribution by intertextual distance in English. J Quant Linguist.
@@ -1570,14 +1571,19 @@ Divergências encontradas, sem mudança de código nesta conferência:
    `corpus.py` da 0.8a7) contam ocorrências. O `run_labbe.py` soma a
    `dtm.csv`, que é binária, e cada célula conta as UCEs do grupo em que a
    forma aparece. Uma forma repetida na mesma UCE conta uma vez. No
-   `corpus_synth`, com ocorrências, as três distâncias sobem de 0,088 a 0,103.
-2. Corte de 0,5. Os autores eliminam do cálculo as contribuições abaixo de 0,5
-   (2003, parágrafo 24). O IRaMuTeQ e o pipeline não aplicam o corte. No
-   `corpus_synth` o efeito é de no máximo 0,002.
-3. Condições de uso. Os autores pedem texto menor com mais de 1.000 palavras,
-   razão de tamanhos de até 10 e texto lematizado. O pipeline não avisa quando
-   um grupo fica fora dessas condições. No pipeline, N_a é a soma das formas
-   ativas da tabela, menor que a extensão do texto.
+   `corpus_synth`, com grupos por `tema`, as três distâncias aumentam entre
+   0,088 e 0,103 com ocorrências (de 0,59 a 0,61 para 0,68 a 0,70).
+2. Corte de 0,5. Os autores eliminam os resultados abaixo de 0,5 (2003,
+   parágrafo 24). A versão preliminar de 2001 (página 8 da numeração impressa)
+   restringe o corte às diferenças por vocábulo no numerador. O IRaMuTeQ e o
+   pipeline não aplicam o corte. No `corpus_synth` o efeito é de no máximo
+   0,002.
+3. Condições de uso. Os autores pedem texto menor com mais de 1.000 palavras e
+   razão de tamanhos de até 10 (2003, parágrafo 24) e texto lematizado (2003,
+   parágrafo 58). O pipeline não avisa quando um grupo fica fora dessas
+   condições. No `corpus_synth`, cada grupo tem menos de 700 ocorrências. No
+   pipeline, N_a é a soma das formas ativas da tabela, menor que a extensão do
+   texto.
 
 A correção da tabela de entrada e o aviso de tamanho são decisões do Dr.
 Wilson.
