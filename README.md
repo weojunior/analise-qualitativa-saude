@@ -703,7 +703,10 @@ O arquivo usa `;`, ponto decimal e UTF-8, com as colunas
 `perfil` ou `antiperfil`. As classes vêm em ordem crescente e, em cada uma, as
 linhas de perfil antes das de antiperfil. O `percentual` é `n_classe / n_total
 x 100` arredondado em 2 casas, o `qui2` é assinado e arredondado em 3 casas, os
-dois gravados como o R os escreve (`74.07`, `100`, `-28.06`). O `p_valor` é o
+dois pelo algoritmo do `round` do R 4.x e gravados como o R os escreve
+(`74.07`, `100`, `-28.06`). O `round` do Python daria outro valor quando o
+número fica a menos de um ulp da meia unidade (o qui2 `4.7774999999999999`
+sai 4,778 no R e sairia 4,777 no Python). O `p_valor` é o
 do qui-quadrado com 1 grau de liberdade, sem arredondar. Sem divisão da CHD, o
 arquivo sai só com o cabeçalho. Sem o `forms.csv` na pasta da Parte 1, o
 empate usa o número de UCEs com a forma, e o console avisa. Forma da matriz
@@ -711,8 +714,9 @@ sem frequência no `forms.csv` para a etapa com erro.
 
 Os valores são iguais aos do R, com tolerância de 1e-10 no qui-quadrado e no
 percentual sem arredondar e no p-valor (relativa), e iguais sem tolerância nas
-colunas arredondadas, na ordem das linhas e no conjunto de formas, em dois
-fixtures (`tests/fixtures/chd_perfil_oficial`, R 4.4.3). O
+colunas arredondadas, na ordem das linhas e no conjunto de formas, em três
+fixtures (`tests/fixtures/chd_perfil_oficial`, R 4.4.3), um deles com um
+empate que só o `round` do R produz. O
 `characteristic_terms.csv`, com corte 3,84, o rótulo e o `report.html` não
 mudam.
 
@@ -1900,7 +1904,7 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
 - Perfil oficial das classes (`chd/perfil_oficial.csv`, corte 2): linhas, ordem,
   colunas arredondadas e conjunto de formas iguais aos do `new.build.prof` do
   IRaMuTeQ 0.8a7, e qui-quadrado, percentual e p-valor sem arredondar a 1e-10,
-  em 565 linhas de dois fixtures (`tests/fixtures/chd_perfil_oficial`).
+  em 569 linhas de três fixtures (`tests/fixtures/chd_perfil_oficial`).
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.

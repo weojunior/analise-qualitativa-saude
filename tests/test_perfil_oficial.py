@@ -24,8 +24,9 @@ from labiialex_pipeline.errors import ChdError
 
 #: Fixture do perfil oficial gerado pelo ``r/chd_perfil_oficial_reference.R``.
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "chd_perfil_oficial"
-#: Os dois casos do fixture: o pequeno, feito à mão, e o aleatório de semente fixa.
-CASOS = ("pequeno", "aleatorio")
+#: Os casos do fixture: o pequeno, feito à mão, o aleatório de semente fixa e o
+#: quase empate, em que o ``round`` do R e o do Python divergem.
+CASOS = ("pequeno", "aleatorio", "quase_empate")
 #: Tolerância dos valores sem arredondar (o R grava 17 algarismos).
 TOLERANCIA = 1e-10
 #: Colunas inteiras e de texto, comparadas com igualdade exata.
@@ -287,3 +288,50 @@ def test_ordem_oficial_decide_o_empate_do_perfil_pela_frequencia() -> None:
     for classe in range(1, n_classes + 1):
         nomes = [lin.forma for lin in linhas if lin.classe == classe]
         assert nomes.index("dieta") < nomes.index("dor")
+
+
+@pytest.mark.parametrize(("valor", "casas", "esperado"), [
+    # 13 de 4000: o R dá 0,32 e o round do Python, 0,33
+    ((13 / 4000) * 100, 2, 0.32),
+    # 4.7774999999999999: o R dá 4,778 e o round do Python, 4,777
+    (4.7774999999999999, 3, 4.778),
+    (-4.7774999999999999, 3, -4.778),
+    # 36.3825: o R vai ao par (36,382) e o round do Python, a 36,383
+    (36.3825, 3, 36.382),
+    (20.047499999999999, 3, 20.048),
+    (-20.047500000000003, 3, -20.048),
+    (74.074074074074076, 2, 74.07),
+    (10.606060606060606, 2, 10.61),
+    (0.0, 2, 0.0),
+    (100.0, 2, 100.0),
+])
+def test_arredondar_como_r_igual_ao_round_do_r_4(
+    valor: float, casas: int, esperado: float,
+) -> None:
+    """RN-31 mesmo resultado do round do R 4.4.3, inclusive nos quase empates."""
+    # Act
+    resultado = perfil_oficial.arredondar_como_r(valor, casas)
+
+    # Assert: esperado conferido com round(valor, casas) no R 4.4.3
+    assert resultado == esperado
+
+
+def test_calcular_perfil_oficial_quase_empate_de_39_uces_igual_ao_r() -> None:
+    """RN-31 qui2 exato 4,7775 sai 4,778, como a new.build.prof devolve."""
+    # Arrange: classe 1 com 7 UCEs, todas com a forma; classe 2 com 32 UCEs,
+    # 18 com a forma. A new.build.prof do chdfunct.R (R 4.4.3) devolve
+    # 7;25;28;4.778 na classe 1 e 18;25;72;-4.778 na classe 2.
+    matriz = np.array([[1]] * 7 + [[1]] * 18 + [[0]] * 14)
+    classes = np.array([1] * 7 + [2] * 32)
+
+    # Act
+    linhas = perfil_oficial.calcular_perfil_oficial(
+        matriz, ["f"], classes, 2, ordem=["f"])
+
+    # Assert
+    assert [(lin.classe, lin.tipo, lin.n_classe, lin.n_total, lin.percentual,
+             lin.qui2) for lin in linhas] == [
+        (1, "perfil", 7, 25, 28.0, 4.778),
+        (2, "antiperfil", 18, 25, 72.0, -4.778),
+    ]
+    assert linhas[0].p_valor == pytest.approx(0.02883395, rel=1e-6)

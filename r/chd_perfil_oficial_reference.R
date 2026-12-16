@@ -2,7 +2,8 @@
 # Referencia do perfil oficial das classes da CHD: o que o new.build.prof do
 # IRaMuTeQ 0.8a7 devolve com lim = 2, depois do filtro de 3 UCEs (brief extra 2).
 #
-# Para cada subpasta de tests/fixtures/chd_perfil_oficial (pequeno e aleatorio),
+# Para cada subpasta de tests/fixtures/chd_perfil_oficial (pequeno, aleatorio e
+# quase_empate),
 # le matriz.csv (UCE x forma, binaria, separador ";") e particao.csv
 # (uce_id;classe, com 0 para a UCE fora da classificacao) e grava
 # perfil_oficial_r.csv.
@@ -34,7 +35,7 @@
 # meia unidade da casa arredondada.
 
 # ---- Constantes ----
-SUBPASTAS <- c("pequeno", "aleatorio")
+SUBPASTAS <- c("pequeno", "aleatorio", "quase_empate")
 ARQ_MATRIZ <- "matriz.csv"
 ARQ_PARTICAO <- "particao.csv"
 ARQ_SAIDA <- "perfil_oficial_r.csv"

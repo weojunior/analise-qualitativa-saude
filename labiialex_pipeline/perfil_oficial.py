@@ -12,8 +12,9 @@ Transcreve a ``new.build.prof`` do ``Rscripts/chdfunct.R`` do IRaMuTeQ 0.8a7
    vira 0 na soma inteira, e o sinal é ``+`` só quando a contagem observada na
    classe passa estritamente da esperada.
 4. Perfil: qui-quadrado assinado acima de ``lim``. Antiperfil: abaixo de
-   ``-lim``. O percentual é arredondado em 2 casas e o qui-quadrado em 3, e o
-   p-valor ``pchisq(|qui2|, 1, lower.tail = FALSE)`` sai sem arredondar.
+   ``-lim``. O percentual é arredondado em 2 casas e o qui-quadrado em 3 pelo
+   algoritmo do ``round`` do R 4.x (``arredondar_como_r``), e o p-valor
+   ``pchisq(|qui2|, 1, lower.tail = FALSE)`` sai sem arredondar.
 5. O perfil vai por qui-quadrado arredondado decrescente e o antiperfil por
    qui-quadrado arredondado crescente, com o empate na ordem das linhas de
    ``x`` (``order`` do R é estável).
@@ -30,6 +31,7 @@ limiar 3,84 do ``reinert.py`` não mudam.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -60,6 +62,11 @@ COLUNAS_PERFIL_OFICIAL: tuple[str, ...] = (
     "classe", "tipo", "n_classe", "n_total", "percentual", "qui2", "forma",
     "p_valor",
 )
+#: Algarismos significativos do double (``DBL_DIG``): acima deles, o ``round``
+#: do R devolve o valor sem mudar.
+DIGITOS_DOUBLE: int = 15
+#: Base decimal do arredondamento.
+BASE_DECIMAL: float = 10.0
 #: Formato dos valores arredondados: o menor texto que volta ao mesmo número,
 #: como o ``sprintf("%.15g")`` do R (``74.07``, ``100``, ``-28.06``).
 FORMATO_ARREDONDADO: str = ".15g"
@@ -103,6 +110,42 @@ def ordenar_formas_oficial(frequencias: Mapping[str, int]) -> list[str]:
     pares = sorted(((freq, forma) for forma, freq in frequencias.items()),
                    reverse=True)
     return [forma for _, forma in pares]
+
+
+def arredondar_como_r(valor: float, casas: int) -> float:
+    """Arredonda como o ``round(valor, casas)`` do R 4.x (``fround.c``).
+
+    O R escolhe, entre os dois decimais vizinhos de ``casas`` casas, o mais
+    perto do ``valor`` em aritmética de ponto flutuante e, na distância igual,
+    o de último dígito par. O ``round`` do Python arredonda pelo valor binário
+    exato e diverge do R quando ``valor x 10^casas`` fica a menos de um ulp da
+    meia unidade (``4.7774999999999999`` dá 4,778 no R e 4,777 no Python).
+
+    Args:
+        valor: número a arredondar, finito.
+        casas: casas decimais, de 1 em diante.
+
+    Returns:
+        O valor arredondado, igual ao do R.
+    """
+    if valor == 0 or not math.isfinite(valor):
+        return valor
+    if valor < 0:
+        return -arredondar_como_r(-valor, casas)
+    expoente_binario = math.frexp(valor)[1] - 1          # logb(x) do C
+    if casas + (expoente_binario + 0.5) * math.log10(2.0) > DIGITOS_DOUBLE:
+        return valor
+    potencia = BASE_DECIMAL ** casas
+    escalado = potencia * valor
+    piso = math.floor(escalado)
+    abaixo = piso / potencia
+    acima = math.ceil(escalado) / potencia
+    distancia_acima = acima - valor
+    distancia_abaixo = valor - abaixo
+    if distancia_acima < distancia_abaixo or (
+            distancia_acima == distancia_abaixo and piso % 2 == 1):
+        return acima
+    return abaixo
 
 
 def calcular_perfil_oficial(
@@ -219,8 +262,8 @@ def _perfil_da_classe(
     def linha(i: int, tipo: str) -> LinhaPerfil:
         return LinhaPerfil(
             classe=classe, tipo=tipo, n_classe=int(obs1[i]), n_total=int(rs[i]),
-            percentual=round(float(percentual[i]), CASAS_PERCENTUAL),
-            qui2=round(float(assinado[i]), CASAS_QUI2), forma=nomes[i],
+            percentual=arredondar_como_r(float(percentual[i]), CASAS_PERCENTUAL),
+            qui2=arredondar_como_r(float(assinado[i]), CASAS_QUI2), forma=nomes[i],
             p_valor=float(distribuicao_qui2.sf(abs(assinado[i]), GRAUS_LIBERDADE)),
             qui2_exato=float(assinado[i]), percentual_exato=float(percentual[i]),
         )

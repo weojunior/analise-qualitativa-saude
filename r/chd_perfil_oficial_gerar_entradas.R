@@ -3,7 +3,9 @@
 # (UCE x forma, binaria, separador ";") e particao.csv (uce_id;classe, com 0 para
 # a UCE fora da classificacao), em duas pastas:
 #   pequeno/   entradas desenhadas a mao, para exercitar cada caso-limite;
-#   aleatorio/ entradas maiores e aleatorias, com semente fixa.
+#   aleatorio/ entradas maiores e aleatorias, com semente fixa;
+#   quase_empate/ duas formas cujo qui2 fica a menos de um ulp da meia unidade
+#              da 3a casa, onde o round do R 4.x e o do Python divergem.
 # Tudo e' inventado: formas genericas de saude, nenhum texto de corpus real.
 #
 # Uso: Rscript r/chd_perfil_oficial_gerar_entradas.R [<pasta_raiz_do_fixture>]
@@ -17,6 +19,16 @@ N_CLASSE0_PEQUENO <- 6L
 TAMANHOS_ALEATORIO <- c(70L, 55L, 45L, 40L, 30L)
 N_CLASSE0_ALEATORIO <- 30L
 N_FORMAS_ALEATORIO <- 220L
+# quase_empate: classes 1 e 2 com 24 e 75 UCEs (nst 99). Por forma, as UCEs
+# com a forma em cada classe. pressão (7, 59) da qui2 -20,0475 na classe 1
+# (double 20.047499999999999) e glicemia (10, 65) da -20.047500000000003: o
+# round do R da -20,048 nas duas (empate, fica a ordem das colunas), e o do
+# Python da -20,047 na primeira. Na classe 2, o mesmo com sinal +.
+TAMANHOS_QUASE_EMPATE <- c(24L, 75L)
+ESPECIFICACAO_QUASE_EMPATE <- list(
+    list("pressão",  7, 59),
+    list("glicemia", 10, 65)
+)
 
 # Cada forma do fixture pequeno: nome, UCEs em cada classe 1..3 e na classe 0.
 # A ordem das linhas e' a ordem das colunas de matriz.csv, de proposito fora
@@ -125,6 +137,21 @@ gerar_aleatorio <- function(pasta) {
     gravar_entradas(pasta, matriz[, ordem], classes)
 }
 
+gerar_quase_empate <- function(pasta) {
+    classes <- rep(c(1L, 2L), times = TAMANHOS_QUASE_EMPATE)
+    inicio <- c(0L, TAMANHOS_QUASE_EMPATE[[1]])
+    formas <- vapply(ESPECIFICACAO_QUASE_EMPATE, `[[`, character(1), 1)
+    matriz <- matrix(0L, nrow = length(classes), ncol = length(formas),
+                     dimnames = list(NULL, formas))
+    for (j in seq_along(ESPECIFICACAO_QUASE_EMPATE)) {
+        for (b in 1:2) {
+            quantas <- as.integer(ESPECIFICACAO_QUASE_EMPATE[[j]][[b + 1]])
+            matriz[inicio[[b]] + seq_len(quantas), j] <- 1L
+        }
+    }
+    gravar_entradas(pasta, matriz, classes)
+}
+
 args <- commandArgs(trailingOnly = TRUE)
 raiz <- if (length(args) >= 1) {
     args[[1]]
@@ -133,5 +160,6 @@ raiz <- if (length(args) >= 1) {
 }
 gerar_pequeno(file.path(raiz, "pequeno"))
 gerar_aleatorio(file.path(raiz, "aleatorio"))
+gerar_quase_empate(file.path(raiz, "quase_empate"))
 cat(sprintf("Entradas gravadas em %s\n", raiz))
 cat("CHD_PERFIL_OFICIAL_ENTRADAS_OK\n")
