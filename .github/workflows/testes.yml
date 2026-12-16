@@ -2,7 +2,8 @@
 # aqui e rodam no referencia-r.yml. Os que pedem o dicionário real
 # (LABIIALEX_DICT) também são pulados, porque o dicionário não vem no
 # repositório.
-# Os testes do igraph rodam aqui, com a versão exata do requirements.txt.
+# Os testes do igraph rodam aqui, com a versão exata citada no
+# requirements.txt e no doctor (IGRAPH_TESTED_VERSION).
 #
 # Cada ação de terceiros fica fixada pelo SHA do commit, com a versão ao lado.
 # Para atualizar, conferir a release nova e trocar o SHA e o comentário.
@@ -43,9 +44,10 @@ jobs:
       # Os leitores opcionais de .odt, .xlsx e .pdf entram para que os testes do
       # readers.py rodem aqui, nas versões em que foram escritos. O igraph
       # opcional entra para que os testes de comunidades da similitude (Louvain
-      # e edge betweenness) não sejam pulados. A versão é a exata do
-      # requirements.txt, porque com outra as comunidades podem mudar mesmo
-      # com a semente fixa.
+      # e edge betweenness) não sejam pulados. A versão é a exata citada no
+      # requirements.txt (pino comentado) e no doctor (IGRAPH_TESTED_VERSION),
+      # porque com outra as comunidades podem mudar mesmo com a semente fixa.
+      # O test_doctor.py confere que esta linha acompanha o doctor.
       - name: Instalar as dependências
         run: >-
           python -m pip install -r requirements.txt pytest==9.0.3
