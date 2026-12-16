@@ -120,6 +120,11 @@ SCRIPTS_FORA = {
     "chd_reference.R": "depende dos Rscripts do IRaMuTeQ, não redistribuídos",
     "chd_perfil_reference.R": (
         "depende do chdfunct.R do IRaMuTeQ, não redistribuído"),
+    "chd_perfil_oficial_reference.R": (
+        "depende do chdfunct.R do IRaMuTeQ, não redistribuído"),
+    "chd_perfil_oficial_gerar_entradas.R": (
+        "gera as entradas congeladas do fixture do perfil oficial; a saída "
+        "de referência depende do chdfunct.R, não redistribuído"),
     "labbe_reference.R": (
         "depende do distance-labbe.R do IRaMuTeQ, não redistribuído"),
     "afc_reference.R": "conferido pelo tests/test_r_reference.py",
