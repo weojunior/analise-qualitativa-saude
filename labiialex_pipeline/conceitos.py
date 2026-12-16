@@ -284,6 +284,9 @@ def contar_janelas(n: int, janela: int) -> int:
 def validar_janela(janela: int) -> None:
     """Confere o tamanho da janela.
 
+    Args:
+        janela: tamanho da janela, em lemas.
+
     Raises:
         ConfigError: janela menor que ``JANELA_MINIMA``.
     """
@@ -340,7 +343,15 @@ def analisar_conceitos(
 # ----------------------------------------------------------------- saídas
 
 def texto_da_frequencia(rede: RedeDeConceitos) -> str:
-    """Texto do ``conceitos_frequencia.csv``, com o cabeçalho e LF."""
+    """Texto do ``conceitos_frequencia.csv``, com o cabeçalho e LF.
+
+    Args:
+        rede: resultado de ``analisar_conceitos``.
+
+    Returns:
+        O cabeçalho ``COLUNAS_DA_FREQUENCIA`` e uma linha por conceito, na
+        ordem de ``rede.frequencias``, cada linha terminada em ``\\n``.
+    """
     linhas = [SEPARADOR_DA_SAIDA.join(COLUNAS_DA_FREQUENCIA)]
     linhas += [SEPARADOR_DA_SAIDA.join(
         (f.conceito, str(f.n_termos), str(f.ocorrencias), str(f.n_uce)))
@@ -349,7 +360,16 @@ def texto_da_frequencia(rede: RedeDeConceitos) -> str:
 
 
 def texto_das_arestas(rede: RedeDeConceitos) -> str:
-    """Texto do ``conceitos_arestas.csv``, com o cabeçalho e LF."""
+    """Texto do ``conceitos_arestas.csv``, com o cabeçalho e LF.
+
+    Args:
+        rede: resultado de ``analisar_conceitos``.
+
+    Returns:
+        O cabeçalho ``COLUNAS_DAS_ARESTAS`` e uma linha por par, na ordem de
+        ``rede.arestas``, cada linha terminada em ``\\n``. Sem par, só o
+        cabeçalho.
+    """
     linhas = [SEPARADOR_DA_SAIDA.join(COLUNAS_DAS_ARESTAS)]
     linhas += [SEPARADOR_DA_SAIDA.join((a.conceito_a, a.conceito_b, str(a.janelas)))
                for a in rede.arestas]
