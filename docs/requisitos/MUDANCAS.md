@@ -4,7 +4,7 @@ Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.m
 
 ## v1.27, 2026-12-16
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-6: mapa temático (diagrama estratégico), conferido contra o laço explícito do R.
-Criados: RN-36 (mapa temático). Alterados: RNF-01 (o Louvain do mapa temático repete e não depende da ordem), RNF-08 (erros do mapa temático), RN-34 (o `min_cooc` entra também no manifesto do mapa temático, que usa `--top 120`). Substituídos: nenhum.
+Criados: RN-36 (mapa temático). Alterados: RNF-01 (o Louvain do mapa temático repete e não depende da ordem), RNF-08 (erros do mapa temático), RN-34 (o `min_cooc` entra também no manifesto do mapa temático, que usa `--top 120`), RN-33 (o padrão do `--top` fora do keyness passa a ser dito por subcomando: 200 no PPMI, 120 no mapa temático e 30 nos outros, correção de texto sem mudança de comportamento). Substituídos: nenhum.
 Impacto:
 - Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
 - Estados: nenhum.
