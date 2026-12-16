@@ -1640,8 +1640,14 @@ def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> None:
     Raises:
         CorpusImportError: LDA ausente ou ilegível, ou preparação incompleta.
         MatrixError: LDA degenerada ou de outra rodada.
+        ConfigError: o caminho do arquivo de frases é uma pasta.
     """
     phi, theta, tokens, nivel = _ler_insumos_do_mapa(prepared)
+    frases = out_dir / ARQUIVO_DAS_FRASES_DO_MAPA
+    if frases.exists() and not frases.is_file():
+        raise ConfigError(
+            f"{frases} existe e não é um arquivo; remova ou renomeie antes de "
+            "rodar o mapa")
     mapa = lda_mapa.calcular_mapa(phi, theta, tokens)
     com_frases = nivel == NIVEL_DAS_FRASES
     blocos, contagens, avisos = (
@@ -1654,7 +1660,6 @@ def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> None:
     (out_dir / ARQUIVO_DAS_DISTANCIAS_DO_MAPA).write_text(
         lda_mapa.texto_das_distancias(mapa), encoding="utf-8", newline="\n")
     _desenhar_mapa_topicos(mapa, out_dir / FIGURA_DO_MAPA)
-    frases = out_dir / ARQUIVO_DAS_FRASES_DO_MAPA
     apagou_frases = False
     if com_frases:
         frases.write_text(lda_mapa.texto_das_frases(blocos), encoding="utf-8",

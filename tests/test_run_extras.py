@@ -4163,6 +4163,31 @@ def test_main_mapa_topicos_at_uci_level_warns_only_when_it_removes_old_sentences
     assert all(CSV_DAS_FRASES_DO_MAPA in linha for linha in avisos)
 
 
+@pytest.mark.parametrize("nivel", ["uce", "uci"])
+def test_main_mapa_topicos_with_sentences_path_that_is_a_dir_returns_2(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], nivel: str,
+) -> None:
+    """RNF-08 O caminho das frases ocupado por uma pasta para antes de gravar."""
+    # Arrange
+    if nivel == "uci":
+        _rodar_lda(com_lda, nivel="uci")
+    (com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA).mkdir(parents=True)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "Traceback" not in erro
+    assert CSV_DAS_FRASES_DO_MAPA in erro
+    assert sorted(p.name for p in (com_lda / "extras").iterdir()) == [
+        CSV_DAS_FRASES_DO_MAPA]
+    assert not _manifesto_do_mapa(com_lda).exists()
+
+
 @pytest.mark.parametrize("k", [1, 2])
 def test_main_mapa_topicos_with_one_or_two_topics(
     preparada: Path, rodar: Callable[..., int], k: int,
