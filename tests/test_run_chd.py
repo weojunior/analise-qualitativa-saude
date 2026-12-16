@@ -783,11 +783,14 @@ def test_main_with_single_class_writes_perfil_oficial_header(
 
 def test_main_writes_perfil_oficial_in_forms_csv_frequency_order(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-31 o empate segue a frequência de ocorrência do forms.csv."""
-    # Arrange: ordem oficial _ctx (9), enjoo (8), dose (7), 2024 (6)
-    forms_csv = ("forme;frequencia;n_uce\n2024;6;6\n_ctx;9;6\ndose;7;6\n"
-                 "enjoo;8;6\n")
+    """RN-31 o empate segue a coluna frequencia do forms.csv, não o n_uce."""
+    # Arrange: ordem oficial 2024 (9), dose (8), enjoo (7), _ctx (6). Pelo
+    # n_uce (6 em todas) ou pela presença, o empate iria pela forma
+    # decrescente (_ctx antes de 2024, enjoo antes de dose), a ordem inversa.
+    forms_csv = ("forme;frequencia;n_uce\n2024;9;6\n_ctx;6;6\ndose;8;6\n"
+                 "enjoo;7;6\n")
 
     # Act
     code = _rodar_dois_blocos(monkeypatch, tmp_path, forms_csv)
@@ -796,8 +799,9 @@ def test_main_writes_perfil_oficial_in_forms_csv_frequency_order(
     texto = (tmp_path / "chd" / "perfil_oficial.csv").read_text(encoding="utf-8")
     assert code == 0
     assert texto.splitlines() == [CABECALHO_PERFIL_OFICIAL] + (
-        _linhas_esperadas_dois_blocos(tmp_path, ["_ctx", "2024"],
-                                      ["enjoo", "dose"]))
+        _linhas_esperadas_dois_blocos(tmp_path, ["2024", "_ctx"],
+                                      ["dose", "enjoo"]))
+    assert "forms.csv ausente" not in capsys.readouterr().out
 
 
 def test_main_without_forms_csv_orders_perfil_oficial_by_presence_and_warns(
