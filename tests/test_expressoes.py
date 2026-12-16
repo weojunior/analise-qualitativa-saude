@@ -579,3 +579,32 @@ def test_pares_da_uce_keeps_study_expression_across_ellipsis(texto: str) -> None
     # Act / Assert
     assert _conferir_tokens([Uci(uci_id="d1", variables={}, text=texto)],
                             processor) > 0
+
+
+def test_pares_da_uce_breaks_at_anonymization_marker() -> None:
+    """RN-29 O marcador sem sublinhado quebra a sequência."""
+    # Arrange
+    processor = _processador(anon_prefix="anon")
+    textos = ["criança anonmae chorou ontem", "criança anonmae chorou hoje"]
+
+    # Act
+    expressoes = _candidatos_do_texto(textos, processor)
+
+    # Assert
+    assert not any("anonmae" in e for e in expressoes)
+    assert {"chorou ontem", "chorou hoje"} <= expressoes
+
+
+def test_pares_da_uce_marks_the_marker_as_the_is_active_anon_rule() -> None:
+    """O marcador conhecido do dicionário não é marcador, como no is_active."""
+    # Arrange: faum está no dicionário do fixture e começa por "fa"
+    processor = _processador(anon_prefix="fa")
+    uce = _uces_do_texto("dor faum febre fazzz tosse", processor)[0]
+
+    # Act
+    pares = pares_da_uce(uce, processor)
+
+    # Assert
+    assert [token for token, _ in pares] == [
+        "dor", "faum", "febre", MARCA_DE_QUEBRA, "tosse"]
+    assert not processor.is_active("fazzz")

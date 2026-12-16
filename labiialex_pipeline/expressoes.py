@@ -11,8 +11,10 @@ texto, com as palavras vazias, sem atravessar UCE. O ``Uce.tokens`` não traz
 pontuação nem número, então ``pares_da_uce`` retokeniza o texto da UCE pelo
 ``corpus.text_tokens_by_clause`` e põe uma marca de quebra (token sem letra)
 em cada sinal de pontuação (``.?!:;,``), reticências e número, com os mesmos
-tokens do ``Uce.tokens``. Token sem letra ou com sublinhado (expressão já
-fundida) quebra a sequência e não entra em n-grama. As contagens, as margens por posição, o ``pmi`` e o ``g2`` vêm do
+tokens do ``Uce.tokens``. O marcador de anonimização (a regra do
+``Preprocessor.is_active``) também vira marca de quebra. Token sem letra ou
+com sublinhado (expressão já fundida) quebra a sequência e não entra em
+n-grama. As contagens, as margens por posição, o ``pmi`` e o ``g2`` vêm do
 ``ngramas_rede.associar_ngramas`` sobre todas as posições de n-grama dessas
 sequências, antes do filtro de borda. A diferença para a rede de n-gramas é a
 sequência: lá são as formas ativas, que pulam as palavras vazias.
@@ -135,12 +137,25 @@ def _juntar(trechos: list[list[str]]) -> list[str]:
     return [token for trecho in trechos for token in trecho]
 
 
+def _e_marcador(token: str, processor: Preprocessor) -> bool:
+    """Marcador de anonimização, pela mesma regra do ``is_active``.
+
+    O ``Preprocessor.is_active`` trata como marcador o token que começa pelo
+    ``anon_prefix`` e não está no dicionário (``preprocess.py``, primeiro
+    filtro). A regra é repetida aqui porque o ``preprocess.py`` não a expõe.
+    """
+    prefixo = processor.cfg.anon_prefix
+    return bool(prefixo) and token.startswith(prefixo) and not (
+        processor.lex.is_known(token))
+
+
 def pares_da_uce(uce: Uce, processor: Preprocessor) -> list[tuple[str, bool]]:
     """(token, ativo) da UCE, com uma marca de quebra entre os trechos.
 
     O texto da UCE é retokenizado com as expressões do estudo e cortado em
     número, reticências e ``SEPARADORES_DE_TRECHO``. Os tokens, sem as marcas,
-    são os do ``Uce.tokens``. Uma expressão do estudo pode atravessar
+    são os do ``Uce.tokens``. O marcador de anonimização vira marca de
+    quebra, para não entrar no meio de um trigrama. Uma expressão do estudo pode atravessar
     reticências (o corte em UCEs não as conta); nesse caso a UCE é cortada só
     em número e separador, que encerram a fusão.
 
@@ -150,7 +165,7 @@ def pares_da_uce(uce: Uce, processor: Preprocessor) -> list[tuple[str, bool]]:
 
     Returns:
         Os pares na ordem do texto, com ``(MARCA_DE_QUEBRA, False)`` entre os
-        trechos.
+        trechos e no lugar de cada marcador.
 
     Raises:
         NgramaError: os tokens dos trechos não reproduzem o ``Uce.tokens``.
@@ -165,7 +180,10 @@ def pares_da_uce(uce: Uce, processor: Preprocessor) -> list[tuple[str, bool]]:
     for trecho in trechos:
         if pares:
             pares.append((MARCA_DE_QUEBRA, False))
-        pares.extend((token, processor.is_active(token)) for token in trecho)
+        pares.extend(
+            (MARCA_DE_QUEBRA, False) if _e_marcador(token, processor)
+            else (token, processor.is_active(token))
+            for token in trecho)
     return pares
 
 

@@ -1623,3 +1623,49 @@ def test_main_expressoes_does_not_join_words_across_a_full_stop(
     assert code == 0
     assert {"tive febre", "dor forte"} <= expressoes
     assert not any("febre dor" in e or "forte febre" in e for e in expressoes)
+
+
+def test_main_expressoes_never_writes_the_anonymization_marker(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-29 Nenhum candidato do CSV nem do TXT traz o marcador anonmae."""
+    # Arrange
+    preparada = _preparar_textos(
+        tmp_path, rodar, monkeypatch,
+        ["A criança anonmae chorou ontem.", "A criança anonmae chorou hoje.",
+         "A criança anonmae chorou cedo.", "Amanhã volto."])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    expressoes = [linha["expressao"]
+                  for linha in _ler_tabela(extras_dir / CSV_DAS_EXPRESSOES)]
+    txt = (extras_dir / TXT_DAS_EXPRESSOES).read_text(encoding="utf-8")
+    assert code == 0
+    assert expressoes
+    assert not any("anon" in e for e in expressoes)
+    assert "anon" not in txt
+
+
+def test_main_expressoes_reloaded_txt_has_no_marker_form(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O .txt relido pelo load_expressions não traz forma com marcador."""
+    # Arrange
+    preparada = _preparar_textos(
+        tmp_path, rodar, monkeypatch,
+        ["A criança anonmae chorou ontem.", "A criança anonmae chorou hoje.",
+         "A criança anonmae chorou cedo.", "Amanhã volto."])
+    rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Act
+    relidas = PreprocessConfig.load_expressions(
+        preparada / "extras" / TXT_DAS_EXPRESSOES)
+
+    # Assert
+    assert relidas
+    assert not any(parte.startswith("anon")
+                   for partes in relidas for parte in partes)
+    assert not any("anon" in forma for forma in relidas.values())
