@@ -707,7 +707,9 @@ dois pelo algoritmo do `round` do R 4.x e gravados como o R os escreve
 (`74.07`, `100`, `-28.06`). O `round` do Python daria outro valor quando o
 número fica a menos de um ulp da meia unidade (o qui2 `4.7774999999999999`
 sai 4,778 no R e sairia 4,777 no Python). O `p_valor` é o
-do qui-quadrado com 1 grau de liberdade, sem arredondar. Sem divisão da CHD, o
+do qui-quadrado com 1 grau de liberdade, sem arredondar, e acompanha o
+`pchisq` do R até o menor subnormal (qui2 perto de 1482), onde o `chi2.sf`
+do scipy sozinho zeraria a partir de cerca de 1425. Sem divisão da CHD, o
 arquivo sai só com o cabeçalho. Sem o `forms.csv` na pasta da Parte 1, o
 empate usa o número de UCEs com a forma, e o console avisa. Forma da matriz
 sem frequência no `forms.csv` para a etapa com erro.

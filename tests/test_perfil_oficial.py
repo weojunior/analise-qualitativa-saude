@@ -335,3 +335,41 @@ def test_calcular_perfil_oficial_quase_empate_de_39_uces_igual_ao_r() -> None:
         (2, "antiperfil", 18, 25, 72.0, -4.778),
     ]
     assert linhas[0].p_valor == pytest.approx(0.02883395, rel=1e-6)
+
+
+@pytest.mark.parametrize(("qui2", "esperado"), [
+    (1000.0, 1.7958327848007259e-219),
+    (1420.0, 9.4712747118293032e-311),
+    # abaixo, o chi2.sf do scipy dá 0 e o R ainda dá subnormal
+    (1428.6, 1.2812469518768608e-312),
+    (1430.0, 6.3593731458399186e-313),
+    (1482.5, 4.9406564584124654e-324),
+    (1500.0, 0.0),
+])
+def test_p_valor_qui2_segue_o_pchisq_do_r_ate_o_subnormal(
+    qui2: float, esperado: float,
+) -> None:
+    """RN-31 p-valor igual ao pchisq do R, sem zerar antes dele."""
+    # Act
+    p_valor = perfil_oficial.p_valor_qui2(qui2)
+
+    # Assert: esperado do pchisq(qui2, 1, lower.tail = FALSE) do R 4.4.3; no
+    # subnormal, o R e o Python guardam poucos algarismos
+    assert p_valor == pytest.approx(esperado, rel=1e-10 if esperado > 1e-300
+                                    else 1e-6, abs=0)
+
+
+def test_calcular_perfil_oficial_p_valor_nao_zera_no_qui2_1430() -> None:
+    """RN-31 qui2 1430 (forma só na classe 1 de 1430 UCEs) tem p-valor > 0."""
+    # Arrange: tabela perfeita, qui2 = nst = 1430
+    classes = np.array([1] * 715 + [2] * 715)
+    matriz = (classes == 1).astype(int).reshape(-1, 1)
+
+    # Act
+    linhas = perfil_oficial.calcular_perfil_oficial(
+        matriz, ["f"], classes, 2, ordem=["f"])
+
+    # Assert: o R dá 6.3593731458399186e-313
+    assert [lin.qui2 for lin in linhas] == [1430.0, -1430.0]
+    assert all(lin.p_valor == pytest.approx(6.3593731458399186e-313, rel=1e-6)
+               for lin in linhas)

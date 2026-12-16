@@ -37,6 +37,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy import sparse
+from scipy.special import log_ndtr
 from scipy.stats import chi2 as distribuicao_qui2
 
 from .errors import ChdError
@@ -146,6 +147,26 @@ def arredondar_como_r(valor: float, casas: int) -> float:
             distancia_acima == distancia_abaixo and piso % 2 == 1):
         return acima
     return abaixo
+
+
+def p_valor_qui2(qui2: float) -> float:
+    """P-valor do qui-quadrado com 1 grau de liberdade, como o ``pchisq`` do R.
+
+    Usa o ``chi2.sf`` do scipy. Onde ele zera (qui2 a partir de cerca de
+    1425) e o ``pchisq(qui2, 1, lower.tail = FALSE)`` do R ainda dá um
+    subnormal, calcula ``2 x Phi(-raiz(qui2))`` em escala log
+    (``log_ndtr``), que zera no mesmo ponto do R (perto de 1482).
+
+    Args:
+        qui2: qui-quadrado, maior ou igual a 0.
+
+    Returns:
+        A probabilidade da cauda superior.
+    """
+    p_valor = float(distribuicao_qui2.sf(qui2, GRAUS_LIBERDADE))
+    if p_valor > 0 or qui2 <= 0:
+        return p_valor
+    return math.exp(math.log(2.0) + float(log_ndtr(-math.sqrt(qui2))))
 
 
 def calcular_perfil_oficial(
@@ -264,7 +285,7 @@ def _perfil_da_classe(
             classe=classe, tipo=tipo, n_classe=int(obs1[i]), n_total=int(rs[i]),
             percentual=arredondar_como_r(float(percentual[i]), CASAS_PERCENTUAL),
             qui2=arredondar_como_r(float(assinado[i]), CASAS_QUI2), forma=nomes[i],
-            p_valor=float(distribuicao_qui2.sf(abs(assinado[i]), GRAUS_LIBERDADE)),
+            p_valor=p_valor_qui2(abs(float(assinado[i]))),
             qui2_exato=float(assinado[i]), percentual_exato=float(percentual[i]),
         )
 
