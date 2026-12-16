@@ -669,7 +669,8 @@ oficial usa corte 2 (`lim = 2`), e o pipeline segue com 3,84. A tabela
 "Palavras características" do `report.html` mostra primeiro as linhas `+` e
 depois as `-`, cada grupo na ordem do CSV, até 60 linhas. O rótulo, o
 dendrograma, os segmentos típicos e o Jaccard da saturação usam só as de sinal
-`+`. O aviso de χ² frágil do `comparison.json` conta as duas.
+`+`. O aviso de χ² frágil do `comparison.json` conta as formas de sinal `+` e
+`-` presentes na classe, e deixa fora as de `n_classe` 0.
 
 ## Índices de associação da similitude (Parte 4)
 
