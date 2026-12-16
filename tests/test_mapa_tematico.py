@@ -408,6 +408,30 @@ def test_montar_arestas_orders_by_exact_equivalence_not_the_rounded_one() -> Non
     assert arestas[0].equivalencia == 4 / 3999
 
 
+def test_montar_arestas_computes_equivalence_with_one_division() -> None:
+    """RN-36 4/10 e 36/90 empatam bit a bit, e a maior coocorrência vem antes.
+
+    Com duas divisões, (2/2) x (2/5) dá 0,4 e (6/9) x (6/10) dá
+    0,39999999999999997, e o empate se desfaz na ordem errada.
+    """
+    # Arrange: dois blocos de UCEs sem forma em comum
+    matriz = np.zeros((18, 4), dtype=int)
+    matriz[0:2, 0] = 1      # a: 2 UCEs
+    matriz[0:5, 1] = 1      # b: 5 UCEs, 2 com a
+    matriz[5:14, 2] = 1     # c: 9 UCEs
+    matriz[8:18, 3] = 1     # d: 10 UCEs, 6 com c
+    contagem = contar_formas(matriz, ["a", "b", "c", "d"])
+
+    # Act
+    arestas = montar_arestas(contagem, escolher_formas(contagem, TOP_PADRAO),
+                             MIN_COOC_PADRAO, MAX_ARESTAS_PADRAO)
+
+    # Assert
+    assert [(a.forma_a, a.forma_b, a.coocorrencia) for a in arestas] == [
+        ("c", "d", 6), ("a", "b", 2)]
+    assert arestas[0].equivalencia == arestas[1].equivalencia == 0.4
+
+
 @pytest.mark.parametrize(("centralidade", "densidade", "esperado"), [
     (5.0, 7.0, MOTOR),
     (5.0, 7.0 - MENOR_QUE_O_ARREDONDAMENTO, BASICO),
