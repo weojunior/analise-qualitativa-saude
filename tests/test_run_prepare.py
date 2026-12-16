@@ -317,6 +317,76 @@ def test_run_all_preparation_log_is_the_base_plus_the_audit_line(
     assert _sem_a_raiz(console, tmp_path) == _console_esperado(base["stdout"])
 
 
+#: Marca única que a stopword leva à lista ``mais_frequentes`` da auditoria.
+MARCA_DA_LISTA: str = "zqxmarcadalista"
+#: Tamanho mínimo das formas da lista procuradas como palavra inteira no stderr.
+#: Formas menores ("a", "de") aparecem em aviso de biblioteca em inglês.
+TAMANHO_MINIMO_NO_STDERR: int = 4
+
+
+def _rodar_com_a_marca_na_lista(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], via: str,
+) -> tuple[str, dict]:
+    """Prepara o synth com a marca como stopword e devolve o stderr e o JSON."""
+    corpus = tmp_path / "corpus"
+    shutil.copytree(CORPUS_SYNTH, corpus)
+    (corpus / "ZZZ01.txt").write_text(
+        f"A comida {MARCA_DA_LISTA} era boa. {MARCA_DA_LISTA} de novo.\n",
+        encoding="utf-8")
+    stopwords = tmp_path / "stopwords.txt"
+    stopwords.write_text(f"{MARCA_DA_LISTA}\n", encoding="utf-8")
+    argumentos = [
+        "--corpus", str(corpus), "--out", str(tmp_path / "saida"),
+        "--dictionaries", str(_copiar_dicionario(tmp_path)), "--min-freq", "1",
+        "--stopwords", str(stopwords),
+    ]
+    if via == "console":
+        monkeypatch.setattr(sys, "argv", ["run_prepare.py", *argumentos])
+        assert run_prepare.main() == 0
+        stderr = capsys.readouterr().err
+    else:
+        logs = tmp_path / "logs"
+        logs.mkdir()
+        assert run_all.run_step("preparacao", "run_prepare.py", argumentos, logs)
+        log = (logs / "preparacao.log").read_text(encoding="utf-8")
+        stderr = log.split(SEPARADOR_DO_LOG, 1)[1]
+    auditoria = _json(tmp_path / "saida" / auditoria_preparo.NOME_ARQUIVO_AUDITORIA)
+    return stderr, auditoria
+
+
+def _formas_das_listas(auditoria: dict) -> set[str]:
+    """Formas, variantes e canônicos de todas as listas ``mais_frequentes``."""
+    chave = auditoria_preparo.CHAVE_MAIS_FREQUENTES
+    blocos = [*auditoria[auditoria_preparo.CHAVE_MOTIVOS].values(),
+              auditoria[auditoria_preparo.CHAVE_SINONIMOS],
+              *auditoria[auditoria_preparo.CHAVE_EXPRESSOES].values()]
+    itens = [item for bloco in blocos if isinstance(bloco, dict)
+             for item in bloco.get(chave, [])]
+    return {str(valor) for item in itens for campo, valor in item.items()
+            if campo != auditoria_preparo.CHAVE_OCORRENCIAS}
+
+
+@pytest.mark.parametrize("via", ["console", "log"])
+def test_run_prepare_stderr_has_no_form_of_the_audit_lists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], via: str,
+) -> None:
+    """RN-30 O stderr do console e do log não traz forma das listas da auditoria."""
+    # Act
+    stderr, auditoria = _rodar_com_a_marca_na_lista(
+        tmp_path, monkeypatch, capsys, via)
+
+    # Assert: a marca está na lista, e o stderr é procurado, não comparado
+    formas = _formas_das_listas(auditoria)
+    palavras = set(re.findall(r"\w+", stderr))
+    longas = {f for f in formas if len(f) >= TAMANHO_MINIMO_NO_STDERR}
+    assert MARCA_DA_LISTA in formas
+    assert MARCA_DA_LISTA not in stderr
+    assert auditoria_preparo.CHAVE_MAIS_FREQUENTES not in stderr
+    assert not longas & palavras
+
+
 # ------------------------------------------------- auditoria da preparação
 
 #: Marca única que não pode sair da preparação a não ser no texto das UCEs.
