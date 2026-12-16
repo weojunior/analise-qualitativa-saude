@@ -2,7 +2,7 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
-## v1.20, 2026-12-15
+## v1.21, 2026-12-16
 Origem: pendência do Bloco 3 (relatório B3-2 e revisão 1 do B3-2): a árvore máxima diferia da do R no empate de peso. Item extra da árvore.
 Criados: nenhum. Alterados: RN-06 (a árvore segue o `do.simi` também no empate de peso, e a verificação passa de manual a teste). Substituídos: nenhum.
 Impacto:
@@ -13,6 +13,11 @@ Impacto:
 - Testes: `tests/test_similitude_arvore.py` cobre RN-06 contra o fixture do R (`arv_*` em `tests/fixtures/similitude`, gerado por `r/simi_arvore_reference.R`): arestas na ordem do R e peso desfeito bit a bit em 66 matrizes, ordem e peso da saída e um ciclo com todos os pesos iguais.
 - IA: nenhum.
 - Requisitos vizinhos: RN-18 (só par de valor positivo entra na árvore, sem mudança). RN-19 (limiar com o peso desfeito e ordem das arestas do edge betweenness, sem mudança, agora sobre a árvore do R). RN-07 (o Louvain recebe a árvore do R). RNF-03 (a referência é o igraph do R, externa ao código do pipeline).
+
+## v1.20, 2026-12-16
+Origem: pendência do Bloco 2 (`_estado/relatorios/bloco2.md`): `run_lda.py --prepared` com pasta inválida saía com traceback e criava a pasta e o `lda/`.
+Criados: nenhum. Alterados: RNF-08 (pasta do `--prepared` da LDA inexistente, que não é pasta, sem `prepared.json`, com `prepared.json` ilegível ou sem `forms.csv` para com "ERRO: ..." e código 2, antes de gravar). Substituídos: nenhum.
+Impacto: nenhum resultado de análise muda. Com pasta válida a LDA grava as mesmas saídas, e o `run_all.py` não muda.
 
 ## v1.19, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-5: auditoria da preparação.

@@ -36,8 +36,11 @@ from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.argtypes import non_negative_int, positive_int  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
+#: Arquivo da pasta preparada com as formas ativas, colunas da matriz da LDA.
+NOME_FORMS = "forms.csv"
 #: Aviso quando o R falha ou não grava a saída: a etapa segue só com o Python.
 MSG_R_SEM_SAIDA = (
     ">>> AVISO: o R não gravou {saida} ou terminou com erro (código {codigo}). A "
@@ -90,10 +93,6 @@ def parear_topicos(
     return media, pares
 
 
-def load_prepared(prepared: Path) -> dict:
-    return json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
-
-
 def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:
     """Indica se o R terminou com código 0 e gravou a saída esperada.
 
@@ -112,6 +111,13 @@ def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:
 
 
 def main() -> int:
+    """Lê os argumentos, roda a LDA e registra a etapa no manifesto.
+
+    Returns:
+        0 com sucesso, ``EXIT_PIPELINE_ERROR`` (2) quando a etapa para numa
+        ``PipelineError``, inclusive pasta preparada inválida, com "ERRO: ..."
+        no stderr e sem traceback, ou o código do manifesto.
+    """
     parser = argparse.ArgumentParser(description="LDA (Python x R topicmodels)")
     parser.add_argument("--prepared", required=True)
     parser.add_argument("--k", type=positive_int, default=3, help="número de tópicos")
@@ -148,16 +154,24 @@ def _executar(args: argparse.Namespace) -> int:
 
     Returns:
         O código de saída da etapa. O manifesto só é gravado com código 0.
+
+    Raises:
+        PastaPreparadaError: pasta inexistente, sem ``prepared.json`` ou sem
+            ``forms.csv``, conferida antes de criar a subpasta ``lda/``.
+        PipelineError: dicionário ou corpus de origem que não podem ser lidos,
+            também antes de criar o ``lda/``.
     """
     prepared = Path(args.prepared)
-    out_dir = prepared / "lda"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    info = load_prepared(prepared)
+    info = ler_pasta_preparada(prepared, exigidos=(NOME_FORMS,))
 
-    forms = pd.read_csv(prepared / "forms.csv", sep=";", encoding="utf-8")["forme"].astype(str).tolist()
+    forms = pd.read_csv(prepared / NOME_FORMS, sep=";", encoding="utf-8")[
+        "forme"].astype(str).tolist()
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
     ucis = import_prepared(info)
+    # só depois de ler o dicionário e o corpus: erro neles não deixa lda/ vazio
+    out_dir = prepared / "lda"
+    out_dir.mkdir(parents=True, exist_ok=True)
     for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
         print(linha)
     # o mesmo estado do lema da preparação, para casar com o forms.csv (RN-11)
