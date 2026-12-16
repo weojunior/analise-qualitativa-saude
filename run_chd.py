@@ -19,7 +19,9 @@ do corpus ficaram classificadas.
 
 Saídas em OUT_DIR/chd/:
     chd_classes.csv          uce_id, uci_id, variáveis, classe_py, classe_r
-    characteristic_terms.csv classe, forma, qui2, sinal (motor Python)
+    characteristic_terms.csv classe, forma, qui2, sinal, n_classe, n_total: perfil
+                             (+) e antiperfil (-), inclusive a forma ausente da
+                             classe (motor Python)
     rotulos_classes.csv      classe, n_uce, rótulo sugerido e termos principais
     comparison.json          concordância Python x R (Rand ajustado) e resumo
 """
