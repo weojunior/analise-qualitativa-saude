@@ -15,9 +15,10 @@ A árvore máxima (``arbre maximum``) é o grafo de similitude canônico: liga t
 as formas pelos vínculos mais fortes sem ciclos. Ela sai como no ``do.simi``
 do oficial, pelo Prim do igraph sobre ``1 / w`` ou ``1 - w``, e por isso
 escolhe as mesmas arestas que o R também no empate de peso. O grafo completo
-(``max.tree = FALSE`` do oficial) leva todo par de peso positivo. Comunidades, layout, GEXF e
-figura seguem o grafo escolhido. O limiar de aresta (``seuil``) tira, desse
-grafo, as arestas de peso até ele e as formas que ficam sem aresta.
+(``max.tree = FALSE`` do oficial) leva todo par de peso positivo.
+Comunidades, layout, GEXF e figura seguem o grafo escolhido. O limiar de
+aresta (``seuil``) tira, desse grafo, as arestas de peso até ele e as formas
+que ficam sem aresta.
 
 As comunidades saem do Louvain com reinícios de semente fixa. O Louvain do igraph
 sorteia a ordem dos nós, e a mesma árvore dava partições diferentes a cada
@@ -409,7 +410,8 @@ def _prim_like_igraph(
     heap as arestas dela para formas de fora, na ordem do vizinho. Tira do
     heap a de menor chave e, se ela leva a uma forma nova, a forma entra e as
     arestas dela vão ao heap. O empate se decide pelo heap do igraph
-    (``_IgraphHeap``). A regra foi conferida contra o R no fixture ``arv_*``.
+    (``_IgraphHeap``). Código C de referência: ``src/misc/spanning_trees.c``
+    do igraph 0.10.16. A regra foi conferida contra o R no fixture ``arv_*``.
 
     Args:
         n_nodes: número de formas.
@@ -424,6 +426,8 @@ def _prim_like_igraph(
     for edge, (a, b) in enumerate(zip(low.tolist(), high.tolist())):
         incident[a].append((b, edge))
         incident[b].append((a, edge))
+    # As arestas chegam em ordem de (maior, menor), e cada lista já sai pelo
+    # vizinho. A ordenação fica como defesa, se a numeração mudar.
     for edges in incident:
         edges.sort()
     key_list = keys.tolist()
@@ -457,7 +461,8 @@ class _IgraphHeap:
     Guarda (valor, forma de origem, aresta). O desempate segue o igraph, que
     não compara as arestas: ao subir, o elemento novo passa o pai de mesmo
     valor (só para quando é estritamente menor), e ao descer, no empate entre
-    os dois filhos, vai para o da esquerda.
+    os dois filhos, vai para o da esquerda. Código C de referência:
+    ``src/core/indheap.c`` do igraph 0.10.16.
     """
 
     def __init__(self) -> None:
@@ -465,10 +470,20 @@ class _IgraphHeap:
         self._items: list[tuple[int, int]] = []
 
     def __bool__(self) -> bool:
+        """Verdadeiro enquanto houver elemento no heap."""
         return bool(self._values)
 
     def push(self, value: float, origin: int, edge: int) -> None:
-        """Põe um elemento e o sobe enquanto não for menor que o pai."""
+        """Põe um elemento e o sobe, como o ``igraph_d_indheap_push``.
+
+        A subida (``igraph_d_indheap_i_shift_up``) troca com o pai enquanto o
+        elemento não for estritamente menor que ele.
+
+        Args:
+            value: chave do elemento (menos o peso trocado da aresta).
+            origin: forma de onde a aresta saiu.
+            edge: índice da aresta.
+        """
         self._values.append(value)
         self._items.append((origin, edge))
         node = len(self._values) - 1
@@ -480,7 +495,13 @@ class _IgraphHeap:
             node = parent
 
     def pop_max(self) -> tuple[int, int]:
-        """Tira o topo, põe o último no lugar e o afunda."""
+        """Tira o topo, como o ``igraph_d_indheap_delete_max``.
+
+        Troca o topo com o último, tira o último e afunda o novo topo.
+
+        Returns:
+            Forma de origem e índice da aresta do elemento tirado.
+        """
         top = self._items[0]
         self._swap(0, len(self._values) - 1)
         self._values.pop()
@@ -489,6 +510,11 @@ class _IgraphHeap:
         return top
 
     def _sink(self, node: int) -> None:
+        """Afunda um elemento como o ``igraph_d_indheap_i_sink``.
+
+        Escolhe o filho da esquerda quando ele é maior ou igual ao da direita,
+        e só troca quando o elemento é estritamente menor que esse filho.
+        """
         size = len(self._values)
         while True:
             left = (node + 1) * 2 - 1
@@ -503,6 +529,7 @@ class _IgraphHeap:
             node = child
 
     def _swap(self, a: int, b: int) -> None:
+        """Troca duas posições do heap (``igraph_d_indheap_i_switch``)."""
         values, items = self._values, self._items
         values[a], values[b] = values[b], values[a]
         items[a], items[b] = items[b], items[a]
