@@ -1,5 +1,5 @@
 # Requisitos: RN-24, RNF-01
-"""Testes da exportação do grafo da similitude em Pajek e GraphML.
+"""Testes da exportação do grafo da similitude em Pajek, GraphML e GEXF.
 
 Os arquivos são gravados pelo pipeline e reabertos pelo networkx, como um
 programa de fora os leria. O ``r/simi_exportacao_reference.R`` faz a mesma
@@ -19,6 +19,7 @@ from labiialex_pipeline.similitude_exportacao import (
     ARQUIVO_PAJEK,
     GrafoExportado,
     gravar_exportacoes,
+    texto_gexf,
     texto_graphml,
     texto_pajek,
 )
@@ -190,3 +191,71 @@ def test_texto_pajek_with_unwritable_form_raises_similitude_error(
     # Act / Assert
     with pytest.raises(SimilitudeError, match="Pajek"):
         texto_pajek(grafo)
+
+
+def _ler_gexf(tmp_path: Path, grafo: GrafoExportado) -> nx.Graph:
+    """Grava o GEXF do grafo e o reabre pelo networkx."""
+    caminho = tmp_path / "grafo.gexf"
+    caminho.write_text(texto_gexf(grafo), encoding="utf-8", newline="\n")
+    return nx.read_gexf(caminho)
+
+
+@pytest.mark.parametrize("grafo", [GRAFO, SEM_COMUNIDADES])
+def test_gexf_reopened_by_networkx_keeps_attributes_and_weights(
+    tmp_path: Path, grafo: GrafoExportado,
+) -> None:
+    """O GEXF reaberto tem rótulo, forma, frequência, comunidade e peso."""
+    # Act
+    lido = _ler_gexf(tmp_path, grafo)
+
+    # Assert
+    nos = list(lido.nodes(data=True))
+    assert not lido.is_directed()
+    assert [d["label"] for _, d in nos] == grafo.formas
+    assert [d["forma"] for _, d in nos] == grafo.formas
+    assert [d["frequencia"] for _, d in nos] == grafo.frequencias
+    if grafo.comunidades is None:
+        assert all("comunidade" not in d for _, d in nos)
+    else:
+        assert [d["comunidade"] for _, d in nos] == grafo.comunidades
+    forma = {no: d["forma"] for no, d in nos}
+    assert {frozenset((forma[u], forma[v])): d["weight"]
+            for u, v, d in lido.edges(data=True)} == _arestas_por_forma(grafo)
+
+
+def test_gexf_escapes_xml_characters_and_keeps_accents(tmp_path: Path) -> None:
+    # Arrange
+    grafo = GrafoExportado(formas=['a&b "x"', "c<d>", "âncora"],
+                           frequencias=[3, 2, 1], comunidades=None,
+                           arestas=[(0, 2, 2.0), (1, 2, 1.0)])
+
+    # Act
+    lido = _ler_gexf(tmp_path, grafo)
+
+    # Assert
+    assert [d["label"] for _, d in lido.nodes(data=True)] == grafo.formas
+    assert lido.number_of_edges() == 2
+
+
+def test_gexf_without_edges_reopens_with_nodes_only(tmp_path: Path) -> None:
+    # Arrange
+    grafo = GrafoExportado(formas=["ana", "bia"], frequencias=[2, 1],
+                           comunidades=None, arestas=[])
+
+    # Act
+    lido = _ler_gexf(tmp_path, grafo)
+
+    # Assert
+    assert (lido.number_of_nodes(), lido.number_of_edges()) == (2, 0)
+
+
+def test_gexf_is_deterministic_without_date_or_position() -> None:
+    """RNF-01 Duas gravações dão os mesmos bytes, sem data nem posição."""
+    # Act
+    textos = (texto_gexf(GRAFO), texto_gexf(GRAFO))
+
+    # Assert
+    assert textos[0] == textos[1]
+    assert "date" not in textos[0].lower()
+    assert "viz:" not in textos[0]
+    assert textos[0].endswith("</gexf>\n")
