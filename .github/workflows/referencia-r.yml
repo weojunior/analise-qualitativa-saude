@@ -4,8 +4,9 @@
 # contagem das emoções com a referência de tests/fixtures/emocoes, pelos
 # tests/test_emotions.py e tests/test_run_emotions.py. Roda ainda os scripts de
 # r/ que regeneram um fixture a partir de entradas congeladas (associações,
-# expressões, n-gramas, resumo, conceitos, keyness e PPMI, com o quanteda e o
-# quanteda.textstats, e os da similitude, com o igraph e o proxy) sobre uma
+# expressões, n-gramas, resumo e conceitos, o keyness, com o quanteda e o
+# quanteda.textstats, o PPMI, com o quanteda, e os da similitude, com o igraph
+# e o proxy) sobre uma
 # cópia da pasta e compara cada arquivo gerado com o versionado, pelo
 # tests/test_r_fixtures.py, que lista os scripts que ficam fora e o motivo.
 # Serve para mudanças no código: roda em PR que mexe em qualquer arquivo de r/,
@@ -27,9 +28,9 @@
 #   repositório (script de r/, fixture ou a comparação). O passo "Conferir as
 #   versões" falha se o CRAN congelado trouxer outra versão de algum pacote.
 #   O fixture do keyness foi gerado no Mac com quanteda 4.4 e quanteda.textstats
-#   0.97.2. As versões 4.5.0 e 0.97.2 vêm do índice do CRAN congelado
-#   (packagemanager.posit.co, 10/09/2026), lido antes do primeiro CI desta
-#   mudança. O fixture do PPMI foi gerado com quanteda 4.4 e Matrix 1.7.2, a
+#   0.97.2. O CRAN congelado (packagemanager.posit.co, 10/09/2026) instala
+#   4.5.0 e 0.97.2, conferidos no run 49779243847 (16/12/2026), em que o
+#   keyness e o PPMI bateram com os fixtures. O fixture do PPMI foi gerado com quanteda 4.4 e Matrix 1.7.2, a
 #   do R 4.4.3. Se o tests/test_r_fixtures.py falhar só no keyness ou no
 #   PPMI, conferir se a diferença vem do quanteda 4.5.0 contra o 4.4 antes de
 #   mexer no fixture.

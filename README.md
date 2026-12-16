@@ -2474,7 +2474,8 @@ LC_ALL=en_US.UTF-8 python3 -m pytest tests/test_r_fixtures.py -v
 ```
 
 Sem o R, esses testes aparecem como pulados. O `tests/test_r_fixtures.py`
-precisa também do `igraph` e do `proxy` do R, e lista no cabeçalho os scripts
+precisa também do `igraph`, do `proxy`, do `quanteda` e do
+`quanteda.textstats` do R, e lista no cabeçalho os scripts
 que ficam fora e o motivo. O CHD.R do IRaMuTeQ fica fora do CI, porque os
 Rscripts não são redistribuídos.
 
