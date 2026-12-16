@@ -354,6 +354,8 @@ def test_padroes_are_the_ones_of_the_brief() -> None:
     (4, 5, 96, 120, 0.0),     # ébano: ad - bc = 0
     (18, 7, 82, 118, 0.0),    # cântaro: esperados todos >= 5
     (1, 2, 10, 10, 0.0),      # esperado < 5, mas |ad - bc| < N/2
+    (1, 0, 1, 2, 0.5),        # |ad - bc| = N/2 exato e esperado < 5: liga
+    (10, 0, 0, 10, 0.0),      # menor esperado = 5 exato: não liga
 ])
 def test_delta_de_yates_only_when_both_conditions_hold(
     a: int, b: int, c: int, d: int, delta: float,
