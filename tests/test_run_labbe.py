@@ -8,6 +8,7 @@ O ``prepared`` dos testes é sintético e mínimo: a matriz de ocorrências
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -186,19 +187,51 @@ def test_main_sem_variavel_de_grupo_pula_com_aviso(
 #: Presença por UCE diferente das ocorrências: uma UCE repete a forma.
 DTM_REPETIDA_CSV = "uce_id;forma_a;forma_b\n1;5;1\n2;1;4\n3;2;2\n"
 DTM_REPETIDA_BINARIA_CSV = "uce_id;forma_a;forma_b\n1;1;1\n2;1;1\n3;1;1\n"
-#: Marcador do aviso da preparação antiga.
+#: Contagens com uma forma a mais que a binária (preparação misturada).
+DTM_CONTAGENS_OUTRAS_FORMAS_CSV = (
+    "uce_id;forma_a;forma_b;forma_c\n1;5;1;1\n2;1;4;0\n3;2;2;0\n")
+#: Contagens com as UCEs em outra ordem que a binária.
+DTM_CONTAGENS_OUTRAS_UCES_CSV = "uce_id;forma_a;forma_b\n2;1;4\n1;5;1\n3;2;2\n"
+#: Marcadores dos avisos.
 TRECHO_AVISO_ANTIGA = "não tem o dtm_contagens.csv"
-#: Marcador do aviso de condições de uso.
+TRECHO_AVISO_SINCRONIA = "não correspondem"
 TRECHO_AVISO_TAMANHO = "Labbé e Labbé 2003"
+#: Fecho do aviso de tamanho quando o cálculo termina.
+TRECHO_CALCULADO = "foram calculadas"
 
 
-def _write_repetida(folder: Path) -> Path:
-    """Pasta com ocorrências repetidas na mesma UCE e a binária correspondente."""
+def _meta_com_tokens(a: int, b: int, c: int) -> str:
+    """``uce_meta.csv`` dos três grupos com o ``n_tokens`` de cada UCE."""
+    return (
+        "uce_id;uci_id;grupo;n_tokens;n_active\n"
+        f"1;1;grupo_a;{a};1\n2;2;grupo_b;{b};1\n3;3;grupo_c;{c};1\n"
+    )
+
+
+def _write_repetida(
+    folder: Path, contagens_csv: str = DTM_REPETIDA_CSV, meta_csv: str = META_CSV,
+) -> Path:
+    """Pasta com ocorrências repetidas na mesma UCE e a binária correspondente.
+
+    Args:
+        folder: pasta a criar.
+        contagens_csv: conteúdo do ``dtm_contagens.csv``.
+        meta_csv: conteúdo do ``uce_meta.csv``.
+
+    Returns:
+        A pasta criada.
+    """
     folder.mkdir()
-    (folder / NOME_DTM_CONTAGENS).write_text(DTM_REPETIDA_CSV, encoding="utf-8")
+    (folder / NOME_DTM_CONTAGENS).write_text(contagens_csv, encoding="utf-8")
     (folder / NOME_DTM).write_text(DTM_REPETIDA_BINARIA_CSV, encoding="utf-8")
-    (folder / "uce_meta.csv").write_text(META_CSV, encoding="utf-8")
+    (folder / "uce_meta.csv").write_text(meta_csv, encoding="utf-8")
     return folder
+
+
+def _manifesto(prepared: Path) -> dict:
+    """Lê o ``manifesto_labbe.json`` da pasta preparada."""
+    caminho = prepared / "labbe" / "manifesto_labbe.json"
+    return json.loads(caminho.read_text(encoding="utf-8"))
 
 
 def test_aggregate_form_by_group_usa_o_dtm_contagens(tmp_path: Path) -> None:
@@ -228,16 +261,16 @@ def test_aggregate_form_by_group_aceita_a_matriz_escolhida(tmp_path: Path) -> No
 
 
 def test_escolher_matriz_prefere_as_contagens(tmp_path: Path) -> None:
-    """RN-09 Com as duas matrizes na pasta, vale a de ocorrências."""
+    """RN-09 Com as duas matrizes em sincronia, vale a de ocorrências."""
     # Arrange
     prepared = _write_repetida(tmp_path / "prepared")
 
     # Act
-    caminho, ocorrencias = run_labbe.escolher_matriz(prepared)
+    caminho, motivo = run_labbe.escolher_matriz(prepared)
 
     # Assert
     assert caminho == prepared / NOME_DTM_CONTAGENS
-    assert ocorrencias is True
+    assert motivo is None
 
 
 def test_escolher_matriz_sem_contagens_volta_ao_dtm(tmp_path: Path) -> None:
@@ -246,11 +279,31 @@ def test_escolher_matriz_sem_contagens_volta_ao_dtm(tmp_path: Path) -> None:
     prepared = _write_prepared(tmp_path / "prepared", com_contagens=False)
 
     # Act
-    caminho, ocorrencias = run_labbe.escolher_matriz(prepared)
+    caminho, motivo = run_labbe.escolher_matriz(prepared)
 
     # Assert
     assert caminho == prepared / NOME_DTM
-    assert ocorrencias is False
+    assert motivo == run_labbe.MOTIVO_SEM_CONTAGENS
+
+
+@pytest.mark.parametrize(
+    "contagens_csv",
+    [DTM_CONTAGENS_OUTRAS_FORMAS_CSV, DTM_CONTAGENS_OUTRAS_UCES_CSV],
+    ids=["formas", "uces"],
+)
+def test_escolher_matriz_fora_de_sincronia_volta_ao_dtm(
+    tmp_path: Path, contagens_csv: str,
+) -> None:
+    """RN-09 Formas ou UCEs diferentes das do dtm.csv: volta ao dtm.csv."""
+    # Arrange
+    prepared = _write_repetida(tmp_path / "prepared", contagens_csv)
+
+    # Act
+    caminho, motivo = run_labbe.escolher_matriz(prepared)
+
+    # Assert
+    assert caminho == prepared / NOME_DTM
+    assert motivo == run_labbe.MOTIVO_FORA_DE_SINCRONIA
 
 
 def test_main_grava_a_tabela_de_ocorrencias_sem_aviso_de_preparacao(
@@ -264,13 +317,31 @@ def test_main_grava_a_tabela_de_ocorrencias_sem_aviso_de_preparacao(
 
     # Act
     code = _run_main(monkeypatch, prepared)
+    saida = capsys.readouterr().out
     tabela = pd.read_csv(prepared / "labbe" / "_labbe_table.csv", sep=";",
                          index_col=0, encoding="utf-8")
 
     # Assert
     assert code == 0
     assert tabela.loc["forma_a"].tolist() == [5, 1, 2]
-    assert TRECHO_AVISO_ANTIGA not in capsys.readouterr().out
+    assert TRECHO_AVISO_ANTIGA not in saida
+    assert TRECHO_AVISO_SINCRONIA not in saida
+
+
+def test_main_registra_a_matriz_de_ocorrencias_no_manifesto(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-09 O manifesto diz que a tabela somou o dtm_contagens.csv."""
+    # Arrange
+    prepared = _write_repetida(tmp_path / "prepared")
+
+    # Act
+    _run_main(monkeypatch, prepared)
+
+    # Assert
+    parametros = _manifesto(prepared)["parametros"]
+    assert parametros["matriz"] == NOME_DTM_CONTAGENS
+    assert parametros["matriz_motivo"] is None
 
 
 def test_main_com_preparacao_antiga_usa_o_dtm_e_avisa(
@@ -278,7 +349,7 @@ def test_main_com_preparacao_antiga_usa_o_dtm_e_avisa(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-09 Sem o dtm_contagens.csv, soma o dtm.csv e pede nova preparação."""
+    """RN-09 Sem o dtm_contagens.csv, soma o dtm.csv, avisa e registra."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prepared", com_contagens=False)
 
@@ -296,90 +367,226 @@ def test_main_com_preparacao_antiga_usa_o_dtm_e_avisa(
     assert "conta UCEs" in linhas[0]
     assert "run_prepare.py" in linhas[0]
     assert tabela.loc["forma_a"].tolist() == [2, 0, 1]
+    parametros = _manifesto(prepared)["parametros"]
+    assert parametros["matriz"] == NOME_DTM
+    assert parametros["matriz_motivo"] == run_labbe.MOTIVO_SEM_CONTAGENS
 
 
-def test_main_avisa_das_condicoes_de_uso_com_os_totais(
+@pytest.mark.parametrize(
+    "contagens_csv",
+    [DTM_CONTAGENS_OUTRAS_FORMAS_CSV, DTM_CONTAGENS_OUTRAS_UCES_CSV],
+    ids=["formas", "uces"],
+)
+@pytest.mark.filterwarnings("ignore:Attempting to set identical")
+def test_main_com_contagens_fora_de_sincronia_usa_o_dtm_e_avisa(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    contagens_csv: str,
+) -> None:
+    """RN-09 Contagens que não batem com a matriz: soma o dtm.csv e avisa."""
+    # Arrange
+    prepared = _write_repetida(tmp_path / "prepared", contagens_csv)
+
+    # Act
+    code = _run_main(monkeypatch, prepared)
+    saida = capsys.readouterr().out
+    tabela = pd.read_csv(prepared / "labbe" / "_labbe_table.csv", sep=";",
+                         index_col=0, encoding="utf-8")
+
+    # Assert
+    linhas = [ln for ln in saida.splitlines() if TRECHO_AVISO_SINCRONIA in ln]
+    assert code == 0
+    assert len(linhas) == 1
+    assert linhas[0].startswith(">>> AVISO: ")
+    assert "run_prepare.py" in linhas[0]
+    assert tabela.to_numpy().tolist() == [[1, 1, 1], [1, 1, 1]]
+    parametros = _manifesto(prepared)["parametros"]
+    assert parametros["matriz"] == NOME_DTM
+    assert parametros["matriz_motivo"] == run_labbe.MOTIVO_FORA_DE_SINCRONIA
+
+
+def _avisos_de_tamanho(saida: str) -> list[str]:
+    """Linhas do console com o aviso de tamanho."""
+    return [ln for ln in saida.splitlines() if TRECHO_AVISO_TAMANHO in ln]
+
+
+def test_main_mede_o_tamanho_pelo_n_tokens_do_uce_meta(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-09 Com totais abaixo de 1000, a etapa avisa e calcula mesmo assim."""
+    """RN-09 O aviso usa as palavras do texto (n_tokens) e cita os tamanhos."""
+    # Arrange: grupo_a no limite de 1000 palavras
+    prepared = _write_repetida(
+        tmp_path / "prepared", meta_csv=_meta_com_tokens(1000, 2000, 3000))
+
+    # Act
+    code = _run_main(monkeypatch, prepared)
+
+    # Assert
+    linhas = _avisos_de_tamanho(capsys.readouterr().out)
+    assert code == 0
+    assert len(linhas) == 1
+    assert linhas[0].startswith(">>> AVISO: ")
+    assert "n_tokens" in linhas[0]
+    assert "aproximação" not in linhas[0]
+    assert "grupo_a=1000, grupo_b=2000, grupo_c=3000" in linhas[0]
+    assert TRECHO_CALCULADO in linhas[0]
+
+
+def test_main_sem_aviso_quando_o_texto_passa_de_mil_palavras(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-09 Com mais de 1000 palavras e razão até 10, não há aviso de tamanho.
+
+    A tabela tem só 15 ocorrências, e o aviso não olha para elas.
+    """
+    # Arrange
+    prepared = _write_repetida(
+        tmp_path / "prepared", meta_csv=_meta_com_tokens(1001, 2000, 10010))
+
+    # Act
+    code = _run_main(monkeypatch, prepared)
+
+    # Assert
+    assert code == 0
+    assert _avisos_de_tamanho(capsys.readouterr().out) == []
+
+
+def test_main_sem_n_tokens_avisa_com_a_aproximacao_da_tabela(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-09 Sem n_tokens, o aviso usa os totais da tabela e diz que aproxima."""
     # Arrange
     prepared = _write_repetida(tmp_path / "prepared")
 
     # Act
     code = _run_main(monkeypatch, prepared)
-    saida = capsys.readouterr().out
 
     # Assert
-    linhas = [ln for ln in saida.splitlines() if TRECHO_AVISO_TAMANHO in ln]
+    linhas = _avisos_de_tamanho(capsys.readouterr().out)
     assert code == 0
     assert len(linhas) == 1
-    assert linhas[0].startswith(">>> AVISO: ")
+    assert "aproximação" in linhas[0]
     assert "grupo_a=6, grupo_b=5, grupo_c=4" in linhas[0]
     assert (prepared / "labbe" / "labbe_distance.csv").is_file()
 
 
+def test_main_com_grupo_de_total_zero_nao_diz_que_calculou(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Com a falha (código 3), o aviso de tamanho não diz que o cálculo seguiu."""
+    # Arrange
+    folder = tmp_path / "prepared"
+    folder.mkdir()
+    (folder / NOME_DTM_CONTAGENS).write_text(DTM_TOTAL_ZERO_CSV, encoding="utf-8")
+    (folder / NOME_DTM).write_text(DTM_TOTAL_ZERO_CSV, encoding="utf-8")
+    (folder / "uce_meta.csv").write_text(META_TOTAL_ZERO_CSV, encoding="utf-8")
+
+    # Act
+    code = _run_main(monkeypatch, folder)
+
+    # Assert
+    saida = capsys.readouterr().out
+    linhas = _avisos_de_tamanho(saida)
+    assert code == 3
+    assert len(linhas) == 1
+    assert TRECHO_CALCULADO not in linhas[0]
+    assert "segue" not in linhas[0]
+
+
+def test_medir_grupos_soma_o_n_tokens_de_todas_as_uces_do_grupo(
+    tmp_path: Path,
+) -> None:
+    """RN-09 O tamanho conta todas as UCEs do grupo no uce_meta.csv."""
+    # Arrange: a UCE 4 do grupo_a não está na matriz
+    prepared = _write_repetida(
+        tmp_path / "prepared",
+        meta_csv=_meta_com_tokens(10, 20, 30) + "4;1;grupo_a;5;0\n")
+    tabela = run_labbe.aggregate_form_by_group(prepared, "grupo")
+
+    # Act
+    tamanhos, em_palavras = run_labbe.medir_grupos(prepared, "grupo", tabela)
+
+    # Assert
+    assert em_palavras is True
+    assert tamanhos.to_dict() == {"grupo_a": 15, "grupo_b": 20, "grupo_c": 30}
+
+
+def test_medir_grupos_sem_n_tokens_usa_a_tabela(tmp_path: Path) -> None:
+    """Sem a coluna n_tokens, o tamanho é o total da tabela."""
+    # Arrange
+    prepared = _write_repetida(tmp_path / "prepared")
+    tabela = run_labbe.aggregate_form_by_group(prepared, "grupo")
+
+    # Act
+    tamanhos, em_palavras = run_labbe.medir_grupos(prepared, "grupo", tabela)
+
+    # Assert
+    assert em_palavras is False
+    assert tamanhos.to_dict() == {"grupo_a": 6, "grupo_b": 5, "grupo_c": 4}
+
+
 def _totais(*valores: int) -> pd.Series:
-    """Totais por grupo com rótulos g1, g2, ..."""
+    """Tamanhos por grupo com rótulos g1, g2, ..."""
     return pd.Series(valores, index=[f"g{i}" for i in range(1, len(valores) + 1)])
 
 
 def test_aviso_de_tamanho_constantes_do_artigo() -> None:
     """RN-09 Os limites são os do parágrafo 24 de Labbé e Labbé (2003)."""
     # Assert
-    assert run_labbe.MIN_OCORRENCIAS_POR_GRUPO == 1000
-    assert run_labbe.MAX_RAZAO_ENTRE_TOTAIS == 10
+    assert run_labbe.MIN_PALAVRAS_POR_GRUPO == 1000
+    assert run_labbe.MAX_RAZAO_ENTRE_TAMANHOS == 10
 
 
-@pytest.mark.parametrize("totais", [(1000, 1000), (1000, 10000), (5000, 2000, 1500)])
-def test_aviso_de_tamanho_dentro_dos_limites_nao_avisa(totais: tuple[int, ...]) -> None:
-    """RN-09 Menor total de 1000 e razão de até 10 não geram aviso."""
+@pytest.mark.parametrize(
+    "tamanhos", [(1001, 1001), (1001, 10010), (5000, 2000, 1500)])
+def test_aviso_de_tamanho_dentro_dos_limites_nao_avisa(
+    tamanhos: tuple[int, ...],
+) -> None:
+    """RN-09 Menor acima de 1000 e razão de até 10 não geram aviso."""
     # Act
-    aviso = run_labbe.aviso_de_tamanho(_totais(*totais), ocorrencias=True)
+    aviso = run_labbe.aviso_de_tamanho(_totais(*tamanhos), "palavras")
 
     # Assert
     assert aviso is None
 
 
-def test_aviso_de_tamanho_menor_total_abaixo_de_mil() -> None:
-    """RN-09 Um grupo com 999 ocorrências gera o aviso com os totais."""
+def test_aviso_de_tamanho_menor_igual_a_mil_avisa() -> None:
+    """RN-09 O menor precisa passar de 1000: com 1000 exatos, avisa."""
     # Act
-    aviso = run_labbe.aviso_de_tamanho(_totais(999, 1200), ocorrencias=True)
+    aviso = run_labbe.aviso_de_tamanho(_totais(1000, 1200), "palavras")
 
     # Assert
     assert aviso is not None
-    assert "menor total é 999" in aviso
-    assert "g1=999, g2=1200" in aviso
-    assert "ocorrências" in aviso
+    assert "menor tamanho é 1000" in aviso
+    assert "g1=1000, g2=1200" in aviso
+    assert "palavras" in aviso
 
 
 def test_aviso_de_tamanho_razao_acima_de_dez() -> None:
-    """RN-09 Razão 10,001 entre o maior e o menor total gera o aviso."""
+    """RN-09 Razão 10,001 entre o maior e o menor gera o aviso."""
     # Act
-    aviso = run_labbe.aviso_de_tamanho(_totais(1000, 10001), ocorrencias=True)
+    aviso = run_labbe.aviso_de_tamanho(_totais(1001, 10011), "palavras")
 
     # Assert
     assert aviso is not None
     assert "razão é 10.001" in aviso
-    assert "g1=1000, g2=10001" in aviso
-
-
-def test_aviso_de_tamanho_com_a_binaria_diz_que_conta_uces() -> None:
-    """Na preparação antiga, o aviso diz que os totais são de UCEs com a forma."""
-    # Act
-    aviso = run_labbe.aviso_de_tamanho(_totais(10, 20), ocorrencias=False)
-
-    # Assert
-    assert aviso is not None
-    assert "UCEs com a forma" in aviso
+    assert "g1=1001, g2=10011" in aviso
 
 
 def test_aviso_de_tamanho_com_grupo_vazio_nao_divide_por_zero() -> None:
-    """Um grupo de total zero avisa sem erro, e a falha fica com o cálculo."""
+    """Um grupo de tamanho zero avisa sem erro, e a falha fica com o cálculo."""
     # Act
-    aviso = run_labbe.aviso_de_tamanho(_totais(0, 20), ocorrencias=True)
+    aviso = run_labbe.aviso_de_tamanho(_totais(0, 20), "palavras")
 
     # Assert
     assert aviso is not None
-    assert "menor total é 0" in aviso
+    assert "menor tamanho é 0" in aviso

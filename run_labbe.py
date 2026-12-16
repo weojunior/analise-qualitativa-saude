@@ -45,65 +45,143 @@ CODIGO_FALHA = 3
 #: Colunas do uce_meta que não são variáveis de grupo (ids e contagens n_*).
 COLUNAS_NAO_VARIAVEIS = {"uce_id", "uci_id"}
 
-#: Menor total de grupo recomendado: o texto mais curto deve passar de 1.000
-#: palavras (Labbé e Labbé 2003, parágrafo 24, https://doi.org/10.4000/corpus.31).
-MIN_OCORRENCIAS_POR_GRUPO = 1000
+#: O texto mais curto precisa passar de 1.000 palavras ("la taille du plus
+#: court doit dépasser 1 000 mots", Labbé e Labbé 2003, parágrafo 24,
+#: https://doi.org/10.4000/corpus.31). Por isso 1.000 exatos já geram aviso.
+MIN_PALAVRAS_POR_GRUPO = 1000
 
-#: Maior razão recomendada entre o maior e o menor total de grupo (idem).
-MAX_RAZAO_ENTRE_TOTAIS = 10
+#: Maior razão aceita entre o maior e o menor tamanho ("une échelle des
+#: dimensions supérieure à 1/10" é evitada, idem). Acima de 10, avisa.
+MAX_RAZAO_ENTRE_TAMANHOS = 10
 
-#: Aviso da preparação sem o ``dtm_contagens.csv``.
-AVISO_PREPARACAO_ANTIGA = (
-    f"a pasta preparada não tem o {NOME_DTM_CONTAGENS} (preparação anterior a "
-    f"ele). A tabela forma x grupo soma o {NOME_DTM}, que conta UCEs com a "
-    "forma, e o método de Labbé pede ocorrências. Rode o run_prepare.py de "
-    "novo para usar as ocorrências."
+#: Coluna do ``uce_meta.csv`` com o número de palavras (tokens) de cada UCE.
+COLUNA_PALAVRAS = "n_tokens"
+
+#: Motivos de a tabela somar o ``dtm.csv``, gravados no manifesto.
+MOTIVO_SEM_CONTAGENS = "sem_dtm_contagens"
+MOTIVO_FORA_DE_SINCRONIA = "dtm_contagens_fora_de_sincronia"
+
+#: Aviso de cada motivo de voltar ao ``dtm.csv``.
+AVISOS_DA_MATRIZ = {
+    MOTIVO_SEM_CONTAGENS: (
+        f"a pasta preparada não tem o {NOME_DTM_CONTAGENS} (preparação anterior "
+        f"a ele). A tabela forma x grupo soma o {NOME_DTM}, que conta UCEs com "
+        "a forma, e o método de Labbé pede ocorrências. Rode o run_prepare.py "
+        "de novo para usar as ocorrências."
+    ),
+    MOTIVO_FORA_DE_SINCRONIA: (
+        f"as contagens do {NOME_DTM_CONTAGENS} não correspondem à matriz do "
+        f"{NOME_DTM} (formas ou UCEs diferentes). A tabela forma x grupo soma o "
+        f"{NOME_DTM}, que conta UCEs com a forma, e o método de Labbé pede "
+        "ocorrências. Rode o run_prepare.py de novo para usar as ocorrências."
+    ),
+}
+
+#: Grandeza do tamanho de cada grupo, dita no aviso de tamanho.
+GRANDEZA_PALAVRAS = (
+    f"palavras do texto (soma do {COLUNA_PALAVRAS} do uce_meta.csv nas UCEs do "
+    "grupo)"
+)
+GRANDEZA_OCORRENCIAS = (
+    "ocorrências das formas da tabela, aproximação porque o uce_meta.csv não "
+    f"tem a coluna {COLUNA_PALAVRAS}"
+)
+GRANDEZA_UCES = (
+    "UCEs com a forma na tabela, aproximação porque o uce_meta.csv não tem a "
+    f"coluna {COLUNA_PALAVRAS}"
 )
 
+#: Fecho do aviso de tamanho quando as distâncias foram gravadas.
+FECHO_AVISO_TAMANHO = "As distâncias foram calculadas, mas leia-as com cautela."
 
-def escolher_matriz(prepared: Path) -> tuple[Path, bool]:
+
+def _ler_grade(caminho: Path) -> tuple[str, list[str]]:
+    """Lê o cabeçalho e a coluna ``uce_id`` de uma matriz UCE x forma.
+
+    Args:
+        caminho: CSV com ``;``, primeira coluna ``uce_id``.
+
+    Returns:
+        A linha do cabeçalho e os ids das UCEs, na ordem do arquivo.
+    """
+    with caminho.open(encoding="utf-8", newline="") as handle:
+        cabecalho = handle.readline().rstrip("\r\n")
+        ids = [linha.split(";", 1)[0] for linha in handle]
+    return cabecalho, ids
+
+
+def escolher_matriz(prepared: Path) -> tuple[Path, str | None]:
     """Escolhe a matriz UCE x forma que a tabela forma x grupo soma.
+
+    O ``dtm_contagens.csv`` só vale se tem o cabeçalho (formas) e a coluna
+    ``uce_id`` do ``dtm.csv``.
 
     Args:
         prepared: pasta preparada.
 
     Returns:
-        O caminho do ``dtm_contagens.csv`` e True quando ele existe. Senão, o
-        do ``dtm.csv`` binário e False (preparação antiga).
+        O caminho do ``dtm_contagens.csv`` e None quando ele vale. Senão, o do
+        ``dtm.csv`` binário e o motivo (``MOTIVO_SEM_CONTAGENS`` ou
+        ``MOTIVO_FORA_DE_SINCRONIA``).
     """
     contagens = prepared / NOME_DTM_CONTAGENS
-    if contagens.is_file():
-        return contagens, True
-    return prepared / NOME_DTM, False
+    binaria = prepared / NOME_DTM
+    if not contagens.is_file():
+        return binaria, MOTIVO_SEM_CONTAGENS
+    if _ler_grade(contagens) != _ler_grade(binaria):
+        return binaria, MOTIVO_FORA_DE_SINCRONIA
+    return contagens, None
 
 
-def aviso_de_tamanho(totais: pd.Series, ocorrencias: bool) -> str | None:
+def medir_grupos(
+    prepared: Path, by: str, table: pd.DataFrame,
+) -> tuple[pd.Series, bool]:
+    """Mede o tamanho de cada grupo da tabela para o aviso de tamanho.
+
+    Args:
+        prepared: pasta preparada, com o ``uce_meta.csv``.
+        by: variável de grupo do ``uce_meta.csv``.
+        table: tabela forma x grupo.
+
+    Returns:
+        O tamanho de cada grupo da tabela e True quando é a soma do
+        ``n_tokens`` de todas as UCEs do grupo no ``uce_meta.csv``. Sem essa
+        coluna, os totais da tabela e False.
+    """
+    meta = pd.read_csv(prepared / "uce_meta.csv", sep=";", dtype=str,
+                       encoding="utf-8")
+    if COLUNA_PALAVRAS not in meta.columns:
+        return table.sum(axis=0), False
+    palavras = pd.to_numeric(meta[COLUNA_PALAVRAS]).astype(np.int64)
+    somas = palavras.groupby(meta[by].astype(str)).sum()
+    return somas.reindex(table.columns, fill_value=0), True
+
+
+def aviso_de_tamanho(tamanhos: pd.Series, grandeza: str) -> str | None:
     """Confere as condições de uso de Labbé e Labbé (2003, parágrafo 24).
 
     Args:
-        totais: total de cada grupo na tabela forma x grupo.
-        ocorrencias: True se os totais são ocorrências, False se são somas
-            de presença por UCE (preparação antiga).
+        tamanhos: tamanho de cada grupo.
+        grandeza: o que o tamanho mede, dito no aviso.
 
     Returns:
-        O texto do aviso, com os totais, quando o menor total fica abaixo de
-        ``MIN_OCORRENCIAS_POR_GRUPO`` ou a razão entre o maior e o menor passa
-        de ``MAX_RAZAO_ENTRE_TOTAIS``. None quando as duas condições valem.
+        O texto do aviso, com os tamanhos, quando o menor não passa de
+        ``MIN_PALAVRAS_POR_GRUPO`` ou a razão entre o maior e o menor passa de
+        ``MAX_RAZAO_ENTRE_TAMANHOS``. None quando as duas condições valem.
     """
-    menor = int(totais.min())
-    maior = int(totais.max())
+    menor = int(tamanhos.min())
+    maior = int(tamanhos.max())
     razao = maior / menor if menor > 0 else float("inf")
-    if menor >= MIN_OCORRENCIAS_POR_GRUPO and razao <= MAX_RAZAO_ENTRE_TOTAIS:
+    if menor > MIN_PALAVRAS_POR_GRUPO and razao <= MAX_RAZAO_ENTRE_TAMANHOS:
         return None
-    unidade = "ocorrências" if ocorrencias else "UCEs com a forma, não ocorrências"
-    lista = ", ".join(f"{grupo}={int(total)}" for grupo, total in totais.items())
+    lista = ", ".join(f"{grupo}={int(valor)}" for grupo, valor in tamanhos.items())
     return (
-        f"a distância de Labbé pede pelo menos {MIN_OCORRENCIAS_POR_GRUPO} "
-        f"ocorrências no menor grupo e razão de no máximo "
-        f"{MAX_RAZAO_ENTRE_TOTAIS} entre o maior e o menor total (Labbé e Labbé "
-        f"2003, parágrafo 24). Aqui o menor total é {menor} e a razão é "
-        f"{razao:.3f}. Totais por grupo ({unidade}): {lista}. O cálculo segue, "
-        "mas leia as distâncias com cautela."
+        f"a distância de Labbé pede que o menor grupo passe de "
+        f"{MIN_PALAVRAS_POR_GRUPO} palavras e que o maior não passe de "
+        f"{MAX_RAZAO_ENTRE_TAMANHOS} vezes o menor (Labbé e Labbé 2003, "
+        f"parágrafo 24). Tamanho medido em {grandeza}. O menor tamanho é "
+        f"{menor} e a razão é {razao:.3f} (maior sobre menor). Tamanhos por "
+        f"grupo: {lista}."
     )
 
 
@@ -158,13 +236,13 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        codigo = _executar(args)
+        codigo, registro = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
-            "labbe", args, Path(args.prepared),
+            "labbe", {**vars(args), **registro}, Path(args.prepared),
             le_dicionario=False,
         )
         for linha in linhas:
@@ -172,18 +250,22 @@ def main() -> int:
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, dict[str, str | None]]:
     """Calcula a distância de Labbé entre grupos.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e o que o manifesto registra além dos
+        argumentos: ``matriz`` (o arquivo somado, ou None se a etapa foi
+        pulada antes de ler) e ``matriz_motivo`` (por que voltou ao
+        ``dtm.csv``, ou None). O manifesto só é gravado com código 0.
     """
     prepared = Path(args.prepared)
     out_dir = prepared / "labbe"
     out_dir.mkdir(parents=True, exist_ok=True)
+    registro: dict[str, str | None] = {"matriz": None, "matriz_motivo": None}
 
     disponiveis = _variaveis_disponiveis(prepared)
     if args.by:
@@ -195,33 +277,41 @@ def _executar(args: argparse.Namespace) -> int:
         disp = ", ".join(disponiveis) or "nenhuma"
         print(f"[pulado] distância de Labbé: variável {alvo} não encontrada no "
               f"metadata (disponíveis: {disp}). Informe --by NOME.")
-        return 0
+        return 0, registro
     if not args.by and by != "grupo":
         print(f"Variável de grupo detectada automaticamente: '{by}'")
 
-    matriz, ocorrencias = escolher_matriz(prepared)
-    if not ocorrencias:
-        print(f">>> AVISO: {AVISO_PREPARACAO_ANTIGA}")
+    matriz, motivo = escolher_matriz(prepared)
+    registro = {"matriz": matriz.name, "matriz_motivo": motivo}
+    if motivo is not None:
+        print(f">>> AVISO: {AVISOS_DA_MATRIZ[motivo]}")
     table = aggregate_form_by_group(prepared, by, matriz)
     if table.shape[1] < MIN_TEXTOS:
         grupos = ", ".join(table.columns) or "nenhum"
         print(f"[pulado] distância de Labbé: a variável '{by}' tem "
               f"{table.shape[1]} grupo(s) ({grupos}); são precisos pelo menos "
               f"{MIN_TEXTOS} para haver um par.")
-        return 0
+        return 0, registro
     table_path = out_dir / "_labbe_table.csv"
     table.to_csv(table_path, sep=";", encoding="utf-8")
     print(f"Tabela forma × {by}: {table.shape[0]} formas × {table.shape[1]} grupos")
-    aviso = aviso_de_tamanho(table.sum(axis=0), ocorrencias)
-    if aviso is not None:
-        print(f">>> AVISO: {aviso}")
+    tamanhos, em_palavras = medir_grupos(prepared, by, table)
+    if em_palavras:
+        grandeza = GRANDEZA_PALAVRAS
+    else:
+        grandeza = GRANDEZA_OCORRENCIAS if motivo is None else GRANDEZA_UCES
+    aviso = aviso_de_tamanho(tamanhos, grandeza)
 
     out_csv = out_dir / "labbe_distance.csv"
     try:
         sym = distancia_labbe(table)  # simétrica, diagonal zero
     except LabbeError as exc:
+        if aviso is not None:
+            print(f">>> AVISO: {aviso}")
         print(f"Falha ao calcular a distância de Labbé: {exc}")
-        return CODIGO_FALHA
+        return CODIGO_FALHA, registro
+    if aviso is not None:
+        print(f">>> AVISO: {aviso} {FECHO_AVISO_TAMANHO}")
     sym.to_csv(out_csv, sep=";", encoding="utf-8")
     m = sym.to_numpy(dtype=float)
     labels = [str(c) for c in sym.columns]
@@ -259,7 +349,7 @@ def _executar(args: argparse.Namespace) -> int:
         fig.tight_layout(); fig.savefig(out_dir / "labbe_clusters.png", dpi=300); plt.close(fig)
 
     print(f"\nResultados em {out_dir}/")
-    return 0
+    return 0, registro
 
 
 if __name__ == "__main__":
