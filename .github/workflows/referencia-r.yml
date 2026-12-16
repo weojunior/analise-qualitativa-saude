@@ -4,7 +4,7 @@
 # contagem das emoções com a referência de tests/fixtures/emocoes, pelos
 # tests/test_emotions.py e tests/test_run_emotions.py. Roda ainda os scripts de
 # r/ que regeneram um fixture a partir de entradas congeladas (associações,
-# expressões, n-gramas, resumo, conceitos, keyness, com o quanteda e o
+# expressões, n-gramas, resumo, conceitos, keyness e PPMI, com o quanteda e o
 # quanteda.textstats, e os da similitude, com o igraph e o proxy) sobre uma
 # cópia da pasta e compara cada arquivo gerado com o versionado, pelo
 # tests/test_r_fixtures.py, que lista os scripts que ficam fora e o motivo.
@@ -29,8 +29,10 @@
 #   O fixture do keyness foi gerado no Mac com quanteda 4.4 e quanteda.textstats
 #   0.97.2. As versões 4.5.0 e 0.97.2 vêm do índice do CRAN congelado
 #   (packagemanager.posit.co, 10/09/2026), lido antes do primeiro CI desta
-#   mudança. Se o tests/test_r_fixtures.py falhar só no keyness, conferir se a
-#   diferença vem do quanteda 4.5.0 contra o 4.4 antes de mexer no fixture.
+#   mudança. O fixture do PPMI foi gerado com quanteda 4.4 e Matrix 1.7.2, a
+#   do R 4.4.3. Se o tests/test_r_fixtures.py falhar só no keyness ou no
+#   PPMI, conferir se a diferença vem do quanteda 4.5.0 contra o 4.4 antes de
+#   mexer no fixture.
 # - atual: R e pacotes do dia. Se só ela falhar, quem mudou foi o R ou um
 #   pacote, e a paridade com o Python precisa ser revista.
 #
