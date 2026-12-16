@@ -54,6 +54,8 @@ SEPARADOR_ALTERNATIVO = ","
 #: Caracteres que o nome do conceito não pode ter, porque quebram o CSV de
 #: saída, que é separado por ponto e vírgula e não usa aspas.
 PROIBIDOS_NO_CONCEITO: tuple[str, ...] = (";", '"')
+#: Categoria Unicode dos caracteres de controle, que o XML do GEXF não aceita.
+CATEGORIA_DE_CONTROLE = "Cc"
 #: Forma de normalização dos nomes dos conceitos.
 FORMA_NORMAL = "NFC"
 #: Cabeçalhos dos CSV de saída.
@@ -148,8 +150,8 @@ def ler_dicionario(caminho: str | Path) -> list[TermoDoDicionario]:
     Raises:
         ConfigError: arquivo ausente, ilegível, em RTF ou fora do UTF-8, sem o
             cabeçalho, com linha que não traz o par conceito e termo, ou com
-            conceito que tem ponto e vírgula ou aspas. A mensagem dá o número
-            da linha, sem o conteúdo dela.
+            conceito que tem ponto e vírgula, aspas ou caractere de controle.
+            A mensagem dá o número da linha, sem o conteúdo dela.
     """
     linhas = [(numero, texto) for numero, texto in enumerate(
         read_config_text(caminho).splitlines(), start=PRIMEIRA_LINHA)
@@ -179,7 +181,7 @@ def _termo_da_linha(numero: int, texto: str, separador: str) -> TermoDoDicionari
 
     Raises:
         ConfigError: a linha não tem duas células preenchidas, ou o conceito
-            tem um caractere de ``PROIBIDOS_NO_CONCEITO``.
+            tem um caractere de ``PROIBIDOS_NO_CONCEITO`` ou de controle.
     """
     celulas = _celulas(texto, separador)
     if len(celulas) != len(COLUNAS_DO_DICIONARIO) or not all(celulas):
@@ -191,6 +193,10 @@ def _termo_da_linha(numero: int, texto: str, separador: str) -> TermoDoDicionari
         raise ConfigError(
             f"o conceito da linha {numero} do dicionário de conceitos tem "
             "ponto e vírgula ou aspas, que o CSV de saída não aceita")
+    if any(unicodedata.category(c) == CATEGORIA_DE_CONTROLE for c in conceito):
+        raise ConfigError(
+            f"o conceito da linha {numero} do dicionário de conceitos tem "
+            "caractere de controle, que o GEXF não aceita")
     return TermoDoDicionario(numero, _nfc(conceito), termo)
 
 

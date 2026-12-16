@@ -2588,12 +2588,13 @@ def test_main_conceitos_form_in_two_concepts_returns_2_and_writes_nothing(
 @pytest.mark.parametrize("texto", [
     "conceito;termo\nNada;palavrainexistentenocorpus\n", "conceito;termo\n",
     "conceito;palavra\nAlimento;comida\n", "conceito;termo\nAlimento\n",
+    "conceito;termo\nAli\x01mento;comida\n",
 ])
 def test_main_conceitos_with_unusable_dictionary_returns_2_and_writes_nothing(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path,
     capsys: pytest.CaptureFixture[str], texto: str,
 ) -> None:
-    """RN-32 RNF-08 Sem termo na matriz, sem par ou sem cabeçalho: ERRO e código 2."""
+    """RN-32 RNF-08 Dicionário sem uso ou inválido: ERRO e código 2."""
     # Arrange
     dicionario = _gravar_dicionario(tmp_path, texto)
 

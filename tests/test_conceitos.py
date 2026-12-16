@@ -456,6 +456,24 @@ def test_ler_dicionario_concept_with_semicolon_raises(tmp_path: Path) -> None:
     assert "aguda" not in str(erro.value)
 
 
+
+@pytest.mark.parametrize("controle", ["\x01", "\x1f", "\x7f", "\t"])
+def test_ler_dicionario_concept_with_control_character_raises(
+    tmp_path: Path, controle: str,
+) -> None:
+    """RN-32 Caractere de controle no conceito quebraria o GEXF: erro."""
+    # Arrange
+    caminho = _gravar(tmp_path, f"conceito;termo\nDor{controle}aguda;dor\n")
+
+    # Act
+    with pytest.raises(ConfigError) as erro:
+        ler_dicionario(caminho)
+
+    # Assert
+    assert "linha 2" in str(erro.value)
+    assert "aguda" not in str(erro.value)
+
+
 def test_ler_dicionario_missing_file_raises(tmp_path: Path) -> None:
     # Act / Assert
     with pytest.raises(ConfigError):
