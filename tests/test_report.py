@@ -1301,6 +1301,24 @@ def test_build_report_audit_table_has_no_listed_form(tmp_path: Path) -> None:
     assert "auditoria_preparo.json" in secao
 
 
+def test_build_report_audit_note_says_which_lists_hold_only_counts(
+    tmp_path: Path,
+) -> None:
+    """RN-30 A nota diz que a forma curta fora do dicionário só tem contagem."""
+    # Arrange
+    ocorrencias = dict.fromkeys(
+        ("anon", "tamanho_minimo", "stopword", "adverbio", "desconhecida",
+         "suplementar"), 1)
+
+    # Act
+    secao = _secao_da_auditoria(tmp_path, _auditoria(ocorrencias))
+
+    # Assert
+    assert "marcador de anonimização" in report.AUDIT_NOTE
+    assert "formas curtas fora do dicionário" in report.AUDIT_NOTE
+    assert report.AUDIT_NOTE in secao
+
+
 def test_build_report_without_audit_file_omits_the_table(tmp_path: Path) -> None:
     """RN-30 Preparação de versão anterior, sem o arquivo, não ganha a tabela."""
     # Arrange

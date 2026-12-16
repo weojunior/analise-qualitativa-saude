@@ -130,7 +130,8 @@ AUDIT_NOTE = ("Tokens fora da matriz por motivo, na ordem dos filtros: cada toke
               "conta no primeiro filtro que o tira. Na coluna formas, os sinônimos "
               "contam pares variante e canônico. As formas mais frequentes de cada "
               "motivo estão no " + NOME_ARQUIVO_AUDITORIA + ", menos as do marcador "
-              "de anonimização e as das formas desconhecidas, que só têm contagem.")
+              "de anonimização, as das formas desconhecidas e as formas curtas "
+              "fora do dicionário, que só têm contagem.")
 #: O que o modo do KWIC acrescenta ao título da seção (o lema é o padrão).
 KWIC_MODE_LABELS = {"lemma": "", "exact": " (forma exata)"}
 
