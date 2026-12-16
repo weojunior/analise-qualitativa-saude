@@ -1431,21 +1431,6 @@ def _tokens_da_lda(caminho: Path, formas: tuple[str, ...]) -> dict[str, int]:
     return tokens
 
 
-def _nivel_da_lda(prepared: Path) -> str:
-    """Nível da LDA (``uci`` ou ``uce``) no ``lda/lda_comparison.json``.
-
-    Args:
-        prepared: pasta preparada, com a LDA feita.
-
-    Returns:
-        O nível.
-
-    Raises:
-        CorpusImportError: JSON ilegível ou sem nível conhecido.
-    """
-    return str(_comparacao_da_lda(prepared)["level"])
-
-
 def _comparacao_da_lda(prepared: Path) -> dict[str, object]:
     """Lê o ``lda/lda_comparison.json`` e confere o nível.
 
@@ -1623,7 +1608,7 @@ def _desenhar_mapa_topicos(mapa: lda_mapa.MapaDeTopicos, caminho: Path) -> None:
     plt.close(fig)
 
 
-def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> None:
+def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> bool:
     """Grava o mapa entre os tópicos da LDA e as frases representativas.
 
     Lê e confere a pasta ``lda/`` antes de tudo: sem ela, nada é relido nem
@@ -1636,6 +1621,10 @@ def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> None:
         prepared: pasta preparada, com a LDA feita.
         out_dir: pasta ``extras``.
         n_frases: frases gravadas por tópico.
+
+    Returns:
+        Se o dicionário foi lido, o que só acontece no nível da UCE. O
+        manifesto usa esta resposta, sem reler o JSON da LDA.
 
     Raises:
         CorpusImportError: LDA ausente ou ilegível, ou preparação incompleta.
@@ -1695,21 +1684,7 @@ def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> None:
     if com_frases:
         print(f">>> AVISO: o {ARQUIVO_DAS_FRASES_DO_MAPA} contém o texto do "
               "corpus. Não o versione nem o compartilhe.")
-
-
-def _le_o_dicionario(args: argparse.Namespace) -> bool:
-    """Diz se o subcomando carregou o dicionário, para o manifesto.
-
-    Args:
-        args: argumentos da linha de comando.
-
-    Returns:
-        O mapa entre tópicos só lê o dicionário no nível da UCE (frases). Os
-        outros seguem ``LEEM_O_DICIONARIO``.
-    """
-    if args.what == "mapa_topicos":
-        return _nivel_da_lda(Path(args.prepared)) == NIVEL_DAS_FRASES
-    return args.what in LEEM_O_DICIONARIO
+    return com_frases
 
 
 def _variante(args: argparse.Namespace) -> str:
@@ -1799,12 +1774,12 @@ def main() -> int:
     args = _resolver_padroes(p.parse_args())
 
     try:
-        codigo, variantes = _executar(args)
+        codigo, variantes, le_dicionario = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
-        codigo = _registrar_manifestos(args, variantes)
+        codigo = _registrar_manifestos(args, variantes, le_dicionario)
     return codigo
 
 
@@ -1838,18 +1813,20 @@ def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
     return args
 
 
-def _registrar_manifestos(args: argparse.Namespace, variantes: list[str]) -> int:
+def _registrar_manifestos(
+    args: argparse.Namespace, variantes: list[str], le_dicionario: bool,
+) -> int:
     """Grava um manifesto por variante e mostra os avisos uma vez só.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
         variantes: nome de cada manifesto. As associações gravam um por foco.
+        le_dicionario: se o subcomando carregou o dicionário.
 
     Returns:
         0, ou o código da primeira falha ao gravar um manifesto.
     """
     codigo, mostradas = 0, set()
-    le_dicionario = _le_o_dicionario(args)
     # o dicionário de conceitos entra por nome e SHA-256, como os do preparo
     arquivos = {"conceitos": args.conceitos} if args.what == "conceitos" else None
     for variante in variantes:
@@ -1884,8 +1861,30 @@ def _parametros_do_manifesto(args: argparse.Namespace) -> dict[str, object]:
             if chave not in proprias or chave in desta}
 
 
-def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str], bool]:
     """Roda a análise complementar pedida.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        O código de saída da etapa, a variante de cada manifesto a gravar e
+        se o dicionário foi carregado. O mapa entre tópicos só o carrega no
+        nível da UCE (frases), e os outros subcomandos seguem
+        ``LEEM_O_DICIONARIO``.
+    """
+    if args.what == "mapa_topicos":
+        # lê a LDA antes do dicionário e calcula antes de criar a pasta
+        prepared = Path(args.prepared)
+        le_dicionario = do_mapa_topicos(prepared, prepared / "extras",
+                                        args.frases)
+        return 0, [_variante(args)], le_dicionario
+    codigo, variantes = _executar_os_outros(args)
+    return codigo, variantes, args.what in LEEM_O_DICIONARIO
+
+
+def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
+    """Roda a análise complementar pedida, exceto o mapa entre tópicos.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
@@ -1923,10 +1922,6 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         # lê só a matriz e calcula antes de criar a pasta
         return 0, do_ppmi(prepared, out_dir, args.alpha, args.min_cooc,
                           args.top)
-    if args.what == "mapa_topicos":
-        # lê a LDA antes do dicionário e calcula antes de criar a pasta
-        do_mapa_topicos(prepared, out_dir, args.frases)
-        return 0, [_variante(args)]
     if args.what == "expressoes":
         # relê o corpus e calcula antes de criar a pasta
         info, processor, ucis = _load(prepared)

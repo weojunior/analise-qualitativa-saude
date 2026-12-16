@@ -4139,6 +4139,37 @@ def test_main_mapa_topicos_at_uci_level_writes_no_sentence_nor_reads_dictionary(
     assert dados["dicionario"]["fonte"] == run_extras.manifesto.FONTE_PREPARACAO
 
 
+@pytest.mark.parametrize(("nivel", "fonte"), [
+    ("uce", run_extras.manifesto.FONTE_EM_USO),
+    ("uci", run_extras.manifesto.FONTE_PREPARACAO),
+])
+def test_main_mapa_topicos_reads_the_lda_json_once_and_records_the_dictionary(
+    com_lda: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    nivel: str, fonte: str,
+) -> None:
+    """RN-35 O nível vem da única leitura do JSON, dentro do tratamento de erro."""
+    # Arrange
+    if nivel == "uci":
+        _rodar_lda(com_lda, nivel="uci")
+    leituras: list[Path] = []
+    original = run_extras._comparacao_da_lda
+
+    def _contar(prepared: Path) -> dict[str, object]:
+        leituras.append(prepared)
+        return original(prepared)
+
+    monkeypatch.setattr(run_extras, "_comparacao_da_lda", _contar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    dados = json.loads(_manifesto_do_mapa(com_lda).read_text(encoding="utf-8"))
+    assert code == 0
+    assert leituras == [com_lda]
+    assert dados["dicionario"]["fonte"] == fonte
+
+
 @pytest.mark.parametrize("anterior", [True, False])
 def test_main_mapa_topicos_at_uci_level_warns_only_when_it_removes_old_sentences(
     com_lda: Path, rodar: Callable[..., int],
