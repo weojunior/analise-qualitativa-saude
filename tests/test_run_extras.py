@@ -3396,3 +3396,397 @@ def test_parametros_do_manifesto_of_other_extras_skip_keyness_options(
 
     # Assert
     assert not OPCOES_DO_KEYNESS & set(parametros)
+
+
+# --------------------------------------------------------------------- ppmi
+
+#: Opções que só o PPMI usa, fora do manifesto dos outros subcomandos.
+OPCOES_DO_PPMI = {"alpha", "min_cooc"}
+#: Nome do CSV e do manifesto do PPMI.
+NOME_DO_PPMI = "ppmi_pares"
+
+
+def _ppmi(preparada: Path) -> Path:
+    """CSV dos pares do PPMI na pasta ``extras``."""
+    return preparada / "extras" / f"{NOME_DO_PPMI}.csv"
+
+
+def _manifesto_do_ppmi(preparada: Path) -> Path:
+    """Manifesto do PPMI, com o mesmo nome do CSV."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", NOME_DO_PPMI)
+
+
+def _esperado_do_ppmi(
+    preparada: Path, alpha: float = 0.75, min_cooc: int = 2, top: int = 200,
+) -> str:
+    """CSV que a função pura dá sobre o dtm.csv da pasta preparada."""
+    with (preparada / "dtm.csv").open(encoding="utf-8", newline="") as arquivo:
+        cabecalho, *linhas = list(csv.reader(arquivo, delimiter=";"))
+    matriz = np.array([[int(v) for v in linha[1:]] for linha in linhas])
+    resultado = run_extras.ppmi.calcular_ppmi(matriz, cabecalho[1:], alpha,
+                                              min_cooc, top)
+    return run_extras.ppmi.texto_do_csv(resultado.pares)
+
+
+def _nada_do_ppmi_gravado(preparada: Path) -> bool:
+    """Sem a pasta ``extras`` e sem CSV nem manifesto do PPMI."""
+    return (not (preparada / "extras").exists()
+            and not list(preparada.rglob("*ppmi*")))
+
+
+def _regravar_dtm(
+    preparada: Path, linhas: list[list[str]],
+) -> None:
+    """Regrava o ``dtm.csv`` da cópia com as linhas dadas (cabeçalho junto)."""
+    (preparada / "dtm.csv").write_text(
+        "\n".join(";".join(linha) for linha in linhas) + "\n", encoding="utf-8")
+
+
+def _ler_dtm(preparada: Path) -> list[list[str]]:
+    """Linhas do ``dtm.csv`` da cópia, com o cabeçalho."""
+    with (preparada / "dtm.csv").open(encoding="utf-8", newline="") as arquivo:
+        return list(csv.reader(arquivo, delimiter=";"))
+
+
+def test_main_ppmi_writes_csv_and_manifest_with_the_same_name(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CSV igual ao da função pura, manifesto, sem PNG e sem reler o corpus."""
+    # Arrange: reler o corpus ou o dicionário quebra o teste
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("o PPMI não relê o corpus nem o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    texto = _ppmi(preparada).read_text(encoding="utf-8")
+    dados = json.loads(_manifesto_do_ppmi(preparada).read_text(encoding="utf-8"))
+    assert code == 0
+    assert texto == _esperado_do_ppmi(preparada)
+    assert texto.startswith("forma_a;forma_b;coocorrencia;ppmi;pmi\n")
+    assert len(texto.splitlines()) > 1
+    assert sorted(p.name for p in (preparada / "extras").iterdir()) == [
+        f"manifesto_extras_{NOME_DO_PPMI}.json", f"{NOME_DO_PPMI}.csv"]
+    assert "ppmi" not in run_extras.LEEM_O_DICIONARIO
+    assert {chave: dados["parametros"][chave]
+            for chave in ("alpha", "min_cooc", "top")} == {
+        "alpha": 0.75, "min_cooc": 2, "top": 200}
+    assert "min_freq" not in dados["parametros"]
+    assert not OPCOES_DO_KEYNESS & set(dados["parametros"])
+
+
+def test_main_ppmi_applies_alpha_min_cooc_and_top(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+                 "--alpha", "1", "--min-cooc", "3", "--top", "5")
+
+    # Assert
+    dados = json.loads(_manifesto_do_ppmi(preparada).read_text(encoding="utf-8"))
+    assert code == 0
+    assert _ppmi(preparada).read_text(encoding="utf-8") == _esperado_do_ppmi(
+        preparada, 1.0, 3, 5)
+    assert len(_ppmi(preparada).read_text(encoding="utf-8").splitlines()) == 6
+    assert {chave: dados["parametros"][chave]
+            for chave in ("alpha", "min_cooc", "top")} == {
+        "alpha": 1.0, "min_cooc": 3, "top": 5}
+
+
+def test_main_ppmi_min_cooc_boundary_keeps_the_pair_at_the_cut(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """O par com coocorrência igual ao --min-cooc entra, e com 1 a mais sai."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+          "--min-cooc", "1", "--top", "1000000")
+    linhas = _ppmi(preparada).read_text(encoding="utf-8").splitlines()[1:]
+    maior = max(int(linha.split(";")[2]) for linha in linhas)
+    no_maior = {tuple(linha.split(";")[:2]) for linha in linhas
+                if int(linha.split(";")[2]) == maior}
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+          "--min-cooc", str(maior), "--top", "1000000")
+    no_corte = {tuple(linha.split(";")[:2]) for linha in _ppmi(
+        preparada).read_text(encoding="utf-8").splitlines()[1:]}
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+          "--min-cooc", str(maior + 1), "--top", "1000000")
+    acima = _ppmi(preparada).read_text(encoding="utf-8").splitlines()[1:]
+
+    # Assert
+    assert no_maior and no_maior <= no_corte
+    assert acima == []
+
+
+@pytest.mark.parametrize("semente", [0, 1, 2])
+def test_main_ppmi_permuted_rows_and_columns_of_dtm_give_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int], semente: int,
+) -> None:
+    """RNF-01 A ordem das linhas e das colunas do dtm.csv não muda o CSV."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+          "--min-cooc", "1")
+    antes = _ppmi(preparada).read_bytes()
+    cabecalho, *linhas = _ler_dtm(preparada)
+    gerador = Random(semente)
+    colunas = list(range(1, len(cabecalho)))
+    gerador.shuffle(colunas)
+    gerador.shuffle(linhas)
+    _regravar_dtm(preparada, [[linha[0], *(linha[k] for k in colunas)]
+                              for linha in [cabecalho, *linhas]])
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+          "--min-cooc", "1")
+
+    # Assert
+    assert _ler_dtm(preparada)[0] != cabecalho
+    assert _ppmi(preparada).read_bytes() == antes
+
+
+def test_main_ppmi_nfd_header_gives_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+    antes = _ppmi(preparada).read_bytes()
+    cabecalho, *linhas = _ler_dtm(preparada)
+    em_nfd = [unicodedata.normalize("NFD", nome) for nome in cabecalho]
+    _regravar_dtm(preparada, [em_nfd, *linhas])
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    assert em_nfd != cabecalho
+    assert _ppmi(preparada).read_bytes() == antes
+
+
+def test_main_ppmi_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas dão o mesmo CSV."""
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+    primeira = _ppmi(preparada).read_bytes()
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    assert _ppmi(preparada).read_bytes() == primeira
+
+
+def test_main_ppmi_console_shows_counts_and_warns_about_names(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    saida = capsys.readouterr().out
+    uces = {linha[0] for linha in _ler_dtm(preparada)[1:]}
+    assert code == 0
+    assert str(_ppmi(preparada)) in saida
+    assert "nome próprio" in saida
+    assert not any(uce in saida for uce in uces)
+
+
+@pytest.mark.parametrize("argumentos", [
+    ("--min-cooc", "1000000"),
+])
+def test_main_ppmi_without_pair_writes_header_and_warns(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], argumentos: tuple[str, ...],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+                 *argumentos)
+
+    # Assert
+    assert code == 0
+    assert _ppmi(preparada).read_text(encoding="utf-8") == (
+        "forma_a;forma_b;coocorrencia;ppmi;pmi\n")
+    assert ">>> AVISO: nenhum par" in capsys.readouterr().out
+    assert _manifesto_do_ppmi(preparada).is_file()
+
+
+@pytest.mark.parametrize("colunas", [1, 0])
+def test_main_ppmi_matrix_with_one_or_no_form_writes_header_and_warns(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], colunas: int,
+) -> None:
+    """Matriz degenerada: só o cabeçalho e o aviso, sem traceback."""
+    # Arrange
+    _regravar_dtm(preparada, [linha[:1 + colunas] for linha in _ler_dtm(preparada)])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    assert code == 0
+    assert _ppmi(preparada).read_text(encoding="utf-8") == (
+        "forma_a;forma_b;coocorrencia;ppmi;pmi\n")
+    assert ">>> AVISO: nenhum par" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("alpha", ["0", "-0.5", "1.5", "1.0000001", "nan", "inf"])
+def test_main_ppmi_alpha_outside_zero_to_one_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], alpha: str,
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+                 "--alpha", alpha)
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert _nada_do_ppmi_gravado(preparada)
+
+
+@pytest.mark.parametrize("argumentos", [
+    ("--min-cooc", "0"), ("--top", "0"), ("--alpha", "meio"),
+])
+def test_main_ppmi_invalid_argument_stops_at_argparse(
+    preparada: Path, rodar: Callable[..., int], argumentos: tuple[str, ...],
+) -> None:
+    # Act / Assert
+    with pytest.raises(SystemExit) as saida:
+        rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+              *argumentos)
+    assert saida.value.code == 2
+    assert _nada_do_ppmi_gravado(preparada)
+
+
+def test_main_ppmi_without_dtm_returns_2_and_names_the_ppmi(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "dtm.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: o PPMI requer a preparação")
+    assert _nada_do_ppmi_gravado(preparada)
+
+
+@pytest.mark.parametrize("celula", ["2", "x", "", "0.5"])
+def test_main_ppmi_dtm_with_cell_outside_0_and_1_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], celula: str,
+) -> None:
+    # Arrange
+    linhas = _ler_dtm(preparada)
+    linhas[1][1] = celula
+    _regravar_dtm(preparada, linhas)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert _nada_do_ppmi_gravado(preparada)
+
+
+def test_main_other_subcommands_keep_top_30_without_ppmi_options(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """O padrão 200 do --top vale só no PPMI."""
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ngram_net")
+
+    # Assert
+    caminho = preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", run_extras._nome_da_rede_ngramas(2, "frequencia"))
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert dados["parametros"]["top"] == 30
+    assert not OPCOES_DO_PPMI & set(dados["parametros"])
+
+
+def test_parametros_do_manifesto_of_ppmi_keep_its_options() -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="ppmi", n=2, query="", direction="right", depth=2,
+        top=200, indice="frequencia", min_freq=2, frases=3, conceitos=None,
+        janela=10, classe=None, variavel=None, valor=None, medida="lr",
+        correcao="padrao", alpha=0.75, min_cooc=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", *OPCOES_DO_PPMI}
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido", "associacoes", "resumo", "conceitos",
+             "ngram_net", "expressoes", "keyness"])
+def test_parametros_do_manifesto_of_other_extras_skip_ppmi_options(
+    what: str,
+) -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what=what, n=2, query="", direction="right", depth=2,
+        top=30, indice="frequencia", min_freq=2, frases=3, conceitos=None,
+        janela=10, classe=None, variavel=None, valor=None, medida="lr",
+        correcao="padrao", alpha=0.75, min_cooc=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert not OPCOES_DO_PPMI & set(parametros)
+
+
+def test_main_ppmi_checks_alpha_before_reading_the_matrix(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "dtm.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+                 "--alpha", "2")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: o --alpha")
+
+
+def test_main_ppmi_form_without_cooccurrence_warns_and_stays_out(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Forma só numa UCE sem outra forma: aviso da contagem, mesmos pares."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+    antes = _ppmi(preparada).read_bytes()
+    sem_aviso = capsys.readouterr().out
+    cabecalho, *linhas = _ler_dtm(preparada)
+    _regravar_dtm(preparada, [
+        [*cabecalho, "xilema"], *([*linha, "0"] for linha in linhas),
+        ["UCE_SO_XILEMA", *(["0"] * (len(cabecalho) - 1)), "1"]])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    assert code == 0
+    assert _ppmi(preparada).read_bytes() == antes
+    assert "não coocorrem" not in sem_aviso
+    assert (">>> AVISO: 1 formas não coocorrem com nenhuma outra"
+            in capsys.readouterr().out)
