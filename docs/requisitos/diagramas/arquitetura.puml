@@ -32,6 +32,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [corpus.py\nRN-02, RN-11, RNF-07] as corp
   [reinert.py\nRN-03] as reinert
   [rotulos.py\nRN-26] as rotulos
+  [perfil_oficial.py\nRN-31] as perfiloficial
   [afc.py\nRN-04] as afc
   [specificities.py\nRN-05] as spec
   [similitude.py\nRN-06, RN-07, RN-19, RNF-01] as simil
@@ -95,6 +96,7 @@ prep --> auditoria
 auditoria --> corp
 chd --> reinert
 chd --> rotulos
+chd --> perfiloficial
 rotulos --> reinert
 chd --> routros
 rscripts ..> routros

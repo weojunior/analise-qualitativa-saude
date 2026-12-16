@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.21, 2026-12-16
+Origem: brief extra 2, perfil das classes igual ao IRaMuTeQ oficial, aprovado pelo Dr. Wilson em 15/12/2026, com a decisão do orquestrador sobre a ordem das formas (item 6). Relatório do conferente do R do extra 2.
+Criados: RN-31 (perfil oficial das classes, `chd/perfil_oficial.csv`). Alterados: nenhum. Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_chd.py` lê a coluna `frequencia` do `forms.csv` da Parte 1 logo depois da matriz e grava o `chd/perfil_oficial.csv` depois do `characteristic_terms.csv`. O `run_all.py` não muda.
+- Estados: nenhum.
+- Telas: o console do `run_chd.py` ganha um `[aviso]` só quando falta o `forms.csv` na pasta da Parte 1, o que não ocorre no `run_all.py`. O `report.html` não muda.
+- Dados: arquivo novo `chd/perfil_oficial.csv`. No `corpus_synth` com as opções do `portoes.sh`, 131 linhas (44 de perfil e 87 de antiperfil; C1: 13 e 19, C2: 12 e 19, C3: 9 e 24, C4: 10 e 25), 83 de antiperfil com `n_classe` 0 e 34 grupos de empate no qui2 arredondado (103 linhas). Com a ordem das colunas da matriz no lugar da ordem oficial, 71 das 131 linhas mudariam de posição. Os demais arquivos da rodada ficam com os mesmos bytes da branch do PR #70 (`hash_saidas.py`), inclusive o `characteristic_terms.csv`, o `comparison.json` e o `report.html`.
+- Testes: `tests/test_perfil_oficial.py` cobre RN-31 contra o fixture do R `tests/fixtures/chd_perfil_oficial` (565 linhas em dois casos: linhas, ordem e colunas arredondadas iguais, texto das colunas arredondadas igual ao do R, qui2 e percentual sem arredondar a 1e-10, p-valor a 1e-10 relativo), o empate pela ordem passada e pela frequência, o filtro das 3 UCEs antes da conta, a forma ausente no antiperfil, a forma em todas as UCEs, a matriz esparsa, a CHD sem divisão e a ordem inválida. `tests/test_run_chd.py` cobre a gravação pelo `run_chd.py` (cabeçalho sem divisão, ordem pelo `forms.csv`, aviso sem ele, erro com forma sem frequência).
+- IA: nenhum.
+- Requisitos vizinhos: RN-26 (o `characteristic_terms.csv` segue com corte 3,84 e ordem das colunas, sem mudança). RN-03 (a partição da CHD não muda).
+Diagramas refeitos: arquitetura (`perfil_oficial.py` com RN-31, chamado pelo `run_chd.py`).
+
 ## v1.20, 2026-12-15
 Origem: brief extra 1, antiperfil com as formas ausentes da classe, aprovado pelo Dr. Wilson em 15/12/2026. Relatório do conferente do B4-1, itens 3 e 4.
 Criados: nenhum. Alterados: RN-26 (o `characteristic_terms.csv` passa a trazer o antiperfil inteiro, inclusive as formas ausentes da classe, e a tabela do relatório mostra as linhas `+` primeiro). Substituídos: nenhum.
