@@ -531,3 +531,129 @@ def test_main_with_missing_source_exits_2_without_creating_lda(
     assert err.startswith("ERRO:")
     assert "Traceback" not in err
     assert not (preparada / "lda").exists()
+
+
+# ------------------------------------------- B5-5: phi e theta completos
+
+
+@pytest.fixture()
+def lda_guardada(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, np.ndarray]]:
+    """Troca a LDA do sklearn por uma subclasse que guarda cada ajuste.
+
+    Returns:
+        A lista, em ordem de ajuste, de cada LDA e do theta que ela devolveu.
+    """
+    from sklearn.decomposition import LatentDirichletAllocation as Lda
+
+    ajustadas: list[tuple[object, np.ndarray]] = []
+
+    class _LdaQueGuarda(Lda):
+        def fit_transform(self, counts, *args, **kwargs):  # type: ignore[override]
+            theta = super().fit_transform(counts, *args, **kwargs)
+            ajustadas.append((self, theta.copy()))
+            return theta
+
+    monkeypatch.setattr(
+        "sklearn.decomposition.LatentDirichletAllocation", _LdaQueGuarda)
+    return ajustadas
+
+
+def _ler_longo(caminho: Path, colunas: tuple[str, str, str]) -> list[list[str]]:
+    """Lê um CSV longo com ``;`` como texto, conferindo o cabeçalho."""
+    linhas = caminho.read_text(encoding="utf-8").split("\n")
+    assert linhas[0] == ";".join(colunas)
+    assert linhas[-1] == ""
+    return [linha.split(";") for linha in linhas[1:-1]]
+
+
+def _formas(preparada: Path) -> list[str]:
+    return pd.read_csv(preparada / "forms.csv", sep=";", encoding="utf-8")[
+        "forme"].astype(str).tolist()
+
+
+def test_main_writes_phi_that_rereads_as_the_normalized_components(
+    preparada: Path, rodar: Callable[..., int],
+    lda_guardada: list[tuple[object, np.ndarray]],
+) -> None:
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert: a releitura dá, bit a bit, components_ com as linhas somando 1
+    lda, _theta = lda_guardada[0]
+    esperado = lda.components_ / lda.components_.sum(axis=1, keepdims=True)
+    formas = _formas(preparada)
+    linhas = _ler_longo(preparada / "lda" / "lda_phi.csv",
+                        ("topico", "forma", "peso"))
+    relido = np.full((3, len(formas)), np.nan)
+    for topico, forma, peso in linhas:
+        relido[int(topico) - 1, formas.index(forma)] = float(peso)
+        assert peso == repr(float(peso))
+    assert code == 0
+    assert len(linhas) == 3 * len(formas)
+    assert [(t, f) for t, f, _ in linhas] == [
+        (str(t), f) for t in (1, 2, 3) for f in formas]
+    assert np.array_equal(relido, esperado)
+    assert np.allclose(relido.sum(axis=1), 1.0, rtol=0, atol=1e-12)
+
+
+def test_main_writes_theta_of_every_document_in_the_order_of_doc_topics(
+    preparada: Path, rodar: Callable[..., int],
+    lda_guardada: list[tuple[object, np.ndarray]],
+) -> None:
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert
+    _lda, theta = lda_guardada[0]
+    docs = pd.read_csv(preparada / "lda" / "lda_doc_topics.csv", sep=";",
+                       dtype={"doc_id": str})
+    linhas = _ler_longo(preparada / "lda" / "lda_theta.csv",
+                        ("doc_id", "topico", "peso"))
+    ids = docs["doc_id"].tolist()
+    assert [(d, t) for d, t, _ in linhas] == [
+        (d, str(t)) for d in ids for t in (1, 2, 3)]
+    relido = np.array([float(p) for _, _, p in linhas]).reshape(len(ids), 3)
+    assert all(p == repr(float(p)) for _, _, p in linhas)
+    assert np.array_equal(relido, theta)
+    assert (relido.argmax(axis=1) + 1).tolist() == docs[
+        "topico_dominante"].tolist()
+
+
+def test_main_keeps_the_old_lda_files_and_adds_only_phi_and_theta(
+    preparada: Path, rodar: Callable[..., int],
+    lda_guardada: list[tuple[object, np.ndarray]],
+) -> None:
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert: o peso do lda_topics_py.csv segue o components_ sem normalizar
+    lda, _theta = lda_guardada[0]
+    nomes = {p.name for p in (preparada / "lda").iterdir()}
+    topicos = pd.read_csv(preparada / "lda" / "lda_topics_py.csv", sep=";")
+    formas = _formas(preparada)
+    assert nomes == {"_counts.csv", "lda_comparison.json", "lda_doc_topics.csv",
+                     "lda_topics_py.csv", "manifesto_lda.json", "lda_phi.csv",
+                     "lda_theta.csv"}
+    for linha in topicos.itertuples():
+        bruto = lda.components_[linha.topico - 1, formas.index(linha.forma)]
+        assert linha.peso == round(float(bruto), 3)
+
+
+def test_main_phi_and_theta_carry_no_text_and_repeat_byte_for_byte(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 A mesma semente grava o mesmo phi e o mesmo theta."""
+    # Arrange
+    args = ("--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+    rodar(run_lda, *args)
+    lda = preparada / "lda"
+    antes = {n: (lda / n).read_bytes() for n in ("lda_phi.csv", "lda_theta.csv")}
+
+    # Act
+    rodar(run_lda, *args)
+
+    # Assert: só identificador, forma da matriz e número
+    textos = set(pd.read_csv(preparada / "uce_texts.csv", sep=";")["texto"])
+    for nome, conteudo in antes.items():
+        assert (lda / nome).read_bytes() == conteudo
+        assert not any(t in conteudo.decode("utf-8") for t in textos)

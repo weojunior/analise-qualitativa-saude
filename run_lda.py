@@ -6,6 +6,9 @@ então não há concordância exata. O cruzamento mede a sobreposição das pala
 de cada tópico (Jaccard do top-N), validando que ambos recuperam tópicos similares.
 Os tópicos dos dois lados são pareados um a um pelo algoritmo húngaro, e o valor
 gravado é a média dos pares. A estabilidade entre sementes usa o mesmo pareamento.
+O phi (tópico x forma, linhas somando 1) e o theta (documento x tópico) do
+sklearn ficam completos em ``lda_phi.csv`` e ``lda_theta.csv``, com o ``repr`` do
+peso, para o ``run_extras.py --what mapa_topicos``.
 
 Uso:
     python run_lda.py --prepared OUT_DIR --k 3 [--level uci] [--n-terms 10]
@@ -46,6 +49,13 @@ MSG_R_SEM_SAIDA = (
     ">>> AVISO: o R não gravou {saida} ou terminou com erro (código {codigo}). A "
     "comparação com o R fica de fora desta rodada."
 )
+#: phi completo do sklearn (tópico x forma, linhas somando 1), para o mapa.
+NOME_PHI = "lda_phi.csv"
+#: theta completo do sklearn (documento x tópico), para o mapa.
+NOME_THETA = "lda_theta.csv"
+#: Cabeçalhos do phi e do theta, em formato longo.
+COLUNAS_PHI = ("topico", "forma", "peso")
+COLUNAS_THETA = ("doc_id", "topico", "peso")
 
 
 def jaccard(a: set[str], b: set[str]) -> float:
@@ -91,6 +101,33 @@ def parear_topicos(
              for i, j in zip(linhas, colunas)]
     media = sum(valor for _, _, valor in pares) / total
     return media, pares
+
+
+def _gravar_longo(
+    caminho: Path, colunas: tuple[str, str, str],
+    rotulos: list[str], matriz: np.ndarray,
+) -> None:
+    """Grava uma matriz linha x tópico em formato longo, com ``repr`` do peso.
+
+    Seis casas não bastam para o mapa entre tópicos, então o peso sai com o
+    ``repr`` do ``float``, que a releitura devolve igual bit a bit.
+
+    Args:
+        caminho: arquivo CSV de saída.
+        colunas: cabeçalho, com o tópico na coluna do meio ou na primeira.
+        rotulos: rótulo de cada linha de ``matriz`` (forma ou ``doc_id``).
+        matriz: no phi, tópico x forma; no theta, documento x tópico.
+    """
+    linhas = [";".join(colunas)]
+    if colunas[0] == "topico":
+        for t in range(matriz.shape[0]):
+            linhas.extend(f"{t + 1};{rotulo};{float(matriz[t, j])!r}"
+                          for j, rotulo in enumerate(rotulos))
+    else:
+        for i, rotulo in enumerate(rotulos):
+            linhas.extend(f"{rotulo};{t + 1};{float(matriz[i, t])!r}"
+                          for t in range(matriz.shape[1]))
+    caminho.write_text("\n".join(linhas) + "\n", encoding="utf-8", newline="\n")
 
 
 def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:
@@ -204,6 +241,10 @@ def _executar(args: argparse.Namespace) -> int:
     dominant = doc_topic.argmax(axis=1) + 1
     pd.DataFrame({"doc_id": doc_ids, "topico_dominante": dominant}).to_csv(
         out_dir / "lda_doc_topics.csv", sep=";", index=False, encoding="utf-8")
+    # phi e theta completos, só números e identificadores, para o mapa (B5-5)
+    phi = topic_term / topic_term.sum(axis=1, keepdims=True)
+    _gravar_longo(out_dir / NOME_PHI, COLUNAS_PHI, forms, phi)
+    _gravar_longo(out_dir / NOME_THETA, COLUNAS_THETA, doc_ids, doc_topic)
 
     # ----- R: topicmodels -----
     counts_path = out_dir / "_counts.csv"
