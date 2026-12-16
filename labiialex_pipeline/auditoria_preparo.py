@@ -10,7 +10,8 @@ aplicados e as expressões fundidas, do usuário e do léxico.
 
 O resultado só traz contagens e formas isoladas, nunca contexto, texto corrido
 ou caminho. Para os motivos ``anon`` e ``desconhecida`` vão só as contagens,
-porque as formas podem trazer nome de pessoa que escapou da anonimização.
+porque as formas podem trazer nome de pessoa que escapou da anonimização. Pelo
+mesmo motivo, a lista do ``tamanho_minimo`` traz só formas do dicionário.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from __future__ import annotations
 import json
 import unicodedata
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from .corpus import Uce, Uci, text_tokens_by_clause
 from .errors import PipelineError
@@ -26,6 +27,7 @@ from .lexique import merge_expressions
 from .preprocess import (
     MOTIVO_ANON,
     MOTIVO_DESCONHECIDA,
+    MOTIVO_TAMANHO_MINIMO,
     MOTIVOS_INATIVOS,
     Preprocessor,
 )
@@ -36,6 +38,9 @@ NOME_ARQUIVO_AUDITORIA: str = "auditoria_preparo.json"
 N_ITENS_AUDITORIA: int = 20
 #: Motivos que levam só contagens, sem as formas (podem trazer nome de pessoa).
 MOTIVOS_SO_CONTAGEM: frozenset[str] = frozenset({MOTIVO_ANON, MOTIVO_DESCONHECIDA})
+#: Motivos cuja lista traz só formas do dicionário. A forma curta fora dele pode
+#: ser nome de pessoa ("zé", "ana") e vai só na contagem ``fora_do_dicionario``.
+MOTIVOS_SO_DICIONARIO_NA_LISTA: frozenset[str] = frozenset({MOTIVO_TAMANHO_MINIMO})
 #: Normalização Unicode da chave de desempate das listas.
 FORMA_DO_DESEMPATE: str = "NFC"
 #: Origem de cada expressão fundida.
@@ -225,13 +230,27 @@ def contar_expressoes(
     return {ORIGEM_USUARIO: contador.usuario, ORIGEM_LEXICO: contador.lexico}
 
 
-def _bloco_do_motivo(motivo: str, contagens: Counter[str]) -> dict[str, object]:
-    """Ocorrências, formas distintas e, fora de anon e desconhecida, a lista."""
+def _bloco_do_motivo(
+    motivo: str, contagens: Counter[str], conhecida: Callable[[str], bool],
+) -> dict[str, object]:
+    """Ocorrências, formas distintas e, fora de anon e desconhecida, a lista.
+
+    No ``tamanho_minimo``, a lista traz só as formas que o dicionário conhece, e
+    as demais entram só na contagem ``fora_do_dicionario``.
+    """
     bloco: dict[str, object] = {
         "ocorrencias": sum(contagens.values()), "formas": len(contagens),
     }
-    if motivo not in MOTIVOS_SO_CONTAGEM:
-        bloco["mais_frequentes"] = _mais_frequentes(contagens)
+    if motivo in MOTIVOS_SO_CONTAGEM:
+        return bloco
+    listadas: Mapping[str, int] = contagens
+    if motivo in MOTIVOS_SO_DICIONARIO_NA_LISTA:
+        fora = {f: n for f, n in contagens.items() if not conhecida(f)}
+        bloco["fora_do_dicionario"] = {
+            "formas": len(fora), "ocorrencias": sum(fora.values()),
+        }
+        listadas = {f: n for f, n in contagens.items() if conhecida(f)}
+    bloco["mais_frequentes"] = _mais_frequentes(listadas)
     return bloco
 
 
@@ -314,7 +333,10 @@ def auditar_preparo(
     return {
         "itens_por_lista": N_ITENS_AUDITORIA,
         "tokens": {"total": total, "ativos": n_ativos},
-        "motivos": {m: _bloco_do_motivo(m, por_motivo[m]) for m in MOTIVOS_INATIVOS},
+        "motivos": {
+            m: _bloco_do_motivo(m, por_motivo[m], processor.lex.is_known)
+            for m in MOTIVOS_INATIVOS
+        },
         **_bloco_da_matriz(uces, min_freq),
         "sinonimos": _bloco_dos_sinonimos(contar_sinonimos(uces, processor)),
         "expressoes": _bloco_das_expressoes(expressoes),

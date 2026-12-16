@@ -81,9 +81,9 @@ ESPERADO_A_MAO: dict = {
     "tokens": {"total": 24, "ativos": 11},
     "motivos": {
         "anon": {"ocorrencias": 1, "formas": 1},
-        "tamanho_minimo": {"ocorrencias": 5, "formas": 3, "mais_frequentes": [
-            {"forma": "a", "ocorrencias": 2}, {"forma": "x", "ocorrencias": 2},
-            {"forma": "o", "ocorrencias": 1}]},
+        "tamanho_minimo": {"ocorrencias": 5, "formas": 3,
+                           "fora_do_dicionario": {"formas": 2, "ocorrencias": 3},
+                           "mais_frequentes": [{"forma": "a", "ocorrencias": 2}]},
         "stopword": {"ocorrencias": 2, "formas": 1, "mais_frequentes": [
             {"forma": "mãe", "ocorrencias": 2}]},
         "adverbio": {"ocorrencias": 2, "formas": 2, "mais_frequentes": [
@@ -443,6 +443,30 @@ def test_auditar_preparo_lists_no_form_for_anon_and_unknown() -> None:
         assert set(motivos[motivo]) == {"ocorrencias", "formas"}
         assert motivos[motivo]["ocorrencias"] == 4
     assert marca not in auditoria_em_json(auditoria)
+
+
+def test_auditar_preparo_lists_only_dictionary_forms_under_minimum_length() -> None:
+    """RN-30 Forma curta fora do dicionário entra só na contagem do tamanho."""
+    # Arrange
+    processor = Preprocessor(
+        Lexique(dict(FORMAS_A_MAO), dict(CHAVES_A_MAO), {}),
+        PreprocessConfig(min_token_len=4, unknown_active=False))
+    ucis = _segmentar([Uci(f"d{i}", {}, "zé falou com a mãe") for i in range(3)],
+                      processor)
+
+    # Act
+    auditoria = auditar_preparo(ucis, processor, min_freq=1)
+
+    # Assert
+    assert auditoria["motivos"]["tamanho_minimo"] == {
+        "ocorrencias": 12, "formas": 4,
+        "fora_do_dicionario": {"formas": 2, "ocorrencias": 6},
+        "mais_frequentes": [{"forma": "a", "ocorrencias": 3},
+                            {"forma": "mãe", "ocorrencias": 3}],
+    }
+    assert auditoria["motivos"]["desconhecida"]["ocorrencias"] == 3
+    assert "zé" not in auditoria_em_json(auditoria)
+    assert '"com"' not in auditoria_em_json(auditoria)
 
 
 def _numeros(valor: object) -> list[object]:

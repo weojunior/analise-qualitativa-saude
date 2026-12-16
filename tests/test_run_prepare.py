@@ -398,6 +398,41 @@ def test_run_prepare_nao_poe_a_marca_na_auditoria_no_relatorio_nem_no_console(
     assert str(tmp_path.resolve()) not in texto
 
 
+#: Nome curto fora do dicionário, abaixo do --min-token-len 4.
+NOME_CURTO: str = "zqk"
+
+
+def test_run_prepare_nao_poe_o_nome_curto_na_auditoria_no_relatorio_nem_no_console(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 Forma curta fora do dicionário fica só na contagem do tamanho."""
+    # Arrange
+    corpus = tmp_path / "corpus_curto"
+    corpus.mkdir()
+    for i in range(5):
+        (corpus / f"doc{i}.txt").write_text(
+            f"faum fadez fadezum faquatro. faum {NOME_CURTO} fadez faquatro.\n",
+            encoding="utf-8")
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus, "--min-token-len", "4")
+    relatorio = report.build_report(tmp_path / "saida").read_text(encoding="utf-8")
+    console = capsys.readouterr()
+
+    # Assert
+    saida = tmp_path / "saida"
+    texto = (saida / auditoria_preparo.NOME_ARQUIVO_AUDITORIA).read_text(
+        encoding="utf-8")
+    tamanho = json.loads(texto)["motivos"]["tamanho_minimo"]
+    assert codigo == 0
+    assert tamanho["fora_do_dicionario"] == {"formas": 1, "ocorrencias": 5}
+    assert NOME_CURTO in (saida / "uce_texts.csv").read_text(encoding="utf-8")
+    assert NOME_CURTO not in texto
+    assert NOME_CURTO not in relatorio
+    assert NOME_CURTO not in console.out + console.err
+
+
 def test_run_prepare_mostra_so_o_caminho_da_auditoria_no_console(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
