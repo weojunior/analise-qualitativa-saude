@@ -2068,11 +2068,13 @@ análise anterior, rode o commit em que ela foi feita.
   IRaMuTeQ cria. Com índices de sinal (Fager, Phi, Yule e outros) a rede daqui
   pode ter menos arestas que a do IRaMuTeQ (ver "Índices de associação da
   similitude (Parte 4)"). O grafo completo segue a mesma regra.
-- O desempate da **árvore máxima** segue o Prim do igraph 2.3.1 do R,
-  reconstruído pelo comportamento no R, sem o código C do igraph à mão. As
-  arestas são as do `do.simi` refeito no R em 66 matrizes do fixture e em 300
-  matrizes de rascunho. Outra versão do igraph pode mudar o desempate, e o
-  IRaMuTeQ real (interface) não foi conferido.
+- O desempate da **árvore máxima** segue o Prim do igraph, reconstruído
+  pelo comportamento no R e conferido no código C do igraph 0.10.16
+  (`src/misc/spanning_trees.c` e `src/core/indheap.c`). O igraph 2.3.1 do R
+  traz o núcleo C 0.10.17 ou posterior, cuja versão exata não foi lida. As
+  arestas são as do `do.simi` refeito no igraph 2.3.1 do R nas 66 matrizes do
+  fixture. Outra versão do igraph pode mudar o desempate, e o IRaMuTeQ real
+  (interface) não foi conferido.
 - O **edge betweenness** recebe as arestas na ordem do `do.simi`, conferida
   contra o igraph do R refeito a partir da matriz. Não foi conferido contra o
   IRaMuTeQ real.
