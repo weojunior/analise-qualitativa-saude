@@ -167,8 +167,8 @@ class _ContadorDeFusoes:
 
     O ``corpus.text_tokens_by_clause`` só chama ``apply_expressions_grouped``.
     A fachada funde primeiro as expressões do usuário e depois as do léxico,
-    como o ``Preprocessor``, conta os grupos de mais de um token de cada
-    passo e devolve o resultado do próprio ``Preprocessor``.
+    como o ``Preprocessor``, conta cada token fundido que chega ao fim numa
+    origem só e devolve o resultado do próprio ``Preprocessor``.
     """
 
     def __init__(self, processor: Preprocessor) -> None:
@@ -181,14 +181,24 @@ class _ContadorDeFusoes:
     def apply_expressions_grouped(
         self, tokens: list[str],
     ) -> tuple[list[str], list[int]]:
-        """Funde como o ``Preprocessor`` e conta as fusões de cada origem."""
-        do_usuario, grupos = merge_expressions(
+        """Funde como o ``Preprocessor`` e conta as fusões de cada origem.
+
+        Cada token final conta uma vez: no léxico, se o passo do léxico juntou
+        mais de um token, senão no usuário, se o passo do usuário o juntou. A
+        fusão do usuário que o léxico engole conta só no léxico.
+        """
+        do_usuario, grupos_do_usuario = merge_expressions(
             tokens, [1] * len(tokens), self._processor.cfg.user_expressions,
             self._maior_do_usuario)
-        self.usuario.update(t for t, n in zip(do_usuario, grupos) if n > 1)
-        finais, grupos = self._processor.lex.apply_expressions_grouped(
+        finais, grupos_do_lexico = self._processor.lex.apply_expressions_grouped(
             do_usuario, [1] * len(do_usuario))
-        self.lexico.update(t for t, n in zip(finais, grupos) if n > 1)
+        inicio = 0
+        for token, n in zip(finais, grupos_do_lexico):
+            if n > 1:
+                self.lexico[token] += 1
+            elif grupos_do_usuario[inicio] > 1:
+                self.usuario[token] += 1
+            inicio += n
         resultado = self._processor.apply_expressions_grouped(tokens)
         if resultado[0] != finais:
             raise PipelineError(

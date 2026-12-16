@@ -240,6 +240,29 @@ def test_auditar_preparo_counts_the_study_expressions_on_the_synth_corpus() -> N
     assert auditoria["expressoes"]["lexico"]["ocorrencias"] == 0
 
 
+def test_contar_expressoes_counts_a_user_fusion_swallowed_by_the_lexicon_once() -> None:
+    """RN-30 A fusão do usuário que o léxico engole conta só como do léxico."""
+    # Arrange: o léxico funde o token do usuário com o vizinho (caso do revisor)
+    lexico = Lexique(dict(FORMAS_A_MAO), dict(CHAVES_A_MAO),
+                     {("dor_abdominal", "aguda"): "dor_abdominal_aguda"})
+    processor = Preprocessor(lexico, PreprocessConfig(
+        user_expressions={("dor", "abdominal"): "dor_abdominal"}))
+    ucis = _segmentar([Uci(f"d{i}", {}, "dor abdominal aguda falou")
+                       for i in range(3)], processor)
+    tokens = [t for uci in ucis for uce in uci.uces for t in uce.tokens]
+
+    # Act
+    expressoes = auditar_preparo(ucis, processor, min_freq=1)["expressoes"]
+
+    # Assert
+    assert tokens.count("dor_abdominal_aguda") == 3
+    assert expressoes["ocorrencias"] == 3
+    assert expressoes["usuario"] == {"ocorrencias": 0, "formas": 0,
+                                     "mais_frequentes": []}
+    assert expressoes["lexico"]["mais_frequentes"] == [
+        {"forma": "dor_abdominal_aguda", "ocorrencias": 3}]
+
+
 def test_contar_motivos_counts_surface_forms_not_lemmas() -> None:
     """RN-30 Formas distintas de um motivo são as de superfície, sem o lema."""
     # Arrange
