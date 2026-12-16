@@ -232,6 +232,10 @@ $PY run_extras.py --prepared output/MEU --what corpus_colorido
 # "Associações de palavra-chave por G2 (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what associacoes \
     --query criança,alimentação --top 30 --min-freq 2
+
+# Parte 9 fora do run_all: candidatos a expressão multipalavra, para revisar
+# antes do --expressions (ver "Candidatos a expressão multipalavra (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what expressoes --top 30 --min-freq 2
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -1291,6 +1295,118 @@ esperado menor que 5 e empate exato de `g2`, inclusive com sinais opostos. O
 `g2` também bate com o `scipy.stats.power_divergence` com
 `lambda_="log-likelihood"` e com os dois cálculos à mão do README do fixture.
 
+## Candidatos a expressão multipalavra (Parte 9)
+
+O `run_extras.py --what expressoes` sugere expressões multipalavra para o
+arquivo do `--expressions` de um estudo novo: bigramas e trigramas de palavras
+contíguas do texto que se repetem e começam e terminam em forma ativa, como
+"plano de saúde" ou "dor abdominal". O IRaMuTeQ 0.8a7 não detecta candidatos:
+aplica o dicionário fixo `expression_pt.txt` e conta segmentos repetidos sem
+índice de associação. A ideia de exigir a borda sem palavra vazia vem do
+`multiword_candidates.py` do labiia_lex 1.20.1, reescrita sem copiar código,
+e a definição abaixo é própria do projeto. O `run_all.py` não chama esta
+entrada, e o `report.html` não a mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what expressoes --top 30 --min-freq 2
+```
+
+A entrada relê o corpus e o dicionário com as opções do `prepared.json`, como
+o `--what ngrams`. A lista é sugestão a revisar. Ela só muda resultado quando o
+pesquisador passa as expressões que aceitou ao `--expressions` de uma
+preparação nova.
+
+### Sequência
+
+Os tokens de superfície de cada UCE (as formas do texto, com as palavras
+vazias e com as expressões do estudo e do léxico já fundidas), na ordem do
+texto, sem atravessar UCE. A sequência também termina em cada sinal de
+pontuação (`.`, `!`, `?`, `;`, `:`, `,`), nas reticências e em cada número:
+"tive febre. Dor forte" dá `tive febre` e `dor forte`, nunca `febre dor`. Para
+isso o texto da UCE é retokenizado com as expressões do estudo, e os tokens
+saem os mesmos da matriz. Quando uma expressão do estudo atravessa
+reticências, como o corte em UCEs a funde, a UCE quebra só em pontuação e
+número. O marcador de anonimização (forma que começa pelo `--anon-prefix` e
+não está no dicionário, como `anonmae`) também encerra a sequência e nunca
+entra em candidato. Um token com sublinhado (expressão já fundida, como
+`plano_de_saúde`) encerra a sequência e não entra em n-grama. Por isso uma
+expressão que o estudo ou o léxico já fundem não reaparece como candidata.
+Uma expressão do estudo no formato com tabulação e substituto sem sublinhado
+(`load_expressions`) chega como uma forma comum e pode entrar num candidato
+maior.
+
+### Diferença para `ngrams` e `ngram_net`
+
+O `--what ngrams` e o `--what ngram_net` contam n-gramas de formas ativas
+(lemas): as palavras vazias saem antes, e "plano de saúde" aparece como
+`plano saúde`. Aqui a sequência traz as formas de superfície com as palavras
+vazias, e "plano de saúde" aparece como está. As fórmulas do `pmi` e do `g2`
+são as da rede de n-gramas, aplicadas a esta outra sequência.
+
+### Fórmulas
+
+As contagens são feitas sobre todas as posições de n-grama das sequências,
+antes do filtro de borda. N é o número dessas posições, `frequencia` o número
+de ocorrências do n-grama e `n_uce` o número de UCEs com ao menos uma
+ocorrência. As margens contam cada forma na sua posição, como na rede de
+n-gramas.
+
+- Bigramas (x seguido de y): `pmi` = log2( f(xy) N / ( f(x.) f(.y) ) ) e
+  `g2` = 2 soma O ln(O / E) sobre a tabela 2x2 da seção "Rede de n-gramas
+  (Parte 9)", com 0 ln 0 = 0 e sem corte em zero.
+- Trigramas (x, y, z): `pmi` = log2( f(xyz) N² / ( f(x..) f(.y.) f(..z) ) ),
+  sem `g2`.
+
+### Seleção
+
+Entram os n-gramas cuja primeira e última forma são ativas (o meio pode ser
+palavra vazia, como em "plano de saúde") e com frequência a partir do
+`--min-freq` (padrão 2). A ordem é de frequência decrescente, depois `n_uce`
+decrescente, depois a expressão em ordem de ponto de código depois da NFC,
+como os segmentos repetidos do IRaMuTeQ, que ordenam por frequência. O `pmi` e
+o `g2` são colunas para o pesquisador e não decidem a ordem. Ficam os `--top`
+primeiros (padrão 30) de cada tamanho.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/expressoes_candidatas.csv` | `expressao;n;frequencia;n_uce;pmi;g2`, bigramas e depois trigramas, na ordem da seleção. `pmi` e `g2` com seis casas (um zero negativo sai `0.000000`), `g2` vazio nos trigramas. |
+| `extras/expressoes_candidatas.txt` | Uma expressão por linha, palavras separadas por espaço, na ordem do CSV, no formato do `--expressions`. |
+| `extras/manifesto_extras_expressoes_candidatas.json` | Manifesto da chamada, com o mesmo nome dos dois arquivos, com `top` e `min_freq`. |
+
+Para usar a lista, copie o `.txt` para fora da pasta de saída, apague as
+linhas que não são expressão do estudo e passe o arquivo ao `--expressions`
+de uma preparação nova. O console mostra só os caminhos e o número de
+candidatos de cada tamanho, nunca um candidato. Sem candidato na frequência
+mínima, o CSV sai só com o cabeçalho, o `.txt` sai vazio e o console mostra um
+`>>> AVISO`. Duas rodadas gravam os mesmos bytes. O `--min-freq` entra no
+manifesto desta entrada, e o manifesto dos outros subcomandos fica como antes.
+
+Atenção: os candidatos são vocabulário do corpus. Um nome próprio que escapou
+da anonimização pode aparecer como bigrama frequente ("joão silva"). Rode a
+anonimização antes, revise a lista antes de compartilhar o CSV ou o `.txt` e
+deixe os dois na pasta de saída, fora do Git.
+
+### Conferência
+
+Contagens, `n_uce`, `pmi`, `g2` e a marca de borda de todos os bigramas e
+trigramas são iguais aos do laço explícito do R (`r/expressoes_reference.R`),
+com tolerância absoluta de 1e-10, num fixture sintético de 14 UCEs e 81 tokens
+inventados (`tests/fixtures/expressoes`, 35 bigramas e 37 trigramas). O
+fixture cobre a marca de quebra (token sem letra), token com sublinhado, token
+com letra e algarismo (caso só da função pura, porque o tokenizador do
+pipeline não deixa algarismo na forma), trigrama com o meio inativo, borda
+inativa, n-grama repetido na mesma UCE, empate de frequência e de `n_uce` e
+pares que só se formariam atravessando UCE. O `pmi` de `água limpa` e de
+`forte jardim florido` e o `g2` de `vento forte` também batem com os cálculos
+à mão do README do fixture. O `.txt` relido pelo `load_expressions` dá as
+mesmas expressões do CSV. Em todas as UCEs do `corpus_synth` (com e sem
+expressões do estudo) e nos textos do fixture do lema, os tokens das
+sequências quebradas são os do `Uce.tokens`. Um corpus inventado de 4
+documentos, com o CSV escrito à mão, confere a borda em palavra vazia, a
+quebra em pontuação e número e o marcador `anonmae`.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -1518,7 +1634,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido` e `associacoes_<foco>`, um por foco da consulta. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, e `expressoes_candidatas`, com o nome do CSV e do TXT. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
@@ -1549,8 +1665,8 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
   do `expression_<lang>.txt`. O `lexique` leva também o hash normalizado e a
   origem, quando o hash é de um dicionário conhecido. O campo `fonte` diz de
   onde vem a descrição. Na preparação e nas etapas que recarregam o dicionário
-  (LDA, n-gramas, árvore de palavras, YAKE, KWIC e sentimento), `fonte` é
-  `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
+  (LDA, n-gramas, árvore de palavras, YAKE, candidatos a expressão, KWIC e
+  sentimento), `fonte` é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
   similitude, Labbé, emoções, saturação, nuvem e mapa de calor), o campo copia
   o que o `manifesto_prepare.json` registrou e `fonte` é `preparação`, porque
   essas etapas não usam o dicionário que está no disco agora.

@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.18, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-4: candidatos a expressão multipalavra.
+Criados: RN-29 (candidatos a expressão multipalavra). Alterados: nenhum. Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what expressoes`, e o `--top` e o `--min-freq` ganham o uso nos candidatos. O console mostra os caminhos, o número de bigramas e de trigramas, `>>> AVISO` sem candidato na frequência mínima e o aviso de que a lista é vocabulário do corpus a revisar. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `expressoes_candidatas.csv`, o `expressoes_candidatas.txt` e o manifesto `manifesto_extras_expressoes_candidatas.json`. Os candidatos são vocabulário do corpus e ficam na pasta de saída, fora do Git. Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais.
+- Testes: `tests/test_expressoes.py` cobre RN-29 contra o fixture do R `tests/fixtures/expressoes` (igualdade a 1e-10 linha a linha e na ordem, cálculos à mão, ausência dos pares que atravessam quebra ou UCE, `n_uce` com repetição na mesma UCE, ordem com a entrada embaralhada e com cada chave de desempate isolada, NFC contra NFD, seleção com `--min-freq` 2 e 3 e `--top`, formato do CSV com zero negativo e releitura do TXT pelo `load_expressions`), a quebra em pontuação, reticências, número e marcador de anonimização, e a igualdade dos tokens com o `Uce.tokens` no `corpus_synth` e no fixture do lema. `tests/test_run_extras.py` cobre a entrada nova sobre a preparação do `corpus_synth` (CSV e TXT iguais aos da função pura, TXT relido igual ao CSV, expressão do estudo que chega fundida, console só com contagens, mesmos bytes em duas rodadas, manifesto com `min_freq` e dicionário em uso) e sobre corpora inventados (CSV escrito à mão com borda em palavra vazia, "febre. Dor" sem o bigrama febre dor, marcador `anonmae` fora do CSV, do TXT e da releitura).
+- IA: nenhum.
+- Requisitos vizinhos: RN-25 (as fórmulas e o `g2_tabela` são os da rede de n-gramas, sem mudança, sobre outra sequência). RN-11 (o estado ativo de cada token é o do `is_active`). RN-10 (o CSV e o TXT trazem só vocabulário, fora do Git). RNF-01 (sem sorteio e sem data, os bytes se repetem).
+Diagramas refeitos: arquitetura (`expressoes.py` com RN-29, fora do `run_all`).
+
 ## v1.17, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-3: associações de palavra-chave por G2.
 Criados: RN-28 (associações de palavra-chave por G2). Alterados: RNF-08 (associações sem `--query`, com mais de 6 termos, sem termo na matriz ou com dois focos no mesmo nome de arquivo entram entre os erros esperados). Substituídos: nenhum.

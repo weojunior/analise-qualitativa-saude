@@ -281,6 +281,25 @@ segue com os outros. Sem nenhum termo na matriz, ou com mais de 6, sai com
 "ERRO: ..." e nada é gravado. As fórmulas estão no README, seção
 "Associações de palavra-chave por G2 (Parte 9)".
 
+Os candidatos a expressão multipalavra também ficam fora do comando único.
+Rode quando quiser uma lista de expressões do próprio corpus para o
+`--expressions` de um estudo novo:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what expressoes --top 30 --min-freq 2
+```
+
+Saem o `extras/expressoes_candidatas.csv`, com a frequência, o número de UCEs,
+o PMI e o G2 de cada bigrama e trigrama, e o `extras/expressoes_candidatas.txt`,
+uma expressão por linha. Os candidatos começam e terminam em forma ativa, e o
+meio pode ser palavra vazia ("plano de saúde"). A lista é sugestão: copie o
+`.txt` para fora da pasta de saída, apague o que não é expressão do estudo e
+passe o arquivo ao `--expressions` de uma preparação nova. Só assim os
+resultados mudam. Atenção: os candidatos são vocabulário do corpus e podem
+trazer um nome próprio que escapou da anonimização. Revise antes de
+compartilhar. Detalhes no README, seção "Candidatos a expressão multipalavra
+(Parte 9)".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância
