@@ -1,3 +1,4 @@
+# Requisitos: RN-31
 """Testes do resumo extrativo por tema (labiialex_pipeline/resumo.py).
 
 A referência é o que o ``r/resumo_reference.R`` calcula por laço explícito
@@ -123,6 +124,7 @@ def _pagerank_em_laco(conjuntos: list[frozenset[str]]) -> list[float]:
 
 
 def test_pontuar_frases_matches_r_reference_within_tolerance() -> None:
+    """RN-31 PageRank, sobreposição e escore iguais aos do R a 1e-10."""
     # Arrange
     referencia = _referencia_por_tema()
 

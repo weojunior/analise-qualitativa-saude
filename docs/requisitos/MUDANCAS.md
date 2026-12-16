@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.20, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-1: resumo extrativo por classe.
+Criados: RN-31 (resumo extrativo por classe). Alterados: RNF-08 (erros do resumo). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what resumo` e a opção `--frases`. O console mostra o caminho, as contagens por classe, `>>> AVISO` para classe sem termo do tema ou sem frase candidata e o aviso de que o arquivo traz texto do corpus. O aviso do `run_doctor.py` para a pasta de saída dentro do repositório e fora do `.gitignore` passa a citar também o `extras/resumo_classes.csv`. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `resumo_classes.csv`, que traz frases do corpus e fica fora do Git (RN-10), e o manifesto `manifesto_extras_resumo.json`. Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais.
+- Testes: `tests/test_resumo.py` cobre RN-31 contra o fixture do R `tests/fixtures/resumo` (igualdade a 1e-10 em todas as frases, lemas, termos casados e ordem exatos, empates bit a bit, desempate pela ordem do arquivo e não pelo `uce_id`, contas à mão do README do fixture, linha de soma zero, PageRank igual ao de um laço em Python puro num tema de 40 frases), as frases candidatas (corte, posição, frase sem lema, frase repetida, lemas da própria frase), os termos do tema (corte em 12, filtro do rótulo, NFC) e o CSV (aspas, seis casas, só cabeçalho). `tests/test_run_extras.py` cobre a entrada sobre a preparação do `corpus_synth` (CSV igual ao das funções puras, `--frases` 1, 2 e 4, frase da classe certa, console sem frase nem texto de UCE, erros sem a CHD ou o `uce_texts.csv` sem reler o dicionário, classe sem candidata e sem termo, mesmos bytes, manifesto com `frases` só no resumo). `tests/test_doctor.py` cobre a mensagem.
+- IA: nenhum.
+- Requisitos vizinhos: RN-26 (os termos do tema usam o mesmo filtro e a mesma ordem do rótulo, sem mudar o rótulo). RN-03 (o `characteristic_terms.csv` e os segmentos típicos não mudam). RN-11 (o estado ativo de cada lema é o da preparação). RN-01 (corte em frases pelo tokenizador). RN-10 (o CSV traz texto do corpus e fica fora do Git). RNF-01 (sem sorteio e sem data, os bytes se repetem).
+Diagramas refeitos: arquitetura (`resumo.py` com RN-31, fora do `run_all`).
+
 ## v1.19, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-5: auditoria da preparação.
 Criados: RN-30 (auditoria da preparação). Alterados: nenhum. Substituídos: nenhum.

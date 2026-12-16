@@ -309,6 +309,22 @@ trazer um nome próprio que escapou da anonimização. Revise antes de
 compartilhar. Detalhes no README, seção "Candidatos a expressão multipalavra
 (Parte 9)".
 
+O resumo extrativo por classe também fica fora do comando único. Rode depois
+da CHD, quando quiser as frases que melhor representam cada classe:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what resumo --frases 3
+```
+
+Sai o `extras/resumo_classes.csv`, com as 3 frases de maior escore de cada
+classe (o `--frases` muda o número), o escore, o PageRank, a sobreposição e os
+termos do tema que cada frase traz. O escore junta a semelhança da frase com
+as outras frases da classe e a presença das 12 primeiras formas
+características da classe. É ponto de partida para ler a classe, não uma
+interpretação. Atenção: o arquivo traz frases do corpus. Deixe-o na pasta de
+saída, fora do Git, e não o envie nem o anexe a relatório sem revisar.
+Detalhes no README, seção "Resumo extrativo por classe (Parte 9)".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância
@@ -420,7 +436,9 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   nem a coautor fora da equipe autorizada, e retire-o antes de compartilhar a
   pasta `emotions/`.
 - Complementares: `extras/`. O `extras/corpus_colorido.html`, quando pedido,
-  traz o texto do corpus inteiro e fica fora do Git.
+  traz o texto do corpus inteiro e fica fora do Git. O
+  `extras/resumo_classes.csv`, quando pedido, traz frases do corpus e também
+  fica fora do Git.
 
 ### Saturação lexical
 

@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -1781,6 +1781,7 @@ def _esperado_do_resumo(preparada: Path, n_frases: int) -> str:
 def test_main_resumo_writes_csv_of_pure_functions_and_manifest(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
+    """RN-31 O CSV é o das funções puras, e o manifesto tem o nome resumo."""
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
 
@@ -1845,7 +1846,7 @@ def test_main_resumo_console_shows_counts_and_warning_but_no_sentence(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """O console mostra caminho e contagens, nunca frase nem texto de UCE."""
+    """RN-31 O console mostra caminho e contagens, nunca frase nem texto de UCE."""
     # Arrange
     _marcar_textos(preparada)
     textos = [linha["texto"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
