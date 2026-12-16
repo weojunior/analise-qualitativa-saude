@@ -608,6 +608,52 @@ def test_validar_opcoes_rejects_values_out_of_range(
         validar_opcoes(top, min_cooc, max_arestas, resolucao)
 
 
+@pytest.mark.parametrize(("top", "min_cooc", "max_arestas", "resolucao"), [
+    (0, 2, 400, 0.5), (120, 0, 400, 0.5), (120, 2, 0, 0.5), (120, 2, 400, 0.0),
+])
+def test_calcular_mapa_with_option_out_of_range_raises_config_error(
+    top: int, min_cooc: int, max_arestas: int, resolucao: float,
+) -> None:
+    """RN-36 A função pura confere as opções antes de contar a matriz."""
+    # Arrange
+    matriz, formas = _dtm()
+
+    # Act / Assert
+    with pytest.raises(ConfigError):
+        calcular_mapa(matriz, formas, top, min_cooc, max_arestas, resolucao)
+
+
+def test_calcular_mapa_with_resolucao_0_4_merges_communities_3_and_4() -> None:
+    """RN-36 Com resolução 0,4 as comunidades 3 e 4 do fixture se fundem.
+
+    O README do fixture registra a fusão de 0,4 para baixo. As medidas da
+    comunidade fundida saem das do fixture: a centralidade das duas somava
+    2,407407 + 1,666667 = 4,074074, e cada lado contava as arestas entre
+    elas (soma de E 1/6), então fica 4,074074 - 2 x 10 x 1/6 = 0,740741. A
+    densidade é 100 x (1,743333 + 1 + 1/6) / 6 = 48,5. Com 3 comunidades no
+    diagrama, as medianas são 6,349206 e 48,5.
+    """
+    # Arrange
+    matriz, formas = _dtm()
+    fundidas = {"ágrio", "ébrula", "ímpalo", "ônquio", "mélfio", "nórdia"}
+
+    # Act
+    mapa = calcular_mapa(matriz, formas, TOP_PADRAO, MIN_COOC_PADRAO,
+                         MAX_ARESTAS_PADRAO, 0.4)
+
+    # Assert
+    comunidades = {c.numero: c for c in mapa.comunidades}
+    assert {n.forma: n.comunidade for n in mapa.nos} == {
+        forma: (1 if forma in fundidas else {1: 2, 2: 3, 5: 4}[numero])
+        for forma, numero in _particao().items()}
+    assert set(comunidades[1].formas) == fundidas
+    assert comunidades[1].centralidade == pytest.approx(20 / 27, abs=1e-10)
+    assert comunidades[1].densidade == pytest.approx(48.5, abs=1e-10)
+    assert [(c.numero, c.quadrante) for c in mapa.no_diagrama] == [
+        (1, ESPECIALIZADO), (2, MOTOR), (3, BASICO)]
+    assert mapa.mediana_densidade == pytest.approx(48.5, abs=1e-10)
+
+
 def test_errors_are_pipeline_errors() -> None:
     # Assert
     assert issubclass(MatrixError, PipelineError)

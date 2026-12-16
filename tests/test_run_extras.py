@@ -7,6 +7,7 @@ from __future__ import annotations
 import csv
 import inspect
 import json
+import shutil
 import sys
 import types
 import unicodedata
@@ -4477,6 +4478,8 @@ SAIDAS_DO_TEMATICO = (CSV_DAS_COMUNIDADES_DO_TEMATICO, CSV_DOS_NOS_DO_TEMATICO,
 OPCOES_DO_TEMATICO = {"min_cooc", "max_arestas", "resolucao"}
 #: Prefixo das formas trocadas no teste do console.
 MARCA_DA_FORMA = "zzformamarcada"
+#: Fixture do R do mapa temático.
+FIXTURE_DO_TEMATICO = Path(__file__).resolve().parent / "fixtures" / "mapa_tematico"
 
 
 def _manifesto_do_tematico(preparada: Path) -> Path:
@@ -4570,6 +4573,33 @@ def test_main_mapa_tematico_applies_top_min_cooc_max_arestas_and_resolucao(
     assert {chave: dados["parametros"][chave]
             for chave in ("top", *sorted(OPCOES_DO_TEMATICO))} == {
         "top": 20, "max_arestas": 50, "min_cooc": 3, "resolucao": 1.0}
+
+
+def test_main_mapa_tematico_passes_resolucao_to_louvain(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-36 Com o dtm do fixture, --resolucao 0.4 funde as comunidades 3 e 4.
+
+    Valores fixos, não as funções puras, para que a resolução ignorada nas
+    duas pontas não passe: em 0,5 o fixture tem 4 comunidades no diagrama, e
+    em 0,4 tem 3, com a fundida (6 formas) em primeiro.
+    """
+    # Arrange
+    shutil.copyfile(FIXTURE_DO_TEMATICO / "dtm.csv", preparada / "dtm.csv")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico", "--resolucao", "0.4")
+
+    # Assert
+    linhas = (preparada / "extras" / CSV_DAS_COMUNIDADES_DO_TEMATICO).read_text(
+        encoding="utf-8").splitlines()
+    assert code == 0
+    assert [linha.split(";")[:5] for linha in linhas[1:]] == [
+        ["1", "6", "0.740741", "48.500000", "especializado"],
+        ["2", "5", "6.349206", "96.560847", "motor"],
+        ["3", "4", "7.089947", "34.722222", "básico"],
+    ]
 
 
 def test_main_mapa_tematico_repeats_same_bytes(
