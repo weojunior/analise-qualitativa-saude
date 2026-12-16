@@ -46,6 +46,26 @@ FORMA_DO_DESEMPATE: str = "NFC"
 #: Origem de cada expressão fundida.
 ORIGEM_USUARIO: str = "usuario"
 ORIGEM_LEXICO: str = "lexico"
+#: Chaves do JSON da auditoria, também lidas pelo ``report.py``.
+CHAVE_ITENS_POR_LISTA: str = "itens_por_lista"
+CHAVE_TOKENS: str = "tokens"
+CHAVE_TOTAL: str = "total"
+CHAVE_ATIVOS: str = "ativos"
+CHAVE_MOTIVOS: str = "motivos"
+CHAVE_OCORRENCIAS: str = "ocorrencias"
+CHAVE_FORMAS: str = "formas"
+CHAVE_MAIS_FREQUENTES: str = "mais_frequentes"
+CHAVE_FORMA: str = "forma"
+CHAVE_FORA_DO_DICIONARIO: str = "fora_do_dicionario"
+CHAVE_ABAIXO_DO_MIN_FREQ: str = "abaixo_do_min_freq"
+CHAVE_MIN_FREQ: str = "min_freq"
+CHAVE_UCES: str = "uces"
+CHAVE_SEM_FORMA_RETIDA: str = "sem_forma_retida"
+CHAVE_SINONIMOS: str = "sinonimos"
+CHAVE_PARES: str = "pares"
+CHAVE_VARIANTE: str = "variante"
+CHAVE_CANONICO: str = "canonico"
+CHAVE_EXPRESSOES: str = "expressoes"
 #: Indentação do JSON gravado.
 INDENTACAO_JSON: int = 2
 
@@ -72,7 +92,7 @@ def ordenar_contagens(contagens: Mapping[str, int]) -> list[tuple[str, int]]:
 def _mais_frequentes(contagens: Mapping[str, int]) -> list[dict[str, object]]:
     """Os ``N_ITENS_AUDITORIA`` primeiros pares, como lista de objetos JSON."""
     return [
-        {"forma": forma, "ocorrencias": n}
+        {CHAVE_FORMA: forma, CHAVE_OCORRENCIAS: n}
         for forma, n in ordenar_contagens(contagens)[:N_ITENS_AUDITORIA]
     ]
 
@@ -265,18 +285,18 @@ def _bloco_do_motivo(
     as demais entram só na contagem ``fora_do_dicionario``.
     """
     bloco: dict[str, object] = {
-        "ocorrencias": sum(contagens.values()), "formas": len(contagens),
+        CHAVE_OCORRENCIAS: sum(contagens.values()), CHAVE_FORMAS: len(contagens),
     }
     if motivo in MOTIVOS_SO_CONTAGEM:
         return bloco
     listadas: Mapping[str, int] = contagens
     if motivo in MOTIVOS_SO_DICIONARIO_NA_LISTA:
         fora = {f: n for f, n in contagens.items() if not conhecida(f)}
-        bloco["fora_do_dicionario"] = {
-            "formas": len(fora), "ocorrencias": sum(fora.values()),
+        bloco[CHAVE_FORA_DO_DICIONARIO] = {
+            CHAVE_FORMAS: len(fora), CHAVE_OCORRENCIAS: sum(fora.values()),
         }
         listadas = {f: n for f, n in contagens.items() if conhecida(f)}
-    bloco["mais_frequentes"] = _mais_frequentes(listadas)
+    bloco[CHAVE_MAIS_FREQUENTES] = _mais_frequentes(listadas)
     return bloco
 
 
@@ -288,10 +308,10 @@ def _bloco_dos_sinonimos(pares: Counter[tuple[str, str]]) -> dict[str, object]:
         por_variante[variante] += n
         canonico[variante] = destino
     return {
-        "ocorrencias": sum(pares.values()),
-        "pares": len(pares),
-        "mais_frequentes": [
-            {"variante": v, "canonico": canonico[v], "ocorrencias": n}
+        CHAVE_OCORRENCIAS: sum(pares.values()),
+        CHAVE_PARES: len(pares),
+        CHAVE_MAIS_FREQUENTES: [
+            {CHAVE_VARIANTE: v, CHAVE_CANONICO: canonico[v], CHAVE_OCORRENCIAS: n}
             for v, n in ordenar_contagens(por_variante)[:N_ITENS_AUDITORIA]
         ],
     }
@@ -302,14 +322,14 @@ def _bloco_das_expressoes(
 ) -> dict[str, object]:
     """Ocorrências no total e, por origem, ocorrências, formas e a lista."""
     bloco: dict[str, object] = {
-        "ocorrencias": sum(sum(c.values()) for c in por_origem.values()),
+        CHAVE_OCORRENCIAS: sum(sum(c.values()) for c in por_origem.values()),
     }
     for origem in (ORIGEM_USUARIO, ORIGEM_LEXICO):
         contagens = por_origem[origem]
         bloco[origem] = {
-            "ocorrencias": sum(contagens.values()),
-            "formas": len(contagens),
-            "mais_frequentes": _mais_frequentes(contagens),
+            CHAVE_OCORRENCIAS: sum(contagens.values()),
+            CHAVE_FORMAS: len(contagens),
+            CHAVE_MAIS_FREQUENTES: _mais_frequentes(contagens),
         }
     return bloco
 
@@ -323,11 +343,11 @@ def _bloco_da_matriz(uces: Sequence[Uce], min_freq: int) -> dict[str, object]:
     retidas = {f for f, n in frequencia.items() if n >= min_freq}
     sem_forma = sum(1 for uce in uces if not retidas.intersection(uce.active_lemmas))
     return {
-        "abaixo_do_min_freq": {
-            "min_freq": min_freq, "formas": len(abaixo),
-            "ocorrencias": sum(abaixo.values()),
+        CHAVE_ABAIXO_DO_MIN_FREQ: {
+            CHAVE_MIN_FREQ: min_freq, CHAVE_FORMAS: len(abaixo),
+            CHAVE_OCORRENCIAS: sum(abaixo.values()),
         },
-        "uces": {"total": len(uces), "sem_forma_retida": sem_forma},
+        CHAVE_UCES: {CHAVE_TOTAL: len(uces), CHAVE_SEM_FORMA_RETIDA: sem_forma},
     }
 
 
@@ -357,15 +377,15 @@ def auditar_preparo(
     n_ativos = sum(ativos.values())
     total = n_ativos + sum(sum(c.values()) for c in por_motivo.values())
     return {
-        "itens_por_lista": N_ITENS_AUDITORIA,
-        "tokens": {"total": total, "ativos": n_ativos},
-        "motivos": {
+        CHAVE_ITENS_POR_LISTA: N_ITENS_AUDITORIA,
+        CHAVE_TOKENS: {CHAVE_TOTAL: total, CHAVE_ATIVOS: n_ativos},
+        CHAVE_MOTIVOS: {
             m: _bloco_do_motivo(m, por_motivo[m], processor.lex.is_known)
             for m in MOTIVOS_INATIVOS
         },
         **_bloco_da_matriz(uces, min_freq),
-        "sinonimos": _bloco_dos_sinonimos(contar_sinonimos(uces, processor)),
-        "expressoes": _bloco_das_expressoes(expressoes),
+        CHAVE_SINONIMOS: _bloco_dos_sinonimos(contar_sinonimos(uces, processor)),
+        CHAVE_EXPRESSOES: _bloco_das_expressoes(expressoes),
     }
 
 

@@ -27,9 +27,28 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.auditoria_preparo import (  # noqa: E402
+    CHAVE_ATIVOS,
+    CHAVE_EXPRESSOES,
+    CHAVE_FORMAS,
+    CHAVE_MOTIVOS,
+    CHAVE_OCORRENCIAS,
+    CHAVE_PARES,
+    CHAVE_SINONIMOS,
+    CHAVE_TOKENS,
+    CHAVE_TOTAL,
     NOME_ARQUIVO_AUDITORIA,
+    ORIGEM_LEXICO,
+    ORIGEM_USUARIO,
 )
-from labiialex_pipeline.preprocess import MOTIVOS_INATIVOS  # noqa: E402
+from labiialex_pipeline.preprocess import (  # noqa: E402
+    MOTIVO_ADVERBIO,
+    MOTIVO_ANON,
+    MOTIVO_DESCONHECIDA,
+    MOTIVO_STOPWORD,
+    MOTIVO_SUPLEMENTAR,
+    MOTIVO_TAMANHO_MINIMO,
+    MOTIVOS_INATIVOS,
+)
 from labiialex_pipeline.preflight import (  # noqa: E402
     RECORD_NAME,
     describe_record,
@@ -99,12 +118,12 @@ CLASS_LABELS_NOTE = ("Sugestão automática pelas formas de sinal + de maior "
                      "Revise antes de dar nome à classe.")
 #: Nome de cada motivo de ficar fora da matriz na tabela da auditoria (RN-11).
 AUDIT_REASON_LABELS = {
-    "anon": "marcador de anonimização",
-    "tamanho_minimo": "tamanho mínimo",
-    "stopword": "stopword",
-    "adverbio": "advérbio",
-    "desconhecida": "forma desconhecida",
-    "suplementar": "estado do lema não ativo",
+    MOTIVO_ANON: "marcador de anonimização",
+    MOTIVO_TAMANHO_MINIMO: "tamanho mínimo",
+    MOTIVO_STOPWORD: "stopword",
+    MOTIVO_ADVERBIO: "advérbio",
+    MOTIVO_DESCONHECIDA: "forma desconhecida",
+    MOTIVO_SUPLEMENTAR: "estado do lema não ativo",
 }
 #: Nota da tabela da auditoria da preparação.
 AUDIT_NOTE = ("Tokens fora da matriz por motivo, na ordem dos filtros: cada token "
@@ -444,22 +463,24 @@ def _audit_table(audit: dict) -> str:
         O título, a nota e a tabela: tokens no total e ativos, ocorrências e
         formas de cada motivo, sinônimos e expressões no total. Nenhuma forma.
     """
-    tokens = audit.get("tokens", {})
-    motives = audit.get("motivos", {})
-    synonyms = audit.get("sinonimos", {})
-    expressions = audit.get("expressoes", {})
-    expression_forms = sum(expressions.get(origin, {}).get("formas", 0)
-                           for origin in ("usuario", "lexico"))
-    rows = [("tokens no total", _inteiro(tokens.get("total", 0)), ""),
-            ("tokens ativos", _inteiro(tokens.get("ativos", 0)), "")]
+    tokens = audit.get(CHAVE_TOKENS, {})
+    motives = audit.get(CHAVE_MOTIVOS, {})
+    synonyms = audit.get(CHAVE_SINONIMOS, {})
+    expressions = audit.get(CHAVE_EXPRESSOES, {})
+    expression_forms = sum(expressions.get(origin, {}).get(CHAVE_FORMAS, 0)
+                           for origin in (ORIGEM_USUARIO, ORIGEM_LEXICO))
+    rows = [("tokens no total", _inteiro(tokens.get(CHAVE_TOTAL, 0)), ""),
+            ("tokens ativos", _inteiro(tokens.get(CHAVE_ATIVOS, 0)), "")]
     for motive in MOTIVOS_INATIVOS:
         block = motives.get(motive, {})
         rows.append((AUDIT_REASON_LABELS[motive],
-                     _inteiro(block.get("ocorrencias", 0)),
-                     _inteiro(block.get("formas", 0))))
-    rows.append(("sinônimos aplicados", _inteiro(synonyms.get("ocorrencias", 0)),
-                 _inteiro(synonyms.get("pares", 0))))
-    rows.append(("expressões fundidas", _inteiro(expressions.get("ocorrencias", 0)),
+                     _inteiro(block.get(CHAVE_OCORRENCIAS, 0)),
+                     _inteiro(block.get(CHAVE_FORMAS, 0))))
+    rows.append(("sinônimos aplicados",
+                 _inteiro(synonyms.get(CHAVE_OCORRENCIAS, 0)),
+                 _inteiro(synonyms.get(CHAVE_PARES, 0))))
+    rows.append(("expressões fundidas",
+                 _inteiro(expressions.get(CHAVE_OCORRENCIAS, 0)),
                  _inteiro(expression_forms)))
     body = "".join(f"<tr><td>{label}</td><td>{n}</td><td>{forms}</td></tr>"
                    for label, n, forms in rows)
