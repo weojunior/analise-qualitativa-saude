@@ -260,7 +260,7 @@ def complete_graph_edges(
 
 
 def graph_edges(
-    similarity: np.ndarray, grafo: str, index: str = TREE_INVERSE_INDEX,
+    similarity: np.ndarray, grafo: str, index: str,
 ) -> tuple[list[tuple[int, int, float]], list[tuple[int, int, float]]]:
     """Arestas da árvore máxima e do grafo escolhido.
 
@@ -373,7 +373,7 @@ def tree_key_as_r(index: str) -> Callable[[np.ndarray], np.ndarray]:
 
 
 def maximum_spanning_tree(
-    similarity: np.ndarray, index: str = TREE_INVERSE_INDEX,
+    similarity: np.ndarray, index: str,
 ) -> list[tuple[int, int, float]]:
     """Árvore máxima como o ``do.simi`` do IRaMuTeQ, também no empate de peso.
 
@@ -790,8 +790,7 @@ class GraphSelection:
 
 
 def select_graph(
-    similarity: np.ndarray, grafo: str, seuil: float | None,
-    index: str = "cooccurrence",
+    similarity: np.ndarray, grafo: str, seuil: float | None, index: str,
 ) -> GraphSelection:
     """Árvore ou grafo completo, com o limiar, a partir da matriz do índice.
 
