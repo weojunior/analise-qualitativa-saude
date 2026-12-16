@@ -1733,3 +1733,349 @@ def test_main_expressoes_error_shows_uce_position_not_document_id(
     assert "UCE 2 " in erro
     assert "joao" not in erro
     assert not (preparada / "extras" / CSV_DAS_EXPRESSOES).exists()
+
+
+# ------------------------------------------------------------- resumo extrativo
+
+#: CSV do resumo extrativo, na pasta ``extras``.
+CSV_DO_RESUMO = "resumo_classes.csv"
+
+
+def _manifesto_do_resumo(preparada: Path) -> Path:
+    """Manifesto do resumo extrativo."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "resumo")
+
+
+def _esperado_do_resumo(preparada: Path, n_frases: int) -> str:
+    """CSV que as funções puras dão sobre os CSV da pasta preparada."""
+    from labiialex_pipeline import resumo
+    from labiialex_pipeline.corpus import text_tokens
+    from labiialex_pipeline.reinert import CharacteristicTerm
+
+    _, processor, _ = run_extras._load(preparada)
+    classes = {linha["uce_id"]: int(linha["classe_py"])
+               for linha in _ler_tabela(preparada / "chd" / "chd_classes.csv")}
+    textos = _ler_tabela(preparada / "uce_texts.csv")
+    termos: dict[int, list[CharacteristicTerm]] = {}
+    for linha in _ler_tabela(preparada / "chd" / "characteristic_terms.csv"):
+        termos.setdefault(int(linha["classe"]), []).append(CharacteristicTerm(
+            form=linha["forma"], chi2=float(linha["qui2"]), sign=linha["sinal"],
+            n_in_class=int(linha["n_classe"]), n_total=int(linha["n_total"])))
+
+    def _lematizar(frase: str) -> list[str]:
+        return [processor.lemma(t) for t in text_tokens(frase, processor)
+                if processor.is_active(t)]
+
+    blocos = []
+    for classe in sorted({c for c in classes.values() if c > 0}):
+        uces = [(linha["uce_id"], linha["texto"]) for linha in textos
+                if classes.get(linha["uce_id"]) == classe]
+        candidatas = resumo.montar_candidatas(uces, _lematizar)
+        pontuadas = resumo.pontuar_frases(
+            candidatas, resumo.termos_do_tema(termos[classe]))
+        blocos.append((classe, resumo.selecionar_frases(pontuadas, n_frases)))
+    return resumo.texto_do_csv(blocos)
+
+
+def test_main_resumo_writes_csv_of_pure_functions_and_manifest(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DO_RESUMO).read_text(
+        encoding="utf-8") == _esperado_do_resumo(preparada, 3)
+    assert _manifesto_do_resumo(preparada).is_file()
+    assert sorted(p.name for p in extras_dir.iterdir()) == [
+        "manifesto_extras_resumo.json", CSV_DO_RESUMO]
+
+
+@pytest.mark.parametrize("n_frases", [1, 2, 4])
+def test_main_resumo_keeps_up_to_frases_per_class_ranked_from_one(
+    preparada: Path, rodar: Callable[..., int], n_frases: int,
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo",
+                 "--frases", str(n_frases))
+
+    # Assert
+    linhas = _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)
+    classes = [int(linha["classe"]) for linha in linhas]
+    assert code == 0
+    assert classes == sorted(classes)
+    assert set(classes) == {1, 2, 3}
+    for classe in set(classes):
+        posicoes = [int(linha["posicao"]) for linha in linhas
+                    if int(linha["classe"]) == classe]
+        assert posicoes == list(range(1, len(posicoes) + 1))
+        assert len(posicoes) <= n_frases
+    assert (preparada / "extras" / CSV_DO_RESUMO).read_text(
+        encoding="utf-8") == _esperado_do_resumo(preparada, n_frases)
+
+
+def test_main_resumo_takes_each_sentence_from_an_uce_of_its_class(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    classes = {linha["uce_id"]: linha["classe_py"]
+               for linha in _ler_tabela(preparada / "chd" / "chd_classes.csv")}
+    textos = {linha["uce_id"]: linha["texto"]
+              for linha in _ler_tabela(preparada / "uce_texts.csv")}
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    linhas = _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)
+    assert code == 0
+    assert linhas
+    for linha in linhas:
+        assert classes[linha["uce_id"]] == linha["classe"]
+        assert linha["frase"] in textos[linha["uce_id"]]
+        escore = float(linha["escore"])
+        soma = float(linha["pagerank"]) + float(linha["sobreposicao"])
+        assert escore == pytest.approx(soma, abs=2e-6)
+
+
+def test_main_resumo_console_shows_counts_and_warning_but_no_sentence(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """O console mostra caminho e contagens, nunca frase nem texto de UCE."""
+    # Arrange
+    _marcar_textos(preparada)
+    textos = [linha["texto"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    frases = [linha["frase"]
+              for linha in _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)]
+    assert code == 0
+    assert frases
+    assert not any(frase in console for frase in frases)
+    assert not any(texto in console for texto in textos)
+    assert MARCA_NO_TEXTO not in console
+    assert CSV_DO_RESUMO in console
+    assert "classe 1: " in console
+    assert any(linha.startswith(">>> AVISO") and "texto do corpus" in linha
+               for linha in saida.out.splitlines())
+
+
+@pytest.mark.parametrize("arquivo", ["chd_classes.csv", "characteristic_terms.csv"])
+def test_main_resumo_without_chd_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], arquivo: str,
+) -> None:
+    """RNF-08 Sem a CHD, para com ERRO e código 2, antes de gravar."""
+    # Arrange
+    (preparada / "chd" / arquivo).unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert arquivo in err
+    assert not (preparada / "extras").exists()
+    assert not _manifesto_do_resumo(preparada).exists()
+
+
+def test_main_resumo_without_chd_does_not_read_dictionary(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: reler o corpus ou o dicionário quebra o teste
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("sem a CHD, o resumo não relê o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+    (preparada / "chd" / "chd_classes.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    assert code == 2
+
+
+def test_main_resumo_without_uce_texts_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "uce_texts.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert "uce_texts.csv" in err
+    assert not (preparada / "extras").exists()
+
+
+def test_main_resumo_with_class_uce_missing_text_returns_2_without_id(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A CHD de outra preparação para antes de gravar, só com a contagem."""
+    # Arrange: tira do uce_texts.csv uma UCE que está numa classe
+    classes = {linha["uce_id"]: linha["classe_py"]
+               for linha in _ler_tabela(preparada / "chd" / "chd_classes.csv")}
+    caminho = preparada / "uce_texts.csv"
+    linhas = _ler_tabela(caminho)
+    tirada = next(linha["uce_id"] for linha in linhas
+                  if classes.get(linha["uce_id"], "0") != "0")
+    with caminho.open("w", encoding="utf-8", newline="") as arquivo:
+        escritor = csv.writer(arquivo, delimiter=";")
+        escritor.writerow(["uce_id", "texto"])
+        escritor.writerows([linha["uce_id"], linha["texto"]] for linha in linhas
+                           if linha["uce_id"] != tirada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: 1 UCEs")
+    assert tirada not in err
+    assert not (preparada / "extras").exists()
+
+
+def _reescrever_tabela(
+    caminho: Path, manter: Callable[[dict[str, str]], bool],
+    trocar: Callable[[dict[str, str]], dict[str, str]] = lambda linha: linha,
+) -> None:
+    """Regrava um CSV com ``;``, só com as linhas mantidas e trocadas."""
+    with caminho.open(encoding="utf-8", newline="") as arquivo:
+        leitor = csv.DictReader(arquivo, delimiter=";")
+        colunas = list(leitor.fieldnames or [])
+        linhas = [trocar(linha) for linha in leitor if manter(linha)]
+    with caminho.open("w", encoding="utf-8", newline="") as arquivo:
+        escritor = csv.DictWriter(arquivo, colunas, delimiter=";")
+        escritor.writeheader()
+        escritor.writerows(linhas)
+
+
+def test_main_resumo_class_without_candidate_warns_and_goes_on(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: as UCEs da classe 1 ficam sem texto
+    classes = {linha["uce_id"]: linha["classe_py"]
+               for linha in _ler_tabela(preparada / "chd" / "chd_classes.csv")}
+
+    def _sem_texto(linha: dict[str, str]) -> dict[str, str]:
+        if classes.get(linha["uce_id"]) == "1":
+            return {**linha, "texto": ""}
+        return linha
+
+    _reescrever_tabela(preparada / "uce_texts.csv", lambda linha: True, _sem_texto)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    out = capsys.readouterr().out
+    linhas = _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)
+    assert code == 0
+    assert {linha["classe"] for linha in linhas} == {"2", "3"}
+    assert any(linha.startswith(">>> AVISO: classe 1 sem frase candidata")
+               for linha in out.splitlines())
+
+
+def test_main_resumo_class_without_theme_term_warns_and_goes_on(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: a classe 2 perde as formas positivas
+    _reescrever_tabela(
+        preparada / "chd" / "characteristic_terms.csv",
+        lambda linha: not (linha["classe"] == "2" and linha["sinal"] == "+"))
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    out = capsys.readouterr().out
+    linhas = _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)
+    assert code == 0
+    assert {linha["classe"] for linha in linhas} == {"1", "3"}
+    assert any(linha.startswith(">>> AVISO: classe 2 sem termo do tema")
+               for linha in out.splitlines())
+
+
+def test_main_resumo_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    caminho = preparada / "extras" / CSV_DO_RESUMO
+    rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+    primeira = caminho.read_bytes()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    assert code == 0
+    assert caminho.read_bytes() == primeira
+    assert b"\r" not in primeira
+
+
+def test_main_resumo_reads_dictionary_and_records_frases_in_manifest(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo",
+                 "--frases", "2")
+
+    # Assert
+    dados = json.loads(_manifesto_do_resumo(preparada).read_text(encoding="utf-8"))
+    assert code == 0
+    assert "resumo" in run_extras.LEEM_O_DICIONARIO
+    assert '"frases": 2' in json.dumps(dados, ensure_ascii=False)
+
+
+def test_parametros_do_manifesto_of_resumo_keep_frases_only() -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="resumo", n=2, query="", direction="right", depth=2,
+        top=30, indice="frequencia", min_freq=2, frases=5)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "frases"}
+    assert parametros["frases"] == 5
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido"])
+def test_parametros_do_manifesto_of_other_extras_skip_frases(what: str) -> None:
+    """O manifesto dos extras do run_all não ganha o --frases."""
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what=what, n=2, query="", direction="right", depth=2,
+        top=30, indice="frequencia", min_freq=2, frases=3)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top"}
