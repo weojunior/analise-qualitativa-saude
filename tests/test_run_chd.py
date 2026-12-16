@@ -1,6 +1,7 @@
 # Requisitos: RNF-08, RN-26
 """Testes do run_chd.py: Rscripts, referência R ausente, CHD sem divisão,
-seleção de classes do IRaMuTeQ e linha de UCEs classificadas."""
+seleção de classes do IRaMuTeQ, linha de UCEs classificadas e contagem do
+aviso de qui-quadrado frágil."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from labiialex_pipeline import reinert
 import run_chd
 
 ENV_RSCRIPTS = "LABIIALEX_RSCRIPTS"
@@ -665,3 +667,22 @@ def test_main_writes_rotulos_and_warns_class_without_label(
     ]
     assert f">>> AVISO: classe {sem_rotulo} sem forma positiva" in (
         capsys.readouterr().out)
+
+
+def test_fragile_counts_leave_out_forms_absent_from_class() -> None:
+    # Arrange: na classe 1, uma forma presente e uma ausente, as duas frágeis
+    terms = {
+        1: [
+            reinert.CharacteristicTerm("dose", 9.0, "+", 3, 3, min_expected=1.5),
+            reinert.CharacteristicTerm("sono", 6.0, "-", 0, 3, min_expected=1.5),
+            reinert.CharacteristicTerm("fome", 5.0, "-", 1, 9, min_expected=2.0),
+            reinert.CharacteristicTerm("mãe", 4.0, "+", 6, 8, min_expected=6.0),
+        ],
+        2: [reinert.CharacteristicTerm("dose", 9.0, "-", 0, 3, min_expected=1.5)],
+    }
+
+    # Act
+    counts = run_chd.fragile_counts(terms)
+
+    # Assert: a forma de n_classe 0 fica fora, como antes do antiperfil
+    assert counts == {1: 2, 2: 0}
