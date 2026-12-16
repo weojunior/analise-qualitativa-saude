@@ -1842,27 +1842,67 @@ def test_main_resumo_takes_each_sentence_from_an_uce_of_its_class(
         assert escore == pytest.approx(soma, abs=2e-6)
 
 
+#: Palavras seguidas de cada frase que não podem aparecer no console.
+JANELA_DO_CONSOLE = 3
+
+
+def _janelas(texto: str, tamanho: int = JANELA_DO_CONSOLE) -> list[str]:
+    """Trechos de ``tamanho`` palavras seguidas do texto (o texto, se menor)."""
+    palavras = texto.split()
+    if len(palavras) <= tamanho:
+        return [" ".join(palavras)] if palavras else []
+    return [" ".join(palavras[k:k + tamanho])
+            for k in range(len(palavras) - tamanho + 1)]
+
+
+def _marcar_todas_as_frases(preparada: Path) -> list[str]:
+    """Põe uma marca única no começo de cada frase de cada UCE.
+
+    Returns:
+        As marcas, na ordem do ``uce_texts.csv``.
+    """
+    from labiialex_pipeline.tokenize import split_sentences
+
+    marcas: list[str] = []
+
+    def _marcar(linha: dict[str, str]) -> dict[str, str]:
+        frases = []
+        for frase in split_sentences(linha["texto"]):
+            marcas.append(f"zzmarca{len(marcas):04d}zz")
+            frases.append(f"{marcas[-1]} {frase}")
+        return {**linha, "texto": " ".join(frases)}
+
+    _reescrever_tabela(preparada / "uce_texts.csv", lambda linha: True, _marcar)
+    return marcas
+
+
+@pytest.mark.parametrize("n_frases", ["3", "500"])
 def test_main_resumo_console_shows_counts_and_warning_but_no_sentence(
     preparada: Path, rodar: Callable[..., int],
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], n_frases: str,
 ) -> None:
-    """RN-31 O console mostra caminho e contagens, nunca frase nem texto de UCE."""
-    # Arrange
+    """RN-31 O console mostra caminho e contagens, nunca trecho de frase."""
+    # Arrange: marca em cada frase e trechos especiais em algumas UCEs
+    marcas = _marcar_todas_as_frases(preparada)
     _marcar_textos(preparada)
     textos = [linha["texto"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
 
     # Act
-    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo",
+                 "--frases", n_frases)
 
     # Assert
     saida = capsys.readouterr()
     console = saida.out + saida.err
     frases = [linha["frase"]
               for linha in _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)]
+    trechos = {janela for texto in textos + frases for janela in _janelas(texto)}
     assert code == 0
     assert frases
-    assert not any(frase in console for frase in frases)
-    assert not any(texto in console for texto in textos)
+    assert any(marca in frase for marca in marcas for frase in frases)
+    assert not [marca for marca in marcas if marca in console]
+    assert not [trecho for trecho in trechos if trecho in console]
+    assert not any(trecho in console for trecho in TRECHOS_ESPECIAIS)
     assert MARCA_NO_TEXTO not in console
     assert CSV_DO_RESUMO in console
     assert "classe 1: " in console
