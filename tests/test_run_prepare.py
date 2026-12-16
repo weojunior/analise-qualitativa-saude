@@ -19,6 +19,7 @@ from types import ModuleType
 import pytest
 
 import report
+import run_all
 import run_extras
 import run_kwic
 import run_prepare
@@ -244,6 +245,76 @@ def test_run_prepare_keeps_the_base_outputs_byte_for_byte(
     assert {c: dados[c] for c in CAMPOS_ESTAVEIS_DO_MANIFESTO} == base["manifesto"]
     assert {p.name for p in saida.iterdir()} == {
         *base["arquivos"], auditoria_preparo.NOME_ARQUIVO_AUDITORIA}
+
+
+#: Linha que a auditoria acrescenta ao console da base, com a pasta trocada.
+LINHA_DA_AUDITORIA: str = (
+    "  Auditoria da preparação: <raiz>/saida/auditoria_preparo.json"
+)
+#: Separador do log de cada etapa do run_all entre o stdout e o stderr.
+SEPARADOR_DO_LOG: str = "\n--- stderr ---\n"
+
+
+def _console_esperado(console_da_base: str) -> str:
+    """Console da base com a linha da auditoria antes da linha vazia do Resumo."""
+    linhas = console_da_base.split("\n")
+    posicao = linhas.index("Resumo:") - 1
+    return "\n".join([*linhas[:posicao], LINHA_DA_AUDITORIA, *linhas[posicao:]])
+
+
+def _sem_a_raiz(texto: str, tmp_path: Path) -> str:
+    """Troca a pasta temporária, resolvida ou não, por ``<raiz>``."""
+    for raiz in (str(tmp_path.resolve()), str(tmp_path)):
+        texto = texto.replace(raiz, "<raiz>")
+    return texto
+
+
+@pytest.mark.parametrize("rodada", sorted(RODADAS_DA_BASE))
+def test_run_prepare_console_is_the_base_plus_the_audit_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], rodada: str,
+) -> None:
+    """RN-30 O console é o da base mais a linha do caminho, e nada da contagem."""
+    # Arrange
+    base = _json(SAIDAS_BASE)[rodada]
+    shutil.copytree(CORPUS_SYNTH.parent / "config_med", tmp_path / "config_med")
+    raiz = str(tmp_path.resolve())
+    extras = [opcao.format(raiz=raiz) for opcao in RODADAS_DA_BASE[rodada]]
+
+    # Act
+    _rodar(tmp_path, monkeypatch, *extras)
+    console = capsys.readouterr().out
+
+    # Assert
+    assert _sem_a_raiz(console, tmp_path) == _console_esperado(base["stdout"])
+
+
+@pytest.mark.parametrize("rodada", sorted(RODADAS_DA_BASE))
+def test_run_all_preparation_log_is_the_base_plus_the_audit_line(
+    tmp_path: Path, rodada: str,
+) -> None:
+    """RN-30 O log da preparação no run_all é o da base mais a linha do caminho."""
+    # Arrange
+    base = _json(SAIDAS_BASE)[rodada]
+    shutil.copytree(CORPUS_SYNTH.parent / "config_med", tmp_path / "config_med")
+    shutil.copytree(CORPUS_SYNTH, tmp_path / "corpus")
+    raiz = str(tmp_path.resolve())
+    argumentos = [
+        "--corpus", f"{raiz}/corpus", "--out", f"{raiz}/saida",
+        "--dictionaries", str(_copiar_dicionario(tmp_path)), "--min-freq", "1",
+        *[opcao.format(raiz=raiz) for opcao in RODADAS_DA_BASE[rodada]],
+    ]
+    logs = tmp_path / "logs"
+    logs.mkdir()
+
+    # Act
+    ok = run_all.run_step("preparacao", "run_prepare.py", argumentos, logs)
+
+    # Assert
+    log = (logs / "preparacao.log").read_text(encoding="utf-8")
+    console = log.split(SEPARADOR_DO_LOG, 1)[0]
+    assert ok
+    assert _sem_a_raiz(console, tmp_path) == _console_esperado(base["stdout"])
 
 
 # ------------------------------------------------- auditoria da preparação

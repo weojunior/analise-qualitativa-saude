@@ -198,7 +198,9 @@
       "uce_meta.csv",
       "uce_sizes.png",
       "uce_texts.csv"
-    ]
+    ],
+    "stdout": "[1/4] Carregando léxico pt ...\n      11 formas no léxico.\n[2/4] Importando corpus de <raiz>/corpus ...\n      filtro de turnos ativo (removendo: moderador, mediador, palestrante, entrevistador, facilitador, pesquisador, coordenador, apresentador)\n      12 UCIs (documentos).\n      corpus limpo exportado p/ IRaMuTeQ: <raiz>/saida/corpus_iramuteq.txt\n[3/4] Segmentando em UCEs (alvo 40 unidades, teto 55) ...\n      71 UCEs.\n[4/4] Construindo matriz UCE x formas (min_freq 1) ...\n\n--- Diagnóstico da preparação ---\n  UCEs: 71 | tokens/UCE (mediana): 35.0 | ativos: 100%\n  Vocabulário ativo: 59 | hapax: 0.0% | formas retidas (min_freq 1): 59\n  UCEs retidas: 100.0% | formas retidas por UCE (mediana): 21.0\n  • Parâmetros parecem adequados para este corpus.\n\nResumo:\n{\n  \"n_uci\": 12,\n  \"n_uce_total\": 71,\n  \"n_uce_retained\": 71,\n  \"n_active_forms\": 59,\n  \"uce_size_target\": 40,\n  \"min_freq\": 1,\n  \"lang\": \"pt\",\n  \"corpus_dir\": \"<raiz>/corpus\",\n  \"text_column\": null,\n  \"dictionaries\": \"<raiz>/dicionario\",\n  \"turn_filter\": [\n    \"moderador\",\n    \"mediador\",\n    \"palestrante\",\n    \"entrevistador\",\n    \"facilitador\",\n    \"pesquisador\",\n    \"coordenador\",\n    \"apresentador\"\n  ],\n  \"preprocess\": {\n    \"stopwords\": null,\n    \"synonyms\": null,\n    \"expressions\": null,\n    \"adverbs_active\": true,\n    \"unknown_active\": true,\n    \"min_token_len\": 1,\n    \"anon_prefix\": \"anon\"\n  },\n  \"outputs\": {\n    \"dtm\": \"<raiz>/saida/dtm.csv\",\n    \"forms\": \"<raiz>/saida/forms.csv\",\n    \"uce_meta\": \"<raiz>/saida/uce_meta.csv\"\n  }\n}\n",
+    "stderr": ""
   },
   "config_med": {
     "sha256": {
@@ -407,6 +409,8 @@
       "uce_meta.csv",
       "uce_sizes.png",
       "uce_texts.csv"
-    ]
+    ],
+    "stdout": "[1/4] Carregando léxico pt ...\n      11 formas no léxico.\n[2/4] Importando corpus de <raiz>/corpus ...\n      filtro de turnos ativo (removendo: moderador, mediador, palestrante, entrevistador, facilitador, pesquisador, coordenador, apresentador)\n      12 UCIs (documentos).\n      corpus limpo exportado p/ IRaMuTeQ: <raiz>/saida/corpus_iramuteq.txt\n[3/4] Segmentando em UCEs (alvo 40 unidades, teto 55) ...\n      71 UCEs.\n[4/4] Construindo matriz UCE x formas (min_freq 3) ...\n\n--- Diagnóstico da preparação ---\n  UCEs: 71 | tokens/UCE (mediana): 35.0 | ativos: 85%\n  Vocabulário ativo: 47 | hapax: 0.0% | formas retidas (min_freq 3): 47\n  UCEs retidas: 100.0% | formas retidas por UCE (mediana): 17.0\n  • Parâmetros parecem adequados para este corpus.\n\nResumo:\n{\n  \"n_uci\": 12,\n  \"n_uce_total\": 71,\n  \"n_uce_retained\": 71,\n  \"n_active_forms\": 47,\n  \"uce_size_target\": 40,\n  \"min_freq\": 3,\n  \"lang\": \"pt\",\n  \"corpus_dir\": \"<raiz>/corpus\",\n  \"text_column\": null,\n  \"dictionaries\": \"<raiz>/dicionario\",\n  \"turn_filter\": [\n    \"moderador\",\n    \"mediador\",\n    \"palestrante\",\n    \"entrevistador\",\n    \"facilitador\",\n    \"pesquisador\",\n    \"coordenador\",\n    \"apresentador\"\n  ],\n  \"preprocess\": {\n    \"stopwords\": \"<raiz>/config_med/stopwords.txt\",\n    \"synonyms\": \"<raiz>/config_med/synonyms.csv\",\n    \"expressions\": null,\n    \"adverbs_active\": true,\n    \"unknown_active\": true,\n    \"min_token_len\": 1,\n    \"anon_prefix\": \"anon\"\n  },\n  \"outputs\": {\n    \"dtm\": \"<raiz>/saida/dtm.csv\",\n    \"forms\": \"<raiz>/saida/forms.csv\",\n    \"uce_meta\": \"<raiz>/saida/uce_meta.csv\"\n  }\n}\n",
+    "stderr": ""
   }
 }
