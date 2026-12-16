@@ -53,6 +53,8 @@ CORRECOES_COM_YATES = ("padrao", "yates")
 CORRECAO_SO_DO_LR = "williams"
 #: Frequência total mínima da forma (alvo mais referência), como o 1.20.1.
 MIN_FREQ_PADRAO = 3
+#: Formas que precisam passar o corte: com uma só, c + d = 0.
+MINIMO_DE_FORMAS = 2
 #: Formas de cada lado mostradas no console.
 TOP_PADRAO = 20
 #: Constante que o pacote soma dentro do logaritmo do G2.
@@ -321,8 +323,9 @@ def calcular_keyness(
         entrada das formas e a grafia NFC ou NFD não mudam o resultado.
 
     Raises:
-        ConfigError: opção inválida, ou alvo ou referência sem token depois
-            do corte. A mensagem traz só contagens.
+        ConfigError: opção inválida, alvo ou referência sem token depois do
+            corte, ou menos de duas formas depois do corte. A mensagem traz
+            só contagens.
     """
     validar_opcoes(medida, correcao, min_freq)
     alvo, referencia = _somar_em_nfc(n_alvo), _somar_em_nfc(n_referencia)
@@ -338,6 +341,11 @@ def calcular_keyness(
     if tokens_referencia == 0:
         raise ConfigError(f"a referência fica sem token com a frequência mínima "
                           f"{min_freq} ({len(mantidas)} formas mantidas)")
+    if len(mantidas) < MINIMO_DE_FORMAS:
+        # com uma forma, c = d = 0 e a margem c + d zera o esperado de d
+        raise ConfigError(f"só {len(mantidas)} forma passa a frequência mínima "
+                          f"{min_freq}; o keyness precisa de pelo menos "
+                          f"{MINIMO_DE_FORMAS}")
     formas = []
     for forma in mantidas:
         a, b = alvo[forma], referencia[forma]

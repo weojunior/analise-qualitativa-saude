@@ -3135,6 +3135,28 @@ def test_main_keyness_invalid_target_or_options_return_2_and_write_nothing(
     assert _nada_do_keyness_gravado(preparada)
 
 
+def test_main_keyness_one_form_after_the_cut_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-33 Corte que deixa uma forma só: ERRO, código 2, nada gravado."""
+    # Arrange: o corte logo acima da segunda maior frequência
+    frequencias = sorted((int(l["frequencia"]) for l in _ler_tabela(
+        preparada / "forms.csv")), reverse=True)
+    assert frequencias[0] > frequencias[1]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--classe", "1", "--min-freq", str(frequencias[1] + 1))
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "Traceback" not in err
+    assert _nada_do_keyness_gravado(preparada)
+
+
 def test_main_keyness_empty_reference_returns_2(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],

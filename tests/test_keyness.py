@@ -300,6 +300,20 @@ def test_calcular_keyness_empty_side_after_the_cut_raises() -> None:
         calcular_keyness({"ônix": 1}, {"ônix": 1})
 
 
+@pytest.mark.parametrize(("medida", "correcao"), COMBINACOES)
+def test_calcular_keyness_one_form_after_the_cut_raises(
+    medida: str, correcao: str,
+) -> None:
+    """RN-33 Uma forma só depois do corte: erro, não divisão por zero.
+
+    Com uma forma, c = d = 0, a margem c + d é zero e o esperado da célula d
+    também.
+    """
+    # Act / Assert
+    with pytest.raises(ConfigError, match="1 forma"):
+        calcular_keyness({"x": 3, "y": 1}, {"x": 2}, medida, correcao, 3)
+
+
 @pytest.mark.parametrize(("medida", "correcao"), [
     ("pmi", "padrao"), ("lr", "exata"), ("chi2", "williams")])
 def test_validar_opcoes_rejects_unknown_and_chi2_with_williams(
