@@ -22,7 +22,7 @@ package "Etapas run_*.py" {
   [run_afc_spec.py] as afcspec
   [run_simi.py] as simi
   [run_labbe.py] as labbe
-  [run_lda.py\nRN-16] as lda
+  [run_lda.py\nRN-16, RN-35] as lda
   [run_emotions.py\nrun_extras.py\nrun_kwic.py\nrun_sentiment.py] as outras
   [run_saturation.py\nRN-13\nfora do run_all] as sat
 }
@@ -57,6 +57,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [conceitos.py\nRN-32\nfora do run_all] as conceitos
   [keyness.py\nRN-33\nfora do run_all] as keyness
   [ppmi.py\nRN-34\nfora do run_all] as ppmi
+  [lda_mapa.py\nRN-35\nfora do run_all] as ldamapa
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
@@ -137,6 +138,8 @@ outras --> conceitos
 conceitos --> exportacao
 outras --> keyness
 outras --> ppmi
+outras --> ldamapa
+ldamapa --> resumo
 outras --> layout
 senti --> corp
 consultas --> corp

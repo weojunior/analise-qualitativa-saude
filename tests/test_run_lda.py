@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-06, RN-11, RNF-08, RN-16
+# Requisitos: RNF-01, RNF-06, RN-11, RNF-08, RN-16, RN-35
 """Testes do run_lda.py: LDA do sklearn, cruzamento com o R e estabilidade.
 
 O R é trocado por uma função que grava os tópicos esperados, e o sklearn roda
@@ -575,6 +575,7 @@ def test_main_writes_phi_that_rereads_as_the_normalized_components(
     preparada: Path, rodar: Callable[..., int],
     lda_guardada: list[tuple[object, np.ndarray]],
 ) -> None:
+    """RN-35 O phi relido é o components_ normalizado, bit a bit."""
     # Act
     code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
 
@@ -600,6 +601,7 @@ def test_main_writes_theta_of_every_document_in_the_order_of_doc_topics(
     preparada: Path, rodar: Callable[..., int],
     lda_guardada: list[tuple[object, np.ndarray]],
 ) -> None:
+    """RN-35 O theta relido é o do fit_transform, bit a bit."""
     # Act
     rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
 
@@ -623,6 +625,7 @@ def test_main_keeps_the_old_lda_files_and_adds_only_phi_and_theta(
     preparada: Path, rodar: Callable[..., int],
     lda_guardada: list[tuple[object, np.ndarray]],
 ) -> None:
+    """RN-35 A LDA só ganha o phi e o theta."""
     # Act
     rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
 

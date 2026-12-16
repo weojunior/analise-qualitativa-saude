@@ -1,5 +1,5 @@
 # Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32, RN-33,
-# RN-34
+# RN-34, RN-35
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -3946,7 +3946,7 @@ def _esperado_das_frases(preparada: Path, n_frases: int) -> str:
 def test_main_mapa_topicos_writes_csv_of_pure_functions_and_manifest(
     com_lda: Path, rodar: Callable[..., int],
 ) -> None:
-    """O mapa e as distâncias são os das funções puras sobre a pasta lda/."""
+    """RN-35 O mapa e as distâncias são os das funções puras sobre a lda/."""
     # Arrange
     from labiialex_pipeline import lda_mapa
 
@@ -3974,7 +3974,7 @@ def test_main_mapa_topicos_writes_csv_of_pure_functions_and_manifest(
 def test_main_mapa_topicos_label_follows_the_topics_of_run_lda(
     com_lda: Path, rodar: Callable[..., int],
 ) -> None:
-    """O rótulo traz as 3 primeiras formas do lda_topics_py.csv do tópico."""
+    """RN-35 O rótulo traz as 3 primeiras formas do lda_topics_py.csv."""
     # Act
     rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
 
@@ -4034,7 +4034,7 @@ def test_main_mapa_topicos_console_shows_counts_and_warning_but_no_sentence(
     com_lda: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str], n_frases: str,
 ) -> None:
-    """O console mostra caminho, contagens e números, nunca trecho de frase."""
+    """RN-35 O console mostra caminho, contagens e números, nunca frase."""
     # Arrange: marca em cada frase e trechos especiais em algumas UCEs
     marcas = _marcar_todas_as_frases(com_lda)
     _marcar_textos(com_lda)
@@ -4143,7 +4143,7 @@ def test_main_mapa_topicos_at_uci_level_writes_no_sentence_nor_reads_dictionary(
 def test_main_mapa_topicos_with_one_or_two_topics(
     preparada: Path, rodar: Callable[..., int], k: int,
 ) -> None:
-    """K = 1 fica na origem, sem distância; K = 2 tem o eixo 2 zero."""
+    """RN-35 K = 1 fica na origem, sem distância; K = 2 tem o eixo 2 zero."""
     # Arrange
     _rodar_lda(preparada, k=k)
 
@@ -4184,7 +4184,7 @@ def test_main_mapa_topicos_without_lda_input_returns_2_before_writing(
     com_lda: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], apagar: str,
 ) -> None:
-    """Sem a LDA ou sem um arquivo dela: ERRO e código 2, sem reler o corpus."""
+    """RNF-08 Sem a LDA ou sem arquivo dela: ERRO e código 2, sem o corpus."""
     # Arrange
     if apagar == "lda":
         _apagar_lda(com_lda)
@@ -4249,7 +4249,7 @@ def test_main_mapa_topicos_with_degenerate_lda_returns_2_before_writing(
     capsys: pytest.CaptureFixture[str], arquivo: str,
     trocar: Callable[[list[str]], list[str]],
 ) -> None:
-    """Arquivo vazio, coluna repetida, uma linha só, outra rodada: código 2."""
+    """RNF-08 Vazio, coluna repetida, uma linha só, outra rodada: código 2."""
     # Arrange
     _trocar_linhas(com_lda / "lda" / arquivo, trocar)
 
@@ -4319,7 +4319,7 @@ def test_main_mapa_topicos_with_uce_missing_text_returns_2_without_id(
 def test_main_mapa_topicos_phi_in_nfd_gives_the_same_map(
     com_lda: Path, rodar: Callable[..., int],
 ) -> None:
-    """Formas do phi em NFD casam com as do _counts.csv e dão o mesmo mapa."""
+    """RN-35 Formas do phi em NFD casam com as do _counts.csv, mesmo mapa."""
     # Arrange
     rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
     antes = (com_lda / "extras" / CSV_DO_MAPA).read_bytes()

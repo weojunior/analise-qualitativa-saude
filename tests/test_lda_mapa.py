@@ -1,4 +1,4 @@
-# Requisitos: RNF-01
+# Requisitos: RN-35, RNF-01
 """Testes do mapa entre tópicos da LDA (labiialex_pipeline/lda_mapa.py).
 
 A referência é o ``r/mapa_topicos_reference.R``, que calcula a divergência de
@@ -90,7 +90,7 @@ def _mapa_do_fixture() -> MapaDeTopicos:
 
 
 def test_calcular_mapa_equals_the_r_reference() -> None:
-    """Coordenadas e proporção a 1e-10 e rótulo igual nos 5 tópicos."""
+    """RN-35 Coordenadas e proporção a 1e-10 e rótulo igual nos 5 tópicos."""
     # Arrange
     esperado = _ler("mapa_topicos_r.csv")
 
@@ -108,7 +108,7 @@ def test_calcular_mapa_equals_the_r_reference() -> None:
 
 
 def test_calcular_mapa_distances_equal_the_r_reference_to_1e_13() -> None:
-    """Os 10 pares com topico_a < topico_b, JS a 1e-13 (separa o EPS)."""
+    """RN-35 Os 10 pares com topico_a < topico_b, JS a 1e-13 (separa o EPS)."""
     # Arrange
     esperado = _ler("distancias_r.csv")
 
@@ -123,6 +123,7 @@ def test_calcular_mapa_distances_equal_the_r_reference_to_1e_13() -> None:
 
 
 def test_matriz_js_of_identical_topics_is_exactly_zero() -> None:
+    """RN-35 Tópicos idênticos têm JS zero exato."""
     # Arrange
     phi = montar_phi(_linhas_do_phi())
     a, b = (phi.topicos.index(t) for t in TOPICOS_IDENTICOS)
@@ -152,6 +153,7 @@ def test_divergencia_js_of_the_pair_done_by_hand() -> None:
 
 
 def test_divergencia_js_cuts_zero_weight_at_eps_without_renormalizing() -> None:
+    """RN-35 O peso zero vira EPS, e a conta não é a de 0 ln 0 = 0."""
     # Arrange: zero só de um lado; com 0 ln 0 = 0 daria ln 2 exato
     p = np.array([1.0, 0.0])
     q = np.array([0.0, 1.0])
@@ -199,6 +201,7 @@ def test_calcular_mapa_does_not_depend_on_line_order(semente: int) -> None:
 
 
 def test_fixar_sinal_turns_the_largest_absolute_value_positive() -> None:
+    """RN-35 O eixo negado volta ao sinal do mapa."""
     # Arrange
     mapa = _mapa_do_fixture()
     coords = np.array([[p.x, p.y] for p in mapa.pontos])
@@ -224,6 +227,7 @@ def test_fixar_sinal_tie_of_absolute_value_goes_to_the_smallest_index() -> None:
 
 
 def test_fixar_sinal_uses_the_exact_value_not_a_rounded_one() -> None:
+    """RN-35 O pivô do sinal sai do valor exato."""
     # Arrange: o tópico 2 vence por 1 ulp; arredondado, empataria com o 1
     coords = np.array([[-0.5, 0.0], [0.5000000000000001, 0.0]])
 
@@ -235,6 +239,7 @@ def test_fixar_sinal_uses_the_exact_value_not_a_rounded_one() -> None:
 
 
 def test_pcoa_with_one_topic_puts_it_at_the_origin() -> None:
+    """RN-35 K = 1 fica em (0, 0)."""
     # Act
     coords = pcoa(np.zeros((1, 1)))
 
@@ -246,6 +251,7 @@ def test_pcoa_with_one_topic_puts_it_at_the_origin() -> None:
 def test_pcoa_with_two_topics_splits_the_distance_on_the_first_axis(
     d: float,
 ) -> None:
+    """RN-35 K = 2 fica em (d/2, 0) e (-d/2, 0)."""
     # Arrange
     distancias = np.array([[0.0, d], [d, 0.0]])
 
@@ -273,6 +279,7 @@ def _distancias_de(pontos: list[tuple[float, float]]) -> np.ndarray:
 def test_pcoa_second_eigenvalue_below_the_threshold_becomes_zero(
     h: float, eixo_2_zero: bool,
 ) -> None:
+    """RN-35 Autovalor abaixo de 1e-12 vira zero, e acima dele fica."""
     # Arrange: três pontos, o terceiro a h da reta; o 2.º autovalor é 2h²/3
     distancias = _distancias_de([(0.0, 0.0), (1.0, 0.0), (0.5, h)])
 
@@ -312,6 +319,7 @@ def test_pcoa_squares_the_distances_before_centering() -> None:
 
 
 def test_proporcoes_of_topic_one_is_31_5_over_175() -> None:
+    """RN-35 Proporção pelo theta vezes os tokens do documento."""
     # Arrange
     phi = montar_phi(_linhas_do_phi())
     theta = montar_theta(_linhas_do_theta(), phi.topicos)
@@ -367,7 +375,7 @@ def test_proporcoes_without_positive_size_raises(tamanhos: dict[str, int]) -> No
 
 
 def test_termos_de_maior_peso_tie_breaks_by_code_point() -> None:
-    """zênite (U+007A) antes de ânzio (U+00E2), contra a ordem de localidade."""
+    """RN-35 zênite (U+007A) antes de ânzio (U+00E2), contra a localidade."""
     # Arrange
     phi = montar_phi(_linhas_do_phi())
     linha = phi.pesos[phi.topicos.index(3)]
@@ -380,6 +388,7 @@ def test_termos_de_maior_peso_tie_breaks_by_code_point() -> None:
 
 
 def test_termos_de_maior_peso_uses_the_exact_weight() -> None:
+    """RN-35 O rótulo sai do peso exato, não do arredondado."""
     # Arrange: b vence a por 1 ulp; com seis casas, a viria antes
     formas = ("a", "b", "c")
     pesos = np.array([0.3, 0.30000000000000004, 0.39999999999999997])
@@ -533,6 +542,7 @@ def test_errors_are_pipeline_errors() -> None:
 
 
 def test_topicos_dominantes_tie_goes_to_the_smallest_topic() -> None:
+    """RN-35 Empate do tópico dominante vai ao menor tópico."""
     # Arrange
     theta = montar_theta([("d1", 1, 0.5), ("d1", 2, 0.5), ("d2", 1, 0.25),
                           ("d2", 2, 0.75)], (1, 2))
