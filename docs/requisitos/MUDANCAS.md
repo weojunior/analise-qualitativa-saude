@@ -3,9 +3,17 @@
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
 ## v1.23, 2026-12-16
-Origem: integração da `main` (PRs #71 e #73, de CI) na branch do Bloco 5, com os scripts `resumo_reference.R`, `conceitos_reference.R` e `keyness_reference.R` classificados em `tests/test_r_fixtures.py`.
-Criados: nenhum. Alterados: P-02 (o fixture do keyness passa a ser refeito no `referencia-r.yml`, com quanteda e quanteda.textstats do CRAN congelado). Substituídos: nenhum.
-Impacto: nenhum. Nenhum resultado de análise muda, e os fixtures e os scripts de `r/` ficam como estavam.
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-4: PPMI dos pares de formas, conferido contra a fcm do quanteda.
+Criados: RN-34 (PPMI dos pares de formas). Alterados: RNF-08 (erros do PPMI), P-02 (quanteda 4.4 e Matrix 1.7.2 do fixture do PPMI). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what ppmi` e as opções `--alpha` e `--min-cooc`. O `--top` passa a ter padrão 200 no PPMI (30 nos outros, como antes). O console mostra caminho, contagens e os 10 primeiros pares, com `>>> AVISO` de forma sem coocorrência, de matriz sem par e de nome próprio. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `ppmi_pares.csv` e o manifesto `manifesto_extras_ppmi_pares.json`, só com formas e números. O `_ler_matriz` do `run_extras.py`, que as associações também usam, passa a recusar com "ERRO: ..." em vez de traceback o `dtm.csv` vazio ou ilegível e a célula que não é inteiro, e passa a recusar a mesma forma em duas colunas, que o pandas renomeava em silêncio (`a.1`). Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais (manifestos inclusive, fora `data` e `commit`).
+- Testes: `tests/test_ppmi.py` cobre RN-34 contra o fixture do R `tests/fixtures/ppmi` (coocorrência, `pmi` e `ppmi` dos 66 pares nos dois alphas, -Inf sem coocorrência), a ordem contra uma ordenação da referência, os três desempates, a ordem e o corte pelo valor exato, as fronteiras do `min_cooc` e do `top`, o par com PMI exatamente 0, a permutação de linhas e colunas, a NFD dos nomes, a forma sem coocorrência, a matriz sem par, a matriz inválida, as opções e o formato do CSV. `tests/test_run_extras.py` cobre a entrada sobre o `corpus_synth` (CSV igual ao da função pura e manifesto com o mesmo nome, sem reler o corpus, opções aplicadas, borda do `--min-cooc`, `dtm.csv` permutado e em NFD, mesmos bytes, console sem identificador de UCE, matriz sem par, com uma forma e sem forma, erros sem gravar, `dtm.csv` vazio, ilegível e com coluna repetida, `argparse`, `--alpha` conferido antes da leitura, forma sem coocorrência, padrão do `--top` dos outros subcomandos e opções só no manifesto do PPMI). `tests/test_doctor.py` trata o `r/ppmi_reference.R` como script só de fixture.
+- IA: nenhum.
+- Requisitos vizinhos: RN-25 (o PMI da rede de n-gramas não muda e é outra medida). RN-28 (as associações leem o mesmo `dtm.csv` e seguem iguais). RN-10 (as saídas não trazem texto do corpus). RNF-01 (sem sorteio e sem data, os bytes se repetem). P-02 (versões do R que geraram o fixture).
+Diagramas refeitos: arquitetura (`ppmi.py` com RN-34, fora do `run_all`).
 
 ## v1.22, 2026-12-16
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-3: keyness de dois grupos, conferido contra o quanteda.

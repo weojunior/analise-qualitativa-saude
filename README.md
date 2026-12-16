@@ -249,6 +249,10 @@ $PY run_extras.py --prepared output/MEU --what conceitos \
 # Parte 9 fora do run_all: keyness de um alvo (classe da CHD ou valor de uma
 # variável) contra o resto (ver "Keyness de dois grupos (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what keyness --classe 2
+
+# Parte 9 fora do run_all: PPMI dos pares de formas sobre a presença na UCE
+# (ver "PPMI dos pares de formas (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what ppmi
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -1919,6 +1923,130 @@ duas grafias do mesmo lema somam juntas. O `chi2` sem correção por classe
 também bate com o scipy. Testes em `tests/test_keyness.py` e
 `tests/test_run_extras.py`.
 
+## PPMI dos pares de formas (Parte 9)
+
+O `run_extras.py --what ppmi` mede, para cada par de formas da matriz, o
+quanto as duas aparecem juntas na mesma UCE além do que o acaso daria, pelo
+PPMI (PMI positivo). O IRaMuTeQ 0.8a7 não tem PMI de par de formas. A ideia
+(coocorrência por UCE e PPMI com suavização do contexto) vem do
+`association_metrics.py` do labiia_lex 1.20.1, reescrita sem copiar código. A
+coocorrência é a mesma da `fcm` do pacote R `quanteda` 4.4, conferida no
+fixture, e o pipeline não chama o R. A entrada lê só o `dtm.csv` da
+preparação, sem o dicionário e sem o corpus. O `run_all.py` não chama esta
+entrada, e o `report.html` não a mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what ppmi
+$PY run_extras.py --prepared output/MEU --what ppmi \
+    --alpha 0.75 --min-cooc 2 --top 200
+```
+
+### Fórmula
+
+B é a matriz de presença UCE x forma do `dtm.csv` (0 ou 1). A coocorrência é
+C = BᵀB com a diagonal zerada: C_ij conta as UCEs com as formas i e j.
+`total` soma todas as entradas de C, as duas metades. Para o par (i, j):
+
+- p_ij = C_ij / total (o `total` se cancela no PMI, porque p_ij / p_i =
+  C_ij / soma da linha i);
+- p_i = (soma da linha i de C) / total;
+- p_j = (soma da coluna j de C)^alpha / soma sobre k de (soma da coluna k de
+  C)^alpha;
+- PMI = log2(p_ij / (p_i p_j)) e PPMI = max(0, PMI).
+
+O par sem coocorrência (C_ij = 0) tem PMI -Inf e não entra. A forma que não
+divide UCE com nenhuma outra (linha de soma zero) fica fora da conta, sem
+divisão por zero, e o console avisa quantas são.
+
+### Suavização do contexto
+
+O `--alpha` eleva a soma de cada coluna antes de normalizar p_j. Com alpha
+menor que 1, a potência comprime as somas, a forma rara ganha fatia maior de
+p_j e o PPMI dos pares em que ela é a `forma_b` cai. O padrão é 0,75, o do
+1.20.1. O valor aceito é um real maior que 0 e no
+máximo 1. Com 1 não há suavização. Como p_i usa a linha e p_j a coluna
+suavizada, com alpha menor que 1 o PPMI de (i, j) difere do de (j, i). Por
+isso o par tem orientação fixa: `forma_a` vem antes de `forma_b` em ordem de
+ponto de código depois da NFC, e só esse lado (o triângulo superior) entra.
+
+### Seleção e ordem
+
+Entram os pares com PPMI > 0 (estrito: PMI exatamente 0 fica fora) e com
+C_ij de pelo menos `--min-cooc` (padrão 2). A ordem é PPMI decrescente,
+coocorrência decrescente, `forma_a` e `forma_b` em ordem de ponto de código
+(`zarpa` vem antes de `ânfora`). Ficam os `--top` primeiros (padrão 200 nesta
+entrada). Ordem e cortes usam o valor exato, não o arredondado do CSV.
+
+### Diferença para o PMI da rede de n-gramas
+
+O `pmi` da rede de n-gramas (RN-25) conta posições de bigrama ou trigrama na
+sequência de lemas ativos, com cada forma na sua posição, não corta em zero e
+não suaviza. O PPMI daqui conta UCEs com as duas formas em qualquer posição,
+sem ordem entre elas, corta em zero e suaviza o contexto. Os números de um
+não se comparam com os do outro.
+
+### Diferenças para o labiia_lex 1.20.1
+
+- Saída: lá o PPMI não grava arquivo próprio. Serve de alternativa no mapa
+  temático e num resumo de 20 pares da interface. Aqui sai o CSV com o
+  manifesto.
+- Orientação do par: lá o triângulo superior segue a ordem das colunas da
+  matriz, e com alpha menor que 1 o valor de um par muda com essa ordem. Aqui
+  a orientação é a do ponto de código depois da NFC, e a ordem das linhas e
+  das colunas do `dtm.csv` não muda o resultado.
+- Desempate: lá a ordem é PPMI e coocorrência decrescentes, sem a forma. Aqui
+  `forma_a` e `forma_b` decidem o empate, e a ordem se repete.
+- Entrada: lá qualquer contagem maior que 0 vira 1. Aqui o `dtm.csv` já é de
+  presença, e valor fora de 0 e 1 para com erro.
+- Opções: lá o alpha não é conferido. Aqui fora de (0, 1] para com erro.
+- Colunas: lá o par guarda só o PPMI. Aqui o CSV traz também o PMI, que nos
+  pares gravados é igual ao PPMI.
+
+Os padrões `alpha` 0,75, `min_cooc` 2 e `top_n` 200 são os mesmos.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/ppmi_pares.csv` | `forma_a;forma_b;coocorrencia;ppmi;pmi`, com `;`, UTF-8 e LF, um par por linha na ordem acima. `coocorrencia` = C_ij, `ppmi` e `pmi` com seis casas. Sem par que passe, só o cabeçalho. |
+| `extras/manifesto_extras_ppmi_pares.json` | Manifesto da chamada, com o mesmo nome do CSV, com `alpha`, `min_cooc` e `top`. |
+
+Não há figura. O CSV traz só formas e números, sem texto do corpus. O console
+mostra o caminho, o número de UCEs, de formas, de pares com coocorrência, de
+pares que passam os cortes e de pares gravados, e os 10 primeiros pares, e
+avisa que as formas são vocabulário do corpus e podem trazer nome próprio que
+escapou da anonimização. Sem par que passe (matriz com uma forma, sem UCE,
+sem coocorrência ou com `--min-cooc` acima de toda coocorrência), o CSV sai só
+com o cabeçalho e `>>> AVISO`, com código 0. Com `--alpha` fora de (0, 1],
+sem o `dtm.csv`, com ele vazio ou ilegível, com célula que não é inteiro ou
+fora de 0 e 1, ou com a mesma forma em duas colunas (igual no cabeçalho ou
+depois da NFC), a entrada para com "ERRO: ..." e
+código 2, antes de gravar e sem criar a pasta `extras/`. `--min-cooc 0`,
+`--top 0` e `--alpha` que não é número param no `argparse`. Duas rodadas
+gravam os mesmos bytes, e a ordem das linhas e das colunas do `dtm.csv` e a
+forma Unicode dos nomes (NFC ou NFD) não mudam o CSV. O padrão `--top 200`
+vale só nesta entrada (os outros subcomandos seguem com 30), e `alpha` e
+`min_cooc` só entram no manifesto do PPMI.
+
+### Conferência
+
+Coocorrência, PMI e PPMI são iguais aos do `r/ppmi_reference.R`, com
+tolerância absoluta de 1e-10 e a coocorrência exata, nos 66 pares do
+triângulo superior do fixture `tests/fixtures/ppmi` (24 UCEs sintéticas, 12
+formas inventadas com acento, R 4.4.3, `quanteda` 4.4), com alpha 0,75 e 1.
+O script obtém a coocorrência pela `quanteda::fcm(x, context = "document",
+count = "boolean", tri = FALSE)` e confere que ela é igual a BᵀB fora da
+diagonal. Na versão 4.4 a `fcm` já põe 0 na diagonal (soma das entradas 400,
+contra 506 de BᵀB, cuja diagonal soma 106). O PMI -Inf dos 20 pares sem
+coocorrência também é igual. O fixture cobre par sem coocorrência, par com
+coocorrência 1 e PPMI positivo que só o `--min-cooc` tira, par na borda do
+corte, forma em todas as UCEs, empate exato de PPMI com a mesma coocorrência
+(com desempate por `forma_a` em ponto de código, contra a ordem de
+localidade) e com coocorrência diferente. Com os padrões, passam 30 pares nos
+dois alphas. Os testes também cobrem um par com PMI exatamente 0, que fica
+fora, a forma sem coocorrência e a matriz sem par. Testes em
+`tests/test_ppmi.py` e `tests/test_run_extras.py`.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -2146,7 +2274,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos` e `keyness_<alvo>`, com o nome do CSV. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, e `ppmi_pares`, com o nome do CSV. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
@@ -2179,7 +2307,7 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
   onde vem a descrição. Na preparação e nas etapas que recarregam o dicionário
   (LDA, n-gramas, árvore de palavras, YAKE, candidatos a expressão, conceitos,
   keyness, KWIC e sentimento), `fonte` é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
-  similitude, Labbé, emoções, saturação, nuvem e mapa de calor), o campo copia
+  similitude, Labbé, emoções, saturação, nuvem, mapa de calor e PPMI), o campo copia
   o que o `manifesto_prepare.json` registrou e `fonte` é `preparação`, porque
   essas etapas não usam o dicionário que está no disco agora.
 - `configuracao`: nome, tamanho e SHA-256 dos arquivos de stopwords, sinônimos

@@ -35,10 +35,12 @@ SUBPROCESS_TIMEOUT_S = 120
 #: pacote que o dos índices carrega (proxy) não é dependência do run_all.py. O
 #: do edge betweenness carrega só o igraph, que a similitude já usa. O do
 #: keyness carrega o quanteda e o quanteda.textstats, que o pipeline não chama
-#: (o keyness é reescrito em Python e conferido contra o fixture).
+#: (o keyness é reescrito em Python e conferido contra o fixture). O do PPMI
+#: carrega o quanteda só para a coocorrência por documento (``fcm``).
 FIXTURE_ONLY_R_SCRIPTS = frozenset({"simi_indices_reference.R",
                                     "simi_edge_betweenness_reference.R",
-                                    "keyness_reference.R"})
+                                    "keyness_reference.R",
+                                    "ppmi_reference.R"})
 
 
 def _all_r_packages(version: str | None = "1.0") -> dict[str, str | None]:
