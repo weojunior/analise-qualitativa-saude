@@ -249,6 +249,36 @@ def test_selecionar_pares_tie_of_ppmi_and_cooc_breaks_by_forma_a_first() -> None
                                                                ("b", "c")]
 
 
+@pytest.mark.parametrize(("maior_cooc", "menor_cooc"), [(2, 3), (3, 2)])
+def test_selecionar_pares_orders_by_the_exact_ppmi_not_the_rounded_one(
+    maior_cooc: int, menor_cooc: int,
+) -> None:
+    """RN-34 PPMI que só difere abaixo da sexta casa decide antes da coocorrência."""
+    # Arrange: os dois PPMI arredondam para 1.000000
+    maior = ParDoPpmi("b", "c", maior_cooc, 1.0000002, 1.0000002)
+    menor = ParDoPpmi("a", "d", menor_cooc, 1.0000001, 1.0000001)
+
+    # Act
+    selecionados = selecionar_pares([menor, maior], min_cooc=1, top=10)
+
+    # Assert
+    assert f"{maior.ppmi:.6f}" == f"{menor.ppmi:.6f}"
+    assert selecionados == [maior, menor]
+
+
+def test_selecionar_pares_keeps_a_ppmi_that_rounds_to_zero() -> None:
+    """RN-34 O corte PPMI > 0 usa o valor exato: 1e-9 entra e sai 0.000000."""
+    # Arrange
+    pares = [ParDoPpmi("a", "b", 2, 1e-9, 1e-9), ParDoPpmi("a", "c", 2, 0.0, 0.0)]
+
+    # Act
+    selecionados = selecionar_pares(pares, min_cooc=1, top=10)
+
+    # Assert
+    assert selecionados == pares[:1]
+    assert texto_do_csv(selecionados).splitlines()[1] == "a;b;2;0.000000;0.000000"
+
+
 @pytest.mark.parametrize(("min_cooc", "passa"), [(1, True), (2, True),
                                                  (3, False)])
 def test_calcular_ppmi_min_cooc_is_inclusive(min_cooc: int, passa: bool) -> None:
