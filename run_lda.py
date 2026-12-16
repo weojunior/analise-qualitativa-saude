@@ -158,17 +158,20 @@ def _executar(args: argparse.Namespace) -> int:
     Raises:
         PastaPreparadaError: pasta inexistente, sem ``prepared.json`` ou sem
             ``forms.csv``, conferida antes de criar a subpasta ``lda/``.
+        PipelineError: dicionário ou corpus de origem que não podem ser lidos,
+            também antes de criar o ``lda/``.
     """
     prepared = Path(args.prepared)
     info = ler_pasta_preparada(prepared, exigidos=(NOME_FORMS,))
-    out_dir = prepared / "lda"
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     forms = pd.read_csv(prepared / NOME_FORMS, sep=";", encoding="utf-8")[
         "forme"].astype(str).tolist()
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
     ucis = import_prepared(info)
+    # só depois de ler o dicionário e o corpus: erro neles não deixa lda/ vazio
+    out_dir = prepared / "lda"
+    out_dir.mkdir(parents=True, exist_ok=True)
     for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
         print(linha)
     # o mesmo estado do lema da preparação, para casar com o forms.csv (RN-11)
