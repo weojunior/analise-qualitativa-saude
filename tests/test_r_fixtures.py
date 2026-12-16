@@ -117,6 +117,8 @@ CASOS = (
     CasoFixture("conceitos_reference.R", "conceitos", r"conceitos_r_j\d+\.csv"),
     CasoFixture("keyness_reference.R", "keyness", r"keyness_.+\.csv",
                 pacotes=("quanteda", "quanteda.textstats")),
+    CasoFixture("ppmi_reference.R", "ppmi", r"ppmi_r_a.+\.csv",
+                pacotes=("quanteda",)),
 )
 
 #: Scripts de ``r/`` que ficam fora da regeneração, com o motivo.
