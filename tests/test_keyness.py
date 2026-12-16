@@ -423,13 +423,27 @@ def test_p_valor_equals_upper_tail_where_both_agree(valor: float) -> None:
 @pytest.mark.parametrize(("valor", "esperado"), [
     (60.0, "9.4369e-15"), (70.0, "1.11022e-16"), (80.0, "0")])
 def test_p_valor_is_one_minus_cdf_like_the_package(valor: float, esperado: str) -> None:
-    """RN-33 Acima de 50 vale 1 - F, como o pacote, e vira 0 perto de 78.
+    """RN-33 Acima de 50 vale 1 - F, como o pacote, e vira 0 a partir de 70,14.
 
     Os valores esperados são os do R (``1 - pchisq``) medidos pelo conferente.
     """
     # Act / Assert
     assert f"{p_valor(valor):.6g}" == esperado
     assert p_valor(valor) == 1.0 - chi2.cdf(valor, 1)
+
+
+@pytest.mark.parametrize(("valor", "zero"), [
+    (70.13, False), (70.14, True), (-70.14, True)])
+def test_p_valor_turns_zero_from_70_14_like_the_package(
+    valor: float, zero: bool,
+) -> None:
+    """RN-33 O p-valor vira 0 a partir de 70,14, como o 1 - pchisq do R.
+
+    O último valor não zero no R é o de 70,13 (medido pela revisão 1).
+    """
+    # Act / Assert
+    assert (p_valor(valor) == 0.0) is zero
+    assert p_valor(valor) == 1.0 - chi2.cdf(abs(valor), 1)
 
 
 def test_texto_do_csv_has_header_six_decimals_and_unsigned_zero() -> None:
