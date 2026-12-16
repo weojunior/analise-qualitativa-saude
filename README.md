@@ -712,7 +712,9 @@ do qui-quadrado com 1 grau de liberdade, sem arredondar, e acompanha o
 do scipy sozinho zeraria a partir de cerca de 1425. Sem divisão da CHD, o
 arquivo sai só com o cabeçalho. Sem o `forms.csv` na pasta da Parte 1, o
 empate usa o número de UCEs com a forma, e o console avisa. Forma da matriz
-sem frequência no `forms.csv` para a etapa com erro.
+sem frequência no `forms.csv`, `forms.csv` ilegível, sem as colunas `forme` e
+`frequencia` ou com frequência que não é inteira param a etapa com
+"ERRO: ...", sem traceback.
 
 Os valores são iguais aos do R, com tolerância de 1e-10 no qui-quadrado e no
 percentual sem arredondar e no p-valor (relativa), e iguais sem tolerância nas

@@ -836,3 +836,25 @@ def test_main_with_form_missing_from_forms_csv_stops_with_error(
     assert code == run_chd.EXIT_PIPELINE_ERROR
     assert "ERRO:" in err and "enjoo" in err
     assert not (tmp_path / "chd" / "perfil_oficial.csv").exists()
+
+
+@pytest.mark.parametrize("forms_csv", [
+    "forme;n_uce\n2024;6\n_ctx;6\ndose;6\nenjoo;6\n",          # sem frequencia
+    "frequencia;n_uce\n9;6\n6;6\n8;6\n7;6\n",                 # sem forme
+    "forme;frequencia;n_uce\n2024;nove;6\n_ctx;6;6\ndose;8;6\nenjoo;7;6\n",
+    "forme;frequencia;n_uce\n2024;9.5;6\n_ctx;6;6\ndose;8;6\nenjoo;7;6\n",
+    "",                                                        # vazio
+])
+def test_main_with_malformed_forms_csv_stops_with_error_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], forms_csv: str,
+) -> None:
+    """RN-31 forms.csv malformado para a etapa com ERRO, sem traceback."""
+    # Act
+    code = _rodar_dois_blocos(monkeypatch, tmp_path, forms_csv)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == run_chd.EXIT_PIPELINE_ERROR
+    assert err.startswith("ERRO:") and "forms.csv" in err
+    assert not (tmp_path / "chd" / "perfil_oficial.csv").exists()

@@ -90,6 +90,8 @@ MIN_CLASSES_ROTULO = 2
 FRAGILE_MIN_EXPECTED = 5
 #: Formas ativas da Parte 1, com a frequência de ocorrência.
 FORMS_FILE = "forms.csv"
+#: Colunas do ``forms.csv`` que o perfil oficial lê: a forma e a frequência.
+FORMS_COLUMNS = ("forme", "frequencia")
 #: Perfil e antiperfil das classes como o IRaMuTeQ 0.8a7 (lim = 2).
 PERFIL_OFICIAL_FILE = "perfil_oficial.csv"
 #: Formas sem frequência mostradas no erro.
@@ -146,7 +148,9 @@ def frequencias_das_formas(
         A frequência de cada forma da matriz.
 
     Raises:
-        ChdError: forma da matriz ausente do ``forms.csv``.
+        ChdError: ``forms.csv`` ilegível, sem as colunas ``forme`` e
+            ``frequencia``, com frequência que não é inteira, ou sem uma forma
+            da matriz.
     """
     forms_path = prepared / FORMS_FILE
     if not forms_path.exists():
@@ -154,15 +158,27 @@ def frequencias_das_formas(
               "número de UCEs com a forma, e não a frequência de ocorrência.")
         presence = np.asarray(dtm.sum(axis=0)).ravel()
         return {form: int(n) for form, n in zip(forms, presence)}
-    table = pd.read_csv(forms_path, sep=";", dtype=str, keep_default_na=False,
-                        encoding="utf-8")
-    known = dict(zip(table["forme"], table["frequencia"]))
+    try:
+        table = pd.read_csv(forms_path, sep=";", dtype=str, keep_default_na=False,
+                            encoding="utf-8")
+    except (pd.errors.EmptyDataError, pd.errors.ParserError,
+            UnicodeDecodeError) as exc:
+        raise ChdError(f"{forms_path} ilegível ({exc}). Refaça a Parte 1.") from exc
+    absent = [col for col in FORMS_COLUMNS if col not in table.columns]
+    if absent:
+        raise ChdError(f"{forms_path} sem a(s) coluna(s) {', '.join(absent)}. "
+                       "Refaça a Parte 1.")
+    known = dict(zip(table[FORMS_COLUMNS[0]], table[FORMS_COLUMNS[1]]))
     missing = [form for form in forms if form not in known]
     if missing:
         raise ChdError(
             f"{len(missing)} forma(s) da matriz sem frequência no {forms_path}: "
             f"{', '.join(missing[:MAX_MISSING_SHOWN])}. Refaça a Parte 1.")
-    return {form: int(known[form]) for form in forms}
+    try:
+        return {form: int(known[form]) for form in forms}
+    except ValueError as exc:
+        raise ChdError(f"{forms_path} com frequência que não é inteira ({exc}). "
+                       "Refaça a Parte 1.") from exc
 
 
 def write_perfil_oficial(linhas: list[LinhaPerfil], out_dir: Path) -> Path:
