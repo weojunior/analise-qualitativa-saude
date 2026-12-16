@@ -211,9 +211,9 @@ def export_for_r(dtm: DocTermMatrix, out_dir: str | Path) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     dtm_path = out_dir / NOME_DTM
-    _gravar_matriz(dtm_path, dtm.forms, dtm.uce_ids, dtm.matrix.toarray())
+    _gravar_matriz(dtm_path, dtm.forms, dtm.uce_ids, dtm.matrix)
     contagens_path = out_dir / NOME_DTM_CONTAGENS
-    _gravar_matriz(contagens_path, dtm.forms, dtm.uce_ids, dtm.contagens.toarray())
+    _gravar_matriz(contagens_path, dtm.forms, dtm.uce_ids, dtm.contagens)
 
     forms_path = out_dir / "forms.csv"
     with forms_path.open("w", encoding="utf-8", newline="") as handle:
@@ -225,17 +225,24 @@ def export_for_r(dtm: DocTermMatrix, out_dir: str | Path) -> dict[str, Path]:
 
 
 def _gravar_matriz(
-    caminho: Path, forms: list[str], uce_ids: list[str], dense: np.ndarray,
+    caminho: Path, forms: list[str], uce_ids: list[str], matriz: sparse.csr_matrix,
 ) -> None:
     """Grava uma matriz UCE x forma em CSV com ``;``, UTF-8 e fim de linha LF.
+
+    Lê a esparsa linha a linha, sem montar a matriz densa inteira.
 
     Args:
         caminho: arquivo a gravar.
         forms: cabeçalho das colunas, depois de ``uce_id``.
         uce_ids: rótulo de cada linha.
-        dense: valores inteiros, uma linha por UCE.
+        matriz: valores inteiros em csr, uma linha por UCE.
     """
+    linha = np.zeros(len(forms), dtype=np.int64)
+    indptr, indices, data = matriz.indptr, matriz.indices, matriz.data
     with caminho.open("w", encoding="utf-8", newline="") as handle:
         handle.write(f"{COLUNA_ID_UCE};" + ";".join(forms) + "\n")
-        for uce_id, row in zip(uce_ids, dense):
-            handle.write(uce_id + ";" + ";".join(str(int(v)) for v in row) + "\n")
+        for i, uce_id in enumerate(uce_ids):
+            inicio, fim = indptr[i], indptr[i + 1]
+            linha[:] = 0
+            linha[indices[inicio:fim]] = data[inicio:fim]
+            handle.write(uce_id + ";" + ";".join(str(int(v)) for v in linha) + "\n")

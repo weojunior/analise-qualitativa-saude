@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import sparse
 
 from labiialex_pipeline.corpus import Uce
 from labiialex_pipeline.errors import MatrixError
@@ -347,3 +348,29 @@ def test_export_for_r_lists_the_outputs_in_order(tmp_path: Path) -> None:
 
     # Assert
     assert list(paths) == ["dtm", "dtm_contagens", "forms"]
+
+
+class _EsparsaSemDensificar(sparse.csr_matrix):
+    """csr que falha se alguém pedir a matriz densa inteira."""
+
+    def toarray(self, *args: object, **kwargs: object) -> np.ndarray:
+        """Falha: a exportação deve ler linha a linha."""
+        raise AssertionError("a exportação densificou a matriz inteira")
+
+
+def test_export_for_r_writes_row_by_row_without_densifying(tmp_path: Path) -> None:
+    """As duas matrizes saem linha a linha da esparsa, com os mesmos bytes."""
+    # Arrange
+    uces = _uces(
+        ["dor", "ação", "ação"], ["ação"], ["dor", "dor", "ação"], ["dor"])
+    dtm = build_dtm(uces, min_freq=1)
+    esperado = export_for_r(dtm, tmp_path / "densa")
+    dtm.matrix = _EsparsaSemDensificar(dtm.matrix)
+    dtm.contagens = _EsparsaSemDensificar(dtm.contagens)
+
+    # Act
+    paths = export_for_r(dtm, tmp_path / "esparsa")
+
+    # Assert
+    for nome in ("dtm", "dtm_contagens", "forms"):
+        assert paths[nome].read_bytes() == esperado[nome].read_bytes()
