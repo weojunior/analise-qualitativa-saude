@@ -1526,17 +1526,33 @@ distâncias ficaram assim:
 | alimentacao x sintomas | 0,5894 | 0,6920 |
 | familia x sintomas | 0,5905 | 0,6785 |
 
+A unidade de contagem passou a ser a do IRaMuTeQ, mas a seleção de formas
+ainda difere. No diálogo do Labbé, o IRaMuTeQ usa por padrão formas ativas e
+suplementares e frequência mínima (`mineff`) 10 (`dialog.py`, linhas 1752 a
+1754 e 1769), e descarta a forma cuja linha soma menos que `mineff`
+(`corpus.py`, linhas 408 a 424). O pipeline usa só formas ativas e o
+`--min-freq` da preparação.
+
 Uma pasta preparada antes do `dtm_contagens.csv` ainda roda: a etapa soma o
 `dtm.csv`, imprime `>>> AVISO` dizendo que a tabela conta UCEs e não
 ocorrências e pede para rodar o `run_prepare.py` de novo. O resultado é o de
-antes da mudança.
+antes da mudança. O mesmo acontece quando o `dtm_contagens.csv` não tem as
+formas (cabeçalho) ou as UCEs (coluna `uce_id`) do `dtm.csv`, por exemplo
+depois de trocar só um dos dois arquivos: o aviso diz que as contagens não
+correspondem à matriz. O `labbe/manifesto_labbe.json` registra nos parâmetros
+a matriz somada (`matriz`, `dtm_contagens.csv` ou `dtm.csv`) e o motivo da
+volta ao `dtm.csv` (`matriz_motivo`: `sem_dtm_contagens`,
+`dtm_contagens_fora_de_sincronia` ou nulo).
 
 Labbé e Labbé (2003, parágrafo 24) pedem que o texto mais curto passe de 1.000
-palavras e que a razão entre o maior e o menor texto fique em até 10. Quando o
-menor total de grupo na tabela fica abaixo de 1.000 ocorrências, ou a razão
-entre o maior e o menor total passa de 10, a etapa imprime `>>> AVISO` com o
-total de cada grupo e segue com o cálculo. No `corpus_synth`, com o fluxo
-acima, o menor total é 619, e o aviso aparece.
+palavras e que o maior não passe de 10 vezes o menor. A etapa mede o tamanho de
+cada grupo em palavras do texto, pela soma da coluna `n_tokens` do
+`uce_meta.csv` em todas as UCEs do grupo. Quando o menor grupo tem 1.000
+palavras ou menos, ou a razão entre o maior e o menor passa de 10, imprime
+`>>> AVISO` com a grandeza usada e o tamanho de cada grupo, e calcula mesmo
+assim. Numa pasta preparada sem a coluna `n_tokens`, o aviso usa os totais da
+tabela forma x grupo e diz que é uma aproximação. No `corpus_synth`, com o
+fluxo acima, os grupos têm 810, 799 e 786 palavras, e o aviso aparece.
 
 O cálculo (`labiialex_pipeline/labbe.py`) é um port, reescrito em Python, do
 `distance-labbe.R` do IRaMuTeQ 0.8 alpha 7. Em cada par, o texto de total
