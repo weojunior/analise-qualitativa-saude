@@ -2325,7 +2325,8 @@ Dois workflows do GitHub Actions servem para mudanças no código:
 - `.github/workflows/referencia-r.yml` refaz as mesmas saídas do R pelo
   `tests/test_r_reference.py` e roda os scripts de `r/` que regeneram um
   fixture a partir de entradas congeladas, pelo `tests/test_r_fixtures.py`
-  (associações, expressões, n-gramas e similitude). Roda sob demanda e em PR
+  (associações, expressões, n-gramas, similitude, resumo, conceitos e
+  keyness). Roda sob demanda e em PR
   que mexe em qualquer arquivo de `r/`, nos fixtures ou na comparação, com o
   CRAN congelado em 10/09/2026 e com as versões do dia. Se só a versão do dia
   falhar, o R ou um pacote mudou, e a paridade com o Python precisa ser

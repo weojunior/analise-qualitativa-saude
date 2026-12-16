@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.23, 2026-12-16
+Origem: integração da `main` (PRs #71 e #73, de CI) na branch do Bloco 5, com os scripts `resumo_reference.R`, `conceitos_reference.R` e `keyness_reference.R` classificados em `tests/test_r_fixtures.py`.
+Criados: nenhum. Alterados: P-02 (o fixture do keyness passa a ser refeito no `referencia-r.yml`, com quanteda e quanteda.textstats do CRAN congelado). Substituídos: nenhum.
+Impacto: nenhum. Nenhum resultado de análise muda, e os fixtures e os scripts de `r/` ficam como estavam.
+
 ## v1.22, 2026-12-16
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-3: keyness de dois grupos, conferido contra o quanteda.
 Criados: RN-33 (keyness de dois grupos). Alterados: RNF-08 (erros do keyness), P-02 (quanteda 4.4 e quanteda.textstats 0.97.2 do fixture do keyness). Substituídos: nenhum.
