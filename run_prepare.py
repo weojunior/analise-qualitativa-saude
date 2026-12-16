@@ -10,6 +10,8 @@ Saídas em OUT_DIR:
     forms.csv       formas ativas retidas (frequência, n_uce)
     uce_meta.csv    metadados por UCE (UCI de origem, variáveis, contagens)
     prepared.json   resumo da preparação
+    auditoria_preparo.json   tokens por motivo de ficar fora da matriz,
+                    sinônimos e expressões (só contagens e formas isoladas)
     manifesto_prepare.json   o que a preparação usou (parâmetros, versões,
                     commit, hashes do corpus, do dicionário e da configuração)
 """
@@ -40,6 +42,11 @@ from labiialex_pipeline.corpus import (
     UCE_SIZE_SLACK,
 )
 from labiialex_pipeline.argtypes import non_negative_int, positive_int
+from labiialex_pipeline.auditoria_preparo import (
+    NOME_ARQUIVO_AUDITORIA,
+    auditar_preparo,
+    auditoria_em_json,
+)
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError
 from labiialex_pipeline.matrix import DEFAULT_MIN_FREQ
 from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
@@ -172,6 +179,8 @@ def _executar(args: argparse.Namespace) -> int:
 
     print(f"[4/4] Construindo matriz UCE x formas (min_freq {args.min_freq}) ...")
     dtm = build_dtm(all_uces, min_freq=args.min_freq)
+    # a auditoria confere a recontagem antes de gravar a matriz
+    auditoria = auditar_preparo(ucis, processor, args.min_freq)
     paths = export_for_r(dtm, out_dir)
     meta_path = _write_uce_meta(ucis, out_dir)
     # textos das UCEs (para os "segmentos típicos" por classe na Parte 2)
@@ -199,6 +208,10 @@ def _executar(args: argparse.Namespace) -> int:
           f"(mediana): {diag['mediana_formas_retidas_por_uce']}")
     for note in notes:
         print(f"  • {note}")
+    # só o caminho: o arquivo traz formas do corpus (RN-10)
+    caminho_auditoria = out_dir / NOME_ARQUIVO_AUDITORIA
+    caminho_auditoria.write_text(auditoria_em_json(auditoria), encoding="utf-8")
+    print(f"  Auditoria da preparação: {caminho_auditoria}")
 
     summary = {
         "n_uci": len(ucis),

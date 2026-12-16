@@ -52,6 +52,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [corpus_colorido.py\nRN-27\nfora do run_all] as colorido
   [associacoes.py\nRN-28\nfora do run_all] as associacoes
   [expressoes.py\nRN-29\nfora do run_all] as expressoes
+  [auditoria_preparo.py\nRN-30] as auditoria
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
@@ -90,6 +91,8 @@ preflight --> checagem
 prep --> tok
 prep --> corp
 prep --> demais
+prep --> auditoria
+auditoria --> corp
 chd --> reinert
 chd --> rotulos
 rotulos --> reinert

@@ -114,6 +114,15 @@ transcrição, muletas da fala, verbos de baixo conteúdo e termos ubíquos que 
 diferenciam (por exemplo, num grupo de mães, `mãe` e `filho`). Re-rode a
 preparação e repita até a lista das formas frequentes ficar temática.
 
+A cada rodada, confira o `output/ESTUDO/auditoria_preparo.json` (resumo na seção
+1 do `report.html`). Ele conta quantos tokens saíram por marcador de
+anonimização, tamanho mínimo, stopword, advérbio, forma desconhecida e estado do
+lema, quantos sinônimos e expressões foram aplicados e quantas UCEs ficaram sem
+forma retida. A lista das 20 stopwords de maior contagem mostra se uma palavra
+de conteúdo entrou na lista por engano. Um número alto de formas desconhecidas
+ou de marcadores pede revisão da transcrição e da anonimização. Essas duas
+categorias saem só como contagem, porque as formas podem trazer nome de pessoa.
+
 ### Stopwords e a CHD
 
 A segmentação segue o IRaMuTeQ: cada UCE tem no máximo `--uce-size` + 15
