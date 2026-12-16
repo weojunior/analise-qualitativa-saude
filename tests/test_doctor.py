@@ -834,6 +834,22 @@ def test_requirements_pins_tested_igraph_version_commented() -> None:
     assert f"# igraph=={doctor.IGRAPH_TESTED_VERSION}" in lines
 
 
+#: Workflow do pytest no CI, que instala o igraph opcional.
+WORKFLOW_TESTES = REPO_ROOT / ".github" / "workflows" / "testes.yml"
+
+
+def test_workflow_testes_installs_tested_igraph_version() -> None:
+    """O CI instala o igraph na versão testada, a mesma do requirements.txt."""
+    # Arrange
+    text = WORKFLOW_TESTES.read_text(encoding="utf-8")
+
+    # Act
+    tokens = text.split()
+
+    # Assert: sem isso, subir a versão no doctor deixaria o CI na antiga
+    assert f"igraph=={doctor.IGRAPH_TESTED_VERSION}" in tokens
+
+
 def test_requirements_notes_tested_versions_in_comment() -> None:
     # Arrange
     lines = doctor.REQUIREMENTS_FILE.read_text(encoding="utf-8").splitlines()
