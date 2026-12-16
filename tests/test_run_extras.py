@@ -2223,3 +2223,27 @@ def test_main_resumo_skips_class_zero_and_follows_uce_texts_order(
     assert "classe 0" not in capsys.readouterr().out
     assert [linha["uce_id"] for linha in linhas if linha["classe"] == "2"] == [
         papeis["u2a"], papeis["u2b"]]
+
+
+@pytest.mark.parametrize(("arquivo", "coluna"), [
+    ("chd_classes.csv", "classe_py"), ("characteristic_terms.csv", "qui2"),
+    ("characteristic_terms.csv", "n_total")])
+def test_main_resumo_with_non_numeric_cell_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], arquivo: str, coluna: str,
+) -> None:
+    """RNF-08 Célula não numérica para com ERRO e código 2, sem traceback."""
+    # Arrange
+    _reescrever_tabela(preparada / "chd" / arquivo, lambda linha: True,
+                       lambda linha: {**linha, coluna: "não é número"})
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert coluna in err and arquivo in err
+    assert "não é número" not in err
+    assert not (preparada / "extras").exists()

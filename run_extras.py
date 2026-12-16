@@ -687,6 +687,32 @@ def do_expressoes(
           "usá-la no --expressions.")
 
 
+def _numero(
+    linha: dict[str, str], coluna: str, caminho: Path,
+    tipo: type[int] | type[float] = int,
+) -> int | float:
+    """Converte uma célula de CSV em número.
+
+    Args:
+        linha: registro lido por ``_ler_tabela``.
+        coluna: coluna da célula.
+        caminho: arquivo de onde a linha veio, para a mensagem.
+        tipo: ``int`` ou ``float``.
+
+    Returns:
+        O valor convertido.
+
+    Raises:
+        CorpusImportError: a célula não é número. A mensagem dá a coluna e o
+            arquivo, sem o valor da célula.
+    """
+    try:
+        return tipo(linha[coluna])
+    except (TypeError, ValueError) as erro:
+        raise CorpusImportError(
+            f"valor não numérico na coluna {coluna} de {caminho}") from erro
+
+
 def _ler_insumos_do_resumo(
     prepared: Path,
 ) -> tuple[dict[int, list[tuple[str, str]]], dict[int, list[str]]]:
@@ -704,8 +730,9 @@ def _ler_insumos_do_resumo(
     Raises:
         ChdError: sem o ``chd/chd_classes.csv`` ou o
             ``chd/characteristic_terms.csv``.
-        CorpusImportError: sem o ``uce_texts.csv``, com coluna faltando ou com
-            UCE de classe sem texto. A mensagem dá só a contagem.
+        CorpusImportError: sem o ``uce_texts.csv``, com coluna faltando, com
+            célula não numérica onde se espera número ou com UCE de classe
+            sem texto. A mensagem dá só a contagem, a coluna ou o arquivo.
     """
     chd = prepared / "chd"
     for nome in ("chd_classes.csv", "characteristic_terms.csv"):
@@ -715,9 +742,10 @@ def _ler_insumos_do_resumo(
     textos = prepared / "uce_texts.csv"
     if not textos.is_file():
         raise CorpusImportError(f"o resumo requer a preparação: falta {textos}")
+    caminho_classes = chd / "chd_classes.csv"
     classes = {
-        linha["uce_id"]: int(linha[COLUNA_DA_CLASSE])
-        for linha in _ler_tabela(chd / "chd_classes.csv", ("uce_id", COLUNA_DA_CLASSE))
+        linha["uce_id"]: int(_numero(linha, COLUNA_DA_CLASSE, caminho_classes))
+        for linha in _ler_tabela(caminho_classes, ("uce_id", COLUNA_DA_CLASSE))
     }
     linhas_textos = _ler_tabela(textos, ("uce_id", "texto"))
     com_texto = {linha["uce_id"] for linha in linhas_textos}
@@ -733,12 +761,16 @@ def _ler_insumos_do_resumo(
         if classe > 0:
             uces[classe].append((linha["uce_id"], linha["texto"]))
     caracteristicos: dict[int, list[CharacteristicTerm]] = {}
-    for linha in _ler_tabela(chd / "characteristic_terms.csv", COLUNAS_DOS_TERMOS):
-        caracteristicos.setdefault(int(linha["classe"]), []).append(
+    caminho_termos = chd / "characteristic_terms.csv"
+    for linha in _ler_tabela(caminho_termos, COLUNAS_DOS_TERMOS):
+        caracteristicos.setdefault(
+            int(_numero(linha, "classe", caminho_termos)), []).append(
             CharacteristicTerm(
-                form=linha["forma"], chi2=float(linha["qui2"]),
-                sign=linha["sinal"], n_in_class=int(linha["n_classe"]),
-                n_total=int(linha["n_total"])))
+                form=linha["forma"],
+                chi2=float(_numero(linha, "qui2", caminho_termos, float)),
+                sign=linha["sinal"],
+                n_in_class=int(_numero(linha, "n_classe", caminho_termos)),
+                n_total=int(_numero(linha, "n_total", caminho_termos))))
     termos = {c: resumo.termos_do_tema(caracteristicos.get(c, [])) for c in uces}
     return uces, termos
 
