@@ -4,7 +4,8 @@
 # contagem das emoções com a referência de tests/fixtures/emocoes, pelos
 # tests/test_emotions.py e tests/test_run_emotions.py. Roda ainda os scripts de
 # r/ que regeneram um fixture a partir de entradas congeladas (associações,
-# expressões, n-gramas e os da similitude, com o igraph e o proxy) sobre uma
+# expressões, n-gramas, resumo, conceitos, keyness, com o quanteda e o
+# quanteda.textstats, e os da similitude, com o igraph e o proxy) sobre uma
 # cópia da pasta e compara cada arquivo gerado com o versionado, pelo
 # tests/test_r_fixtures.py, que lista os scripts que ficam fora e o motivo.
 # Serve para mudanças no código: roda em PR que mexe em qualquer arquivo de r/,
@@ -15,8 +16,9 @@
 # Roda em duas versões:
 #
 # - fixada: R 4.4.3 e CRAN congelado em 10/09/2026 (ca 0.71.1, textometry
-#   0.1.7, syuzhet 1.0.7, igraph 2.3.3, proxy 0.4.29). As três primeiras são
-#   as que geraram os fixtures. Os fixtures da similitude foram gerados no Mac
+#   0.1.7, syuzhet 1.0.7, igraph 2.3.3, proxy 0.4.29, quanteda 4.5.0,
+#   quanteda.textstats 0.97.2). As três primeiras são as que geraram os
+#   fixtures. Os fixtures da similitude foram gerados no Mac
 #   com igraph 2.3.1 e proxy 0.4.27, que o CRAN congelado não traz. O CI do
 #   PR #71 (run 49707171494) passou com igraph 2.3.3 e proxy 0.4.29 nesta
 #   versão e com igraph 2.3.4 na atual. Se numa versão futura só o
@@ -24,6 +26,11 @@
 #   pacote antes de mexer no fixture. Fora isso, se ela falhar, algo mudou no
 #   repositório (script de r/, fixture ou a comparação). O passo "Conferir as
 #   versões" falha se o CRAN congelado trouxer outra versão de algum pacote.
+#   O fixture do keyness foi gerado no Mac com quanteda 4.4 e quanteda.textstats
+#   0.97.2. As versões 4.5.0 e 0.97.2 vêm do índice do CRAN congelado
+#   (packagemanager.posit.co, 10/09/2026), lido antes do primeiro CI desta
+#   mudança. Se o tests/test_r_fixtures.py falhar só no keyness, conferir se a
+#   diferença vem do quanteda 4.5.0 contra o 4.4 antes de mexer no fixture.
 # - atual: R e pacotes do dia. Se só ela falhar, quem mudou foi o R ou um
 #   pacote, e a paridade com o Python precisa ser revista.
 #
@@ -80,6 +87,8 @@ jobs:
             syuzhet-esperado: "1.0.7"
             igraph-esperado: "2.3.3"
             proxy-esperado: "0.4.29"
+            quanteda-esperado: "4.5.0"
+            quanteda-textstats-esperado: "0.97.2"
           - versao: atual
             r-version: release
             cran: https://packagemanager.posit.co/cran/__linux__/noble/latest
@@ -108,19 +117,21 @@ jobs:
           r-version: ${{ matrix.r-version }}
           use-public-rspm: true
 
-      # O igraph precisa da GLPK e da libxml2 do sistema (requisitos que o
-      # Posit Package Manager lista para o Ubuntu 24.04). O proxy não precisa.
-      - name: Instalar as bibliotecas de sistema do igraph
+      # O igraph precisa da GLPK e da libxml2 do sistema, e o quanteda (pelo
+      # stringi) da libicu (requisitos que o Posit Package Manager lista para
+      # o Ubuntu 24.04). O proxy não precisa.
+      - name: Instalar as bibliotecas de sistema do igraph e do quanteda
         run: >-
           sudo apt-get update && sudo apt-get install -y --no-install-recommends
-          libglpk-dev libxml2-dev
+          libglpk-dev libxml2-dev libicu-dev
 
-      - name: Instalar o ca, o textometry, o syuzhet, o igraph e o proxy
+      - name: Instalar o ca, o textometry, o syuzhet, o igraph, o proxy e o quanteda
         env:
           CRAN_URL: ${{ matrix.cran }}
         run: >-
           Rscript -e 'install.packages(c("ca", "textometry", "syuzhet", "igraph",
-          "proxy"), repos = Sys.getenv("CRAN_URL"))'
+          "proxy", "quanteda", "quanteda.textstats"),
+          repos = Sys.getenv("CRAN_URL"))'
 
       - name: Conferir as versões
         env:
@@ -130,6 +141,8 @@ jobs:
           SYUZHET_ESPERADO: ${{ matrix.syuzhet-esperado }}
           IGRAPH_ESPERADO: ${{ matrix.igraph-esperado }}
           PROXY_ESPERADO: ${{ matrix.proxy-esperado }}
+          QUANTEDA_ESPERADO: ${{ matrix.quanteda-esperado }}
+          QUANTEDA_TEXTSTATS_ESPERADO: ${{ matrix.quanteda-textstats-esperado }}
         run: |
           Rscript -e '
             v <- c(R = as.character(getRversion()),
@@ -137,14 +150,20 @@ jobs:
                    textometry = as.character(packageVersion("textometry")),
                    syuzhet = as.character(packageVersion("syuzhet")),
                    igraph = as.character(packageVersion("igraph")),
-                   proxy = as.character(packageVersion("proxy")))
+                   proxy = as.character(packageVersion("proxy")),
+                   quanteda = as.character(packageVersion("quanteda")),
+                   quanteda.textstats = as.character(
+                     packageVersion("quanteda.textstats")))
             print(v)
             esperado <- c(R = Sys.getenv("R_ESPERADO"),
                           ca = Sys.getenv("CA_ESPERADO"),
                           textometry = Sys.getenv("TEXTOMETRY_ESPERADO"),
                           syuzhet = Sys.getenv("SYUZHET_ESPERADO"),
                           igraph = Sys.getenv("IGRAPH_ESPERADO"),
-                          proxy = Sys.getenv("PROXY_ESPERADO"))
+                          proxy = Sys.getenv("PROXY_ESPERADO"),
+                          quanteda = Sys.getenv("QUANTEDA_ESPERADO"),
+                          quanteda.textstats = Sys.getenv(
+                            "QUANTEDA_TEXTSTATS_ESPERADO"))
             esperado <- esperado[nzchar(esperado)]
             if (!identical(v[names(esperado)], esperado)) {
               print(esperado)
