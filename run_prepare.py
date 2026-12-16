@@ -6,16 +6,19 @@ Uso:
         [--lang pt] [--uce-size 40] [--min-freq 3] [--dictionaries DIR]
 
 Saídas em OUT_DIR:
-    dtm.csv         matriz binária UCE x forma ativa (para os scripts R)
-    dtm_contagens.csv   ocorrências UCE x forma ativa, com as linhas e as
-                    colunas do dtm.csv (para a distância de Labbé)
-    forms.csv       formas ativas retidas (frequência, n_uce)
-    uce_meta.csv    metadados por UCE (UCI de origem, variáveis, contagens)
-    prepared.json   resumo da preparação
-    auditoria_preparo.json   tokens por motivo de ficar fora da matriz,
-                    sinônimos e expressões (só contagens e formas isoladas)
-    manifesto_prepare.json   o que a preparação usou (parâmetros, versões,
-                    commit, hashes do corpus, do dicionário e da configuração)
+    dtm.csv                 matriz binária UCE x forma ativa (para os scripts R)
+    dtm_contagens.csv       ocorrências UCE x forma ativa, com as linhas e as
+                            colunas do dtm.csv (para a distância de Labbé)
+    forms.csv               formas ativas retidas (frequência, n_uce)
+    uce_meta.csv            metadados por UCE (UCI de origem, variáveis,
+                            contagens)
+    prepared.json           resumo da preparação
+    auditoria_preparo.json  tokens por motivo de ficar fora da matriz,
+                            sinônimos e expressões (só contagens e formas
+                            isoladas)
+    manifesto_prepare.json  o que a preparação usou (parâmetros, versões,
+                            commit, hashes do corpus, do dicionário e da
+                            configuração)
 """
 
 from __future__ import annotations

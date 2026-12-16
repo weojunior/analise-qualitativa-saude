@@ -15,6 +15,7 @@ import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -210,10 +211,17 @@ CHAVE_DAS_CONTAGENS: str = "dtm_contagens"
 CAMINHO_DAS_CONTAGENS: str = "<raiz>/saida/dtm_contagens.csv"
 
 
-def _prepared_esperado(prepared_da_base: dict) -> dict:
-    """``prepared.json`` da base com o ``dtm_contagens`` no ``outputs``.
+def _prepared_esperado(prepared_da_base: dict[str, Any]) -> dict[str, Any]:
+    """Monta o ``prepared.json`` esperado a partir do da base.
 
     A base é anterior ao ``dtm_contagens.csv``. O resto do arquivo não muda.
+
+    Args:
+        prepared_da_base: ``prepared.json`` congelado, com a pasta trocada
+            por ``<raiz>``.
+
+    Returns:
+        Uma cópia com a chave ``dtm_contagens`` no ``outputs``.
     """
     saidas = dict(prepared_da_base["outputs"])
     saidas[CHAVE_DAS_CONTAGENS] = CAMINHO_DAS_CONTAGENS
@@ -221,7 +229,15 @@ def _prepared_esperado(prepared_da_base: dict) -> dict:
 
 
 def _trocar_raiz(valor: object, raizes: list[str]) -> object:
-    """Troca a pasta temporária por ``<raiz>`` em todo texto do JSON."""
+    """Troca a pasta temporária por ``<raiz>`` em todo texto do JSON.
+
+    Args:
+        valor: valor lido do JSON (texto, lista, dicionário ou escalar).
+        raizes: caminhos da pasta temporária, resolvido ou não.
+
+    Returns:
+        O mesmo valor, com cada caminho trocado por ``<raiz>`` nos textos.
+    """
     if isinstance(valor, str):
         for raiz in raizes:
             valor = valor.replace(raiz, "<raiz>")
@@ -654,7 +670,14 @@ def test_run_prepare_a_matriz_tem_uma_coluna_por_forma_retida(
 
 
 def _matriz(caminho: Path) -> tuple[list[str], list[str], list[list[int]]]:
-    """Lê uma matriz UCE x forma: cabeçalho, ids das UCEs e valores."""
+    """Lê uma matriz UCE x forma gravada pela preparação.
+
+    Args:
+        caminho: CSV com ``;``, primeira coluna ``uce_id``.
+
+    Returns:
+        O cabeçalho, os ids das UCEs e os valores de cada linha.
+    """
     linhas = caminho.read_text(encoding="utf-8").splitlines()
     cabecalho = linhas[0].split(";")
     ids = [linha.split(";")[0] for linha in linhas[1:]]
