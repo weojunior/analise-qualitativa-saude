@@ -255,6 +255,26 @@ def test_analisar_conceitos_pair_in_every_window_gets_one_per_window() -> None:
     assert rede.arestas == [ArestaDeConceitos("A", "B", 2)]
 
 
+
+@pytest.mark.parametrize("janela", [2, 10])
+def test_analisar_conceitos_uce_of_one_lemma_counts_occurrence_and_uce(
+    janela: int,
+) -> None:
+    """RN-32 UCE de um lema só vale uma janela e conta a ocorrência."""
+    # Arrange: a segunda UCE tem um lema, do conceito A
+    sequencias = [["a", "b"], ["a"], ["x"]]
+
+    # Act
+    rede = analisar_conceitos(sequencias, {"a": "A", "b": "B"}, janela)
+
+    # Assert
+    assert rede.frequencias == [
+        FrequenciaDoConceito("A", n_termos=1, ocorrencias=2, n_uce=2),
+        FrequenciaDoConceito("B", n_termos=1, ocorrencias=1, n_uce=1)]
+    assert rede.arestas == [ArestaDeConceitos("A", "B", 1)]
+    assert (rede.n_uces, rede.n_janelas) == (3, 3)
+
+
 # ------------------------------------------------------- textos das saídas
 
 def test_texto_da_frequencia_is_header_and_rows_of_reference() -> None:

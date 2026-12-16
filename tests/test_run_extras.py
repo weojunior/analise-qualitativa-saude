@@ -2439,6 +2439,33 @@ def test_main_conceitos_gexf_reopens_with_concepts_and_window_weights(
             float(linha["janelas"]) for linha in arestas}
 
 
+def test_main_conceitos_uce_of_one_lemma_counts_its_concept(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-32 A UCE de um lema ativo só conta a ocorrência e a UCE do conceito.
+
+    "fadez fasup." tem um lema ativo (lemahom), e "faum." outro (lemaum).
+    """
+    # Arrange
+    preparada = _preparar_textos(
+        tmp_path, rodar, monkeypatch,
+        ["fadez fasup.", "faum.", "fadez faum.", "zebu gnu."])
+    dicionario = _gravar_dicionario(tmp_path, DICIONARIO_DOS_TEXTOS)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DA_FREQUENCIA_DOS_CONCEITOS).read_text(
+        encoding="utf-8") == (
+        "conceito;n_termos;ocorrencias;n_uce\nCalor;1;2;2\nUnidade;1;2;2\n")
+    assert (extras_dir / CSV_DAS_ARESTAS_DOS_CONCEITOS).read_text(
+        encoding="utf-8") == "conceito_a;conceito_b;janelas\nCalor;Unidade;1\n"
+
+
 @pytest.mark.parametrize(("janela", "janelas_do_par"), [(2, 2), (10, 3)])
 def test_main_conceitos_inactive_form_takes_no_position_and_lemma_resolves(
     tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
