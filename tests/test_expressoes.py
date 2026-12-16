@@ -32,6 +32,7 @@ from labiialex_pipeline.expressoes import (
     linhas_do_csv,
     linhas_do_txt,
     ordenar_candidatos,
+    _e_marcador,
     pares_da_uce,
     quebrar_sequencias,
     selecionar_candidatos,
@@ -608,6 +609,49 @@ def test_pares_da_uce_marks_the_marker_as_the_is_active_anon_rule() -> None:
     assert [token for token, _ in pares] == [
         "dor", "faum", "febre", MARCA_DE_QUEBRA, "tosse"]
     assert not processor.is_active("fazzz")
+
+
+#: Tokens do contrato com o motivo anon do is_active: com e sem o prefixo, com
+#: algarismo, sublinhado e maiúscula, forma do dicionário e stopword.
+TOKENS_DO_CONTRATO = (
+    "anonmae", "anon", "anon2", "anon_mae", "mae_anon", "ANONmae", "Anonmae",
+    "xanonmae", "an", "faum", "fazzz", "fa", "dor", "anonpare", "", "_anon_",
+)
+
+
+@pytest.mark.parametrize("prefixo", ["anon", "fa", "an", "ANON", "", None])
+@pytest.mark.parametrize("token", TOKENS_DO_CONTRATO)
+def test_e_marcador_follows_the_anon_rule_of_is_active(
+    prefixo: str | None, token: str,
+) -> None:
+    """RN-29 O marcador é o token que o prefixo tira do is_active.
+
+    Se o preprocess.py mudar o motivo anon do is_active, este teste cai.
+    """
+    # Arrange: a mesma configuração, com e sem o prefixo
+    stopwords = frozenset({"anonpare"})
+    com = _processador(anon_prefix=prefixo, stopwords=stopwords)
+    sem = _processador(anon_prefix=None, stopwords=stopwords)
+
+    # Act
+    marcador = _e_marcador(token, com)
+
+    # Assert
+    if sem.is_active(token):
+        assert marcador == (not com.is_active(token))
+    elif marcador:
+        assert not com.is_active(token)
+    if not prefixo:
+        assert not marcador
+
+
+def test_e_marcador_recognizes_the_documented_marker() -> None:
+    # Arrange
+    processor = _processador(anon_prefix="anon")
+
+    # Act / Assert
+    assert _e_marcador("anonmae", processor)
+    assert not _e_marcador("mae", processor)
 
 
 def test_pares_da_uce_error_does_not_show_the_document_id() -> None:
