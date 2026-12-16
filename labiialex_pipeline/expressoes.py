@@ -7,9 +7,12 @@ labiia_lex 1.20.1, reescrita sem copiar código. A definição é própria do
 projeto e está no README (seção Candidatos a expressão multipalavra).
 
 Sequência: os tokens de superfície de cada UCE (``Uce.tokens``), na ordem do
-texto, com as palavras vazias, sem atravessar UCE. Token sem letra ou com
-sublinhado (expressão já fundida ou marcador) quebra a sequência e não entra
-em n-grama. As contagens, as margens por posição, o ``pmi`` e o ``g2`` vêm do
+texto, com as palavras vazias, sem atravessar UCE. O ``Uce.tokens`` não traz
+pontuação nem número, então ``pares_da_uce`` retokeniza o texto da UCE pelo
+``corpus.text_tokens_by_clause`` e põe uma marca de quebra (token sem letra)
+em cada sinal de pontuação (``.?!:;,``), reticências e número, com os mesmos
+tokens do ``Uce.tokens``. Token sem letra ou com sublinhado (expressão já
+fundida) quebra a sequência e não entra em n-grama. As contagens, as margens por posição, o ``pmi`` e o ``g2`` vêm do
 ``ngramas_rede.associar_ngramas`` sobre todas as posições de n-grama dessas
 sequências, antes do filtro de borda. A diferença para a rede de n-gramas é a
 sequência: lá são as formas ativas, que pulam as palavras vazias.
@@ -17,18 +20,29 @@ sequência: lá são as formas ativas, que pulam as palavras vazias.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from labiialex_pipeline.corpus import Uce, text_tokens_by_clause
 from labiialex_pipeline.errors import NgramaError
 from labiialex_pipeline.ngramas_rede import associar_ngramas, rotulo_ngrama
+from labiialex_pipeline.preprocess import Preprocessor
 
 #: Tamanhos dos candidatos, na ordem de gravação.
 TAMANHOS_DOS_CANDIDATOS: tuple[int, ...] = (2, 3)
 #: Marca de expressão já fundida ou de marcador: o token quebra a sequência.
 MARCA_DE_EXPRESSAO = "_"
+#: Token sem letra posto no lugar de pontuação, número e reticências.
+MARCA_DE_QUEBRA = "."
+#: Sinais que abrem um trecho novo no ``text_tokens_by_clause``.
+SEPARADORES_DE_TRECHO = ".?!:;,"
+#: Número e reticências, que o ``text_tokens_by_clause`` não separa. O número
+#: segue o ``\d+`` do corte em UCEs, que encerra a fusão das expressões.
+NUMERO = re.compile(r"\d+")
+NUMERO_OU_RETICENCIAS = re.compile(r"\d+|\.\.\.")
 #: Menor valor aceito para K e para a frequência mínima.
 LIMITE_MINIMO = 1
 #: Forma de normalização Unicode da expressão (ordem de ponto de código).
@@ -101,6 +115,60 @@ def quebrar_sequencias(
     return [s for s in sequencias if s]
 
 
+def _trechos(
+    texto: str, processor: Preprocessor, corte: re.Pattern[str],
+) -> list[list[str]]:
+    """Tokens de cada trecho do texto entre os cortes e os separadores."""
+    trechos: list[list[str]] = []
+    for parte in corte.split(texto):
+        tokens, numeros = text_tokens_by_clause(
+            parte, processor, SEPARADORES_DE_TRECHO)
+        por_trecho: dict[int, list[str]] = {}
+        for token, numero in zip(tokens, numeros):
+            por_trecho.setdefault(numero, []).append(token)
+        trechos.extend(por_trecho[numero] for numero in sorted(por_trecho))
+    return trechos
+
+
+def _juntar(trechos: list[list[str]]) -> list[str]:
+    """Tokens dos trechos, na ordem, sem as marcas de quebra."""
+    return [token for trecho in trechos for token in trecho]
+
+
+def pares_da_uce(uce: Uce, processor: Preprocessor) -> list[tuple[str, bool]]:
+    """(token, ativo) da UCE, com uma marca de quebra entre os trechos.
+
+    O texto da UCE é retokenizado com as expressões do estudo e cortado em
+    número, reticências e ``SEPARADORES_DE_TRECHO``. Os tokens, sem as marcas,
+    são os do ``Uce.tokens``. Uma expressão do estudo pode atravessar
+    reticências (o corte em UCEs não as conta); nesse caso a UCE é cortada só
+    em número e separador, que encerram a fusão.
+
+    Args:
+        uce: UCE da segmentação da preparação.
+        processor: ``Preprocessor`` da preparação, com o estado dos lemas.
+
+    Returns:
+        Os pares na ordem do texto, com ``(MARCA_DE_QUEBRA, False)`` entre os
+        trechos.
+
+    Raises:
+        NgramaError: os tokens dos trechos não reproduzem o ``Uce.tokens``.
+    """
+    trechos = _trechos(uce.text, processor, NUMERO_OU_RETICENCIAS)
+    if _juntar(trechos) != uce.tokens:
+        trechos = _trechos(uce.text, processor, NUMERO)
+    if _juntar(trechos) != uce.tokens:
+        raise NgramaError(
+            f"os trechos da UCE {uce.uce_id} não reproduzem os tokens dela")
+    pares: list[tuple[str, bool]] = []
+    for trecho in trechos:
+        if pares:
+            pares.append((MARCA_DE_QUEBRA, False))
+        pares.extend((token, processor.is_active(token)) for token in trecho)
+    return pares
+
+
 def _estados_das_formas(
     uces: Sequence[Sequence[tuple[str, bool]]],
 ) -> dict[str, bool]:
@@ -112,6 +180,8 @@ def _estados_das_formas(
     estados: dict[str, bool] = {}
     for uce in uces:
         for token, ativo in uce:
+            if _quebra(token):
+                continue
             if estados.setdefault(token, ativo) != ativo:
                 raise NgramaError(
                     f"a forma {token!r} aparece ativa e inativa; o estado "

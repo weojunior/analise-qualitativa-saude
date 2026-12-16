@@ -606,9 +606,10 @@ def _uces_de_superficie(
 
     Returns:
         Os ``Uce.tokens`` de cada UCE, na ordem do texto, com o
-        ``is_active`` de cada um.
+        ``is_active`` de cada um e a marca de quebra em pontuação e número
+        (``expressoes.pares_da_uce``).
     """
-    return [[(token, processor.is_active(token)) for token in uce.tokens]
+    return [expressoes.pares_da_uce(uce, processor)
             for uce in _segment(ucis, processor, info)]
 
 

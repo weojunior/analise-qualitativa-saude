@@ -16,20 +16,34 @@ from random import Random
 
 import pytest
 
+from labiialex_pipeline.corpus import (
+    Uce,
+    Uci,
+    build_lemma_states,
+    import_directory,
+    segment_uces,
+)
 from labiialex_pipeline.errors import NgramaError
 from labiialex_pipeline.expressoes import (
     COLUNAS_DOS_CANDIDATOS,
+    MARCA_DE_QUEBRA,
     Candidato,
     associar_candidatos,
     linhas_do_csv,
     linhas_do_txt,
     ordenar_candidatos,
+    pares_da_uce,
     quebrar_sequencias,
     selecionar_candidatos,
 )
-from labiialex_pipeline.preprocess import PreprocessConfig
+from labiialex_pipeline.lexique import Lexique
+from labiialex_pipeline.preprocess import PreprocessConfig, Preprocessor
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "expressoes"
+#: Dicionário sintético dos testes de preparação e textos do fixture do lema.
+FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
+#: Corpus sintético do repositório.
+CORPUS_SYNTH = Path(__file__).resolve().parent.parent / "corpus_synth"
 #: Tolerância absoluta da comparação com o R.
 TOLERANCIA = 1e-10
 #: Valores calculados à mão no README do fixture, com seis casas.
@@ -441,3 +455,127 @@ def test_linhas_do_txt_writes_one_expression_per_line_in_nfc() -> None:
     # Act / Assert
     assert linhas_do_txt(candidatos) == [
         "vento forte", "água limpa", "caminho de ferro"]
+
+
+# ------------------------------------------------------- pares da UCE
+
+
+def _processador(**config: object) -> Preprocessor:
+    """Pré-processador com o dicionário sintético do fixture do lema."""
+    return Preprocessor(Lexique.load(FIXTURE_LEMA, lang="pt"),
+                        PreprocessConfig(**config))
+
+
+def _uces_do_texto(texto: str, processor: Preprocessor) -> list[Uce]:
+    """UCEs de um documento inventado, segmentadas como na preparação."""
+    return segment_uces(Uci(uci_id="d1", variables={}, text=texto), processor)
+
+
+def _tokens_sem_quebra(pares: list[tuple[str, bool]]) -> list[str]:
+    """Tokens dos pares, sem as marcas de quebra."""
+    return [token for token, _ in pares if token != MARCA_DE_QUEBRA]
+
+
+def _candidatos_do_texto(textos: list[str], processor: Preprocessor) -> set[str]:
+    """Expressões de todos os bigramas e trigramas dos textos, sem corte."""
+    uces = [pares_da_uce(uce, processor)
+            for texto in textos for uce in _uces_do_texto(texto, processor)]
+    return {c.expressao for n in (2, 3) for c in associar_candidatos(uces, n)}
+
+
+def test_pares_da_uce_breaks_at_the_full_stop_of_febre_dor() -> None:
+    """RN-29 "febre. Dor" não vira o bigrama febre dor."""
+    # Arrange
+    processor = _processador()
+    texto = ("tive febre. Dor forte depois. Tive febre. Dor muito forte, "
+             "febre. Dor")
+
+    # Act
+    expressoes = _candidatos_do_texto([texto], processor)
+
+    # Assert
+    assert "febre dor" not in expressoes
+    assert {"tive febre", "dor forte"} <= expressoes
+
+
+@pytest.mark.parametrize(
+    "separador", [".", "!", "?", ";", ":", ",", "...", " 123", " 2,5"])
+def test_pares_da_uce_breaks_at_punctuation_and_numbers(separador: str) -> None:
+    # Arrange
+    processor = _processador()
+
+    # Act
+    expressoes = _candidatos_do_texto(
+        [f"tive febre{separador} dor forte"], processor)
+
+    # Assert
+    assert expressoes.isdisjoint({"febre dor", "tive febre dor",
+                                  "febre dor forte"})
+    assert {"tive febre", "dor forte"} <= expressoes
+
+
+def test_pares_da_uce_does_not_break_between_words() -> None:
+    # Act
+    expressoes = _candidatos_do_texto(["tive febre e dor forte"], _processador())
+
+    # Assert
+    assert {"febre e", "febre e dor", "e dor"} <= expressoes
+
+
+def _conferir_tokens(ucis: list[Uci], processor: Preprocessor) -> int:
+    """Confere, UCE a UCE, os tokens dos pares contra os ``Uce.tokens``."""
+    processor.set_lemma_states(build_lemma_states(ucis, processor))
+    total = 0
+    for uci in ucis:
+        for uce in segment_uces(uci, processor):
+            pares = pares_da_uce(uce, processor)
+            assert _tokens_sem_quebra(pares) == uce.tokens, uce.uce_id
+            assert [ativo for token, ativo in pares
+                    if token in uce.tokens] == [
+                processor.is_active(t) for t in uce.tokens]
+            total += 1
+    return total
+
+
+@pytest.mark.parametrize(
+    "expressoes",
+    [(), (("isso", "acontece"), ("quando", "isso"), ("penso", "que"))])
+def test_pares_da_uce_tokens_equal_uce_tokens_on_corpus_synth(
+    expressoes: tuple[tuple[str, ...], ...],
+) -> None:
+    """RN-29 A sequência quebrada tem os mesmos tokens das UCEs do synth."""
+    # Arrange
+    processor = _processador(
+        user_expressions={e: "_".join(e) for e in expressoes},
+        anon_prefix="anon")
+
+    # Act
+    total = _conferir_tokens(import_directory(CORPUS_SYNTH), processor)
+
+    # Assert
+    assert total > 0
+
+
+@pytest.mark.parametrize("nome", ["corpus_ordem_a.txt", "corpus_ordem_b.txt"])
+def test_pares_da_uce_tokens_equal_uce_tokens_on_lema_fixture(nome: str) -> None:
+    # Arrange
+    texto = (FIXTURE_LEMA / nome).read_text(encoding="utf-8")
+    ucis = [Uci(uci_id="d1", variables={}, text=texto)]
+
+    # Act / Assert
+    assert _conferir_tokens(ucis, _processador()) > 0
+
+
+@pytest.mark.parametrize(
+    "texto",
+    ["dor forte... febre alta", "dor... forte e febre 12 alta",
+     "dor 3,5 forte. febre... alta; dor forte"])
+def test_pares_da_uce_keeps_study_expression_across_ellipsis(texto: str) -> None:
+    """A expressão do estudo que atravessa reticências segue fundida."""
+    # Arrange: o corte funde dor forte e forte febre por cima das reticências
+    processor = _processador(user_expressions={
+        ("dor", "forte"): "dor_forte", ("forte", "febre"): "forte_febre"})
+
+    # Act / Assert
+    assert _conferir_tokens([Uci(uci_id="d1", variables={}, text=texto)],
+                            processor) > 0

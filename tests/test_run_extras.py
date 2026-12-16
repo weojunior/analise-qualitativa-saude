@@ -1355,7 +1355,7 @@ def _esperado_das_expressoes(
 ) -> tuple[str, str]:
     """CSV e TXT que a função pura dá sobre as UCEs relidas da preparação."""
     info, processor, ucis = run_extras._load(preparada)
-    uces = [[(t, processor.is_active(t)) for t in uce.tokens]
+    uces = [run_extras.expressoes.pares_da_uce(uce, processor)
             for uce in run_extras._segment(ucis, processor, info)]
     selecionados = [
         candidato
@@ -1574,3 +1574,52 @@ def test_parametros_do_manifesto_of_expressoes_keep_min_freq_only() -> None:
     # Assert
     assert set(parametros) == {"prepared", "what", "n", "query", "direction",
                                "depth", "top", "min_freq"}
+
+
+def _preparar_textos(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    textos: list[str], stopwords: tuple[str, ...] = (),
+) -> Path:
+    """Prepara um corpus inventado, um documento por texto, sem o R."""
+    import run_prepare
+    from labiialex_pipeline import rscript
+
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    for indice, texto in enumerate(textos, start=1):
+        (corpus / f"d{indice:02d}.txt").write_text(texto, encoding="utf-8")
+    dicionario = tmp_path / "dicionario"
+    dicionario.mkdir()
+    for nome in ("lexique_pt.txt", "key.cfg"):
+        (dicionario / nome).write_text(
+            (FIXTURE_LEMA / nome).read_text(encoding="utf-8"), encoding="utf-8")
+    argumentos = ["--corpus", str(corpus), "--out", str(tmp_path / "saida"),
+                  "--dictionaries", str(dicionario), "--min-freq", "1"]
+    if stopwords:
+        caminho = tmp_path / "stopwords.txt"
+        caminho.write_text("\n".join(stopwords) + "\n", encoding="utf-8")
+        argumentos += ["--stopwords", str(caminho)]
+    monkeypatch.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
+    assert rodar(run_prepare, *argumentos) == 0
+    return tmp_path / "saida"
+
+
+def test_main_expressoes_does_not_join_words_across_a_full_stop(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-29 "febre. Dor" não vira candidato no pipeline."""
+    # Arrange
+    preparada = _preparar_textos(
+        tmp_path, rodar, monkeypatch, ["Tive febre. Dor forte depois.",
+                          "Tive febre. Dor forte, febre 12 dor.",
+                          "Hoje sem queixa.", "Amanhã volto."])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    expressoes = {linha["expressao"] for linha in _ler_tabela(
+        preparada / "extras" / CSV_DAS_EXPRESSOES)}
+    assert code == 0
+    assert {"tive febre", "dor forte"} <= expressoes
+    assert not any("febre dor" in e or "forte febre" in e for e in expressoes)
