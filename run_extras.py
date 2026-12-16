@@ -17,6 +17,8 @@ Uso:
         --top 30 --min-freq 2                   (fora do run_all)
     python run_extras.py --prepared OUT_DIR --what resumo --frases 3
                                                 (requer a Parte 2, fora do run_all)
+    python run_extras.py --prepared OUT_DIR --what conceitos \
+        --conceitos conceitos.csv --janela 10   (fora do run_all)
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from labiialex_pipeline import (  # noqa: E402
 from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline import (  # noqa: E402
     associacoes,
+    conceitos,
     corpus_colorido,
     expressoes,
     extras,
@@ -60,6 +63,7 @@ from labiialex_pipeline.preprocess import (  # noqa: E402
     Preprocessor,
     load_preprocessor,
 )
+from labiialex_pipeline.similitude_exportacao import texto_gexf  # noqa: E402
 from labiialex_pipeline.similitude_palavra import nome_seguro  # noqa: E402
 from labiialex_pipeline.tokenize import tokenize  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
@@ -74,7 +78,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
 #: Subcomandos que carregam o dicionário. Os outros leem só a matriz da preparação.
 LEEM_O_DICIONARIO = (
     "ngrams", "wordtree", "yake", "ngram_net", "associacoes", "expressoes",
-    "resumo",
+    "resumo", "conceitos",
 )
 #: Com menos de 2 colunas a figura do heatmap fica mais estreita que o título.
 HEATMAP_MIN_COLUMNS = 2
@@ -89,6 +93,10 @@ OPCOES_DAS_ASSOCIACOES = ("min_freq",)
 OPCOES_DAS_EXPRESSOES = ("min_freq",)
 #: Opções que só o resumo extrativo usa, fora do manifesto dos outros.
 OPCOES_DO_RESUMO = ("frases",)
+#: Opções que só a análise de conceitos usa, fora do manifesto dos outros. O
+#: ``conceitos`` é caminho: no manifesto do próprio subcomando ele sai dos
+#: parâmetros e entra na configuração, por nome e SHA-256.
+OPCOES_DOS_CONCEITOS = ("janela", "conceitos")
 #: Opções próprias de cada subcomando. As que aparecem aqui ficam fora do
 #: manifesto dos subcomandos que não as listam.
 OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
@@ -96,6 +104,7 @@ OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
     "associacoes": OPCOES_DAS_ASSOCIACOES,
     "expressoes": OPCOES_DAS_EXPRESSOES,
     "resumo": OPCOES_DO_RESUMO,
+    "conceitos": OPCOES_DOS_CONCEITOS,
 }
 #: Índice padrão da rede de n-gramas: a contagem, que vale para n = 2 e 3.
 INDICE_PADRAO_DA_REDE = "frequencia"
@@ -133,6 +142,13 @@ ARQUIVO_DOS_TERMOS = "characteristic_terms.csv"
 ARQUIVO_DOS_TEXTOS = "uce_texts.csv"
 #: Colunas do ``chd/characteristic_terms.csv`` que o resumo lê.
 COLUNAS_DOS_TERMOS = ("classe", "forma", "qui2", "sinal", "n_classe", "n_total")
+#: Saídas da análise de conceitos, na pasta ``extras``.
+ARQUIVO_DA_FREQUENCIA_DOS_CONCEITOS = "conceitos_frequencia.csv"
+ARQUIVO_DAS_ARESTAS_DOS_CONCEITOS = "conceitos_arestas.csv"
+ARQUIVO_DO_GRAFO_DOS_CONCEITOS = "conceitos.gexf"
+#: Arquivo da preparação com as formas da matriz e a coluna delas.
+ARQUIVO_DAS_FORMAS = "forms.csv"
+COLUNA_DA_FORMA = "forme"
 
 
 def _load(prepared: Path):
@@ -836,6 +852,96 @@ def do_resumo(prepared: Path, out_dir: Path, n_frases: int) -> None:
           "Não o versione nem o compartilhe.")
 
 
+def _formas_da_matriz(prepared: Path) -> set[str]:
+    """Formas da matriz, da coluna ``forme`` do ``forms.csv`` da preparação.
+
+    Args:
+        prepared: pasta preparada.
+
+    Returns:
+        As formas.
+
+    Raises:
+        CorpusImportError: sem o ``forms.csv`` ou sem a coluna ``forme``.
+    """
+    caminho = prepared / ARQUIVO_DAS_FORMAS
+    if not caminho.is_file():
+        raise CorpusImportError(
+            f"os conceitos requerem a preparação: falta {caminho}")
+    return {linha[COLUNA_DA_FORMA] for linha in _ler_tabela(
+        caminho, (COLUNA_DA_FORMA,))}
+
+
+def _contagem(numeros: tuple[int, ...], singular: str, plural: str) -> str:
+    """``1 termo (linha 4)`` ou ``2 termos (linhas 4, 6)``."""
+    if len(numeros) == 1:
+        return f"1 {singular} (linha {numeros[0]})"
+    return f"{len(numeros)} {plural} (linhas {', '.join(map(str, numeros))})"
+
+
+def do_conceitos(
+    prepared: Path, out_dir: Path, caminho: str | None, janela: int,
+) -> None:
+    """Grava a frequência e a rede de conceitos de um dicionário manual.
+
+    Lê o dicionário e as formas da matriz antes do corpus. Cada termo vira a
+    forma da matriz como no ``--query`` das associações, e a sequência de
+    cada UCE é a dos lemas ativos, com o estado do lema da preparação
+    (RN-11). Tudo é calculado antes de criar a pasta ``extras``: com erro,
+    nada é gravado. O console mostra caminhos, contagens e números de linha
+    do dicionário, nunca um termo, um conceito ou texto de UCE.
+
+    Args:
+        prepared: pasta preparada.
+        out_dir: pasta ``extras``.
+        caminho: o ``--conceitos``, CSV ``conceito;termo``.
+        janela: o ``--janela``, em lemas.
+
+    Raises:
+        ConfigError: sem ``--conceitos``, janela menor que 2, dicionário
+            ilegível ou inválido, forma em dois conceitos ou nenhum termo na
+            matriz.
+        CorpusImportError: sem o ``forms.csv``.
+    """
+    if not caminho:
+        raise ConfigError("informe --conceitos com o arquivo conceito;termo")
+    conceitos.validar_janela(janela)
+    termos = conceitos.ler_dicionario(caminho)
+    vocabulario = _formas_da_matriz(prepared)
+    info, processor, ucis = _load(prepared)
+    resolvido = conceitos.resolver_dicionario(
+        termos, lambda termo: processor.lemma(processor.query_form(termo)),
+        vocabulario)
+    sequencias = [uce.active_lemmas for uce in _segment(ucis, processor, info)]
+    rede = conceitos.analisar_conceitos(
+        sequencias, resolvido.conceito_da_forma, janela)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    caminhos = [out_dir / nome for nome in (
+        ARQUIVO_DA_FREQUENCIA_DOS_CONCEITOS, ARQUIVO_DAS_ARESTAS_DOS_CONCEITOS,
+        ARQUIVO_DO_GRAFO_DOS_CONCEITOS)]
+    textos = (conceitos.texto_da_frequencia(rede), conceitos.texto_das_arestas(rede),
+              texto_gexf(conceitos.grafo_dos_conceitos(rede)))
+    for destino, texto in zip(caminhos, textos):
+        destino.write_text(texto, encoding="utf-8", newline="\n")
+    print(f"Conceitos com dicionário -> {caminhos[0]}, {caminhos[1]} e "
+          f"{caminhos[2]}")
+    print(f"  {len(rede.frequencias)} conceitos com "
+          f"{len(resolvido.conceito_da_forma)} formas da matriz, "
+          f"{len(rede.arestas)} pares, {rede.n_janelas} janelas de {janela} "
+          f"lemas em {rede.n_uces} UCEs")
+    if resolvido.linhas_fora:
+        print(f">>> AVISO: {_contagem(resolvido.linhas_fora, 'termo', 'termos')}"
+              " do dicionário fora da matriz; a análise segue sem eles.")
+    if resolvido.conceitos_fora:
+        print(">>> AVISO: "
+              f"{_contagem(resolvido.conceitos_fora, 'conceito', 'conceitos')}"
+              " sem termo na matriz; ficaram fora da análise.")
+    if not rede.arestas:
+        print(f">>> AVISO: nenhum par de conceitos dividiu uma janela de {janela} "
+              "lemas; o CSV das arestas saiu só com o cabeçalho e o GEXF sem "
+              "aresta.")
+
+
 def _variante(args: argparse.Namespace) -> str:
     """Nomeia a chamada do extras, para o manifesto não sobrescrever outro.
 
@@ -865,7 +971,7 @@ def main() -> int:
     p.add_argument("--what", required=True,
                    choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
                             "ngram_net", "corpus_colorido", "associacoes",
-                            "expressoes", "resumo"])
+                            "expressoes", "resumo", "conceitos"])
     p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
     p.add_argument("--query", default="",
                    help="palavra-chave (wordtree); de 1 a 6 termos separados "
@@ -887,6 +993,13 @@ def main() -> int:
     p.add_argument("--frases", type=positive_int,
                    default=resumo.FRASES_POR_CLASSE_PADRAO,
                    help="frases gravadas por classe (resumo)")
+    p.add_argument("--conceitos", default=None,
+                   help="CSV conceito;termo do dicionário de conceitos "
+                        "(conceitos)")
+    p.add_argument("--janela", type=positive_int,
+                   default=conceitos.JANELA_PADRAO,
+                   help="tamanho da janela deslizante, em lemas ativos, "
+                        "2 ou mais (conceitos)")
     args = p.parse_args()
 
     try:
@@ -910,11 +1023,14 @@ def _registrar_manifestos(args: argparse.Namespace, variantes: list[str]) -> int
         0, ou o código da primeira falha ao gravar um manifesto.
     """
     codigo, mostradas = 0, set()
+    # o dicionário de conceitos entra por nome e SHA-256, como os do preparo
+    arquivos = {"conceitos": args.conceitos} if args.what == "conceitos" else None
     for variante in variantes:
         codigo_desta, linhas = manifesto.registrar_etapa_cli(
             "extras", _parametros_do_manifesto(args), Path(args.prepared),
             variante=variante,
             le_dicionario=args.what in LEEM_O_DICIONARIO,
+            arquivos=arquivos,
         )
         codigo = codigo or codigo_desta
         for linha in linhas:
@@ -968,6 +1084,10 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     if args.what == "resumo":
         # lê a CHD antes do dicionário e calcula antes de criar a pasta
         do_resumo(prepared, out_dir, args.frases)
+        return 0, [_variante(args)]
+    if args.what == "conceitos":
+        # lê o dicionário e a matriz antes do corpus e calcula antes de gravar
+        do_conceitos(prepared, out_dir, args.conceitos, args.janela)
         return 0, [_variante(args)]
     if args.what == "expressoes":
         # relê o corpus e calcula antes de criar a pasta
