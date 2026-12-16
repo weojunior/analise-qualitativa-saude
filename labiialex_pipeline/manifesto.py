@@ -74,7 +74,7 @@ MODELO_EXPRESSAO = "expression_{lang}.txt"
 #: os arquivos que eles apontam entram como nome e hash.
 PARAMETROS_DE_CAMINHO = frozenset({
     "corpus", "out", "prepared", "dictionaries", "stopwords", "synonyms",
-    "expressions", "rscripts", "lexicon", "categorias",
+    "expressions", "rscripts", "lexicon", "categorias", "conceitos",
 })
 
 #: Parâmetros que listam rótulos de falante ou de grupo (``--ordem`` da

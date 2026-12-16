@@ -240,6 +240,11 @@ $PY run_extras.py --prepared output/MEU --what expressoes --top 30 --min-freq 2
 # Parte 9 fora do run_all: resumo extrativo por classe, com frases do corpus
 # (ver "Resumo extrativo por classe (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what resumo --frases 3
+
+# Parte 9 fora do run_all: conceitos com dicionário manual (ver "Conceitos
+# com dicionário manual (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what conceitos \
+    --conceitos conceitos.csv --janela 10
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -1612,6 +1617,137 @@ duas iterações e um Dice do README do fixture batem com as contas à mão, e o
 PageRank de um tema de 40 frases sorteadas é igual, bit a bit, ao de um laço
 em Python puro.
 
+## Conceitos com dicionário manual (Parte 9)
+
+O `run_extras.py --what conceitos` agrupa formas em conceitos escolhidos pelo
+pesquisador e conta quantas vezes cada conceito aparece e quantas vezes dois
+conceitos aparecem perto um do outro na mesma UCE. O IRaMuTeQ 0.8a7 não tem
+equivalente. A ideia (dicionário manual de palavra para conceito, janela
+deslizante dentro do segmento, par de conceitos com +1 por janela) vem do
+modo manual do `cca_analysis.py` do labiia_lex 1.20.1, reescrita sem copiar
+código, e a definição abaixo é própria do projeto. O modo automático do 1.20.1,
+que sugere conceitos, fica fora. O `run_all.py` não chama esta entrada, e o
+`report.html` não a mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what conceitos \
+    --conceitos conceitos.csv --janela 10
+```
+
+### Dicionário de conceitos
+
+O `--conceitos` é um CSV em UTF-8 com o cabeçalho `conceito;termo` e um par
+por linha:
+
+```
+conceito;termo
+Alimentação;comida
+Alimentação;merenda
+Família;mãe
+Família;avó
+Cuidado;plano de saúde
+```
+
+- Separador `;`. A vírgula vale quando o cabeçalho não tem ponto e vírgula.
+  O BOM, se houver, é descartado, e arquivo em RTF ou fora do UTF-8 para com
+  erro. Linhas vazias são ignoradas, e células vazias no fim da linha também
+  (o Excel as grava).
+- O arquivo inteiro passa pela NFKC, como os outros arquivos de
+  configuração. O nome do conceito sai em NFKC (que já é NFC), sem espaço nas
+  pontas e com as maiúsculas do arquivo, então `m²` vira `m2` e `Dor` e `dor`
+  são dois conceitos. O nome não pode ter ponto e vírgula, aspas nem
+  caractere de controle (a tabulação inclusive).
+- Cada termo vira a forma da matriz como no `--query` das associações:
+  forma de busca (NFKC, minúsculas e expressão fundida, então "plano de
+  saúde" vira `plano_de_saúde`), depois lema e sinônimo do estudo. Assim
+  `Comidas` cai em `comida`, e um sinônimo do `--synonyms` cai no canônico.
+- Cada forma entra num conceito só. Dois termos de conceitos diferentes que
+  caem na mesma forma param a entrada com "ERRO: ..." e código 2, com os
+  números das duas linhas. Dois termos do mesmo conceito que caem na mesma
+  forma contam uma vez.
+- Termo cuja forma está fora da matriz (forma inativa, abaixo do
+  `--min-freq` da preparação ou ausente do corpus) dá um `>>> AVISO` com a
+  contagem e os números das linhas, e a análise segue sem ele. Conceito sem
+  nenhum termo na matriz dá outro `>>> AVISO` e fica fora das saídas. Sem
+  nenhum termo na matriz, a entrada para com erro antes de gravar.
+
+### Regra da janela
+
+A sequência de cada UCE é a dos lemas ativos, na ordem do texto, a mesma que
+alimenta a matriz, com o estado do lema da preparação. Todo lema ativo ocupa
+uma posição, tenha ou não conceito. Forma inativa (palavra vazia, forma
+suplementar, marcador) não ocupa posição. Para uma janela de w lemas
+(`--janela`, padrão 10, inteiro de 2 em diante):
+
+- Uma UCE de n lemas tem `n - w + 1` janelas, que começam nas posições 1, 2,
+  ... e deslizam de 1 em 1. Com n menor que w, a UCE vale como uma janela só.
+  A janela não atravessa UCE.
+- Em cada janela vale o conjunto dos conceitos presentes. Cada par de
+  conceitos distintos do conjunto ganha 1. Conceito repetido na janela, com o
+  mesmo lema ou com lemas diferentes, conta uma vez, e nunca forma par
+  consigo mesmo.
+- Dois lemas a d posições de distância cabem juntos em alguma janela quando
+  d é no máximo w - 1.
+- `ocorrencias` de um conceito conta as posições com lema dele, somadas
+  sobre as UCEs, e `n_uce` conta as UCEs com pelo menos uma dessas posições.
+  Como os termos estão todos na matriz, só as UCEs da matriz contam.
+- `n_termos` conta as formas da matriz do conceito, depois da resolução. O
+  termo fora da matriz não entra, e dois termos na mesma forma contam uma
+  vez.
+
+Diferenças em relação ao 1.20.1: lá o termo é comparado com a palavra do
+texto em minúsculas e sem acento, por uma tokenização própria, sem lema, que
+descarta palavra de menos de 3 letras, e a janela corre sobre os tokens do
+segmento. Aqui o termo passa pelo lema e pelos sinônimos do estudo, o acento
+conta, e a janela corre sobre os lemas ativos de cada UCE. Lá o segmento
+menor que a janela não tem janela nenhuma, e os pares dele não contam. Aqui a
+UCE menor que a janela vale uma janela, e com a janela padrão de 10 lemas
+isso alcança boa parte das UCEs, então a rede daqui tende a ter mais pares.
+Lá o total de janelas conta só as que têm 2 conceitos ou mais. Aqui o total
+do console conta todas. Lá o CSV das
+arestas usa vírgula e ordem de peso. Aqui o separador é `;` e o empate segue
+a ordem de ponto de código. A rede é descritiva: a contagem de janelas
+depende do tamanho da janela e do tamanho das UCEs, e não é teste de
+associação.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/conceitos_frequencia.csv` | `conceito;n_termos;ocorrencias;n_uce`, um conceito por linha, em ordem de ponto de código depois da NFC (`âncora` vem depois de `dínamo`, não antes). |
+| `extras/conceitos_arestas.csv` | `conceito_a;conceito_b;janelas`, com `conceito_a` antes de `conceito_b` em ordem de ponto de código, só pares com `janelas` > 0, em ordem de `janelas` decrescente e depois dos dois nomes. Sem par, sai só o cabeçalho, com `>>> AVISO`. |
+| `extras/conceitos.gexf` | A mesma rede para o Gephi, em GEXF 1.2: um nó por conceito, com o nome como rótulo e nos atributos `forma` e `frequencia` (as ocorrências), e o peso da aresta em `weight` (as janelas). Escrito à mão, sem posição de layout e sem data. |
+| `extras/manifesto_extras_conceitos.json` | Manifesto da chamada, com `janela` nos parâmetros e o dicionário em `configuracao.conceitos` (nome, tamanho e SHA-256). |
+
+As saídas trazem só os nomes dos conceitos e números, nunca texto do corpus
+nem os termos do dicionário, e não há figura. O nome do conceito é escrito
+pelo pesquisador: não use nome de pessoa. O console mostra os caminhos, o
+número de conceitos, de formas, de pares, de janelas e de UCEs e os avisos
+com números de linha do dicionário, nunca um termo, um conceito ou trecho de
+UCE. Sem `--conceitos`, com arquivo ausente, com `--janela 1`, sem o
+cabeçalho, com linha sem o par, com conceito que tem ponto e vírgula, aspas ou
+caractere de controle, com forma em dois conceitos ou sem termo na matriz, a
+entrada para com "ERRO: ..." e código 2 antes de gravar.
+`--janela` 0, negativo ou não inteiro para no `argparse`. Duas rodadas
+gravam os mesmos bytes, e a ordem das linhas do dicionário e a forma Unicode
+(NFC ou NFD) dele não mudam as saídas. O `--janela` entra só no manifesto
+desta entrada.
+
+### Conferência
+
+Frequências, `n_uce`, arestas e número de janelas, por UCE e no total, são
+iguais, sem tolerância, aos do laço explícito do R (`r/conceitos_reference.R`)
+nas janelas de 10 e de 3 lemas, num fixture sintético de 16 UCEs de 3 a 15
+lemas inventados e 5 conceitos (`tests/fixtures/conceitos`, R 4.4.3). O
+fixture cobre a UCE menor que a janela, o conceito repetido na janela, o par
+em todas as janelas de uma UCE, a UCE sem conceito, o lema do dicionário que
+não aparece, a distância que cabe ou não na janela e a ordem de ponto de
+código contra a de idioma. O README do fixture traz contagens à mão. Sobre o
+`corpus_synth`, as ocorrências e as UCEs de cada conceito batem com o
+`forms.csv` da preparação, as arestas batem com um laço por predicado sobre
+os lemas ativos, e um corpus inventado com o fixture do lema confere que a
+forma inativa não ocupa posição e que o termo vira o lema.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -1839,7 +1975,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, e `resumo`. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo` e `conceitos`. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
@@ -1870,13 +2006,14 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
   do `expression_<lang>.txt`. O `lexique` leva também o hash normalizado e a
   origem, quando o hash é de um dicionário conhecido. O campo `fonte` diz de
   onde vem a descrição. Na preparação e nas etapas que recarregam o dicionário
-  (LDA, n-gramas, árvore de palavras, YAKE, candidatos a expressão, KWIC e
-  sentimento), `fonte` é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
+  (LDA, n-gramas, árvore de palavras, YAKE, candidatos a expressão, conceitos,
+  KWIC e sentimento), `fonte` é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
   similitude, Labbé, emoções, saturação, nuvem e mapa de calor), o campo copia
   o que o `manifesto_prepare.json` registrou e `fonte` é `preparação`, porque
   essas etapas não usam o dicionário que está no disco agora.
 - `configuracao`: nome, tamanho e SHA-256 dos arquivos de stopwords, sinônimos
-  e expressões, e do léxico extra do `run_sentiment.py`.
+  e expressões, do léxico extra do `run_sentiment.py` e do dicionário de
+  conceitos do `run_extras.py --what conceitos`.
 - `data`: a única chave com data e hora. As demais não mudam entre duas
   rodadas com a mesma entrada, salvo `commit` e `commit_sujo`.
 - `avisos`: os avisos da etapa, descritos abaixo.

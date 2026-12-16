@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -2247,3 +2247,561 @@ def test_main_resumo_with_non_numeric_cell_prints_error_and_returns_2(
     assert coluna in err and arquivo in err
     assert "não é número" not in err
     assert not (preparada / "extras").exists()
+
+
+# ------------------------------------------------- conceitos com dicionário
+
+#: Arquivos dos conceitos, na pasta ``extras``.
+CSV_DA_FREQUENCIA_DOS_CONCEITOS = "conceitos_frequencia.csv"
+CSV_DAS_ARESTAS_DOS_CONCEITOS = "conceitos_arestas.csv"
+GEXF_DOS_CONCEITOS = "conceitos.gexf"
+ARQUIVOS_DOS_CONCEITOS = (CSV_DA_FREQUENCIA_DOS_CONCEITOS,
+                          CSV_DAS_ARESTAS_DOS_CONCEITOS, GEXF_DOS_CONCEITOS)
+#: Textos do corpus inventado do fixture do lema. fasup e fasupb têm o lema
+#: suplementar lemasup, fadez e fadezum o lema ativo lemahom, faum o lema
+#: ativo lemaum, e zebu e gnu ficam fora do léxico (ativas, sem conceito).
+TEXTOS_DOS_CONCEITOS = [
+    "fadez fasup fasup fasupb faum.", "fadezum zebu faum.", "faum fadez.",
+    "zebu gnu.",
+]
+#: Dicionário dos textos acima: fadezum vira lemahom, que também é o lema de
+#: fadez, FAUM vira lemaum, e fasup cai em lemasup, fora da matriz.
+DICIONARIO_DOS_TEXTOS = "conceito;termo\nCalor;fadezum\nUnidade;FAUM\nSombra;fasup\n"
+
+
+def _gravar_dicionario(pasta: Path, texto: str, nome: str = "conceitos.csv") -> Path:
+    """Grava o dicionário de conceitos em UTF-8 e devolve o caminho."""
+    caminho = pasta / nome
+    caminho.write_bytes(texto.encode("utf-8"))
+    return caminho
+
+
+def _manifesto_dos_conceitos(preparada: Path) -> Path:
+    """Manifesto dos conceitos."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "conceitos")
+
+
+def _formas_mais_frequentes(preparada: Path, quantas: int) -> list[dict[str, str]]:
+    """Linhas do forms.csv de maior frequência, desempate pela forma."""
+    linhas = _ler_tabela(preparada / "forms.csv")
+    return sorted(linhas, key=lambda l: (-int(l["frequencia"]), l["forme"]))[:quantas]
+
+
+def _dicionario_do_synth(preparada: Path, tmp_path: Path) -> tuple[Path, dict]:
+    """Dicionário com três conceitos das formas mais frequentes do synth.
+
+    ``Ação`` tem as duas primeiras formas, ``Bem`` a terceira e ``Zelo`` a
+    quarta. ``Nada`` tem só um termo fora da matriz.
+
+    Returns:
+        O caminho do dicionário e o conceito de cada forma da matriz.
+    """
+    formas = [linha["forme"] for linha in _formas_mais_frequentes(preparada, 4)]
+    mapa = {formas[0]: "Ação", formas[1]: "Ação", formas[2]: "Bem",
+            formas[3]: "Zelo"}
+    linhas = [f"{conceito};{forma}" for forma, conceito in mapa.items()]
+    linhas.append("Nada;palavrainexistentenocorpus")
+    caminho = _gravar_dicionario(tmp_path, "conceito;termo\n"
+                                 + "\n".join(linhas) + "\n")
+    return caminho, mapa
+
+
+def _sequencias_ativas(preparada: Path) -> list[list[str]]:
+    """Lemas ativos de cada UCE, como a preparação os vê."""
+    info, processor, ucis = run_extras._load(preparada)
+    return [list(uce.active_lemmas)
+            for uce in run_extras._segment(ucis, processor, info)]
+
+
+def _arestas_em_laco(
+    sequencias: list[list[str]], mapa: dict[str, str], janela: int,
+) -> list[str]:
+    """Linhas do CSV das arestas por predicado, janela a janela, par a par."""
+    conceitos = sorted(set(mapa.values()))
+    contagem = {(a, b): 0 for a in conceitos for b in conceitos if a < b}
+    for lemas in sequencias:
+        n = len(lemas)
+        inicios = range(n - janela + 1) if n >= janela else range(min(n, 1))
+        for inicio in inicios:
+            trecho = lemas[inicio:inicio + janela]
+            for a, b in contagem:
+                if (any(mapa.get(lema) == a for lema in trecho)
+                        and any(mapa.get(lema) == b for lema in trecho)):
+                    contagem[a, b] += 1
+    pares = sorted(((-n, a, b) for (a, b), n in contagem.items() if n > 0))
+    return [f"{a};{b};{-n}" for n, a, b in pares]
+
+
+def test_main_conceitos_writes_csvs_gexf_and_manifest_with_file_hash(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-32 Três saídas e o manifesto com o SHA-256 do dicionário."""
+    # Arrange
+    dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    import hashlib
+
+    extras_dir = preparada / "extras"
+    dados = json.loads(_manifesto_dos_conceitos(preparada).read_text(
+        encoding="utf-8"))
+    assert code == 0
+    assert all((extras_dir / nome).is_file() for nome in ARQUIVOS_DOS_CONCEITOS)
+    assert not list(extras_dir.glob("*.png"))
+    assert "conceitos" in run_extras.LEEM_O_DICIONARIO
+    assert dados["dicionario"]["fonte"] == "em uso"
+    assert dados["parametros"]["janela"] == 10
+    assert "conceitos" not in dados["parametros"]
+    assert dados["configuracao"]["conceitos"] == {
+        "nome": "conceitos.csv", "tamanho": dicionario.stat().st_size,
+        "sha256": hashlib.sha256(dicionario.read_bytes()).hexdigest()}
+    assert str(tmp_path) not in json.dumps(dados, ensure_ascii=False)
+
+
+def test_main_conceitos_frequencies_match_forms_csv_of_the_matrix(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-32 Ocorrências e UCEs batem com a frequência das formas da preparação."""
+    # Arrange
+    dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
+    formas = _formas_mais_frequentes(preparada, 4)
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+          "--conceitos", str(dicionario))
+
+    # Assert
+    linhas = {linha["conceito"]: linha for linha in _ler_tabela(
+        preparada / "extras" / CSV_DA_FREQUENCIA_DOS_CONCEITOS)}
+    assert list(linhas) == ["Ação", "Bem", "Zelo"]
+    assert [linhas[c]["n_termos"] for c in linhas] == ["2", "1", "1"]
+    assert int(linhas["Ação"]["ocorrencias"]) == (
+        int(formas[0]["frequencia"]) + int(formas[1]["frequencia"]))
+    assert (linhas["Bem"]["ocorrencias"], linhas["Bem"]["n_uce"]) == (
+        formas[2]["frequencia"], formas[2]["n_uce"])
+    assert (linhas["Zelo"]["ocorrencias"], linhas["Zelo"]["n_uce"]) == (
+        formas[3]["frequencia"], formas[3]["n_uce"])
+    assert max(int(formas[0]["n_uce"]), int(formas[1]["n_uce"])) <= int(
+        linhas["Ação"]["n_uce"]) <= int(formas[0]["n_uce"]) + int(
+        formas[1]["n_uce"])
+
+
+@pytest.mark.parametrize("janela", [10, 3])
+def test_main_conceitos_edges_equal_window_loop_over_active_lemmas(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path, janela: int,
+) -> None:
+    """RN-32 Arestas iguais às de um laço por predicado sobre os lemas."""
+    # Arrange
+    dicionario, mapa = _dicionario_do_synth(preparada, tmp_path)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario), "--janela", str(janela))
+
+    # Assert
+    linhas = (preparada / "extras" / CSV_DAS_ARESTAS_DOS_CONCEITOS).read_text(
+        encoding="utf-8").splitlines()
+    esperado = _arestas_em_laco(_sequencias_ativas(preparada), mapa, janela)
+    assert code == 0
+    assert esperado
+    assert linhas == ["conceito_a;conceito_b;janelas", *esperado]
+
+
+def test_main_conceitos_gexf_reopens_with_concepts_and_window_weights(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-32 O GEXF reaberto traz os conceitos e as janelas."""
+    # Arrange
+    import networkx as nx
+
+    dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+          "--conceitos", str(dicionario))
+
+    # Assert
+    extras_dir = preparada / "extras"
+    lido = nx.read_gexf(extras_dir / GEXF_DOS_CONCEITOS)
+    rotulo = {no: d["label"] for no, d in lido.nodes(data=True)}
+    frequencias = _ler_tabela(extras_dir / CSV_DA_FREQUENCIA_DOS_CONCEITOS)
+    arestas = _ler_tabela(extras_dir / CSV_DAS_ARESTAS_DOS_CONCEITOS)
+    assert [(d["label"], d["frequencia"]) for _, d in lido.nodes(data=True)] == [
+        (linha["conceito"], int(linha["ocorrencias"])) for linha in frequencias]
+    assert {frozenset((rotulo[u], rotulo[v])): d["weight"]
+            for u, v, d in lido.edges(data=True)} == {
+        frozenset((linha["conceito_a"], linha["conceito_b"])):
+            float(linha["janelas"]) for linha in arestas}
+
+
+def test_main_conceitos_uce_of_one_lemma_counts_its_concept(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-32 A UCE de um lema ativo só conta a ocorrência e a UCE do conceito.
+
+    "fadez fasup." tem um lema ativo (lemahom), e "faum." outro (lemaum).
+    """
+    # Arrange
+    preparada = _preparar_textos(
+        tmp_path, rodar, monkeypatch,
+        ["fadez fasup.", "faum.", "fadez faum.", "zebu gnu."])
+    dicionario = _gravar_dicionario(tmp_path, DICIONARIO_DOS_TEXTOS)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DA_FREQUENCIA_DOS_CONCEITOS).read_text(
+        encoding="utf-8") == (
+        "conceito;n_termos;ocorrencias;n_uce\nCalor;1;2;2\nUnidade;1;2;2\n")
+    assert (extras_dir / CSV_DAS_ARESTAS_DOS_CONCEITOS).read_text(
+        encoding="utf-8") == "conceito_a;conceito_b;janelas\nCalor;Unidade;1\n"
+
+
+@pytest.mark.parametrize(("janela", "janelas_do_par"), [(2, 2), (10, 3)])
+def test_main_conceitos_inactive_form_takes_no_position_and_lemma_resolves(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    janela: int, janelas_do_par: int,
+) -> None:
+    """RN-32 Na janela 2, fasup não separa fadez de faum, e zebu separa.
+
+    fadezum resolve para lemahom, que também conta fadez. Com a janela 2, o
+    par Calor;Unidade aparece no texto 1 (fasup é suplementar e não ocupa
+    posição) e no 3, e não no 2 (zebu é ativa e fica entre os dois).
+    """
+    # Arrange
+    preparada = _preparar_textos(tmp_path, rodar, monkeypatch,
+                                 TEXTOS_DOS_CONCEITOS)
+    dicionario = _gravar_dicionario(tmp_path, DICIONARIO_DOS_TEXTOS)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario), "--janela", str(janela))
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DA_FREQUENCIA_DOS_CONCEITOS).read_text(
+        encoding="utf-8") == (
+        "conceito;n_termos;ocorrencias;n_uce\nCalor;1;3;3\nUnidade;1;3;3\n")
+    assert (extras_dir / CSV_DAS_ARESTAS_DOS_CONCEITOS).read_text(
+        encoding="utf-8") == (
+        f"conceito_a;conceito_b;janelas\nCalor;Unidade;{janelas_do_par}\n")
+
+
+def test_main_conceitos_term_outside_matrix_warns_with_lines_and_goes_on(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-32 Termo fora da matriz dá aviso com o número da linha."""
+    # Arrange
+    preparada = _preparar_textos(tmp_path, rodar, monkeypatch,
+                                 TEXTOS_DOS_CONCEITOS)
+    dicionario = _gravar_dicionario(tmp_path, DICIONARIO_DOS_TEXTOS)
+    capsys.readouterr()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO")]
+    assert code == 0
+    assert any("1 termo" in aviso and "linha 4" in aviso for aviso in avisos)
+    assert any("1 conceito" in aviso and "linha 4" in aviso for aviso in avisos)
+    assert not any("fasup" in aviso or "Sombra" in aviso for aviso in avisos)
+
+
+def test_main_conceitos_never_shows_terms_or_corpus_text(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-32 Termos (que podem ser nomes) e texto do corpus ficam fora do console.
+
+    As saídas só trazem nomes de conceito e números.
+    """
+    # Arrange: joaozinho está no corpus e no dicionário, mariazinha só no
+    # dicionário
+    textos = ["joaozinho chorou cedo.", "joaozinho chorou hoje.",
+              "mamãe chegou cedo.", "mamãe chegou hoje."]
+    preparada = _preparar_textos(tmp_path, rodar, monkeypatch, textos)
+    dicionario = _gravar_dicionario(
+        tmp_path, "conceito;termo\nPessoa;joaozinho\nPessoa;mariazinha\n"
+                  "Família;mamãe\nTempo;cedo\n")
+    capsys.readouterr()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    extras_dir = preparada / "extras"
+    gravado = "".join((extras_dir / nome).read_text(encoding="utf-8")
+                      for nome in ARQUIVOS_DOS_CONCEITOS)
+    trechos = {janela for texto in textos for janela in _janelas(texto, 2)}
+    assert code == 0
+    for palavra in ("joaozinho", "mariazinha", "mamãe", "chorou", "cedo"):
+        assert palavra not in console
+        assert palavra not in gravado
+    assert not [trecho for trecho in trechos if trecho in console]
+    linhas = _ler_tabela(extras_dir / CSV_DA_FREQUENCIA_DOS_CONCEITOS)
+    assert {linha["conceito"] for linha in linhas} == {"Pessoa", "Família", "Tempo"}
+    assert all(linha[c].isdigit() for linha in linhas
+               for c in ("n_termos", "ocorrencias", "n_uce"))
+
+
+def test_main_conceitos_form_in_two_concepts_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-32 RNF-08 ERRO com as linhas, sem o termo, e nada gravado."""
+    # Arrange
+    dicionario = _gravar_dicionario(
+        tmp_path, "conceito;termo\nAlimento;comida\nCasa;criança\n"
+                  "Cuidado;COMIDA\n")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert "linhas 2 e 4" in err
+    assert "comida" not in err.lower()
+    assert not (preparada / "extras").exists()
+    assert not _manifesto_dos_conceitos(preparada).exists()
+
+
+@pytest.mark.parametrize("texto", [
+    "conceito;termo\nNada;palavrainexistentenocorpus\n", "conceito;termo\n",
+    "conceito;palavra\nAlimento;comida\n", "conceito;termo\nAlimento\n",
+    "conceito;termo\nAli\x01mento;comida\n",
+])
+def test_main_conceitos_with_unusable_dictionary_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], texto: str,
+) -> None:
+    """RN-32 RNF-08 Dicionário sem uso ou inválido: ERRO e código 2."""
+    # Arrange
+    dicionario = _gravar_dicionario(tmp_path, texto)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO:")
+    assert not (preparada / "extras").exists()
+
+
+@pytest.mark.parametrize("argumentos", [
+    (), ("--conceitos", "nao_existe.csv"), ("--janela", "1"),
+])
+def test_main_conceitos_without_file_or_with_window_1_returns_2(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], argumentos: tuple[str, ...],
+) -> None:
+    """RN-32 RNF-08 Sem --conceitos, arquivo ausente ou --janela 1: ERRO e código 2."""
+    # Arrange
+    dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
+    if "--conceitos" not in argumentos and "--janela" in argumentos:
+        argumentos = (*argumentos, "--conceitos", str(dicionario))
+    elif "--conceitos" in argumentos:
+        argumentos = ("--conceitos", str(tmp_path / argumentos[1]))
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 *argumentos)
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO:")
+    assert not (preparada / "extras").exists()
+
+
+@pytest.mark.parametrize("janela", ["0", "-2", "dez"])
+def test_main_conceitos_invalid_window_stops_at_argparse(
+    preparada: Path, rodar: Callable[..., int], janela: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    with pytest.raises(SystemExit) as saida:
+        rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+              "--conceitos", "x.csv", "--janela", janela)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert saida.value.code == 2
+    assert "argument --janela" in err.splitlines()[-1]
+
+
+def _bytes_dos_conceitos(preparada: Path) -> dict[str, bytes]:
+    """Bytes das três saídas dos conceitos."""
+    return {nome: (preparada / "extras" / nome).read_bytes()
+            for nome in ARQUIVOS_DOS_CONCEITOS}
+
+
+def test_main_conceitos_nfd_dictionary_gives_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-32 Conceito e termo em NFD dão os mesmos arquivos que em NFC."""
+    # Arrange
+    texto = "conceito;termo\nAção;comida\nCriação;criança\n"
+    nfc = _gravar_dicionario(tmp_path, texto, "nfc.csv")
+    nfd = _gravar_dicionario(tmp_path, unicodedata.normalize("NFD", texto),
+                             "nfd.csv")
+    rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+          "--conceitos", str(nfc))
+    esperado = _bytes_dos_conceitos(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(nfd))
+
+    # Assert
+    assert code == 0
+    assert nfc.read_bytes() != nfd.read_bytes()
+    assert _bytes_dos_conceitos(preparada) == esperado
+    assert "Ação;" in esperado[CSV_DA_FREQUENCIA_DOS_CONCEITOS].decode("utf-8")
+
+
+def test_main_conceitos_resolves_terms_like_the_query(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-32 Sinônimo do estudo e maiúsculas dão o mesmo resultado que a forma."""
+    # Arrange
+    _apontar_sinonimos(preparada, "variante;canonico\ncomidinha;comida\n")
+    direto = _gravar_dicionario(tmp_path, "conceito;termo\nA;comida\nB;criança\n",
+                                "direto.csv")
+    variante = _gravar_dicionario(
+        tmp_path, "conceito;termo\nA;Comidinha\nB;CRIANÇA\n", "variante.csv")
+    rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+          "--conceitos", str(direto))
+    esperado = _bytes_dos_conceitos(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(variante))
+
+    # Assert
+    assert code == 0
+    assert _bytes_dos_conceitos(preparada) == esperado
+
+
+@pytest.mark.parametrize("semente", [0, 1, 2])
+def test_main_conceitos_permuted_dictionary_gives_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path, semente: int,
+) -> None:
+    """RN-32 RNF-01 A ordem das linhas do dicionário não muda as saídas."""
+    # Arrange
+    dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
+    cabecalho, *linhas = dicionario.read_text(encoding="utf-8").splitlines()
+    rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+          "--conceitos", str(dicionario))
+    esperado = _bytes_dos_conceitos(preparada)
+    Random(semente).shuffle(linhas)
+    permutado = _gravar_dicionario(tmp_path, "\n".join([cabecalho, *linhas]) + "\n",
+                                   "permutado.csv")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(permutado))
+
+    # Assert
+    assert code == 0
+    assert _bytes_dos_conceitos(preparada) == esperado
+
+
+def test_main_conceitos_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes."""
+    # Arrange
+    dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
+    argumentos = ("--prepared", str(preparada), "--what", "conceitos",
+                  "--conceitos", str(dicionario))
+    rodar(run_extras, *argumentos)
+    primeira = _bytes_dos_conceitos(preparada)
+
+    # Act
+    code = rodar(run_extras, *argumentos)
+
+    # Assert
+    assert code == 0
+    assert _bytes_dos_conceitos(preparada) == primeira
+    assert all(b"\r" not in dados for dados in primeira.values())
+
+
+def test_main_conceitos_without_pair_writes_header_and_warns(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-32 Sem par na janela, o CSV das arestas sai só com o cabeçalho."""
+    # Arrange: um conceito só não forma par
+    dicionario = _gravar_dicionario(tmp_path, "conceito;termo\nA;comida\n")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DAS_ARESTAS_DOS_CONCEITOS).read_text(
+        encoding="utf-8") == "conceito_a;conceito_b;janelas\n"
+    assert (extras_dir / GEXF_DOS_CONCEITOS).is_file()
+    assert any(linha.startswith(">>> AVISO") and "par" in linha
+               for linha in capsys.readouterr().out.splitlines())
+
+
+def test_parametros_do_manifesto_of_conceitos_keep_janela_and_conceitos() -> None:
+    """RN-32 A janela fica nos parâmetros, e o arquivo sai deles pelo caminho."""
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="conceitos", n=2, query="", direction="right",
+        depth=2, top=30, indice="frequencia", min_freq=2, frases=3,
+        conceitos="d.csv", janela=7)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "conceitos", "janela"}
+    assert "conceitos" in run_extras.manifesto.PARAMETROS_DE_CAMINHO
+    assert set(run_extras.manifesto.parametros_efetivos(parametros)) == {
+        "what", "n", "query", "direction", "depth", "top", "janela"}
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido", "associacoes", "resumo"])
+def test_parametros_do_manifesto_of_other_extras_skip_conceitos_options(
+    what: str,
+) -> None:
+    """RN-32 O manifesto dos outros extras não ganha o --janela nem o --conceitos."""
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what=what, n=2, query="", direction="right", depth=2,
+        top=30, indice="frequencia", min_freq=2, frases=3, conceitos=None,
+        janela=10)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert not {"janela", "conceitos"} & set(parametros)
