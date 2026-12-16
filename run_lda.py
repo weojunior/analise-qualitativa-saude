@@ -17,6 +17,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import subprocess
 import sys
@@ -110,7 +111,8 @@ def _gravar_longo(
     """Grava uma matriz linha x tópico em formato longo, com ``repr`` do peso.
 
     Seis casas não bastam para o mapa entre tópicos, então o peso sai com o
-    ``repr`` do ``float``, que a releitura devolve igual bit a bit.
+    ``repr`` do ``float``, que a releitura devolve igual bit a bit. O
+    ``csv.writer`` põe entre aspas o rótulo com ``;``, aspas ou quebra de linha.
 
     Args:
         caminho: arquivo CSV de saída.
@@ -118,16 +120,19 @@ def _gravar_longo(
         rotulos: rótulo de cada linha de ``matriz`` (forma ou ``doc_id``).
         matriz: no phi, tópico x forma; no theta, documento x tópico.
     """
-    linhas = [";".join(colunas)]
+    linhas: list[tuple[object, object, str]] = []
     if colunas[0] == "topico":
         for t in range(matriz.shape[0]):
-            linhas.extend(f"{t + 1};{rotulo};{float(matriz[t, j])!r}"
+            linhas.extend((t + 1, rotulo, repr(float(matriz[t, j])))
                           for j, rotulo in enumerate(rotulos))
     else:
         for i, rotulo in enumerate(rotulos):
-            linhas.extend(f"{rotulo};{t + 1};{float(matriz[i, t])!r}"
+            linhas.extend((rotulo, t + 1, repr(float(matriz[i, t])))
                           for t in range(matriz.shape[1]))
-    caminho.write_text("\n".join(linhas) + "\n", encoding="utf-8", newline="\n")
+    with caminho.open("w", encoding="utf-8", newline="") as arquivo:
+        escritor = csv.writer(arquivo, delimiter=";", lineterminator="\n")
+        escritor.writerow(colunas)
+        escritor.writerows(linhas)
 
 
 def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:

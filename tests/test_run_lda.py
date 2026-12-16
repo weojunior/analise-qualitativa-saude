@@ -8,6 +8,7 @@ no teste da estabilidade, que troca a LDA por uma com componentes fixos.
 
 from __future__ import annotations
 
+import csv
 import json
 import subprocess
 import sys
@@ -660,3 +661,31 @@ def test_main_phi_and_theta_carry_no_text_and_repeat_byte_for_byte(
     for nome, conteudo in antes.items():
         assert (lda / nome).read_bytes() == conteudo
         assert not any(t in conteudo.decode("utf-8") for t in textos)
+
+
+@pytest.mark.parametrize("colunas", [run_lda.COLUNAS_PHI, run_lda.COLUNAS_THETA])
+def test_gravar_longo_quotes_a_label_with_semicolon_and_quotes(
+    tmp_path: Path, colunas: tuple[str, str, str],
+) -> None:
+    """RN-35 Rótulo com ``;`` e aspas volta inteiro na releitura do CSV."""
+    # Arrange
+    rotulos = ['ent;01', 'fala "a"', "simples"]
+    matriz = np.array([[0.25, 0.5, 0.25], [0.1, 0.2, 0.7], [0.3, 0.3, 0.4]])
+    caminho = tmp_path / "longo.csv"
+
+    # Act
+    run_lda._gravar_longo(caminho, colunas, rotulos, matriz)
+
+    # Assert: o csv.reader com o mesmo separador devolve cada rótulo inteiro
+    with caminho.open(encoding="utf-8", newline="") as arquivo:
+        linhas = list(csv.reader(arquivo, delimiter=";"))
+    assert tuple(linhas[0]) == colunas
+    assert all(len(linha) == 3 for linha in linhas)
+    rotulo, topico = (1, 0) if colunas[0] == "topico" else (0, 1)
+    assert sorted({linha[rotulo] for linha in linhas[1:]}) == sorted(rotulos)
+    for linha in linhas[1:]:
+        i = rotulos.index(linha[rotulo])
+        t = int(linha[topico]) - 1
+        peso = matriz[t, i] if colunas[0] == "topico" else matriz[i, t]
+        assert linha[2] == repr(float(peso))
+    assert caminho.read_bytes().count(b"\r") == 0
