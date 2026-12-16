@@ -2146,7 +2146,8 @@ sem frase candidata fica fora do arquivo, com `>>> AVISO`.
 Com a LDA por UCI (`--level uci`, o padrão do `run_lda.py`), o documento é a
 entrevista inteira e não há frase representativa: o mapa sai, o dicionário e
 o corpus não são relidos, o console avisa com `>>> AVISO` e o arquivo das
-frases de uma rodada anterior sai da pasta.
+frases de uma rodada anterior sai da pasta, com outro `>>> AVISO`. Uma pasta
+no lugar desse arquivo para a entrada com `ERRO:` antes de gravar.
 
 ### Diferenças para o labiia_lex 1.20.1
 
