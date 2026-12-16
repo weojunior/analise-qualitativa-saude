@@ -2,22 +2,33 @@
 # especificidades pelo textometry) e compara com os CSVs, pelo
 # tests/test_r_reference.py. Exporta também o léxico NRC do syuzhet e confere a
 # contagem das emoções com a referência de tests/fixtures/emocoes, pelos
-# tests/test_emotions.py e tests/test_run_emotions.py. Serve para mudanças no
-# código: roda em PR que mexe nos scripts de r/, nos fixtures, na comparação ou
-# na contagem das emoções, e sob demanda. A conferência
-# que vale para cada estudo é a do Mac, que o run_all.py faz antes de abrir o
-# corpus, com o R que produz os resultados.
+# tests/test_emotions.py e tests/test_run_emotions.py. Roda ainda os scripts de
+# r/ que regeneram um fixture a partir de entradas congeladas (associações,
+# expressões, n-gramas e os da similitude, com o igraph e o proxy) sobre uma
+# cópia da pasta e compara cada arquivo gerado com o versionado, pelo
+# tests/test_r_fixtures.py, que lista os scripts que ficam fora e o motivo.
+# Serve para mudanças no código: roda em PR que mexe em qualquer arquivo de r/,
+# nos fixtures, na comparação ou na contagem das emoções, e sob demanda. A
+# conferência que vale para cada estudo é a do Mac, que o run_all.py faz antes
+# de abrir o corpus, com o R que produz os resultados.
 #
 # Roda em duas versões:
 #
 # - fixada: R 4.4.3 e CRAN congelado em 10/09/2026 (ca 0.71.1, textometry
-#   0.1.7, syuzhet 1.0.7), as versões que geraram os fixtures. Se ela falhar,
-#   algo mudou no repositório (script de r/, fixture ou a comparação). O passo
-#   "Conferir as versões" falha se o CRAN congelado trouxer outro syuzhet.
+#   0.1.7, syuzhet 1.0.7, igraph 2.3.3, proxy 0.4.29). As três primeiras são
+#   as que geraram os fixtures. Os fixtures da similitude foram gerados no Mac
+#   com igraph 2.3.1 e proxy 0.4.27, que o CRAN congelado não traz. O CI do
+#   PR #71 (run 49707171494) passou com igraph 2.3.3 e proxy 0.4.29 nesta
+#   versão e com igraph 2.3.4 na atual. Se numa versão futura só o
+#   tests/test_r_fixtures.py falhar, conferir se a diferença vem da versão do
+#   pacote antes de mexer no fixture. Fora isso, se ela falhar, algo mudou no
+#   repositório (script de r/, fixture ou a comparação). O passo "Conferir as
+#   versões" falha se o CRAN congelado trouxer outra versão de algum pacote.
 # - atual: R e pacotes do dia. Se só ela falhar, quem mudou foi o R ou um
 #   pacote, e a paridade com o Python precisa ser revista.
 #
-# O CHD.R do IRaMuTeQ fica fora, porque os Rscripts não são redistribuídos.
+# O CHD.R do IRaMuTeQ fica fora, porque os Rscripts não são redistribuídos
+# (chd_reference.R, chd_perfil_reference.R e labbe_reference.R).
 # Cada ação de terceiros fica fixada pelo SHA do commit, com a versão ao lado.
 
 name: referencia-r
@@ -26,13 +37,10 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - r/afc_reference.R
-      - r/specif_reference.R
-      - r/emotions_reference.R
-      - r/emotions_count_reference.R
-      - tests/fixtures/synth/**
-      - tests/fixtures/emocoes/**
+      - r/**
+      - tests/fixtures/**
       - tests/test_r_reference.py
+      - tests/test_r_fixtures.py
       - tests/test_emotions.py
       - tests/test_run_emotions.py
       - tests/conftest.py
@@ -70,6 +78,8 @@ jobs:
             ca-esperado: "0.71.1"
             textometry-esperado: "0.1.7"
             syuzhet-esperado: "1.0.7"
+            igraph-esperado: "2.3.3"
+            proxy-esperado: "0.4.29"
           - versao: atual
             r-version: release
             cran: https://packagemanager.posit.co/cran/__linux__/noble/latest
@@ -98,12 +108,19 @@ jobs:
           r-version: ${{ matrix.r-version }}
           use-public-rspm: true
 
-      - name: Instalar o ca, o textometry e o syuzhet
+      # O igraph precisa da GLPK e da libxml2 do sistema (requisitos que o
+      # Posit Package Manager lista para o Ubuntu 24.04). O proxy não precisa.
+      - name: Instalar as bibliotecas de sistema do igraph
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libglpk-dev libxml2-dev
+
+      - name: Instalar o ca, o textometry, o syuzhet, o igraph e o proxy
         env:
           CRAN_URL: ${{ matrix.cran }}
         run: >-
-          Rscript -e 'install.packages(c("ca", "textometry", "syuzhet"),
-          repos = Sys.getenv("CRAN_URL"))'
+          Rscript -e 'install.packages(c("ca", "textometry", "syuzhet", "igraph",
+          "proxy"), repos = Sys.getenv("CRAN_URL"))'
 
       - name: Conferir as versões
         env:
@@ -111,17 +128,23 @@ jobs:
           CA_ESPERADO: ${{ matrix.ca-esperado }}
           TEXTOMETRY_ESPERADO: ${{ matrix.textometry-esperado }}
           SYUZHET_ESPERADO: ${{ matrix.syuzhet-esperado }}
+          IGRAPH_ESPERADO: ${{ matrix.igraph-esperado }}
+          PROXY_ESPERADO: ${{ matrix.proxy-esperado }}
         run: |
           Rscript -e '
             v <- c(R = as.character(getRversion()),
                    ca = as.character(packageVersion("ca")),
                    textometry = as.character(packageVersion("textometry")),
-                   syuzhet = as.character(packageVersion("syuzhet")))
+                   syuzhet = as.character(packageVersion("syuzhet")),
+                   igraph = as.character(packageVersion("igraph")),
+                   proxy = as.character(packageVersion("proxy")))
             print(v)
             esperado <- c(R = Sys.getenv("R_ESPERADO"),
                           ca = Sys.getenv("CA_ESPERADO"),
                           textometry = Sys.getenv("TEXTOMETRY_ESPERADO"),
-                          syuzhet = Sys.getenv("SYUZHET_ESPERADO"))
+                          syuzhet = Sys.getenv("SYUZHET_ESPERADO"),
+                          igraph = Sys.getenv("IGRAPH_ESPERADO"),
+                          proxy = Sys.getenv("PROXY_ESPERADO"))
             esperado <- esperado[nzchar(esperado)]
             if (!identical(v[names(esperado)], esperado)) {
               print(esperado)
@@ -131,5 +154,5 @@ jobs:
 
       - name: Refazer e comparar as saídas do R
         run: >-
-          python -m pytest tests/test_r_reference.py tests/test_emotions.py
-          tests/test_run_emotions.py -ra -v
+          python -m pytest tests/test_r_reference.py tests/test_r_fixtures.py
+          tests/test_emotions.py tests/test_run_emotions.py -ra -v
