@@ -454,16 +454,27 @@ e o `report.html` mostra uma tabela curta na seção 1, sem as listas de formas.
   usuário (`--expressions`) e as do léxico (`expression_pt.txt`), com as
   formas distintas. A conta refaz a fusão sobre o texto de cada documento,
   pelas mesmas unidades da segmentação, e para com erro se os tokens não forem
-  os das UCEs.
+  os das UCEs. Cada token fundido que chega às UCEs conta numa origem só: no
+  léxico, se o passo do léxico juntou mais de um token, senão no usuário. A
+  fusão do usuário que uma expressão do léxico engole depois (o usuário junta
+  "dor abdominal" e o léxico junta "dor_abdominal aguda") conta só no léxico,
+  e o total é a soma das duas origens.
 - `mais_frequentes`: as 20 formas de maior contagem (`itens_por_lista`) dos
   motivos `tamanho_minimo`, `stopword`, `adverbio` e `suplementar`, das
   expressões de cada origem e dos pares de sinônimo. Empate pela forma (ou
-  pela variante) em ordem de ponto de código depois da NFC.
+  pela variante) em ordem de ponto de código depois da NFC. A lista do
+  `tamanho_minimo` traz só formas que o dicionário conhece, e o campo
+  `fora_do_dicionario` dá as formas e as ocorrências que ficaram fora dela.
 
 ### O que o arquivo não traz (LGPD)
 
 - Para `anon` e `desconhecida`, só as contagens. As formas ficam de fora porque
   podem trazer nome de pessoa que escapou da anonimização.
+- No `tamanho_minimo`, a forma curta fora do dicionário entra só na contagem
+  `fora_do_dicionario`. O filtro de tamanho vem antes do de forma desconhecida,
+  e um nome curto ("zé", "ana") com `--min-token-len 4` cairia na lista. O
+  brief do B4-5 pedia todas as formas do motivo, e a lista mudou por LGPD na
+  revisão 1.
 - Nenhum contexto, nenhum trecho de UCE e nenhum caminho de pasta. As listas
   trazem formas isoladas, que já são vocabulário do corpus. O arquivo fica na
   pasta de saída, fora do Git, como as demais saídas (RN-10).
@@ -481,8 +492,11 @@ contra o `Preprocessor.lemma`. O `is_active` da ponta é igual ao do código da
 base em todos os tokens do `corpus_synth` e dos léxicos de teste
 (`tests/fixtures/auditoria_preparo`), e a preparação grava os mesmos bytes da
 base. Um teste injeta uma marca única num marcador e numa forma fora do
-dicionário e confere que ela não aparece no JSON, no `report.html` nem no
-console.
+dicionário, e outro um nome curto fora do dicionário com `--min-token-len 4`,
+e conferem que eles não aparecem no JSON, no `report.html` nem no console. O
+console da preparação e o `logs/preparacao.log` do `run_all` são comparados
+inteiros com os da base mais a linha do caminho, de modo que imprimir a lista
+ou o JSON derruba o teste.
 
 ## Estado ativo ou suplementar pelo lema (Parte 1)
 
