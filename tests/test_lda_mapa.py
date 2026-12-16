@@ -328,6 +328,21 @@ def test_pcoa_turns_the_largest_coordinate_of_each_axis_positive(
         assert coords[int(np.argmax(np.abs(coords[:, eixo]))), eixo] > 0
 
 
+def test_pcoa_keeps_the_two_largest_positive_eigenvalues_not_the_largest_moduli(
+) -> None:
+    """RN-35 O autovalor negativo de módulo grande não entra no mapa."""
+    # Arrange: distância 3 entre os extremos fura a desigualdade triangular, e
+    # o B fica com autovalores 4,5, 0,5, 0 e -1,5
+    distancias = np.array([[0.0, 1.0, 1.0, 3.0], [1.0, 0.0, 1.0, 1.0],
+                           [1.0, 1.0, 0.0, 1.0], [3.0, 1.0, 1.0, 0.0]])
+
+    # Act
+    coords = pcoa(distancias)
+
+    # Assert: a soma dos quadrados de cada eixo é o autovalor dele
+    assert (coords ** 2).sum(axis=0) == pytest.approx([4.5, 0.5], abs=1e-12)
+
+
 def test_pcoa_squares_the_distances_before_centering() -> None:
     # Arrange: quatro pontos de um quadrado de lado 1
     distancias = _distancias_de([(0, 0), (1, 0), (0, 1), (1, 1)])
