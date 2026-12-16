@@ -1,4 +1,4 @@
-# Requisitos: RNF-01
+# Requisitos: RN-34, RNF-01
 """Testes do PPMI dos pares de formas (labiialex_pipeline/ppmi.py).
 
 A referência é o ``r/ppmi_reference.R``, que obtém a coocorrência pela
@@ -95,7 +95,7 @@ def _permutar(
 
 @pytest.mark.parametrize("alpha", sorted(REFERENCIAS))
 def test_pares_do_triangulo_equal_the_r_reference(alpha: float) -> None:
-    """Coocorrência exata, PPMI e PMI a 1e-10 e o -Inf igual nos 66 pares."""
+    """RN-34 Coocorrência exata, PPMI e PMI a 1e-10 e o -Inf igual nos 66 pares."""
     # Arrange
     matriz, formas = _ler_matriz()
     esperado = _referencia(alpha)
@@ -117,7 +117,7 @@ def test_pares_do_triangulo_equal_the_r_reference(alpha: float) -> None:
 
 
 def test_pares_do_triangulo_pair_without_cooccurrence_has_minus_inf() -> None:
-    """Par que nunca coocorre: PMI -Inf e PPMI 0, sem aviso do numpy."""
+    """RN-34 Par que nunca coocorre: PMI -Inf e PPMI 0, sem aviso do numpy."""
     # Arrange
     matriz, formas = _ler_matriz()
 
@@ -177,7 +177,7 @@ def test_calcular_ppmi_default_cut_gives_30_pairs_in_both_alphas() -> None:
 def test_calcular_ppmi_order_and_cut_equal_a_sort_of_the_reference(
     alpha: float,
 ) -> None:
-    """PPMI decrescente, coocorrência decrescente, forma_a e forma_b."""
+    """RN-34 PPMI decrescente, coocorrência decrescente, forma_a e forma_b."""
     # Arrange
     matriz, formas = _ler_matriz()
     linhas = [linha for linha in _referencia(alpha)
@@ -196,7 +196,7 @@ def test_calcular_ppmi_order_and_cut_equal_a_sort_of_the_reference(
 
 
 def test_calcular_ppmi_tie_of_ppmi_breaks_by_code_point_of_forma_a() -> None:
-    """zarpa (U+007A) antes de ânfora (U+00E2), contra a ordem de localidade."""
+    """RN-34 zarpa (U+007A) antes de ânfora (U+00E2), contra a ordem de localidade."""
     # Arrange
     matriz, formas = _ler_matriz()
 
@@ -237,7 +237,7 @@ def test_selecionar_pares_tie_of_ppmi_and_cooc_breaks_by_forma_b() -> None:
 
 
 def test_selecionar_pares_tie_of_ppmi_and_cooc_breaks_by_forma_a_first() -> None:
-    """forma_a decide antes de forma_b: (a, z) vem antes de (b, c)."""
+    """RN-34 forma_a decide antes de forma_b: (a, z) vem antes de (b, c)."""
     # Arrange
     pares = [ParDoPpmi("b", "c", 3, 1.5, 1.5), ParDoPpmi("a", "z", 3, 1.5, 1.5)]
 
@@ -252,7 +252,7 @@ def test_selecionar_pares_tie_of_ppmi_and_cooc_breaks_by_forma_a_first() -> None
 @pytest.mark.parametrize(("min_cooc", "passa"), [(1, True), (2, True),
                                                  (3, False)])
 def test_calcular_ppmi_min_cooc_is_inclusive(min_cooc: int, passa: bool) -> None:
-    """ímpeto;úmbria tem coocorrência 2: entra com 1 e 2, sai com 3."""
+    """RN-34 ímpeto;úmbria tem coocorrência 2: entra com 1 e 2, sai com 3."""
     # Arrange
     matriz, formas = _ler_matriz()
 
@@ -268,7 +268,7 @@ def test_calcular_ppmi_min_cooc_is_inclusive(min_cooc: int, passa: bool) -> None
 def test_calcular_ppmi_pair_with_cooc_1_leaves_only_by_the_cut(
     min_cooc: int, passa: bool,
 ) -> None:
-    """ímpeto;ótica tem o maior PPMI da tabela e coocorrência 1."""
+    """RN-34 ímpeto;ótica tem o maior PPMI da tabela e coocorrência 1."""
     # Arrange
     matriz, formas = _ler_matriz()
 
@@ -283,7 +283,7 @@ def test_calcular_ppmi_pair_with_cooc_1_leaves_only_by_the_cut(
 
 
 def test_calcular_ppmi_pair_with_pmi_exactly_zero_stays_out() -> None:
-    """PPMI > 0 estrito: o par com PMI 0,0 exato e coocorrência 2 não entra."""
+    """RN-34 PPMI > 0 estrito: o par com PMI 0,0 exato e coocorrência 2 não entra."""
     # Arrange
     matriz = np.array(MATRIZ_DE_PMI_ZERO)
     todos = _por_par(pares_do_triangulo(matriz, FORMAS_DE_PMI_ZERO, 1.0,
@@ -403,7 +403,7 @@ def test_calcular_ppmi_two_columns_with_the_same_nfc_form_raise() -> None:
 
 
 def test_calcular_ppmi_form_without_cooccurrence_stays_out_without_nan() -> None:
-    """Forma só em UCE sem outra forma: linha de soma zero, sem divisão por 0."""
+    """RN-34 Forma só em UCE sem outra: linha de soma zero, sem dividir por 0."""
     # Arrange
     matriz, formas = _ler_matriz()
     sozinha = np.zeros((2, matriz.shape[1] + 1), dtype=int)
@@ -435,7 +435,7 @@ def test_calcular_ppmi_form_without_cooccurrence_stays_out_without_nan() -> None
 def test_calcular_ppmi_matrix_without_pair_gives_no_pair(
     matriz: np.ndarray, formas: list[str],
 ) -> None:
-    """Uma forma, nenhuma forma, nenhuma UCE ou nenhuma coocorrência."""
+    """RN-34 Uma forma, nenhuma forma, nenhuma UCE ou nenhuma coocorrência."""
     # Act
     with np.errstate(all="raise"):
         resultado = calcular_ppmi(matriz, formas, 0.75, 1, TOP_PADRAO)

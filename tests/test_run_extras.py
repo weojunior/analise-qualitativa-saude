@@ -1,4 +1,5 @@
-# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32, RN-33
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32, RN-33,
+# RN-34
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -3452,7 +3453,7 @@ def _ler_dtm(preparada: Path) -> list[list[str]]:
 def test_main_ppmi_writes_csv_and_manifest_with_the_same_name(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """CSV igual ao da função pura, manifesto, sem PNG e sem reler o corpus."""
+    """RN-34 CSV igual ao da função pura, manifesto, sem PNG e sem reler o corpus."""
     # Arrange: reler o corpus ou o dicionário quebra o teste
     def _nao_carregar(prepared: Path) -> None:
         raise AssertionError("o PPMI não relê o corpus nem o dicionário")
@@ -3500,7 +3501,7 @@ def test_main_ppmi_applies_alpha_min_cooc_and_top(
 def test_main_ppmi_min_cooc_boundary_keeps_the_pair_at_the_cut(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """O par com coocorrência igual ao --min-cooc entra, e com 1 a mais sai."""
+    """RN-34 O par com coocorrência igual ao --min-cooc entra, e com 1 a mais sai."""
     # Arrange
     rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
           "--min-cooc", "1", "--top", "1000000")
@@ -3620,7 +3621,7 @@ def test_main_ppmi_matrix_with_one_or_no_form_writes_header_and_warns(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str], colunas: int,
 ) -> None:
-    """Matriz degenerada: só o cabeçalho e o aviso, sem traceback."""
+    """RN-34 Matriz degenerada: só o cabeçalho e o aviso, sem traceback."""
     # Arrange
     _regravar_dtm(preparada, [linha[:1 + colunas] for linha in _ler_dtm(preparada)])
 
@@ -3702,7 +3703,7 @@ def test_main_ppmi_dtm_with_cell_outside_0_and_1_returns_2(
 def test_main_other_subcommands_keep_top_30_without_ppmi_options(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """O padrão 200 do --top vale só no PPMI."""
+    """RN-34 O padrão 200 do --top vale só no PPMI."""
     # Act
     rodar(run_extras, "--prepared", str(preparada), "--what", "ngram_net")
 
@@ -3771,7 +3772,7 @@ def test_main_ppmi_form_without_cooccurrence_warns_and_stays_out(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Forma só numa UCE sem outra forma: aviso da contagem, mesmos pares."""
+    """RN-34 Forma só numa UCE sem outra forma: aviso da contagem, mesmos pares."""
     # Arrange
     rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
     antes = _ppmi(preparada).read_bytes()
