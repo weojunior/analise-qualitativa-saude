@@ -58,6 +58,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [keyness.py\nRN-33\nfora do run_all] as keyness
   [ppmi.py\nRN-34\nfora do run_all] as ppmi
   [lda_mapa.py\nRN-35\nfora do run_all] as ldamapa
+  [mapa_tematico.py\nRN-36\nfora do run_all] as tematico
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
@@ -140,6 +141,8 @@ outras --> keyness
 outras --> ppmi
 outras --> ldamapa
 ldamapa --> resumo
+outras --> tematico
+tematico --> simil
 outras --> layout
 senti --> corp
 consultas --> corp

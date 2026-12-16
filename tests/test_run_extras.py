@@ -1,5 +1,5 @@
 # Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32, RN-33,
-# RN-34, RN-35
+# RN-34, RN-35, RN-36
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -4518,7 +4518,7 @@ def _nada_do_tematico_gravado(preparada: Path) -> bool:
 def test_main_mapa_tematico_writes_csvs_of_pure_functions_png_and_manifest(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Os CSV são os das funções puras, sem reler o corpus nem o dicionário."""
+    """RN-36 CSV das funções puras, sem reler o corpus nem o dicionário."""
     # Arrange: reler o corpus ou o dicionário quebra o teste
     def _nao_carregar(prepared: Path) -> None:
         raise AssertionError("o mapa temático não relê o corpus nem o dicionário")
@@ -4550,6 +4550,7 @@ def test_main_mapa_tematico_writes_csvs_of_pure_functions_png_and_manifest(
 def test_main_mapa_tematico_applies_top_min_cooc_max_arestas_and_resolucao(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
+    """RN-36 As quatro opções chegam às funções puras e ao manifesto."""
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what",
                  "mapa_tematico", "--top", "20", "--min-cooc", "3",
@@ -4632,7 +4633,7 @@ def test_main_mapa_tematico_console_shows_numbers_but_no_form(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """O console mostra caminhos, contagens e medidas, nunca uma forma."""
+    """RN-36 O console mostra caminhos, contagens e medidas, nunca uma forma."""
     # Arrange
     _marcar_formas(preparada)
 
@@ -4706,7 +4707,7 @@ def test_main_mapa_tematico_degenerate_input_returns_2_and_writes_nothing(
     capsys: pytest.CaptureFixture[str],
     estragar: Callable[[Path], None], opcoes: tuple[str, ...], trecho: str,
 ) -> None:
-    """ERRO e código 2, sem traceback, sem forma na mensagem e sem gravar."""
+    """RN-36 ERRO e código 2, sem traceback, sem forma na mensagem e sem gravar."""
     # Arrange
     _marcar_formas(preparada)
     estragar(preparada)
@@ -4763,7 +4764,7 @@ def test_main_mapa_tematico_output_path_that_is_a_dir_returns_2(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str], ocupado: str,
 ) -> None:
-    """Caminho de saída ocupado por pasta para antes de gravar qualquer saída."""
+    """RN-36 Caminho de saída ocupado por pasta para antes de gravar."""
     # Arrange
     (preparada / "extras" / ocupado).mkdir(parents=True)
 
@@ -4797,7 +4798,7 @@ def test_main_mapa_tematico_extras_that_is_a_file_returns_2(
 def test_main_other_subcommands_keep_top_30_without_mapa_tematico_options(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """O padrão 120 do --top vale só no mapa temático."""
+    """RN-36 O padrão 120 do --top vale só no mapa temático."""
     # Act
     rodar(run_extras, "--prepared", str(preparada), "--what", "ngram_net")
     rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")

@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.27, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-6: mapa temático (diagrama estratégico), conferido contra o laço explícito do R.
+Criados: RN-36 (mapa temático). Alterados: RNF-01 (o Louvain do mapa temático repete e não depende da ordem), RNF-08 (erros do mapa temático), RN-34 (o `min_cooc` entra também no manifesto do mapa temático, que usa `--top 120`). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what mapa_tematico` e as opções `--max-arestas` e `--resolucao`, e o `--min-cooc` passa a valer também para ele. O `--top` passa a ter padrão 120 no mapa temático (200 no PPMI, 20 no keyness e 30 nos outros, como antes). O console mostra caminhos, contagens, medianas e as medidas e o quadrante de cada comunidade do diagrama, com `>>> AVISO` de nome próprio nas formas, e nunca uma forma. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `mapa_tematico_comunidades.csv`, o `mapa_tematico_nos.csv`, o `mapa_tematico_arestas.csv`, o `mapa_tematico.png` e o manifesto `manifesto_extras_mapa_tematico.json`, só com formas e números. Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais (manifestos inclusive, fora `data` e `commit`).
+- Testes: `tests/test_mapa_tematico.py` cobre RN-36 contra o fixture do R `tests/fixtures/mapa_tematico` (nós, ordem das arestas e E a 1e-10, centralidade, densidade, medianas, quadrantes e rótulos dada a partição), o caso feito à mão da comunidade 4, o empate exato de E com coocorrência diferente, a ordem pelo valor exato de E contra o arredondado, os cortes do `--min-cooc`, do `--max-arestas` e do `--top` dentro de empate, a mediana ímpar e par, o empate na mediana, a igualdade como acima nos quatro quadrantes, a comunidade de 1 forma com e sem aresta, o Louvain do `networkx` contra a partição do fixture e repetido, a partição sem depender da ordem de chegada num grafo em que o `networkx` sem a ordenação dá outra, a numeração das comunidades pelo tamanho e pela menor forma, a permutação de linhas e colunas e a NFD, os casos degenerados, as opções e o formato dos CSV. `tests/test_run_extras.py` cobre a entrada sobre o `corpus_synth` (CSV iguais aos das funções puras, figura, manifesto com as opções, sem reler o corpus nem o dicionário, opções aplicadas, mesmos bytes, linhas e colunas permutadas, NFD, console sem forma, casos degenerados sem gravar e sem forma na mensagem, opção inválida no `argparse`, caminho de saída ocupado e opções fora dos outros manifestos). `tests/test_r_fixtures.py` refaz o fixture com o R.
+- IA: nenhum.
+- Requisitos vizinhos: RN-07 (a similitude segue com o Louvain do `igraph`, e a partição do mapa temático pode ser outra). RN-34 (o PPMI lê o mesmo `dtm.csv` e segue igual). RN-10 (as saídas não trazem texto do corpus). RNF-01 (semente fixa e ordem de inserção fixa, os bytes se repetem).
+Diagramas refeitos: arquitetura (`mapa_tematico.py` com RN-36, fora do `run_all`).
+
 ## v1.26, 2026-12-16
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-5: mapa entre os tópicos da LDA com frases representativas.
 Criados: RN-35 (phi e theta da LDA e mapa entre tópicos). Alterados: RNF-08 (erros do mapa entre tópicos), RN-31 (o `--frases` entra também no manifesto do mapa entre tópicos). Substituídos: nenhum.

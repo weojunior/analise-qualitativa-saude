@@ -1,4 +1,4 @@
-# Requisitos: RNF-01
+# Requisitos: RN-36, RNF-01
 """Testes do mapa temático (labiialex_pipeline/mapa_tematico.py).
 
 A referência é o ``r/mapa_tematico_reference.R``, que conta a coocorrência por
@@ -107,6 +107,7 @@ def _medidas_do_fixture():  # noqa: ANN202
 
 
 def test_escolher_formas_follows_n_uce_then_code_point_like_r() -> None:
+    """RN-36 Os nós seguem o n_uce e o ponto de código, como no R."""
     # Arrange
     esperado = [(r["forma"], int(r["n_uce"])) for r in _ler("nos_r.csv")]
 
@@ -118,6 +119,7 @@ def test_escolher_formas_follows_n_uce_then_code_point_like_r() -> None:
 
 
 def test_montar_arestas_equals_r_reference() -> None:
+    """RN-36 As arestas, a ordem e E batem com o R (E a 1e-10)."""
     # Arrange
     esperado = _ler("arestas_r.csv")
 
@@ -132,7 +134,7 @@ def test_montar_arestas_equals_r_reference() -> None:
 
 
 def test_montar_arestas_keeps_exact_tie_of_equivalence_bit_for_bit() -> None:
-    """E = 4/9 com coocorrência 6 e 4 empata bit a bit e a maior vem antes."""
+    """RN-36 E = 4/9 com coocorrência 6 e 4 empata bit a bit e a maior vem antes."""
     # Act
     arestas = {(a.forma_a, a.forma_b): (k, a) for k, a in
                enumerate(_arestas_do_fixture())}
@@ -147,7 +149,7 @@ def test_montar_arestas_keeps_exact_tie_of_equivalence_bit_for_bit() -> None:
 
 
 def test_medir_comunidades_with_fixture_partition_equals_r_reference() -> None:
-    """Centralidade, densidade e quadrante batem com o R, dada a partição."""
+    """RN-36 Centralidade, densidade e quadrante batem com o R, dada a partição."""
     # Arrange
     esperado = {int(r["comunidade"]): r for r in _ler("comunidades_r.csv")}
     medianas_r = {r["criterio"]: r for r in _ler("medianas_r.csv")}
@@ -185,7 +187,7 @@ def test_medir_comunidades_lists_forms_by_n_uce_then_code_point() -> None:
 
 
 def test_medir_comunidades_hand_case_of_community_4() -> None:
-    """Densidade 100 x 1 / 2 e centralidade 10 x (1/12 + 1/12), como no README."""
+    """RN-36 Densidade 100 x 1 / 2 e centralidade 10 x (1/12 + 1/12), como no README."""
     # Act
     comunidade = {c.numero: c for c in _medidas_do_fixture().comunidades}[4]
 
@@ -286,6 +288,7 @@ def test_detectar_comunidades_numbers_ties_of_size_by_smallest_form() -> None:
 
 
 def test_calcular_mapa_on_fixture_equals_r_with_louvain_partition() -> None:
+    """RN-36 O mapa inteiro, com a partição do Louvain, bate com o R."""
     # Arrange
     matriz, formas = _dtm()
 
@@ -357,7 +360,7 @@ def test_montar_arestas_keeps_pair_at_the_minimum_cooccurrence(
 def test_montar_arestas_cuts_inside_a_tie_by_code_point(
     maximo: int, ultima: tuple[str, str],
 ) -> None:
-    """O corte do --max-arestas no empate segue a ordem de ponto de código."""
+    """RN-36 O corte do --max-arestas no empate segue a ordem de ponto de código."""
     # Arrange
     contagem = _contagem_do_fixture()
     escolhidas = escolher_formas(contagem, TOP_PADRAO)
@@ -371,6 +374,7 @@ def test_montar_arestas_cuts_inside_a_tie_by_code_point(
 
 
 def test_escolher_formas_cuts_inside_a_tie_by_code_point() -> None:
+    """RN-36 O corte do --top no empate segue a ordem de ponto de código."""
     # Arrange
     contagem = _contagem_do_fixture()
 
@@ -384,7 +388,7 @@ def test_escolher_formas_cuts_inside_a_tie_by_code_point() -> None:
 
 
 def test_montar_arestas_orders_by_exact_equivalence_not_the_rounded_one() -> None:
-    """E de 4/3999 vem antes de 9/9000, iguais com seis casas e cooc maior."""
+    """RN-36 E de 4/3999 vem antes de 9/9000, iguais com seis casas e cooc maior."""
     # Arrange: dois blocos de UCEs sem forma em comum
     matriz = np.zeros((321, 4), dtype=int)
     matriz[0:90, 0] = 1      # a: 90 UCEs
@@ -416,7 +420,7 @@ def test_montar_arestas_orders_by_exact_equivalence_not_the_rounded_one() -> Non
 def test_quadrante_counts_the_median_itself_as_above(
     centralidade: float, densidade: float, esperado: str,
 ) -> None:
-    """Igual à mediana é acima, e o valor exato decide, não o arredondado."""
+    """RN-36 Igual à mediana é acima, e o valor exato decide, não o arredondado."""
     # Act
     resultado = quadrante(centralidade, densidade, 5.0, 7.0)
 
@@ -459,7 +463,7 @@ def _arestas_de_tres_comunidades() -> tuple[list[tuple[str, int]], list[Aresta],
 
 
 def test_medir_comunidades_median_tie_goes_to_motor() -> None:
-    """Com 3 comunidades, a do meio é a mediana nos dois eixos e vira motor."""
+    """RN-36 Com 3 comunidades, a do meio é a mediana nos dois eixos e vira motor."""
     # Arrange
     nos, arestas, particao = _arestas_de_tres_comunidades()
 
@@ -475,7 +479,7 @@ def test_medir_comunidades_median_tie_goes_to_motor() -> None:
 
 
 def test_medir_comunidades_single_form_with_edge_stays_out_of_the_median() -> None:
-    """A comunidade de 1 forma com aresta tem centralidade, mas fica de fora."""
+    """RN-36 A comunidade de 1 forma com aresta tem centralidade, mas fica de fora."""
     # Arrange
     nos, arestas, particao = _arestas_de_tres_comunidades()
 
@@ -503,6 +507,7 @@ def test_medir_comunidades_single_form_without_edge_is_zero_and_out() -> None:
 
 
 def test_calcular_mapa_without_edge_raises_matrix_error() -> None:
+    """RN-36 Sem par na coocorrência mínima, MatrixError."""
     # Arrange
     matriz, formas = _dtm()
 
@@ -529,7 +534,7 @@ def test_calcular_mapa_matrix_without_pair_raises_matrix_error(
 
 
 def test_calcular_mapa_with_one_community_raises_matrix_error() -> None:
-    """Três formas sempre juntas e uma solta: uma comunidade só no diagrama."""
+    """RN-36 Três formas sempre juntas e uma solta: uma comunidade só no diagrama."""
     # Arrange
     matriz = np.array([[1, 1, 1, 0], [1, 1, 1, 0], [1, 1, 1, 1]])
 
