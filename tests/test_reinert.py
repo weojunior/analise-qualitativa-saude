@@ -716,6 +716,18 @@ def test_signed_chi2_terms_matches_scipy_without_yates(synth_dtm: tuple) -> None
     assert {t.form for t in terms} == above
 
 
+def test_signed_chi2_terms_with_zero_threshold_leaves_out_form_without_uce() -> None:
+    # Arrange: a terceira forma não aparece em nenhuma UCE da população
+    matrix = np.column_stack([TWO_BLOCKS, np.zeros(6, dtype=int)])
+    in_class = np.array([True, True, True, False, False, False])
+
+    # Act
+    terms = reinert._signed_chi2_terms(matrix, in_class, ["f0", "f1", "zero"], 0.0)
+
+    # Assert
+    assert [(t.form, t.sign) for t in terms] == [("f0", "+"), ("f1", "-")]
+
+
 def test_signed_chi2_terms_lists_form_absent_from_class_with_negative_sign() -> None:
     # Arrange: f1 falta nas 3 UCEs da classe e está nas 3 de fora (qui2 6)
     in_class = np.array([True, True, True, False, False, False])

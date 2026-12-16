@@ -425,7 +425,8 @@ def _signed_chi2_terms(
 
     Como no ``new.build.prof`` do IRaMuTeQ 0.8a7, entra toda forma com
     qui-quadrado a partir do limiar, inclusive a ausente da classe, que vai ao
-    antiperfil com sinal ``-``. A ordem é de qui-quadrado decrescente, e o
+    antiperfil com sinal ``-``. A forma que não aparece em nenhuma UCE da
+    população fica fora. A ordem é de qui-quadrado decrescente, e o
     empate mantém a ordem das colunas.
 
     Args:
@@ -461,7 +462,8 @@ def _signed_chi2_terms(
     ])
     out: list[CharacteristicTerm] = []
     for j, form in enumerate(forms):
-        if chi2[j] >= threshold:
+        # a + b > 0: a forma sem UCE na população fica fora com qualquer limiar
+        if chi2[j] >= threshold and a[j] + b[j] > 0:
             sign = "+" if a[j] >= expected_present[j] else "-"
             out.append(
                 CharacteristicTerm(
