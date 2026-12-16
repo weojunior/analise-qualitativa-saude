@@ -113,6 +113,8 @@ CASOS = (
                      r"semente_\d+"),
                 )),
     CasoFixture("simi_janela_reference.R", "similitude", r"janela_n.+\.csv"),
+    CasoFixture("simi_arvore_reference.R", "similitude", r"arv_.+_arestas\.csv",
+                pacotes=("igraph",)),
 )
 
 #: Scripts de ``r/`` que ficam fora da regeneração, com o motivo.
