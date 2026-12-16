@@ -472,9 +472,7 @@ e o `report.html` mostra uma tabela curta na seção 1, sem as listas de formas.
   podem trazer nome de pessoa que escapou da anonimização.
 - No `tamanho_minimo`, a forma curta fora do dicionário entra só na contagem
   `fora_do_dicionario`. O filtro de tamanho vem antes do de forma desconhecida,
-  e um nome curto ("zé", "ana") com `--min-token-len 4` cairia na lista. O
-  brief do B4-5 pedia todas as formas do motivo, e a lista mudou por LGPD na
-  revisão 1.
+  e um nome curto ("zé", "ana") com `--min-token-len 4` cairia na lista.
 - Nenhum contexto, nenhum trecho de UCE e nenhum caminho de pasta. As listas
   trazem formas isoladas, que já são vocabulário do corpus. O arquivo fica na
   pasta de saída, fora do Git, como as demais saídas (RN-10).
@@ -494,9 +492,12 @@ base em todos os tokens do `corpus_synth` e dos léxicos de teste
 base. Um teste injeta uma marca única num marcador e numa forma fora do
 dicionário, e outro um nome curto fora do dicionário com `--min-token-len 4`,
 e conferem que eles não aparecem no JSON, no `report.html` nem no console. O
-console da preparação e o `logs/preparacao.log` do `run_all` são comparados
-inteiros com os da base mais a linha do caminho, de modo que imprimir a lista
-ou o JSON derruba o teste.
+stdout da preparação e o do `logs/preparacao.log` do `run_all` são comparados
+inteiros com os da base mais a linha do caminho. O stderr dos dois é procurado,
+e não comparado, porque aviso de biblioteca muda de uma máquina para outra: o
+teste busca uma marca única que a stopword leva à lista, a chave
+`mais_frequentes` e as formas das listas com 4 letras ou mais. Imprimir a lista
+ou o JSON no stdout ou no stderr derruba o teste.
 
 ## Estado ativo ou suplementar pelo lema (Parte 1)
 
