@@ -1,3 +1,4 @@
+# Requisitos: RN-30, RN-10, RN-11
 """Testes da auditoria da preparação (``labiialex_pipeline/auditoria_preparo.py``).
 
 O corpus inventado ``CORPUS_A_MAO`` tem um token de cada motivo, sinônimos e
@@ -168,7 +169,7 @@ def _ucis_synth(processor: Preprocessor) -> list[Uci]:
 
 
 def test_auditar_preparo_matches_the_hand_counted_corpus() -> None:
-    """Cada motivo, sinônimo e expressão do corpus inventado bate com a mão."""
+    """RN-30 Cada motivo, sinônimo e expressão do corpus inventado bate com a mão."""
     # Arrange
     processor = _processador_a_mao()
     ucis = _ucis_a_mao()
@@ -183,7 +184,7 @@ def test_auditar_preparo_matches_the_hand_counted_corpus() -> None:
 
 @pytest.mark.parametrize("nome", sorted(CONFIGS_SYNTH))
 def test_auditar_preparo_motives_plus_active_add_up_to_the_total(nome: str) -> None:
-    """A soma das ocorrências por motivo mais as ativas é o total de tokens."""
+    """RN-30 A soma das ocorrências por motivo mais as ativas é o total de tokens."""
     # Arrange
     processor = _processador_synth(nome)
     ucis = _ucis_synth(processor)
@@ -203,7 +204,7 @@ def test_auditar_preparo_motives_plus_active_add_up_to_the_total(nome: str) -> N
 
 
 def test_auditar_preparo_counts_each_motive_on_the_synth_corpus() -> None:
-    """No corpus_synth com o config_med há stopword e nenhum outro motivo."""
+    """RN-30 No corpus_synth com o config_med há stopword e nenhum outro motivo."""
     # Arrange
     processor = _processador_synth("config_med")
     ucis = _ucis_synth(processor)
@@ -221,7 +222,7 @@ def test_auditar_preparo_counts_each_motive_on_the_synth_corpus() -> None:
 
 
 def test_auditar_preparo_counts_the_study_expressions_on_the_synth_corpus() -> None:
-    """As expressões do estudo fundidas no synth são contadas como do usuário."""
+    """RN-30 As expressões do estudo no synth contam como do usuário."""
     # Arrange
     processor = _processador_synth("filtros")
     ucis = _ucis_synth(processor)
@@ -240,7 +241,7 @@ def test_auditar_preparo_counts_the_study_expressions_on_the_synth_corpus() -> N
 
 
 def test_contar_motivos_counts_surface_forms_not_lemmas() -> None:
-    """Formas distintas de um motivo são as de superfície, sem o lema."""
+    """RN-30 Formas distintas de um motivo são as de superfície, sem o lema."""
     # Arrange
     processor = Preprocessor(
         Lexique(dict(FORMAS_A_MAO), dict(CHAVES_A_MAO), {}),
@@ -255,7 +256,7 @@ def test_contar_motivos_counts_surface_forms_not_lemmas() -> None:
 
 
 def test_contar_sinonimos_counts_only_active_tokens() -> None:
-    """Sinônimo que leva a uma stopword conta como stopword, não como sinônimo."""
+    """RN-30 Sinônimo que leva a uma stopword conta só como stopword."""
     # Arrange
     processor = Preprocessor(
         Lexique(dict(FORMAS_A_MAO), dict(CHAVES_A_MAO), {}),
@@ -278,7 +279,7 @@ def test_contar_sinonimos_counts_only_active_tokens() -> None:
 
 
 def test_ordenar_contagens_ignores_the_input_order() -> None:
-    """A ordem não depende da ordem em que as contagens chegam."""
+    """RN-30 A ordem não depende da ordem em que as contagens chegam."""
     # Arrange
     pares = [("b", 2), ("a", 2), ("c", 3), ("d", 1), ("e", 2)]
     esperado = [("c", 3), ("a", 2), ("b", 2), ("e", 2), ("d", 1)]
@@ -291,7 +292,7 @@ def test_ordenar_contagens_ignores_the_input_order() -> None:
 
 
 def test_ordenar_contagens_breaks_ties_by_the_nfc_form() -> None:
-    """No empate, a forma em NFD fica onde fica a sua NFC (é depois de f)."""
+    """RN-30 No empate, a forma em NFD fica onde fica a sua NFC (é depois de f)."""
     # Arrange
     nfd = unicodedata.normalize("NFD", "é")
     contagens = {nfd: 1, "f": 1}
@@ -305,7 +306,7 @@ def test_ordenar_contagens_breaks_ties_by_the_nfc_form() -> None:
 
 
 def test_auditar_preparo_cuts_each_list_at_n_itens() -> None:
-    """Cada lista traz no máximo N_ITENS_AUDITORIA formas, as de maior contagem."""
+    """RN-30 Cada lista traz as N_ITENS_AUDITORIA formas de maior contagem."""
     # Arrange
     formas = [f"forma{chr(ord('a') + i)}" for i in range(N_ITENS_AUDITORIA + 5)]
     texto = " ".join(f for i, f in enumerate(formas) for _ in range(i + 1))
@@ -325,7 +326,7 @@ def test_auditar_preparo_cuts_each_list_at_n_itens() -> None:
 
 
 def test_auditar_preparo_breaks_synonym_ties_by_the_variant() -> None:
-    """Pares com a mesma contagem saem pela variante em NFC."""
+    """RN-30 Pares com a mesma contagem saem pela variante em NFC."""
     # Arrange
     processor = Preprocessor(Lexique({}, {"nom": 1}, {}), PreprocessConfig(
         synonyms={"zeta": "um", "alfa": "dois", "beta": "tres"}))
@@ -345,7 +346,7 @@ def test_auditar_preparo_breaks_synonym_ties_by_the_variant() -> None:
 
 @pytest.mark.parametrize("nome", sorted(CONFIGS_SYNTH))
 def test_par_do_sinonimo_agrees_with_preprocessor_lemma(nome: str) -> None:
-    """A regra copiada do ``lemma`` dá o mesmo canônico em todo token."""
+    """RN-30 A regra copiada do ``lemma`` dá o mesmo canônico em todo token."""
     # Arrange
     processor = _processador_synth(nome)
     ucis = _ucis_synth(processor)
@@ -383,7 +384,7 @@ def test_par_do_sinonimo_agrees_with_preprocessor_lemma(nome: str) -> None:
 def test_par_do_sinonimo_follows_the_lemma_order(
     synonyms: dict[str, str], token: str, esperado: tuple[str, str] | None,
 ) -> None:
-    """Primeiro o lema do dicionário, depois o token, como no ``lemma``."""
+    """RN-30 Primeiro o lema do dicionário, depois o token, como no ``lemma``."""
     # Arrange
     processor = Preprocessor(Lexique(dict(FORMAS_A_MAO), dict(CHAVES_A_MAO), {}),
                              PreprocessConfig(synonyms=synonyms))
@@ -393,7 +394,7 @@ def test_par_do_sinonimo_follows_the_lemma_order(
 
 
 def test_contar_expressoes_raises_without_the_document_name() -> None:
-    """Tokens das UCEs que não batem param a auditoria, sem o nome do documento."""
+    """RN-30 Tokens que não batem param a auditoria, sem o nome do documento."""
     # Arrange
     processor = _processador_a_mao()
     ucis = _segmentar([Uci("paciente_joao", {}, "criança comeu"),
@@ -407,7 +408,7 @@ def test_contar_expressoes_raises_without_the_document_name() -> None:
 
 
 def test_contar_motivos_raises_without_the_uce_id_for_another_processor() -> None:
-    """Pré-processador diferente do da segmentação para, com a posição da UCE."""
+    """RN-30 Outro pré-processador para a auditoria, com a posição da UCE."""
     # Arrange
     ucis = _segmentar([Uci("paciente_joao", {}, "criança comeu")],
                       _processador_a_mao())
@@ -424,7 +425,7 @@ def test_contar_motivos_raises_without_the_uce_id_for_another_processor() -> Non
 
 
 def test_auditar_preparo_lists_no_form_for_anon_and_unknown() -> None:
-    """Marcador e forma desconhecida entram só em contagens."""
+    """RN-30 Marcador e forma desconhecida entram só em contagens."""
     # Arrange
     processor = _processador_a_mao()
     marca = "zqxmarcaunica"
@@ -454,7 +455,7 @@ def _numeros(valor: object) -> list[object]:
 
 
 def test_auditoria_em_json_is_deterministic_and_has_only_integers() -> None:
-    """Duas chamadas dão o mesmo texto, sem número com casa decimal."""
+    """RN-30 Duas chamadas dão o mesmo texto, sem número com casa decimal."""
     # Arrange
     processor = _processador_a_mao()
     ucis = _ucis_a_mao()
@@ -473,7 +474,7 @@ def test_auditoria_em_json_is_deterministic_and_has_only_integers() -> None:
 
 
 def test_nome_do_arquivo_da_auditoria() -> None:
-    """O arquivo tem nome fixo na raiz da preparação."""
+    """RN-30 O arquivo tem nome fixo na raiz da preparação."""
     # Assert
     assert auditoria_preparo.NOME_ARQUIVO_AUDITORIA == "auditoria_preparo.json"
     assert N_ITENS_AUDITORIA == 20

@@ -1,4 +1,4 @@
-# Requisitos: RN-11, RNF-08, RN-15
+# Requisitos: RN-11, RNF-08, RN-15, RN-30
 """Testes de caracterização do pré-processamento configurável.
 
 O léxico é sintético e fica em memória, porque os dicionários do IRaMuTeQ não
@@ -970,7 +970,7 @@ def _pular_sem_o_dicionario_da_base(caso: dict, dados: dict) -> None:
 
 @pytest.mark.parametrize("nome", [c["nome"] for c in _casos_da_base()["casos"]])
 def test_is_active_matches_the_frozen_base_on_every_token(nome: str) -> None:
-    """O is_active dá o mesmo estado que o código da base em cada token."""
+    """RN-30 O is_active dá o mesmo estado que o código da base em cada token."""
     # Arrange
     dados = _casos_da_base()
     caso = next(c for c in dados["casos"] if c["nome"] == nome)
@@ -991,7 +991,7 @@ def test_is_active_matches_the_frozen_base_on_every_token(nome: str) -> None:
 
 
 def test_motivos_inativos_follow_the_cascade_order() -> None:
-    """Os motivos vêm na ordem da cascata do is_active, com nomes fixos."""
+    """RN-30 Os motivos vêm na ordem da cascata do is_active, com nomes fixos."""
     # Assert
     assert MOTIVOS_INATIVOS == (
         MOTIVO_ANON, MOTIVO_TAMANHO_MINIMO, MOTIVO_STOPWORD, MOTIVO_ADVERBIO,
@@ -1034,7 +1034,7 @@ def test_motivos_inativos_follow_the_cascade_order() -> None:
 def test_motivo_inativo_names_the_filter_that_drops_the_token(
     lexique: Lexique, config: dict, token: str, expected: str | None,
 ) -> None:
-    """Cada filtro da cascata tem o seu motivo, e o token ativo não tem."""
+    """RN-30 Cada filtro da cascata tem o seu motivo, e o token ativo não tem."""
     # Arrange
     processor = Preprocessor(lexique, PreprocessConfig(**config))
 
@@ -1069,7 +1069,7 @@ def test_motivo_inativo_names_the_filter_that_drops_the_token(
 def test_motivo_inativo_returns_the_first_filter_of_the_cascade(
     lexique: Lexique, config: dict, token: str, expected: str,
 ) -> None:
-    """Token que cai em mais de um filtro leva o motivo do primeiro."""
+    """RN-30 Token que cai em mais de um filtro leva o motivo do primeiro."""
     # Arrange
     processor = Preprocessor(lexique, PreprocessConfig(**config))
 
@@ -1102,7 +1102,7 @@ def test_motivo_inativo_marks_the_lemma_state_as_supplementary(
     lemma_lexique: Lexique, states: dict[str, bool] | None, config: dict,
     token: str, expected: str | None,
 ) -> None:
-    """RN-11 O estado do lema não ativo vem por último, como suplementar."""
+    """RN-11 RN-30 O estado do lema não ativo vem por último, como suplementar."""
     # Arrange
     processor = _with_states(lemma_lexique, states, **config)
 
@@ -1117,7 +1117,7 @@ def test_motivo_inativo_marks_the_lemma_state_as_supplementary(
 def test_motivo_inativo_agrees_with_is_active_on_every_frozen_token(
     nome: str,
 ) -> None:
-    """Sem motivo é ativo, com motivo é inativo, em todo token da lista."""
+    """RN-30 Sem motivo é ativo, com motivo é inativo, em todo token da lista."""
     # Arrange
     dados = _casos_da_base()
     caso = next(c for c in dados["casos"] if c["nome"] == nome)

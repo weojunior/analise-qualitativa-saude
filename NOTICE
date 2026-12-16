@@ -76,5 +76,13 @@ posição, a ordem e o formato da saída são próprios. A pontuação IS, as li
 de verbos e de sufixos e o arquivo de contextos com trechos do texto do 1.20.1
 não são reproduzidos.
 
+Auditoria da preparação
+O labiialex_pipeline/auditoria_preparo.py parte da ideia de registrar a
+preparação do corpus de src/importers/corpus_preparation_audit.py do labiia_lex
+1.20.1 (Prof. Rafael Cardoso Sampaio e equipe, GNU GPL v3). O código não é
+copiado: a contagem por motivo da cascata do pré-processamento, os sinônimos,
+as expressões e o formato do arquivo são próprios, e os arquivos de contextos
+com trechos do texto do 1.20.1 não são reproduzidos.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

@@ -1,4 +1,4 @@
-# Requisitos: RNF-06, RN-10, RN-11, RNF-07, RNF-08
+# Requisitos: RNF-06, RN-10, RN-11, RNF-07, RNF-08, RN-30
 """Testes do run_prepare.py: as saídas, o prepared.json e o manifesto.
 
 Usa o dicionário e o corpus sintéticos de ``tests/fixtures/lema``, copiados
@@ -221,7 +221,7 @@ def _trocar_raiz(valor: object, raizes: list[str]) -> object:
 def test_run_prepare_keeps_the_base_outputs_byte_for_byte(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rodada: str,
 ) -> None:
-    """A matriz, o prepared.json e o manifesto ficam iguais aos da base."""
+    """RN-30 A matriz, o prepared.json e o manifesto ficam iguais aos da base."""
     # Arrange
     base = _json(SAIDAS_BASE)[rodada]
     shutil.copytree(CORPUS_SYNTH.parent / "config_med", tmp_path / "config_med")
@@ -255,7 +255,7 @@ MARCA_LGPD: str = "zqxmarcaunica"
 def test_run_prepare_grava_a_auditoria_que_bate_com_o_diagnostico(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Total, ativos, UCEs e formas retidas são os do diagnóstico e da matriz."""
+    """RN-30 Total, ativos, UCEs e formas batem com o diagnóstico e a matriz."""
     # Arrange
     shutil.copytree(CORPUS_SYNTH.parent / "config_med", tmp_path / "config_med")
     config = tmp_path / "config_med"
@@ -302,7 +302,7 @@ def test_run_prepare_nao_poe_a_marca_na_auditoria_no_relatorio_nem_no_console(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], opcoes: tuple[str, ...],
 ) -> None:
-    """A marca do marcador e da forma desconhecida fica fora da auditoria."""
+    """RN-30 A marca do marcador e da forma desconhecida fica fora da auditoria."""
     # Arrange
     corpus = _corpus_com_a_marca(tmp_path)
 
@@ -331,7 +331,7 @@ def test_run_prepare_mostra_so_o_caminho_da_auditoria_no_console(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """O console ganha uma linha com o caminho do arquivo e nada da contagem."""
+    """RN-30 O console ganha uma linha com o caminho do arquivo e nada da contagem."""
     # Act
     saida = _rodar(tmp_path, monkeypatch)
 

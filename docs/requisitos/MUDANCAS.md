@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.19, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-5: auditoria da preparação.
+Criados: RN-30 (auditoria da preparação). Alterados: nenhum. Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_prepare.py` calcula a auditoria logo depois da matriz e grava o `auditoria_preparo.json`. O `run_all.py` não muda, e a rodada ganha o arquivo e as linhas do relatório.
+- Estados: nenhum.
+- Telas: o console da preparação ganha uma linha com o caminho do arquivo (o `logs/preparacao.log` do `run_all` também). O `report.html` ganha, na seção 1, a tabela "Auditoria da preparação" com tokens no total e ativos, ocorrências e formas por motivo e sinônimos e expressões no total.
+- Dados: arquivo novo `auditoria_preparo.json` na raiz da saída, só com contagens e formas isoladas (nenhuma forma de marcador nem de forma desconhecida), fora do Git. O `dtm.csv`, o `forms.csv`, o `prepared.json` (inclusive o `outputs`) e os manifestos ficam com os mesmos bytes, fora a data, no `corpus_synth` com e sem o `config_med`.
+- Testes: `tests/test_auditoria_preparo.py` cobre RN-30 (corpus inventado com o resultado escrito à mão, soma por motivo no `corpus_synth` com quatro configurações, ordem com a entrada embaralhada e em NFD, corte em 20, regra do sinônimo contra o `Preprocessor.lemma`, erros sem o nome do documento nem o id da UCE, só contagens para `anon` e `desconhecida`). `tests/test_preprocess.py` cobre o `motivo_inativo` (cada filtro, a ordem da cascata, o estado do lema) e a igualdade do `is_active` com a lista congelada da base `c6b3504` em `tests/fixtures/auditoria_preparo`. `tests/test_run_prepare.py` confere os bytes da base, a auditoria contra o diagnóstico e a matriz, o console e a marca única fora do JSON, do relatório e do console. `tests/test_report.py` cobre a tabela.
+- IA: nenhum.
+- Requisitos vizinhos: RN-11 (a cascata do `is_active` não muda de ordem nem de resultado, e o motivo `suplementar` é o estado do lema). RN-10 (o arquivo fica na pasta de saída e não traz texto nem forma de marcador). RNF-06 (o manifesto da preparação não muda). RNF-01 (sem sorteio e sem data no arquivo, os bytes se repetem).
+Diagramas refeitos: arquitetura (`auditoria_preparo.py` com RN-30, chamado pelo `run_prepare.py`).
+
 ## v1.18, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-4: candidatos a expressão multipalavra.
 Criados: RN-29 (candidatos a expressão multipalavra). Alterados: nenhum. Substituídos: nenhum.

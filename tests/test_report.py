@@ -1,5 +1,5 @@
 # Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18, RN-19, RN-20, RN-21,
-# RN-22, RN-23, RN-26
+# RN-22, RN-23, RN-26, RN-30
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -1260,7 +1260,7 @@ def _secao_da_auditoria(out_dir: Path, auditoria: dict) -> str:
 
 
 def test_build_report_shows_the_preparation_audit_table(tmp_path: Path) -> None:
-    """A tabela traz o total, os ativos, cada motivo, sinônimos e expressões."""
+    """RN-30 A tabela traz o total, os ativos, cada motivo, sinônimos e expressões."""
     # Arrange
     ocorrencias = {"anon": 3, "tamanho_minimo": 0, "stopword": 1442,
                    "adverbio": 0, "desconhecida": 2, "suplementar": 516}
@@ -1287,7 +1287,7 @@ def test_build_report_shows_the_preparation_audit_table(tmp_path: Path) -> None:
 
 
 def test_build_report_audit_table_has_no_listed_form(tmp_path: Path) -> None:
-    """As listas de formas do arquivo não vão ao relatório."""
+    """RN-30 As listas de formas do arquivo não vão ao relatório."""
     # Arrange
     ocorrencias = dict.fromkeys(
         ("anon", "tamanho_minimo", "stopword", "adverbio", "desconhecida",
@@ -1302,7 +1302,7 @@ def test_build_report_audit_table_has_no_listed_form(tmp_path: Path) -> None:
 
 
 def test_build_report_without_audit_file_omits_the_table(tmp_path: Path) -> None:
-    """Preparação de versão anterior, sem o arquivo, não ganha a tabela."""
+    """RN-30 Preparação de versão anterior, sem o arquivo, não ganha a tabela."""
     # Arrange
     (tmp_path / "prepared_diagnostics.json").write_text(
         json.dumps({"n_uce": 71}), encoding="utf-8")

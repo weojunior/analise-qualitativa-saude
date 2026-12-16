@@ -298,6 +298,9 @@ Na preparação (`run_prepare.py`):
 - Imprime um **diagnóstico** (nº de UCEs, % de formas ativas, hapax, % retido,
   mediana de formas retidas por UCE) com sugestões de parâmetros, e salva
   `prepared_diagnostics.json` e `uce_sizes.png`.
+- Grava a auditoria da preparação em `auditoria_preparo.json`: quantos tokens
+  ficaram fora da matriz e por quê, sinônimos aplicados e expressões fundidas
+  (ver "Auditoria da preparação (Parte 1)").
 - Exporta os textos das UCEs (`uce_texts.csv`) para os segmentos típicos.
 
 Na CHD (`run_chd.py`):
@@ -414,6 +417,72 @@ cada UCE, e a CHD tende a formar classes de 2 ou 3 UCEs ou a não dividir a
 raiz. O pipeline não fixa um limiar. No `corpus_synth` a mediana é 17 sem
 lista de stopwords e 12 com `config_med/stopwords.txt`. A leitura está no
 passo 2 do `ROTEIRO.md`.
+
+## Auditoria da preparação (Parte 1)
+
+O `run_prepare.py` grava o `auditoria_preparo.json` na raiz da saída, ao lado
+do `prepared_diagnostics.json`. O arquivo diz o que a preparação tirou da
+análise e por quê, para conferir as stopwords, os sinônimos e as expressões
+antes da CHD. É definição própria do projeto: o IRaMuTeQ 0.8a7 não registra o
+que a limpeza tirou, e o labiia_lex 1.20.1 registra só as decisões de expressão
+e de entidade (crédito no `NOTICE`). O console mostra só o caminho do arquivo,
+e o `report.html` mostra uma tabela curta na seção 1, sem as listas de formas.
+
+### O que o arquivo traz
+
+- `tokens`: o total de tokens das UCEs (os `Uce.tokens`, com as expressões já
+  fundidas) e os ativos.
+- `motivos`: para cada motivo de ficar fora da matriz, as ocorrências e as
+  formas distintas. O motivo é o primeiro filtro do `Preprocessor` que tira o
+  token, na ordem do `is_active`: `anon` (marcador de anonimização),
+  `tamanho_minimo` (`--min-token-len`), `stopword` (pela forma, pelo lema ou
+  pelo canônico do sinônimo), `adverbio` (`--no-adverbs`), `desconhecida`
+  (`--unknown-supplementary`) e `suplementar` (estado do lema não ativo, que
+  inclui a classe fora do `key.cfg`, ver "Estado ativo ou suplementar pelo
+  lema (Parte 1)"). A expressão do usuário é sempre ativa e não tem motivo. A
+  soma das ocorrências dos motivos mais as ativas é o total.
+- `abaixo_do_min_freq`: formas ativas (lemas, depois dos sinônimos) com
+  frequência abaixo do `--min-freq`, em formas e ocorrências.
+- `uces`: o total de UCEs e as que ficaram sem forma retida, que a matriz
+  descarta.
+- `sinonimos`: as ocorrências substituídas entre os tokens ativos e os pares
+  variante e canônico distintos. A variante é a chave do arquivo de sinônimos
+  que casou: o lema do dicionário, se ele está no arquivo, senão o próprio
+  token, como no `Preprocessor.lemma`. O token que o sinônimo leva a uma
+  stopword conta em `stopword`, não aqui.
+- `expressoes`: as ocorrências fundidas no total e, separadas por origem, as do
+  usuário (`--expressions`) e as do léxico (`expression_pt.txt`), com as
+  formas distintas. A conta refaz a fusão sobre o texto de cada documento,
+  pelas mesmas unidades da segmentação, e para com erro se os tokens não forem
+  os das UCEs.
+- `mais_frequentes`: as 20 formas de maior contagem (`itens_por_lista`) dos
+  motivos `tamanho_minimo`, `stopword`, `adverbio` e `suplementar`, das
+  expressões de cada origem e dos pares de sinônimo. Empate pela forma (ou
+  pela variante) em ordem de ponto de código depois da NFC.
+
+### O que o arquivo não traz (LGPD)
+
+- Para `anon` e `desconhecida`, só as contagens. As formas ficam de fora porque
+  podem trazer nome de pessoa que escapou da anonimização.
+- Nenhum contexto, nenhum trecho de UCE e nenhum caminho de pasta. As listas
+  trazem formas isoladas, que já são vocabulário do corpus. O arquivo fica na
+  pasta de saída, fora do Git, como as demais saídas (RN-10).
+- O arquivo não entra no `prepared.json` (o `outputs` não muda) nem no
+  `manifesto_prepare.json`. A matriz, o `forms.csv`, o `prepared.json` e os
+  manifestos ficam com os mesmos bytes de antes, fora a data.
+
+### Conferência
+
+`tests/test_auditoria_preparo.py` confere um corpus inventado com o resultado
+escrito à mão (um token de cada motivo, sinônimos e expressões das duas
+origens), a soma por motivo no `corpus_synth` com quatro configurações, a
+ordem com a entrada embaralhada e com a forma em NFD e a regra do sinônimo
+contra o `Preprocessor.lemma`. O `is_active` da ponta é igual ao do código da
+base em todos os tokens do `corpus_synth` e dos léxicos de teste
+(`tests/fixtures/auditoria_preparo`), e a preparação grava os mesmos bytes da
+base. Um teste injeta uma marca única num marcador e numa forma fora do
+dicionário e confere que ela não aparece no JSON, no `report.html` nem no
+console.
 
 ## Estado ativo ou suplementar pelo lema (Parte 1)
 
@@ -1731,6 +1800,9 @@ prefixo que não está no léxico (parâmetro `--anon-prefix`, padrão `anon`).
 Palavras do léxico como "anonimato" continuam na análise, então nenhuma delas
 serve de marcador.
 
+O `auditoria_preparo.json` conta os marcadores que a preparação tirou (motivo
+`anon`) sem listar nenhum deles (ver "Auditoria da preparação (Parte 1)").
+
 ## Cobertura das funcionalidades
 
 Reinert (CHD+AFC), especificidades, similitude/coocorrência, rede tipo Gephi
@@ -1824,6 +1896,11 @@ fora do CI, porque os Rscripts não são redistribuídos.
 Os testes dos leitores de .odt, .xlsx e .pdf precisam do `odfpy`, do
 `openpyxl` e do `pdfminer.six`. O `testes.yml` instala os três, e no Mac eles
 aparecem como pulados quando o pacote falta.
+
+Os três casos do dicionário real na lista congelada do `is_active`
+(`tests/fixtures/auditoria_preparo`) precisam da variável `LABIIALEX_DICT` e do
+dicionário com o SHA-256 registrado no fixture. No CI, os seis testes desses
+casos aparecem como pulados.
 
 ## Correções aplicadas em relação ao código original
 
