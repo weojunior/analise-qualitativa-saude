@@ -1137,6 +1137,36 @@ def _ocorrencias_das_partes(
             {f: int(n) for f, n in zip(formas, soma_referencia)})
 
 
+def _outro_alvo_no_mesmo_nome(
+    prepared: Path, nome: str, args: argparse.Namespace,
+) -> bool:
+    """Se o manifesto já gravado com este nome é de outro alvo.
+
+    Alvos diferentes podem dar o mesmo nome seguro (``F`` e ``f``,
+    ``família`` e ``familia``), e a chamada nova regrava o CSV e o manifesto.
+
+    Args:
+        prepared: pasta preparada.
+        nome: nome do CSV e do manifesto, sem a extensão.
+        args: argumentos da chamada, com o alvo em NFC.
+
+    Returns:
+        True quando o manifesto existe, é legível e traz outra classe,
+        variável ou valor. Manifesto ausente ou ilegível dá False.
+    """
+    caminho = prepared / manifesto.caminho_relativo_manifesto("extras", nome)
+    try:
+        anterior = json.loads(caminho.read_text(encoding="utf-8"))["parametros"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+    def _texto(valor: object) -> object:
+        return _nfc(valor) if isinstance(valor, str) else valor
+
+    return any(_texto(anterior.get(opcao)) != getattr(args, opcao)
+               for opcao in ("classe", "variavel", "valor"))
+
+
 def do_keyness(prepared: Path, out_dir: Path, args: argparse.Namespace) -> list[str]:
     """Grava o keyness do alvo contra a referência (o resto da matriz).
 
@@ -1176,6 +1206,9 @@ def do_keyness(prepared: Path, out_dir: Path, args: argparse.Namespace) -> list[
         prepared, formas, alvo, referencia)
     resultado = keyness.calcular_keyness(
         n_alvo, n_referencia, args.medida, args.correcao, args.min_freq)
+    if _outro_alvo_no_mesmo_nome(prepared, nome, args):
+        avisos.append(f"o extras/{nome}.csv e o manifesto dele eram de outro "
+                      "alvo com o mesmo nome de arquivo e foram regravados.")
     out_dir.mkdir(parents=True, exist_ok=True)
     caminho = out_dir / f"{nome}.csv"
     caminho.write_text(keyness.texto_do_csv(resultado), encoding="utf-8",

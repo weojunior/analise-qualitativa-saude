@@ -3008,6 +3008,35 @@ def test_main_keyness_nfd_value_gives_the_same_bytes(
     assert len(nfc.splitlines()) > 1
 
 
+def test_main_keyness_warns_when_another_target_had_the_same_file(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-33 F e f dão o mesmo keyness_tema_f.csv: a segunda chamada avisa."""
+    # Arrange
+    trocas = {"familia": "F", "alimentacao": "f"}
+    _reescrever_tabela(preparada / "uce_meta.csv", lambda linha: True,
+                       lambda linha: {**linha, "tema": trocas.get(
+                           linha["tema"], linha["tema"])})
+    rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+          "--variavel", "tema", "--valor", "F")
+    capsys.readouterr()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--variavel", "tema", "--valor", "f")
+    segunda = capsys.readouterr().out
+    rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+          "--variavel", "tema", "--valor", "f")
+    terceira = capsys.readouterr().out
+
+    # Assert
+    aviso = "eram de outro alvo com o mesmo nome de arquivo"
+    assert code == 0
+    assert aviso in segunda
+    assert aviso not in terceira
+
+
 def test_main_keyness_manifest_keeps_variable_and_value_in_nfc(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
