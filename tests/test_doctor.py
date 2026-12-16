@@ -33,9 +33,12 @@ RSCRIPT = "/usr/local/bin/Rscript"
 SUBPROCESS_TIMEOUT_S = 120
 #: Scripts R que só regeneram fixture e nenhuma etapa do pipeline roda. O
 #: pacote que o dos índices carrega (proxy) não é dependência do run_all.py. O
-#: do edge betweenness carrega só o igraph, que a similitude já usa.
+#: do edge betweenness carrega só o igraph, que a similitude já usa. O do
+#: keyness carrega o quanteda e o quanteda.textstats, que o pipeline não chama
+#: (o keyness é reescrito em Python e conferido contra o fixture).
 FIXTURE_ONLY_R_SCRIPTS = frozenset({"simi_indices_reference.R",
-                                    "simi_edge_betweenness_reference.R"})
+                                    "simi_edge_betweenness_reference.R",
+                                    "keyness_reference.R"})
 
 
 def _all_r_packages(version: str | None = "1.0") -> dict[str, str | None]:
