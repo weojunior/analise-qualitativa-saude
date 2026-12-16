@@ -35,6 +35,7 @@ import csv
 import json
 import sys
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -82,6 +83,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
     ChdError,
     ConfigError,
     CorpusImportError,
+    MatrixError,
     NgramaError,
     PipelineError,
 )
@@ -551,20 +553,27 @@ def _ler_matriz(
     Raises:
         CorpusImportError: sem o ``dtm.csv`` ou com célula que não é
             inteiro.
+        MatrixError: com a mesma forma em mais de uma coluna.
     """
     caminho = prepared / "dtm.csv"
     if not caminho.is_file():
         raise CorpusImportError(
             f"{analise} requer{'em' if analise.endswith('s') else ''} a "
             f"preparação: falta {caminho}")
+    # sem cabeçalho no pandas: a coluna repetida não vira "a.1"
     frame = pd.read_csv(caminho, sep=";", dtype=str, encoding="utf-8",
-                        keep_default_na=False)
+                        header=None, keep_default_na=False)
+    formas = list(frame.iloc[0, 1:])
+    repetidas = sorted(forma for forma, n in Counter(formas).items() if n > 1)
+    if repetidas:
+        raise MatrixError(f"{caminho} tem a mesma forma em mais de uma "
+                          f"coluna: {', '.join(repetidas)}")
     try:
-        matriz = frame.iloc[:, 1:].to_numpy(dtype=int)
+        matriz = frame.iloc[1:, 1:].to_numpy(dtype=int)
     except (TypeError, ValueError) as erro:
         raise CorpusImportError(
             f"{caminho} tem célula que não é número inteiro") from erro
-    return matriz, list(frame.columns[1:])
+    return matriz, formas
 
 
 def _resolver_focos(

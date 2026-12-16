@@ -3791,3 +3791,35 @@ def test_main_ppmi_form_without_cooccurrence_warns_and_stays_out(
     assert "não coocorrem" not in sem_aviso
     assert (">>> AVISO: 1 formas não coocorrem com nenhuma outra"
             in capsys.readouterr().out)
+
+
+def test_main_ppmi_dtm_with_the_same_column_twice_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-34 Coluna repetida no dtm.csv para, sem o renome do pandas (a.1)."""
+    # Arrange
+    linhas = _ler_dtm(preparada)
+    _regravar_dtm(preparada, [[*linha, linha[1]] for linha in linhas])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert linhas[0][1] in erro
+    assert _nada_do_ppmi_gravado(preparada)
+
+
+def test_ler_matriz_keeps_the_header_as_written(preparada: Path) -> None:
+    """RN-28 As formas saem como no cabeçalho, sem sufixo de coluna repetida."""
+    # Arrange
+    linhas = _ler_dtm(preparada)
+
+    # Act
+    _, formas = run_extras._ler_matriz(preparada)
+
+    # Assert
+    assert formas == linhas[0][1:]
