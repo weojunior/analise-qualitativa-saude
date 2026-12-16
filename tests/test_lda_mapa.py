@@ -170,15 +170,22 @@ def test_divergencia_js_cuts_zero_weight_at_eps_without_renormalizing() -> None:
 
 
 def test_divergencia_js_is_never_negative() -> None:
-    # Arrange: linhas quase iguais, em que o arredondamento pode dar -1e-17
-    p = np.array([0.1, 0.2, 0.7])
-    q = np.array([0.1, 0.2, 0.7000000000000001])
+    """RN-35 Linhas a 1 ulp: a soma sem corte daria -2,2e-17, e o JS fica 0."""
+    # Arrange: achadas por busca; só o 4.º peso difere, por 1 ulp
+    p = np.array([0.13139089030396614, 0.019954829182505313, 0.00804925015178311,
+                  0.3960769575916508, 0.44452807277009454])
+    q = p.copy()
+    q[3] = 0.39607695759165085
+    m = (p + q) / 2
+    sem_corte = 0.5 * float(np.sum(p * np.log(p / m))) + 0.5 * float(
+        np.sum(q * np.log(q / m)))
 
     # Act
     js = divergencia_js(p, q)
 
     # Assert
-    assert js >= 0.0
+    assert sem_corte < 0.0
+    assert js == 0.0
 
 
 @pytest.mark.parametrize("semente", SEMENTES)
@@ -302,6 +309,23 @@ def test_pcoa_recovers_euclidean_points_up_to_sign_and_rotation() -> None:
     # Assert: as distâncias entre as coordenadas são as de entrada
     assert _distancias_de([tuple(c) for c in coords]) == pytest.approx(
         distancias, abs=1e-12)
+
+
+@pytest.mark.parametrize("semente", range(10))
+def test_pcoa_turns_the_largest_coordinate_of_each_axis_positive(
+    semente: int,
+) -> None:
+    """RN-35 O sinal do eigh é descartado: o pivô de cada eixo fica positivo."""
+    # Arrange: nas sementes 0, 2, 3 a 9 o eigh devolve um pivô negativo
+    pontos = np.random.default_rng(semente).random((5, 2))
+    distancias = _distancias_de([tuple(p) for p in pontos])
+
+    # Act
+    coords = pcoa(distancias)
+
+    # Assert
+    for eixo in range(2):
+        assert coords[int(np.argmax(np.abs(coords[:, eixo]))), eixo] > 0
 
 
 def test_pcoa_squares_the_distances_before_centering() -> None:
