@@ -1,7 +1,7 @@
-# Requisitos: RNF-08, RN-26
+# Requisitos: RNF-08, RN-26, RN-31
 """Testes do run_chd.py: Rscripts, referência R ausente, CHD sem divisão,
-seleção de classes do IRaMuTeQ, linha de UCEs classificadas e contagem do
-aviso de qui-quadrado frágil."""
+seleção de classes do IRaMuTeQ, linha de UCEs classificadas, contagem do
+aviso de qui-quadrado frágil e gravação do perfil oficial."""
 
 from __future__ import annotations
 
@@ -719,3 +719,116 @@ def test_main_fragile_warning_leaves_out_forms_absent_from_class(
     assert len(fragile) == 1
     assert fragile[0].startswith("2 formas características")
     assert fragile[0].endswith("Por classe: C1:1, C2:1")
+
+
+# --------------------------------------------- perfil oficial (chd/perfil_oficial.csv)
+#: Cabeçalho do ``chd/perfil_oficial.csv``.
+CABECALHO_PERFIL_OFICIAL = "classe;tipo;n_classe;n_total;percentual;qui2;forma;p_valor"
+
+
+def _linhas_esperadas_dois_blocos(
+    prepared: Path, perfil_a: list[str], perfil_b: list[str],
+) -> list[str]:
+    """Linhas do perfil oficial dos dois blocos, com o p-valor do qui2 12.
+
+    Em cada classe, as 2 formas do bloco dela têm qui2 +12 e as 2 do outro
+    bloco -12: todo o perfil empata, e a ordem é a das linhas de x.
+
+    Args:
+        prepared: pasta da rodada, de onde sai a classe de cada bloco.
+        perfil_a: formas do bloco de ``2024`` e ``_ctx``, na ordem esperada.
+        perfil_b: formas do bloco de ``dose`` e ``enjoo``, na ordem esperada.
+    """
+    from scipy.stats import chi2
+
+    classes = pd.read_csv(prepared / "chd" / "chd_classes.csv", sep=";")
+    classe_a = int(classes["classe_py"].iloc[0])
+    p_valor = repr(float(chi2.sf(12.0, 1)))
+    linhas = []
+    for classe in (1, 2):
+        dentro, fora = ((perfil_a, perfil_b) if classe == classe_a
+                        else (perfil_b, perfil_a))
+        linhas += [f"{classe};perfil;6;6;100;12;{f};{p_valor}" for f in dentro]
+        linhas += [f"{classe};antiperfil;0;6;0;-12;{f};{p_valor}" for f in fora]
+    return linhas
+
+
+def _rodar_dois_blocos(
+    monkeypatch: pytest.MonkeyPatch, prepared: Path, forms_csv: str | None,
+) -> int:
+    """Roda o main com 2 classes nos dois blocos e, se dado, um forms.csv."""
+    _write_dois_blocos(prepared)
+    if forms_csv is not None:
+        (prepared / "forms.csv").write_text(forms_csv, encoding="utf-8")
+    monkeypatch.setattr(run_chd, "run_r_reference", lambda *args: None)
+    monkeypatch.setattr(sys, "argv", [
+        "run_chd.py", "--prepared", str(prepared), "--n-classes", "2",
+    ])
+    return run_chd.main()
+
+
+def test_main_with_single_class_writes_perfil_oficial_header(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-31 sem divisão da CHD, o perfil oficial sai só com o cabeçalho."""
+    # Act
+    _run_main(monkeypatch, tmp_path, "--n-classes", "1")
+
+    # Assert
+    csv_path = tmp_path / "chd" / "perfil_oficial.csv"
+    assert csv_path.read_text(encoding="utf-8").splitlines() == [
+        CABECALHO_PERFIL_OFICIAL,
+    ]
+
+
+def test_main_writes_perfil_oficial_in_forms_csv_frequency_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-31 o empate segue a frequência de ocorrência do forms.csv."""
+    # Arrange: ordem oficial _ctx (9), enjoo (8), dose (7), 2024 (6)
+    forms_csv = ("forme;frequencia;n_uce\n2024;6;6\n_ctx;9;6\ndose;7;6\n"
+                 "enjoo;8;6\n")
+
+    # Act
+    code = _rodar_dois_blocos(monkeypatch, tmp_path, forms_csv)
+
+    # Assert
+    texto = (tmp_path / "chd" / "perfil_oficial.csv").read_text(encoding="utf-8")
+    assert code == 0
+    assert texto.splitlines() == [CABECALHO_PERFIL_OFICIAL] + (
+        _linhas_esperadas_dois_blocos(tmp_path, ["_ctx", "2024"],
+                                      ["enjoo", "dose"]))
+
+
+def test_main_without_forms_csv_orders_perfil_oficial_by_presence_and_warns(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-31 sem forms.csv, a ordem usa a presença por UCE, com aviso."""
+    # Act: todas as formas em 6 UCEs, e o empate vai pela forma decrescente
+    code = _rodar_dois_blocos(monkeypatch, tmp_path, None)
+
+    # Assert
+    texto = (tmp_path / "chd" / "perfil_oficial.csv").read_text(encoding="utf-8")
+    assert code == 0
+    assert texto.splitlines()[1:] == _linhas_esperadas_dois_blocos(
+        tmp_path, ["_ctx", "2024"], ["enjoo", "dose"])
+    assert "[aviso] forms.csv ausente" in capsys.readouterr().out
+
+
+def test_main_with_form_missing_from_forms_csv_stops_with_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-31 forma da matriz sem frequência no forms.csv para a etapa."""
+    # Arrange: enjoo fora do forms.csv
+    forms_csv = "forme;frequencia;n_uce\n2024;6;6\n_ctx;9;6\ndose;7;6\n"
+
+    # Act
+    code = _rodar_dois_blocos(monkeypatch, tmp_path, forms_csv)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == run_chd.EXIT_PIPELINE_ERROR
+    assert "ERRO:" in err and "enjoo" in err
+    assert not (tmp_path / "chd" / "perfil_oficial.csv").exists()

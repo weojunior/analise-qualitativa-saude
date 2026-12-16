@@ -23,12 +23,18 @@ Saídas em OUT_DIR/chd/:
                              (+) e antiperfil (-), inclusive a forma ausente da
                              classe (motor Python)
     rotulos_classes.csv      classe, n_uce, rótulo sugerido e termos principais
+    perfil_oficial.csv       classe, tipo, n_classe, n_total, percentual, qui2,
+                             forma, p_valor: perfil e antiperfil como o
+                             new.build.prof do IRaMuTeQ 0.8a7 (lim = 2, formas
+                             em pelo menos 3 UCEs classificadas, empate pela
+                             frequência do forms.csv)
     comparison.json          concordância Python x R (Rand ajustado) e resumo
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import sys
@@ -51,6 +57,10 @@ from labiialex_pipeline.reinert import (  # noqa: E402
     select_classes,
 )
 from labiialex_pipeline.dendrogram import render_dendrogram  # noqa: E402
+from labiialex_pipeline.perfil_oficial import (  # noqa: E402
+    COLUNAS_PERFIL_OFICIAL, LinhaPerfil, calcular_perfil_oficial,
+    formatar_linhas, ordenar_formas_oficial,
+)
 from labiialex_pipeline.rotulos import (  # noqa: E402
     COLUNAS_ROTULOS, RotuloClasse, rotular_classes,
 )
@@ -78,6 +88,12 @@ PERCENT_DIGITS = 1
 MIN_CLASSES_ROTULO = 2
 #: Célula esperada abaixo da qual o qui-quadrado da forma é frágil.
 FRAGILE_MIN_EXPECTED = 5
+#: Formas ativas da Parte 1, com a frequência de ocorrência.
+FORMS_FILE = "forms.csv"
+#: Perfil e antiperfil das classes como o IRaMuTeQ 0.8a7 (lim = 2).
+PERFIL_OFICIAL_FILE = "perfil_oficial.csv"
+#: Formas sem frequência mostradas no erro.
+MAX_MISSING_SHOWN = 5
 
 
 def load_dtm(dtm_path: Path) -> tuple[sparse.csr_matrix, list[str], list[str]]:
@@ -110,6 +126,61 @@ def fragile_counts(
                       if t.min_expected < FRAGILE_MIN_EXPECTED and t.n_in_class > 0)
         for class_id, terms in characteristic_terms.items()
     }
+
+
+def frequencias_das_formas(
+    prepared: Path, forms: list[str], dtm: sparse.csr_matrix,
+) -> dict[str, int]:
+    """Frequência de ocorrência de cada forma, que ordena o perfil oficial.
+
+    Lê a coluna ``frequencia`` do ``forms.csv`` da Parte 1, que soma as
+    ocorrências da forma em todas as UCEs. Sem o arquivo, usa o número de
+    UCEs com a forma (soma da matriz binária) e avisa no console.
+
+    Args:
+        prepared: pasta da Parte 1.
+        forms: formas da matriz, na ordem das colunas.
+        dtm: matriz binária UCE x forma.
+
+    Returns:
+        A frequência de cada forma da matriz.
+
+    Raises:
+        ChdError: forma da matriz ausente do ``forms.csv``.
+    """
+    forms_path = prepared / FORMS_FILE
+    if not forms_path.exists():
+        print(f"  [aviso] {FORMS_FILE} ausente: o empate do perfil oficial usa o "
+              "número de UCEs com a forma, e não a frequência de ocorrência.")
+        presence = np.asarray(dtm.sum(axis=0)).ravel()
+        return {form: int(n) for form, n in zip(forms, presence)}
+    table = pd.read_csv(forms_path, sep=";", dtype=str, keep_default_na=False,
+                        encoding="utf-8")
+    known = dict(zip(table["forme"], table["frequencia"]))
+    missing = [form for form in forms if form not in known]
+    if missing:
+        raise ChdError(
+            f"{len(missing)} forma(s) da matriz sem frequência no {forms_path}: "
+            f"{', '.join(missing[:MAX_MISSING_SHOWN])}. Refaça a Parte 1.")
+    return {form: int(known[form]) for form in forms}
+
+
+def write_perfil_oficial(linhas: list[LinhaPerfil], out_dir: Path) -> Path:
+    """Grava o ``chd/perfil_oficial.csv`` (``;``, UTF-8, ponto decimal).
+
+    Args:
+        linhas: saída de ``calcular_perfil_oficial``.
+        out_dir: pasta ``chd`` da rodada.
+
+    Returns:
+        O caminho gravado. Sem linha, o arquivo traz só o cabeçalho.
+    """
+    path = out_dir / PERFIL_OFICIAL_FILE
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle, delimiter=";", lineterminator="\n")
+        writer.writerow(COLUNAS_PERFIL_OFICIAL)
+        writer.writerows(formatar_linhas(linhas))
+    return path
 
 
 def write_class_labels(
@@ -317,6 +388,8 @@ def _executar(args: argparse.Namespace) -> int:
     dtm_path = prepared / "dtm.csv"
     dtm, forms, uce_ids = load_dtm(dtm_path)
     print(f"Matriz: {dtm.shape[0]} UCEs x {dtm.shape[1]} formas ativas.")
+    official_order = ordenar_formas_oficial(
+        frequencias_das_formas(prepared, forms, dtm))
 
     meta_path = prepared / "uce_meta.csv"
     meta = pd.read_csv(meta_path, sep=";", dtype=str, encoding="utf-8")
@@ -391,6 +464,12 @@ def _executar(args: argparse.Namespace) -> int:
     pd.DataFrame(rows, columns=term_columns).to_csv(
         out_dir / "characteristic_terms.csv", sep=";", index=False, encoding="utf-8"
     )
+
+    # ----- perfil e antiperfil como o IRaMuTeQ 0.8a7 (lim = 2) -----
+    write_perfil_oficial(
+        calcular_perfil_oficial(dtm, forms, result.assignments, result.n_classes,
+                                official_order),
+        out_dir)
 
     # ----- rótulo sugerido das classes (a revisar pelo pesquisador) -----
     rotulos = write_class_labels(
