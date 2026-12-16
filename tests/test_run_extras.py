@@ -1669,3 +1669,40 @@ def test_main_expressoes_reloaded_txt_has_no_marker_form(
     assert not any(parte.startswith("anon")
                    for partes in relidas for parte in partes)
     assert not any("anon" in forma for forma in relidas.values())
+
+
+#: Corpus inventado com palavras vazias na borda e CSV escrito à mão. N = 15
+#: posições de bigrama e 9 de trigrama. dor forte e tive febre: pmi =
+#: log2(2 x 15 / (2 x 2)), g2 da tabela (2, 0, 0, 13). plano de saúde: pmi =
+#: log2(2 x 9² / (2 x 2 x 2)). o plano, plano de e de saúde (f = 2) têm borda
+#: em palavra vazia e ficam fora.
+TEXTOS_DA_BORDA = [
+    "O plano de saúde cobre a consulta.", "O plano de saúde atrasou.",
+    "Tive febre. Dor forte depois.", "Tive febre. Dor forte, febre.",
+]
+CSV_DA_BORDA = (
+    "expressao;n;frequencia;n_uce;pmi;g2\n"
+    "dor forte;2;2;2;2.906891;11.780234\n"
+    "tive febre;2;2;2;2.906891;11.780234\n"
+    "plano de saúde;3;2;2;4.339850;\n"
+)
+
+
+def test_main_expressoes_matches_hand_written_csv_with_inactive_borders(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-29 Borda em palavra vazia fica fora, com o CSV escrito à mão."""
+    # Arrange
+    preparada = _preparar_textos(tmp_path, rodar, monkeypatch, TEXTOS_DA_BORDA,
+                                 stopwords=("o", "a", "de"))
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DAS_EXPRESSOES).read_text(
+        encoding="utf-8") == CSV_DA_BORDA
+    assert (extras_dir / TXT_DAS_EXPRESSOES).read_text(encoding="utf-8") == (
+        "dor forte\ntive febre\nplano de saúde\n")
