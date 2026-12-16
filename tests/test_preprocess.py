@@ -29,6 +29,13 @@ from labiialex_pipeline.corpus import (
 from labiialex_pipeline.errors import ConfigError, PipelineError
 from labiialex_pipeline.lexique import Lexique
 from labiialex_pipeline.preprocess import (
+    MOTIVO_ADVERBIO,
+    MOTIVO_ANON,
+    MOTIVO_DESCONHECIDA,
+    MOTIVO_STOPWORD,
+    MOTIVO_SUPLEMENTAR,
+    MOTIVO_TAMANHO_MINIMO,
+    MOTIVOS_INATIVOS,
     PreprocessConfig,
     Preprocessor,
     build_preprocessor,
@@ -977,3 +984,149 @@ def test_is_active_matches_the_frozen_base_on_every_token(nome: str) -> None:
     # Assert
     assert len(esperado) > 0
     assert obtido == esperado
+
+
+
+# ------------------------------------------------- motivo de o token ficar fora
+
+
+def test_motivos_inativos_follow_the_cascade_order() -> None:
+    """Os motivos vêm na ordem da cascata do is_active, com nomes fixos."""
+    # Assert
+    assert MOTIVOS_INATIVOS == (
+        MOTIVO_ANON, MOTIVO_TAMANHO_MINIMO, MOTIVO_STOPWORD, MOTIVO_ADVERBIO,
+        MOTIVO_DESCONHECIDA, MOTIVO_SUPLEMENTAR,
+    )
+    assert MOTIVOS_INATIVOS == (
+        "anon", "tamanho_minimo", "stopword", "adverbio", "desconhecida",
+        "suplementar",
+    )
+
+
+@pytest.mark.parametrize(
+    ("config", "token", "expected"),
+    [
+        pytest.param({"anon_prefix": "anon"}, "anonmae", MOTIVO_ANON, id="anon"),
+        pytest.param({"min_token_len": 5}, "mãe", MOTIVO_TAMANHO_MINIMO,
+                     id="tamanho-minimo"),
+        pytest.param({"stopwords": frozenset({"mãe"})}, "mãe", MOTIVO_STOPWORD,
+                     id="stopword-forma"),
+        pytest.param({"stopwords": frozenset({"comer"})}, "comeu", MOTIVO_STOPWORD,
+                     id="stopword-lema"),
+        pytest.param({"stopwords": frozenset({"remédio"}),
+                      "synonyms": {"medicamento": "remédio"}},
+                     "medicamento", MOTIVO_STOPWORD, id="stopword-sinonimo"),
+        pytest.param({"adverbs_active": False}, "bem", MOTIVO_ADVERBIO,
+                     id="adverbio"),
+        pytest.param({"unknown_active": False}, "covid", MOTIVO_DESCONHECIDA,
+                     id="desconhecida"),
+        pytest.param({}, "estar", MOTIVO_SUPLEMENTAR, id="suplementar-ver-sup"),
+        pytest.param({}, "de", MOTIVO_SUPLEMENTAR, id="suplementar-pre"),
+        pytest.param({}, "e", MOTIVO_SUPLEMENTAR, id="chave-fora-do-key-cfg"),
+        pytest.param({}, "criança", None, id="ativa"),
+        pytest.param({}, "covid", None, id="desconhecida-ativa"),
+        pytest.param({"user_expressions": dict(USER_EXPRESSIONS),
+                      "stopwords": frozenset({"dor_abdominal"}),
+                      "min_token_len": 50},
+                     "dor_abdominal", None, id="expressao-do-usuario"),
+    ],
+)
+def test_motivo_inativo_names_the_filter_that_drops_the_token(
+    lexique: Lexique, config: dict, token: str, expected: str | None,
+) -> None:
+    """Cada filtro da cascata tem o seu motivo, e o token ativo não tem."""
+    # Arrange
+    processor = Preprocessor(lexique, PreprocessConfig(**config))
+
+    # Act
+    motivo = processor.motivo_inativo(token)
+
+    # Assert
+    assert motivo == expected
+    assert processor.is_active(token) is (expected is None)
+
+
+@pytest.mark.parametrize(
+    ("config", "token", "expected"),
+    [
+        pytest.param({"anon_prefix": "dor",
+                      "user_expressions": dict(USER_EXPRESSIONS)},
+                     "dor_abdominal", MOTIVO_ANON, id="anon-antes-da-expressao"),
+        pytest.param({"anon_prefix": "an", "min_token_len": 10}, "anonmae",
+                     MOTIVO_ANON, id="anon-antes-do-tamanho"),
+        pytest.param({"min_token_len": 10, "stopwords": frozenset({"mãe"})},
+                     "mãe", MOTIVO_TAMANHO_MINIMO, id="tamanho-antes-da-stopword"),
+        pytest.param({"stopwords": frozenset({"bem"}), "adverbs_active": False},
+                     "bem", MOTIVO_STOPWORD, id="stopword-antes-do-adverbio"),
+        pytest.param({"stopwords": frozenset({"covid"}), "unknown_active": False},
+                     "covid", MOTIVO_STOPWORD, id="stopword-antes-da-desconhecida"),
+        pytest.param({"stopwords": frozenset({"de"})}, "de", MOTIVO_STOPWORD,
+                     id="stopword-antes-do-suplementar"),
+        pytest.param({"min_token_len": 2}, "h", MOTIVO_TAMANHO_MINIMO,
+                     id="tamanho-antes-do-suplementar"),
+    ],
+)
+def test_motivo_inativo_returns_the_first_filter_of_the_cascade(
+    lexique: Lexique, config: dict, token: str, expected: str,
+) -> None:
+    """Token que cai em mais de um filtro leva o motivo do primeiro."""
+    # Arrange
+    processor = Preprocessor(lexique, PreprocessConfig(**config))
+
+    # Act
+    motivo = processor.motivo_inativo(token)
+
+    # Assert
+    assert motivo == expected
+
+
+@pytest.mark.parametrize(
+    ("states", "config", "token", "expected"),
+    [
+        pytest.param({"lemaadv": False}, {"adverbs_active": False}, "fanove",
+                     MOTIVO_ADVERBIO, id="adverbio-antes-do-estado-do-lema"),
+        pytest.param({"lemaadv": False}, {}, "fanove", MOTIVO_SUPLEMENTAR,
+                     id="adverbio-ativo-com-lema-suplementar"),
+        pytest.param({"lemaum": False}, {"unknown_active": False}, "lemaum",
+                     MOTIVO_DESCONHECIDA, id="desconhecida-antes-do-estado"),
+        pytest.param({"lemaum": False}, {}, "lemaum", MOTIVO_SUPLEMENTAR,
+                     id="desconhecida-com-lema-suplementar"),
+        pytest.param({"lemaum": False}, {}, "faum", MOTIVO_SUPLEMENTAR,
+                     id="forma-ativa-lema-suplementar"),
+        pytest.param(None, {}, "faoito", MOTIVO_SUPLEMENTAR,
+                     id="lema-entre-sublinhados"),
+        pytest.param({"lemaum": True}, {}, "fadois", None, id="forma-sup-lema-ativo"),
+    ],
+)
+def test_motivo_inativo_marks_the_lemma_state_as_supplementary(
+    lemma_lexique: Lexique, states: dict[str, bool] | None, config: dict,
+    token: str, expected: str | None,
+) -> None:
+    """RN-11 O estado do lema não ativo vem por último, como suplementar."""
+    # Arrange
+    processor = _with_states(lemma_lexique, states, **config)
+
+    # Act
+    motivo = processor.motivo_inativo(token)
+
+    # Assert
+    assert motivo == expected
+
+
+@pytest.mark.parametrize("nome", [c["nome"] for c in _casos_da_base()["casos"]])
+def test_motivo_inativo_agrees_with_is_active_on_every_frozen_token(
+    nome: str,
+) -> None:
+    """Sem motivo é ativo, com motivo é inativo, em todo token da lista."""
+    # Arrange
+    dados = _casos_da_base()
+    caso = next(c for c in dados["casos"] if c["nome"] == nome)
+    _pular_sem_o_dicionario_da_base(caso, dados)
+    processor, tokens = _tokens_do_caso(caso, dados)
+
+    # Act
+    motivos = [processor.motivo_inativo(token) for token in tokens]
+
+    # Assert
+    assert [m is None for m in motivos] == [processor.is_active(t) for t in tokens]
+    assert {m for m in motivos if m is not None} <= set(MOTIVOS_INATIVOS)
