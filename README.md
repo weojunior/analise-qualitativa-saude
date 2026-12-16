@@ -1526,11 +1526,14 @@ dar a cada frase os lemas ativos com o estado do lema da preparação.
 
 - Tema: cada classe da CHD maior que 0. A classe 0 (UCEs fora da
   classificação) fica fora.
-- Termos do tema: as 12 primeiras formas de sinal `+` do
-  `characteristic_terms.csv` em qui-quadrado decrescente, com o empate pela
-  forma em ordem de ponto de código depois da NFC, pelo mesmo filtro do rótulo
-  sugerido (sai a forma que começa ou termina com sublinhado e a forma só de
-  dígitos). O qui-quadrado do arquivo tem três casas.
+- Termos do tema: as formas de sinal `+` do `characteristic_terms.csv` que
+  passam no filtro do rótulo sugerido (sai a forma que começa ou termina com
+  sublinhado e a forma só de dígitos), em qui-quadrado decrescente, com o
+  empate pela forma em ordem de ponto de código depois da NFC. Ficam as 12
+  primeiras depois do filtro: um marcador entre as formas de maior
+  qui-quadrado não reduz o tema a 11 termos. O qui-quadrado do arquivo tem
+  três casas, e por isso duas formas que o rótulo ordena pelo valor completo
+  podem empatar aqui e seguir a ordem da NFC.
 - Frases candidatas: as UCEs da classe, na ordem do `uce_texts.csv`, cortadas
   em frases no `.`, `!`, `?`, `;` e na quebra de linha (o `split_sentences`
   do tokenizador). Cada frase recebe os lemas ativos da própria frase, com as
@@ -1564,9 +1567,14 @@ lemas empatem bit a bit. Ficam as `--frases` primeiras de cada classe (padrão
 Diferenças em relação ao 1.20.1: lá o PageRank corre sobre as frases do
 corpus inteiro e cada frase recebe os lemas do segmento inteiro, e assim as
 frases do mesmo segmento empatam na similaridade. Aqui o PageRank corre sobre
-as frases da classe e cada frase tem os próprios lemas. O alvo daqui é a
-classe da CHD, não o tópico da LDA nem a comunidade do mapa temático. A
-sobreposição não é dividida pelo tamanho da frase, então frase longa tende a
+as frases da classe e cada frase tem os próprios lemas. Lá a frase sem
+nenhum termo do alvo é descartada. Aqui ela continua candidata, com
+sobreposição 0, e pode entrar no resumo de uma classe pequena, em que o
+PageRank de cada frase é alto. Lá os termos casados saem em ordem
+alfabética, e aqui na ordem do tema. Lá a frase repetida é tirada depois do
+corte, e o alvo pode ficar com menos frases que o pedido. Aqui a repetida sai
+antes do corte. O alvo daqui é a classe da CHD, não o tópico da LDA nem a
+comunidade do mapa temático. A sobreposição não é dividida pelo tamanho da frase, então frase longa tende a
 casar mais termos. O resumo é ponto de partida para a leitura das classes,
 não uma interpretação.
 
@@ -1581,7 +1589,9 @@ O console mostra só o caminho e, por classe, as UCEs, as frases candidatas,
 as gravadas e os termos do tema, nunca uma frase, e repete o aviso de que o
 arquivo traz texto do corpus. Sem o `chd/chd_classes.csv` ou o
 `chd/characteristic_terms.csv` (CHD não rodada), sem o `uce_texts.csv`, com
-coluna faltando num dos CSV lidos ou com UCE de classe sem texto no
+coluna faltando num dos CSV lidos, com célula não numérica onde se espera
+número (a mensagem traz a coluna e o arquivo, sem o valor) ou com UCE de
+classe sem texto no
 `uce_texts.csv` (CHD de outra preparação, a mensagem traz só a contagem), a
 entrada para com "ERRO: ..." e código 2 antes de reler o dicionário e de
 gravar. Classe sem termo do tema ou sem frase candidata fica fora do arquivo,
