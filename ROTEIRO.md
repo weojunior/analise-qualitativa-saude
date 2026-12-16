@@ -342,8 +342,9 @@ aparecem nos avisos do console e em `chd/comparison.json`.
 
 ## Passo 5. Interpretar
 
-- CHD: `chd/characteristic_terms.csv` (palavras por classe) e
-  `chd/typical_segments.csv` (trechos reais para nomear cada classe).
+- CHD: `chd/characteristic_terms.csv` (palavras por classe: sinal `+` para a
+  forma sobre-representada, sinal `-` para a sub-representada ou ausente da
+  classe) e `chd/typical_segments.csv` (trechos reais para nomear cada classe).
   `chd/rotulos_classes.csv` sugere um rótulo por classe com as 3 formas de
   maior qui-quadrado, sem marcadores nem números. É sugestão automática: leia
   as palavras e os segmentos típicos e dê à classe o nome que eles sustentam.

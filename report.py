@@ -116,6 +116,11 @@ BETWEENNESS_DECIMALS = 4
 CLASS_LABELS_NOTE = ("Sugestão automática pelas formas de sinal + de maior "
                      "qui-quadrado de cada classe, sem marcadores nem números. "
                      "Revise antes de dar nome à classe.")
+#: Teto de linhas da tabela de palavras características, contado depois de pôr
+#: as de sinal + antes das de sinal -.
+CHARACTERISTIC_TERMS_MAXROWS = 60
+#: Sinal da forma sobre-representada na classe no characteristic_terms.csv.
+POSITIVE_SIGN = "+"
 #: Nome de cada motivo de ficar fora da matriz na tabela da auditoria (RN-11).
 AUDIT_REASON_LABELS = {
     MOTIVO_ANON: "marcador de anonimização",
@@ -454,6 +459,21 @@ def _class_labels(path: Path) -> str:
             f"<p class='muted'>{CLASS_LABELS_NOTE}</p>{table}")
 
 
+def _positive_terms_first(frame: pd.DataFrame) -> pd.DataFrame:
+    """Põe as linhas de sinal + antes das demais, cada grupo na ordem do CSV.
+
+    Args:
+        frame: o ``characteristic_terms.csv`` lido.
+
+    Returns:
+        As mesmas linhas, com as de sinal + primeiro.
+    """
+    if "sinal" not in frame.columns:
+        return frame
+    positive = frame["sinal"] == POSITIVE_SIGN
+    return pd.concat([frame[positive], frame[~positive]])
+
+
 def _audit_table(audit: dict) -> str:
     """Tabela curta da auditoria da preparação, só com contagens.
 
@@ -555,7 +575,9 @@ def build_report(out_dir: Path) -> Path:
             parts.append(_img(chd / "dendrogram.png", "árvore de divisões"))
         parts.append(_class_labels(chd / "rotulos_classes.csv"))
         parts.append("<h3>Palavras características</h3>")
-        parts.append(_table(chd / "characteristic_terms.csv", maxrows=60))
+        parts.append(_table(chd / "characteristic_terms.csv",
+                            maxrows=CHARACTERISTIC_TERMS_MAXROWS,
+                            query=_positive_terms_first))
         parts.append("<h3>Segmentos típicos</h3>")
         parts.append(_table(chd / "typical_segments.csv", maxrows=40))
 

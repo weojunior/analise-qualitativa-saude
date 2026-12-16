@@ -2,6 +2,19 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.20, 2026-12-15
+Origem: brief extra 1, antiperfil com as formas ausentes da classe, aprovado pelo Dr. Wilson em 15/12/2026. Relatório do conferente do B4-1, itens 3 e 4.
+Criados: nenhum. Alterados: RN-26 (o `characteristic_terms.csv` passa a trazer o antiperfil inteiro, inclusive as formas ausentes da classe, e a tabela do relatório mostra as linhas `+` primeiro). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda.
+- Estados: nenhum.
+- Telas: a tabela "Palavras características" do `report.html` mostra todas as linhas `+` na ordem do CSV e depois as `-`, com o teto de 60 linhas contado depois da ordem nova. O aviso de χ² frágil do console, do `comparison.json` e do `report.html` não muda: conta só as formas presentes na classe (19 no `corpus_synth` com as opções do `portoes.sh`, C2:2, C3:8, C4:9). Com as formas ausentes da classe seriam 63. Incluí-las é decisão pendente do Dr. Wilson.
+- Dados: o `chd/characteristic_terms.csv` ganha as linhas de sinal `-` com `n_classe` 0 e qui-quadrado a partir de 3,84. No `corpus_synth`, vai de 46 linhas (43 `+`, 3 `-`) para 126 (43 `+`, 83 `-`), com 80 linhas novas de `n_classe` 0 (C1:19, C2:19, C3:22, C4:20). As linhas `+` e as `-` que já existiam ficam iguais e na mesma ordem relativa. O `rotulos_classes.csv`, o `typical_segments.csv`, o `chd_classes.csv` e o `dendrogram.png` ficam com os mesmos bytes.
+- Testes: `tests/test_reinert.py` cobre RN-26 contra o fixture do R `tests/fixtures/chd_perfil` (toda linha acima de 3,84 presente a 1e-10 com o mesmo sinal, o mesmo conjunto de formas, as 11 linhas de `n_classe` 0 com sinal `-`, as linhas `+` da main `c0c863c` na mesma ordem), a lista completa acima do corte contra o `scipy` no `corpus_synth`, o sinal pelo esperado e a contagem das linhas `+` congelada, e a forma ausente da classe numa matriz de 6 UCEs. `tests/test_report.py` cobre a ordem `+` primeiro e o teto de 60 linhas depois dela. `tests/test_run_chd.py` cobre a contagem do aviso de χ² frágil sem as formas de `n_classe` 0.
+- IA: nenhum.
+- Requisitos vizinhos: RN-03 (a partição da CHD não muda, só o perfil depois dela). RN-13 (o Jaccard da saturação usa só as formas `+`, sem mudança).
+Diagramas refeitos: nenhum.
+
 ## v1.19, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-5: auditoria da preparação.
 Criados: RN-30 (auditoria da preparação). Alterados: nenhum. Substituídos: nenhum.
