@@ -28,6 +28,8 @@ Uso:
         --alpha 0.75 --min-cooc 2 --top 200     (fora do run_all)
     python run_extras.py --prepared OUT_DIR --what mapa_topicos --frases 3
                                                 (requer a Parte 5a, fora do run_all)
+    python run_extras.py --prepared OUT_DIR --what mapa_tematico --top 120 \
+        --min-cooc 2 --max-arestas 400 --resolucao 0.5   (fora do run_all)
 """
 
 from __future__ import annotations
@@ -63,6 +65,7 @@ from labiialex_pipeline import (  # noqa: E402
     keyness,
     lda_mapa,
     manifesto,
+    mapa_tematico,
     ngramas_rede,
     ppmi,
     resumo,
@@ -72,7 +75,7 @@ from labiialex_pipeline.corpus_colorido import UceDoCorpus  # noqa: E402
 from labiialex_pipeline.kwic import query_file_stem  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
-from labiialex_pipeline.argtypes import positive_int  # noqa: E402
+from labiialex_pipeline.argtypes import finite_float, positive_int  # noqa: E402
 from labiialex_pipeline.reinert import CharacteristicTerm  # noqa: E402
 from labiialex_pipeline.preprocess import (  # noqa: E402
     Preprocessor,
@@ -120,6 +123,8 @@ OPCOES_DO_KEYNESS = ("classe", "variavel", "valor", "medida", "correcao",
 OPCOES_DO_PPMI = ("alpha", "min_cooc")
 #: Opções que só o mapa entre tópicos usa (as frases de cada tópico).
 OPCOES_DO_MAPA = ("frases",)
+#: Opções que só o mapa temático usa. O ``min_cooc`` é o mesmo do PPMI.
+OPCOES_DO_MAPA_TEMATICO = ("min_cooc", "max_arestas", "resolucao")
 #: Opções próprias de cada subcomando. As que aparecem aqui ficam fora do
 #: manifesto dos subcomandos que não as listam.
 OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
@@ -131,8 +136,10 @@ OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
     "keyness": OPCOES_DO_KEYNESS,
     "ppmi": OPCOES_DO_PPMI,
     "mapa_topicos": OPCOES_DO_MAPA,
+    "mapa_tematico": OPCOES_DO_MAPA_TEMATICO,
 }
-#: Padrão do ``--top`` em todos os subcomandos menos o keyness e o PPMI.
+#: Padrão do ``--top`` em todos os subcomandos menos o keyness, o PPMI e o
+#: mapa temático.
 TOP_PADRAO = 30
 #: Índice padrão da rede de n-gramas: a contagem, que vale para n = 2 e 3.
 INDICE_PADRAO_DA_REDE = "frequencia"
@@ -208,6 +215,24 @@ DPI_DO_MAPA = 150
 AREA_DO_CIRCULO_DO_MAPA = 12000.0
 COR_DO_CIRCULO_DO_MAPA = "lightsteelblue"
 MARGEM_DO_MAPA = 0.15
+#: Arquivos do mapa temático, na pasta ``extras``.
+ARQUIVO_DAS_COMUNIDADES_DO_TEMATICO = "mapa_tematico_comunidades.csv"
+ARQUIVO_DOS_NOS_DO_TEMATICO = "mapa_tematico_nos.csv"
+ARQUIVO_DAS_ARESTAS_DO_TEMATICO = "mapa_tematico_arestas.csv"
+FIGURA_DO_TEMATICO = "mapa_tematico.png"
+#: Figura do mapa temático: tamanho, resolução, área do círculo por forma,
+#: cor, margem relativa dos eixos e nome de cada quadrante no canto.
+TAMANHO_DA_FIGURA_DO_TEMATICO = (9, 8)
+DPI_DO_TEMATICO = 150
+AREA_POR_FORMA_DO_TEMATICO = 120.0
+COR_DO_CIRCULO_DO_TEMATICO = "lightsteelblue"
+MARGEM_DO_TEMATICO = 0.15
+CANTOS_DO_TEMATICO = (
+    (mapa_tematico.MOTOR, 0.98, 0.98, "right", "top"),
+    (mapa_tematico.BASICO, 0.98, 0.02, "right", "bottom"),
+    (mapa_tematico.ESPECIALIZADO, 0.02, 0.98, "left", "top"),
+    (mapa_tematico.PERIFERICO, 0.02, 0.02, "left", "bottom"),
+)
 
 
 def _load(prepared: Path):
@@ -1687,6 +1712,159 @@ def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> bool:
     return com_frases
 
 
+def _ler_matriz_do_tematico(prepared: Path) -> tuple[np.ndarray, list[str]]:
+    """Lê o ``dtm.csv`` para o mapa temático, sem forma na mensagem de erro.
+
+    Args:
+        prepared: pasta preparada.
+
+    Returns:
+        A matriz e a forma de cada coluna, como ``_ler_matriz``.
+
+    Raises:
+        CorpusImportError: sem o ``dtm.csv``, com ele vazio ou ilegível, ou
+            com célula que não é inteiro.
+        MatrixError: com a mesma forma em mais de uma coluna. A mensagem não
+            diz qual, para o console do mapa não trazer forma.
+    """
+    caminho = prepared / ARQUIVO_DA_MATRIZ
+    try:
+        return _ler_matriz(prepared, "o mapa temático")
+    except MatrixError as erro:
+        raise MatrixError(
+            f"{caminho} tem a mesma forma em mais de uma coluna") from erro
+
+
+def _saidas_do_tematico(out_dir: Path) -> tuple[Path, ...]:
+    """Caminhos das saídas do mapa temático, CSV primeiro e figura no fim."""
+    return tuple(out_dir / nome for nome in (
+        ARQUIVO_DAS_COMUNIDADES_DO_TEMATICO, ARQUIVO_DOS_NOS_DO_TEMATICO,
+        ARQUIVO_DAS_ARESTAS_DO_TEMATICO, FIGURA_DO_TEMATICO))
+
+
+def _conferir_saidas_do_tematico(out_dir: Path) -> None:
+    """Para quando a pasta ``extras`` ou uma saída não pode ser um arquivo.
+
+    Args:
+        out_dir: pasta ``extras``.
+
+    Raises:
+        ConfigError: ``extras`` existe e não é pasta, ou o caminho de uma
+            saída existe e não é arquivo.
+    """
+    if out_dir.exists() and not out_dir.is_dir():
+        raise ConfigError(f"{out_dir} existe e não é uma pasta; remova ou "
+                          "renomeie antes de rodar o mapa temático")
+    for caminho in _saidas_do_tematico(out_dir):
+        if caminho.exists() and not caminho.is_file():
+            raise ConfigError(f"{caminho} existe e não é um arquivo; remova ou "
+                              "renomeie antes de rodar o mapa temático")
+
+
+def _desenhar_mapa_tematico(
+    mapa: mapa_tematico.MapaTematico, caminho: Path,
+) -> None:
+    """Desenha o diagrama estratégico: centralidade x densidade.
+
+    Cada comunidade do diagrama é um círculo de área proporcional ao número
+    de formas, com o número e o rótulo. As linhas tracejadas marcam as
+    medianas, e o nome de cada quadrante fica no canto dele.
+
+    Args:
+        mapa: mapa calculado.
+        caminho: arquivo PNG.
+    """
+    comunidades = mapa.no_diagrama
+    xs = [c.centralidade for c in comunidades]
+    ys = [c.densidade for c in comunidades]
+    fig, ax = plt.subplots(figsize=TAMANHO_DA_FIGURA_DO_TEMATICO)
+    ax.scatter(xs, ys, s=[c.n_formas * AREA_POR_FORMA_DO_TEMATICO
+                          for c in comunidades],
+               color=COR_DO_CIRCULO_DO_TEMATICO, edgecolor="gray", alpha=0.7)
+    for comunidade in comunidades:
+        rotulo = mapa_tematico.SEPARADOR_DAS_FORMAS.join(comunidade.rotulo)
+        ax.annotate(f"{comunidade.numero}\n{rotulo}",
+                    (comunidade.centralidade, comunidade.densidade),
+                    ha="center", va="center", fontsize=8)
+    ax.axvline(mapa.mediana_centralidade, color="gray", lw=0.8, ls="--")
+    ax.axhline(mapa.mediana_densidade, color="gray", lw=0.8, ls="--")
+    for nome, x, y, horizontal, vertical in CANTOS_DO_TEMATICO:
+        ax.text(x, y, nome, transform=ax.transAxes, ha=horizontal,
+                va=vertical, fontsize=10, color="dimgray")
+    for eixo, valores, limites in ((0, xs, ax.set_xlim), (1, ys, ax.set_ylim)):
+        mediana = (mapa.mediana_centralidade, mapa.mediana_densidade)[eixo]
+        menor, maior = min(*valores, mediana), max(*valores, mediana)
+        folga = MARGEM_DO_TEMATICO * ((maior - menor) or 1.0)
+        limites(menor - folga, maior + folga)
+    ax.set_xlabel("centralidade (10 x soma da equivalência das arestas externas)")
+    ax.set_ylabel("densidade (100 x soma da equivalência interna / formas)")
+    ax.set_title("Mapa temático (diagrama estratégico)")
+    fig.tight_layout()
+    fig.savefig(caminho, dpi=DPI_DO_TEMATICO)
+    plt.close(fig)
+
+
+def do_mapa_tematico(
+    prepared: Path, out_dir: Path, top: int, min_cooc: int, max_arestas: int,
+    resolucao: float,
+) -> None:
+    """Grava o mapa temático (diagrama estratégico) da matriz de presença.
+
+    Lê só o ``dtm.csv``, sem o dicionário e sem o corpus. Confere as opções,
+    as saídas e a matriz e calcula antes de criar a pasta ``extras``: com
+    erro, nada é gravado. O console mostra caminhos, contagens e medidas,
+    nunca uma forma.
+
+    Args:
+        prepared: pasta preparada.
+        out_dir: pasta ``extras``.
+        top: formas do grafo.
+        min_cooc: mínimo de UCEs com as duas formas da aresta.
+        max_arestas: arestas que ficam.
+        resolucao: resolução do Louvain.
+
+    Raises:
+        ConfigError: opção fora do intervalo ou caminho de saída ocupado.
+        CorpusImportError: sem o ``dtm.csv`` ou com ele ilegível.
+        MatrixError: matriz inválida, forma repetida, nenhuma aresta ou menos
+            de 2 comunidades no diagrama.
+    """
+    mapa_tematico.validar_opcoes(top, min_cooc, max_arestas, resolucao)
+    _conferir_saidas_do_tematico(out_dir)
+    matriz, formas = _ler_matriz_do_tematico(prepared)
+    mapa = mapa_tematico.calcular_mapa(matriz, formas, top, min_cooc,
+                                       max_arestas, resolucao)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    comunidades, nos, arestas, figura = _saidas_do_tematico(out_dir)
+    for caminho, texto in ((comunidades, mapa_tematico.texto_das_comunidades),
+                           (nos, mapa_tematico.texto_dos_nos),
+                           (arestas, mapa_tematico.texto_das_arestas)):
+        caminho.write_text(texto(mapa), encoding="utf-8", newline="\n")
+    _desenhar_mapa_tematico(mapa, figura)
+    soltas = sum(c.n_formas for c in mapa.comunidades if c.quadrante is None)
+    print(f"Mapa temático -> {comunidades}")
+    print(f"  {mapa.n_uces} UCEs, {mapa.n_formas} formas na matriz, "
+          f"{len(mapa.nos)} no grafo (até {top})")
+    print(f"  {mapa.pares_na_coocorrencia_minima} pares com coocorrência de pelo "
+          f"menos {min_cooc}, {len(mapa.arestas)} arestas gravadas (até "
+          f"{max_arestas})")
+    print(f"  Louvain do networkx, resolução {resolucao}, semente "
+          f"{mapa_tematico.SEMENTE}: {len(mapa.no_diagrama)} comunidades no "
+          f"diagrama, {soltas} forma(s) em comunidade de 1 forma, fora dele")
+    print(f"  medianas: centralidade {mapa.mediana_centralidade:.4f}, "
+          f"densidade {mapa.mediana_densidade:.4f}")
+    for comunidade in mapa.no_diagrama:
+        print(f"  comunidade {comunidade.numero}: {comunidade.n_formas} formas, "
+              f"centralidade {comunidade.centralidade:.4f}, densidade "
+              f"{comunidade.densidade:.4f}, {comunidade.quadrante}")
+    print(f"  nós -> {nos}")
+    print(f"  arestas -> {arestas}")
+    print(f"  figura -> {figura}")
+    print(">>> AVISO: os rótulos da figura e os CSV trazem formas do corpus e "
+          "podem trazer nome próprio que escapou da anonimização. Revise antes "
+          "de publicar.")
+
+
 def _variante(args: argparse.Namespace) -> str:
     """Nomeia a chamada do extras, para o manifesto não sobrescrever outro.
 
@@ -1717,7 +1895,7 @@ def main() -> int:
                    choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
                             "ngram_net", "corpus_colorido", "associacoes",
                             "expressoes", "resumo", "conceitos", "keyness",
-                            "ppmi", "mapa_topicos"])
+                            "ppmi", "mapa_topicos", "mapa_tematico"])
     p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
     p.add_argument("--query", default="",
                    help="palavra-chave (wordtree); de 1 a 6 termos separados "
@@ -1728,9 +1906,11 @@ def main() -> int:
                    help="formas no heatmap; n-gramas na rede (ngram_net); "
                         "colocados por foco (associacoes); candidatos de "
                         "cada tamanho (expressoes); formas de cada lado no "
-                        "console (keyness); pares gravados (ppmi). Padrão "
-                        f"{TOP_PADRAO}, {keyness.TOP_PADRAO} no keyness e "
-                        f"{ppmi.TOP_PADRAO} no ppmi")
+                        "console (keyness); pares gravados (ppmi); formas do "
+                        "grafo (mapa_tematico). Padrão "
+                        f"{TOP_PADRAO}, {keyness.TOP_PADRAO} no keyness, "
+                        f"{ppmi.TOP_PADRAO} no ppmi e "
+                        f"{mapa_tematico.TOP_PADRAO} no mapa_tematico")
     p.add_argument("--indice", choices=list(ngramas_rede.INDICES_DA_REDE),
                    default=INDICE_PADRAO_DA_REDE,
                    help="índice da rede de n-gramas (g2 só com --n 2)")
@@ -1770,7 +1950,16 @@ def main() -> int:
                         "maior que 0 e no máximo 1 (1 = sem suavização)")
     p.add_argument("--min-cooc", type=positive_int,
                    default=ppmi.MIN_COOC_PADRAO,
-                   help="mínimo de UCEs com as duas formas do par (ppmi)")
+                   help="mínimo de UCEs com as duas formas do par (ppmi, "
+                        "mapa_tematico)")
+    p.add_argument("--max-arestas", type=positive_int,
+                   default=mapa_tematico.MAX_ARESTAS_PADRAO,
+                   help="arestas de maior equivalência que ficam no grafo "
+                        "(mapa_tematico)")
+    p.add_argument("--resolucao", type=finite_float,
+                   default=mapa_tematico.RESOLUCAO_PADRAO,
+                   help="resolução do Louvain, real maior que 0 "
+                        "(mapa_tematico)")
     args = _resolver_padroes(p.parse_args())
 
     try:
@@ -1786,9 +1975,9 @@ def main() -> int:
 def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
     """Põe o padrão do ``--top`` e do ``--min-freq`` de cada subcomando.
 
-    O keyness usa 20 e 3, e o PPMI um ``--top`` de 200, como o labiia_lex
-    1.20.1. Os outros subcomandos seguem com 30 e 2, e o manifesto deles
-    fica igual ao de antes. O
+    O keyness usa 20 e 3, o PPMI um ``--top`` de 200, como o labiia_lex
+    1.20.1, e o mapa temático um ``--top`` de 120. Os outros subcomandos
+    seguem com 30 e 2, e o manifesto deles fica igual ao de antes. O
     ``--variavel`` e o ``--valor`` passam a NFC, e o manifesto os grava
     assim.
 
@@ -1806,6 +1995,8 @@ def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
     if args.top is None:
         args.top = (keyness.TOP_PADRAO if do_keyness_
                     else ppmi.TOP_PADRAO if args.what == "ppmi"
+                    else mapa_tematico.TOP_PADRAO
+                    if args.what == "mapa_tematico"
                     else TOP_PADRAO)
     if args.min_freq is None:
         args.min_freq = (keyness.MIN_FREQ_PADRAO if do_keyness_
@@ -1922,6 +2113,11 @@ def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
         # lê só a matriz e calcula antes de criar a pasta
         return 0, do_ppmi(prepared, out_dir, args.alpha, args.min_cooc,
                           args.top)
+    if args.what == "mapa_tematico":
+        # lê só a matriz e calcula antes de criar a pasta
+        do_mapa_tematico(prepared, out_dir, args.top, args.min_cooc,
+                         args.max_arestas, args.resolucao)
+        return 0, [_variante(args)]
     if args.what == "expressoes":
         # relê o corpus e calcula antes de criar a pasta
         info, processor, ucis = _load(prepared)
