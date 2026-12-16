@@ -12,6 +12,7 @@ python-igraph.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -86,7 +87,7 @@ def test_maximum_spanning_tree_keeps_output_order_and_original_weight() -> None:
                        [2.0, 1.0, 2.0, 0.0]])
 
     # Act
-    arvore = similitude.maximum_spanning_tree(matriz)
+    arvore = similitude.maximum_spanning_tree(matriz, "cooccurrence")
 
     # Assert
     pares = [(i, j) for i, j, _ in arvore]
@@ -108,7 +109,28 @@ def test_maximum_spanning_tree_breaks_tie_like_igraph_prim() -> None:
         matriz[i, j] = matriz[j, i] = 1.0
 
     # Act
-    arvore = similitude.maximum_spanning_tree(matriz)
+    arvore = similitude.maximum_spanning_tree(matriz, "cooccurrence")
 
     # Assert
     assert [(i, j) for i, j, _ in arvore] == [(0, 3), (1, 2), (2, 3)]
+
+
+@pytest.mark.parametrize("chamada", [
+    lambda m: similitude.maximum_spanning_tree(m),
+    lambda m: similitude.graph_edges(m, "arvore"),
+    lambda m: similitude.select_graph(m, "arvore", None),
+], ids=["maximum_spanning_tree", "graph_edges", "select_graph"])
+def test_tree_functions_require_index(
+    chamada: Callable[[np.ndarray], object],
+) -> None:
+    """RN-06 Sem o índice, a árvore não sai: ele decide o desempate.
+
+    Um padrão silencioso daria à matriz de Jaccard a chave ``1 / w`` da
+    coocorrência, e o erro só apareceria no empate criado por arredondamento.
+    """
+    # Arrange
+    matriz = np.array([[0.0, 0.5], [0.5, 0.0]])
+
+    # Act / Assert
+    with pytest.raises(TypeError):
+        chamada(matriz)

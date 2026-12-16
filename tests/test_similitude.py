@@ -657,7 +657,9 @@ def test_edge_betweenness_from_index_matrix_matches_do_simi_in_r(case: str) -> N
     partition = pd.read_csv(EB_FIXTURE_DIR / f"ds_{case}_particao.csv", sep=";")
 
     # Act
-    selection = similitude.select_graph(matrix.to_numpy(float), row["grafo"], None)
+    selection = similitude.select_graph(
+        matrix.to_numpy(float), row["grafo"], None,
+        R_METHOD_INDEX[row["metodo"]])
     kept = selection.kept
     detection = similitude.detect_communities(
         len(kept.nodes), similitude.community_edges(kept, "edge_betweenness"),
