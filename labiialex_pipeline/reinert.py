@@ -421,7 +421,22 @@ def _signed_chi2_terms(
     forms: list[str],
     threshold: float,
 ) -> list[CharacteristicTerm]:
-    """Formas características de uma classe por qui-quadrado 2x2 assinado (df=1)."""
+    """Formas características de uma classe por qui-quadrado 2x2 assinado (df=1).
+
+    Como no ``new.build.prof`` do IRaMuTeQ 0.8a7, entra toda forma com
+    qui-quadrado a partir do limiar, inclusive a ausente da classe, que vai ao
+    antiperfil com sinal ``-``. A ordem é de qui-quadrado decrescente, e o
+    empate mantém a ordem das colunas.
+
+    Args:
+        matrix: matriz UCE x forma da população (só as UCEs classificadas).
+        in_class: máscara das UCEs da classe.
+        forms: formas, na ordem das colunas.
+        threshold: limiar do qui-quadrado.
+
+    Returns:
+        As formas características da classe, de sinal ``+`` e ``-``.
+    """
     n_total = matrix.shape[0]
     n_in = int(in_class.sum())
     n_out = n_total - n_in
@@ -446,7 +461,7 @@ def _signed_chi2_terms(
     ])
     out: list[CharacteristicTerm] = []
     for j, form in enumerate(forms):
-        if chi2[j] >= threshold and a[j] > 0:
+        if chi2[j] >= threshold:
             sign = "+" if a[j] >= expected_present[j] else "-"
             out.append(
                 CharacteristicTerm(

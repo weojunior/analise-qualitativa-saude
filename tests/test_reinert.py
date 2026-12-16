@@ -60,7 +60,8 @@ TOP_TERMS_THREE_CLASSES = {
     2: [("mãe", 55.6098), ("união", 51.4286), ("amor", 47.4419)],
     3: [("dose", 55.6098), ("cansaço", 47.4419), ("enjoo", 47.4419)],
 }
-#: Número de formas características (qui-quadrado >= 3,84) de cada classe.
+#: Número de formas características de sinal + (qui-quadrado >= 3,84) de cada
+#: classe, iguais às da main c0c863c, antes do antiperfil.
 N_TERMS_THREE_CLASSES = {1: 12, 2: 14, 3: 12}
 
 #: Blocos ordenados pelo fator 1: três UCEs só com a forma A, três só com a B.
@@ -272,21 +273,30 @@ def test_run_chd_synth_three_classes_top_characteristic_terms(
         class_id: [(t.form, round(t.chi2, 4)) for t in terms[:3]]
         for class_id, terms in result.characteristic_terms.items()
     }
-    counts = {k: len(v) for k, v in result.characteristic_terms.items()}
+    counts = {
+        k: sum(1 for t in v if t.sign == "+")
+        for k, v in result.characteristic_terms.items()
+    }
     assert top == TOP_TERMS_THREE_CLASSES
     assert counts == N_TERMS_THREE_CLASSES
 
 
-def test_run_chd_synth_three_classes_terms_are_over_represented(
+def test_run_chd_synth_three_classes_terms_have_sign_of_expected_count(
     synth_dtm: tuple,
 ) -> None:
     # Act
     result = _run(synth_dtm, 3)
 
-    # Assert
-    terms = [t for v in result.characteristic_terms.values() for t in v]
-    assert all(t.chi2 >= reinert.CHI2_THRESHOLD for t in terms)
-    assert {t.sign for t in terms} == {"+"}
+    # Assert: + quando a forma aparece na classe ao menos o esperado, - abaixo
+    n_classified = sum(result.class_sizes.values())
+    signs = set()
+    for class_id, terms in result.characteristic_terms.items():
+        share = result.class_sizes[class_id] / n_classified
+        for t in terms:
+            assert t.chi2 >= reinert.CHI2_THRESHOLD
+            assert t.sign == ("+" if t.n_in_class >= t.n_total * share else "-")
+            signs.add(t.sign)
+    assert signs == {"+", "-"}
 
 
 def test_run_chd_synth_three_classes_tree_topology(synth_dtm: tuple) -> None:
@@ -690,15 +700,38 @@ def test_signed_chi2_terms_matches_scipy_without_yates(synth_dtm: tuple) -> None
         matrix, in_class, forms, reinert.CHI2_THRESHOLD
     )
 
-    # Assert
-    assert len(terms) == N_TERMS_THREE_CLASSES[1]
-    for term in terms:
-        j = forms.index(term.form)
+    # Assert: o valor de cada forma listada e a lista completa acima do corte
+    assert sum(1 for t in terms if t.sign == "+") == N_TERMS_THREE_CLASSES[1]
+    scipy_chi2 = {}
+    for j, form in enumerate(forms):
         a = int(present[in_class, j].sum())
         b = int(present[~in_class, j].sum())
+        if a + b in (0, len(in_class)):
+            continue
         table = [[a, int(in_class.sum()) - a], [b, int((~in_class).sum()) - b]]
-        expected = chi2_contingency(table, correction=False)[0]
-        assert term.chi2 == pytest.approx(expected)
+        scipy_chi2[form] = chi2_contingency(table, correction=False)[0]
+    for term in terms:
+        assert term.chi2 == pytest.approx(scipy_chi2[term.form])
+    above = {f for f, v in scipy_chi2.items() if v >= reinert.CHI2_THRESHOLD}
+    assert {t.form for t in terms} == above
+
+
+def test_signed_chi2_terms_lists_form_absent_from_class_with_negative_sign() -> None:
+    # Arrange: f1 falta nas 3 UCEs da classe e está nas 3 de fora (qui2 6)
+    in_class = np.array([True, True, True, False, False, False])
+
+    # Act
+    terms = reinert._signed_chi2_terms(
+        TWO_BLOCKS, in_class, ["f0", "f1"], reinert.CHI2_THRESHOLD
+    )
+
+    # Assert: o empate mantém a ordem das colunas
+    assert terms == [
+        reinert.CharacteristicTerm(form="f0", chi2=pytest.approx(6.0), sign="+",
+                                   n_in_class=3, n_total=3, min_expected=1.5),
+        reinert.CharacteristicTerm(form="f1", chi2=pytest.approx(6.0), sign="-",
+                                   n_in_class=0, n_total=3, min_expected=1.5),
+    ]
 
 
 # ------------------------------------- seleção de classes do modo padrão do IRaMuTeQ
@@ -1154,9 +1187,17 @@ PERFIL_DIR = Path(__file__).resolve().parent / "fixtures" / "chd_perfil"
 PERFIL_TOLERANCIA = 1e-10
 #: Classes do fixture, numeradas de 1 a 3 (a classe 0 fica fora da população).
 PERFIL_N_CLASSES = 3
+#: Linhas do perfil do R acima de 3,84 com a forma ausente da classe (antiperfil).
+PERFIL_N_AUSENTES = 11
+#: Formas de sinal + de cada classe do fixture na main ``c0c863c``, em ordem.
+PERFIL_POSITIVAS_ANTES = {
+    1: ["acolhimento", "atendimento", "_ctx", "dor"],
+    2: ["anon_", "enfermeira", "médico", "espera"],
+    3: ["remédio", "2024", "plano_saúde", "preço"],
+}
 
 
-def _perfil_python() -> dict[tuple[int, str], reinert.CharacteristicTerm]:
+def _perfil_python_por_classe() -> dict[int, list[reinert.CharacteristicTerm]]:
     """Roda o ``_class_profiles`` sobre a matriz e a partição do fixture."""
     matriz = pd.read_csv(PERFIL_DIR / "matriz.csv", sep=";", encoding="utf-8")
     particao = pd.read_csv(PERFIL_DIR / "particao.csv", sep=";", encoding="utf-8")
@@ -1166,6 +1207,12 @@ def _perfil_python() -> dict[tuple[int, str], reinert.CharacteristicTerm]:
         matriz[forms].to_numpy(), classes.to_numpy(), PERFIL_N_CLASSES, forms,
         reinert.CHI2_THRESHOLD,
     )
+    return termos
+
+
+def _perfil_python() -> dict[tuple[int, str], reinert.CharacteristicTerm]:
+    """Perfil do fixture indexado por classe e forma."""
+    termos = _perfil_python_por_classe()
     return {(c, t.form): t for c, lista in termos.items() for t in lista}
 
 
@@ -1177,26 +1224,23 @@ def _perfil_r_acima_do_corte() -> pd.DataFrame:
     return perfil[perfil["qui2"] > reinert.CHI2_THRESHOLD]
 
 
-def test_class_profiles_chi2_and_sign_match_r_profile() -> None:
+def test_class_profiles_chi2_and_sign_match_every_r_row_above_threshold() -> None:
     # Arrange
     perfil_r = _perfil_r_acima_do_corte()
 
     # Act
     nosso = _perfil_python()
 
-    # Assert: toda forma que o nosso lista tem o qui-quadrado e o sinal do R
-    assert nosso
+    # Assert: toda linha do R acima do corte está no nosso, com o mesmo valor
     for _, linha in perfil_r.iterrows():
-        termo = nosso.get((int(linha["classe"]), linha["forma"]))
-        if termo is None:
-            continue
+        termo = nosso[(int(linha["classe"]), linha["forma"])]
         assert termo.chi2 == pytest.approx(linha["qui2"], abs=PERFIL_TOLERANCIA)
         assert termo.sign == linha["sinal"]
         assert termo.n_in_class == linha["n_classe"]
         assert termo.n_total == linha["n_total"]
 
 
-def test_class_profiles_lists_only_forms_above_threshold_in_r_profile() -> None:
+def test_class_profiles_lists_same_forms_as_r_profile_above_threshold() -> None:
     # Arrange
     perfil_r = _perfil_r_acima_do_corte()
     chaves_r = {(int(c), f) for c, f in zip(perfil_r["classe"], perfil_r["forma"])}
@@ -1205,20 +1249,31 @@ def test_class_profiles_lists_only_forms_above_threshold_in_r_profile() -> None:
     nosso = _perfil_python()
 
     # Assert
-    assert set(nosso) <= chaves_r
+    assert set(nosso) == chaves_r
 
 
-def test_class_profiles_leaves_out_only_negative_forms_absent_from_class() -> None:
-    # Arrange: o nosso exige a > 0, o R põe essas formas no antiperfil
+def test_class_profiles_include_negative_forms_absent_from_class() -> None:
+    # Arrange: o antiperfil do R traz as formas com n_classe 0
     perfil_r = _perfil_r_acima_do_corte()
+    ausentes = perfil_r[perfil_r["n_classe"] == 0]
 
     # Act
     nosso = _perfil_python()
 
     # Assert
-    fora = perfil_r[[
-        (int(c), f) not in nosso for c, f in zip(perfil_r["classe"], perfil_r["forma"])
-    ]]
-    assert not fora.empty
-    assert set(fora["sinal"]) == {"-"}
-    assert set(fora["n_classe"]) == {0}
+    assert len(ausentes) == PERFIL_N_AUSENTES
+    for c, f in zip(ausentes["classe"], ausentes["forma"]):
+        termo = nosso[(int(c), f)]
+        assert termo.sign == "-"
+        assert termo.n_in_class == 0
+
+
+def test_class_profiles_keep_positive_forms_and_their_order() -> None:
+    # Act
+    termos = _perfil_python_por_classe()
+
+    # Assert: as linhas + são as da main c0c863c, na mesma ordem
+    positivas = {
+        c: [t.form for t in lista if t.sign == "+"] for c, lista in termos.items()
+    }
+    assert positivas == PERFIL_POSITIVAS_ANTES
