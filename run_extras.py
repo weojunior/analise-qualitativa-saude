@@ -551,8 +551,8 @@ def _ler_matriz(
         A matriz (0 ou 1) e a forma de cada coluna, na ordem do arquivo.
 
     Raises:
-        CorpusImportError: sem o ``dtm.csv`` ou com célula que não é
-            inteiro.
+        CorpusImportError: sem o ``dtm.csv``, com ele vazio ou ilegível, ou
+            com célula que não é inteiro.
         MatrixError: com a mesma forma em mais de uma coluna.
     """
     caminho = prepared / "dtm.csv"
@@ -560,9 +560,14 @@ def _ler_matriz(
         raise CorpusImportError(
             f"{analise} requer{'em' if analise.endswith('s') else ''} a "
             f"preparação: falta {caminho}")
-    # sem cabeçalho no pandas: a coluna repetida não vira "a.1"
-    frame = pd.read_csv(caminho, sep=";", dtype=str, encoding="utf-8",
-                        header=None, keep_default_na=False)
+    try:
+        # sem cabeçalho no pandas: a coluna repetida não vira "a.1"
+        frame = pd.read_csv(caminho, sep=";", dtype=str, encoding="utf-8",
+                            header=None, keep_default_na=False)
+    except ValueError as erro:
+        # EmptyDataError, ParserError e UnicodeDecodeError são ValueError
+        raise CorpusImportError(
+            f"{caminho} está vazio ou não é um CSV legível") from erro
     formas = list(frame.iloc[0, 1:])
     repetidas = sorted(forma for forma, n in Counter(formas).items() if n > 1)
     if repetidas:

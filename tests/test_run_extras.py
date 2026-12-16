@@ -3823,3 +3823,21 @@ def test_ler_matriz_keeps_the_header_as_written(preparada: Path) -> None:
 
     # Assert
     assert formas == linhas[0][1:]
+
+
+@pytest.mark.parametrize("conteudo", ["", "\n", '"uce_id;a\n1;1\n'])
+def test_main_ppmi_empty_or_unreadable_dtm_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], conteudo: str,
+) -> None:
+    """RN-34 dtm.csv vazio ou ilegível: ERRO e código 2, sem traceback."""
+    # Arrange
+    (preparada / "dtm.csv").write_text(conteudo, encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert _nada_do_ppmi_gravado(preparada)
