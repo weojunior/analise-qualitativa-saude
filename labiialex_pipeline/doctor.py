@@ -1015,8 +1015,8 @@ def check_output(facts: OutputFacts | None) -> list[Check]:
             GROUP_OUTPUT, Level.FAIL,
             "Dentro do repositório e fora do .gitignore. Os resultados trazem "
             "texto do corpus (chd/typical_segments.csv e, quando pedidos, "
-            "extras/corpus_colorido.html e extras/resumo_classes.csv) e o git "
-            "passaria a vê-los.",
+            "extras/corpus_colorido.html, extras/resumo_classes.csv e "
+            "extras/mapa_topicos_frases.csv) e o git passaria a vê-los.",
             facts.git_detail,
         ))
     else:

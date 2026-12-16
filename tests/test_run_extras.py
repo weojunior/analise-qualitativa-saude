@@ -3841,3 +3841,523 @@ def test_main_ppmi_empty_or_unreadable_dtm_returns_2(
     assert code == 2
     assert capsys.readouterr().err.startswith("ERRO: ")
     assert _nada_do_ppmi_gravado(preparada)
+
+
+# ------------------------------------------------------ mapa entre tópicos
+
+#: Arquivos do mapa entre tópicos, na pasta ``extras``.
+CSV_DO_MAPA = "mapa_topicos.csv"
+CSV_DAS_DISTANCIAS_DO_MAPA = "mapa_topicos_distancias.csv"
+PNG_DO_MAPA = "mapa_topicos.png"
+CSV_DAS_FRASES_DO_MAPA = "mapa_topicos_frases.csv"
+#: Tópicos da LDA dos testes do mapa.
+K_DO_MAPA = 4
+
+
+def _rodar_lda(pasta: Path, k: int = K_DO_MAPA, nivel: str = "uce") -> None:
+    """Roda a LDA sem o R na pasta preparada, no nível pedido."""
+    import run_lda
+    from labiialex_pipeline import rscript
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
+        mp.setattr(sys, "argv", ["run_lda.py", "--prepared", str(pasta), "--k",
+                                 str(k), "--level", nivel])
+        assert run_lda.main() == 0
+
+
+@pytest.fixture(scope="module")
+def base_com_lda(base: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Pasta preparada, com a CHD e a LDA no nível da UCE feitas."""
+    import shutil
+
+    destino = tmp_path_factory.mktemp("mapa") / "saida"
+    shutil.copytree(base, destino)
+    _rodar_lda(destino)
+    return destino
+
+
+@pytest.fixture()
+def com_lda(
+    base_com_lda: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> Path:
+    """Cópia da pasta com a LDA, com o Rscript fora do caminho."""
+    import shutil
+
+    from labiialex_pipeline import rscript
+
+    destino = tmp_path / "saida"
+    shutil.copytree(base_com_lda, destino)
+    monkeypatch.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
+    return destino
+
+
+def _manifesto_do_mapa(preparada: Path) -> Path:
+    """Manifesto do mapa entre tópicos."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "mapa_topicos")
+
+
+def _insumos_do_mapa(preparada: Path):  # noqa: ANN202
+    """Phi, theta e tokens relidos da pasta lda/, pelas funções puras."""
+    from labiialex_pipeline import lda_mapa
+
+    lda = preparada / "lda"
+    phi = lda_mapa.montar_phi(
+        (int(r["topico"]), r["forma"], float(r["peso"]))
+        for r in _ler_tabela(lda / "lda_phi.csv"))
+    theta = lda_mapa.montar_theta(
+        ((r["doc_id"], int(r["topico"]), float(r["peso"]))
+         for r in _ler_tabela(lda / "lda_theta.csv")), phi.topicos)
+    with (lda / "_counts.csv").open(encoding="utf-8", newline="") as arquivo:
+        _, *linhas = list(csv.reader(arquivo, delimiter=";"))
+    tokens = {linha[0]: sum(int(c) for c in linha[1:]) for linha in linhas}
+    return phi, theta, tokens
+
+
+def _esperado_das_frases(preparada: Path, n_frases: int) -> str:
+    """CSV das frases que as funções puras dão, com o tópico do doc_topics."""
+    from labiialex_pipeline import lda_mapa, resumo
+    from labiialex_pipeline.corpus import text_tokens
+
+    phi, _theta, _ = _insumos_do_mapa(preparada)
+    _, processor, _ = run_extras._load(preparada)
+    dominante = {r["doc_id"]: int(r["topico_dominante"])
+                 for r in _ler_tabela(preparada / "lda" / "lda_doc_topics.csv")}
+    textos = _ler_tabela(preparada / "uce_texts.csv")
+
+    def _lematizar(frase: str) -> list[str]:
+        return [processor.lemma(t) for t in text_tokens(frase, processor)
+                if processor.is_active(t)]
+
+    blocos = []
+    for topico in phi.topicos:
+        uces = [(r["uce_id"], r["texto"]) for r in textos
+                if dominante.get(r["uce_id"]) == topico]
+        candidatas = resumo.montar_candidatas(uces, _lematizar)
+        if not candidatas:
+            continue
+        pontuadas = resumo.pontuar_frases(
+            candidatas, lda_mapa.termos_do_tema(phi, topico))
+        blocos.append((topico, resumo.selecionar_frases(pontuadas, n_frases)))
+    return lda_mapa.texto_das_frases(blocos)
+
+
+def test_main_mapa_topicos_writes_csv_of_pure_functions_and_manifest(
+    com_lda: Path, rodar: Callable[..., int],
+) -> None:
+    """O mapa e as distâncias são os das funções puras sobre a pasta lda/."""
+    # Arrange
+    from labiialex_pipeline import lda_mapa
+
+    phi, theta, tokens = _insumos_do_mapa(com_lda)
+    mapa = lda_mapa.calcular_mapa(phi, theta, tokens)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    extras_dir = com_lda / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DO_MAPA).read_text(
+        encoding="utf-8") == lda_mapa.texto_do_mapa(mapa)
+    assert (extras_dir / CSV_DAS_DISTANCIAS_DO_MAPA).read_text(
+        encoding="utf-8") == lda_mapa.texto_das_distancias(mapa)
+    assert len(mapa.pontos) == K_DO_MAPA
+    assert len(mapa.distancias) == K_DO_MAPA * (K_DO_MAPA - 1) // 2
+    assert sorted(p.name for p in extras_dir.iterdir()) == sorted([
+        "manifesto_extras_mapa_topicos.json", CSV_DO_MAPA,
+        CSV_DAS_DISTANCIAS_DO_MAPA, PNG_DO_MAPA, CSV_DAS_FRASES_DO_MAPA])
+    assert _manifesto_do_mapa(com_lda).is_file()
+
+
+def test_main_mapa_topicos_label_follows_the_topics_of_run_lda(
+    com_lda: Path, rodar: Callable[..., int],
+) -> None:
+    """O rótulo traz as 3 primeiras formas do lda_topics_py.csv do tópico."""
+    # Act
+    rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    topicos = _ler_tabela(com_lda / "lda" / "lda_topics_py.csv")
+    mapa = _ler_tabela(com_lda / "extras" / CSV_DO_MAPA)
+    assert [int(r["topico"]) for r in mapa] == list(range(1, K_DO_MAPA + 1))
+    for linha in mapa:
+        formas = [r["forma"] for r in topicos if r["topico"] == linha["topico"]]
+        assert linha["rotulo"].split(", ") == formas[:3]
+    assert sum(float(r["proporcao"]) for r in mapa) == pytest.approx(1, abs=1e-5)
+
+
+@pytest.mark.parametrize("n_frases", [1, 3])
+def test_main_mapa_topicos_writes_sentences_of_pure_functions(
+    com_lda: Path, rodar: Callable[..., int], n_frases: int,
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos",
+                 "--frases", str(n_frases))
+
+    # Assert
+    caminho = com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA
+    linhas = _ler_tabela(caminho)
+    assert code == 0
+    assert caminho.read_text(encoding="utf-8") == _esperado_das_frases(
+        com_lda, n_frases)
+    assert linhas
+    for topico in {linha["topico"] for linha in linhas}:
+        posicoes = [int(r["posicao"]) for r in linhas if r["topico"] == topico]
+        assert posicoes == list(range(1, len(posicoes) + 1))
+        assert len(posicoes) <= n_frases
+
+
+def test_main_mapa_topicos_takes_each_sentence_from_an_uce_of_its_topic(
+    com_lda: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    dominante = {r["doc_id"]: r["topico_dominante"]
+                 for r in _ler_tabela(com_lda / "lda" / "lda_doc_topics.csv")}
+    textos = {r["uce_id"]: r["texto"]
+              for r in _ler_tabela(com_lda / "uce_texts.csv")}
+
+    # Act
+    rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    linhas = _ler_tabela(com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA)
+    assert len({linha["topico"] for linha in linhas}) > 1
+    for linha in linhas:
+        assert dominante[linha["uce_id"]] == linha["topico"]
+        assert linha["frase"] in textos[linha["uce_id"]]
+
+
+@pytest.mark.parametrize("n_frases", ["3", "500"])
+def test_main_mapa_topicos_console_shows_counts_and_warning_but_no_sentence(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], n_frases: str,
+) -> None:
+    """O console mostra caminho, contagens e números, nunca trecho de frase."""
+    # Arrange: marca em cada frase e trechos especiais em algumas UCEs
+    marcas = _marcar_todas_as_frases(com_lda)
+    _marcar_textos(com_lda)
+    textos = [r["texto"] for r in _ler_tabela(com_lda / "uce_texts.csv")]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos",
+                 "--frases", n_frases)
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    frases = [r["frase"] for r in _ler_tabela(
+        com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA)]
+    rotulos = [r["rotulo"] for r in _ler_tabela(com_lda / "extras" / CSV_DO_MAPA)]
+    trechos = {janela for texto in textos + frases for janela in _janelas(texto)}
+    assert code == 0
+    assert any(marca in frase for marca in marcas for frase in frases)
+    assert not [marca for marca in marcas if marca in console]
+    assert not [trecho for trecho in trechos if trecho in console]
+    assert not any(trecho in console for trecho in TRECHOS_ESPECIAIS)
+    assert MARCA_NO_TEXTO not in console
+    assert not [rotulo for rotulo in rotulos if rotulo in console]
+    assert CSV_DAS_FRASES_DO_MAPA in console
+    assert "tópico 1: " in console
+    assert any(linha.startswith(">>> AVISO") and "texto do corpus" in linha
+               for linha in saida.out.splitlines())
+
+
+def test_main_mapa_topicos_repeats_same_bytes(
+    com_lda: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes, figura inclusive."""
+    # Arrange
+    nomes = (CSV_DO_MAPA, CSV_DAS_DISTANCIAS_DO_MAPA, PNG_DO_MAPA,
+             CSV_DAS_FRASES_DO_MAPA)
+    rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+    antes = {n: (com_lda / "extras" / n).read_bytes() for n in nomes}
+
+    # Act
+    rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    assert {n: (com_lda / "extras" / n).read_bytes() for n in nomes} == antes
+
+
+def test_main_mapa_topicos_reads_dictionary_and_records_frases_in_manifest(
+    com_lda: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos",
+                 "--frases", "2")
+
+    # Assert
+    dados = json.loads(_manifesto_do_mapa(com_lda).read_text(encoding="utf-8"))
+    assert code == 0
+    assert dados["parametros"]["frases"] == 2
+    assert dados["dicionario"]["fonte"] == run_extras.manifesto.FONTE_EM_USO
+
+
+def test_parametros_do_manifesto_of_mapa_topicos_keep_frases_only() -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="mapa_topicos", n=2, query="", direction="right",
+        depth=2, top=30, indice="frequencia", min_freq=2, frases=5, janela=10,
+        alpha=0.75, min_cooc=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "frases"}
+
+
+def test_main_mapa_topicos_at_uci_level_writes_no_sentence_nor_reads_dictionary(
+    com_lda: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: frases de uma rodada anterior no nível da UCE
+    rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+    _rodar_lda(com_lda, nivel="uci")
+    capsys.readouterr()
+
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("no nível da UCI, o mapa não relê o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    saida = capsys.readouterr().out
+    dados = json.loads(_manifesto_do_mapa(com_lda).read_text(encoding="utf-8"))
+    mapa = _ler_tabela(com_lda / "extras" / CSV_DO_MAPA)
+    assert code == 0
+    assert len(mapa) == K_DO_MAPA
+    assert not (com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA).exists()
+    assert any(linha.startswith(">>> AVISO") and "uci" in linha
+               for linha in saida.splitlines())
+    assert dados["dicionario"]["fonte"] == run_extras.manifesto.FONTE_PREPARACAO
+
+
+@pytest.mark.parametrize("k", [1, 2])
+def test_main_mapa_topicos_with_one_or_two_topics(
+    preparada: Path, rodar: Callable[..., int], k: int,
+) -> None:
+    """K = 1 fica na origem, sem distância; K = 2 tem o eixo 2 zero."""
+    # Arrange
+    _rodar_lda(preparada, k=k)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_topicos")
+
+    # Assert
+    mapa = _ler_tabela(preparada / "extras" / CSV_DO_MAPA)
+    distancias = _ler_tabela(preparada / "extras" / CSV_DAS_DISTANCIAS_DO_MAPA)
+    assert code == 0
+    assert len(mapa) == k
+    assert len(distancias) == k * (k - 1) // 2
+    assert [r["y"] for r in mapa] == ["0.000000"] * k
+    assert (preparada / "extras" / PNG_DO_MAPA).is_file()
+    if k == 1:
+        assert mapa[0]["x"] == "0.000000"
+        assert mapa[0]["proporcao"] == "1.000000"
+    else:
+        assert float(mapa[0]["x"]) == -float(mapa[1]["x"]) > 0
+
+
+def _nada_do_mapa_gravado(preparada: Path) -> bool:
+    return (not (preparada / "extras").exists()
+            and not _manifesto_do_mapa(preparada).exists())
+
+
+def _apagar_lda(pasta: Path) -> None:
+    import shutil
+
+    shutil.rmtree(pasta / "lda")
+
+
+@pytest.mark.parametrize("apagar", [
+    "lda", "lda_phi.csv", "lda_theta.csv", "_counts.csv", "lda_comparison.json",
+])
+def test_main_mapa_topicos_without_lda_input_returns_2_before_writing(
+    com_lda: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], apagar: str,
+) -> None:
+    """Sem a LDA ou sem um arquivo dela: ERRO e código 2, sem reler o corpus."""
+    # Arrange
+    if apagar == "lda":
+        _apagar_lda(com_lda)
+    else:
+        (com_lda / "lda" / apagar).unlink()
+
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("sem a LDA, o mapa não relê o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "Traceback" not in erro
+    assert "run_lda.py" in erro
+    assert _nada_do_mapa_gravado(com_lda)
+
+
+def _regravar(caminho: Path, texto: str) -> None:
+    caminho.write_text(texto, encoding="utf-8")
+
+
+def _trocar_linhas(caminho: Path, trocar: Callable[[list[str]], list[str]]) -> None:
+    linhas = caminho.read_text(encoding="utf-8").split("\n")
+    _regravar(caminho, "\n".join(trocar(linhas)))
+
+
+@pytest.mark.parametrize(("arquivo", "trocar"), [
+    ("lda_phi.csv", lambda linhas: [""]),
+    ("lda_phi.csv", lambda linhas: linhas[:1] + [""]),
+    ("lda_phi.csv", lambda linhas: linhas[:2] + [""]),
+    ("lda_phi.csv", lambda linhas: [linhas[0] + ";peso"]
+     + [linha + ";0.5" for linha in linhas[1:-1]] + [""]),
+    ("lda_phi.csv", lambda linhas: [linhas[0]] + [linhas[1] + ";x"]
+     + linhas[2:]),
+    ("lda_phi.csv", lambda linhas: [linhas[0], "1;a;não_é_número", *linhas[2:]]),
+    ("lda_phi.csv", lambda linhas: [*linhas[:-1], linhas[1], ""]),
+    ("lda_theta.csv", lambda linhas: [""]),
+    ("lda_theta.csv", lambda linhas: [linhas[0]] + [linhas[1].replace(
+        ";1;", ";9;", 1)] + linhas[2:]),
+    ("lda_theta.csv", lambda linhas: [*linhas[:-4], ""]),
+    ("_counts.csv", lambda linhas: [linhas[0] + ";" + linhas[0].split(";")[1]]
+     + [linha + ";0" for linha in linhas[1:-1]] + [""]),
+    ("_counts.csv", lambda linhas: [linhas[0].replace(";", ";zz", 1)]
+     + linhas[1:]),
+    ("_counts.csv", lambda linhas: [*linhas[:-2], ""]),
+    ("_counts.csv", lambda linhas: [linhas[0], linhas[1].rsplit(";", 1)[0]
+                                    + ";-1", *linhas[2:]]),
+    ("lda_comparison.json", lambda linhas: ["{"]),
+    ("lda_comparison.json", lambda linhas: ['{"k": 9, "level": "uce", '
+                                            '"n_docs": 1}']),
+    ("lda_comparison.json", lambda linhas: ['{"k": 4, "level": "doc", '
+                                            '"n_docs": 1}']),
+])
+def test_main_mapa_topicos_with_degenerate_lda_returns_2_before_writing(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], arquivo: str,
+    trocar: Callable[[list[str]], list[str]],
+) -> None:
+    """Arquivo vazio, coluna repetida, uma linha só, outra rodada: código 2."""
+    # Arrange
+    _trocar_linhas(com_lda / "lda" / arquivo, trocar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "Traceback" not in erro
+    assert _nada_do_mapa_gravado(com_lda)
+
+
+def test_main_mapa_topicos_with_undecodable_phi_returns_2(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (com_lda / "lda" / "lda_phi.csv").write_bytes(b"topico;forma;peso\n1;\xff;1\n")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert _nada_do_mapa_gravado(com_lda)
+
+
+def test_main_mapa_topicos_without_uce_texts_returns_2(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (com_lda / "uce_texts.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert _nada_do_mapa_gravado(com_lda)
+
+
+def test_main_mapa_topicos_with_uce_missing_text_returns_2_without_id(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: a primeira UCE da LDA some do uce_texts.csv
+    primeira = _ler_tabela(com_lda / "lda" / "lda_doc_topics.csv")[0]["doc_id"]
+    _reescrever_tabela(com_lda / "uce_texts.csv",
+                       lambda linha: linha["uce_id"] != primeira)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: 1 ")
+    assert primeira not in erro
+    assert _nada_do_mapa_gravado(com_lda)
+
+
+def test_main_mapa_topicos_phi_in_nfd_gives_the_same_map(
+    com_lda: Path, rodar: Callable[..., int],
+) -> None:
+    """Formas do phi em NFD casam com as do _counts.csv e dão o mesmo mapa."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+    antes = (com_lda / "extras" / CSV_DO_MAPA).read_bytes()
+    caminho = com_lda / "lda" / "lda_phi.csv"
+    _regravar(caminho, unicodedata.normalize(
+        "NFD", caminho.read_text(encoding="utf-8")))
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    assert code == 0
+    assert (com_lda / "extras" / CSV_DO_MAPA).read_bytes() == antes
+
+
+def test_main_mapa_topicos_topic_without_candidate_warns_and_goes_on(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: as UCEs do tópico 1 ficam sem texto
+    dominante = {r["doc_id"]: r["topico_dominante"]
+                 for r in _ler_tabela(com_lda / "lda" / "lda_doc_topics.csv")}
+
+    def _sem_texto(linha: dict[str, str]) -> dict[str, str]:
+        if dominante.get(linha["uce_id"]) == "1":
+            return {**linha, "texto": ""}
+        return linha
+
+    _reescrever_tabela(com_lda / "uce_texts.csv", lambda linha: True, _sem_texto)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    saida = capsys.readouterr().out
+    topicos = {r["topico"] for r in _ler_tabela(
+        com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA)}
+    assert code == 0
+    assert "1" not in topicos
+    assert topicos
+    assert ">>> AVISO: tópico 1 sem frase candidata" in saida
