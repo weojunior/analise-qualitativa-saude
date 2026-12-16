@@ -1960,19 +1960,25 @@ Dois workflows do GitHub Actions servem para mudanças no código:
 - `.github/workflows/testes.yml` roda a suíte em Python 3.12 a cada push na
   `main` e em cada PR.
 - `.github/workflows/referencia-r.yml` refaz as mesmas saídas do R pelo
-  `tests/test_r_reference.py`. Roda sob demanda e em PR que mexe nos scripts de
-  `r/`, nos fixtures ou na comparação, com as versões que geraram os fixtures
-  e com as versões do dia. Se só a versão do dia falhar, o R ou um pacote
-  mudou, e a paridade com o Python precisa ser revista.
+  `tests/test_r_reference.py` e roda os scripts de `r/` que regeneram um
+  fixture a partir de entradas congeladas, pelo `tests/test_r_fixtures.py`
+  (associações, expressões, n-gramas e similitude). Roda sob demanda e em PR
+  que mexe em qualquer arquivo de `r/`, nos fixtures ou na comparação, com o
+  CRAN congelado em 10/09/2026 e com as versões do dia. Se só a versão do dia
+  falhar, o R ou um pacote mudou, e a paridade com o Python precisa ser
+  revista.
 
-O mesmo teste roda no Mac, com o R e os dois pacotes instalados:
+Os mesmos testes rodam no Mac, com o R e os pacotes instalados:
 
 ```bash
 python3 -m pytest tests/test_r_reference.py -v
+LC_ALL=en_US.UTF-8 python3 -m pytest tests/test_r_fixtures.py -v
 ```
 
-Sem o R, esses quatro testes aparecem como pulados. O CHD.R do IRaMuTeQ fica
-fora do CI, porque os Rscripts não são redistribuídos.
+Sem o R, esses testes aparecem como pulados. O `tests/test_r_fixtures.py`
+precisa também do `igraph` e do `proxy` do R, e lista no cabeçalho os scripts
+que ficam fora e o motivo. O CHD.R do IRaMuTeQ fica fora do CI, porque os
+Rscripts não são redistribuídos.
 
 Os testes dos leitores de .odt, .xlsx e .pdf precisam do `odfpy`, do
 `openpyxl` e do `pdfminer.six`. O `testes.yml` instala os três, e no Mac eles
