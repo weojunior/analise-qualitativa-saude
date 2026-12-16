@@ -121,6 +121,8 @@ CASOS = (
                 pacotes=("quanteda",)),
     CasoFixture("mapa_topicos_reference.R", "mapa_topicos",
                 r"(mapa_topicos|distancias)_r\.csv"),
+    CasoFixture("mapa_tematico_reference.R", "mapa_tematico",
+                r"(arestas|comunidades|nos|medianas)_r\.csv"),
 )
 
 #: Scripts de ``r/`` que ficam fora da regeneração, com o motivo.
