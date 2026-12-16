@@ -17,9 +17,11 @@
 # - fixada: R 4.4.3 e CRAN congelado em 10/09/2026 (ca 0.71.1, textometry
 #   0.1.7, syuzhet 1.0.7, igraph 2.3.3, proxy 0.4.29). As três primeiras são
 #   as que geraram os fixtures. Os fixtures da similitude foram gerados no Mac
-#   com igraph 2.3.1 e proxy 0.4.27, que o CRAN congelado não traz: se só o
-#   tests/test_r_fixtures.py falhar aqui, conferir se a diferença vem da versão
-#   do pacote antes de mexer no fixture. Fora isso, se ela falhar, algo mudou no
+#   com igraph 2.3.1 e proxy 0.4.27, que o CRAN congelado não traz. O CI do
+#   PR #71 (run 49707171494) passou com igraph 2.3.3 e proxy 0.4.29 nesta
+#   versão e com igraph 2.3.4 na atual. Se numa versão futura só o
+#   tests/test_r_fixtures.py falhar, conferir se a diferença vem da versão do
+#   pacote antes de mexer no fixture. Fora isso, se ela falhar, algo mudou no
 #   repositório (script de r/, fixture ou a comparação). O passo "Conferir as
 #   versões" falha se o CRAN congelado trouxer outra versão de algum pacote.
 # - atual: R e pacotes do dia. Se só ela falhar, quem mudou foi o R ou um
