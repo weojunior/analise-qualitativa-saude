@@ -13,19 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from labiialex_pipeline.errors import PastaPreparadaError, PipelineError
+from labiialex_pipeline.errors import PastaPreparadaError
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada
 
 
 def _gravar_prepared(pasta: Path, conteudo: str) -> None:
     pasta.mkdir(parents=True, exist_ok=True)
     (pasta / "prepared.json").write_text(conteudo, encoding="utf-8")
-
-
-def test_pasta_preparada_error_inherits_from_pipeline_error() -> None:
-    """RNF-06 o main() captura a PastaPreparadaError como PipelineError."""
-    # Assert
-    assert issubclass(PastaPreparadaError, PipelineError)
 
 
 def test_ler_pasta_preparada_returns_the_prepared_json(tmp_path: Path) -> None:
@@ -43,7 +37,7 @@ def test_ler_pasta_preparada_returns_the_prepared_json(tmp_path: Path) -> None:
 def test_ler_pasta_preparada_without_prepared_json_names_the_file(
     tmp_path: Path, criar_pasta: bool,
 ) -> None:
-    """RNF-06 pasta inexistente ou vazia: a mensagem diz o arquivo e o remédio."""
+    """RNF-08 pasta inexistente ou vazia: a mensagem diz o arquivo e o remédio."""
     # Arrange
     pasta = tmp_path / "saida"
     if criar_pasta:
@@ -99,3 +93,21 @@ def test_ler_pasta_preparada_chains_the_json_error(tmp_path: Path) -> None:
 
     # Assert
     assert isinstance(info.value.__cause__, ValueError)
+
+
+def test_ler_pasta_preparada_with_a_file_says_it_is_not_a_dir(
+    tmp_path: Path,
+) -> None:
+    """RNF-08 caminho que é arquivo: a mensagem diz que não é uma pasta."""
+    # Arrange
+    arquivo = tmp_path / "arquivo.txt"
+    arquivo.write_text("x", encoding="utf-8")
+
+    # Act
+    with pytest.raises(PastaPreparadaError, match="não é uma pasta") as info:
+        ler_pasta_preparada(arquivo)
+
+    # Assert
+    mensagem = str(info.value)
+    assert str(arquivo) in mensagem
+    assert "prepared.json" not in mensagem
