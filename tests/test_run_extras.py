@@ -4239,8 +4239,6 @@ def _trocar_linhas(caminho: Path, trocar: Callable[[list[str]], list[str]]) -> N
     ("_counts.csv", lambda linhas: [linhas[0], linhas[1].rsplit(";", 1)[0]
                                     + ";-1", *linhas[2:]]),
     ("lda_comparison.json", lambda linhas: ["{"]),
-    ("lda_comparison.json", lambda linhas: ['{"k": 9, "level": "uce", '
-                                            '"n_docs": 1}']),
     ("lda_comparison.json", lambda linhas: ['{"k": 4, "level": "doc", '
                                             '"n_docs": 1}']),
 ])
@@ -4261,6 +4259,29 @@ def test_main_mapa_topicos_with_degenerate_lda_returns_2_before_writing(
     assert code == 2
     assert erro.startswith("ERRO: ")
     assert "Traceback" not in erro
+    assert _nada_do_mapa_gravado(com_lda)
+
+
+@pytest.mark.parametrize("chave", ["k", "n_docs"])
+def test_main_mapa_topicos_with_one_count_of_another_run_returns_2(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], chave: str,
+) -> None:
+    """RN-35 Só o K ou só o número de documentos de outra rodada: código 2."""
+    # Arrange: o JSON da própria rodada com uma única contagem trocada
+    caminho = com_lda / "lda" / "lda_comparison.json"
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    dados[chave] += 1
+    _regravar(caminho, json.dumps(dados))
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "outra rodada" in erro
     assert _nada_do_mapa_gravado(com_lda)
 
 
