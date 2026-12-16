@@ -327,7 +327,13 @@ A partir da raiz do repositório:
 LC_ALL=en_US.UTF-8 /usr/local/bin/Rscript r/simi_arvore_reference.R
 ```
 
-O script lê `arv_casos.csv` e os `arv_<caso>_matriz.csv`, que ficam congelados como entrada, e reescreve os `arv_<caso>_arestas.csv`. Nenhum pacote além do `igraph` é necessário. Antes de montar o grafo, ele confere que cada valor lido, escrito de novo com 17 algarismos, dá o mesmo texto do arquivo, e para com erro se não der. Assim o R e o Python partem do mesmo `double`.
+As entradas saem do gerador versionado, que precisa do `labiialex_pipeline` e refaz os 67 arquivos de entrada byte a byte (conferido com `cmp`):
+
+```
+python3 tests/fixtures/similitude/gerar_arv_entradas.py
+```
+
+O script R lê `arv_casos.csv` e os `arv_<caso>_matriz.csv`, que ficam congelados como entrada, e reescreve os `arv_<caso>_arestas.csv`. Nenhum pacote além do `igraph` é necessário. Antes de montar o grafo, ele confere que cada valor lido, escrito de novo com 17 algarismos, dá o mesmo texto do arquivo, e para com erro se não der. Assim o R e o Python partem do mesmo `double`.
 
 ### Chamada
 
@@ -337,6 +343,7 @@ Como o `do.simi`: `graph_from_adjacency_matrix(m, mode = "lower", weighted = TRU
 
 | Arquivo | Conteúdo |
 | --- | --- |
+| `gerar_arv_entradas.py` | Gerador das entradas (`arv_casos.csv` e `arv_<caso>_matriz.csv`), semente 20261215. |
 | `arv_casos.csv` | `caso;metodo`, com `metodo` `cooc` ou `outro`. 66 casos. Entrada congelada. |
 | `arv_<caso>_matriz.csv` | Matriz forma x forma (`forma;f00;f01;...`), simétrica, diagonal 0, 17 algarismos (`%.17g`). Formas fictícias `f00` em diante. Entrada congelada. |
 | `arv_<caso>_arestas.csv` | Saída: `aresta;forma_i;forma_j;peso`, uma linha por aresta da árvore, na ordem em que o R as guarda. `aresta` é o índice da aresta no grafo montado, a partir de 0. `forma_i` é a de menor índice. `peso` é o peso desfeito do `g.max` (`1 / (1 / w)` ou `1 - (1 - w)`), com 17 algarismos. |
@@ -345,20 +352,20 @@ Como o `do.simi`: `graph_from_adjacency_matrix(m, mode = "lower", weighted = TRU
 
 - **`cooc_empates`:** 12 formas, todo par com coocorrência 1, 2 ou 3, sem zero. Quase toda aresta da árvore empata com outras.
 - **`jacc_empates`:** Jaccard de uma DTM sorteada de 12 UCEs e 12 formas (presença com probabilidade 0,35). Frações pequenas e repetidas.
-- **`jacc_arredondamento`:** 6 formas, valores 0,3, 0,1 + 0,2, 0,15, o `double` seguinte a 0,15 e 0,5. Os pares 0,15 e o seguinte a 0,15 (e também 0,3 e 0,30000000000000004) são diferentes, mas dão o mesmo `1 - w`. Foi sorteada até que a árvore com a chave `1 - w` diferisse da árvore com a chave `w`. Prova que o empate se decide sobre o peso trocado.
+- **`jacc_arredondamento`:** 6 formas, cada par sorteado entre 0,3, 0,1 + 0,2, 0,15, o `double` seguinte a 0,15 e 0,5. A matriz que saiu tem 0,14999999999999999 (o 0,15), 0,15000000000000002, 0,30000000000000004 e 0,5, sem nenhum 0,3. O empate que ela exercita é o dos dois valores perto de 0,15, que são diferentes mas dão o mesmo `1 - w`. Foi sorteada até que a árvore com a chave `1 - w` diferisse da árvore com a chave `w`. Prova que o empate se decide sobre o peso trocado.
 - **`cooc_arredondamento`:** o mesmo para `1 / w`, com 3,0000000000000004, o `double` seguinte a ele (mesmo `1 / w`) e 2.
 - **`cooc_floresta` e `jacc_floresta`:** 10 formas em dois blocos sem ligação ({0, 2, 5, 7} e {1, 3, 6, 8, 9}) e a forma `f04` isolada. A árvore é uma floresta de 7 arestas. O Jaccard é a coocorrência dividida por 4.
 - **`cooc_aleat00` a `cooc_aleat29` e `jacc_aleat00` a `jacc_aleat29`:** para cada k, uma DTM binária sorteada (de 15 a 40 UCEs, de 8 a 16 formas, presença com probabilidade entre 0,10 e 0,35), e dela a coocorrência e o Jaccard calculados pelo `labiialex_pipeline` (`association_matrix`). Forma sem nenhuma UCE fica isolada, e algumas árvores são florestas.
 
-Todas as matrizes saíram de `numpy.random.default_rng(20261215)`, sorteadas nessa ordem dos casos, por um script de rascunho que não foi versionado. As matrizes são a entrada, e o script R não depende dele.
+Todas as matrizes saíram de `numpy.random.default_rng(20261215)`, sorteadas nessa ordem dos casos, por `gerar_arv_entradas.py`. Ele usa o Prim do pipeline (`_prim_like_igraph`) só para escolher os dois casos de arredondamento. O script R não depende dele.
 
 ### Regra do igraph que o pipeline reproduz
 
-O `mst` com peso do igraph 2.3.1 roda o Prim (`igraph_i_minimum_spanning_tree_prim` do código C). O fonte em C não estava na máquina, e a regra abaixo foi reconstruída e conferida pelo comportamento no R:
+O `mst` com peso do igraph 2.3.1 roda o Prim (`igraph_i_minimum_spanning_tree_prim` do código C). A regra abaixo foi reconstruída pelo comportamento no R e depois conferida, na revisão 1, no código C do igraph 0.10.16 (tag do GitHub): `src/misc/spanning_trees.c`, linhas 293 a 341, e `src/core/indheap.c`, linhas 679 a 713. O igraph 2.3.1 do R traz o núcleo C 0.10.17 ou posterior (`NEWS.md` do pacote), e a versão exata embutida não foi lida.
 
 1. As arestas são numeradas na ordem do `mode = "lower"`: pela forma de maior índice e, dentro dela, pela de menor índice.
 2. Para cada forma ainda fora da árvore, na ordem dos índices, o Prim a marca e põe num heap binário de máximo as arestas dela para formas de fora, na ordem do vizinho, com chave igual a menos o peso trocado.
 3. Tira o topo do heap. Se a aresta leva a uma forma nova, ela entra na árvore, a forma é marcada e as arestas dela para formas de fora vão ao heap. Repete até o heap esvaziar, e passa à próxima forma de fora (floresta).
 4. O empate se decide pelo heap: ao subir, o elemento novo passa o pai de mesmo valor (só para quando é estritamente menor), e ao descer, no empate entre os dois filhos, vai para o da esquerda.
 
-A árvore guarda as arestas na ordem da numeração do passo 1. Com essa regra, as 66 árvores do fixture e 200 matrizes de rascunho de 4 a 12 formas (pesos de 0 a 4, metade `1 / w` e metade `1 - w`) dão as mesmas arestas do R. Trocar o passo 4 derruba a coincidência: com subida só no estritamente maior, 48 de 200, e com descida para a direita no empate, 124 de 200. A `scipy.sparse.csgraph.minimum_spanning_tree` de antes acertava 47 de 200. No fixture, a árvore de antes tinha as mesmas arestas do R em 0 de 30 matrizes de coocorrência, 16 de 30 de Jaccard e 0 dos 6 casos feitos à mão.
+A árvore guarda as arestas na ordem da numeração do passo 1. Com essa regra, as 66 árvores do fixture dão as mesmas arestas do R. As conferências em matrizes de rascunho, fora do repositório, estão nos relatórios do item e não entram aqui porque não podem ser refeitas a partir do repositório. No fixture, a árvore de antes tinha as mesmas arestas do R em 0 de 30 matrizes de coocorrência, 16 de 30 de Jaccard e 0 dos 6 casos feitos à mão.
