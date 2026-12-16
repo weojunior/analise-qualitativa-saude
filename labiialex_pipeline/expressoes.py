@@ -155,9 +155,9 @@ def pares_da_uce(uce: Uce, processor: Preprocessor) -> list[tuple[str, bool]]:
     O texto da UCE é retokenizado com as expressões do estudo e cortado em
     número, reticências e ``SEPARADORES_DE_TRECHO``. Os tokens, sem as marcas,
     são os do ``Uce.tokens``. O marcador de anonimização vira marca de
-    quebra, para não entrar no meio de um trigrama. Uma expressão do estudo pode atravessar
-    reticências (o corte em UCEs não as conta); nesse caso a UCE é cortada só
-    em número e separador, que encerram a fusão.
+    quebra, para não entrar no meio de um trigrama. Uma expressão do estudo
+    pode atravessar reticências (o corte em UCEs não as conta); nesse caso a
+    UCE é cortada só em número e separador, que encerram a fusão.
 
     Args:
         uce: UCE da segmentação da preparação.

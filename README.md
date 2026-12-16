@@ -1320,10 +1320,20 @@ preparação nova.
 
 Os tokens de superfície de cada UCE (as formas do texto, com as palavras
 vazias e com as expressões do estudo e do léxico já fundidas), na ordem do
-texto, sem atravessar UCE. Um token sem letra ou com sublinhado (expressão já
-fundida, como `plano_de_saúde`, ou marcador) encerra a sequência e não entra
-em n-grama. Por isso uma expressão que o estudo ou o léxico já fundem não
-reaparece como candidata.
+texto, sem atravessar UCE. A sequência também termina em cada sinal de
+pontuação (`.`, `!`, `?`, `;`, `:`, `,`), nas reticências e em cada número:
+"tive febre. Dor forte" dá `tive febre` e `dor forte`, nunca `febre dor`. Para
+isso o texto da UCE é retokenizado com as expressões do estudo, e os tokens
+saem os mesmos da matriz. Quando uma expressão do estudo atravessa
+reticências, como o corte em UCEs a funde, a UCE quebra só em pontuação e
+número. O marcador de anonimização (forma que começa pelo `--anon-prefix` e
+não está no dicionário, como `anonmae`) também encerra a sequência e nunca
+entra em candidato. Um token com sublinhado (expressão já fundida, como
+`plano_de_saúde`) encerra a sequência e não entra em n-grama. Por isso uma
+expressão que o estudo ou o léxico já fundem não reaparece como candidata.
+Uma expressão do estudo no formato com tabulação e substituto sem sublinhado
+(`load_expressions`) chega como uma forma comum e pode entrar num candidato
+maior.
 
 ### Diferença para `ngrams` e `ngram_net`
 
@@ -1381,16 +1391,21 @@ deixe os dois na pasta de saída, fora do Git.
 ### Conferência
 
 Contagens, `n_uce`, `pmi`, `g2` e a marca de borda de todos os bigramas e
-trigramas são iguais aos do laço explícito do R
-(`r/expressoes_reference.R`), com tolerância absoluta de 1e-10, num fixture
-sintético de 14 UCEs e 81 tokens inventados (`tests/fixtures/expressoes`, 35
-bigramas e 37 trigramas). O fixture cobre token sem letra, token com
-sublinhado, token com letra e algarismo, trigrama com o meio inativo, borda
+trigramas são iguais aos do laço explícito do R (`r/expressoes_reference.R`),
+com tolerância absoluta de 1e-10, num fixture sintético de 14 UCEs e 81 tokens
+inventados (`tests/fixtures/expressoes`, 35 bigramas e 37 trigramas). O
+fixture cobre a marca de quebra (token sem letra), token com sublinhado, token
+com letra e algarismo (caso só da função pura, porque o tokenizador do
+pipeline não deixa algarismo na forma), trigrama com o meio inativo, borda
 inativa, n-grama repetido na mesma UCE, empate de frequência e de `n_uce` e
 pares que só se formariam atravessando UCE. O `pmi` de `água limpa` e de
 `forte jardim florido` e o `g2` de `vento forte` também batem com os cálculos
 à mão do README do fixture. O `.txt` relido pelo `load_expressions` dá as
-mesmas expressões do CSV.
+mesmas expressões do CSV. Em todas as UCEs do `corpus_synth` (com e sem
+expressões do estudo) e nos textos do fixture do lema, os tokens das
+sequências quebradas são os do `Uce.tokens`. Um corpus inventado de 4
+documentos, com o CSV escrito à mão, confere a borda em palavra vazia, a
+quebra em pontuação e número e o marcador `anonmae`.
 
 ## Distância de Labbé entre grupos
 
