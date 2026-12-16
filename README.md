@@ -770,6 +770,16 @@ vira aresta, como já valia para o `phi` antes dos índices novos. Por isso a
 aqui e completa lá. A divergência é deliberada, para não mudar as saídas
 anteriores do `phi`.
 
+Entre os pares positivos, a árvore daqui sai como a do oficial: árvore mínima
+sobre `1 / peso` na coocorrência e `1 - peso` nos demais índices, pelo
+algoritmo de Prim do igraph, com as arestas numeradas como o
+`graph.adjacency(mode = "lower")`. Por isso, quando dois pares empatam, a
+aresta escolhida é a do R, inclusive no empate que só aparece depois da troca
+(0,3 e 0,30000000000000004 dão o mesmo `1 - peso`). A regra do desempate está
+no README de `tests/fixtures/similitude`, seção Árvore máxima no empate de
+peso. Antes, a árvore tinha o mesmo peso total da do R, mas outras arestas
+no empate.
+
 ## Comunidades da similitude (Parte 4)
 
 As comunidades da similitude saem do algoritmo de Louvain (python-igraph)
@@ -1845,7 +1855,10 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
   acima de 3,84 (`tests/fixtures/chd_perfil`).
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
-- Similitude: árvore máxima com peso total idêntico ao `igraph`.
+- Similitude: árvore máxima com as mesmas arestas, também no empate de peso,
+  e o mesmo peso desfeito, bit a bit, que o `do.simi` do IRaMuTeQ 0.8a7
+  refeito no igraph 2.3.1 do R, em 66 matrizes de coocorrência e de Jaccard
+  (`tests/fixtures/similitude`, arquivos `arv_*`).
 - Comunidades por edge betweenness: partição, ordem de remoção das arestas e
   modularidade iguais ao `cluster_edge_betweenness` do igraph 2.3.1 do R em
   seis grafos sintéticos (`tests/fixtures/similitude`, arquivos `eb_*`), e
@@ -2055,10 +2068,11 @@ análise anterior, rode o commit em que ela foi feita.
   IRaMuTeQ cria. Com índices de sinal (Fager, Phi, Yule e outros) a rede daqui
   pode ter menos arestas que a do IRaMuTeQ (ver "Índices de associação da
   similitude (Parte 4)"). O grafo completo segue a mesma regra.
-- A **árvore máxima** da similitude pode escolher outra aresta que a do
-  igraph quando há empate de peso (comum na coocorrência, que tem pesos
-  inteiros). O peso total coincide, mas o Louvain, o edge betweenness e o
-  limiar recebem outra árvore. Pendência anterior às opções de seleção.
+- O desempate da **árvore máxima** segue o Prim do igraph 2.3.1 do R,
+  reconstruído pelo comportamento no R, sem o código C do igraph à mão. As
+  arestas são as do `do.simi` refeito no R em 66 matrizes do fixture e em 300
+  matrizes de rascunho. Outra versão do igraph pode mudar o desempate, e o
+  IRaMuTeQ real (interface) não foi conferido.
 - O **edge betweenness** recebe as arestas na ordem do `do.simi`, conferida
   contra o igraph do R refeito a partir da matriz. Não foi conferido contra o
   IRaMuTeQ real.
