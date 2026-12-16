@@ -4,10 +4,10 @@
 # contagem das emoções com a referência de tests/fixtures/emocoes, pelos
 # tests/test_emotions.py e tests/test_run_emotions.py. Roda ainda os scripts de
 # r/ que regeneram um fixture a partir de entradas congeladas (associações,
-# expressões, n-gramas, resumo e conceitos, o keyness, com o quanteda e o
-# quanteda.textstats, o PPMI, com o quanteda, e os da similitude, com o igraph
-# e o proxy) sobre uma
-# cópia da pasta e compara cada arquivo gerado com o versionado, pelo
+# expressões, n-gramas, resumo, conceitos e mapa entre tópicos, o keyness, com
+# o quanteda e o quanteda.textstats, o PPMI, com o quanteda, e os da
+# similitude, com o igraph e o proxy) sobre uma cópia da pasta e compara cada
+# arquivo gerado com o versionado, pelo
 # tests/test_r_fixtures.py, que lista os scripts que ficam fora e o motivo.
 # Serve para mudanças no código: roda em PR que mexe em qualquer arquivo de r/,
 # nos fixtures, na comparação ou na contagem das emoções, e sob demanda. A

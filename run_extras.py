@@ -26,6 +26,8 @@ Uso:
         --variavel tema --valor familia         (fora do run_all)
     python run_extras.py --prepared OUT_DIR --what ppmi \
         --alpha 0.75 --min-cooc 2 --top 200     (fora do run_all)
+    python run_extras.py --prepared OUT_DIR --what mapa_topicos --frases 3
+                                                (requer a Parte 5a, fora do run_all)
 """
 
 from __future__ import annotations
@@ -59,6 +61,7 @@ from labiialex_pipeline import (  # noqa: E402
     expressoes,
     extras,
     keyness,
+    lda_mapa,
     manifesto,
     ngramas_rede,
     ppmi,
@@ -115,6 +118,8 @@ OPCOES_DO_KEYNESS = ("classe", "variavel", "valor", "medida", "correcao",
                      "min_freq")
 #: Opções que só o PPMI usa, fora do manifesto dos outros.
 OPCOES_DO_PPMI = ("alpha", "min_cooc")
+#: Opções que só o mapa entre tópicos usa (as frases de cada tópico).
+OPCOES_DO_MAPA = ("frases",)
 #: Opções próprias de cada subcomando. As que aparecem aqui ficam fora do
 #: manifesto dos subcomandos que não as listam.
 OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
@@ -125,6 +130,7 @@ OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
     "conceitos": OPCOES_DOS_CONCEITOS,
     "keyness": OPCOES_DO_KEYNESS,
     "ppmi": OPCOES_DO_PPMI,
+    "mapa_topicos": OPCOES_DO_MAPA,
 }
 #: Padrão do ``--top`` em todos os subcomandos menos o keyness e o PPMI.
 TOP_PADRAO = 30
@@ -180,6 +186,28 @@ PREFIXO_DO_KEYNESS = "keyness"
 NOME_DO_PPMI = "ppmi_pares"
 #: Pares do PPMI mostrados no console.
 PARES_DO_PPMI_NO_CONSOLE = 10
+#: Pasta e arquivos da LDA que o mapa entre tópicos lê (gravados pelo run_lda).
+PASTA_DA_LDA = "lda"
+ARQUIVO_DO_PHI = "lda_phi.csv"
+ARQUIVO_DO_THETA = "lda_theta.csv"
+ARQUIVO_DAS_CONTAGENS_DA_LDA = "_counts.csv"
+ARQUIVO_DA_COMPARACAO_DA_LDA = "lda_comparison.json"
+COLUNAS_DO_PHI = ("topico", "forma", "peso")
+COLUNAS_DO_THETA = ("doc_id", "topico", "peso")
+#: Níveis da LDA. Só o da UCE tem frases representativas.
+NIVEIS_DA_LDA = ("uci", "uce")
+NIVEL_DAS_FRASES = "uce"
+#: Saídas do mapa entre tópicos, na pasta ``extras``.
+ARQUIVO_DO_MAPA = "mapa_topicos.csv"
+ARQUIVO_DAS_DISTANCIAS_DO_MAPA = "mapa_topicos_distancias.csv"
+FIGURA_DO_MAPA = "mapa_topicos.png"
+ARQUIVO_DAS_FRASES_DO_MAPA = "mapa_topicos_frases.csv"
+#: Figura do mapa: tamanho, resolução, área do círculo de proporção 1 (pt²).
+TAMANHO_DA_FIGURA_DO_MAPA = (9, 8)
+DPI_DO_MAPA = 150
+AREA_DO_CIRCULO_DO_MAPA = 12000.0
+COR_DO_CIRCULO_DO_MAPA = "lightsteelblue"
+MARGEM_DO_MAPA = 0.15
 
 
 def _load(prepared: Path):
@@ -1324,6 +1352,341 @@ def do_ppmi(
     return [NOME_DO_PPMI]
 
 
+def _ler_csv_da_lda(
+    caminho: Path, colunas: tuple[str, ...],
+) -> list[dict[str, str]]:
+    """Lê um CSV da LDA com o cabeçalho exato e o número certo de células.
+
+    Args:
+        caminho: arquivo da pasta ``lda/``.
+        colunas: cabeçalho exigido, na ordem.
+
+    Returns:
+        Uma linha por registro, com o cabeçalho como chave.
+
+    Raises:
+        CorpusImportError: arquivo vazio, fora do UTF-8, ilegível, com
+            cabeçalho diferente (coluna faltando, a mais ou repetida) ou com
+            linha de outro número de células.
+    """
+    try:
+        with caminho.open(encoding="utf-8", newline="") as arquivo:
+            linhas = list(csv.reader(arquivo, delimiter=";"))
+    except (UnicodeDecodeError, csv.Error) as erro:
+        raise CorpusImportError(f"{caminho} não é um CSV UTF-8 legível") from erro
+    if not linhas or tuple(linhas[0]) != colunas:
+        raise CorpusImportError(
+            f"{caminho} precisa do cabeçalho {';'.join(colunas)}")
+    tortas = sum(len(linha) != len(colunas) for linha in linhas[1:])
+    if tortas:
+        raise CorpusImportError(
+            f"{caminho} tem {tortas} linha(s) sem {len(colunas)} células")
+    return [dict(zip(colunas, linha)) for linha in linhas[1:]]
+
+
+def _tokens_da_lda(caminho: Path, formas: tuple[str, ...]) -> dict[str, int]:
+    """Tokens ativos de cada documento, pela matriz que a LDA recebeu.
+
+    Args:
+        caminho: ``lda/_counts.csv`` (documento x forma, com o ``doc_id``
+            na primeira coluna).
+        formas: formas do phi, em NFC.
+
+    Returns:
+        A soma da linha de cada documento.
+
+    Raises:
+        CorpusImportError: arquivo vazio, ilegível ou com célula que não é
+            inteiro.
+        MatrixError: forma repetida (depois da NFC), formas diferentes das
+            do phi, documento repetido ou contagem negativa.
+    """
+    try:
+        with caminho.open(encoding="utf-8", newline="") as arquivo:
+            cabecalho, *linhas = list(csv.reader(arquivo, delimiter=";"))
+    except (UnicodeDecodeError, csv.Error, ValueError) as erro:
+        # ValueError: arquivo vazio, sem cabeçalho para desempacotar
+        raise CorpusImportError(f"{caminho} não é um CSV legível") from erro
+    nomes = [_nfc(forma) for forma in cabecalho[1:]]
+    if len(set(nomes)) != len(nomes):
+        raise MatrixError(f"{caminho} tem a mesma forma em mais de uma coluna")
+    if set(nomes) != set(formas):
+        raise MatrixError(f"as formas de {caminho} não são as do "
+                          f"{ARQUIVO_DO_PHI}; a LDA parece de outra rodada")
+    tokens: dict[str, int] = {}
+    for linha in linhas:
+        if len(linha) != len(cabecalho):
+            raise CorpusImportError(
+                f"{caminho} tem linha sem {len(cabecalho)} células")
+        try:
+            contagens = [int(celula) for celula in linha[1:]]
+        except ValueError as erro:
+            raise CorpusImportError(
+                f"{caminho} tem célula que não é número inteiro") from erro
+        if any(c < 0 for c in contagens):
+            raise MatrixError(f"{caminho} tem contagem negativa")
+        if linha[0] in tokens:
+            raise MatrixError(f"{caminho} repete um documento")
+        tokens[linha[0]] = sum(contagens)
+    return tokens
+
+
+def _comparacao_da_lda(prepared: Path) -> dict[str, object]:
+    """Lê o ``lda/lda_comparison.json`` e confere o nível.
+
+    Args:
+        prepared: pasta preparada, com a LDA feita.
+
+    Returns:
+        O conteúdo do JSON.
+
+    Raises:
+        CorpusImportError: JSON ilegível ou sem nível conhecido.
+    """
+    caminho = prepared / PASTA_DA_LDA / ARQUIVO_DA_COMPARACAO_DA_LDA
+    try:
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, ValueError) as erro:
+        raise CorpusImportError(f"{caminho} não é um JSON legível") from erro
+    if not isinstance(dados, dict) or dados.get("level") not in NIVEIS_DA_LDA:
+        raise CorpusImportError(
+            f"{caminho} não traz o nível da LDA ({' ou '.join(NIVEIS_DA_LDA)})")
+    return dados
+
+
+def _ler_insumos_do_mapa(
+    prepared: Path,
+) -> tuple[lda_mapa.Phi, lda_mapa.Theta, dict[str, int], str]:
+    """Lê a pasta ``lda/`` e confere que os arquivos são da mesma rodada.
+
+    Args:
+        prepared: pasta preparada, com a LDA feita.
+
+    Returns:
+        O phi, o theta, os tokens de cada documento e o nível da LDA.
+
+    Raises:
+        CorpusImportError: arquivo da LDA ausente (inclusive LDA de antes do
+            phi e do theta), vazio, ilegível ou com célula não numérica.
+        MatrixError: phi ou theta degenerados, ou arquivos de rodadas
+            diferentes (K, número de documentos ou formas).
+    """
+    lda = prepared / PASTA_DA_LDA
+    for nome in (ARQUIVO_DO_PHI, ARQUIVO_DO_THETA, ARQUIVO_DAS_CONTAGENS_DA_LDA,
+                 ARQUIVO_DA_COMPARACAO_DA_LDA):
+        if not (lda / nome).is_file():
+            raise CorpusImportError(
+                f"o mapa entre tópicos requer a LDA (run_lda.py): falta "
+                f"{lda / nome}. Uma LDA de antes desta versão não grava o phi "
+                "e o theta: rode o run_lda.py de novo.")
+    caminho_phi, caminho_theta = lda / ARQUIVO_DO_PHI, lda / ARQUIVO_DO_THETA
+    phi = lda_mapa.montar_phi(
+        (int(_numero(r, "topico", caminho_phi)), r["forma"],
+         float(_numero(r, "peso", caminho_phi, float)))
+        for r in _ler_csv_da_lda(caminho_phi, COLUNAS_DO_PHI))
+    theta = lda_mapa.montar_theta(
+        ((r["doc_id"], int(_numero(r, "topico", caminho_theta)),
+          float(_numero(r, "peso", caminho_theta, float)))
+         for r in _ler_csv_da_lda(caminho_theta, COLUNAS_DO_THETA)),
+        phi.topicos)
+    tokens = _tokens_da_lda(lda / ARQUIVO_DAS_CONTAGENS_DA_LDA, phi.formas)
+    comparacao = _comparacao_da_lda(prepared)
+    if (comparacao.get("k") != len(phi.topicos)
+            or comparacao.get("n_docs") != len(theta.documentos)):
+        raise MatrixError(
+            f"o {ARQUIVO_DA_COMPARACAO_DA_LDA} não tem o K e o número de "
+            f"documentos do {ARQUIVO_DO_PHI} e do {ARQUIVO_DO_THETA}; a LDA "
+            "parece de outra rodada")
+    return phi, theta, tokens, str(comparacao["level"])
+
+
+def _uces_por_topico(
+    prepared: Path, theta: lda_mapa.Theta,
+) -> dict[int, list[tuple[str, str]]]:
+    """UCEs de cada tópico dominante, na ordem do ``uce_texts.csv``.
+
+    Args:
+        prepared: pasta preparada.
+        theta: theta da LDA no nível da UCE.
+
+    Returns:
+        (``uce_id``, texto) das UCEs de cada tópico.
+
+    Raises:
+        CorpusImportError: sem o ``uce_texts.csv``, sem a coluna exigida ou
+            com UCE da LDA sem texto. A mensagem dá só a contagem.
+    """
+    textos = prepared / ARQUIVO_DOS_TEXTOS
+    if not textos.is_file():
+        raise CorpusImportError(
+            f"as frases do mapa requerem a preparação: falta {textos}")
+    linhas = _ler_tabela(textos, ("uce_id", "texto"))
+    dominante = lda_mapa.topicos_dominantes(theta)
+    sem_texto = len(set(dominante) - {linha["uce_id"] for linha in linhas})
+    if sem_texto:
+        raise CorpusImportError(
+            f"{sem_texto} UCEs da LDA sem texto no {ARQUIVO_DOS_TEXTOS}. A LDA "
+            "pode ser de outra preparação.")
+    uces: dict[int, list[tuple[str, str]]] = {t: [] for t in theta.topicos}
+    for linha in linhas:
+        if linha["uce_id"] in dominante:
+            uces[dominante[linha["uce_id"]]].append(
+                (linha["uce_id"], linha["texto"]))
+    return uces
+
+
+def _frases_do_mapa(
+    prepared: Path, phi: lda_mapa.Phi, theta: lda_mapa.Theta, n_frases: int,
+) -> tuple[list[tuple[int, list[resumo.FrasePontuada]]], list[str], list[str]]:
+    """Frases representativas de cada tópico, pelas funções do resumo.
+
+    Args:
+        prepared: pasta preparada.
+        phi: phi da LDA.
+        theta: theta da LDA no nível da UCE.
+        n_frases: frases gravadas por tópico.
+
+    Returns:
+        Os blocos (tópico, frases), as linhas de contagem e os avisos, só
+        com números.
+
+    Raises:
+        CorpusImportError: preparação incompleta ou de outra LDA.
+    """
+    uces = _uces_por_topico(prepared, theta)
+    _, processor, _ = _load(prepared)
+
+    def _lematizar(frase: str) -> list[str]:
+        return [processor.lemma(t) for t in text_tokens(frase, processor)
+                if processor.is_active(t)]
+
+    blocos, contagens, avisos = [], [], []
+    for topico, uces_do_topico in uces.items():
+        candidatas = resumo.montar_candidatas(uces_do_topico, _lematizar)
+        if not candidatas:
+            avisos.append(f"tópico {topico} sem frase candidata (frase com lema "
+                          "ativo numa UCE do tópico); o tópico ficou fora das "
+                          "frases.")
+            continue
+        escolhidas = resumo.selecionar_frases(resumo.pontuar_frases(
+            candidatas, lda_mapa.termos_do_tema(phi, topico)), n_frases)
+        blocos.append((topico, escolhidas))
+        contagens.append(f"  tópico {topico}: {len(uces_do_topico)} UCEs, "
+                         f"{len(candidatas)} frases candidatas, "
+                         f"{len(escolhidas)} gravadas")
+    return blocos, contagens, avisos
+
+
+def _desenhar_mapa_topicos(mapa: lda_mapa.MapaDeTopicos, caminho: Path) -> None:
+    """Desenha o mapa: círculo de área proporcional à proporção do tópico.
+
+    Args:
+        mapa: mapa calculado.
+        caminho: arquivo PNG.
+    """
+    xs = [p.x for p in mapa.pontos]
+    ys = [p.y for p in mapa.pontos]
+    fig, ax = plt.subplots(figsize=TAMANHO_DA_FIGURA_DO_MAPA)
+    ax.scatter(xs, ys, s=[p.proporcao * AREA_DO_CIRCULO_DO_MAPA
+                          for p in mapa.pontos],
+               color=COR_DO_CIRCULO_DO_MAPA, edgecolor="gray", alpha=0.7)
+    for ponto in mapa.pontos:
+        ax.annotate(f"{ponto.topico}\n{ponto.rotulo}", (ponto.x, ponto.y),
+                    ha="center", va="center", fontsize=8)
+    amplitude = max(max(xs) - min(xs), max(ys) - min(ys)) or 1.0
+    margem = MARGEM_DO_MAPA * amplitude + 0.5 * amplitude
+    centro_x, centro_y = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    ax.set_xlim(centro_x - margem, centro_x + margem)
+    ax.set_ylim(centro_y - margem, centro_y + margem)
+    ax.axhline(0, color="lightgray", lw=0.8)
+    ax.axvline(0, color="lightgray", lw=0.8)
+    ax.set_xlabel("eixo 1 (PCoA da divergência de Jensen-Shannon)")
+    ax.set_ylabel("eixo 2")
+    ax.set_title("Mapa entre os tópicos da LDA (área = proporção do tópico)")
+    fig.tight_layout()
+    fig.savefig(caminho, dpi=DPI_DO_MAPA)
+    plt.close(fig)
+
+
+def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> bool:
+    """Grava o mapa entre os tópicos da LDA e as frases representativas.
+
+    Lê e confere a pasta ``lda/`` antes de tudo: sem ela, nada é relido nem
+    gravado. O dicionário e o corpus entram só no nível da UCE, para os
+    lemas das frases. Tudo é calculado antes de criar a pasta ``extras``. O
+    console mostra caminhos, contagens e números, nunca uma frase nem um
+    rótulo.
+
+    Args:
+        prepared: pasta preparada, com a LDA feita.
+        out_dir: pasta ``extras``.
+        n_frases: frases gravadas por tópico.
+
+    Returns:
+        Se o dicionário foi lido, o que só acontece no nível da UCE. O
+        manifesto usa esta resposta, sem reler o JSON da LDA.
+
+    Raises:
+        CorpusImportError: LDA ausente ou ilegível, ou preparação incompleta.
+        MatrixError: LDA degenerada ou de outra rodada.
+        ConfigError: o caminho do arquivo de frases é uma pasta.
+    """
+    phi, theta, tokens, nivel = _ler_insumos_do_mapa(prepared)
+    frases = out_dir / ARQUIVO_DAS_FRASES_DO_MAPA
+    if frases.exists() and not frases.is_file():
+        raise ConfigError(
+            f"{frases} existe e não é um arquivo; remova ou renomeie antes de "
+            "rodar o mapa")
+    mapa = lda_mapa.calcular_mapa(phi, theta, tokens)
+    com_frases = nivel == NIVEL_DAS_FRASES
+    blocos, contagens, avisos = (
+        _frases_do_mapa(prepared, phi, theta, n_frases) if com_frases
+        else ([], [], []))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    caminho = out_dir / ARQUIVO_DO_MAPA
+    caminho.write_text(lda_mapa.texto_do_mapa(mapa), encoding="utf-8",
+                       newline="\n")
+    (out_dir / ARQUIVO_DAS_DISTANCIAS_DO_MAPA).write_text(
+        lda_mapa.texto_das_distancias(mapa), encoding="utf-8", newline="\n")
+    _desenhar_mapa_topicos(mapa, out_dir / FIGURA_DO_MAPA)
+    apagou_frases = False
+    if com_frases:
+        frases.write_text(lda_mapa.texto_das_frases(blocos), encoding="utf-8",
+                          newline="\n")
+    elif frases.exists():
+        frases.unlink()  # nunca as frases de outra rodada
+        apagou_frases = True
+    print(f"Mapa entre tópicos da LDA -> {caminho}")
+    print(f"  {len(phi.topicos)} tópicos, {len(theta.documentos)} documentos "
+          f"({nivel}), {len(mapa.distancias)} pares de tópicos")
+    for ponto in mapa.pontos:
+        print(f"  tópico {ponto.topico}: proporção {ponto.proporcao:.4f}, "
+              f"eixo 1 {ponto.x:+.4f}, eixo 2 {ponto.y:+.4f}")
+    print(f"  distâncias -> {out_dir / ARQUIVO_DAS_DISTANCIAS_DO_MAPA}")
+    print(f"  figura -> {out_dir / FIGURA_DO_MAPA}")
+    if com_frases:
+        print(f"Frases representativas por tópico -> {frases} (até {n_frases} "
+              "por tópico)")
+        for linha in contagens:
+            print(linha)
+    for aviso in avisos:
+        print(f">>> AVISO: {aviso}")
+    if not com_frases:
+        print(f">>> AVISO: a LDA foi ajustada no nível {nivel}; as frases "
+              f"representativas pedem o nível {NIVEL_DAS_FRASES} e ficaram "
+              "de fora.")
+    if apagou_frases:
+        print(f">>> AVISO: o {frases} de uma rodada anterior foi apagado, "
+              "porque as frases não valem para esta LDA.")
+    print(">>> AVISO: os rótulos do mapa são formas do corpus e podem trazer "
+          "nome próprio que escapou da anonimização. Revise antes de "
+          "publicar a figura.")
+    if com_frases:
+        print(f">>> AVISO: o {ARQUIVO_DAS_FRASES_DO_MAPA} contém o texto do "
+              "corpus. Não o versione nem o compartilhe.")
+    return com_frases
+
+
 def _variante(args: argparse.Namespace) -> str:
     """Nomeia a chamada do extras, para o manifesto não sobrescrever outro.
 
@@ -1354,7 +1717,7 @@ def main() -> int:
                    choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
                             "ngram_net", "corpus_colorido", "associacoes",
                             "expressoes", "resumo", "conceitos", "keyness",
-                            "ppmi"])
+                            "ppmi", "mapa_topicos"])
     p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
     p.add_argument("--query", default="",
                    help="palavra-chave (wordtree); de 1 a 6 termos separados "
@@ -1380,7 +1743,8 @@ def main() -> int:
                         f"{keyness.MIN_FREQ_PADRAO} no keyness")
     p.add_argument("--frases", type=positive_int,
                    default=resumo.FRASES_POR_CLASSE_PADRAO,
-                   help="frases gravadas por classe (resumo)")
+                   help="frases gravadas por classe (resumo) ou por tópico "
+                        "(mapa_topicos)")
     p.add_argument("--conceitos", default=None,
                    help="CSV conceito;termo do dicionário de conceitos "
                         "(conceitos)")
@@ -1410,12 +1774,12 @@ def main() -> int:
     args = _resolver_padroes(p.parse_args())
 
     try:
-        codigo, variantes = _executar(args)
+        codigo, variantes, le_dicionario = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
-        codigo = _registrar_manifestos(args, variantes)
+        codigo = _registrar_manifestos(args, variantes, le_dicionario)
     return codigo
 
 
@@ -1449,12 +1813,15 @@ def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
     return args
 
 
-def _registrar_manifestos(args: argparse.Namespace, variantes: list[str]) -> int:
+def _registrar_manifestos(
+    args: argparse.Namespace, variantes: list[str], le_dicionario: bool,
+) -> int:
     """Grava um manifesto por variante e mostra os avisos uma vez só.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
         variantes: nome de cada manifesto. As associações gravam um por foco.
+        le_dicionario: se o subcomando carregou o dicionário.
 
     Returns:
         0, ou o código da primeira falha ao gravar um manifesto.
@@ -1466,7 +1833,7 @@ def _registrar_manifestos(args: argparse.Namespace, variantes: list[str]) -> int
         codigo_desta, linhas = manifesto.registrar_etapa_cli(
             "extras", _parametros_do_manifesto(args), Path(args.prepared),
             variante=variante,
-            le_dicionario=args.what in LEEM_O_DICIONARIO,
+            le_dicionario=le_dicionario,
             arquivos=arquivos,
         )
         codigo = codigo or codigo_desta
@@ -1494,8 +1861,30 @@ def _parametros_do_manifesto(args: argparse.Namespace) -> dict[str, object]:
             if chave not in proprias or chave in desta}
 
 
-def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str], bool]:
     """Roda a análise complementar pedida.
+
+    Args:
+        args: argumentos da linha de comando, já com os padrões.
+
+    Returns:
+        O código de saída da etapa, a variante de cada manifesto a gravar e
+        se o dicionário foi carregado. O mapa entre tópicos só o carrega no
+        nível da UCE (frases), e os outros subcomandos seguem
+        ``LEEM_O_DICIONARIO``.
+    """
+    if args.what == "mapa_topicos":
+        # lê a LDA antes do dicionário e calcula antes de criar a pasta
+        prepared = Path(args.prepared)
+        le_dicionario = do_mapa_topicos(prepared, prepared / "extras",
+                                        args.frases)
+        return 0, [_variante(args)], le_dicionario
+    codigo, variantes = _executar_os_outros(args)
+    return codigo, variantes, args.what in LEEM_O_DICIONARIO
+
+
+def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
+    """Roda a análise complementar pedida, exceto o mapa entre tópicos.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.

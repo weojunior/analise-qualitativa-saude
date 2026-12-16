@@ -253,6 +253,11 @@ $PY run_extras.py --prepared output/MEU --what keyness --classe 2
 # Parte 9 fora do run_all: PPMI dos pares de formas sobre a presença na UCE
 # (ver "PPMI dos pares de formas (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what ppmi
+
+# Parte 9 fora do run_all: mapa entre os tópicos da LDA, com frases
+# representativas quando a LDA é por UCE (ver "Mapa entre tópicos da LDA
+# (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what mapa_topicos --frases 3
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -383,6 +388,15 @@ tópicos diferente entre os lados, o tópico sem par conta 0. As chaves do
 `lda_comparison.json` seguem as mesmas (`mean_topic_top_terms_jaccard` e
 `topic_stability_jaccard`), e os valores ficam iguais ou menores que os da
 versão anterior, que tomava o maior Jaccard de cada tópico (RN-16).
+
+O `run_lda.py` grava também o phi e o theta completos do sklearn, que o mapa
+entre tópicos lê: `lda/lda_phi.csv` (`topico;forma;peso`, o `components_` com
+cada linha dividida pela soma, tópicos de 1 a K e formas na ordem do
+`forms.csv`) e `lda/lda_theta.csv` (`doc_id;topico;peso`, documentos na ordem
+do `lda_doc_topics.csv`). O peso sai com o `repr` do float, porque seis casas
+não bastam para o mapa, e a releitura dá a mesma matriz bit a bit. Os dois
+trazem só números, formas da matriz e identificadores, e os arquivos que já
+existiam não mudam (RN-35).
 
 A saída do R da rodada anterior (`lda_topics_r.csv`, `lda_ktuning.csv` e
 `lda_ktuning.png`) é apagada antes de chamar o R. Se o R falha ou não grava a
@@ -1615,7 +1629,7 @@ classe sem texto no
 entrada para com "ERRO: ..." e código 2 antes de reler o dicionário e de
 gravar. Classe sem termo do tema ou sem frase candidata fica fora do arquivo,
 com um `>>> AVISO`. Duas rodadas gravam os mesmos bytes. O `--frases` entra
-só no manifesto desta entrada.
+só no manifesto desta entrada e no do mapa entre tópicos.
 
 ### Conferência
 
@@ -2053,6 +2067,155 @@ dois alphas. Os testes também cobrem um par com PMI exatamente 0, que fica
 fora, a forma sem coocorrência e a matriz sem par. Testes em
 `tests/test_ppmi.py` e `tests/test_run_extras.py`.
 
+## Mapa entre tópicos da LDA (Parte 9)
+
+> Aviso de LGPD: com a LDA por UCE, o `extras/mapa_topicos_frases.csv` traz
+> frases literais do corpus. Ele fica na pasta de saída, que deve estar fora
+> do Git (`output/` está no `.gitignore`). Não versione, não anexe a
+> relatório sem revisar e não compartilhe o arquivo. O `run_doctor.py` falha
+> quando a pasta de saída está dentro do repositório e fora do `.gitignore`,
+> e a mensagem cita este arquivo.
+
+O `run_extras.py --what mapa_topicos` põe os tópicos da LDA num plano: dois
+tópicos com vocabulário parecido ficam perto, e o círculo de cada tópico tem
+área proporcional à fatia do corpus que ele cobre. Com a LDA por UCE, grava
+também as frases que melhor representam cada tópico. O IRaMuTeQ 0.8a7 não tem
+LDA. A ideia (o mapa do LDAvis, de Sievert e Shirley, 2014) vem do
+`lda_intertopic.py` do labiia_lex 1.20.1, reescrita sem copiar código, e a
+página HTML interativa de lá fica fora. A definição abaixo é própria do
+projeto. O `run_all.py` não chama esta entrada, e o `report.html` não a
+mostra.
+
+```bash
+$PY run_lda.py    --prepared output/MEU --k 4 --level uce
+$PY run_extras.py --prepared output/MEU --what mapa_topicos --frases 3
+```
+
+A entrada lê a pasta `lda/` da última LDA: o `lda_phi.csv`, o
+`lda_theta.csv`, o `_counts.csv` (a matriz documento x forma que a LDA
+recebeu) e o `lda_comparison.json` (nível, K e número de documentos). Confere
+que os quatro são da mesma rodada antes de calcular. Uma LDA de antes desta
+versão não grava o phi e o theta, e o `run_lda.py` precisa rodar de novo.
+
+### Fórmulas
+
+Para phi (tópico x forma, linhas somando 1), theta (documento x tópico) e os
+tokens ativos de cada documento (a soma da linha no `_counts.csv`):
+
+- Corte: todo peso de phi menor que `EPS` = 1e-12 vira `EPS`, sem
+  renormalizar. Sem o corte, a forma de peso zero daria ln(0).
+- Distância: a divergência de Jensen-Shannon, sem tirar a raiz, com
+  logaritmo natural. Para os tópicos p e q, com m = (p + q)/2,
+  `js` = 0,5 soma p ln(p/m) + 0,5 soma q ln(q/m), cortada em zero por baixo.
+  Dois tópicos iguais têm `js` 0, e o maior valor possível é ln 2.
+- Coordenadas (PCoA): com D a matriz dos `js` e J = I - 1/K, B = -1/2 J
+  (D * D) J, a dupla centralização de D ao quadrado, elemento a elemento.
+  Dos autovalores de B (decomposição simétrica, `numpy.linalg.eigh`) ficam os
+  dois maiores, e a coordenada de cada eixo é o autovetor de norma 1 vezes a
+  raiz do autovalor. Autovalor abaixo de 1e-12 vira 0, e o eixo fica em 0. A
+  divergência sem raiz não é uma distância euclidiana, então B pode ter
+  autovalor negativo, que não entra nos dois eixos.
+- Sinal: o sinal de um autovetor é arbitrário e muda entre bibliotecas. Em
+  cada eixo, a coordenada de maior valor absoluto exato fica positiva, com o
+  empate no tópico de menor número.
+- K = 1: o tópico fica em (0, 0), sem distância. K = 2: os tópicos ficam em
+  (d/2, 0) e (-d/2, 0), com d o `js` do par, a mesma regra em conta exata
+  (o empate do pivô vai ao tópico 1).
+- Proporção: `freq_k` = soma sobre os documentos de theta[d, k] vezes os
+  tokens do documento, cortada em `EPS` por baixo, e `proporcao` =
+  `freq_k` / soma das `freq`. As proporções somam 1.
+- Rótulo: os 3 termos de maior peso exato em phi, com o empate pela forma em
+  ordem de ponto de código depois da NFC (`zênite` antes de `ânzio`), unidos
+  por ", ". São as 3 primeiras formas do `lda_topics_py.csv` do tópico, salvo
+  empate.
+
+### Frases representativas
+
+Só com a LDA por UCE (`--level uce`, o do `run_all.py`). Cada UCE pertence ao
+tópico dominante, o de maior theta exato, com o empate no menor tópico (o
+mesmo do `lda_doc_topics.csv`). As frases candidatas de um tópico são as das
+UCEs dele, na ordem do `uce_texts.csv`, e os termos do tema são os 12 termos
+de maior peso do tópico em phi. Daí em diante vale o resumo extrativo (RN-31,
+ver "Resumo extrativo por classe (Parte 9)"): o corte em frases, os lemas
+ativos de cada frase com o estado do lema da preparação, o Dice, o PageRank
+entre as candidatas do tópico, a sobreposição, o escore e a ordem. Ficam as
+`--frases` primeiras de cada tópico (padrão 3). Para dar os lemas às frases, a
+entrada relê o dicionário e o corpus com as opções do `prepared.json`. Tópico
+sem frase candidata fica fora do arquivo, com `>>> AVISO`.
+
+Com a LDA por UCI (`--level uci`, o padrão do `run_lda.py`), o documento é a
+entrevista inteira e não há frase representativa: o mapa sai, o dicionário e
+o corpus não são relidos, o console avisa com `>>> AVISO` e o arquivo das
+frases de uma rodada anterior sai da pasta, com outro `>>> AVISO`. Uma pasta
+no lugar desse arquivo para a entrada com `ERRO:` antes de gravar.
+
+### Diferenças para o labiia_lex 1.20.1
+
+- Entrada: lá o phi é renormalizado e, sem a matriz do modelo, estimado pelos
+  termos ou por theta e a matriz. Aqui o phi do `lda_phi.csv` precisa somar 1
+  em cada linha (tolerância de 1e-9), e o que não soma para com erro. Lá, sem
+  o tamanho dos documentos, a proporção usa a média de theta. Aqui o tamanho
+  vem do `_counts.csv`, e a falta dele para com erro.
+- K = 2: lá o tópico 1 fica em (-d/2, 0). Aqui fica em (d/2, 0), pela regra do
+  sinal, para haver uma regra só.
+- Autovalor: lá só o autovalor negativo vira 0. Aqui o abaixo de 1e-12 também,
+  para que o ruído numérico (cerca de 1e-17) não vire coordenada de 3e-9.
+- Rótulo: lá a página interativa ordena os termos pela relevância do LDAvis,
+  com lambda. Aqui o rótulo usa só o peso em phi, e a página não existe.
+- Frases: lá o PageRank corre sobre as frases do corpus inteiro, e as
+  candidatas de um tópico são todas as frases. Aqui as candidatas são as
+  frases das UCEs do tópico dominante, e o PageRank corre entre elas, como no
+  resumo por classe.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/mapa_topicos.csv` | `topico;x;y;proporcao;rotulo`, um tópico por linha em ordem crescente, números com seis casas. |
+| `extras/mapa_topicos_distancias.csv` | `topico_a;topico_b;js`, cada par uma vez, com `topico_a` < `topico_b`, `js` com seis casas. Com K = 1, só o cabeçalho. |
+| `extras/mapa_topicos.png` | Os tópicos no plano dos dois eixos, círculo de área proporcional à `proporcao`, com o número e o rótulo do tópico. |
+| `extras/mapa_topicos_frases.csv` | Só com a LDA por UCE. `topico;posicao;uce_id;frase;escore;pagerank;sobreposicao;termos_casados`, as colunas do resumo por classe com o tópico no lugar da classe. Traz texto do corpus. Fora do Git. |
+| `extras/manifesto_extras_mapa_topicos.json` | Manifesto da chamada, com `frases`, sem texto do corpus. O dicionário aparece com `fonte` `em uso` só com a LDA por UCE. |
+
+O console mostra os caminhos, o número de tópicos, de documentos e de pares
+e, por tópico, a proporção e as duas coordenadas, mais as UCEs, as frases
+candidatas e as gravadas de cada tópico, nunca uma frase nem um rótulo.
+Avisa que os rótulos são formas do corpus e podem trazer nome próprio que
+escapou da anonimização e que o arquivo das frases traz texto do corpus. Sem
+a pasta `lda/` ou sem um dos quatro arquivos, com um deles vazio, fora do
+UTF-8, com cabeçalho diferente (inclusive coluna repetida) ou com célula não
+numérica, com phi ou theta degenerados (par repetido depois da NFC, par
+faltando, peso negativo ou não finito, linha que não soma 1), com arquivos de
+rodadas diferentes ou, com a LDA por UCE, sem o `uce_texts.csv` ou com UCE da
+LDA sem texto, a entrada para com "ERRO: ..." e código 2, antes de reler o
+dicionário e de gravar e sem criar a pasta `extras/`. A mensagem não traz
+forma, frase nem identificador de documento. Duas rodadas gravam os mesmos
+bytes, figura inclusive, e a ordem das linhas e a forma Unicode das formas
+(NFC ou NFD) não mudam o mapa. O `--frases` entra só nos manifestos desta
+entrada e do resumo.
+
+O mapa é exploratório, como a LDA (ver "Limitações conhecidas"): a posição
+depende da semente e do K, e dois eixos resumem só parte das distâncias.
+Leia as distâncias no CSV antes de interpretar a figura.
+
+### Conferência
+
+`js`, coordenadas, proporção e rótulo são iguais aos do
+`r/mapa_topicos_reference.R`, com tolerância absoluta de 1e-13 no `js` e de
+1e-10 nas coordenadas e na proporção, e o rótulo sem tolerância, num fixture
+sintético de 5 tópicos, 12 formas inventadas com acento e 14 documentos
+(`tests/fixtures/mapa_topicos`, R 4.4.3, só o R base). O script calcula o
+`js` por laço explícito e as coordenadas pelo `stats::cmdscale(D, k = 2)`,
+que recebe D e o eleva ao quadrado por dentro, e confere o `cmdscale` contra
+a dupla centralização feita à mão. A tolerância de 1e-13 separa o corte em
+`EPS` da convenção 0 ln 0 = 0, que muda cada `js` em 6e-11 a 1,2e-10. O
+fixture cobre dois tópicos idênticos (`js` zero exato), peso zero de um lado e
+dos dois, empate de peso no rótulo, autovalor negativo e um par conferido à
+mão termo a termo. Os testes também cobrem a regra do sinal com o eixo negado,
+K = 1, K = 2 e o autovalor dos dois lados do limiar. Testes em
+`tests/test_lda_mapa.py`, `tests/test_run_lda.py` e
+`tests/test_run_extras.py`.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -2280,7 +2443,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, e `ppmi_pares`, com o nome do CSV. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, e `mapa_topicos`. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
@@ -2312,8 +2475,10 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
   origem, quando o hash é de um dicionário conhecido. O campo `fonte` diz de
   onde vem a descrição. Na preparação e nas etapas que recarregam o dicionário
   (LDA, n-gramas, árvore de palavras, YAKE, candidatos a expressão, conceitos,
-  keyness, KWIC e sentimento), `fonte` é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
-  similitude, Labbé, emoções, saturação, nuvem, mapa de calor e PPMI), o campo copia
+  keyness, KWIC, sentimento e mapa entre tópicos com a LDA por UCE), `fonte`
+  é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
+  similitude, Labbé, emoções, saturação, nuvem, mapa de calor, PPMI e mapa
+  entre tópicos com a LDA por UCI), o campo copia
   o que o `manifesto_prepare.json` registrou e `fonte` é `preparação`, porque
   essas etapas não usam o dicionário que está no disco agora.
 - `configuracao`: nome, tamanho e SHA-256 dos arquivos de stopwords, sinônimos
@@ -2460,7 +2625,7 @@ Dois workflows do GitHub Actions servem para mudanças no código:
   `tests/test_r_reference.py` e roda os scripts de `r/` que regeneram um
   fixture a partir de entradas congeladas, pelo `tests/test_r_fixtures.py`
   (associações, expressões, n-gramas, similitude, resumo, conceitos,
-  keyness e PPMI). Roda sob demanda e em PR
+  keyness, PPMI e mapa entre tópicos). Roda sob demanda e em PR
   que mexe em qualquer arquivo de `r/`, nos fixtures ou na comparação, com o
   CRAN congelado em 10/09/2026 e com as versões do dia. Se só a versão do dia
   falhar, o R ou um pacote mudou, e a paridade com o Python precisa ser
