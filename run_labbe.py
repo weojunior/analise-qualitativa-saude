@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Distância intertextual de Labbé entre os grupos (textos).
 
-Agrega o corpus em uma tabela forma × grupo e calcula a distância de Labbé
-pelo port em Python do ``distance-labbe.R`` do IRaMuTeQ 0.8 alpha 7
-(``labiialex_pipeline.labbe``), sem depender do R. Gera a matriz de distâncias,
-um heatmap e um agrupamento hierárquico dos grupos por proximidade lexical, o
-que complementa a análise de saturação (quais grupos se parecem entre si).
+Agrega o corpus em uma tabela forma × grupo, somando as ocorrências de cada
+forma ativa por grupo (``dtm_contagens.csv`` da preparação), e calcula a
+distância de Labbé pelo port em Python do ``distance-labbe.R`` do IRaMuTeQ 0.8
+alpha 7 (``labiialex_pipeline.labbe``), sem depender do R. Numa preparação
+anterior ao ``dtm_contagens.csv``, soma o ``dtm.csv`` binário e avisa. Gera a
+matriz de distâncias, um heatmap e um agrupamento hierárquico dos grupos por
+proximidade lexical, o que complementa a análise de saturação (quais grupos se
+parecem entre si).
 
 Uso:
     python run_labbe.py --prepared OUT_DIR [--by grupo]
@@ -34,6 +37,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
     PipelineError,
 )
 from labiialex_pipeline.labbe import MIN_TEXTOS, distancia_labbe  # noqa: E402
+from labiialex_pipeline.matrix import NOME_DTM, NOME_DTM_CONTAGENS  # noqa: E402
 
 #: Código de saída quando a distância não pode ser calculada.
 CODIGO_FALHA = 3
@@ -41,10 +45,84 @@ CODIGO_FALHA = 3
 #: Colunas do uce_meta que não são variáveis de grupo (ids e contagens n_*).
 COLUNAS_NAO_VARIAVEIS = {"uce_id", "uci_id"}
 
+#: Menor total de grupo recomendado: o texto mais curto deve passar de 1.000
+#: palavras (Labbé e Labbé 2003, parágrafo 24, https://doi.org/10.4000/corpus.31).
+MIN_OCORRENCIAS_POR_GRUPO = 1000
 
-def aggregate_form_by_group(prepared: Path, by: str) -> pd.DataFrame:
-    """Soma a DTM (UCE×forma) por grupo -> tabela forma × grupo (contagens)."""
-    dtm = pd.read_csv(prepared / "dtm.csv", sep=";", dtype=str, encoding="utf-8")
+#: Maior razão recomendada entre o maior e o menor total de grupo (idem).
+MAX_RAZAO_ENTRE_TOTAIS = 10
+
+#: Aviso da preparação sem o ``dtm_contagens.csv``.
+AVISO_PREPARACAO_ANTIGA = (
+    f"a pasta preparada não tem o {NOME_DTM_CONTAGENS} (preparação anterior a "
+    f"ele). A tabela forma x grupo soma o {NOME_DTM}, que conta UCEs com a "
+    "forma, e o método de Labbé pede ocorrências. Rode o run_prepare.py de "
+    "novo para usar as ocorrências."
+)
+
+
+def escolher_matriz(prepared: Path) -> tuple[Path, bool]:
+    """Escolhe a matriz UCE x forma que a tabela forma x grupo soma.
+
+    Args:
+        prepared: pasta preparada.
+
+    Returns:
+        O caminho do ``dtm_contagens.csv`` e True quando ele existe. Senão, o
+        do ``dtm.csv`` binário e False (preparação antiga).
+    """
+    contagens = prepared / NOME_DTM_CONTAGENS
+    if contagens.is_file():
+        return contagens, True
+    return prepared / NOME_DTM, False
+
+
+def aviso_de_tamanho(totais: pd.Series, ocorrencias: bool) -> str | None:
+    """Confere as condições de uso de Labbé e Labbé (2003, parágrafo 24).
+
+    Args:
+        totais: total de cada grupo na tabela forma x grupo.
+        ocorrencias: True se os totais são ocorrências, False se são somas
+            de presença por UCE (preparação antiga).
+
+    Returns:
+        O texto do aviso, com os totais, quando o menor total fica abaixo de
+        ``MIN_OCORRENCIAS_POR_GRUPO`` ou a razão entre o maior e o menor passa
+        de ``MAX_RAZAO_ENTRE_TOTAIS``. None quando as duas condições valem.
+    """
+    menor = int(totais.min())
+    maior = int(totais.max())
+    razao = maior / menor if menor > 0 else float("inf")
+    if menor >= MIN_OCORRENCIAS_POR_GRUPO and razao <= MAX_RAZAO_ENTRE_TOTAIS:
+        return None
+    unidade = "ocorrências" if ocorrencias else "UCEs com a forma, não ocorrências"
+    lista = ", ".join(f"{grupo}={int(total)}" for grupo, total in totais.items())
+    return (
+        f"a distância de Labbé pede pelo menos {MIN_OCORRENCIAS_POR_GRUPO} "
+        f"ocorrências no menor grupo e razão de no máximo "
+        f"{MAX_RAZAO_ENTRE_TOTAIS} entre o maior e o menor total (Labbé e Labbé "
+        f"2003, parágrafo 24). Aqui o menor total é {menor} e a razão é "
+        f"{razao:.3f}. Totais por grupo ({unidade}): {lista}. O cálculo segue, "
+        "mas leia as distâncias com cautela."
+    )
+
+
+def aggregate_form_by_group(
+    prepared: Path, by: str, matriz: Path | None = None,
+) -> pd.DataFrame:
+    """Soma a matriz UCE x forma por grupo e devolve a tabela forma x grupo.
+
+    Args:
+        prepared: pasta preparada, com a matriz e o ``uce_meta.csv``.
+        by: variável de grupo do ``uce_meta.csv``.
+        matriz: CSV UCE x forma a somar. Se None, o de ``escolher_matriz``.
+
+    Returns:
+        Tabela forma x grupo, sem as formas de total zero.
+    """
+    if matriz is None:
+        matriz, _ = escolher_matriz(prepared)
+    dtm = pd.read_csv(matriz, sep=";", dtype=str, encoding="utf-8")
     uce_ids = dtm.iloc[:, 0].astype(str)
     forms = list(dtm.columns[1:])
     values = dtm.iloc[:, 1:].to_numpy(dtype=np.int64)
@@ -121,7 +199,10 @@ def _executar(args: argparse.Namespace) -> int:
     if not args.by and by != "grupo":
         print(f"Variável de grupo detectada automaticamente: '{by}'")
 
-    table = aggregate_form_by_group(prepared, by)
+    matriz, ocorrencias = escolher_matriz(prepared)
+    if not ocorrencias:
+        print(f">>> AVISO: {AVISO_PREPARACAO_ANTIGA}")
+    table = aggregate_form_by_group(prepared, by, matriz)
     if table.shape[1] < MIN_TEXTOS:
         grupos = ", ".join(table.columns) or "nenhum"
         print(f"[pulado] distância de Labbé: a variável '{by}' tem "
@@ -131,6 +212,9 @@ def _executar(args: argparse.Namespace) -> int:
     table_path = out_dir / "_labbe_table.csv"
     table.to_csv(table_path, sep=";", encoding="utf-8")
     print(f"Tabela forma × {by}: {table.shape[0]} formas × {table.shape[1]} grupos")
+    aviso = aviso_de_tamanho(table.sum(axis=0), ocorrencias)
+    if aviso is not None:
+        print(f">>> AVISO: {aviso}")
 
     out_csv = out_dir / "labbe_distance.csv"
     try:
