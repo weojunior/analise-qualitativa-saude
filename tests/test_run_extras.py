@@ -3135,6 +3135,65 @@ def test_main_keyness_invalid_target_or_options_return_2_and_write_nothing(
     assert _nada_do_keyness_gravado(preparada)
 
 
+def test_main_keyness_uce_without_chd_line_stays_out_of_both_sides(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-33 UCE da matriz sem linha no chd_classes.csv fica fora, com aviso."""
+    # Arrange: uma UCE da classe 2 some do chd_classes.csv
+    classes = _classes(preparada)
+    tirada = next(u for u, c in classes.items() if c == "2")
+    _reescrever_tabela(preparada / "chd" / "chd_classes.csv",
+                       lambda linha: linha["uce_id"] != tirada)
+    alvo = {u for u, c in classes.items() if c == "1"}
+    referencia = set(classes) - alvo - {tirada}
+    esperado, _, _ = _esperado_por_laco(preparada, alvo, referencia)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--classe", "1")
+
+    # Assert
+    out = capsys.readouterr().out
+    linhas = _ler_tabela(_keyness(preparada, "classe_1"))
+    assert code == 0
+    assert {l["forma"]: (int(l["n_alvo"]), int(l["n_referencia"]))
+            for l in linhas} == esperado
+    assert (">>> AVISO: 1 UCEs da matriz sem linha no chd/chd_classes.csv "
+            "ficaram fora do alvo e da referência.") in out
+    assert tirada not in out
+
+
+def test_main_keyness_matrix_uce_missing_from_resegmentation_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-33 UCE da matriz que o corpus não produz: ERRO, código 2, nada gravado."""
+    # Arrange: uma UCE inventada entra no dtm.csv e na classe 1
+    falsa = "ZZZ99__uce0000"
+    dtm = preparada / "dtm.csv"
+    n_formas = len(_vocabulario(preparada))
+    with dtm.open("a", encoding="utf-8") as arquivo:
+        arquivo.write(";".join([falsa, *["1"] * n_formas]) + "\n")
+    caminho_chd = preparada / "chd" / "chd_classes.csv"
+    colunas = list(_ler_tabela(caminho_chd)[0])
+    with caminho_chd.open("a", encoding="utf-8", newline="") as arquivo:
+        csv.DictWriter(arquivo, colunas, delimiter=";").writerow(
+            {c: falsa if c == "uce_id" else "1" if c == "classe_py" else ""
+             for c in colunas})
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--classe", "1")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: 1 UCEs da matriz não aparecem na resegmentação")
+    assert falsa not in err
+    assert _nada_do_keyness_gravado(preparada)
+
+
 def test_main_keyness_one_form_after_the_cut_returns_2(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
