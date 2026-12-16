@@ -412,3 +412,122 @@ def test_main_with_invalid_number_stops_at_argparse(
     assert stop.value.code == 2
     assert opcao in err
     assert "Traceback" not in err
+
+
+def _rodar_main_com(
+    monkeypatch: pytest.MonkeyPatch, pasta: Path,
+) -> int:
+    """Roda o ``main`` do run_lda com ``--prepared`` apontando para a pasta."""
+    monkeypatch.setattr(sys, "argv", ["run_lda.py", "--prepared", str(pasta)])
+    return run_lda.main()
+
+
+def test_main_with_missing_prepared_dir_exits_2_without_creating_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 pasta inexistente sai com "ERRO:" e código 2, sem criar nada."""
+    # Arrange
+    pasta = tmp_path / "nao_existe"
+
+    # Act
+    codigo = _rodar_main_com(monkeypatch, pasta)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert codigo == 2
+    assert err.startswith("ERRO:")
+    assert "prepared.json" in err
+    assert "run_prepare.py" in err
+    assert "Traceback" not in err
+    assert not pasta.exists()
+
+
+def _montar_vazia(pasta: Path) -> str:
+    """Pasta vazia: falta o prepared.json."""
+    pasta.mkdir()
+    return "prepared.json"
+
+
+def _montar_sem_forms(pasta: Path) -> str:
+    """Pasta com o prepared.json e sem o forms.csv."""
+    pasta.mkdir()
+    (pasta / "prepared.json").write_text("{}", encoding="utf-8")
+    return "forms.csv"
+
+
+def _montar_json_ilegivel(pasta: Path) -> str:
+    """Pasta com um prepared.json que não é JSON."""
+    pasta.mkdir()
+    (pasta / "prepared.json").write_text("{não é json", encoding="utf-8")
+    return "prepared.json"
+
+
+@pytest.mark.parametrize(
+    "montar", [_montar_vazia, _montar_sem_forms, _montar_json_ilegivel],
+    ids=["vazia", "sem_forms", "json_ilegivel"],
+)
+def test_main_with_invalid_prepared_dir_exits_2_without_writing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], montar: Callable[[Path], str],
+) -> None:
+    """RNF-08 pasta inválida sai com "ERRO:", o arquivo e código 2, sem lda/."""
+    # Arrange
+    pasta = tmp_path / "saida"
+    arquivo = montar(pasta)
+    antes = sorted(pasta.iterdir())
+
+    # Act
+    codigo = _rodar_main_com(monkeypatch, pasta)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert codigo == 2
+    assert err.startswith("ERRO:")
+    assert arquivo in err
+    assert "run_prepare.py" in err
+    assert "Traceback" not in err
+    assert sorted(pasta.iterdir()) == antes
+
+
+def test_main_with_prepared_path_that_is_a_file_says_it_is_not_a_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 --prepared que é um arquivo sai com "ERRO:" e diz que não é pasta."""
+    # Arrange
+    arquivo = tmp_path / "arquivo.txt"
+    arquivo.write_text("x", encoding="utf-8")
+
+    # Act
+    codigo = _rodar_main_com(monkeypatch, arquivo)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert codigo == 2
+    assert err.startswith("ERRO:")
+    assert "não é uma pasta" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("chave", ["dictionaries", "corpus_dir"])
+def test_main_with_missing_source_exits_2_without_creating_lda(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], chave: str,
+) -> None:
+    """RNF-08 dicionário ou corpus de origem que sumiu: código 2 e nenhum lda/."""
+    # Arrange
+    caminho = preparada / "prepared.json"
+    info = json.loads(caminho.read_text(encoding="utf-8"))
+    info[chave] = str(preparada / "origem_que_sumiu")
+    caminho.write_text(json.dumps(info), encoding="utf-8")
+
+    # Act
+    codigo = _rodar_main_com(monkeypatch, preparada)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert codigo == 2
+    assert err.startswith("ERRO:")
+    assert "Traceback" not in err
+    assert not (preparada / "lda").exists()

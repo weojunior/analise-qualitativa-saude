@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.20, 2026-12-16
+Origem: pendência do Bloco 2 (`_estado/relatorios/bloco2.md`): `run_lda.py --prepared` com pasta inválida saía com traceback e criava a pasta e o `lda/`.
+Criados: nenhum. Alterados: RNF-08 (pasta do `--prepared` da LDA inexistente, que não é pasta, sem `prepared.json`, com `prepared.json` ilegível ou sem `forms.csv` para com "ERRO: ..." e código 2, antes de gravar). Substituídos: nenhum.
+Impacto: nenhum resultado de análise muda. Com pasta válida a LDA grava as mesmas saídas, e o `run_all.py` não muda.
+
 ## v1.19, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-5: auditoria da preparação.
 Criados: RN-30 (auditoria da preparação). Alterados: nenhum. Substituídos: nenhum.
