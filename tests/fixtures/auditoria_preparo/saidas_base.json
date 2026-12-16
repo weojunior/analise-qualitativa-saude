@@ -1,0 +1,412 @@
+{
+  "padrao": {
+    "sha256": {
+      "dtm.csv": "476af17d5ebca2c7b4f1d0c34cc37956e40c4431cdd5e5aa9b2b9827e06069f0",
+      "forms.csv": "6d2c91780fedd90f0a92125f7e6bfd3475b1900434716af9bfca27a97136ae10",
+      "uce_meta.csv": "04fec8f500d41902ca55c9781efcf3617bc80035fe972dd87b91af234c4fc07b",
+      "uce_texts.csv": "819c8dccfdc87e17a67bbb50738dcad27d2445806e6ed4770e6b209ec1306434",
+      "corpus_iramuteq.txt": "41ffe5578413c5df19ddb9e777f22607ce4a16971b24838d7a931865836f3eff",
+      "prepared_diagnostics.json": "43d80e711c1994d26a01ecfb063f80e8b1d2279e4c1cd5392fa1fa06b5698122"
+    },
+    "prepared": {
+      "n_uci": 12,
+      "n_uce_total": 71,
+      "n_uce_retained": 71,
+      "n_active_forms": 59,
+      "uce_size_target": 40,
+      "min_freq": 1,
+      "lang": "pt",
+      "corpus_dir": "<raiz>/corpus",
+      "text_column": null,
+      "dictionaries": "<raiz>/dicionario",
+      "turn_filter": [
+        "moderador",
+        "mediador",
+        "palestrante",
+        "entrevistador",
+        "facilitador",
+        "pesquisador",
+        "coordenador",
+        "apresentador"
+      ],
+      "preprocess": {
+        "stopwords": null,
+        "synonyms": null,
+        "expressions": null,
+        "adverbs_active": true,
+        "unknown_active": true,
+        "min_token_len": 1,
+        "anon_prefix": "anon"
+      },
+      "outputs": {
+        "dtm": "<raiz>/saida/dtm.csv",
+        "forms": "<raiz>/saida/forms.csv",
+        "uce_meta": "<raiz>/saida/uce_meta.csv"
+      },
+      "corpus_sha256": {
+        "ALI01.txt": "ce8e1b9a3e2627ecf43b7ba7f23b6839e4b6327625deec4c3a7de9f032bd8852",
+        "ALI02.txt": "999d729f0d7f0db8acf31fd92fe2d7d7b796d6e13712171432e2640b6d996c28",
+        "ALI03.txt": "0e505519524acb59a252653856b0df497de957f90c1f79ea0a897974b0deadf5",
+        "ALI04.txt": "cc864b0a7907075a4b02c7533e48d2ed69ad68c9a1767169eb442e858403a3a5",
+        "FAM01.txt": "13f3c8ace2eec8658d33e877a79b101da259709f8e9be60594e626af367b8b4a",
+        "FAM02.txt": "912424eae62155d62983d26533f09cd419844a7d323ddad36b3db71904e4d0a4",
+        "FAM03.txt": "33eff0d43ad4fe8f53c68b8f3ff267afe562f018c802a03bb90e16b50a74a1f2",
+        "FAM04.txt": "8e3b01b07b685b374cce36f16b0f662a9ccf37293c2ddbd5b9e20aa847d81557",
+        "SIN01.txt": "df2154ee900bad553a85b6718d0e74c29c46c7c35fabb0f1df40f45ef719df07",
+        "SIN02.txt": "017efb18ef8a17eda9367ff5a6af2fceaa4b4d987f7cc9d1e68075de130a4e78",
+        "SIN03.txt": "6713727a8863cf25e355c49505cdaf86f10128041e13ac9129792633783b75f0",
+        "SIN04.txt": "ad889968b5ff721f7b6aad5867639414817f974fe100bfb0d5db1c77ebb661d5",
+        "metadata.csv": "48a41bb828df1f72041496c7add0d24ac6f64fe335ef08e8a1011dec191759f0"
+      }
+    },
+    "manifesto": {
+      "avisos": [],
+      "configuracao": {
+        "expressions": null,
+        "stopwords": null,
+        "synonyms": null
+      },
+      "corpus": {
+        "arquivos": [
+          {
+            "nome": "ALI01.txt",
+            "sha256": "ce8e1b9a3e2627ecf43b7ba7f23b6839e4b6327625deec4c3a7de9f032bd8852",
+            "tamanho": 1587
+          },
+          {
+            "nome": "ALI02.txt",
+            "sha256": "999d729f0d7f0db8acf31fd92fe2d7d7b796d6e13712171432e2640b6d996c28",
+            "tamanho": 1366
+          },
+          {
+            "nome": "ALI03.txt",
+            "sha256": "0e505519524acb59a252653856b0df497de957f90c1f79ea0a897974b0deadf5",
+            "tamanho": 1547
+          },
+          {
+            "nome": "ALI04.txt",
+            "sha256": "cc864b0a7907075a4b02c7533e48d2ed69ad68c9a1767169eb442e858403a3a5",
+            "tamanho": 1699
+          },
+          {
+            "nome": "FAM01.txt",
+            "sha256": "13f3c8ace2eec8658d33e877a79b101da259709f8e9be60594e626af367b8b4a",
+            "tamanho": 1327
+          },
+          {
+            "nome": "FAM02.txt",
+            "sha256": "912424eae62155d62983d26533f09cd419844a7d323ddad36b3db71904e4d0a4",
+            "tamanho": 1393
+          },
+          {
+            "nome": "FAM03.txt",
+            "sha256": "33eff0d43ad4fe8f53c68b8f3ff267afe562f018c802a03bb90e16b50a74a1f2",
+            "tamanho": 1242
+          },
+          {
+            "nome": "FAM04.txt",
+            "sha256": "8e3b01b07b685b374cce36f16b0f662a9ccf37293c2ddbd5b9e20aa847d81557",
+            "tamanho": 1271
+          },
+          {
+            "nome": "SIN01.txt",
+            "sha256": "df2154ee900bad553a85b6718d0e74c29c46c7c35fabb0f1df40f45ef719df07",
+            "tamanho": 1340
+          },
+          {
+            "nome": "SIN02.txt",
+            "sha256": "017efb18ef8a17eda9367ff5a6af2fceaa4b4d987f7cc9d1e68075de130a4e78",
+            "tamanho": 1515
+          },
+          {
+            "nome": "SIN03.txt",
+            "sha256": "6713727a8863cf25e355c49505cdaf86f10128041e13ac9129792633783b75f0",
+            "tamanho": 1427
+          },
+          {
+            "nome": "SIN04.txt",
+            "sha256": "ad889968b5ff721f7b6aad5867639414817f974fe100bfb0d5db1c77ebb661d5",
+            "tamanho": 1270
+          },
+          {
+            "nome": "metadata.csv",
+            "sha256": "48a41bb828df1f72041496c7add0d24ac6f64fe335ef08e8a1011dec191759f0",
+            "tamanho": 246
+          }
+        ],
+        "n_arquivos": 13,
+        "sha256_agregado": "c6e89fa0250ec2acc5b512b6f86f9e0933ee49672289cc962ef9422bc5555c97"
+      },
+      "dicionario": {
+        "expression": {
+          "ausente": true,
+          "nome": "expression_pt.txt"
+        },
+        "fonte": "em uso",
+        "key_cfg": {
+          "nome": "key.cfg",
+          "sha256": "d208e3b34fe1fb539c4d839a46196b3c1f98beab87827cd31a2b0db9e1c2e729",
+          "tamanho": 97
+        },
+        "lexique": {
+          "nome": "lexique_pt.txt",
+          "origem": null,
+          "sha256": "00c78c3b316d86aeeccde6b8f2ab6f6ecfa1544bded420f21dfb699a2fd4489b",
+          "sha256_normalizado": "b51c1f6a28b1d6121c72dbf53af9ddae923e1f4da977fccee90e52746e135184",
+          "tamanho": 212
+        }
+      },
+      "etapa": "prepare",
+      "parametros": {
+        "anon_prefix": "anon",
+        "drop_speakers": {
+          "quantidade": 8,
+          "sha256": "dc197682376401e978c4bae3f6eb64d9d22c016cc3ec515c984f983600f09e3c"
+        },
+        "keep_all_speakers": false,
+        "lang": "pt",
+        "min_freq": 1,
+        "min_token_len": 1,
+        "no_adverbs": false,
+        "text_column": null,
+        "uce_size": 40,
+        "unknown_supplementary": false
+      }
+    },
+    "campos_do_manifesto": [
+      "avisos",
+      "commit",
+      "commit_sujo",
+      "configuracao",
+      "corpus",
+      "data",
+      "dicionario",
+      "etapa",
+      "pacotes",
+      "parametros",
+      "python",
+      "r",
+      "versao_pipeline"
+    ],
+    "arquivos": [
+      "corpus_iramuteq.txt",
+      "dtm.csv",
+      "forms.csv",
+      "manifesto_prepare.json",
+      "prepared.json",
+      "prepared_diagnostics.json",
+      "uce_meta.csv",
+      "uce_sizes.png",
+      "uce_texts.csv"
+    ]
+  },
+  "config_med": {
+    "sha256": {
+      "dtm.csv": "c99afb85cafe286c0b7c008cb51c2267756c69de6b3f339411c5e6973881dd80",
+      "forms.csv": "baf6ad752729d35e2dcdc60040c50e95d40ef8b206ea1c51e5b74a209555034f",
+      "uce_meta.csv": "1d9da3235a25077a0229a839c8365989a87cc25b2a4e36cf85cace8f1b289ab4",
+      "uce_texts.csv": "819c8dccfdc87e17a67bbb50738dcad27d2445806e6ed4770e6b209ec1306434",
+      "corpus_iramuteq.txt": "41ffe5578413c5df19ddb9e777f22607ce4a16971b24838d7a931865836f3eff",
+      "prepared_diagnostics.json": "dc2690ee50403f4e05ee97b1d3041d07739663d69880078190a82b8015fd4285"
+    },
+    "prepared": {
+      "n_uci": 12,
+      "n_uce_total": 71,
+      "n_uce_retained": 71,
+      "n_active_forms": 47,
+      "uce_size_target": 40,
+      "min_freq": 3,
+      "lang": "pt",
+      "corpus_dir": "<raiz>/corpus",
+      "text_column": null,
+      "dictionaries": "<raiz>/dicionario",
+      "turn_filter": [
+        "moderador",
+        "mediador",
+        "palestrante",
+        "entrevistador",
+        "facilitador",
+        "pesquisador",
+        "coordenador",
+        "apresentador"
+      ],
+      "preprocess": {
+        "stopwords": "<raiz>/config_med/stopwords.txt",
+        "synonyms": "<raiz>/config_med/synonyms.csv",
+        "expressions": null,
+        "adverbs_active": true,
+        "unknown_active": true,
+        "min_token_len": 1,
+        "anon_prefix": "anon"
+      },
+      "outputs": {
+        "dtm": "<raiz>/saida/dtm.csv",
+        "forms": "<raiz>/saida/forms.csv",
+        "uce_meta": "<raiz>/saida/uce_meta.csv"
+      },
+      "corpus_sha256": {
+        "ALI01.txt": "ce8e1b9a3e2627ecf43b7ba7f23b6839e4b6327625deec4c3a7de9f032bd8852",
+        "ALI02.txt": "999d729f0d7f0db8acf31fd92fe2d7d7b796d6e13712171432e2640b6d996c28",
+        "ALI03.txt": "0e505519524acb59a252653856b0df497de957f90c1f79ea0a897974b0deadf5",
+        "ALI04.txt": "cc864b0a7907075a4b02c7533e48d2ed69ad68c9a1767169eb442e858403a3a5",
+        "FAM01.txt": "13f3c8ace2eec8658d33e877a79b101da259709f8e9be60594e626af367b8b4a",
+        "FAM02.txt": "912424eae62155d62983d26533f09cd419844a7d323ddad36b3db71904e4d0a4",
+        "FAM03.txt": "33eff0d43ad4fe8f53c68b8f3ff267afe562f018c802a03bb90e16b50a74a1f2",
+        "FAM04.txt": "8e3b01b07b685b374cce36f16b0f662a9ccf37293c2ddbd5b9e20aa847d81557",
+        "SIN01.txt": "df2154ee900bad553a85b6718d0e74c29c46c7c35fabb0f1df40f45ef719df07",
+        "SIN02.txt": "017efb18ef8a17eda9367ff5a6af2fceaa4b4d987f7cc9d1e68075de130a4e78",
+        "SIN03.txt": "6713727a8863cf25e355c49505cdaf86f10128041e13ac9129792633783b75f0",
+        "SIN04.txt": "ad889968b5ff721f7b6aad5867639414817f974fe100bfb0d5db1c77ebb661d5",
+        "metadata.csv": "48a41bb828df1f72041496c7add0d24ac6f64fe335ef08e8a1011dec191759f0"
+      }
+    },
+    "manifesto": {
+      "avisos": [],
+      "configuracao": {
+        "expressions": null,
+        "stopwords": {
+          "nome": "stopwords.txt",
+          "sha256": "b59bb31e08dc219265660626bba2379526d16848b5d850d5aa22cd451646b17a",
+          "tamanho": 747
+        },
+        "synonyms": {
+          "nome": "synonyms.csv",
+          "sha256": "8758c4e31e435584a9e4d14ccac0af3c1b5d8ce0ac7c532c0cd6b36a16701b40",
+          "tamanho": 1748
+        }
+      },
+      "corpus": {
+        "arquivos": [
+          {
+            "nome": "ALI01.txt",
+            "sha256": "ce8e1b9a3e2627ecf43b7ba7f23b6839e4b6327625deec4c3a7de9f032bd8852",
+            "tamanho": 1587
+          },
+          {
+            "nome": "ALI02.txt",
+            "sha256": "999d729f0d7f0db8acf31fd92fe2d7d7b796d6e13712171432e2640b6d996c28",
+            "tamanho": 1366
+          },
+          {
+            "nome": "ALI03.txt",
+            "sha256": "0e505519524acb59a252653856b0df497de957f90c1f79ea0a897974b0deadf5",
+            "tamanho": 1547
+          },
+          {
+            "nome": "ALI04.txt",
+            "sha256": "cc864b0a7907075a4b02c7533e48d2ed69ad68c9a1767169eb442e858403a3a5",
+            "tamanho": 1699
+          },
+          {
+            "nome": "FAM01.txt",
+            "sha256": "13f3c8ace2eec8658d33e877a79b101da259709f8e9be60594e626af367b8b4a",
+            "tamanho": 1327
+          },
+          {
+            "nome": "FAM02.txt",
+            "sha256": "912424eae62155d62983d26533f09cd419844a7d323ddad36b3db71904e4d0a4",
+            "tamanho": 1393
+          },
+          {
+            "nome": "FAM03.txt",
+            "sha256": "33eff0d43ad4fe8f53c68b8f3ff267afe562f018c802a03bb90e16b50a74a1f2",
+            "tamanho": 1242
+          },
+          {
+            "nome": "FAM04.txt",
+            "sha256": "8e3b01b07b685b374cce36f16b0f662a9ccf37293c2ddbd5b9e20aa847d81557",
+            "tamanho": 1271
+          },
+          {
+            "nome": "SIN01.txt",
+            "sha256": "df2154ee900bad553a85b6718d0e74c29c46c7c35fabb0f1df40f45ef719df07",
+            "tamanho": 1340
+          },
+          {
+            "nome": "SIN02.txt",
+            "sha256": "017efb18ef8a17eda9367ff5a6af2fceaa4b4d987f7cc9d1e68075de130a4e78",
+            "tamanho": 1515
+          },
+          {
+            "nome": "SIN03.txt",
+            "sha256": "6713727a8863cf25e355c49505cdaf86f10128041e13ac9129792633783b75f0",
+            "tamanho": 1427
+          },
+          {
+            "nome": "SIN04.txt",
+            "sha256": "ad889968b5ff721f7b6aad5867639414817f974fe100bfb0d5db1c77ebb661d5",
+            "tamanho": 1270
+          },
+          {
+            "nome": "metadata.csv",
+            "sha256": "48a41bb828df1f72041496c7add0d24ac6f64fe335ef08e8a1011dec191759f0",
+            "tamanho": 246
+          }
+        ],
+        "n_arquivos": 13,
+        "sha256_agregado": "c6e89fa0250ec2acc5b512b6f86f9e0933ee49672289cc962ef9422bc5555c97"
+      },
+      "dicionario": {
+        "expression": {
+          "ausente": true,
+          "nome": "expression_pt.txt"
+        },
+        "fonte": "em uso",
+        "key_cfg": {
+          "nome": "key.cfg",
+          "sha256": "d208e3b34fe1fb539c4d839a46196b3c1f98beab87827cd31a2b0db9e1c2e729",
+          "tamanho": 97
+        },
+        "lexique": {
+          "nome": "lexique_pt.txt",
+          "origem": null,
+          "sha256": "00c78c3b316d86aeeccde6b8f2ab6f6ecfa1544bded420f21dfb699a2fd4489b",
+          "sha256_normalizado": "b51c1f6a28b1d6121c72dbf53af9ddae923e1f4da977fccee90e52746e135184",
+          "tamanho": 212
+        }
+      },
+      "etapa": "prepare",
+      "parametros": {
+        "anon_prefix": "anon",
+        "drop_speakers": {
+          "quantidade": 8,
+          "sha256": "dc197682376401e978c4bae3f6eb64d9d22c016cc3ec515c984f983600f09e3c"
+        },
+        "keep_all_speakers": false,
+        "lang": "pt",
+        "min_freq": 3,
+        "min_token_len": 1,
+        "no_adverbs": false,
+        "text_column": null,
+        "uce_size": 40,
+        "unknown_supplementary": false
+      }
+    },
+    "campos_do_manifesto": [
+      "avisos",
+      "commit",
+      "commit_sujo",
+      "configuracao",
+      "corpus",
+      "data",
+      "dicionario",
+      "etapa",
+      "pacotes",
+      "parametros",
+      "python",
+      "r",
+      "versao_pipeline"
+    ],
+    "arquivos": [
+      "corpus_iramuteq.txt",
+      "dtm.csv",
+      "forms.csv",
+      "manifesto_prepare.json",
+      "prepared.json",
+      "prepared_diagnostics.json",
+      "uce_meta.csv",
+      "uce_sizes.png",
+      "uce_texts.csv"
+    ]
+  }
+}

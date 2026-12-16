@@ -10,13 +10,22 @@ Por isso "pós" vira o lema "pó", "estar" é suplementar e as letras soltas
 
 from __future__ import annotations
 
+import csv
+import hashlib
 import inspect
+import json
 import os
 from pathlib import Path
 
 import pytest
 
 from labiialex_pipeline import doctor, preprocess
+from labiialex_pipeline.corpus import (
+    Uci,
+    build_lemma_states,
+    import_directory,
+    segment_uces,
+)
 from labiialex_pipeline.errors import ConfigError, PipelineError
 from labiialex_pipeline.lexique import Lexique
 from labiialex_pipeline.preprocess import (
@@ -26,6 +35,7 @@ from labiialex_pipeline.preprocess import (
     lemma_state_from_form,
     load_preprocessor,
 )
+from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
 
 #: Forma, lema e tipo gramatical, como no lexique_pt.
 FORMS: dict[str, tuple[str, str]] = {
@@ -844,3 +854,126 @@ def test_query_form_fuses_only_a_query_that_forms_an_expression(
 
     # Assert
     assert result == expected
+
+
+# ------------------------------------------- equivalência do is_active com a base
+
+#: Raiz do repositório, de onde saem o corpus_synth e o config_med.
+REPO_ROOT: Path = Path(__file__).resolve().parents[1]
+#: Fixture com o is_active congelado pelo código da base (ver o README da pasta).
+FIXTURE_AUDITORIA: Path = REPO_ROOT / "tests" / "fixtures" / "auditoria_preparo"
+#: Dicionário sintético do estado do lema.
+FIXTURE_LEMA_DIR: Path = REPO_ROOT / "tests" / "fixtures" / "lema"
+#: Léxico que é o dicionário real, fora do CI.
+LEXICO_REAL: str = "dicionario_real"
+
+
+def _casos_da_base() -> dict:
+    """Léxicos, tokens e casos do ``casos_is_active.json``."""
+    caminho = FIXTURE_AUDITORIA / "casos_is_active.json"
+    return json.loads(caminho.read_text(encoding="utf-8"))
+
+
+def _is_active_da_base() -> dict[str, list[tuple[str, bool]]]:
+    """Tokens e estado de cada caso, na ordem do ``is_active_base.csv``."""
+    caminho = FIXTURE_AUDITORIA / "is_active_base.csv"
+    with caminho.open(encoding="utf-8", newline="") as handle:
+        linhas = list(csv.DictReader(handle, delimiter=";"))
+    esperado: dict[str, list[tuple[str, bool]]] = {}
+    for linha in linhas:
+        esperado.setdefault(linha["caso"], []).append(
+            (linha["token"], linha["ativo"] == "1"))
+    return esperado
+
+
+def _lexico_do_caso(nome: str, lexicos: dict) -> Lexique:
+    """Léxico do caso: em memória, o do fixture do lema ou o real."""
+    if nome == "fixture_lema":
+        return Lexique.load(FIXTURE_LEMA_DIR)
+    if nome == LEXICO_REAL:
+        return Lexique.load(Path(os.environ[DICT_ENV]).expanduser())
+    dados = lexicos[nome]
+    formas = {forma: tuple(valor) for forma, valor in dados["formas"].items()}
+    expressoes = {tuple(partes): valor for partes, valor in dados["expressoes"]}
+    return Lexique(formas, dict(dados["chaves"]), expressoes)
+
+
+def _configuracao_do_caso(caso: dict) -> PreprocessConfig:
+    """Configuração do caso, com os arquivos do repositório e o que vem inline."""
+    cfg = dict(caso["config"])
+    arquivos = caso.get("arquivos", {})
+    stopwords = set(cfg.pop("stopwords", []))
+    sinonimos = dict(cfg.pop("synonyms", {}))
+    if "stopwords" in arquivos:
+        stopwords |= PreprocessConfig.load_stopwords(
+            REPO_ROOT / arquivos["stopwords"])
+    if "synonyms" in arquivos:
+        sinonimos = {
+            **PreprocessConfig.load_synonyms(REPO_ROOT / arquivos["synonyms"]),
+            **sinonimos,
+        }
+    expressoes = {
+        tuple(partes): valor for partes, valor in cfg.pop("user_expressions", [])
+    }
+    return PreprocessConfig(stopwords=frozenset(stopwords), synonyms=sinonimos,
+                            user_expressions=expressoes, **cfg)
+
+
+def _ucis_do_caso(nome: str) -> list[Uci]:
+    """UCIs do corpus do caso: o corpus_synth ou um texto do fixture do lema."""
+    if nome == "corpus_synth":
+        return import_directory(REPO_ROOT / "corpus_synth",
+                                drop_speakers=list(DEFAULT_DROP_SPEAKERS))
+    caminho = FIXTURE_LEMA_DIR / f"corpus_ordem_{nome[-1]}.txt"
+    return [Uci(uci_id="d1", variables={}, text=caminho.read_text(encoding="utf-8"))]
+
+
+def _tokens_do_caso(caso: dict, dados: dict) -> tuple[Preprocessor, list[str]]:
+    """Pré-processador do caso e os tokens distintos, na ordem do texto.
+
+    No caso de corpus, o mapa de estado do lema sai do próprio corpus, como na
+    preparação, e os tokens são os ``Uce.tokens``.
+    """
+    processor = Preprocessor(_lexico_do_caso(caso["lexico"], dados["lexicos"]),
+                             _configuracao_do_caso(caso))
+    if "corpus" not in caso:
+        processor.set_lemma_states(caso.get("estados"))
+        return processor, list(dados["tokens"][caso["tokens"]])
+    ucis = _ucis_do_caso(caso["corpus"])
+    processor.set_lemma_states(build_lemma_states(ucis, processor))
+    vistos: dict[str, None] = {}
+    for uci in ucis:
+        for uce in segment_uces(uci, processor):
+            for token in uce.tokens:
+                vistos.setdefault(token, None)
+    return processor, list(vistos)
+
+
+def _pular_sem_o_dicionario_da_base(caso: dict, dados: dict) -> None:
+    """Pula o caso do dicionário real fora dele ou com outro dicionário."""
+    if caso["lexico"] != LEXICO_REAL:
+        return
+    if not os.environ.get(DICT_ENV):
+        pytest.skip("dicionário real fora do CI")
+    lexique = Path(os.environ[DICT_ENV]).expanduser() / "lexique_pt.txt"
+    sha256 = hashlib.sha256(lexique.read_bytes()).hexdigest()
+    if sha256 != dados["sha256_lexique_real"]:
+        pytest.skip("dicionário real diferente do que gerou a lista congelada")
+
+
+@pytest.mark.parametrize("nome", [c["nome"] for c in _casos_da_base()["casos"]])
+def test_is_active_matches_the_frozen_base_on_every_token(nome: str) -> None:
+    """O is_active dá o mesmo estado que o código da base em cada token."""
+    # Arrange
+    dados = _casos_da_base()
+    caso = next(c for c in dados["casos"] if c["nome"] == nome)
+    _pular_sem_o_dicionario_da_base(caso, dados)
+    esperado = _is_active_da_base()[nome]
+
+    # Act
+    processor, tokens = _tokens_do_caso(caso, dados)
+    obtido = [(token, processor.is_active(token)) for token in tokens]
+
+    # Assert
+    assert len(esperado) > 0
+    assert obtido == esperado

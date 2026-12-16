@@ -8,6 +8,7 @@ para ``tmp_path``, para o teste não depender do dicionário do IRaMuTeQ.
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import re
 import shutil
@@ -181,6 +182,66 @@ def test_run_prepare_com_todos_os_falantes_grava_null(
         (saida / manifesto.NOME_MANIFESTO_PREPARACAO).read_text(encoding="utf-8")
     )
     assert dados["parametros"]["drop_speakers"] is None
+
+
+# ------------------------------------- saídas iguais às do código da base
+
+#: Saídas da preparação gravadas pelo código da base (ver o README da pasta).
+SAIDAS_BASE: Path = (
+    Path(__file__).resolve().parent / "fixtures" / "auditoria_preparo"
+    / "saidas_base.json"
+)
+#: Opções de cada rodada congelada, além do ``--min-freq 1`` do ``_rodar``.
+RODADAS_DA_BASE: dict[str, tuple[str, ...]] = {
+    "padrao": (),
+    "config_med": ("--min-freq", "3", "--stopwords", "{raiz}/config_med/stopwords.txt",
+                   "--synonyms", "{raiz}/config_med/synonyms.csv"),
+}
+#: Campos do manifesto que não dependem da máquina, da data nem do commit.
+CAMPOS_ESTAVEIS_DO_MANIFESTO: tuple[str, ...] = (
+    "avisos", "configuracao", "corpus", "dicionario", "etapa", "parametros",
+)
+
+
+def _trocar_raiz(valor: object, raizes: list[str]) -> object:
+    """Troca a pasta temporária por ``<raiz>`` em todo texto do JSON."""
+    if isinstance(valor, str):
+        for raiz in raizes:
+            valor = valor.replace(raiz, "<raiz>")
+        return valor
+    if isinstance(valor, list):
+        return [_trocar_raiz(v, raizes) for v in valor]
+    if isinstance(valor, dict):
+        return {k: _trocar_raiz(v, raizes) for k, v in valor.items()}
+    return valor
+
+
+@pytest.mark.parametrize("rodada", sorted(RODADAS_DA_BASE))
+def test_run_prepare_keeps_the_base_outputs_byte_for_byte(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rodada: str,
+) -> None:
+    """A matriz, o prepared.json e o manifesto ficam iguais aos da base."""
+    # Arrange
+    base = _json(SAIDAS_BASE)[rodada]
+    shutil.copytree(CORPUS_SYNTH.parent / "config_med", tmp_path / "config_med")
+    raiz = str(tmp_path.resolve())
+    extras = [opcao.format(raiz=raiz) for opcao in RODADAS_DA_BASE[rodada]]
+
+    # Act
+    saida = _rodar(tmp_path, monkeypatch, *extras)
+
+    # Assert
+    hashes = {
+        nome: hashlib.sha256((saida / nome).read_bytes()).hexdigest()
+        for nome in base["sha256"]
+    }
+    assert hashes == base["sha256"]
+    raizes = [raiz, str(tmp_path)]
+    assert _trocar_raiz(_json(saida / "prepared.json"), raizes) == base["prepared"]
+    dados = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
+    assert sorted(dados) == base["campos_do_manifesto"]
+    assert {c: dados[c] for c in CAMPOS_ESTAVEIS_DO_MANIFESTO} == base["manifesto"]
+    assert set(base["arquivos"]) <= {p.name for p in saida.iterdir()}
 
 
 # ---------------------------------------------- caracterização das saídas
