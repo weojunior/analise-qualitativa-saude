@@ -2,7 +2,8 @@
 """Gera um relatório HTML consolidado a partir da pasta de saída de um estudo.
 
 Reúne a checagem do ambiente (checagem_ambiente.json, gravado pelo run_all.py),
-o manifesto da preparação (manifesto_prepare.json), diagnóstico, CHD (classes,
+o manifesto da preparação (manifesto_prepare.json), diagnóstico, auditoria da
+preparação (auditoria_preparo.json, só contagens), CHD (classes,
 palavras características, segmentos típicos), AFC, especificidades, AFC por
 variável, similitude (com as formas de maior intermediação, a sensibilidade das
 comunidades e as redes de uma palavra do --palavra), LDA, emoções, nuvem,
@@ -25,6 +26,10 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline.auditoria_preparo import (  # noqa: E402
+    NOME_ARQUIVO_AUDITORIA,
+)
+from labiialex_pipeline.preprocess import MOTIVOS_INATIVOS  # noqa: E402
 from labiialex_pipeline.preflight import (  # noqa: E402
     RECORD_NAME,
     describe_record,
@@ -92,6 +97,21 @@ BETWEENNESS_DECIMALS = 4
 CLASS_LABELS_NOTE = ("Sugestão automática pelas formas de sinal + de maior "
                      "qui-quadrado de cada classe, sem marcadores nem números. "
                      "Revise antes de dar nome à classe.")
+#: Nome de cada motivo de ficar fora da matriz na tabela da auditoria (RN-11).
+AUDIT_REASON_LABELS = {
+    "anon": "marcador de anonimização",
+    "tamanho_minimo": "tamanho mínimo",
+    "stopword": "stopword",
+    "adverbio": "advérbio",
+    "desconhecida": "forma desconhecida",
+    "suplementar": "estado do lema não ativo",
+}
+#: Nota da tabela da auditoria da preparação.
+AUDIT_NOTE = ("Tokens fora da matriz por motivo, na ordem dos filtros: cada token "
+              "conta no primeiro filtro que o tira. Na coluna formas, os sinônimos "
+              "contam pares variante e canônico. As formas mais frequentes de cada "
+              "motivo estão no " + NOME_ARQUIVO_AUDITORIA + ", menos as do marcador "
+              "de anonimização e as das formas desconhecidas, que só têm contagem.")
 #: O que o modo do KWIC acrescenta ao título da seção (o lema é o padrão).
 KWIC_MODE_LABELS = {"lemma": "", "exact": " (forma exata)"}
 
@@ -414,6 +434,41 @@ def _class_labels(path: Path) -> str:
             f"<p class='muted'>{CLASS_LABELS_NOTE}</p>{table}")
 
 
+def _audit_table(audit: dict) -> str:
+    """Tabela curta da auditoria da preparação, só com contagens.
+
+    Args:
+        audit: conteúdo do ``auditoria_preparo.json``.
+
+    Returns:
+        O título, a nota e a tabela: tokens no total e ativos, ocorrências e
+        formas de cada motivo, sinônimos e expressões no total. Nenhuma forma.
+    """
+    tokens = audit.get("tokens", {})
+    motives = audit.get("motivos", {})
+    synonyms = audit.get("sinonimos", {})
+    expressions = audit.get("expressoes", {})
+    expression_forms = sum(expressions.get(origin, {}).get("formas", 0)
+                           for origin in ("usuario", "lexico"))
+    rows = [("tokens no total", _inteiro(tokens.get("total", 0)), ""),
+            ("tokens ativos", _inteiro(tokens.get("ativos", 0)), "")]
+    for motive in MOTIVOS_INATIVOS:
+        block = motives.get(motive, {})
+        rows.append((AUDIT_REASON_LABELS[motive],
+                     _inteiro(block.get("ocorrencias", 0)),
+                     _inteiro(block.get("formas", 0))))
+    rows.append(("sinônimos aplicados", _inteiro(synonyms.get("ocorrencias", 0)),
+                 _inteiro(synonyms.get("pares", 0))))
+    rows.append(("expressões fundidas", _inteiro(expressions.get("ocorrencias", 0)),
+                 _inteiro(expression_forms)))
+    body = "".join(f"<tr><td>{label}</td><td>{n}</td><td>{forms}</td></tr>"
+                   for label, n, forms in rows)
+    return ("<h3>Auditoria da preparação</h3>"
+            f"<p class='muted'>{AUDIT_NOTE}</p>"
+            "<table><tr><th>item</th><th>ocorrências</th><th>formas</th></tr>"
+            f"{body}</table>")
+
+
 def build_report(out_dir: Path) -> Path:
     out_dir = Path(out_dir)
     parts: list[str] = ["<html><head><meta charset='utf-8'>",
@@ -445,6 +500,9 @@ def build_report(out_dir: Path) -> Path:
                 if k in diag}
         parts.append("<table>" + "".join(
             f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows.items()) + "</table>")
+        audit = _read_json(out_dir / NOME_ARQUIVO_AUDITORIA)
+        if audit:
+            parts.append(_audit_table(audit))
 
     # --- CHD ---
     chd = out_dir / "chd"

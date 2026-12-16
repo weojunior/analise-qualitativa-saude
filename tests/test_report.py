@@ -1217,3 +1217,98 @@ def test_build_report_without_positive_betweenness_has_no_line(
 
     # Assert
     assert "intermediação" not in section
+
+
+# ------------------------------------------------- auditoria da preparação
+
+#: Forma que só aparece nas listas do auditoria_preparo.json.
+FORMA_DA_LISTA = "zqxformadalista"
+
+
+def _auditoria(ocorrencias: dict[str, int]) -> dict:
+    """Auditoria mínima com as ocorrências dadas por motivo e uma forma listada."""
+    motivos = {
+        m: {"ocorrencias": n, "formas": 1 if n else 0} for m, n in ocorrencias.items()
+    }
+    motivos["stopword"]["mais_frequentes"] = [
+        {"forma": FORMA_DA_LISTA, "ocorrencias": ocorrencias["stopword"]}]
+    lista = [{"forma": FORMA_DA_LISTA, "ocorrencias": 1}]
+    return {
+        "itens_por_lista": 20,
+        "tokens": {"total": 2395 + sum(ocorrencias.values()), "ativos": 2395},
+        "motivos": motivos,
+        "abaixo_do_min_freq": {"min_freq": 3, "formas": 0, "ocorrencias": 0},
+        "uces": {"total": 71, "sem_forma_retida": 0},
+        "sinonimos": {"ocorrencias": 149, "pares": 4, "mais_frequentes": [
+            {"variante": FORMA_DA_LISTA, "canonico": "comer", "ocorrencias": 149}]},
+        "expressoes": {
+            "ocorrencias": 7,
+            "usuario": {"ocorrencias": 5, "formas": 2, "mais_frequentes": lista},
+            "lexico": {"ocorrencias": 2, "formas": 1, "mais_frequentes": lista},
+        },
+    }
+
+
+def _secao_da_auditoria(out_dir: Path, auditoria: dict) -> str:
+    """Seção 1 do relatório com o diagnóstico e a auditoria dados."""
+    (out_dir / "prepared_diagnostics.json").write_text(
+        json.dumps({"n_uce": 71}), encoding="utf-8")
+    (out_dir / "auditoria_preparo.json").write_text(
+        json.dumps(auditoria, ensure_ascii=False), encoding="utf-8")
+    html = report.build_report(out_dir).read_text(encoding="utf-8")
+    return html.split("<h2>1. Diagnóstico da preparação</h2>", 1)[1]
+
+
+def test_build_report_shows_the_preparation_audit_table(tmp_path: Path) -> None:
+    """A tabela traz o total, os ativos, cada motivo, sinônimos e expressões."""
+    # Arrange
+    ocorrencias = {"anon": 3, "tamanho_minimo": 0, "stopword": 1442,
+                   "adverbio": 0, "desconhecida": 2, "suplementar": 516}
+
+    # Act
+    secao = _secao_da_auditoria(tmp_path, _auditoria(ocorrencias))
+
+    # Assert
+    assert "<h3>Auditoria da preparação</h3>" in secao
+    linhas = re.findall(r"<tr><td>([^<]*)</td><td>([^<]*)</td><td>([^<]*)</td></tr>",
+                        secao)
+    assert linhas == [
+        ("tokens no total", "4.358", ""),
+        ("tokens ativos", "2.395", ""),
+        ("marcador de anonimização", "3", "1"),
+        ("tamanho mínimo", "0", "0"),
+        ("stopword", "1.442", "1"),
+        ("advérbio", "0", "0"),
+        ("forma desconhecida", "2", "1"),
+        ("estado do lema não ativo", "516", "1"),
+        ("sinônimos aplicados", "149", "4"),
+        ("expressões fundidas", "7", "3"),
+    ]
+
+
+def test_build_report_audit_table_has_no_listed_form(tmp_path: Path) -> None:
+    """As listas de formas do arquivo não vão ao relatório."""
+    # Arrange
+    ocorrencias = dict.fromkeys(
+        ("anon", "tamanho_minimo", "stopword", "adverbio", "desconhecida",
+         "suplementar"), 1)
+
+    # Act
+    secao = _secao_da_auditoria(tmp_path, _auditoria(ocorrencias))
+
+    # Assert
+    assert FORMA_DA_LISTA not in secao
+    assert "auditoria_preparo.json" in secao
+
+
+def test_build_report_without_audit_file_omits_the_table(tmp_path: Path) -> None:
+    """Preparação de versão anterior, sem o arquivo, não ganha a tabela."""
+    # Arrange
+    (tmp_path / "prepared_diagnostics.json").write_text(
+        json.dumps({"n_uce": 71}), encoding="utf-8")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "Auditoria da preparação" not in html

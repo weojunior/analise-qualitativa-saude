@@ -18,6 +18,7 @@ from types import ModuleType
 
 import pytest
 
+import report
 import run_extras
 import run_kwic
 import run_prepare
@@ -297,7 +298,7 @@ def _corpus_com_a_marca(tmp_path: Path) -> Path:
 @pytest.mark.parametrize(
     "opcoes", [(), ("--unknown-supplementary",)], ids=["desconhecida-ativa",
                                                        "desconhecida-fora"])
-def test_run_prepare_nao_poe_a_marca_na_auditoria_nem_no_console(
+def test_run_prepare_nao_poe_a_marca_na_auditoria_no_relatorio_nem_no_console(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], opcoes: tuple[str, ...],
 ) -> None:
@@ -307,6 +308,7 @@ def test_run_prepare_nao_poe_a_marca_na_auditoria_nem_no_console(
 
     # Act
     codigo = _preparar(tmp_path, monkeypatch, corpus, *opcoes)
+    relatorio = report.build_report(tmp_path / "saida").read_text(encoding="utf-8")
     console = capsys.readouterr()
 
     # Assert
@@ -319,6 +321,8 @@ def test_run_prepare_nao_poe_a_marca_na_auditoria_nem_no_console(
     assert MARCA_LGPD in (saida / "uce_texts.csv").read_text(encoding="utf-8")
     assert MARCA_LGPD not in texto
     assert MARCA_LGPD not in console.out + console.err
+    assert "Auditoria da preparação" in relatorio
+    assert MARCA_LGPD not in relatorio
     assert str(tmp_path) not in texto
     assert str(tmp_path.resolve()) not in texto
 
