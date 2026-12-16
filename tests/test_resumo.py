@@ -440,6 +440,19 @@ def test_termos_do_tema_drops_corpus_markers_and_digits() -> None:
     assert termos_do_tema(termos) == ["plano_saúde", "ônibus"]
 
 
+def test_termos_do_tema_filters_before_cutting_at_twelve() -> None:
+    """RN-31 Os 12 termos são os 12 primeiros que passam no filtro do rótulo."""
+    # Arrange: 14 formas positivas, as duas de maior qui-quadrado são marcadores
+    termos = [_termo("_ctx", 200.0), _termo("2024", 150.0)]
+    termos += [_termo(f"fórma{k:02d}", 100.0 - k) for k in range(12)]
+
+    # Act
+    tema = termos_do_tema(termos)
+
+    # Assert
+    assert tema == [f"fórma{k:02d}" for k in range(12)]
+
+
 def test_termos_do_tema_breaks_tie_by_nfc_code_point_order() -> None:
     # Arrange: em NFD, "émbolo" viria antes de "fígado" ("e" < "f"); em NFC,
     # "é" (U+00E9) vem depois de "f"
