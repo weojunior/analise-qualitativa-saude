@@ -23,7 +23,7 @@ cada grupo são somados depois do corte da frequência mínima, como o
   No ``lr`` as células andam delta na direção que aproxima de E.
 - Williams (só ``lr``): o G2 sem Yates dividido por q.
 - p-valor: 1 - F(|estatística|) da qui-quadrado com 1 grau de liberdade,
-  como o pacote. Acima de cerca de 78 dá exatamente 0.
+  como o pacote. A partir de 70,14 dá exatamente 0.
 
 As funções daqui não leem o corpus: quem soma as ocorrências de cada grupo a
 partir da pasta preparada é o ``run_extras.py --what keyness``.
@@ -284,7 +284,7 @@ def p_valor(estatistica: float) -> float:
 
     Com 1 grau de liberdade, F(x) = 1 - erfc(raiz(x / 2)). A subtração
     repete a perda de dígitos do ``1 - pchisq`` do pacote: acima de cerca de
-    50 o valor se afasta da cauda superior e acima de cerca de 78 dá 0.
+    50 o valor se afasta da cauda superior e a partir de 70,14 dá 0.
 
     Args:
         estatistica: G2 ou qui-quadrado, com sinal.

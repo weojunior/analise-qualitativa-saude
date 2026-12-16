@@ -1833,7 +1833,7 @@ Correções (`--correcao`):
 `p_valor` = 1 - F(\|estatística\|), F a distribuição qui-quadrado com 1 grau de
 liberdade, a mesma conta do pacote. Até a estatística 40 coincide com a cauda
 superior em seis algarismos. Acima de cerca de 50 a subtração perde dígitos,
-e acima de cerca de 78 o `p_valor` dá exatamente 0. Com esperado menor que 5 a
+e a partir de 70,14 o `p_valor` dá exatamente 0. Com esperado menor que 5 a
 aproximação pela qui-quadrado é fraca, e o `p_valor` serve para ordenar, não
 para teste formal.
 
