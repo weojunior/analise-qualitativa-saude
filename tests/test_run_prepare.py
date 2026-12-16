@@ -22,7 +22,7 @@ import run_extras
 import run_kwic
 import run_prepare
 import run_sentiment
-from labiialex_pipeline import manifesto
+from labiialex_pipeline import auditoria_preparo, manifesto
 from labiialex_pipeline.errors import ManifestoError, PipelineError
 
 FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
@@ -241,7 +241,101 @@ def test_run_prepare_keeps_the_base_outputs_byte_for_byte(
     dados = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
     assert sorted(dados) == base["campos_do_manifesto"]
     assert {c: dados[c] for c in CAMPOS_ESTAVEIS_DO_MANIFESTO} == base["manifesto"]
-    assert set(base["arquivos"]) <= {p.name for p in saida.iterdir()}
+    assert {p.name for p in saida.iterdir()} == {
+        *base["arquivos"], auditoria_preparo.NOME_ARQUIVO_AUDITORIA}
+
+
+# ------------------------------------------------- auditoria da preparação
+
+#: Marca única que não pode sair da preparação a não ser no texto das UCEs.
+MARCA_LGPD: str = "zqxmarcaunica"
+
+
+def test_run_prepare_grava_a_auditoria_que_bate_com_o_diagnostico(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Total, ativos, UCEs e formas retidas são os do diagnóstico e da matriz."""
+    # Arrange
+    shutil.copytree(CORPUS_SYNTH.parent / "config_med", tmp_path / "config_med")
+    config = tmp_path / "config_med"
+
+    # Act
+    saida = _rodar(tmp_path, monkeypatch, "--min-freq", "3",
+                   "--stopwords", str(config / "stopwords.txt"),
+                   "--synonyms", str(config / "synonyms.csv"))
+
+    # Assert
+    auditoria = _json(saida / auditoria_preparo.NOME_ARQUIVO_AUDITORIA)
+    diag = _json(saida / "prepared_diagnostics.json")
+    info = _json(saida / "prepared.json")
+    motivos = auditoria["motivos"]
+    assert auditoria["tokens"] == {
+        "total": diag["tokens_totais"], "ativos": diag["tokens_ativos"]}
+    assert sum(m["ocorrencias"] for m in motivos.values()) == (
+        diag["tokens_totais"] - diag["tokens_ativos"])
+    assert motivos["stopword"]["ocorrencias"] > 0
+    assert auditoria["sinonimos"]["ocorrencias"] > 0
+    assert auditoria["uces"] == {
+        "total": info["n_uce_total"],
+        "sem_forma_retida": info["n_uce_total"] - info["n_uce_retained"]}
+    assert auditoria["abaixo_do_min_freq"]["formas"] == (
+        diag["vocabulario_ativo"] - info["n_active_forms"])
+    assert auditoria["abaixo_do_min_freq"]["min_freq"] == 3
+
+
+def _corpus_com_a_marca(tmp_path: Path) -> Path:
+    """Corpus do fixture do lema com a marca num marcador e numa forma nova."""
+    corpus = tmp_path / "corpus_marca"
+    corpus.mkdir()
+    for i in range(5):
+        (corpus / f"doc{i}.txt").write_text(
+            f"faum fadez fadezum faquatro. faum {MARCA_LGPD} fadez "
+            f"anon{MARCA_LGPD} faquatro.\n", encoding="utf-8")
+    return corpus
+
+
+@pytest.mark.parametrize(
+    "opcoes", [(), ("--unknown-supplementary",)], ids=["desconhecida-ativa",
+                                                       "desconhecida-fora"])
+def test_run_prepare_nao_poe_a_marca_na_auditoria_nem_no_console(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], opcoes: tuple[str, ...],
+) -> None:
+    """A marca do marcador e da forma desconhecida fica fora da auditoria."""
+    # Arrange
+    corpus = _corpus_com_a_marca(tmp_path)
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus, *opcoes)
+    console = capsys.readouterr()
+
+    # Assert
+    saida = tmp_path / "saida"
+    texto = (saida / auditoria_preparo.NOME_ARQUIVO_AUDITORIA).read_text(
+        encoding="utf-8")
+    auditoria = json.loads(texto)
+    assert codigo == 0
+    assert auditoria["motivos"]["anon"]["ocorrencias"] == 5
+    assert MARCA_LGPD in (saida / "uce_texts.csv").read_text(encoding="utf-8")
+    assert MARCA_LGPD not in texto
+    assert MARCA_LGPD not in console.out + console.err
+    assert str(tmp_path) not in texto
+    assert str(tmp_path.resolve()) not in texto
+
+
+def test_run_prepare_mostra_so_o_caminho_da_auditoria_no_console(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """O console ganha uma linha com o caminho do arquivo e nada da contagem."""
+    # Act
+    saida = _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    linhas = [linha for linha in capsys.readouterr().out.splitlines()
+              if auditoria_preparo.NOME_ARQUIVO_AUDITORIA in linha]
+    caminho = saida / auditoria_preparo.NOME_ARQUIVO_AUDITORIA
+    assert linhas == [f"  Auditoria da preparação: {caminho}"]
 
 
 # ---------------------------------------------- caracterização das saídas
