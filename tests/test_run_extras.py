@@ -2120,3 +2120,106 @@ def test_parametros_do_manifesto_of_other_extras_skip_frases(what: str) -> None:
     # Assert
     assert set(parametros) == {"prepared", "what", "n", "query", "direction",
                                "depth", "top"}
+
+
+def _cenario_do_lema(preparada: Path) -> dict[str, str]:
+    """Troca textos, termos e a ordem da CHD por formas do fixture do lema.
+
+    Classe 1: a primeira UCE ganha "fadez fasup. fasup fasupb." e a segunda
+    "fadezum.", as outras ficam sem texto. ``fadez`` e ``fadezum`` têm o lema
+    ``lemahom`` (ativo) e ``fasup`` e ``fasupb`` o lema ``lemasup``
+    (suplementar). Classe 2: a primeira UCE ganha "fadez." e a segunda
+    "fadezum.", com os mesmos lemas, e as outras ficam sem texto. As classes
+    1 e 2 têm um termo só, ``lemahom``. Uma UCE da classe 3 vai para a classe
+    0 com o texto "fadez fadezum.", e a classe 0 também ganha o termo. O
+    ``chd_classes.csv`` fica em ordem inversa à do ``uce_texts.csv``.
+
+    Returns:
+        O ``uce_id`` de cada papel: ``u1a``, ``u1b``, ``u2a``, ``u2b``, ``z``.
+    """
+    caminho_chd = preparada / "chd" / "chd_classes.csv"
+    classes = {linha["uce_id"]: linha["classe_py"]
+               for linha in _ler_tabela(caminho_chd)}
+    ordem = [linha["uce_id"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
+    da_classe = {c: [u for u in ordem if classes.get(u) == c] for c in "123"}
+    papeis = {"u1a": da_classe["1"][0], "u1b": da_classe["1"][1],
+              "u2a": da_classe["2"][0], "u2b": da_classe["2"][1],
+              "z": da_classe["3"][0]}
+    textos = {papeis["u1a"]: "fadez fasup. fasup fasupb.",
+              papeis["u1b"]: "fadezum.", papeis["u2a"]: "fadez.",
+              papeis["u2b"]: "fadezum.", papeis["z"]: "fadez fadezum."}
+
+    def _texto(linha: dict[str, str]) -> dict[str, str]:
+        if linha["uce_id"] in textos:
+            return {**linha, "texto": textos[linha["uce_id"]]}
+        if classes.get(linha["uce_id"]) in ("1", "2"):
+            return {**linha, "texto": ""}
+        return linha
+
+    _reescrever_tabela(preparada / "uce_texts.csv", lambda linha: True, _texto)
+    caminho_termos = preparada / "chd" / "characteristic_terms.csv"
+    _reescrever_tabela(caminho_termos,
+                       lambda linha: linha["classe"] not in ("1", "2"))
+    with caminho_termos.open("a", encoding="utf-8", newline="") as arquivo:
+        # a classe 0 ganha termo também, para entrar no resumo se não fosse
+        # filtrada
+        for classe in ("0", "1", "2"):
+            arquivo.write(f"{classe};lemahom;50.0;+;2;2\n")
+    with caminho_chd.open(encoding="utf-8", newline="") as arquivo:
+        leitor = csv.DictReader(arquivo, delimiter=";")
+        colunas = list(leitor.fieldnames or [])
+        linhas = list(leitor)
+    for linha in linhas:
+        if linha["uce_id"] == papeis["z"]:
+            linha["classe_py"] = "0"
+    with caminho_chd.open("w", encoding="utf-8", newline="") as arquivo:
+        escritor = csv.DictWriter(arquivo, colunas, delimiter=";")
+        escritor.writeheader()
+        escritor.writerows(reversed(linhas))
+    return papeis
+
+
+def test_main_resumo_gives_each_sentence_active_lemmas_of_the_preparation(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-31 Lema do dicionário, só das formas ativas, na própria frase."""
+    # Arrange: fasup e fasupb são suplementares, fadez e fadezum dão lemahom
+    papeis = _cenario_do_lema(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo",
+                 "--frases", "5")
+
+    # Assert
+    linhas = [linha for linha in _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)
+              if linha["classe"] == "1"]
+    assert code == 0
+    assert [(linha["uce_id"], linha["frase"], linha["termos_casados"],
+             linha["pagerank"], linha["escore"]) for linha in linhas] == [
+        (papeis["u1a"], "fadez fasup.", "lemahom", "0.500000", "1.500000"),
+        (papeis["u1b"], "fadezum.", "lemahom", "0.500000", "1.500000"),
+    ]
+    assert "classe 1: " in capsys.readouterr().out
+
+
+def test_main_resumo_skips_class_zero_and_follows_uce_texts_order(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-31 Classe 0 fora, e o empate segue o uce_texts.csv, não a CHD."""
+    # Arrange: o chd_classes.csv fica em ordem inversa à do uce_texts.csv
+    papeis = _cenario_do_lema(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo",
+                 "--frases", "500")
+
+    # Assert
+    linhas = _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)
+    assert code == 0
+    assert {linha["classe"] for linha in linhas} == {"1", "2", "3"}
+    assert papeis["z"] not in {linha["uce_id"] for linha in linhas}
+    assert "classe 0" not in capsys.readouterr().out
+    assert [linha["uce_id"] for linha in linhas if linha["classe"] == "2"] == [
+        papeis["u2a"], papeis["u2b"]]
