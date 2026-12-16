@@ -127,6 +127,10 @@ COLOCADOS_NO_CONSOLE = 10
 NOME_DAS_EXPRESSOES = "expressoes_candidatas"
 #: CSV do resumo extrativo por classe, na pasta ``extras``.
 ARQUIVO_DO_RESUMO = "resumo_classes.csv"
+#: Arquivos da CHD e da preparação que o resumo lê.
+ARQUIVO_DAS_CLASSES = "chd_classes.csv"
+ARQUIVO_DOS_TERMOS = "characteristic_terms.csv"
+ARQUIVO_DOS_TEXTOS = "uce_texts.csv"
 #: Colunas do ``chd/characteristic_terms.csv`` que o resumo lê.
 COLUNAS_DOS_TERMOS = ("classe", "forma", "qui2", "sinal", "n_classe", "n_total")
 
@@ -735,14 +739,14 @@ def _ler_insumos_do_resumo(
             sem texto. A mensagem dá só a contagem, a coluna ou o arquivo.
     """
     chd = prepared / "chd"
-    for nome in ("chd_classes.csv", "characteristic_terms.csv"):
+    for nome in (ARQUIVO_DAS_CLASSES, ARQUIVO_DOS_TERMOS):
         if not (chd / nome).is_file():
             raise ChdError(f"o resumo requer a Parte 2 (run_chd.py): "
                            f"falta {chd / nome}")
-    textos = prepared / "uce_texts.csv"
+    textos = prepared / ARQUIVO_DOS_TEXTOS
     if not textos.is_file():
         raise CorpusImportError(f"o resumo requer a preparação: falta {textos}")
-    caminho_classes = chd / "chd_classes.csv"
+    caminho_classes = chd / ARQUIVO_DAS_CLASSES
     classes = {
         linha["uce_id"]: int(_numero(linha, COLUNA_DA_CLASSE, caminho_classes))
         for linha in _ler_tabela(caminho_classes, ("uce_id", COLUNA_DA_CLASSE))
@@ -752,8 +756,8 @@ def _ler_insumos_do_resumo(
     sem_texto = sum(c > 0 and u not in com_texto for u, c in classes.items())
     if sem_texto:
         raise CorpusImportError(
-            f"{sem_texto} UCEs das classes do chd/chd_classes.csv sem texto no "
-            "uce_texts.csv. A CHD pode ser de outra preparação.")
+            f"{sem_texto} UCEs das classes do chd/{ARQUIVO_DAS_CLASSES} sem "
+            f"texto no {ARQUIVO_DOS_TEXTOS}. A CHD pode ser de outra preparação.")
     uces: dict[int, list[tuple[str, str]]] = {
         c: [] for c in sorted(set(classes.values())) if c > 0}
     for linha in linhas_textos:
@@ -761,7 +765,7 @@ def _ler_insumos_do_resumo(
         if classe > 0:
             uces[classe].append((linha["uce_id"], linha["texto"]))
     caracteristicos: dict[int, list[CharacteristicTerm]] = {}
-    caminho_termos = chd / "characteristic_terms.csv"
+    caminho_termos = chd / ARQUIVO_DOS_TERMOS
     for linha in _ler_tabela(caminho_termos, COLUNAS_DOS_TERMOS):
         caracteristicos.setdefault(
             int(_numero(linha, "classe", caminho_termos)), []).append(

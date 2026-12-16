@@ -98,12 +98,20 @@ class FrasePontuada:
 
     @property
     def escore(self) -> float:
-        """PageRank mais sobreposição."""
+        """Escore da frase no tema.
+
+        Returns:
+            ``pagerank`` + ``sobreposicao``.
+        """
         return self.pagerank + self.sobreposicao
 
     @property
     def n_lemas(self) -> int:
-        """Lemas distintos da frase."""
+        """Número de lemas da frase, sem repetição.
+
+        Returns:
+            O tamanho do conjunto dos lemas da frase.
+        """
         return len(set(self.candidata.lemas))
 
 
