@@ -412,3 +412,54 @@ def test_main_with_invalid_number_stops_at_argparse(
     assert stop.value.code == 2
     assert opcao in err
     assert "Traceback" not in err
+
+
+def _rodar_main_com(
+    monkeypatch: pytest.MonkeyPatch, pasta: Path,
+) -> int:
+    """Roda o ``main`` do run_lda com ``--prepared`` apontando para a pasta."""
+    monkeypatch.setattr(sys, "argv", ["run_lda.py", "--prepared", str(pasta)])
+    return run_lda.main()
+
+
+def test_main_with_missing_prepared_dir_exits_2_without_creating_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06 pasta inexistente sai com "ERRO:" e código 2, sem criar nada."""
+    # Arrange
+    pasta = tmp_path / "nao_existe"
+
+    # Act
+    codigo = _rodar_main_com(monkeypatch, pasta)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert codigo == 2
+    assert err.startswith("ERRO:")
+    assert "prepared.json" in err
+    assert "run_prepare.py" in err
+    assert "Traceback" not in err
+    assert not pasta.exists()
+
+
+def test_main_with_dir_without_prepared_json_exits_2_without_writing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06 pasta sem prepared.json sai com "ERRO:" e não cria o lda/."""
+    # Arrange
+    pasta = tmp_path / "vazia"
+    pasta.mkdir()
+
+    # Act
+    codigo = _rodar_main_com(monkeypatch, pasta)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert codigo == 2
+    assert err.startswith("ERRO:")
+    assert "prepared.json" in err
+    assert "run_prepare.py" in err
+    assert "Traceback" not in err
+    assert list(pasta.iterdir()) == []
