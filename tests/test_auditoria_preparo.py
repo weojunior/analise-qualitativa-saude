@@ -348,6 +348,27 @@ def test_auditar_preparo_cuts_each_list_at_n_itens() -> None:
     assert bloco["mais_frequentes"][-1]["forma"] == formas[5]
 
 
+def test_auditar_preparo_cuts_the_synonym_list_at_n_itens() -> None:
+    """RN-30 A lista de sinônimos traz os N_ITENS_AUDITORIA pares mais frequentes."""
+    # Arrange
+    variantes = [f"var{chr(ord('a') + i)}" for i in range(N_ITENS_AUDITORIA + 5)]
+    texto = " ".join(v for i, v in enumerate(variantes) for _ in range(i + 1))
+    processor = Preprocessor(Lexique({}, {"nom": 1}, {}), PreprocessConfig(
+        synonyms={v: f"canon{v}" for v in variantes}))
+    ucis = _segmentar([Uci(f"d{i}", {}, texto) for i in range(4)], processor)
+
+    # Act
+    sinonimos = auditar_preparo(ucis, processor, min_freq=1)["sinonimos"]
+
+    # Assert
+    lista = sinonimos["mais_frequentes"]
+    assert sinonimos["pares"] == len(variantes)
+    assert len(lista) == N_ITENS_AUDITORIA
+    assert lista[0] == {"variante": variantes[-1], "canonico": f"canon{variantes[-1]}",
+                        "ocorrencias": 4 * len(variantes)}
+    assert lista[-1]["variante"] == variantes[5]
+
+
 def test_auditar_preparo_breaks_synonym_ties_by_the_variant() -> None:
     """RN-30 Pares com a mesma contagem saem pela variante em NFC."""
     # Arrange
