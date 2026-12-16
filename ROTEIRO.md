@@ -352,6 +352,26 @@ saídas trazem só os nomes dos conceitos e números: não use nome de pessoa
 como conceito. Detalhes no README, seção "Conceitos com dicionário manual
 (Parte 9)".
 
+O keyness também fica fora do comando único. Ele compara um grupo de UCEs
+com o resto e mostra as formas que aparecem mais em cada lado. O grupo é uma
+classe da CHD (depois do Passo 4) ou um valor de uma variável do estudo:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what keyness --classe 2
+$PY run_extras.py    --prepared output/ESTUDO --what keyness \
+    --variavel tema --valor familia
+```
+
+Sai o `extras/keyness_classe_2.csv` (ou `extras/keyness_tema_familia.csv`),
+com a estatística, o p-valor, as ocorrências e a taxa por milhão de cada
+forma nos dois lados, e o lado em que a forma pesa mais. O padrão é o G2
+com a correção de Yates do `quanteda` (`--medida lr --correcao padrao`), e
+entra a forma com pelo menos 3 ocorrências (`--min-freq 3`). O console lista
+as 20 formas mais marcadas de cada lado (`--top 20`). Use um alvo só por
+chamada. As UCEs sem valor da variável ficam fora dos dois lados. Revise as
+formas antes de publicar: podem trazer nome próprio que escapou da
+anonimização. Detalhes no README, seção "Keyness de dois grupos (Parte 9)".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância

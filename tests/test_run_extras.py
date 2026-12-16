@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32, RN-33
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -2879,7 +2879,7 @@ def _nada_do_keyness_gravado(preparada: Path) -> bool:
 def test_main_keyness_classe_writes_csv_and_manifest_with_the_same_name(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """Um CSV e um manifesto com o mesmo nome, sem PNG, com o dicionário."""
+    """RN-33 Um CSV e um manifesto com o mesmo nome, sem PNG, com o dicionário."""
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
                  "--classe", "1")
@@ -2901,7 +2901,7 @@ def test_main_keyness_classe_writes_csv_and_manifest_with_the_same_name(
 def test_main_keyness_classe_counts_equal_a_loop_with_class_0_in_reference(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """Classe 0 entra na referência, e as contagens são as de um laço."""
+    """RN-33 Classe 0 entra na referência, e as contagens são as de um laço."""
     # Arrange: duas UCEs da classe 3 vão para a classe 0
     classes = _classes(preparada)
     da_classe_3 = [u for u, c in classes.items() if c == "3"][:2]
@@ -2938,7 +2938,7 @@ def test_main_keyness_classe_counts_equal_a_loop_with_class_0_in_reference(
 
 
 def test_main_keyness_recount_totals_equal_forms_csv(preparada: Path) -> None:
-    """A recontagem por UCE soma a frequência de cada forma do forms.csv."""
+    """RN-33 A recontagem por UCE soma a frequência de cada forma do forms.csv."""
     # Act
     por_uce = _ocorrencias_por_uce(preparada)
 
@@ -2955,7 +2955,7 @@ def test_main_keyness_variavel_drops_empty_values_from_both_sides(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """UCE de valor vazio fica fora do alvo e da referência, com aviso."""
+    """RN-33 UCE de valor vazio fica fora do alvo e da referência, com aviso."""
     # Arrange: três UCEs ficam sem tema, uma de cada valor
     meta = _ler_tabela(preparada / "uce_meta.csv")
     vazias = {next(l["uce_id"] for l in meta if l["tema"] == valor)
@@ -3054,7 +3054,7 @@ def test_main_keyness_repeats_same_bytes(
 def test_main_keyness_counts_lemmas_and_skips_inactive_forms(
     tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Conta o lema ativo (fadez e fadezum somam em lemahom), não o suplementar.
+    """RN-33 Conta o lema ativo (fadez e fadezum somam em lemahom), não o suplementar.
 
     Alvo: textos 1 e 3. Referência: texto 2 (classe 2) e texto 4 (classe 0).
     """
@@ -3085,7 +3085,7 @@ def test_main_keyness_console_lists_top_forms_of_each_side_without_text(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """O console traz caminho, contagens e até --top formas de cada lado."""
+    """RN-33 O console traz caminho, contagens e até --top formas de cada lado."""
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
                  "--classe", "1", "--top", "3")
@@ -3124,7 +3124,7 @@ def test_main_keyness_invalid_target_or_options_return_2_and_write_nothing(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str], argumentos: tuple[str, ...],
 ) -> None:
-    """Alvo inválido, chi2 com Williams ou corte que esvazia o alvo: código 2."""
+    """RN-33 Alvo inválido, chi2 com Williams ou alvo vazio no corte: código 2."""
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
                  *argumentos)
@@ -3139,7 +3139,7 @@ def test_main_keyness_empty_reference_returns_2(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Com todas as UCEs no mesmo valor, a referência fica vazia: código 2."""
+    """RN-33 Com todas as UCEs no mesmo valor, a referência fica vazia: código 2."""
     # Arrange
     _reescrever_tabela(preparada / "uce_meta.csv", lambda linha: True,
                        lambda linha: {**linha, "tema": "unico"})
@@ -3158,7 +3158,7 @@ def test_main_keyness_classe_without_chd_returns_2(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Sem a CHD, o alvo por classe para antes de ler o dicionário."""
+    """RN-33 Sem a CHD, o alvo por classe para antes de ler o dicionário."""
     # Arrange
     (preparada / "chd" / "chd_classes.csv").unlink()
 
@@ -3175,7 +3175,7 @@ def test_main_keyness_classe_without_chd_returns_2(
 def test_main_keyness_invalid_class_stops_at_argparse(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """--classe 0 para no argparse: a classe 0 só entra na referência."""
+    """RN-33 --classe 0 para no argparse: a classe 0 só entra na referência."""
     # Act / Assert
     with pytest.raises(SystemExit) as saida:
         rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
@@ -3187,7 +3187,7 @@ def test_main_keyness_invalid_class_stops_at_argparse(
 def test_main_other_subcommands_keep_top_30_and_min_freq_2(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """Os padrões do keyness (20 e 3) não mudam os dos outros subcomandos."""
+    """RN-33 Os padrões do keyness (20 e 3) não mudam os dos outros subcomandos."""
     # Act
     rodar(run_extras, "--prepared", str(preparada), "--what", "ngram_net")
 
@@ -3222,7 +3222,7 @@ def test_parametros_do_manifesto_of_keyness_keep_its_options() -> None:
 def test_parametros_do_manifesto_of_other_extras_skip_keyness_options(
     what: str,
 ) -> None:
-    """O manifesto dos outros extras não ganha as opções do keyness."""
+    """RN-33 O manifesto dos outros extras não ganha as opções do keyness."""
     # Arrange
     args = run_extras.argparse.Namespace(
         prepared="x", what=what, n=2, query="", direction="right", depth=2,

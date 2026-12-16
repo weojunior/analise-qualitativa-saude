@@ -103,5 +103,21 @@ contada como uma janela (no 1.20.1 ela não tem janela), a ordem e o formato
 das saídas são próprios. O modo automático de sugestão de conceitos do 1.20.1 não é
 reproduzido.
 
+Keyness de dois grupos
+O labiialex_pipeline/keyness.py reescreve a ideia de
+src/analysis/keyness_extra.py e de
+src/visualization/r_integration/r_scripts/keyness_quanteda.R do labiia_lex
+1.20.1 (Prof. Rafael Cardoso Sampaio e equipe, GNU GPL v3): um alvo contra o
+resto, com G2 ou qui-quadrado com sinal, pelo textstat_keyness. As fórmulas
+(sinal, Yates condicional, Williams, epsilon do logaritmo do G2 e p-valor)
+foram reescritas em Python a partir da leitura de R/textstat_keyness.R e
+src/keyness.cpp do pacote quanteda.textstats (Kenneth Benoit e outros,
+GNU GPL v3), para dar o mesmo resultado que a versão 0.97.2. O código não é
+copiado de nenhum dos dois: a contagem pelos lemas ativos da preparação, o
+alvo por classe da CHD ou por variável, a recusa do Williams no qui-quadrado,
+a ordem e o formato das saídas são próprios. O R, o quanteda e o
+quanteda.textstats só geram o fixture de conferência (r/keyness_reference.R)
+e não são chamados pelo pipeline.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

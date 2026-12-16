@@ -1,4 +1,4 @@
-# Requisitos: RNF-01
+# Requisitos: RN-33, RNF-01
 """Testes do keyness de dois grupos (labiialex_pipeline/keyness.py).
 
 A referência é o ``quanteda.textstats::textstat_keyness`` (0.97.2), gravado
@@ -114,7 +114,7 @@ def test_calcular_keyness_equals_textstat_keyness(medida: str, correcao: str) ->
 
 
 def test_calcular_keyness_margins_are_taken_after_the_cut() -> None:
-    """Os tokens de cada grupo são os do keyness_margens.csv depois do corte."""
+    """RN-33 Os tokens de cada grupo são os do keyness_margens.csv depois do corte."""
     # Arrange
     margens = {linha["grupo"]: linha for linha in _ler("keyness_margens.csv")}
     alvo, referencia = _contagens_por_grupo()
@@ -131,7 +131,7 @@ def test_calcular_keyness_margins_are_taken_after_the_cut() -> None:
 
 
 def test_calcular_keyness_default_correction_is_conditional_yates() -> None:
-    """O padrão é o Yates do pacote nas duas medidas, como mediu o conferente."""
+    """RN-33 O padrão é o Yates do pacote nas duas medidas, como no R."""
     # Arrange
     equivalencia = {(linha["medida"], linha["correcao_explicita"]): linha
                     for linha in _ler("keyness_equivalencia_default.csv")}
@@ -147,7 +147,7 @@ def test_calcular_keyness_default_correction_is_conditional_yates() -> None:
 
 
 def test_calcular_keyness_chi2_none_equals_scipy_chi2_contingency() -> None:
-    """O chi2 sem correção é o do scipy, em módulo, com o sinal de a > E."""
+    """RN-33 O chi2 sem correção é o do scipy, em módulo, com o sinal de a > E."""
     # Arrange
     alvo, referencia = _contagens_por_grupo()
     resultado = calcular_keyness(alvo, referencia, "chi2", "nenhuma")
@@ -166,7 +166,7 @@ def test_calcular_keyness_chi2_none_equals_scipy_chi2_contingency() -> None:
 
 
 def test_calcular_keyness_chi2_yates_equals_scipy_where_the_package_corrects() -> None:
-    """Onde o critério do pacote liga o Yates, o scipy com correção dá o mesmo."""
+    """RN-33 Onde o pacote liga o Yates, o scipy com correção dá o mesmo."""
     # Arrange
     alvo, referencia = _contagens_por_grupo()
     resultado = calcular_keyness(alvo, referencia, "chi2", "yates")
@@ -187,7 +187,7 @@ def test_calcular_keyness_chi2_yates_equals_scipy_where_the_package_corrects() -
 
 
 def test_calcular_keyness_lr_none_stays_within_1e6_of_exact_g2_tabela() -> None:
-    """Informativo: o epsilon do pacote afasta o G2 do exato em menos de 1e-6.
+    """RN-33 Informativo: o epsilon do pacote afasta o G2 do exato em menos de 1e-6.
 
     O ``g2_tabela`` do projeto não tem o epsilon dentro do logaritmo e não
     bate a 1e-10 com o quanteda. Por isso o keyness reproduz o epsilon.
@@ -209,7 +209,7 @@ def test_calcular_keyness_lr_none_stays_within_1e6_of_exact_g2_tabela() -> None:
 
 
 def test_calcular_keyness_ties_by_code_point_and_a_equal_e_goes_negative() -> None:
-    """Empate por ponto de código (zelo antes de ânimo) e a = E com sinal -."""
+    """RN-33 Empate por ponto de código (zelo antes de ânimo) e a = E com sinal -."""
     # Act
     formas = {(medida, correcao): _calcular(medida, correcao)
               for medida, correcao in COMBINACOES}
@@ -244,7 +244,7 @@ def test_calcular_keyness_same_result_for_permuted_input(semente: int) -> None:
 
 
 def test_calcular_keyness_nfd_input_gives_the_nfc_result() -> None:
-    """Forma em NFD vira NFC, e a forma em NFC e em NFD somam juntas."""
+    """RN-33 Forma em NFD vira NFC, e a forma em NFC e em NFD somam juntas."""
     # Arrange
     alvo, referencia = _contagens_por_grupo()
     alvo_nfd = {unicodedata.normalize("NFD", f): n for f, n in alvo.items()}
@@ -261,7 +261,7 @@ def test_calcular_keyness_nfd_input_gives_the_nfc_result() -> None:
 
 
 def test_calcular_keyness_cut_is_on_total_frequency_and_keeps_three() -> None:
-    """Sai o total 2 (ônix, ínclito) e o total 1 (quérula), fica o total 3."""
+    """RN-33 Sai o total 2 (ônix, ínclito) e o total 1 (quérula), fica o total 3."""
     # Act
     nomes = {f.forma for f in _calcular()}
 
@@ -272,7 +272,7 @@ def test_calcular_keyness_cut_is_on_total_frequency_and_keeps_three() -> None:
 
 
 def test_calcular_keyness_sides_rates_and_only_target_or_reference_forms() -> None:
-    """Lado pelo sinal, taxa por milhão sobre os tokens depois do corte."""
+    """RN-33 Lado pelo sinal, taxa por milhão sobre os tokens depois do corte."""
     # Act
     por_forma = {f.forma: f for f in _calcular()}
 
@@ -287,7 +287,7 @@ def test_calcular_keyness_sides_rates_and_only_target_or_reference_forms() -> No
 
 
 def test_calcular_keyness_empty_side_after_the_cut_raises() -> None:
-    """Sem token no alvo ou na referência depois do corte: erro, sem forma."""
+    """RN-33 Sem token no alvo ou na referência depois do corte: erro, sem forma."""
     # Arrange
     alvo, referencia = _contagens_por_grupo()
 
@@ -305,28 +305,28 @@ def test_calcular_keyness_empty_side_after_the_cut_raises() -> None:
 def test_validar_opcoes_rejects_unknown_and_chi2_with_williams(
     medida: str, correcao: str,
 ) -> None:
-    """Medida ou correção fora da lista, e o chi2 com Williams, são erro."""
+    """RN-33 Medida ou correção fora da lista, e o chi2 com Williams, são erro."""
     # Act / Assert
     with pytest.raises(ConfigError):
         validar_opcoes(medida, correcao, MIN_FREQ_PADRAO)
 
 
 def test_validar_opcoes_rejects_min_freq_below_1() -> None:
-    """Frequência mínima 0 é erro."""
+    """RN-33 Frequência mínima 0 é erro."""
     # Act / Assert
     with pytest.raises(ConfigError, match="frequência mínima"):
         validar_opcoes(MEDIDA_PADRAO, CORRECAO_PADRAO, 0)
 
 
 def test_validar_opcoes_errors_derive_from_the_pipeline_base() -> None:
-    """O erro é da classe-base do pipeline, para o código 2 do main()."""
+    """RN-33 O erro é da classe-base do pipeline, para o código 2 do main()."""
     # Act / Assert
     with pytest.raises(PipelineError):
         calcular_keyness({"ônix": 5}, {"ônix": 5}, "chi2", "williams")
 
 
 def test_padroes_are_the_ones_of_the_brief() -> None:
-    """lr, Yates condicional, corte 3 e 20 formas de cada lado no console."""
+    """RN-33 lr, Yates condicional, corte 3 e 20 formas de cada lado no console."""
     # Assert
     assert (MEDIDA_PADRAO, CORRECAO_PADRAO, MIN_FREQ_PADRAO, TOP_PADRAO) == (
         "lr", "padrao", 3, 20)
@@ -344,7 +344,7 @@ def test_padroes_are_the_ones_of_the_brief() -> None:
 def test_delta_de_yates_only_when_both_conditions_hold(
     a: int, b: int, c: int, d: int, delta: float,
 ) -> None:
-    """Yates condicional: as duas condições do quanteda precisam valer."""
+    """RN-33 Yates condicional: as duas condições do quanteda precisam valer."""
     # Act / Assert
     assert delta_de_yates(a, b, c, d) == delta
 
@@ -357,7 +357,7 @@ def test_delta_de_yates_only_when_both_conditions_hold(
 def test_acima_do_esperado_is_strict(
     a: int, b: int, c: int, d: int, acima: bool,
 ) -> None:
-    """a > E estrito: a igual ao esperado fica do lado da referência."""
+    """RN-33 a > E estrito: a igual ao esperado fica do lado da referência."""
     # Act / Assert
     assert acima_do_esperado(a, b, c, d) is acima
 
@@ -366,13 +366,13 @@ def test_acima_do_esperado_is_strict(
 def test_fator_de_williams_is_1_with_a_zero_cell(
     a: int, b: int, c: int, d: int,
 ) -> None:
-    """Com uma célula zero, q = 1."""
+    """RN-33 Com uma célula zero, q = 1."""
     # Act / Assert
     assert fator_de_williams(a, b, c, d) == 1.0
 
 
 def test_fator_de_williams_formula() -> None:
-    """q = 1 + (N/r1 + N/r2 - 1)(N/c1 + N/c2 - 1) / 6N."""
+    """RN-33 q = 1 + (N/r1 + N/r2 - 1)(N/c1 + N/c2 - 1) / 6N."""
     # Arrange
     a, b, c, d = 5, 3, 95, 122
     n = a + b + c + d
@@ -386,7 +386,7 @@ def test_fator_de_williams_formula() -> None:
 
 
 def test_estatistica_da_tabela_lr_williams_divides_by_q() -> None:
-    """No lr, o Williams divide o G2 sem correção por q."""
+    """RN-33 No lr, o Williams divide o G2 sem correção por q."""
     # Arrange
     a, b, c, d = 5, 3, 95, 122
 
@@ -400,7 +400,7 @@ def test_estatistica_da_tabela_lr_williams_divides_by_q() -> None:
 
 @pytest.mark.parametrize("valor", [0.0, 0.5, 3.84, 20.3, 40.0])
 def test_p_valor_equals_upper_tail_where_both_agree(valor: float) -> None:
-    """Até 40 o p-valor do pacote e a cauda superior coincidem."""
+    """RN-33 Até 40 o p-valor do pacote e a cauda superior coincidem."""
     # Act / Assert
     assert p_valor(valor) == pytest.approx(chi2.sf(valor, 1), rel=1e-6)
     assert p_valor(-valor) == p_valor(valor)
@@ -409,7 +409,7 @@ def test_p_valor_equals_upper_tail_where_both_agree(valor: float) -> None:
 @pytest.mark.parametrize(("valor", "esperado"), [
     (60.0, "9.4369e-15"), (70.0, "1.11022e-16"), (80.0, "0")])
 def test_p_valor_is_one_minus_cdf_like_the_package(valor: float, esperado: str) -> None:
-    """Acima de 50 vale 1 - F, como o pacote, e vira 0 perto de 78.
+    """RN-33 Acima de 50 vale 1 - F, como o pacote, e vira 0 perto de 78.
 
     Os valores esperados são os do R (``1 - pchisq``) medidos pelo conferente.
     """
@@ -419,7 +419,7 @@ def test_p_valor_is_one_minus_cdf_like_the_package(valor: float, esperado: str) 
 
 
 def test_texto_do_csv_has_header_six_decimals_and_unsigned_zero() -> None:
-    """Cabeçalho do brief, seis casas, p-valor em %.6g e zero sem sinal."""
+    """RN-33 Cabeçalho do brief, seis casas, p-valor em %.6g e zero sem sinal."""
     # Arrange
     resultado = calcular_keyness(*_contagens_por_grupo(), "chi2", "nenhuma")
 
@@ -437,7 +437,7 @@ def test_texto_do_csv_has_header_six_decimals_and_unsigned_zero() -> None:
 
 
 def test_texto_do_csv_lr_epsilon_residue_prints_as_unsigned_zero() -> None:
-    """O -4,5e-07 de ébano no lr sai 0.000000, sem o sinal."""
+    """RN-33 O -4,5e-07 de ébano no lr sai 0.000000, sem o sinal."""
     # Arrange
     resultado = calcular_keyness(*_contagens_por_grupo(), "lr", "nenhuma")
 
@@ -460,7 +460,7 @@ def test_texto_do_csv_is_byte_identical_for_permuted_input() -> None:
 
 
 def test_formas_do_console_takes_top_of_each_side() -> None:
-    """Do alvo as primeiras, da referência as mais negativas primeiro."""
+    """RN-33 Do alvo as primeiras, da referência as mais negativas primeiro."""
     # Arrange
     resultado = calcular_keyness(*_contagens_por_grupo())
 
