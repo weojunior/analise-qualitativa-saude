@@ -31,6 +31,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [tokenize.py\nRN-01] as tok
   [corpus.py\nRN-02, RN-11, RNF-07] as corp
   [reinert.py\nRN-03] as reinert
+  [rotulos.py\nRN-26] as rotulos
   [afc.py\nRN-04] as afc
   [specificities.py\nRN-05] as spec
   [similitude.py\nRN-06, RN-07, RN-19, RNF-01] as simil
@@ -48,6 +49,10 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [sentiment.py\nRN-14] as senti
   [kwic.py e extras.py\nRN-15, RN-17] as consultas
   [ngramas_rede.py\nRN-25\nfora do run_all] as ngramas
+  [corpus_colorido.py\nRN-27\nfora do run_all] as colorido
+  [associacoes.py\nRN-28\nfora do run_all] as associacoes
+  [expressoes.py\nRN-29\nfora do run_all] as expressoes
+  [auditoria_preparo.py\nRN-30] as auditoria
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
@@ -86,7 +91,11 @@ preflight --> checagem
 prep --> tok
 prep --> corp
 prep --> demais
+prep --> auditoria
+auditoria --> corp
 chd --> reinert
+chd --> rotulos
+rotulos --> reinert
 chd --> routros
 rscripts ..> routros
 afcspec --> afc
@@ -112,6 +121,11 @@ outras --> emo
 outras --> senti
 outras --> consultas
 outras --> ngramas
+outras --> colorido
+outras --> associacoes
+associacoes --> ngramas
+outras --> expressoes
+expressoes --> ngramas
 outras --> layout
 senti --> corp
 consultas --> corp

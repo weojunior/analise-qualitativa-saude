@@ -45,6 +45,21 @@ SYNONYM_HEADER: frozenset[str] = frozenset(
     {"variante", "canonico", "canônico", "from", "to"}
 )
 
+#: Motivos de o token ficar fora das formas ativas, um por filtro da cascata do
+#: ``Preprocessor.is_active``. ``suplementar`` é o estado do lema que não é
+#: ativo, inclusive a chave 0 da classe fora do ``key.cfg`` (RN-11).
+MOTIVO_ANON: str = "anon"
+MOTIVO_TAMANHO_MINIMO: str = "tamanho_minimo"
+MOTIVO_STOPWORD: str = "stopword"
+MOTIVO_ADVERBIO: str = "adverbio"
+MOTIVO_DESCONHECIDA: str = "desconhecida"
+MOTIVO_SUPLEMENTAR: str = "suplementar"
+#: Os motivos na ordem da cascata.
+MOTIVOS_INATIVOS: tuple[str, ...] = (
+    MOTIVO_ANON, MOTIVO_TAMANHO_MINIMO, MOTIVO_STOPWORD, MOTIVO_ADVERBIO,
+    MOTIVO_DESCONHECIDA, MOTIVO_SUPLEMENTAR,
+)
+
 #: Lema que começa e termina com esta marca é suplementar no IRaMuTeQ
 #: (``parse_active``, corpus.py:757-758 da 0.8a7), qualquer que seja a classe.
 SUPPLEMENTARY_LEMMA_MARK: str = "_"
@@ -293,13 +308,40 @@ class Preprocessor:
             return self._syn[token]
         return lem
 
-    def is_active(self, token: str) -> bool:
-        """Indica se o token é forma ativa.
+    def motivo_inativo(self, token: str) -> str | None:
+        """Diz por que o token fica fora das formas ativas.
 
         Os filtros do usuário valem por forma e vêm antes, nesta ordem: marcador
         de anonimização, expressão do usuário, tamanho mínimo, stopword,
         advérbio e forma desconhecida. Depois vale o estado do lema do
-        dicionário (RN-11), e não a classe da forma.
+        dicionário (RN-11), e não a classe da forma. O motivo é o do primeiro
+        filtro que tira o token.
+
+        Args:
+            token: Forma do texto, já com as expressões fundidas.
+
+        Returns:
+            Um dos ``MOTIVOS_INATIVOS``, ou ``None`` se a forma entra como ativa.
+        """
+        prefix = self.cfg.anon_prefix
+        if prefix and token.startswith(prefix) and not self.lex.is_known(token):
+            return MOTIVO_ANON                 # marcador de anonimização
+        if token in self._expr_values:        # expressão preservada = conteúdo
+            return None
+        if len(token) < self.cfg.min_token_len:
+            return MOTIVO_TAMANHO_MINIMO
+        entry = self.lex.lookup(token)
+        lem = self.lemma(token)
+        if token in self.cfg.stopwords or lem in self.cfg.stopwords:
+            return MOTIVO_STOPWORD
+        if not self.cfg.adverbs_active and entry.typ.startswith("adv"):
+            return MOTIVO_ADVERBIO
+        if not self.cfg.unknown_active and not self.lex.is_known(token):
+            return MOTIVO_DESCONHECIDA
+        return None if self._lemma_state(entry) else MOTIVO_SUPLEMENTAR
+
+    def is_active(self, token: str) -> bool:
+        """Indica se o token é forma ativa (sem motivo em ``motivo_inativo``).
 
         Args:
             token: Forma do texto, já com as expressões fundidas.
@@ -307,22 +349,7 @@ class Preprocessor:
         Returns:
             Verdadeiro se a forma entra como ativa.
         """
-        prefix = self.cfg.anon_prefix
-        if prefix and token.startswith(prefix) and not self.lex.is_known(token):
-            return False                       # marcador de anonimização
-        if token in self._expr_values:        # expressão preservada = conteúdo
-            return True
-        if len(token) < self.cfg.min_token_len:
-            return False
-        entry = self.lex.lookup(token)
-        lem = self.lemma(token)
-        if token in self.cfg.stopwords or lem in self.cfg.stopwords:
-            return False
-        if not self.cfg.adverbs_active and entry.typ.startswith("adv"):
-            return False
-        if not self.cfg.unknown_active and not self.lex.is_known(token):
-            return False
-        return self._lemma_state(entry)
+        return self.motivo_inativo(token) is None
 
     def active_lemmas(self, text: str) -> list[str]:
         tokens = self.apply_expressions(tokenize(text))

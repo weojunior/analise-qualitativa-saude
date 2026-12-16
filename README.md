@@ -223,6 +223,19 @@ $PY run_extras.py --prepared output/MEU --what yake --n 3
 # (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what ngram_net --n 2 --indice g2 \
     --top 30 --min-freq 2
+
+# Parte 9 fora do run_all: corpus colorido por classe, com o texto do corpus
+# (ver "Corpus colorido por classe (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what corpus_colorido
+
+# Parte 9 fora do run_all: associações de palavra-chave por G2 (ver
+# "Associações de palavra-chave por G2 (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what associacoes \
+    --query criança,alimentação --top 30 --min-freq 2
+
+# Parte 9 fora do run_all: candidatos a expressão multipalavra, para revisar
+# antes do --expressions (ver "Candidatos a expressão multipalavra (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what expressoes --top 30 --min-freq 2
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -285,6 +298,9 @@ Na preparação (`run_prepare.py`):
 - Imprime um **diagnóstico** (nº de UCEs, % de formas ativas, hapax, % retido,
   mediana de formas retidas por UCE) com sugestões de parâmetros, e salva
   `prepared_diagnostics.json` e `uce_sizes.png`.
+- Grava a auditoria da preparação em `auditoria_preparo.json`: quantos tokens
+  ficaram fora da matriz e por quê, sinônimos aplicados e expressões fundidas
+  (ver "Auditoria da preparação (Parte 1)").
 - Exporta os textos das UCEs (`uce_texts.csv`) para os segmentos típicos.
 
 Na CHD (`run_chd.py`):
@@ -295,6 +311,8 @@ Na CHD (`run_chd.py`):
 - `--stability` estima a estabilidade das classes por subamostragem. A UCE na
   classe 0 fica fora dos pares comparados, na referência e na subamostra em que
   saiu da classificação.
+- Grava `rotulos_classes.csv`, com um rótulo sugerido para cada classe pelas
+  formas de maior qui-quadrado (ver "Rótulo sugerido das classes (Parte 2)").
 - Gera `typical_segments.csv` (trechos reais mais representativos de cada classe) e
   **avisos** (classes pequenas, qui-quadrado com célula esperada <5, classe que não
   pôde ser dividida, UCEs que saíram da classificação).
@@ -399,6 +417,87 @@ cada UCE, e a CHD tende a formar classes de 2 ou 3 UCEs ou a não dividir a
 raiz. O pipeline não fixa um limiar. No `corpus_synth` a mediana é 17 sem
 lista de stopwords e 12 com `config_med/stopwords.txt`. A leitura está no
 passo 2 do `ROTEIRO.md`.
+
+## Auditoria da preparação (Parte 1)
+
+O `run_prepare.py` grava o `auditoria_preparo.json` na raiz da saída, ao lado
+do `prepared_diagnostics.json`. O arquivo diz o que a preparação tirou da
+análise e por quê, para conferir as stopwords, os sinônimos e as expressões
+antes da CHD. É definição própria do projeto: o IRaMuTeQ 0.8a7 não registra o
+que a limpeza tirou, e o labiia_lex 1.20.1 registra só as decisões de expressão
+e de entidade (crédito no `NOTICE`). O console mostra só o caminho do arquivo,
+e o `report.html` mostra uma tabela curta na seção 1, sem as listas de formas.
+
+### O que o arquivo traz
+
+- `tokens`: o total de tokens das UCEs (os `Uce.tokens`, com as expressões já
+  fundidas) e os ativos.
+- `motivos`: para cada motivo de ficar fora da matriz, as ocorrências e as
+  formas distintas. O motivo é o primeiro filtro do `Preprocessor` que tira o
+  token, na ordem do `is_active`: `anon` (marcador de anonimização),
+  `tamanho_minimo` (`--min-token-len`), `stopword` (pela forma, pelo lema ou
+  pelo canônico do sinônimo), `adverbio` (`--no-adverbs`), `desconhecida`
+  (`--unknown-supplementary`) e `suplementar` (estado do lema não ativo, que
+  inclui a classe fora do `key.cfg`, ver "Estado ativo ou suplementar pelo
+  lema (Parte 1)"). A expressão do usuário é sempre ativa e não tem motivo. A
+  soma das ocorrências dos motivos mais as ativas é o total.
+- `abaixo_do_min_freq`: formas ativas (lemas, depois dos sinônimos) com
+  frequência abaixo do `--min-freq`, em formas e ocorrências.
+- `uces`: o total de UCEs e as que ficaram sem forma retida, que a matriz
+  descarta.
+- `sinonimos`: as ocorrências substituídas entre os tokens ativos e os pares
+  variante e canônico distintos. A variante é a chave do arquivo de sinônimos
+  que casou: o lema do dicionário, se ele está no arquivo, senão o próprio
+  token, como no `Preprocessor.lemma`. O token que o sinônimo leva a uma
+  stopword conta em `stopword`, não aqui.
+- `expressoes`: as ocorrências fundidas no total e, separadas por origem, as do
+  usuário (`--expressions`) e as do léxico (`expression_pt.txt`), com as
+  formas distintas. A conta refaz a fusão sobre o texto de cada documento,
+  pelas mesmas unidades da segmentação, e para com erro se os tokens não forem
+  os das UCEs. Cada token fundido que chega às UCEs conta numa origem só: no
+  léxico, se o passo do léxico juntou mais de um token, senão no usuário. A
+  fusão do usuário que uma expressão do léxico engole depois (o usuário junta
+  "dor abdominal" e o léxico junta "dor_abdominal aguda") conta só no léxico,
+  e o total é a soma das duas origens.
+- `mais_frequentes`: as 20 formas de maior contagem (`itens_por_lista`) dos
+  motivos `tamanho_minimo`, `stopword`, `adverbio` e `suplementar`, das
+  expressões de cada origem e dos pares de sinônimo. Empate pela forma (ou
+  pela variante) em ordem de ponto de código depois da NFC. A lista do
+  `tamanho_minimo` traz só formas que o dicionário conhece, e o campo
+  `fora_do_dicionario` dá as formas e as ocorrências que ficaram fora dela.
+
+### O que o arquivo não traz (LGPD)
+
+- Para `anon` e `desconhecida`, só as contagens. As formas ficam de fora porque
+  podem trazer nome de pessoa que escapou da anonimização.
+- No `tamanho_minimo`, a forma curta fora do dicionário entra só na contagem
+  `fora_do_dicionario`. O filtro de tamanho vem antes do de forma desconhecida,
+  e um nome curto ("zé", "ana") com `--min-token-len 4` cairia na lista.
+- Nenhum contexto, nenhum trecho de UCE e nenhum caminho de pasta. As listas
+  trazem formas isoladas, que já são vocabulário do corpus. O arquivo fica na
+  pasta de saída, fora do Git, como as demais saídas (RN-10).
+- O arquivo não entra no `prepared.json` (o `outputs` não muda) nem no
+  `manifesto_prepare.json`. A matriz, o `forms.csv`, o `prepared.json` e os
+  manifestos ficam com os mesmos bytes de antes, fora a data.
+
+### Conferência
+
+`tests/test_auditoria_preparo.py` confere um corpus inventado com o resultado
+escrito à mão (um token de cada motivo, sinônimos e expressões das duas
+origens), a soma por motivo no `corpus_synth` com quatro configurações, a
+ordem com a entrada embaralhada e com a forma em NFD e a regra do sinônimo
+contra o `Preprocessor.lemma`. O `is_active` da ponta é igual ao do código da
+base em todos os tokens do `corpus_synth` e dos léxicos de teste
+(`tests/fixtures/auditoria_preparo`), e a preparação grava os mesmos bytes da
+base. Um teste injeta uma marca única num marcador e numa forma fora do
+dicionário, e outro um nome curto fora do dicionário com `--min-token-len 4`,
+e conferem que eles não aparecem no JSON, no `report.html` nem no console. O
+stdout da preparação e o do `logs/preparacao.log` do `run_all` são comparados
+inteiros com os da base mais a linha do caminho. O stderr dos dois é procurado,
+e não comparado, porque aviso de biblioteca muda de uma máquina para outra: o
+teste busca uma marca única que a stopword leva à lista, a chave
+`mais_frequentes` e as formas das listas com 4 letras ou mais. Imprimir a lista
+ou o JSON no stdout ou no stderr derruba o teste.
 
 ## Estado ativo ou suplementar pelo lema (Parte 1)
 
@@ -527,6 +626,42 @@ O bloco `selecao` tem `modo`, `n_uce_total`, `classificadas`, `percentual`,
 `mincl_automatico` e os tamanhos das classes da fase 1 (`classes_fase1`). A
 UCE fora por falta de forma é a que a matriz descarta ou a que fica sem forma
 num subconjunto da CHD.
+
+## Rótulo sugerido das classes (Parte 2)
+
+O IRaMuTeQ 0.8a7 não dá nome às classes. O `run_chd.py` grava
+`chd/rotulos_classes.csv` com uma sugestão de rótulo por classe, definição
+própria do projeto a partir da ideia do `chd_labels.py` do labiia_lex 1.20.1.
+O rótulo é ponto de partida para o pesquisador, que lê as palavras
+características e os segmentos típicos antes de dar nome à classe.
+
+A regra usa o perfil que a CHD já calcula, sem conta nova:
+
+1. Entram as formas de sinal `+` do `characteristic_terms.csv` (qui-quadrado
+   a partir de 3,84).
+2. Saem a forma que começa ou termina com sublinhado, que é marcador do corpus
+   (`_ctx`, `anon_`), e a forma só de dígitos (`2024`). Forma com sublinhado no
+   meio, como `plano_saúde`, fica. Não há filtro de stopwords, porque as
+   formas da matriz já são as ativas.
+3. As formas seguem a ordem de qui-quadrado decrescente. No empate, vale a
+   ordem alfabética da forma em NFC.
+4. O `rotulo` junta as 3 primeiras com " / ", e `termos` junta as 10
+   primeiras com ", ".
+
+O arquivo usa `;` como separador, UTF-8 e as colunas `classe;n_uce;rotulo;termos`,
+com uma linha por classe a partir da 1, em ordem crescente. O `n_uce` é a
+contagem da classe no `chd_classes.csv`, e a classe 0 fica fora. A classe sem
+forma positiva que passe no filtro recebe rótulo vazio, e o console avisa com
+`>>> AVISO`. Sem divisão da CHD, o arquivo sai só com o cabeçalho, como o
+`characteristic_terms.csv`. O `report.html` mostra a tabela na seção da CHD,
+antes das palavras características. O `characteristic_terms.csv`, o
+`chd_classes.csv`, o dendrograma e o `comparison.json` não mudam.
+
+O qui-quadrado e o sinal do perfil são iguais aos do `new.build.prof` do
+`chdfunct.R` do IRaMuTeQ 0.8a7, com tolerância de 1e-10, para toda forma acima
+de 3,84 que o pipeline lista (`tests/fixtures/chd_perfil`, R 4.4.3). O oficial
+lista também, no antiperfil, as formas ausentes da classe, que o pipeline
+deixa fora. O oficial usa corte 2 (`lim = 2`), e o pipeline segue com 3,84.
 
 ## Índices de associação da similitude (Parte 4)
 
@@ -1087,6 +1222,275 @@ fixture (13,289257). As mesmas sequências, passadas como UCEs, dão as
 contagens do `extras.ngram_counts`, e o CSV da rede traz as mesmas
 frequências do `--what ngrams`.
 
+## Corpus colorido por classe (Parte 9)
+
+> Aviso de LGPD: o `extras/corpus_colorido.html` contém o texto de todas
+> as UCEs do corpus e as variáveis de cada documento. Ele fica na pasta de
+> saída, que deve estar fora do Git (`output/` está no `.gitignore`). Não
+> versione, não anexe a relatório e não compartilhe o arquivo. O `run_doctor.py`
+> falha quando a pasta de saída está dentro do repositório e fora do
+> `.gitignore`, e a mensagem cita este arquivo.
+
+O `run_extras.py --what corpus_colorido` grava o corpus com cada UCE marcada
+pela classe da CHD, para ler os trechos de cada classe no contexto do
+documento. O IRaMuTeQ 0.8a7 tem a função (`make_colored_corpus`), e o
+labiia_lex 1.20.1 tem a versão em HTML com selo de classe. A versão daqui é
+reescrita, com regras próprias. O `run_all.py` não chama esta entrada, porque o
+arquivo traz o corpus inteiro e só sai a pedido, e o `report.html` não a
+mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what corpus_colorido
+```
+
+A entrada lê só arquivos da pasta preparada: `uce_meta.csv` (ordem das UCEs,
+UCI e variáveis), `uce_texts.csv` (texto), `chd/chd_classes.csv` (classe da
+coluna `classe_py`) e `chd/rotulos_classes.csv` (rótulo sugerido). Não relê o
+corpus nem o dicionário.
+
+O arquivo:
+
+- Abre com o aviso de que contém o texto do corpus e com a legenda: cada
+  classe, o rótulo sugerido (ver "Rótulo sugerido das classes (Parte 2)") e o
+  número de UCEs, mais as duas categorias à parte.
+- Traz uma seção por documento (UCI), na ordem do `uce_meta.csv`, com o
+  identificador e as variáveis. Dentro dela, cada UCE na ordem, com o selo em
+  texto e o fundo da classe.
+- O selo é "Classe N" para a UCE classificada, "Sem classe" para a classe 0
+  (UCE que saiu da classificação da CHD) e "Fora da matriz" para a UCE ausente
+  do `chd_classes.csv` (sem forma retida). O labiia_lex 1.20.1 junta as duas
+  últimas.
+- A cor nunca é o único sinal: o selo diz a classe. As classes 1 a 10 usam 10
+  cores claras próprias, todas com contraste de pelo menos 4,5:1 contra o
+  texto preto (luminância relativa da WCAG 2.x, conferida em teste). A partir
+  da classe 11 as cores se repetem, e o selo distingue. "Sem classe" tem fundo
+  cinza, e "Fora da matriz" fundo branco com borda tracejada.
+- Todo texto do corpus, das variáveis e dos rótulos passa por `html.escape`,
+  e um `<` no corpus aparece como texto, nunca como marcação. O IRaMuTeQ
+  0.8a7 não escapa o texto.
+- É autocontido: CSS embutido, sem JavaScript, sem recurso externo e sem data.
+  Duas rodadas gravam os mesmos bytes.
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/corpus_colorido.html` | Corpus colorido por classe, com o texto do corpus. Fora do Git. |
+| `extras/manifesto_extras_corpus_colorido.json` | Manifesto da chamada, sem texto do corpus. |
+
+O console mostra só o caminho, o total de UCEs e a contagem por selo (Sem
+classe e Fora da matriz aparecem mesmo com zero), nunca o texto de uma UCE, e
+repete o aviso de que o arquivo não deve ser versionado.
+Sem o `chd/chd_classes.csv` (CHD não rodada), ou com coluna faltando num dos
+CSV lidos, a entrada para com "ERRO: ..." e código 2 antes de gravar. Sem o
+`chd/rotulos_classes.csv`, segue com um `>>> AVISO`, e a legenda mostra "sem
+rótulo sugerido". Quando o `chd_classes.csv` traz UCE ausente do
+`uce_meta.csv`, ou o `n_tokens` de uma UCE difere entre os dois, a CHD pode ser
+de outra preparação, e a entrada segue com um `>>> AVISO` que traz só o número
+de UCEs afetadas.
+
+A conferência relê o HTML com o `html.parser` da biblioteca padrão do Python e
+compara, UCE por UCE, o texto com o `uce_texts.csv` e o selo com o
+`chd_classes.csv`, num corpus sintético com `<`, `&` e aspas no texto.
+
+## Associações de palavra-chave por G2 (Parte 9)
+
+O `run_extras.py --what associacoes` lista, para cada termo focal, as formas
+da matriz que mais aparecem junto dele, ou mais longe dele, na mesma UCE,
+ordenadas pela razão de verossimilhança G2 de Dunning. O IRaMuTeQ 0.8a7 não
+tem colocação por G2. A ideia vem do `keyword_associations_analysis.py` do
+labiia_lex 1.20.1, reescrita sem copiar código, e a definição abaixo é própria
+do projeto. O `run_all.py` não chama esta entrada, e o `report.html` não a
+mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what associacoes \
+    --query criança,alimentação --top 30 --min-freq 2
+```
+
+O `--query` recebe de 1 a 6 termos separados por vírgula. Cada termo é
+resolvido como no KWIC: a expressão do estudo ("plano de saúde" vira
+`plano_de_saúde`), a normalização NFKC, as minúsculas, o lema do dicionário e o
+sinônimo do estudo, até chegar à forma que a matriz guarda. A entrada lê o
+dicionário da preparação para essa resolução e a matriz do `dtm.csv`, sem
+reler o corpus.
+
+### Fórmulas
+
+Unidade: as UCEs da matriz (`dtm.csv`), e N é o número de linhas. Evento:
+presença da forma ativa na UCE. Para o foco f e cada outra forma c da matriz:
+
+| | c presente | c ausente | Soma |
+| --- | --- | --- | --- |
+| f presente | a | b | a + b |
+| f ausente | c' | d | c' + d |
+| Soma | a + c' | b + d | N |
+
+- `esperado` = (a + b)(a + c') / N, o esperado da célula a.
+- `g2` = 2 soma O ln(O / E) sobre as quatro células, com logaritmo natural e
+  0 ln 0 = 0. E de cada célula é a soma da linha vezes a soma da coluna,
+  dividida por N. O valor não é cortado em zero. A conta é a do `g2_tabela`
+  da rede de n-gramas, aplicada a outra tabela.
+- `sinal` = `+` quando a >= E (atração, ou independência quando a = E) e `-`
+  quando a < E (repulsão), a mesma regra do perfil da CHD.
+- `p_valor` = cauda superior da qui-quadrado com 1 grau de liberdade no `g2`,
+  igual ao `pchisq(g2, 1, lower.tail = FALSE)` do R. Com esperado menor que 5
+  em alguma célula, a aproximação pela qui-quadrado é fraca, e o `p_valor`
+  serve para ordenar, não para teste formal.
+
+Diferenças em relação ao labiia_lex 1.20.1: aqui entram os dois sinais, com a
+coluna `sinal`, e a repulsão não some. Não há mínimo de UCEs em comum, e o
+filtro é pela frequência do colocado. O desempate não usa a contagem conjunta.
+Nenhum trecho de UCE é gravado.
+
+### Seleção
+
+Entram os colocados presentes em pelo menos `--min-freq` UCEs (padrão 2), com
+os dois sinais. A ordem é de `g2` decrescente, e o empate se decide pela forma
+em ordem de ponto de código depois da NFC (a ordem do `sorted` do Python, em
+que `zelo` vem antes de `ânimo`). Ficam os `--top` primeiros (padrão 30) de
+cada foco.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/associacoes_<foco>.csv` | `foco;colocado;g2;sinal;conjunto;n_foco;n_colocado;n_uce;esperado;p_valor`, com `conjunto` = a, `n_foco` = a + b, `n_colocado` = a + c' e `n_uce` = N. `g2` e `esperado` com seis casas (um zero negativo sai `0.000000`), `p_valor` com seis algarismos significativos. O nome do arquivo usa a forma do foco sem acento, em minúsculas, com o que não é letra nem dígito trocado por sublinhado. |
+| `extras/manifesto_extras_associacoes_<foco>.json` | Manifesto do foco, com o mesmo nome do CSV, com `query`, `top` e `min_freq`. Uma chamada que regrava o CSV de um foco regrava também o manifesto dele. |
+
+Não há figura. O CSV traz só formas e números, sem texto do corpus, e o
+console mostra o caminho, o número de colocados e os 10 de maior `g2` de cada
+foco. Termo fora da matriz (stopword, forma suplementar ou palavra ausente do
+corpus) dá um `>>> AVISO` e a entrada segue com os outros, e um termo que
+repete um foco já resolvido entra uma vez só, com aviso. Foco sem colocado na
+frequência mínima grava o CSV só com o cabeçalho, com aviso. Sem `--query`,
+com mais de 6 termos, sem nenhum termo na matriz ou com dois focos que dão o
+mesmo nome de arquivo (`ação` e `acao`), a entrada para com "ERRO: ..." e
+código 2 antes de gravar. Duas rodadas gravam os mesmos bytes no CSV. O
+`--min-freq` entra só no manifesto desta entrada e no da rede de n-gramas, e
+o manifesto dos outros subcomandos fica como antes.
+
+### Conferência
+
+Contagens, `esperado`, `g2`, `sinal` e `p_valor` de todos os pares são iguais
+aos do laço explícito do R (`r/assoc_g2_reference.R`), com tolerância
+absoluta de 1e-10, num fixture sintético de 24 UCEs e 10 formas inventadas
+(`tests/fixtures/associacoes`). O fixture cobre par com a = 0, colocado em
+todas as UCEs do foco, colocado em todas as UCEs (b = 0 e d = 0), a igual a E,
+esperado menor que 5 e empate exato de `g2`, inclusive com sinais opostos. O
+`g2` também bate com o `scipy.stats.power_divergence` com
+`lambda_="log-likelihood"` e com os dois cálculos à mão do README do fixture.
+
+## Candidatos a expressão multipalavra (Parte 9)
+
+O `run_extras.py --what expressoes` sugere expressões multipalavra para o
+arquivo do `--expressions` de um estudo novo: bigramas e trigramas de palavras
+contíguas do texto que se repetem e começam e terminam em forma ativa, como
+"plano de saúde" ou "dor abdominal". O IRaMuTeQ 0.8a7 não detecta candidatos:
+aplica o dicionário fixo `expression_pt.txt` e conta segmentos repetidos sem
+índice de associação. A ideia de exigir a borda sem palavra vazia vem do
+`multiword_candidates.py` do labiia_lex 1.20.1, reescrita sem copiar código,
+e a definição abaixo é própria do projeto. O `run_all.py` não chama esta
+entrada, e o `report.html` não a mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what expressoes --top 30 --min-freq 2
+```
+
+A entrada relê o corpus e o dicionário com as opções do `prepared.json`, como
+o `--what ngrams`. A lista é sugestão a revisar. Ela só muda resultado quando o
+pesquisador passa as expressões que aceitou ao `--expressions` de uma
+preparação nova.
+
+### Sequência
+
+Os tokens de superfície de cada UCE (as formas do texto, com as palavras
+vazias e com as expressões do estudo e do léxico já fundidas), na ordem do
+texto, sem atravessar UCE. A sequência também termina em cada sinal de
+pontuação (`.`, `!`, `?`, `;`, `:`, `,`), nas reticências e em cada número:
+"tive febre. Dor forte" dá `tive febre` e `dor forte`, nunca `febre dor`. Para
+isso o texto da UCE é retokenizado com as expressões do estudo, e os tokens
+saem os mesmos da matriz. Quando uma expressão do estudo atravessa
+reticências, como o corte em UCEs a funde, a UCE quebra só em pontuação e
+número. O marcador de anonimização (forma que começa pelo `--anon-prefix` e
+não está no dicionário, como `anonmae`) também encerra a sequência e nunca
+entra em candidato. Um token com sublinhado (expressão já fundida, como
+`plano_de_saúde`) encerra a sequência e não entra em n-grama. Por isso uma
+expressão que o estudo ou o léxico já fundem não reaparece como candidata.
+Uma expressão do estudo no formato com tabulação e substituto sem sublinhado
+(`load_expressions`) chega como uma forma comum e pode entrar num candidato
+maior.
+
+### Diferença para `ngrams` e `ngram_net`
+
+O `--what ngrams` e o `--what ngram_net` contam n-gramas de formas ativas
+(lemas): as palavras vazias saem antes, e "plano de saúde" aparece como
+`plano saúde`. Aqui a sequência traz as formas de superfície com as palavras
+vazias, e "plano de saúde" aparece como está. As fórmulas do `pmi` e do `g2`
+são as da rede de n-gramas, aplicadas a esta outra sequência.
+
+### Fórmulas
+
+As contagens são feitas sobre todas as posições de n-grama das sequências,
+antes do filtro de borda. N é o número dessas posições, `frequencia` o número
+de ocorrências do n-grama e `n_uce` o número de UCEs com ao menos uma
+ocorrência. As margens contam cada forma na sua posição, como na rede de
+n-gramas.
+
+- Bigramas (x seguido de y): `pmi` = log2( f(xy) N / ( f(x.) f(.y) ) ) e
+  `g2` = 2 soma O ln(O / E) sobre a tabela 2x2 da seção "Rede de n-gramas
+  (Parte 9)", com 0 ln 0 = 0 e sem corte em zero.
+- Trigramas (x, y, z): `pmi` = log2( f(xyz) N² / ( f(x..) f(.y.) f(..z) ) ),
+  sem `g2`.
+
+### Seleção
+
+Entram os n-gramas cuja primeira e última forma são ativas (o meio pode ser
+palavra vazia, como em "plano de saúde") e com frequência a partir do
+`--min-freq` (padrão 2). A ordem é de frequência decrescente, depois `n_uce`
+decrescente, depois a expressão em ordem de ponto de código depois da NFC,
+como os segmentos repetidos do IRaMuTeQ, que ordenam por frequência. O `pmi` e
+o `g2` são colunas para o pesquisador e não decidem a ordem. Ficam os `--top`
+primeiros (padrão 30) de cada tamanho.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/expressoes_candidatas.csv` | `expressao;n;frequencia;n_uce;pmi;g2`, bigramas e depois trigramas, na ordem da seleção. `pmi` e `g2` com seis casas (um zero negativo sai `0.000000`), `g2` vazio nos trigramas. |
+| `extras/expressoes_candidatas.txt` | Uma expressão por linha, palavras separadas por espaço, na ordem do CSV, no formato do `--expressions`. |
+| `extras/manifesto_extras_expressoes_candidatas.json` | Manifesto da chamada, com o mesmo nome dos dois arquivos, com `top` e `min_freq`. |
+
+Para usar a lista, copie o `.txt` para fora da pasta de saída, apague as
+linhas que não são expressão do estudo e passe o arquivo ao `--expressions`
+de uma preparação nova. O console mostra só os caminhos e o número de
+candidatos de cada tamanho, nunca um candidato. Sem candidato na frequência
+mínima, o CSV sai só com o cabeçalho, o `.txt` sai vazio e o console mostra um
+`>>> AVISO`. Duas rodadas gravam os mesmos bytes. O `--min-freq` entra no
+manifesto desta entrada, e o manifesto dos outros subcomandos fica como antes.
+
+Atenção: os candidatos são vocabulário do corpus. Um nome próprio que escapou
+da anonimização pode aparecer como bigrama frequente ("joão silva"). Rode a
+anonimização antes, revise a lista antes de compartilhar o CSV ou o `.txt` e
+deixe os dois na pasta de saída, fora do Git.
+
+### Conferência
+
+Contagens, `n_uce`, `pmi`, `g2` e a marca de borda de todos os bigramas e
+trigramas são iguais aos do laço explícito do R (`r/expressoes_reference.R`),
+com tolerância absoluta de 1e-10, num fixture sintético de 14 UCEs e 81 tokens
+inventados (`tests/fixtures/expressoes`, 35 bigramas e 37 trigramas). O
+fixture cobre a marca de quebra (token sem letra), token com sublinhado, token
+com letra e algarismo (caso só da função pura, porque o tokenizador do
+pipeline não deixa algarismo na forma), trigrama com o meio inativo, borda
+inativa, n-grama repetido na mesma UCE, empate de frequência e de `n_uce` e
+pares que só se formariam atravessando UCE. O `pmi` de `água limpa` e de
+`forte jardim florido` e o `g2` de `vento forte` também batem com os cálculos
+à mão do README do fixture. O `.txt` relido pelo `load_expressions` dá as
+mesmas expressões do CSV. Em todas as UCEs do `corpus_synth` (com e sem
+expressões do estudo) e nos textos do fixture do lema, os tokens das
+sequências quebradas são os do `Uce.tokens`. Um corpus inventado de 4
+documentos, com o CSV escrito à mão, confere a borda em palavra vazia, a
+quebra em pontuação e número e o marcador `anonmae`.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -1314,7 +1718,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, e `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, e `expressoes_candidatas`, com o nome do CSV e do TXT. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
@@ -1345,8 +1749,8 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
   do `expression_<lang>.txt`. O `lexique` leva também o hash normalizado e a
   origem, quando o hash é de um dicionário conhecido. O campo `fonte` diz de
   onde vem a descrição. Na preparação e nas etapas que recarregam o dicionário
-  (LDA, n-gramas, árvore de palavras, YAKE, KWIC e sentimento), `fonte` é
-  `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
+  (LDA, n-gramas, árvore de palavras, YAKE, candidatos a expressão, KWIC e
+  sentimento), `fonte` é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
   similitude, Labbé, emoções, saturação, nuvem e mapa de calor), o campo copia
   o que o `manifesto_prepare.json` registrou e `fonte` é `preparação`, porque
   essas etapas não usam o dicionário que está no disco agora.
@@ -1411,6 +1815,9 @@ prefixo que não está no léxico (parâmetro `--anon-prefix`, padrão `anon`).
 Palavras do léxico como "anonimato" continuam na análise, então nenhuma delas
 serve de marcador.
 
+O `auditoria_preparo.json` conta os marcadores que a preparação tirou (motivo
+`anon`) sem listar nenhum deles (ver "Auditoria da preparação (Parte 1)").
+
 ## Cobertura das funcionalidades
 
 Reinert (CHD+AFC), especificidades, similitude/coocorrência, rede tipo Gephi
@@ -1433,6 +1840,9 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
   `find.terminales` do `CHD.R`, com 9 divisões, no corpus sintético e na
   matriz aleatória. Com `nbcl_p1 = K` e `mincl = 1`, a seleção dá a CHD do
   modo `k` de 2 a 6 classes.
+- Perfil das classes da CHD: qui-quadrado e sinal iguais aos do
+  `new.build.prof` do IRaMuTeQ 0.8a7, com tolerância de 1e-10, nas formas
+  acima de 3,84 (`tests/fixtures/chd_perfil`).
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
@@ -1501,6 +1911,11 @@ fora do CI, porque os Rscripts não são redistribuídos.
 Os testes dos leitores de .odt, .xlsx e .pdf precisam do `odfpy`, do
 `openpyxl` e do `pdfminer.six`. O `testes.yml` instala os três, e no Mac eles
 aparecem como pulados quando o pacote falta.
+
+Os três casos do dicionário real na lista congelada do `is_active`
+(`tests/fixtures/auditoria_preparo`) precisam da variável `LABIIALEX_DICT` e do
+dicionário com o SHA-256 registrado no fixture. No CI, os seis testes desses
+casos aparecem como pulados.
 
 ## Correções aplicadas em relação ao código original
 

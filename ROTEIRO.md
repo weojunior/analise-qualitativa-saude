@@ -114,6 +114,15 @@ transcrição, muletas da fala, verbos de baixo conteúdo e termos ubíquos que 
 diferenciam (por exemplo, num grupo de mães, `mãe` e `filho`). Re-rode a
 preparação e repita até a lista das formas frequentes ficar temática.
 
+A cada rodada, confira o `output/ESTUDO/auditoria_preparo.json` (resumo na seção
+1 do `report.html`). Ele conta quantos tokens saíram por marcador de
+anonimização, tamanho mínimo, stopword, advérbio, forma desconhecida e estado do
+lema, quantos sinônimos e expressões foram aplicados e quantas UCEs ficaram sem
+forma retida. A lista das 20 stopwords de maior contagem mostra se uma palavra
+de conteúdo entrou na lista por engano. Um número alto de formas desconhecidas
+ou de marcadores pede revisão da transcrição e da anonimização. Essas duas
+categorias saem só como contagem, porque as formas podem trazer nome de pessoa.
+
 ### Stopwords e a CHD
 
 A segmentação segue o IRaMuTeQ: cada UCE tem no máximo `--uce-size` + 15
@@ -252,6 +261,54 @@ estão no README, seção "Rede de n-gramas (Parte 9)". Mantenha o `--min-freq` 
 2 ou mais com `--indice pmi`, porque o PMI dá o maior valor ao n-grama visto
 uma vez só.
 
+O corpus colorido por classe também fica fora do comando único. Rode depois da
+CHD, quando quiser ler os trechos de cada classe dentro do documento:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what corpus_colorido
+```
+
+Abra `extras/corpus_colorido.html` no navegador. Cada trecho traz o selo da
+classe em texto ("Classe N", "Sem classe" ou "Fora da matriz") e a cor de
+fundo. Atenção: o arquivo contém o texto do corpus inteiro. Deixe-o na pasta
+de saída, fora do Git, e não o envie nem o anexe a relatório. Detalhes no
+README, seção "Corpus colorido por classe (Parte 9)".
+
+As associações de palavra-chave por G2 também ficam fora do comando único.
+Rode quando quiser saber quais formas aparecem junto de um termo, ou longe
+dele, na mesma UCE, com até 6 termos separados por vírgula:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what associacoes --query PALAVRA1,PALAVRA2 --top 30 --min-freq 2
+```
+
+Cada termo é resolvido como no KWIC (expressão, lema e sinônimo do estudo).
+Sai um `extras/associacoes_<termo>.csv` por termo, com o G2, o sinal (`+`
+para atração, `-` para repulsão) e as contagens. O arquivo traz só formas e
+números, sem texto do corpus. Termo fora da matriz dá `>>> AVISO` e a rodada
+segue com os outros. Sem nenhum termo na matriz, ou com mais de 6, sai com
+"ERRO: ..." e nada é gravado. As fórmulas estão no README, seção
+"Associações de palavra-chave por G2 (Parte 9)".
+
+Os candidatos a expressão multipalavra também ficam fora do comando único.
+Rode quando quiser uma lista de expressões do próprio corpus para o
+`--expressions` de um estudo novo:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what expressoes --top 30 --min-freq 2
+```
+
+Saem o `extras/expressoes_candidatas.csv`, com a frequência, o número de UCEs,
+o PMI e o G2 de cada bigrama e trigrama, e o `extras/expressoes_candidatas.txt`,
+uma expressão por linha. Os candidatos começam e terminam em forma ativa, e o
+meio pode ser palavra vazia ("plano de saúde"). A lista é sugestão: copie o
+`.txt` para fora da pasta de saída, apague o que não é expressão do estudo e
+passe o arquivo ao `--expressions` de uma preparação nova. Só assim os
+resultados mudam. Atenção: os candidatos são vocabulário do corpus e podem
+trazer um nome próprio que escapou da anonimização. Revise antes de
+compartilhar. Detalhes no README, seção "Candidatos a expressão multipalavra
+(Parte 9)".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância
@@ -287,6 +344,9 @@ aparecem nos avisos do console e em `chd/comparison.json`.
 
 - CHD: `chd/characteristic_terms.csv` (palavras por classe) e
   `chd/typical_segments.csv` (trechos reais para nomear cada classe).
+  `chd/rotulos_classes.csv` sugere um rótulo por classe com as 3 formas de
+  maior qui-quadrado, sem marcadores nem números. É sugestão automática: leia
+  as palavras e os segmentos típicos e dê à classe o nome que eles sustentam.
 - AFC: `afc_spec/afc_plane.png` (oposições entre classes e palavras).
 - Especificidades: `afc_spec/specificities_<variavel>.csv` (o que distingue cada
   grupo ou modalidade).
@@ -359,7 +419,8 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   Ele fica só na pasta de saída. Não o envie a repositório, a anexo público
   nem a coautor fora da equipe autorizada, e retire-o antes de compartilhar a
   pasta `emotions/`.
-- Complementares: `extras/`.
+- Complementares: `extras/`. O `extras/corpus_colorido.html`, quando pedido,
+  traz o texto do corpus inteiro e fica fora do Git.
 
 ### Saturação lexical
 

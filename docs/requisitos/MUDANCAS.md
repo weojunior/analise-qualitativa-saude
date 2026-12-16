@@ -2,6 +2,72 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.19, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-5: auditoria da preparação.
+Criados: RN-30 (auditoria da preparação). Alterados: nenhum. Substituídos: nenhum.
+Decisão de LGPD na revisão: o brief listava todas as formas do `tamanho_minimo`. A lista passou a trazer só formas do dicionário, e as demais entram só na contagem `fora_do_dicionario`, porque o filtro de tamanho vem antes do de forma desconhecida e pegaria um nome curto.
+Impacto:
+- Fluxos: o `run_prepare.py` calcula a auditoria logo depois da matriz e grava o `auditoria_preparo.json`. O `run_all.py` não muda, e a rodada ganha o arquivo e as linhas do relatório.
+- Estados: nenhum.
+- Telas: o console da preparação ganha uma linha com o caminho do arquivo (o `logs/preparacao.log` do `run_all` também). O `report.html` ganha, na seção 1, a tabela "Auditoria da preparação" com tokens no total e ativos, ocorrências e formas por motivo e sinônimos e expressões no total.
+- Dados: arquivo novo `auditoria_preparo.json` na raiz da saída, só com contagens e formas isoladas (nenhuma forma de marcador nem de forma desconhecida, e no `tamanho_minimo` só formas do dicionário), fora do Git. O `dtm.csv`, o `forms.csv`, o `prepared.json` (inclusive o `outputs`) e os manifestos ficam com os mesmos bytes, fora a data, no `corpus_synth` com e sem o `config_med`.
+- Testes: `tests/test_auditoria_preparo.py` cobre RN-30 (corpus inventado com o resultado escrito à mão, soma por motivo no `corpus_synth` com quatro configurações, ordem com a entrada embaralhada e em NFD, corte em 20, regra do sinônimo contra o `Preprocessor.lemma`, erros sem o nome do documento nem o id da UCE, inclusive o método que a fachada não tem, só contagens para `anon` e `desconhecida`, só formas do dicionário no `tamanho_minimo`, fusão do usuário engolida pelo léxico contada uma vez, corte em 20 dos sinônimos). `tests/test_preprocess.py` cobre o `motivo_inativo` (cada filtro, a ordem da cascata, o estado do lema) e a igualdade do `is_active` com a lista congelada da base `c6b3504` em `tests/fixtures/auditoria_preparo`. `tests/test_run_prepare.py` confere os bytes da base, a auditoria contra o diagnóstico e a matriz, o stdout do console e do `logs/preparacao.log` inteiros contra os da base (stdout congelado no fixture), o stderr dos dois sem marca, chave ou forma das listas, a marca única e o nome curto fora do JSON, do relatório e do console. `tests/test_report.py` cobre a tabela.
+- IA: nenhum.
+- Requisitos vizinhos: RN-11 (a cascata do `is_active` não muda de ordem nem de resultado, e o motivo `suplementar` é o estado do lema). RN-10 (o arquivo fica na pasta de saída e não traz texto nem forma de marcador). RNF-06 (o manifesto da preparação não muda). RNF-01 (sem sorteio e sem data no arquivo, os bytes se repetem).
+Diagramas refeitos: arquitetura (`auditoria_preparo.py` com RN-30, chamado pelo `run_prepare.py`).
+
+## v1.18, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-4: candidatos a expressão multipalavra.
+Criados: RN-29 (candidatos a expressão multipalavra). Alterados: nenhum. Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what expressoes`, e o `--top` e o `--min-freq` ganham o uso nos candidatos. O console mostra os caminhos, o número de bigramas e de trigramas, `>>> AVISO` sem candidato na frequência mínima e o aviso de que a lista é vocabulário do corpus a revisar. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `expressoes_candidatas.csv`, o `expressoes_candidatas.txt` e o manifesto `manifesto_extras_expressoes_candidatas.json`. Os candidatos são vocabulário do corpus e ficam na pasta de saída, fora do Git. Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais.
+- Testes: `tests/test_expressoes.py` cobre RN-29 contra o fixture do R `tests/fixtures/expressoes` (igualdade a 1e-10 linha a linha e na ordem, cálculos à mão, ausência dos pares que atravessam quebra ou UCE, `n_uce` com repetição na mesma UCE, ordem com a entrada embaralhada e com cada chave de desempate isolada, NFC contra NFD, seleção com `--min-freq` 2 e 3 e `--top`, formato do CSV com zero negativo e releitura do TXT pelo `load_expressions`), a quebra em pontuação, reticências, número e marcador de anonimização, e a igualdade dos tokens com o `Uce.tokens` no `corpus_synth` e no fixture do lema. `tests/test_run_extras.py` cobre a entrada nova sobre a preparação do `corpus_synth` (CSV e TXT iguais aos da função pura, TXT relido igual ao CSV, expressão do estudo que chega fundida, console só com contagens, mesmos bytes em duas rodadas, manifesto com `min_freq` e dicionário em uso) e sobre corpora inventados (CSV escrito à mão com borda em palavra vazia, "febre. Dor" sem o bigrama febre dor, marcador `anonmae` fora do CSV, do TXT e da releitura).
+- IA: nenhum.
+- Requisitos vizinhos: RN-25 (as fórmulas e o `g2_tabela` são os da rede de n-gramas, sem mudança, sobre outra sequência). RN-11 (o estado ativo de cada token é o do `is_active`). RN-10 (o CSV e o TXT trazem só vocabulário, fora do Git). RNF-01 (sem sorteio e sem data, os bytes se repetem).
+Diagramas refeitos: arquitetura (`expressoes.py` com RN-29, fora do `run_all`).
+
+## v1.17, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-3: associações de palavra-chave por G2.
+Criados: RN-28 (associações de palavra-chave por G2). Alterados: RNF-08 (associações sem `--query`, com mais de 6 termos, sem termo na matriz ou com dois focos no mesmo nome de arquivo entram entre os erros esperados). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what associacoes`, e o `--query`, o `--top` e o `--min-freq` ganham o uso nas associações. O console mostra o caminho de cada CSV, o número de colocados e os 10 de maior `g2`, mais `>>> AVISO` para termo fora da matriz, termo repetido e foco sem colocado. Consulta inválida sai com "ERRO: ..." e código 2. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha um `associacoes_<foco>.csv` por foco, só com formas e números, e um manifesto por foco, `manifesto_extras_associacoes_<foco>.json`, com o mesmo nome do CSV. Nenhum arquivo que já existia muda, e os manifestos dos outros subcomandos ficam com os mesmos parâmetros.
+- Testes: `tests/test_associacoes.py` cobre RN-28 contra o fixture do R `tests/fixtures/associacoes` (igualdade a 1e-10, conferência pelo `scipy.stats.power_divergence`, cálculo à mão, ordem com as colunas invertidas, empate com sinal e com forma em NFD, filtro, corte e formato do CSV, com o zero negativo). `tests/test_run_extras.py` cobre a entrada nova sobre a preparação do `corpus_synth` (CSV igual ao da função pura, resolução do termo pelo sinônimo, pela NFD, pela expressão do estudo e pelo lema do dicionário, manifesto de cada foco atualizado pela segunda chamada, aviso do termo fora da matriz, erros da consulta antes do dicionário, mesmos bytes em duas rodadas, corpus não relido, parâmetros do manifesto de cada subcomando).
+- IA: nenhum.
+- Requisitos vizinhos: RN-25 (a conta do `g2` é o `g2_tabela` da rede de n-gramas, sem mudança). RN-15 (os termos são resolvidos como no KWIC). RN-10 (o CSV não traz texto do corpus). RNF-01 (sem sorteio e sem data no CSV, os bytes se repetem).
+Diagramas refeitos: arquitetura (`associacoes.py` com RN-28, fora do `run_all`).
+
+## v1.16, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-2: corpus colorido por classe em HTML.
+Criados: RN-27 (corpus colorido por classe). Alterados: RNF-08 (corpus colorido sem o `chd/chd_classes.csv` ou com coluna faltando num CSV que ele lê entra entre os erros esperados). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what corpus_colorido`. O console mostra o caminho, o total de UCEs, a contagem por selo e um `>>> AVISO` de que o arquivo contém o texto do corpus, mais um `>>> AVISO` quando falta o `rotulos_classes.csv` e um com o número de UCEs quando o `chd_classes.csv` parece de outra preparação (UCE ausente do `uce_meta.csv` ou `n_tokens` diferente). Sem o `chd_classes.csv`, ou com coluna faltando num CSV lido, sai com "ERRO: ..." e código 2. O aviso do `run_doctor.py` para a pasta de saída dentro do repositório e fora do `.gitignore` passa a citar também o `extras/corpus_colorido.html`. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `corpus_colorido.html`, que traz o texto do corpus e fica fora do Git (RN-10), e o manifesto `manifesto_extras_corpus_colorido.json`. Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais.
+- Testes: `tests/test_corpus_colorido.py` cobre RN-27 num fixture inventado de 7 UCEs (texto com `<`, `&` e aspas, classe 0, UCE fora da matriz, classe 12), relendo o HTML com o `html.parser`, e o contraste da paleta pela fórmula da WCAG. `tests/test_run_extras.py` cobre a entrada nova sobre a preparação do `corpus_synth` (texto e selo UCE por UCE, ordem do `uce_meta.csv` diferente da alfabética, rótulo de cada classe na legenda, variáveis da UCI, console sem texto de UCE, manifesto sem ler o dicionário, mesmos bytes em duas rodadas, gravação com LF, erro sem a CHD e com coluna faltando, aviso sem os rótulos e avisos de CHD de outra preparação). `tests/test_doctor.py` cobre a mensagem nova.
+- IA: nenhum.
+- Requisitos vizinhos: RN-10 (o HTML traz texto do corpus e fica só na pasta de saída). RN-26 (a legenda lê o `rotulos_classes.csv` sem mudá-lo). RNF-01 (sem sorteio e sem data, os bytes se repetem). RNF-06 (o manifesto não traz texto do corpus).
+Diagramas refeitos: arquitetura (`corpus_colorido.py` com RN-27, fora do `run_all`).
+
+## v1.15, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 4, item B4-1: rótulo de classe pelos termos de maior qui-quadrado.
+Criados: RN-26 (rótulo sugerido das classes da CHD). Alterados: nenhum. Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_all.py` não muda, e o `run_chd.py` que ele chama passa a gravar o `chd/rotulos_classes.csv`.
+- Estados: nenhum.
+- Telas: o console do `run_chd.py` ganha um `>>> AVISO` por classe sem forma positiva que entre no rótulo. Sem opção nova na linha de comando. O `report.html` ganha, na seção da CHD e antes das palavras características, a tabela "Rótulos sugeridos das classes" com a nota de que o rótulo é sugestão a revisar.
+- Dados: a pasta `chd/` ganha o `rotulos_classes.csv` (`classe;n_uce;rotulo;termos`). O `characteristic_terms.csv`, o `chd_classes.csv`, o `typical_segments.csv`, o dendrograma e o `comparison.json` não mudam, e o cálculo do qui-quadrado e o corte de 3,84 ficam como estavam. O `report.html` muda pela tabela nova.
+- Testes: `tests/test_reinert.py` compara o qui-quadrado, o sinal e as contagens do perfil com o fixture `tests/fixtures/chd_perfil`, gerado pelo `new.build.prof` do IRaMuTeQ 0.8a7, sem R. `tests/test_rotulos.py` cobre o filtro, a ordem, o desempate em NFC, os limites de 3 e 10 formas, a classe sem rótulo, a classe 0 e a `ChdError` de classe sem contagem. `tests/test_run_chd.py` cobre o arquivo com e sem divisão e o aviso. `tests/test_report.py` cobre a tabela.
+- IA: nenhum.
+- Requisitos vizinhos: RN-03 (o rótulo lê o perfil da CHD sem mudá-lo). RNF-01 (o rótulo não sorteia e o desempate é fixo). RNF-03 (a referência é o `chdfunct.R` do oficial, externo ao código do pipeline).
+Diagramas refeitos: arquitetura (`rotulos.py` com RN-26).
+
 ## v1.14, 2026-12-15
 Origem: especificação 1.0.0, seção 4, Bloco 3, item B3-5: redes de bigramas e trigramas com índice de associação.
 Criados: RN-25 (rede de n-gramas com PMI e G2). Alterados: RNF-08 (rede de n-gramas com `--n` fora de 2 e 3 ou com `--indice g2` em trigramas entra entre os erros esperados). Substituídos: nenhum.

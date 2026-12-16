@@ -2,7 +2,8 @@
 """Gera um relatório HTML consolidado a partir da pasta de saída de um estudo.
 
 Reúne a checagem do ambiente (checagem_ambiente.json, gravado pelo run_all.py),
-o manifesto da preparação (manifesto_prepare.json), diagnóstico, CHD (classes,
+o manifesto da preparação (manifesto_prepare.json), diagnóstico, auditoria da
+preparação (auditoria_preparo.json, só contagens), CHD (classes,
 palavras características, segmentos típicos), AFC, especificidades, AFC por
 variável, similitude (com as formas de maior intermediação, a sensibilidade das
 comunidades e as redes de uma palavra do --palavra), LDA, emoções, nuvem,
@@ -25,6 +26,29 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline.auditoria_preparo import (  # noqa: E402
+    CHAVE_ATIVOS,
+    CHAVE_EXPRESSOES,
+    CHAVE_FORMAS,
+    CHAVE_MOTIVOS,
+    CHAVE_OCORRENCIAS,
+    CHAVE_PARES,
+    CHAVE_SINONIMOS,
+    CHAVE_TOKENS,
+    CHAVE_TOTAL,
+    NOME_ARQUIVO_AUDITORIA,
+    ORIGEM_LEXICO,
+    ORIGEM_USUARIO,
+)
+from labiialex_pipeline.preprocess import (  # noqa: E402
+    MOTIVO_ADVERBIO,
+    MOTIVO_ANON,
+    MOTIVO_DESCONHECIDA,
+    MOTIVO_STOPWORD,
+    MOTIVO_SUPLEMENTAR,
+    MOTIVO_TAMANHO_MINIMO,
+    MOTIVOS_INATIVOS,
+)
 from labiialex_pipeline.preflight import (  # noqa: E402
     RECORD_NAME,
     describe_record,
@@ -88,6 +112,26 @@ STABILITY_DECIMALS = 2
 #: Formas de maior intermediação no relatório e casas decimais do valor.
 MAX_BETWEENNESS_FORMS = 5
 BETWEENNESS_DECIMALS = 4
+#: Nota da tabela de rótulos da CHD (definição própria, RN-26).
+CLASS_LABELS_NOTE = ("Sugestão automática pelas formas de sinal + de maior "
+                     "qui-quadrado de cada classe, sem marcadores nem números. "
+                     "Revise antes de dar nome à classe.")
+#: Nome de cada motivo de ficar fora da matriz na tabela da auditoria (RN-11).
+AUDIT_REASON_LABELS = {
+    MOTIVO_ANON: "marcador de anonimização",
+    MOTIVO_TAMANHO_MINIMO: "tamanho mínimo",
+    MOTIVO_STOPWORD: "stopword",
+    MOTIVO_ADVERBIO: "advérbio",
+    MOTIVO_DESCONHECIDA: "forma desconhecida",
+    MOTIVO_SUPLEMENTAR: "estado do lema não ativo",
+}
+#: Nota da tabela da auditoria da preparação.
+AUDIT_NOTE = ("Tokens fora da matriz por motivo, na ordem dos filtros: cada token "
+              "conta no primeiro filtro que o tira. Na coluna formas, os sinônimos "
+              "contam pares variante e canônico. As formas mais frequentes de cada "
+              "motivo estão no " + NOME_ARQUIVO_AUDITORIA + ", menos as do marcador "
+              "de anonimização, as das formas desconhecidas e as formas curtas "
+              "fora do dicionário, que só têm contagem.")
 #: O que o modo do KWIC acrescenta ao título da seção (o lema é o padrão).
 KWIC_MODE_LABELS = {"lemma": "", "exact": " (forma exata)"}
 
@@ -390,6 +434,63 @@ def _selection_line(selection: dict, n_classes: object) -> str:
     return f"{selection['n_classes_pedido']} classes pedidas. {classified}"
 
 
+def _class_labels(path: Path) -> str:
+    """Tabela do ``rotulos_classes.csv``, com o rótulo vazio em branco.
+
+    Args:
+        path: caminho do ``chd/rotulos_classes.csv``.
+
+    Returns:
+        O título, a nota e a tabela, ou vazio quando o arquivo não existe.
+    """
+    if not path.exists():
+        return ""
+    # Texto puro: rótulo vazio fica vazio, e forma como "na" não vira NaN.
+    frame = pd.read_csv(path, sep=";", dtype=str, keep_default_na=False,
+                        encoding="utf-8")
+    table = (frame.to_html(index=False, border=0) if not frame.empty
+             else f"<p class='muted'>{EMPTY_TABLE_MSG}</p>")
+    return ("<h3>Rótulos sugeridos das classes</h3>"
+            f"<p class='muted'>{CLASS_LABELS_NOTE}</p>{table}")
+
+
+def _audit_table(audit: dict) -> str:
+    """Tabela curta da auditoria da preparação, só com contagens.
+
+    Args:
+        audit: conteúdo do ``auditoria_preparo.json``.
+
+    Returns:
+        O título, a nota e a tabela: tokens no total e ativos, ocorrências e
+        formas de cada motivo, sinônimos e expressões no total. Nenhuma forma.
+    """
+    tokens = audit.get(CHAVE_TOKENS, {})
+    motives = audit.get(CHAVE_MOTIVOS, {})
+    synonyms = audit.get(CHAVE_SINONIMOS, {})
+    expressions = audit.get(CHAVE_EXPRESSOES, {})
+    expression_forms = sum(expressions.get(origin, {}).get(CHAVE_FORMAS, 0)
+                           for origin in (ORIGEM_USUARIO, ORIGEM_LEXICO))
+    rows = [("tokens no total", _inteiro(tokens.get(CHAVE_TOTAL, 0)), ""),
+            ("tokens ativos", _inteiro(tokens.get(CHAVE_ATIVOS, 0)), "")]
+    for motive in MOTIVOS_INATIVOS:
+        block = motives.get(motive, {})
+        rows.append((AUDIT_REASON_LABELS[motive],
+                     _inteiro(block.get(CHAVE_OCORRENCIAS, 0)),
+                     _inteiro(block.get(CHAVE_FORMAS, 0))))
+    rows.append(("sinônimos aplicados",
+                 _inteiro(synonyms.get(CHAVE_OCORRENCIAS, 0)),
+                 _inteiro(synonyms.get(CHAVE_PARES, 0))))
+    rows.append(("expressões fundidas",
+                 _inteiro(expressions.get(CHAVE_OCORRENCIAS, 0)),
+                 _inteiro(expression_forms)))
+    body = "".join(f"<tr><td>{label}</td><td>{n}</td><td>{forms}</td></tr>"
+                   for label, n, forms in rows)
+    return ("<h3>Auditoria da preparação</h3>"
+            f"<p class='muted'>{AUDIT_NOTE}</p>"
+            "<table><tr><th>item</th><th>ocorrências</th><th>formas</th></tr>"
+            f"{body}</table>")
+
+
 def build_report(out_dir: Path) -> Path:
     out_dir = Path(out_dir)
     parts: list[str] = ["<html><head><meta charset='utf-8'>",
@@ -421,6 +522,9 @@ def build_report(out_dir: Path) -> Path:
                 if k in diag}
         parts.append("<table>" + "".join(
             f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows.items()) + "</table>")
+        audit = _read_json(out_dir / NOME_ARQUIVO_AUDITORIA)
+        if audit:
+            parts.append(_audit_table(audit))
 
     # --- CHD ---
     chd = out_dir / "chd"
@@ -449,6 +553,7 @@ def build_report(out_dir: Path) -> Path:
         if (chd / "dendrogram.png").exists():
             parts.append("<h3>Dendrograma da CHD</h3>")
             parts.append(_img(chd / "dendrogram.png", "árvore de divisões"))
+        parts.append(_class_labels(chd / "rotulos_classes.csv"))
         parts.append("<h3>Palavras características</h3>")
         parts.append(_table(chd / "characteristic_terms.csv", maxrows=60))
         parts.append("<h3>Segmentos típicos</h3>")

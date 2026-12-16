@@ -38,5 +38,51 @@ Rafael Cardoso Sampaio e equipe, GNU GPL v3). Nenhum desses códigos é
 redistribuído aqui, salvo as funções make.a, make.bin e binom.sim do simi.R,
 reproduzidas com crédito em r/simi_indices_reference.R para gerar o fixture.
 
+Rótulo sugerido das classes da CHD
+O labiialex_pipeline/rotulos.py reescreve a ideia do rótulo de classe pelas
+formas de maior qui-quadrado de src/analysis/chd_labels.py do labiia_lex
+1.20.1 (Prof. Rafael Cardoso Sampaio e equipe, GNU GPL v3). O código não é
+copiado: o rótulo parte do perfil da CHD deste pipeline, com filtro próprio.
+O r/chd_perfil_reference.R chama a função new.build.prof do
+Rscripts/chdfunct.R do IRaMuTeQ 0.8 alpha 7 (Pierre Ratinaud, GNU GPL) e
+repete o cálculo dela, com crédito e linha de origem, para gerar o fixture. O
+chdfunct.R não é redistribuído aqui.
+
+Corpus colorido por classe
+O labiialex_pipeline/corpus_colorido.py reescreve a ideia de
+src/analysis/colored_corpus.py do labiia_lex 1.20.1 (Prof. Rafael Cardoso
+Sampaio e equipe, GNU GPL v3), seção por documento e selo de classe, e a da
+função make_colored_corpus de corpus.py do IRaMuTeQ 0.8 alpha 7 (Pierre
+Ratinaud, GNU GPL). O código não é copiado: a paleta, as categorias Sem
+classe e Fora da matriz e o escape do texto são próprios.
+
+Associações de palavra-chave por G2
+O labiialex_pipeline/associacoes.py reescreve a ideia de
+src/analysis/keyword_associations_analysis.py do labiia_lex 1.20.1 (Prof.
+Rafael Cardoso Sampaio e equipe, GNU GPL v3): G2 de Dunning sobre a presença
+na UCE, de 1 a 6 termos focais. O código não é copiado: os dois sinais, o
+filtro pela frequência do colocado, o desempate e o formato da saída são
+próprios, e o arquivo de exemplos com trechos de UCE do 1.20.1 não é
+reproduzido.
+
+Candidatos a expressão multipalavra
+O labiialex_pipeline/expressoes.py reescreve a ideia de
+src/importers/multiword_candidates.py do labiia_lex 1.20.1 (Prof. Rafael
+Cardoso Sampaio e equipe, GNU GPL v3): n-gramas de 2 e 3 palavras cuja
+primeira e última palavra não são palavras vazias. O código não é copiado: a
+sequência de formas de superfície por UCE, a quebra em pontuação, número,
+marcador de anonimização e expressão já fundida, o PMI e o G2 com margens por
+posição, a ordem e o formato da saída são próprios. A pontuação IS, as listas
+de verbos e de sufixos e o arquivo de contextos com trechos do texto do 1.20.1
+não são reproduzidos.
+
+Auditoria da preparação
+O labiialex_pipeline/auditoria_preparo.py parte da ideia de registrar a
+preparação do corpus de src/importers/corpus_preparation_audit.py do labiia_lex
+1.20.1 (Prof. Rafael Cardoso Sampaio e equipe, GNU GPL v3). O código não é
+copiado: a contagem por motivo da cascata do pré-processamento, os sinônimos,
+as expressões e o formato do arquivo são próprios, e os arquivos de contextos
+com trechos do texto do 1.20.1 não são reproduzidos.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

@@ -1,5 +1,5 @@
 # Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18, RN-19, RN-20, RN-21,
-# RN-22, RN-23
+# RN-22, RN-23, RN-26, RN-30
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -962,6 +962,84 @@ def test_build_report_with_classes_by_run_lists_them(tmp_path: Path) -> None:
             in section)
 
 
+#: Cabeçalho da tabela de rótulos na seção da CHD.
+ROTULOS_TITULO = "<h3>Rótulos sugeridos das classes</h3>"
+
+
+def _chd_section_with_files(out_dir: Path, files: dict[str, str]) -> str:
+    """Seção da CHD com o comparison.json mínimo e os CSVs dados."""
+    chd = out_dir / "chd"
+    chd.mkdir(parents=True)
+    for name, text in files.items():
+        (chd / name).write_text(text, encoding="utf-8")
+    comparison = {"python": {"n_classes": 2, "class_sizes": {"1": 6, "2": 6}}}
+    (chd / "comparison.json").write_text(json.dumps(comparison), encoding="utf-8")
+    html = report.build_report(out_dir).read_text(encoding="utf-8")
+    return html.split("<h2>2. ", 1)[1].split("<h2>", 1)[0]
+
+
+def test_build_report_shows_class_labels_before_characteristic_terms(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    files = {
+        "rotulos_classes.csv": "classe;n_uce;rotulo;termos\n"
+                               "1;6;dose / enjoo;dose, enjoo\n",
+        "characteristic_terms.csv": "classe;forma;qui2;sinal;n_classe;n_total\n"
+                                    "1;dose;12.0;+;6;6\n",
+    }
+
+    # Act
+    section = _chd_section_with_files(tmp_path, files)
+
+    # Assert
+    assert ROTULOS_TITULO in section
+    assert "<td>dose / enjoo</td>" in section
+    assert report.CLASS_LABELS_NOTE in section
+    assert section.index(ROTULOS_TITULO) < section.index(
+        "<h3>Palavras características</h3>")
+
+
+def test_build_report_without_class_labels_file_omits_table(tmp_path: Path) -> None:
+    # Act
+    section = _chd_section_with_files(tmp_path, {})
+
+    # Assert
+    assert ROTULOS_TITULO not in section
+
+
+def test_build_report_keeps_empty_label_and_form_na_as_text(tmp_path: Path) -> None:
+    # Arrange: classe sem rótulo e a forma "na", que o pandas leria como ausente
+    files = {
+        "rotulos_classes.csv": "classe;n_uce;rotulo;termos\n"
+                               "1;6;;\n"
+                               "2;5;na;na\n",
+    }
+
+    # Act
+    section = _chd_section_with_files(tmp_path, files)
+
+    # Assert
+    assert "NaN" not in section
+    assert "<td>1</td>\n      <td>6</td>\n      <td></td>\n      <td></td>" in section
+    assert "<td>na</td>" in section
+
+
+def test_build_report_with_header_only_class_labels_shows_empty_message(
+    tmp_path: Path,
+) -> None:
+    # Arrange: CHD sem divisão
+    files = {"rotulos_classes.csv": "classe;n_uce;rotulo;termos\n"}
+
+    # Act
+    section = _chd_section_with_files(tmp_path, files)
+
+    # Assert
+    assert ROTULOS_TITULO in section
+    assert f"<p class='muted'>{report.EMPTY_TABLE_MSG}</p>" in section
+    assert "<table" not in section.split(ROTULOS_TITULO, 1)[1].split("<h3>", 1)[0]
+
+
 # ---------------------------------------------------------------- emoções
 
 
@@ -1139,3 +1217,116 @@ def test_build_report_without_positive_betweenness_has_no_line(
 
     # Assert
     assert "intermediação" not in section
+
+
+# ------------------------------------------------- auditoria da preparação
+
+#: Forma que só aparece nas listas do auditoria_preparo.json.
+FORMA_DA_LISTA = "zqxformadalista"
+
+
+def _auditoria(ocorrencias: dict[str, int]) -> dict:
+    """Auditoria mínima com as ocorrências dadas por motivo e uma forma listada."""
+    motivos = {
+        m: {"ocorrencias": n, "formas": 1 if n else 0} for m, n in ocorrencias.items()
+    }
+    motivos["stopword"]["mais_frequentes"] = [
+        {"forma": FORMA_DA_LISTA, "ocorrencias": ocorrencias["stopword"]}]
+    lista = [{"forma": FORMA_DA_LISTA, "ocorrencias": 1}]
+    return {
+        "itens_por_lista": 20,
+        "tokens": {"total": 2395 + sum(ocorrencias.values()), "ativos": 2395},
+        "motivos": motivos,
+        "abaixo_do_min_freq": {"min_freq": 3, "formas": 0, "ocorrencias": 0},
+        "uces": {"total": 71, "sem_forma_retida": 0},
+        "sinonimos": {"ocorrencias": 149, "pares": 4, "mais_frequentes": [
+            {"variante": FORMA_DA_LISTA, "canonico": "comer", "ocorrencias": 149}]},
+        "expressoes": {
+            "ocorrencias": 7,
+            "usuario": {"ocorrencias": 5, "formas": 2, "mais_frequentes": lista},
+            "lexico": {"ocorrencias": 2, "formas": 1, "mais_frequentes": lista},
+        },
+    }
+
+
+def _secao_da_auditoria(out_dir: Path, auditoria: dict) -> str:
+    """Seção 1 do relatório com o diagnóstico e a auditoria dados."""
+    (out_dir / "prepared_diagnostics.json").write_text(
+        json.dumps({"n_uce": 71}), encoding="utf-8")
+    (out_dir / "auditoria_preparo.json").write_text(
+        json.dumps(auditoria, ensure_ascii=False), encoding="utf-8")
+    html = report.build_report(out_dir).read_text(encoding="utf-8")
+    return html.split("<h2>1. Diagnóstico da preparação</h2>", 1)[1]
+
+
+def test_build_report_shows_the_preparation_audit_table(tmp_path: Path) -> None:
+    """RN-30 A tabela traz o total, os ativos, cada motivo, sinônimos e expressões."""
+    # Arrange
+    ocorrencias = {"anon": 3, "tamanho_minimo": 0, "stopword": 1442,
+                   "adverbio": 0, "desconhecida": 2, "suplementar": 516}
+
+    # Act
+    secao = _secao_da_auditoria(tmp_path, _auditoria(ocorrencias))
+
+    # Assert
+    assert "<h3>Auditoria da preparação</h3>" in secao
+    linhas = re.findall(r"<tr><td>([^<]*)</td><td>([^<]*)</td><td>([^<]*)</td></tr>",
+                        secao)
+    assert linhas == [
+        ("tokens no total", "4.358", ""),
+        ("tokens ativos", "2.395", ""),
+        ("marcador de anonimização", "3", "1"),
+        ("tamanho mínimo", "0", "0"),
+        ("stopword", "1.442", "1"),
+        ("advérbio", "0", "0"),
+        ("forma desconhecida", "2", "1"),
+        ("estado do lema não ativo", "516", "1"),
+        ("sinônimos aplicados", "149", "4"),
+        ("expressões fundidas", "7", "3"),
+    ]
+
+
+def test_build_report_audit_table_has_no_listed_form(tmp_path: Path) -> None:
+    """RN-30 As listas de formas do arquivo não vão ao relatório."""
+    # Arrange
+    ocorrencias = dict.fromkeys(
+        ("anon", "tamanho_minimo", "stopword", "adverbio", "desconhecida",
+         "suplementar"), 1)
+
+    # Act
+    secao = _secao_da_auditoria(tmp_path, _auditoria(ocorrencias))
+
+    # Assert
+    assert FORMA_DA_LISTA not in secao
+    assert "auditoria_preparo.json" in secao
+
+
+def test_build_report_audit_note_says_which_lists_hold_only_counts(
+    tmp_path: Path,
+) -> None:
+    """RN-30 A nota diz que a forma curta fora do dicionário só tem contagem."""
+    # Arrange
+    ocorrencias = dict.fromkeys(
+        ("anon", "tamanho_minimo", "stopword", "adverbio", "desconhecida",
+         "suplementar"), 1)
+
+    # Act
+    secao = _secao_da_auditoria(tmp_path, _auditoria(ocorrencias))
+
+    # Assert
+    assert "marcador de anonimização" in report.AUDIT_NOTE
+    assert "formas curtas fora do dicionário" in report.AUDIT_NOTE
+    assert report.AUDIT_NOTE in secao
+
+
+def test_build_report_without_audit_file_omits_the_table(tmp_path: Path) -> None:
+    """RN-30 Preparação de versão anterior, sem o arquivo, não ganha a tabela."""
+    # Arrange
+    (tmp_path / "prepared_diagnostics.json").write_text(
+        json.dumps({"n_uce": 71}), encoding="utf-8")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "Auditoria da preparação" not in html

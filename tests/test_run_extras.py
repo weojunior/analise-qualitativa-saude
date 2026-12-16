@@ -1,13 +1,16 @@
-# Requisitos: RNF-01, RNF-08, RN-17, RN-25
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
 
+import csv
 import inspect
+import json
 import sys
 import types
 import unicodedata
 from collections.abc import Callable, Iterator
+from html.parser import HTMLParser
 from pathlib import Path
 from random import Random
 
@@ -18,6 +21,7 @@ from matplotlib.figure import Figure
 
 import run_extras
 from labiialex_pipeline.corpus import Uce
+from labiialex_pipeline.preprocess import PreprocessConfig
 
 #: Guarda o ``plt.close`` verdadeiro, para fechar as figuras capturadas.
 _REAL_CLOSE = plt.close
@@ -509,3 +513,1223 @@ def test_parametros_do_manifesto_of_ngram_net_keep_its_options() -> None:
     # Assert
     assert parametros["indice"] == "pmi"
     assert parametros["min_freq"] == 2
+
+
+# ---------------------------------------------------------- corpus colorido
+
+#: Trechos inventados que entram no texto de algumas UCEs da cópia preparada,
+#: para a releitura conferir o escape de ``<``, ``&`` e aspas.
+TRECHOS_ESPECIAIS = ('<b>negrito</b> & "aspas"', "x < y & d'água", "<script>")
+#: Marca única no texto de uma UCE, que não pode aparecer no console.
+MARCA_NO_TEXTO = "zzmarcaquenaopodevazarzz"
+
+
+class _LeitorDoCorpus(HTMLParser):
+    """Relê o corpus colorido: UCEs, variáveis de cada UCI e legenda.
+
+    Attributes:
+        uces: [id, selo, texto] de cada ``div.uce``, na ordem do arquivo.
+        variaveis: texto do ``p.variaveis`` de cada UCI, na ordem do arquivo.
+        legenda: células de cada linha da tabela da legenda, sem o cabeçalho.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.uces: list[list[str]] = []
+        self.variaveis: list[str] = []
+        self.legenda: list[list[str]] = []
+        self._campo: int | None = None
+        self._na_variavel = False
+        self._celula: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        atributos = dict(attrs)
+        classes = (atributos.get("class") or "").split()
+        if tag == "div" and "uce" in classes:
+            self.uces.append([atributos.get("data-uce") or "", "", ""])
+        elif tag == "span" and self.uces and "selo" in classes:
+            self._campo = 1
+        elif tag == "span" and self.uces and "texto" in classes:
+            self._campo = 2
+        elif tag == "p" and "variaveis" in classes:
+            self.variaveis.append("")
+            self._na_variavel = True
+        elif tag == "tr" and not self.uces:
+            self.legenda.append([])
+        elif tag == "td" and self.legenda:
+            self._celula = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "span":
+            self._campo = None
+        elif tag == "p":
+            self._na_variavel = False
+        elif tag == "td" and self._celula is not None:
+            self.legenda[-1].append("".join(self._celula))
+            self._celula = None
+
+    def handle_data(self, data: str) -> None:
+        if self._campo is not None:
+            self.uces[-1][self._campo] += data
+        elif self._na_variavel:
+            self.variaveis[-1] += data
+        elif self._celula is not None:
+            self._celula.append(data)
+
+
+def _reler(preparada: Path) -> _LeitorDoCorpus:
+    """Relê o ``extras/corpus_colorido.html`` da pasta preparada."""
+    leitor = _LeitorDoCorpus()
+    leitor.feed((preparada / "extras" / "corpus_colorido.html")
+                .read_text(encoding="utf-8"))
+    leitor.close()
+    return leitor
+
+
+def _ler_tabela(caminho: Path) -> list[dict[str, str]]:
+    """Lê um CSV com ``;`` e cabeçalho, uma linha por registro."""
+    with caminho.open(encoding="utf-8", newline="") as arquivo:
+        return list(csv.DictReader(arquivo, delimiter=";"))
+
+
+def _marcar_textos(preparada: Path) -> None:
+    """Põe os trechos especiais e a marca em UCEs da cópia preparada."""
+    caminho = preparada / "uce_texts.csv"
+    linhas = _ler_tabela(caminho)
+    for linha, trecho in zip(linhas, TRECHOS_ESPECIAIS):
+        linha["texto"] = f"{trecho} {linha['texto']}"
+    linhas[-1]["texto"] += f" {MARCA_NO_TEXTO}"
+    with caminho.open("w", encoding="utf-8", newline="") as arquivo:
+        escritor = csv.writer(arquivo, delimiter=";")
+        escritor.writerow(["uce_id", "texto"])
+        escritor.writerows([linha["uce_id"], linha["texto"]] for linha in linhas)
+
+
+def _tirar_uma_uce_da_matriz(preparada: Path) -> str:
+    """Apaga a última UCE do chd_classes.csv e devolve o id dela."""
+    caminho = preparada / "chd" / "chd_classes.csv"
+    linhas = caminho.read_text(encoding="utf-8").splitlines()
+    caminho.write_text("\n".join(linhas[:-1]) + "\n", encoding="utf-8")
+    return linhas[-1].split(";")[0]
+
+
+def _selo_esperado(classe: str | None) -> str:
+    """Selo que a UCE de classe ``classe`` (None fora da matriz) deve ter."""
+    if classe is None:
+        return "Fora da matriz"
+    return "Sem classe" if int(classe) == 0 else f"Classe {int(classe)}"
+
+
+def test_main_corpus_colorido_matches_texts_and_classes_uce_by_uce(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-27 Texto e selo de cada UCE batem com o uce_texts e o chd_classes."""
+    # Arrange
+    _marcar_textos(preparada)
+    fora = _tirar_uma_uce_da_matriz(preparada)
+    textos = {linha["uce_id"]: linha["texto"]
+              for linha in _ler_tabela(preparada / "uce_texts.csv")}
+    classes = {linha["uce_id"]: linha["classe_py"]
+               for linha in _ler_tabela(preparada / "chd" / "chd_classes.csv")}
+    ordem = [linha["uce_id"] for linha in _ler_tabela(preparada / "uce_meta.csv")]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    leitor = _LeitorDoCorpus()
+    leitor.feed((preparada / "extras" / "corpus_colorido.html")
+                .read_text(encoding="utf-8"))
+    assert code == 0
+    assert [u for u, _, _ in leitor.uces] == ordem
+    for uce_id, selo, texto in leitor.uces:
+        assert texto == textos[uce_id]
+        assert selo == _selo_esperado(classes.get(uce_id))
+    assert dict((u, s) for u, s, _ in leitor.uces)[fora] == "Fora da matriz"
+    assert any(TRECHOS_ESPECIAIS[0] in texto for _, _, texto in leitor.uces)
+
+
+def test_main_corpus_colorido_console_shows_no_uce_text(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-27 O console mostra caminho e contagens, nunca texto de UCE."""
+    # Arrange
+    _marcar_textos(preparada)
+    textos = [linha["texto"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    assert code == 0
+    assert MARCA_NO_TEXTO not in console
+    assert not any(trecho in console for trecho in TRECHOS_ESPECIAIS)
+    assert not any(texto in console for texto in textos)
+    assert "corpus_colorido.html" in console
+    assert "Sem classe: " in console and "Fora da matriz: " in console
+    assert any(linha.startswith(">>> AVISO") and "texto do corpus" in linha
+               for linha in saida.out.splitlines())
+
+
+def test_main_corpus_colorido_writes_manifest_without_reading_dictionary(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: reler o corpus ou o dicionário quebra o teste
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("o corpus colorido não relê o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    manifesto = preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "corpus_colorido")
+    assert code == 0
+    assert manifesto.is_file()
+    assert "corpus_colorido" not in run_extras.LEEM_O_DICIONARIO
+
+
+def test_main_corpus_colorido_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    html = preparada / "extras" / "corpus_colorido.html"
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+    primeira = html.read_bytes()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    assert code == 0
+    assert html.read_bytes() == primeira
+
+
+def test_main_corpus_colorido_without_chd_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 Sem a CHD, para com ERRO e código 2, antes de gravar."""
+    # Arrange
+    (preparada / "chd" / "chd_classes.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert "chd_classes.csv" in err
+    assert not (preparada / "extras").exists()
+    assert not (preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "corpus_colorido")).exists()
+
+
+def test_main_corpus_colorido_without_labels_warns_and_writes(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "chd" / "rotulos_classes.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    html = (preparada / "extras" / "corpus_colorido.html").read_text(
+        encoding="utf-8")
+    assert code == 0
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO")]
+    assert any("rotulos_classes.csv" in linha for linha in avisos)
+    assert run_extras.corpus_colorido.SEM_ROTULO in html
+
+
+def test_main_corpus_colorido_legend_uses_labels_of_rotulos_csv(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    rotulos = _ler_tabela(preparada / "chd" / "rotulos_classes.csv")
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    html = (preparada / "extras" / "corpus_colorido.html").read_text(
+        encoding="utf-8")
+    assert rotulos
+    for linha in rotulos:
+        assert run_extras.corpus_colorido.html.escape(linha["rotulo"]) in html
+
+
+def test_parametros_do_manifesto_of_corpus_colorido_skip_ngram_net_options(
+) -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="corpus_colorido", n=2, query="", direction="right",
+        depth=2, top=30, indice="frequencia", min_freq=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert "indice" not in parametros and "min_freq" not in parametros
+
+
+def _inverter_ucis(preparada: Path) -> list[str]:
+    """Inverte a ordem das UCIs no ``uce_meta.csv`` e devolve a ordem nova.
+
+    Dentro de cada UCI as UCEs ficam na ordem original. A ordem nova não é a
+    alfabética do id, que é a do ``corpus_synth``.
+    """
+    caminho = preparada / "uce_meta.csv"
+    cabecalho, *linhas = caminho.read_text(encoding="utf-8").splitlines()
+    ucis: dict[str, list[str]] = {}
+    for linha in linhas:
+        ucis.setdefault(linha.split(";")[1], []).append(linha)
+    novas = [linha for uci in reversed(list(ucis)) for linha in ucis[uci]]
+    caminho.write_text("\n".join([cabecalho, *novas]) + "\n", encoding="utf-8")
+    return [linha.split(";")[0] for linha in novas]
+
+
+def test_main_corpus_colorido_follows_uce_meta_order_not_alphabetical(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-27 UCIs e UCEs saem na ordem do uce_meta.csv, não na do id."""
+    # Arrange
+    ordem = _inverter_ucis(preparada)
+    assert ordem != sorted(ordem)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    assert code == 0
+    assert [u for u, _, _ in _reler(preparada).uces] == ordem
+
+
+def test_main_corpus_colorido_legend_ties_each_label_to_its_class(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-27 Cada linha "Classe N" da legenda traz o rótulo da classe N."""
+    # Arrange
+    rotulos = {f"Classe {int(linha['classe'])}": linha["rotulo"]
+               or run_extras.corpus_colorido.SEM_ROTULO
+               for linha in _ler_tabela(preparada / "chd" / "rotulos_classes.csv")}
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    legenda = {linha[0]: linha[1] for linha in _reler(preparada).legenda
+               if linha and linha[0].startswith("Classe ")}
+    assert len(set(rotulos.values())) > 1
+    assert legenda == rotulos
+
+
+def test_main_corpus_colorido_shows_uci_variables_without_counts(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-27 Variáveis da UCI são as colunas do corpus, sem n_tokens e n_active."""
+    # Arrange
+    meta = _ler_tabela(preparada / "uce_meta.csv")
+    fora = {"uce_id", "uci_id", "n_tokens", "n_active"}
+    esperado: dict[str, str] = {}
+    for linha in meta:
+        esperado.setdefault(linha["uci_id"], "; ".join(
+            f"{nome}: {valor}" for nome, valor in linha.items() if nome not in fora))
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    variaveis = _reler(preparada).variaveis
+    assert variaveis == list(esperado.values())
+    assert all(v and "n_tokens" not in v and "n_active" not in v for v in variaveis)
+
+
+def _avisos(saida: str) -> list[str]:
+    """Linhas ``>>> AVISO`` do console."""
+    return [linha for linha in saida.splitlines() if linha.startswith(">>> AVISO")]
+
+
+def test_main_corpus_colorido_without_mismatch_gives_no_preparation_warning(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    assert not any("outra preparação" in a for a in _avisos(capsys.readouterr().out))
+
+
+def test_main_corpus_colorido_warns_count_of_chd_uces_missing_from_meta(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-27 UCE do chd_classes ausente do uce_meta dá aviso só com o número."""
+    # Arrange
+    caminho = preparada / "chd" / "chd_classes.csv"
+    linhas = caminho.read_text(encoding="utf-8").splitlines()
+    estranhas = [linhas[1].replace(linhas[1].split(";")[0], f"ZZZ{i}__uce0000", 1)
+                 for i in range(2)]
+    caminho.write_text("\n".join([*linhas, *estranhas]) + "\n", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert any("fora do uce_meta.csv: 2." in a for a in _avisos(saida))
+    assert "ZZZ0" not in saida
+    assert (preparada / "extras" / "corpus_colorido.html").is_file()
+
+
+def test_main_corpus_colorido_warns_count_of_uces_with_other_n_tokens(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-27 n_tokens diferente entre chd_classes e uce_meta dá aviso e segue."""
+    # Arrange: três UCEs do uce_meta ganham outro n_tokens
+    caminho = preparada / "uce_meta.csv"
+    cabecalho, *linhas = caminho.read_text(encoding="utf-8").splitlines()
+    coluna = cabecalho.split(";").index("n_tokens")
+    for k in range(3):
+        campos = linhas[k].split(";")
+        campos[coluna] = str(int(campos[coluna]) + 1)
+        linhas[k] = ";".join(campos)
+    caminho.write_text("\n".join([cabecalho, *linhas]) + "\n", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert any("n_tokens diferente" in a and ": 3." in a for a in _avisos(saida))
+    assert (preparada / "extras" / "corpus_colorido.html").is_file()
+
+
+
+def test_main_corpus_colorido_with_missing_column_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 CSV sem coluna esperada para com ERRO e código 2, sem traceback."""
+    # Arrange
+    (preparada / "chd" / "rotulos_classes.csv").write_text(
+        "classe;n_uce\n1;10\n", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "corpus_colorido")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:") and "rotulo" in err
+    assert not (preparada / "extras").exists()
+
+
+def test_main_corpus_colorido_writes_lf_line_endings_on_any_platform(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-27 O HTML grava LF, para os bytes não mudarem no Windows."""
+    # Arrange: guarda o newline pedido na gravação do HTML
+    pedidos: list[object] = []
+    original = Path.write_text
+
+    def _espiar(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        if self.name == "corpus_colorido.html":
+            pedidos.append(kwargs.get("newline"))
+        return original(self, data, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", _espiar)
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "corpus_colorido")
+
+    # Assert
+    assert pedidos == ["\n"]
+
+
+# ------------------------------------------------- associações por G2
+
+#: Dois focos presentes na matriz do corpus_synth da preparação de teste.
+FOCOS_DO_SYNTH = ("comida", "criança")
+#: Dicionário sintético das preparações de teste (lexique e key.cfg).
+FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
+
+
+def _manifesto_do_foco(preparada: Path, nome: str) -> Path:
+    """Manifesto do foco de nome seguro ``nome``, o mesmo do CSV."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", f"associacoes_{nome}")
+
+
+def _esperado_das_associacoes(
+    preparada: Path, foco: str, top: int, min_freq: int,
+) -> str:
+    """CSV que a função pura dá sobre o dtm.csv da pasta preparada."""
+    matriz, formas = run_extras._ler_matriz(preparada)
+    selecionadas = run_extras.associacoes.selecionar_associacoes(
+        run_extras.associacoes.associar_foco(matriz, formas, foco), top, min_freq)
+    return "\n".join(run_extras.associacoes.linhas_do_csv(selecionadas)) + "\n"
+
+
+def _apontar_sinonimos(preparada: Path, linhas: str) -> None:
+    """Grava um sinônimos.csv e o liga ao prepared.json da cópia."""
+    sinonimos = preparada / "sinonimos.csv"
+    sinonimos.write_text(linhas, encoding="utf-8")
+    info_path = preparada / "prepared.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    info["preprocess"]["synonyms"] = str(sinonimos)
+    info_path.write_text(json.dumps(info), encoding="utf-8")
+
+
+def test_main_associacoes_writes_one_csv_per_focus_and_manifest(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-28 Um CSV por foco, igual ao da função pura, e o manifesto."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", ",".join(FOCOS_DO_SYNTH))
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert sorted(p.name for p in extras_dir.glob("associacoes_*.csv")) == [
+        "associacoes_comida.csv", "associacoes_crianca.csv"]
+    for foco, nome in zip(FOCOS_DO_SYNTH, ("comida", "crianca")):
+        assert (extras_dir / f"associacoes_{nome}.csv").read_text(
+            encoding="utf-8") == _esperado_das_associacoes(preparada, foco, 30, 2)
+    assert _manifesto_do_foco(preparada, "comida").is_file()
+    assert _manifesto_do_foco(preparada, "crianca").is_file()
+    assert not list(extras_dir.glob("*.png"))
+
+
+def test_main_associacoes_csv_has_header_order_and_both_signs(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "associacoes",
+          "--query", "comida", "--min-freq", "1", "--top", "1000")
+
+    # Assert
+    caminho = preparada / "extras" / "associacoes_comida.csv"
+    assert caminho.read_text(encoding="utf-8").splitlines()[0] == (
+        "foco;colocado;g2;sinal;conjunto;n_foco;n_colocado;n_uce;esperado;p_valor")
+    linhas = _ler_tabela(caminho)
+    chaves = [(-float(linha["g2"]), linha["colocado"]) for linha in linhas]
+    assert chaves == sorted(chaves)
+    assert {linha["sinal"] for linha in linhas} == {"+", "-"}
+    assert {linha["foco"] for linha in linhas} == {"comida"}
+    assert "comida" not in {linha["colocado"] for linha in linhas}
+
+
+def test_main_associacoes_applies_top_and_min_freq(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida", "--top", "4",
+                 "--min-freq", "5")
+
+    # Assert
+    caminho = preparada / "extras" / "associacoes_comida.csv"
+    linhas = _ler_tabela(caminho)
+    assert code == 0
+    assert len(linhas) == 4
+    assert all(int(linha["n_colocado"]) >= 5 for linha in linhas)
+    assert caminho.read_text(encoding="utf-8") == _esperado_das_associacoes(
+        preparada, "comida", 4, 5)
+
+
+def test_main_associacoes_resolves_query_like_kwic(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-28 O termo passa pelo sinônimo, pela NFKC e pelas minúsculas."""
+    # Arrange: sinônimo do estudo, maiúscula e consulta em NFD
+    _apontar_sinonimos(preparada, "variante;canonico\ncomidinha;comida\n")
+    consulta = ",".join(["Comidinha", unicodedata.normalize("NFD", "criança")])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", consulta)
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert {linha["foco"] for linha in _ler_tabela(
+        extras_dir / "associacoes_comida.csv")} == {"comida"}
+    assert {linha["foco"] for linha in _ler_tabela(
+        extras_dir / "associacoes_crianca.csv")} == {"criança"}
+
+
+def test_main_associacoes_resolves_study_expression_and_dictionary_lemma(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-28 "plano de saúde" vira a expressão e "comidas" o lema comida."""
+    # Arrange: dicionário com comidas -> comida, expressão do estudo e uma
+    # matriz inventada com as duas formas resolvidas
+    dicionario = tmp_path / "dicionario_lema"
+    dicionario.mkdir()
+    for nome in ("lexique_pt.txt", "key.cfg"):
+        (dicionario / nome).write_text(
+            (FIXTURE_LEMA / nome).read_text(encoding="utf-8"), encoding="utf-8")
+    with (dicionario / "lexique_pt.txt").open("a", encoding="utf-8") as lexico:
+        lexico.write("comidas\tcomida\tnom\n")
+    expressoes = preparada / "expressoes.txt"
+    expressoes.write_text("plano de saúde\n", encoding="utf-8")
+    info_path = preparada / "prepared.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    info["dictionaries"] = str(dicionario)
+    info["preprocess"]["expressions"] = str(expressoes)
+    info_path.write_text(json.dumps(info), encoding="utf-8")
+    (preparada / "dtm.csv").write_text(
+        "uce_id;comida;dor;plano_de_saúde\n"
+        "A__uce0000;1;0;1\nA__uce0001;1;1;1\nA__uce0002;0;1;0\n",
+        encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "plano de saúde,comidas",
+                 "--min-freq", "1")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert {linha["foco"] for linha in _ler_tabela(
+        extras_dir / "associacoes_plano_de_saude.csv")} == {"plano_de_saúde"}
+    assert {linha["foco"] for linha in _ler_tabela(
+        extras_dir / "associacoes_comida.csv")} == {"comida"}
+
+
+def test_main_associacoes_term_outside_matrix_warns_and_goes_on(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-28 Termo fora da matriz dá aviso, e os outros focos seguem."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida,palavrainexistente")
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert any(linha.startswith(">>> AVISO") and "palavrainexistente" in linha
+               for linha in saida.splitlines())
+    assert [p.name for p in (preparada / "extras").glob("associacoes_*.csv")] == [
+        "associacoes_comida.csv"]
+
+
+def test_main_associacoes_repeated_focus_is_written_once(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida,COMIDA")
+
+    # Assert
+    assert code == 0
+    assert ">>> AVISO" in capsys.readouterr().out
+    assert [p.name for p in (preparada / "extras").glob("associacoes_*.csv")] == [
+        "associacoes_comida.csv"]
+
+
+def test_main_associacoes_without_any_term_in_matrix_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 Sem termo na matriz, para com ERRO e código 2, sem gravar."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "palavrainexistente,outrainexistente")
+
+    # Assert
+    saida = capsys.readouterr()
+    assert code == 2
+    assert saida.err.startswith("ERRO:")
+    assert "matriz" in saida.err
+    assert not (preparada / "extras").exists()
+    assert not list(preparada.rglob("manifesto_extras_associacoes*"))
+
+
+@pytest.mark.parametrize(
+    "args",
+    [[], ["--query", ""], ["--query", " , "],
+     ["--query", ",".join(f"t{i}" for i in range(7))]],
+    ids=["sem-query", "query-vazia", "so-virgulas", "sete-termos"],
+)
+def test_main_associacoes_with_bad_query_stops_before_dictionary(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    args: list[str],
+) -> None:
+    """RNF-08 Consulta inválida para com ERRO antes de ler o dicionário."""
+    # Arrange: ler o dicionário quebra o teste
+    def _nao_carregar(*_: object, **__: object) -> None:
+        raise AssertionError("a consulta inválida para antes do dicionário")
+
+    monkeypatch.setattr(run_extras.Lexique, "load", _nao_carregar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", *args)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert "--query" in err or "6" in err
+    assert not (preparada / "extras").exists()
+
+
+def test_main_associacoes_with_two_focuses_on_same_file_name_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: duas formas da matriz com o mesmo nome seguro
+    (preparada / "dtm.csv").write_text(
+        "uce_id;acao;ação;comida\nA__uce0000;1;0;1\nA__uce0001;0;1;1\n",
+        encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "acao,ação")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:") and "associacoes_acao.csv" in err
+    assert not (preparada / "extras").exists()
+
+
+def test_main_associacoes_without_collocate_writes_header_and_warns(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida", "--min-freq", "100000")
+
+    # Assert
+    caminho = preparada / "extras" / "associacoes_comida.csv"
+    assert code == 0
+    assert caminho.read_text(encoding="utf-8").splitlines() == [
+        ";".join(run_extras.associacoes.COLUNAS_DAS_ASSOCIACOES)]
+    assert ">>> AVISO" in capsys.readouterr().out
+
+
+def test_main_associacoes_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes nos CSV."""
+    # Arrange
+    argumentos = ("--prepared", str(preparada), "--what", "associacoes",
+                  "--query", ",".join(FOCOS_DO_SYNTH))
+    rodar(run_extras, *argumentos)
+    extras_dir = preparada / "extras"
+    primeira = {p.name: p.read_bytes() for p in extras_dir.glob("associacoes_*")}
+
+    # Act
+    code = rodar(run_extras, *argumentos)
+
+    # Assert
+    segunda = {p.name: p.read_bytes() for p in extras_dir.glob("associacoes_*")}
+    assert code == 0
+    assert segunda == primeira
+
+
+def test_main_associacoes_reads_dictionary_but_not_corpus(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: reler o corpus quebra o teste
+    def _nao_reler(*_: object, **__: object) -> None:
+        raise AssertionError("as associações não releem o corpus")
+
+    monkeypatch.setattr(run_extras, "import_prepared", _nao_reler)
+    monkeypatch.setattr(run_extras, "_load", _nao_reler)
+    textos = [linha["texto"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida")
+
+    # Assert
+    console = capsys.readouterr()
+    manifesto = json.loads(_manifesto_do_foco(preparada, "comida")
+                           .read_text(encoding="utf-8"))
+    assert code == 0
+    assert "associacoes" in run_extras.LEEM_O_DICIONARIO
+    assert manifesto["dicionario"]["fonte"] == "em uso"
+    assert not any(texto in console.out + console.err for texto in textos)
+
+
+def test_main_associacoes_manifest_follows_the_csv_of_each_focus(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-28 O manifesto do foco traz os parâmetros do CSV que está no disco."""
+    # Arrange: a primeira chamada grava comida com o --top padrão
+    rodar(run_extras, "--prepared", str(preparada), "--what", "associacoes",
+          "--query", "comida")
+
+    # Act: a segunda regrava comida com --top 4
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "associacoes", "--query", "comida,criança", "--top", "4")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    manifesto = json.loads(_manifesto_do_foco(preparada, "comida")
+                           .read_text(encoding="utf-8"))
+    assert code == 0
+    assert len(_ler_tabela(extras_dir / "associacoes_comida.csv")) == 4
+    assert manifesto["parametros"]["top"] == 4
+    assert sorted(p.name for p in extras_dir.glob("manifesto_extras_associacoes*")
+                  ) == ["manifesto_extras_associacoes_comida.json",
+                        "manifesto_extras_associacoes_crianca.json"]
+
+
+def test_parametros_do_manifesto_of_associacoes_keep_min_freq_only() -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="associacoes", n=2, query="comida", direction="right",
+        depth=2, top=30, indice="frequencia", min_freq=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "min_freq"}
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido"])
+def test_parametros_do_manifesto_of_other_extras_skip_associacoes_options(
+    what: str,
+) -> None:
+    """RN-28 O manifesto dos outros extras não ganha o --min-freq."""
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what=what, n=2, query="", direction="right", depth=2,
+        top=30, indice="frequencia", min_freq=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top"}
+
+
+# ------------------------------------------------------- candidatos a expressão
+
+#: Arquivos dos candidatos a expressão, na pasta ``extras``.
+CSV_DAS_EXPRESSOES = "expressoes_candidatas.csv"
+TXT_DAS_EXPRESSOES = "expressoes_candidatas.txt"
+
+
+def _esperado_das_expressoes(
+    preparada: Path, top: int, min_freq: int,
+) -> tuple[str, str]:
+    """CSV e TXT que a função pura dá sobre as UCEs relidas da preparação."""
+    info, processor, ucis = run_extras._load(preparada)
+    uces = [run_extras.expressoes.pares_da_uce(uce, processor)
+            for uce in run_extras._segment(ucis, processor, info)]
+    selecionados = [
+        candidato
+        for n in run_extras.expressoes.TAMANHOS_DOS_CANDIDATOS
+        for candidato in run_extras.expressoes.selecionar_candidatos(
+            run_extras.expressoes.associar_candidatos(uces, n), top, min_freq)
+    ]
+    csv_texto = "\n".join(run_extras.expressoes.linhas_do_csv(selecionados)) + "\n"
+    linhas_txt = run_extras.expressoes.linhas_do_txt(selecionados)
+    txt_texto = "\n".join(linhas_txt) + "\n" if linhas_txt else ""
+    return csv_texto, txt_texto
+
+
+def _manifesto_das_expressoes(preparada: Path) -> Path:
+    """Manifesto dos candidatos, com o mesmo nome dos arquivos."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "expressoes_candidatas")
+
+
+def test_main_expressoes_writes_csv_txt_and_manifest(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-29 CSV e TXT iguais aos da função pura, e o manifesto de mesmo nome."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    csv_esperado, txt_esperado = _esperado_das_expressoes(preparada, 30, 2)
+    assert code == 0
+    assert (extras_dir / CSV_DAS_EXPRESSOES).read_text(
+        encoding="utf-8") == csv_esperado
+    assert (extras_dir / TXT_DAS_EXPRESSOES).read_text(
+        encoding="utf-8") == txt_esperado
+    assert _manifesto_das_expressoes(preparada).is_file()
+    assert sorted(p.name for p in extras_dir.glob("manifesto_extras_*")) == [
+        "manifesto_extras_expressoes_candidatas.json"]
+    assert not list(extras_dir.glob("*.png"))
+
+
+def test_main_expressoes_csv_has_both_sizes_in_order_and_active_borders(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    caminho = preparada / "extras" / CSV_DAS_EXPRESSOES
+    linhas = _ler_tabela(caminho)
+    assert caminho.read_text(encoding="utf-8").splitlines()[0] == (
+        "expressao;n;frequencia;n_uce;pmi;g2")
+    tamanhos = [int(linha["n"]) for linha in linhas]
+    assert tamanhos == sorted(tamanhos) and set(tamanhos) == {2, 3}
+    for n in (2, 3):
+        do_tamanho = [linha for linha in linhas if linha["n"] == str(n)]
+        chaves = [(-int(linha["frequencia"]), -int(linha["n_uce"]),
+                   linha["expressao"]) for linha in do_tamanho]
+        assert chaves == sorted(chaves)
+        assert all(len(linha["expressao"].split(" ")) == n for linha in do_tamanho)
+        assert all(int(linha["frequencia"]) >= 2 for linha in do_tamanho)
+    assert all(linha["g2"] == "" for linha in linhas if linha["n"] == "3")
+    assert all(linha["g2"] != "" for linha in linhas if linha["n"] == "2")
+
+
+def test_main_expressoes_txt_reloads_as_the_csv_expressions(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-29 O .txt relido pelo load_expressions dá as expressões do CSV."""
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    expressoes = [linha["expressao"]
+                  for linha in _ler_tabela(extras_dir / CSV_DAS_EXPRESSOES)]
+    relidas = PreprocessConfig.load_expressions(
+        extras_dir / TXT_DAS_EXPRESSOES)
+    assert expressoes
+    assert [" ".join(partes) for partes in relidas] == expressoes
+
+
+def test_main_expressoes_applies_top_and_min_freq(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "expressoes", "--top", "3", "--min-freq", "3")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    linhas = _ler_tabela(extras_dir / CSV_DAS_EXPRESSOES)
+    csv_esperado, txt_esperado = _esperado_das_expressoes(preparada, 3, 3)
+    assert code == 0
+    assert all(int(linha["frequencia"]) >= 3 for linha in linhas)
+    assert sum(linha["n"] == "2" for linha in linhas) <= 3
+    assert sum(linha["n"] == "3" for linha in linhas) <= 3
+    assert (extras_dir / CSV_DAS_EXPRESSOES).read_text(
+        encoding="utf-8") == csv_esperado
+    assert (extras_dir / TXT_DAS_EXPRESSOES).read_text(
+        encoding="utf-8") == txt_esperado
+
+
+def test_main_expressoes_study_expression_arrives_fused_and_is_not_a_candidate(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange: o primeiro bigrama de uma rodada vira expressão do estudo
+    rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+    primeiro = next(linha["expressao"] for linha in _ler_tabela(
+        preparada / "extras" / CSV_DAS_EXPRESSOES) if linha["n"] == "2")
+    expressoes = preparada / "expressoes.txt"
+    expressoes.write_text(f"{primeiro}\n", encoding="utf-8")
+    info_path = preparada / "prepared.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    info["preprocess"]["expressions"] = str(expressoes)
+    info_path.write_text(json.dumps(info), encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    linhas = _ler_tabela(preparada / "extras" / CSV_DAS_EXPRESSOES)
+    assert code == 0
+    assert not any(primeiro in linha["expressao"] for linha in linhas)
+
+
+def test_main_expressoes_without_candidates_writes_header_and_warns(
+    preparada: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "expressoes", "--min-freq", "100000")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    console = capsys.readouterr().out
+    assert code == 0
+    assert (extras_dir / CSV_DAS_EXPRESSOES).read_text(encoding="utf-8") == (
+        "expressao;n;frequencia;n_uce;pmi;g2\n")
+    assert (extras_dir / TXT_DAS_EXPRESSOES).read_text(encoding="utf-8") == ""
+    assert ">>> AVISO: nenhum candidato" in console
+
+
+def test_main_expressoes_console_shows_only_counts(
+    preparada: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-29 O console não mostra texto de UCE nem os candidatos, só contagens."""
+    # Arrange
+    textos = [linha["texto"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    console = capsys.readouterr()
+    saida = console.out + console.err
+    expressoes = [linha["expressao"] for linha in _ler_tabela(
+        preparada / "extras" / CSV_DAS_EXPRESSOES)]
+    assert code == 0
+    assert expressoes
+    assert not any(texto in saida for texto in textos)
+    assert not any(expressao in saida for expressao in expressoes)
+    bigramas = sum(len(e.split(" ")) == 2 for e in expressoes)
+    assert f"{bigramas} bigramas" in saida
+    assert f"{len(expressoes) - bigramas} trigramas" in saida
+
+
+def test_main_expressoes_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes no CSV e no TXT."""
+    # Arrange
+    argumentos = ("--prepared", str(preparada), "--what", "expressoes")
+    rodar(run_extras, *argumentos)
+    extras_dir = preparada / "extras"
+    primeira = {p.name: p.read_bytes()
+                for p in extras_dir.glob("expressoes_candidatas.*")}
+
+    # Act
+    code = rodar(run_extras, *argumentos)
+
+    # Assert
+    segunda = {p.name: p.read_bytes()
+               for p in extras_dir.glob("expressoes_candidatas.*")}
+    assert code == 0
+    assert sorted(segunda) == [CSV_DAS_EXPRESSOES, TXT_DAS_EXPRESSOES]
+    assert segunda == primeira
+
+
+def test_main_expressoes_manifest_reads_dictionary_and_keeps_min_freq(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "expressoes", "--top", "5", "--min-freq", "3")
+
+    # Assert
+    manifesto = json.loads(_manifesto_das_expressoes(preparada)
+                           .read_text(encoding="utf-8"))
+    assert code == 0
+    assert "expressoes" in run_extras.LEEM_O_DICIONARIO
+    assert manifesto["dicionario"]["fonte"] == "em uso"
+    assert manifesto["parametros"]["top"] == 5
+    assert manifesto["parametros"]["min_freq"] == 3
+    assert "indice" not in manifesto["parametros"]
+
+
+def test_parametros_do_manifesto_of_expressoes_keep_min_freq_only() -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="expressoes", n=2, query="", direction="right",
+        depth=2, top=30, indice="frequencia", min_freq=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "min_freq"}
+
+
+def _preparar_textos(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    textos: list[str], stopwords: tuple[str, ...] = (),
+) -> Path:
+    """Prepara um corpus inventado, um documento por texto, sem o R."""
+    import run_prepare
+    from labiialex_pipeline import rscript
+
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    for indice, texto in enumerate(textos, start=1):
+        (corpus / f"d{indice:02d}.txt").write_text(texto, encoding="utf-8")
+    dicionario = tmp_path / "dicionario"
+    dicionario.mkdir()
+    for nome in ("lexique_pt.txt", "key.cfg"):
+        (dicionario / nome).write_text(
+            (FIXTURE_LEMA / nome).read_text(encoding="utf-8"), encoding="utf-8")
+    argumentos = ["--corpus", str(corpus), "--out", str(tmp_path / "saida"),
+                  "--dictionaries", str(dicionario), "--min-freq", "1"]
+    if stopwords:
+        caminho = tmp_path / "stopwords.txt"
+        caminho.write_text("\n".join(stopwords) + "\n", encoding="utf-8")
+        argumentos += ["--stopwords", str(caminho)]
+    monkeypatch.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
+    assert rodar(run_prepare, *argumentos) == 0
+    return tmp_path / "saida"
+
+
+def test_main_expressoes_does_not_join_words_across_a_full_stop(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-29 "febre. Dor" não vira candidato no pipeline."""
+    # Arrange
+    preparada = _preparar_textos(
+        tmp_path, rodar, monkeypatch, ["Tive febre. Dor forte depois.",
+                          "Tive febre. Dor forte, febre 12 dor.",
+                          "Hoje sem queixa.", "Amanhã volto."])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    expressoes = {linha["expressao"] for linha in _ler_tabela(
+        preparada / "extras" / CSV_DAS_EXPRESSOES)}
+    assert code == 0
+    assert {"tive febre", "dor forte"} <= expressoes
+    assert not any("febre dor" in e or "forte febre" in e for e in expressoes)
+
+
+def test_main_expressoes_never_writes_the_anonymization_marker(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-29 Nenhum candidato do CSV nem do TXT traz o marcador anonmae."""
+    # Arrange
+    preparada = _preparar_textos(
+        tmp_path, rodar, monkeypatch,
+        ["A criança anonmae chorou ontem.", "A criança anonmae chorou hoje.",
+         "A criança anonmae chorou cedo.", "Amanhã volto."])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    expressoes = [linha["expressao"]
+                  for linha in _ler_tabela(extras_dir / CSV_DAS_EXPRESSOES)]
+    txt = (extras_dir / TXT_DAS_EXPRESSOES).read_text(encoding="utf-8")
+    assert code == 0
+    assert expressoes
+    assert not any("anon" in e for e in expressoes)
+    assert "anon" not in txt
+
+
+def test_main_expressoes_reloaded_txt_has_no_marker_form(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O .txt relido pelo load_expressions não traz forma com marcador."""
+    # Arrange
+    preparada = _preparar_textos(
+        tmp_path, rodar, monkeypatch,
+        ["A criança anonmae chorou ontem.", "A criança anonmae chorou hoje.",
+         "A criança anonmae chorou cedo.", "Amanhã volto."])
+    rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Act
+    relidas = PreprocessConfig.load_expressions(
+        preparada / "extras" / TXT_DAS_EXPRESSOES)
+
+    # Assert
+    assert relidas
+    assert not any(parte.startswith("anon")
+                   for partes in relidas for parte in partes)
+    assert not any("anon" in forma for forma in relidas.values())
+
+
+#: Corpus inventado com palavras vazias na borda e CSV escrito à mão. N = 15
+#: posições de bigrama e 9 de trigrama. dor forte e tive febre: pmi =
+#: log2(2 x 15 / (2 x 2)), g2 da tabela (2, 0, 0, 13). plano de saúde: pmi =
+#: log2(2 x 9² / (2 x 2 x 2)). o plano, plano de e de saúde (f = 2) têm borda
+#: em palavra vazia e ficam fora.
+TEXTOS_DA_BORDA = [
+    "O plano de saúde cobre a consulta.", "O plano de saúde atrasou.",
+    "Tive febre. Dor forte depois.", "Tive febre. Dor forte, febre.",
+]
+CSV_DA_BORDA = (
+    "expressao;n;frequencia;n_uce;pmi;g2\n"
+    "dor forte;2;2;2;2.906891;11.780234\n"
+    "tive febre;2;2;2;2.906891;11.780234\n"
+    "plano de saúde;3;2;2;4.339850;\n"
+)
+
+
+def test_main_expressoes_matches_hand_written_csv_with_inactive_borders(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-29 Borda em palavra vazia fica fora, com o CSV escrito à mão."""
+    # Arrange
+    preparada = _preparar_textos(tmp_path, rodar, monkeypatch, TEXTOS_DA_BORDA,
+                                 stopwords=("o", "a", "de"))
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DAS_EXPRESSOES).read_text(
+        encoding="utf-8") == CSV_DA_BORDA
+    assert (extras_dir / TXT_DAS_EXPRESSOES).read_text(encoding="utf-8") == (
+        "dor forte\ntive febre\nplano de saúde\n")
+
+
+def test_main_expressoes_error_shows_uce_position_not_document_id(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """O erro dos trechos mostra a posição da UCE e o motivo, sem o id."""
+    # Arrange: a segunda UCE tem tokens que o texto não reproduz
+    segmentar = run_extras._segment
+
+    def _segmentar_com_defeito(ucis, processor, info):  # noqa: ANN001, ANN202
+        uces = segmentar(ucis, processor, info)
+        uces[1] = Uce(uci_id="paciente_joao", index=0, text="dor forte",
+                      tokens=["febre"])
+        return uces
+
+    monkeypatch.setattr(run_extras, "_segment", _segmentar_com_defeito)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "expressoes")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert "UCE 2 " in erro
+    assert "joao" not in erro
+    assert not (preparada / "extras" / CSV_DAS_EXPRESSOES).exists()
