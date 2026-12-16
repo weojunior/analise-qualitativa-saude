@@ -382,9 +382,12 @@ Número inválido na linha de comando (`--uce-size 0`, `--min-freq 0`,
 Erro esperado do pipeline (corpus que sumiu, dicionário sem léxico, arquivo de
 configuração inválido) termina cada script com "ERRO: ..." no stderr e
 código 2, sem traceback. As emoções seguem com código 3 para a falha do R.
-Na LDA, `--prepared` com pasta inexistente, sem `prepared.json` ou sem
-`forms.csv` para do mesmo modo, antes de gravar: a mensagem diz o arquivo que
-falta e sugere rodar o `run_prepare.py`, e nem a pasta nem o `lda/` são criados.
+Na LDA, `--prepared` com pasta inexistente, sem `prepared.json`, com
+`prepared.json` ilegível ou sem `forms.csv` para do mesmo modo, antes de
+gravar: a mensagem diz o arquivo e sugere rodar o `run_prepare.py`, e nem a
+pasta nem o `lda/` são criados. `--prepared` que aponta para um arquivo para
+com a mensagem de que o caminho não é uma pasta. Dicionário ou corpus de origem
+que sumiram também param antes de criar o `lda/`.
 
 ## Segmentação em UCEs (Parte 1)
 

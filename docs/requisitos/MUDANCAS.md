@@ -4,7 +4,7 @@ Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.m
 
 ## v1.20, 2026-12-16
 Origem: pendência do Bloco 2 (`_estado/relatorios/bloco2.md`): `run_lda.py --prepared` com pasta inválida saía com traceback e criava a pasta e o `lda/`.
-Criados: nenhum. Alterados: RNF-08 (pasta do `--prepared` da LDA inexistente, sem `prepared.json` ou sem `forms.csv` para com "ERRO: ..." e código 2, antes de gravar). Substituídos: nenhum.
+Criados: nenhum. Alterados: RNF-08 (pasta do `--prepared` da LDA inexistente, que não é pasta, sem `prepared.json`, com `prepared.json` ilegível ou sem `forms.csv` para com "ERRO: ..." e código 2, antes de gravar). Substituídos: nenhum.
 Impacto: nenhum resultado de análise muda. Com pasta válida a LDA grava as mesmas saídas, e o `run_all.py` não muda.
 
 ## v1.19, 2026-12-15
