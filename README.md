@@ -669,8 +669,9 @@ oficial usa corte 2 (`lim = 2`), e o pipeline segue com 3,84. A tabela
 "Palavras características" do `report.html` mostra primeiro as linhas `+` e
 depois as `-`, cada grupo na ordem do CSV, até 60 linhas. O rótulo, o
 dendrograma, os segmentos típicos e o Jaccard da saturação usam só as de sinal
-`+`. O aviso de χ² frágil do `comparison.json` conta as formas de sinal `+` e
-`-` presentes na classe, e deixa fora as de `n_classe` 0.
+`+`. O aviso de χ² frágil, que sai no console, no `comparison.json` e no
+`report.html`, conta as formas de sinal `+` e `-` presentes na classe, e
+deixa fora as de `n_classe` 0.
 
 ## Índices de associação da similitude (Parte 4)
 
@@ -1950,9 +1951,10 @@ casos aparecem como pulados.
   pelo lema (Parte 1)"). Antes, cada forma tinha o estado da própria classe.
 - AFC: % de inércia sobre a inércia total (não sobre eixos truncados).
 - Formas características por qui-quadrado sem correção de Yates (convenção
-  IRaMuTeQ), limiar 3,84, com o antiperfil (sinal `-`) junto do perfil. Dentro da CHD, a eliminação das formas sub-representadas
-  da linhagem mantém o limiar adaptativo e o Yates do `CHD.R`, porque deles depende
-  a partição.
+  IRaMuTeQ), limiar 3,84, com o antiperfil (sinal `-`) junto do perfil.
+  Dentro da CHD, a eliminação das formas sub-representadas da linhagem
+  mantém o limiar adaptativo e o Yates do `CHD.R`, porque deles depende a
+  partição.
 - Similitude: célula `d = nrow` (UCEs), como no caminho que o IRaMuTeQ executa
   (o trecho do `simi.R` com `ncol` é código morto), e matriz binarizada.
 - Similitude: o -Inf de um índice vira 0 também quando não há Inf, caso em
