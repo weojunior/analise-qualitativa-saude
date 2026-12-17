@@ -2,6 +2,12 @@
 
 Todas as mudanças da versão estão neste arquivo. O formato segue o Keep a Changelog, em português, e as versões seguem o versionamento semântico. O detalhe de cada requisito, com origem e impacto, está em `docs/requisitos/MUDANCAS.md`.
 
+## [Não lançado]
+
+### Acrescentado
+
+- Pseudonimização dos nomes de arquivo (RN-45, pedido do Dr. Wilson de 17/12/2026): `--pseudonimizar` e `--chave CAMINHO` no `run_prepare.py`, no `run_all.py` e no caderno (`AQS_NB_PSEUDONIMIZAR` e `AQS_NB_CHAVE`). Com a opção, cada documento vira `E01`, `E02`... pela ordem natural do nome, membro de .zip vira `<código>_01` e linha de planilha vira `<código>_lin0001` em todas as saídas, inclusive nos manifestos e no `prepared.json`. A tabela de reidentificação vai para a chave, recusada dentro da saída, do corpus ou de repositório Git. A opção não muda o texto do corpus. Sem ela, as saídas ficam com os mesmos bytes, e com ela os números das análises não mudam.
+
 ## [1.0.0] - 2026-12-17
 
 Primeira versão numerada. Reúne os Blocos 0 a 6 da especificação (`docs/SPEC_v1.0.0.md`) e os PRs fora de bloco #70, #71, #73, #74 e #78. A seção "Mudanças de resultado" lista o que altera números ou arquivos que já existiam. A seção "Acrescentado" lista o que é novo e não altera nenhuma saída existente. Os números citados são do `corpus_synth` e do corpus do estudo da CSP, e nenhum texto de corpus consta neste arquivo.
