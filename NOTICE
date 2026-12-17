@@ -84,5 +84,119 @@ copiado: a contagem por motivo da cascata do pré-processamento, os sinônimos,
 as expressões e o formato do arquivo são próprios, e os arquivos de contextos
 com trechos do texto do 1.20.1 não são reproduzidos.
 
+Resumo extrativo por classe
+O labiialex_pipeline/resumo.py reescreve a ideia de
+src/analysis/extractive_summary.py do labiia_lex 1.20.1 (Prof. Rafael
+Cardoso Sampaio e equipe, GNU GPL v3): PageRank sobre a similaridade de Dice
+entre frases, somado à sobreposição com os termos do alvo. O código não é
+copiado: o tema pela classe da CHD, o PageRank sobre as frases da classe, os
+lemas de cada frase, o desempate e o formato da saída são próprios.
+
+Conceitos com dicionário manual
+O labiialex_pipeline/conceitos.py reescreve a ideia do modo manual de
+src/analysis/cca_analysis.py do labiia_lex 1.20.1 (Prof. Rafael Cardoso
+Sampaio e equipe, GNU GPL v3): dicionário de palavra para conceito, janela
+deslizante dentro do segmento e +1 para cada par de conceitos da janela. O
+código não é copiado: a resolução do termo pelo lema e pelos sinônimos do
+estudo, a janela sobre os lemas ativos da UCE, a UCE menor que a janela
+contada como uma janela (no 1.20.1 ela não tem janela), a ordem e o formato
+das saídas são próprios. O modo automático de sugestão de conceitos do 1.20.1 não é
+reproduzido.
+
+Keyness de dois grupos
+O labiialex_pipeline/keyness.py reescreve a ideia de
+src/analysis/keyness_extra.py e de
+src/visualization/r_integration/r_scripts/keyness_quanteda.R do labiia_lex
+1.20.1 (Prof. Rafael Cardoso Sampaio e equipe, GNU GPL v3): um alvo contra o
+resto, com G2 ou qui-quadrado com sinal, pelo textstat_keyness. As fórmulas
+(sinal, Yates condicional, Williams, epsilon do logaritmo do G2 e p-valor)
+foram reescritas em Python a partir da leitura de R/textstat_keyness.R e
+src/keyness.cpp do pacote quanteda.textstats (Kenneth Benoit e outros,
+GNU GPL v3), para dar o mesmo resultado que a versão 0.97.2. O código não é
+copiado de nenhum dos dois: a contagem pelos lemas ativos da preparação, o
+alvo por classe da CHD ou por variável, a recusa do Williams no qui-quadrado,
+a ordem e o formato das saídas são próprios. O R, o quanteda e o
+quanteda.textstats só geram o fixture de conferência (r/keyness_reference.R)
+e não são chamados pelo pipeline.
+
+PPMI dos pares de formas
+O labiialex_pipeline/ppmi.py reescreve a ideia de
+src/analysis/association_metrics.py do labiia_lex 1.20.1 (Prof. Rafael
+Cardoso Sampaio e equipe, GNU GPL v3): coocorrência por UCE com a diagonal
+zerada e PPMI com suavização do contexto (alpha 0,75), com corte por
+coocorrência mínima e os 200 primeiros pares. O código não é copiado: a
+orientação do par por ponto de código depois da NFC, o desempate pelas
+formas, a conferência das opções e da matriz, a ordem e o formato das saídas
+são próprios. A coocorrência é conferida contra a fcm do pacote R quanteda
+(Kenneth Benoit e outros, GNU GPL v3), versão 4.4, que só gera o fixture de
+conferência (r/ppmi_reference.R) e não é chamada pelo pipeline.
+
+Mapa entre tópicos da LDA
+O labiialex_pipeline/lda_mapa.py reescreve a ideia de
+src/analysis/lda_intertopic.py do labiia_lex 1.20.1 (Prof. Rafael Cardoso
+Sampaio e equipe, GNU GPL v3), que segue o mapa entre tópicos do LDAvis
+(Carson Sievert e Kenneth Shirley, 2014): divergência de Jensen-Shannon entre
+as linhas de phi com corte em 1e-12, PCoA em 2 dimensões pela dupla
+centralização do quadrado das distâncias, sinal fixado pelo maior valor
+absoluto e tamanho do tópico por theta vezes o tamanho do documento. As
+frases representativas por tópico seguem a ideia de
+src/analysis/lda_analysis.py (linhas 367 a 373) da mesma versão, com o
+resumo extrativo do labiialex_pipeline/resumo.py. O código não é copiado: a
+leitura e a conferência do phi e do theta, o limiar do autovalor, o caso de
+dois tópicos, o rótulo pelo peso em phi, as candidatas pelo tópico dominante,
+a ordem e o formato das saídas são próprios, e a página HTML interativa fica
+fora. O R base (stats::cmdscale) só gera o fixture de conferência
+(r/mapa_topicos_reference.R) e não é chamado pelo pipeline.
+
+Mapa temático
+O labiialex_pipeline/mapa_tematico.py reescreve a ideia de
+src/analysis/thematic_map_analysis.py do labiia_lex 1.20.1 (Prof. Rafael
+Cardoso Sampaio e equipe, GNU GPL v3): rede de coocorrência pelo índice de
+equivalência, com coocorrência mínima 2 e as 400 arestas de maior índice,
+comunidades pelo Louvain do networkx com resolução 0,5 e semente 42, e as
+medidas de centralidade (10 x a soma das arestas externas) e densidade
+(100 x a soma das arestas internas / formas), com os fatores e a divisão
+dessa implementação. O diagrama estratégico, com as duas medidas e os
+quatro quadrantes, vem de Callon, Courtial e Laville (1991). O código não
+é copiado: a
+escolha das formas, a ordem de inserção no grafo, a numeração das
+comunidades, a comunidade de 1 forma fora do diagrama, o quadrante pela
+mediana, a ordem e o formato das saídas são próprios, e as frases, os
+documentos e as categorias do 1.20.1 ficam fora. O R base só gera o fixture
+de conferência (r/mapa_tematico_reference.R) e não é chamado pelo pipeline.
+
+KWIC com expressão regular
+O modo regex do labiialex_pipeline/kwic.py reescreve a ideia de
+src/analysis/kwic_engine.py do labiia_lex 1.20.1 (linhas 201 a 296, Prof.
+Rafael Cardoso Sampaio e equipe, GNU GPL v3): a expressão regular testada
+contra o token inteiro, sem diferença de maiúsculas. O código não é copiado:
+o casamento por fullmatch com a forma que o modo exato compara, com as
+expressões do estudo fundidas, a normalização da expressão, a recusa da
+expressão que casa com a cadeia vazia, o casamento uma vez por forma
+distinta, o nome do arquivo com hash e o console sem contexto são próprios.
+
+Nuvem por classe
+O labiialex_pipeline/nuvem_classes.py e o run_extras.py --what nuvem_classes
+reescrevem a ideia da nuvem de palavras do perfil de cada classe da CHD, do
+ClusterCloud de textwordcloud.py do IRaMuTeQ 0.8a7 (linhas 102 a 132,
+Pierre Ratinaud, GNU GPL), com o tamanho pelo qui-quadrado ou pela
+frequência, e de src/analysis/wordcloud.py do labiia_lex 1.20.1 (linhas 462
+a 575, Prof. Rafael Cardoso Sampaio e equipe, GNU GPL v3), com 100 formas
+por classe. O código não é copiado: só as formas de sinal + (o 1.20.1 usa o
+valor absoluto do qui-quadrado), o filtro do rótulo, a ordem e o empate, o
+desenho pelo pacote Python wordcloud com os parâmetros da nuvem global, o
+fundo na cor da classe e o formato das saídas são próprios.
+
+Árvore de palavras dos dois lados
+O --direction both do run_extras.py --what wordtree e o word_tree_both de
+labiialex_pipeline/extras.py reescrevem a ideia de
+src/analysis/word_tree_extra.py do labiia_lex 1.20.1 (linhas 43 a 479, Prof.
+Rafael Cardoso Sampaio e equipe, GNU GPL v3): caminhos para a esquerda e para
+a direita da mesma raiz, com o lado de cada aresta. O código não é copiado:
+as duas árvores do word_tree de um lado, o caminho do pai a partir da
+consulta, a ordem das arestas pela do TXT, o TXT com as duas árvores e o
+console sem ramo são próprios, e o desenho em colunas, a poda por frequência
+e o limite de ramos do 1.20.1 ficam fora.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

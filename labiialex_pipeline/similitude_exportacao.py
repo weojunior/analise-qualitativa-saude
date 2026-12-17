@@ -1,4 +1,4 @@
-"""Exportação do grafo da similitude em Pajek e GraphML (RN-24).
+"""Exportação do grafo da similitude em Pajek e GraphML (RN-24), e em GEXF.
 
 Os dois arquivos levam o mesmo grafo e os mesmos atributos do GEXF: a forma, a
 frequência, a comunidade (só quando há comunidades) e o peso da aresta. Diferem
@@ -18,6 +18,11 @@ conferido pelo ``r/simi_exportacao_reference.R``:
   ``weight``, o único que o igraph reconhece como peso sem configuração.
 
 Os pesos vão com o ``repr`` do Python, que volta ao mesmo ``double`` na leitura.
+
+O ``texto_gexf`` escreve o mesmo grafo em GEXF 1.2, também à mão e sem
+posição de layout, para quem não desenha a rede (a rede de conceitos do
+``run_extras.py --what conceitos``). O ``simi_graph.gexf`` da similitude
+continua saindo do networkx, com as posições do PNG.
 """
 
 from __future__ import annotations
@@ -50,6 +55,19 @@ GRAPHML_ATRIBUTOS_NO = (("label", "string"), ("forma", "string"),
 GRAPHML_ATRIBUTO_COMUNIDADE = ("comunidade", "long")
 #: Nome do peso da aresta: o igraph e o networkx o leem como peso.
 ATRIBUTO_PESO = "weight"
+#: Cabeçalho do GEXF 1.2, o mesmo que o networkx grava, e o criador no <meta>.
+GEXF_CABECALHO = (
+    "<?xml version='1.0' encoding='utf-8'?>\n"
+    '<gexf xmlns="http://www.gexf.net/1.2draft" '
+    'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+    'xsi:schemaLocation="http://www.gexf.net/1.2draft '
+    'http://www.gexf.net/1.2draft/gexf.xsd" version="1.2">'
+)
+GEXF_CRIADOR = "labiialex_pipeline"
+#: Atributos de vértice do GEXF além do rótulo, que é nativo do formato.
+GEXF_ATRIBUTOS_NO = (("forma", "string"), ("frequencia", "long"))
+#: Aspas escapadas nos valores de atributo do XML.
+ENTIDADES_DE_ATRIBUTO = {'"': "&quot;"}
 
 
 @dataclass(frozen=True)
@@ -125,6 +143,53 @@ def texto_graphml(grafo: GrafoExportado) -> str:
     return "\n".join(linhas) + "\n"
 
 
+def texto_gexf(grafo: GrafoExportado) -> str:
+    """Texto do arquivo GEXF 1.2, com quebra de linha ``\\n``.
+
+    O rótulo do nó é a forma. Os atributos são a forma, a frequência e, quando
+    há comunidades, a comunidade, e o peso fica no atributo ``weight`` da
+    aresta, que o Gephi e o networkx leem. Sem data e sem posição de layout:
+    o texto só muda com o grafo.
+
+    Args:
+        grafo: grafo a exportar.
+
+    Returns:
+        O conteúdo do GEXF, com os nós identificados pela posição (0 em
+        diante) e as arestas na ordem do grafo.
+    """
+    atributos = list(GEXF_ATRIBUTOS_NO)
+    if grafo.comunidades is not None:
+        atributos.append(GRAPHML_ATRIBUTO_COMUNIDADE)
+    linhas = [GEXF_CABECALHO,
+              f"  <meta>\n    <creator>{GEXF_CRIADOR}</creator>\n  </meta>",
+              '  <graph defaultedgetype="undirected" mode="static">',
+              '    <attributes class="node" mode="static">']
+    linhas.extend(f'      <attribute id="{k}" title="{nome}" type="{tipo}" />'
+                  for k, (nome, tipo) in enumerate(atributos))
+    linhas.append("    </attributes>")
+    linhas.append("    <nodes>")
+    for k, forma in enumerate(grafo.formas):
+        valores = [forma, str(int(grafo.frequencias[k]))]
+        if grafo.comunidades is not None:
+            valores.append(str(int(grafo.comunidades[k])))
+        linhas.append(f'      <node id="{k}" label="{_atributo(forma)}">')
+        linhas.append("        <attvalues>")
+        linhas.extend(f'          <attvalue for="{j}" value="{_atributo(v)}" />'
+                      for j, v in enumerate(valores))
+        linhas.append("        </attvalues>")
+        linhas.append("      </node>")
+    linhas.append("    </nodes>")
+    linhas.append("    <edges>")
+    linhas.extend(f'      <edge id="{k}" source="{i}" target="{j}" '
+                  f'weight="{_peso(w)}" />'
+                  for k, (i, j, w) in enumerate(grafo.arestas))
+    linhas.append("    </edges>")
+    linhas.append("  </graph>")
+    linhas.append("</gexf>")
+    return "\n".join(linhas) + "\n"
+
+
 def gravar_exportacoes(grafo: GrafoExportado, pasta: Path) -> None:
     """Grava o ``simi_graph.net`` e o ``simi_graph.graphml`` em UTF-8.
 
@@ -152,6 +217,11 @@ def _validar_rotulo_pajek(forma: str) -> None:
         raise SimilitudeError(
             f"a forma {forma!r} tem aspas ou quebra de linha, que o rótulo do "
             "Pajek não aceita")
+
+
+def _atributo(valor: str) -> str:
+    """Valor escapado para ficar entre aspas num atributo do XML."""
+    return escape(valor, ENTIDADES_DE_ATRIBUTO)
 
 
 def _peso(valor: float) -> str:
