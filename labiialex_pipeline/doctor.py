@@ -1018,7 +1018,8 @@ def check_output(facts: OutputFacts | None) -> list[Check]:
             "kwic/kwic_*.csv, extras/corpus_colorido.html, "
             "extras/resumo_classes.csv, extras/mapa_topicos_frases.csv e "
             "extras/wordtree_*) ou dado derivado dele (embeddings/vetores.npy, "
-            "dos tópicos por embeddings) e o git passaria a vê-los.",
+            "dos tópicos por embeddings, e explorador/explorador.html, com as "
+            "formas do corpus) e o git passaria a vê-los.",
             facts.git_detail,
         ))
     else:
