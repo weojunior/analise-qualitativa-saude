@@ -8,6 +8,7 @@ variável roda sempre e pula a variável com menos de 3 modalidades.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -606,6 +607,35 @@ def test_main_with_variable_all_missing_does_not_call_r(
     assert not list((tmp_path / "afc_spec").glob("*tema*"))
 
 
+#: Textos que o read_csv do pandas lê como NA por padrão, como o run_chd.py lê
+#: o uce_meta.csv e o run_afc_spec.py lê o chd_classes.csv.
+PANDAS_NA_LITERALS = ["NA", "N/A", "null", "None", "nan", "NULL", "n/a", "#N/A"]
+
+
+@pytest.mark.parametrize("literal", PANDAS_NA_LITERALS)
+def test_main_with_pandas_na_literal_counts_as_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, literal: str,
+) -> None:
+    """RN-05 modalidade escrita como NA do pandas ("NA", "null") é sem valor."""
+    # Arrange: o literal chega ao chd_classes.csv como texto
+    _write_prepared(tmp_path, classes=[1, 1, 1, 1],
+                    temas=["alimentacao", "sintomas", "familia", literal])
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+    monkeypatch.setattr(sys, "argv",
+                        ["run_afc_spec.py", "--prepared", str(tmp_path)])
+
+    # Act
+    run_afc_spec.main()
+
+    # Assert
+    out_dir = tmp_path / "afc_spec"
+    cmp = json.loads((out_dir / "afc_spec_comparison.json").read_text(encoding="utf-8"))
+    coords = pd.read_csv(out_dir / "afc_var_tema_coords_modalidades.csv",
+                         sep=";", index_col=0, keep_default_na=False)
+    assert cmp["uces_sem_valor"] == {"tema": 1}
+    assert sorted(coords.index) == ["alimentacao", "familia", "sintomas"]
+
+
 def test_spec_skip_reason_with_one_modality_returns_reason() -> None:
     """RN-05 com uma modalidade só, as especificidades não rodam."""
     # Act
@@ -688,3 +718,121 @@ def test_main_with_two_modalities_says_variable_stays_in_specificities(
     assert ("pulada em tema: a variável tem 2 modalidades, e a AFC por variável "
             "precisa de pelo menos 3. A variável fica só nas especificidades."
             ) in capsys.readouterr().out
+
+
+def test_main_with_variable_all_missing_prints_skip_lines(
+    all_missing_prepared: list[str], capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 variável toda ausente: uma linha por análise, sem citar a outra."""
+    # Act
+    run_afc_spec.main()
+
+    # Assert
+    out = capsys.readouterr().out
+    assert ">>> AVISO: 4 de 4 UCEs sem valor em tema" in out
+    assert (">>> Especificidades puladas em tema: "
+            "nenhuma UCE tem valor na variável.\n") in out
+    assert (">>> AFC por variável pulada em tema: "
+            "nenhuma UCE tem valor na variável.\n") in out
+
+
+#: Estudo com uma forma ("isolada") que só ocorre nas UCEs sem valor.
+ISOLATED_FORMS = [*MISSING_FORMS, "isolada"]
+ISOLATED_DTM_ROWS = [[*row, 0] for row in MISSING_DTM_ROWS[:WITH_VALUE_ROWS]]
+ISOLATED_DTM_ROWS += [[*row, 1] for row in MISSING_DTM_ROWS[WITH_VALUE_ROWS:]]
+
+
+def test_do_specificities_with_form_only_in_excluded_uces_writes_zero_row(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 forma só de UCE sem valor: linha zerada na tabela e nenhum escore."""
+    # Arrange
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r)
+    dtm = np.array(ISOLATED_DTM_ROWS, dtype=np.int8)
+    meta = pd.DataFrame({"tema": MISSING_TEMAS})
+
+    # Act
+    run_afc_spec.do_specificities(dtm, ISOLATED_FORMS, meta, ["tema"], tmp_path)
+
+    # Assert
+    table = pd.read_csv(tmp_path / "_spec_table_tema.csv", sep=";", index_col=0)
+    specs = pd.read_csv(tmp_path / "specificities_tema.csv", sep=";")
+    assert table.loc["isolada"].tolist() == [0, 0, 0]
+    assert "isolada" not in set(specs["form"])
+
+
+def test_do_afc_by_variable_with_form_only_in_excluded_uces_drops_form(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 forma só de UCE sem valor fica fora da AFC por variável."""
+    # Arrange
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+    dtm = np.array(ISOLATED_DTM_ROWS, dtype=np.int8)
+    meta = pd.DataFrame({"tema": MISSING_TEMAS})
+
+    # Act
+    run_afc_spec.do_afc_by_variable(dtm, ISOLATED_FORMS, meta, ["tema"], tmp_path)
+
+    # Assert
+    coords = pd.read_csv(tmp_path / "afc_var_tema_coords_forms.csv",
+                         sep=";", index_col=0)
+    table = pd.read_csv(tmp_path / "_afc_var_tema_table.csv", sep=";", index_col=0)
+    assert "isolada" not in coords.index
+    assert "isolada" not in table.index
+
+
+#: Variável de ambiente que transforma o pulo por falta do R em falha, a mesma
+#: do tests/test_r_reference.py.
+REQUIRE_R_ENV = "AQS_EXIGIR_R"
+#: Estudo maior para o cruzamento com o R: 3 modalidades de 10 UCEs, cada uma
+#: com a sua forma marcada, 6 UCEs sem valor e uma forma só nelas.
+R_MODALITIES = ["alimentacao", "familia", "sintomas"]
+R_UCES_PER_MODALITY = 10
+R_MISSING_UCES = 6
+
+
+@pytest.fixture(scope="module")
+def r_available() -> None:
+    """Pula sem R, ca ou textometry, ou falha quando ``AQS_EXIGIR_R=1``."""
+    from labiialex_pipeline import preflight
+    reason = preflight.missing_r_reason(preflight.query_r())
+    if not reason:
+        return
+    reason = f"R, ca ou textometry indisponível: {reason}"
+    if os.environ.get(REQUIRE_R_ENV) == "1":
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
+def _study_for_r() -> tuple[np.ndarray, list[str], pd.DataFrame]:
+    """Monta o estudo do cruzamento com o R, sem sorteio."""
+    forms = [f"marca_{m}" for m in R_MODALITIES] + ["comum", "rara", "isolada"]
+    rows, temas = [], []
+    for j, modality in enumerate(R_MODALITIES):
+        for i in range(R_UCES_PER_MODALITY):
+            marks = [1 if (k == j) == (i < 9) else 0 for k in range(3)]
+            rows.append([*marks, 1, 1 if i % 4 == j else 0, 0])
+            temas.append(modality)
+    for i in range(R_MISSING_UCES):
+        rows.append([1, 0, 0, 1, 0, 1])
+        temas.append("" if i % 2 else "NA")
+    return np.array(rows, dtype=np.int8), forms, pd.DataFrame({"tema": temas})
+
+
+def test_missing_value_python_matches_r(
+    r_available: None, tmp_path: Path,
+) -> None:
+    """RN-04 RN-05 com UCE sem valor, especificidades e AFC batem com o R."""
+    # Arrange: a leitura do main() transforma "NA" em NaN
+    dtm, forms, meta = _study_for_r()
+    meta["tema"] = meta["tema"].replace("NA", np.nan)
+
+    # Act
+    spec_cmp = run_afc_spec.do_specificities(dtm, forms, meta, ["tema"], tmp_path)
+    afc_cmp = run_afc_spec.do_afc_by_variable(dtm, forms, meta, ["tema"], tmp_path)
+
+    # Assert
+    assert spec_cmp["tema"]["n_compared"] >= 3
+    assert spec_cmp["tema"]["pearson_py_vs_r"] == pytest.approx(1.0, abs=1e-3)
+    assert spec_cmp["tema"]["sign_agreement"] == 1.0
+    assert afc_cmp["tema"]["max_abs_diff_inertia_pct"] <= 0.01
