@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import random
 import types
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -67,6 +68,13 @@ SEUIL_IGNORED_WARNING = (
 )
 #: Casas decimais do maior valor do índice no aviso do limiar.
 SEUIL_WARNING_DECIMALS = 4
+
+#: Normalização da forma no desempate do ``--top``, a mesma do mapa de calor
+#: (``extras.HEATMAP_SORT_FORM``).
+TOP_SORT_FORM: str = "NFC"
+#: Erro de formas e frequências de tamanhos diferentes no ``--top``.
+TOP_LENGTH_ERROR = ("o --top recebeu {forms} formas e {frequency} frequências; "
+                    "as duas listas seguem as colunas da matriz")
 
 #: Reinícios do Louvain; fica a partição de maior modularidade entre eles.
 LOUVAIN_RESTARTS = 20
@@ -198,7 +206,9 @@ def cooccurrence_matrix(binary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return cooc, frequency
 
 
-def top_form_indices(frequency: np.ndarray, top: int) -> np.ndarray:
+def top_form_indices(
+    frequency: np.ndarray, forms: list[str], top: int
+) -> np.ndarray:
     """Formas do ``--top``: as mais frequentes, como antes do B3-2.
 
     Usa o ``argsort`` padrão do numpy (não estável), invertido, como o
@@ -210,14 +220,22 @@ def top_form_indices(frequency: np.ndarray, top: int) -> np.ndarray:
 
     Args:
         frequency: número de UCEs de cada forma, na ordem das colunas.
+        forms: forma de cada coluna, na mesma ordem.
         top: número máximo de formas.
 
     Returns:
         Índices das formas escolhidas, em ordem crescente.
+
+    Raises:
+        SimilitudeError: formas e frequências de tamanhos diferentes.
     """
     frequency = np.asarray(frequency)
-    order = np.argsort(frequency)[::-1][: min(top, len(frequency))]
-    return np.sort(order)
+    if len(forms) != len(frequency):
+        raise SimilitudeError(TOP_LENGTH_ERROR.format(
+            forms=len(forms), frequency=len(frequency)))
+    order = sorted(range(len(frequency)), key=lambda k: (
+        -frequency[k], unicodedata.normalize(TOP_SORT_FORM, forms[k])))
+    return np.sort(np.array(order[:top], dtype=int))
 
 
 def association_matrix(

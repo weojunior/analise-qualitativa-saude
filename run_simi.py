@@ -569,7 +569,7 @@ def _executar(args: argparse.Namespace) -> int:
     values, forms = load_dtm(prepared / "dtm.csv")
     n_uce = values.shape[0]
     freq_all = (values > 0).sum(axis=0)
-    keep = top_form_indices(freq_all, args.top)
+    keep = top_form_indices(freq_all, forms, args.top)
     sub = values[:, keep]
     sub_forms = [forms[i] for i in keep]
     if args.palavra is not None:
