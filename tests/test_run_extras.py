@@ -5845,3 +5845,22 @@ def test_main_wordtree_one_side_without_occurrence_writes_the_root_with_zero(
     assert "ERRO" not in saida.err
     assert (preparada / "extras"
             / f"manifesto_extras_wordtree_sonda_{direcao}.json").exists()
+
+
+def test_main_wordtree_both_puts_the_search_form_of_the_query_in_the_parent(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-39 O pai traz a consulta em minúsculas, e o TXT a consulta digitada."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["azul sonda verde"])
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "Sonda", "both")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    linhas = _ler_tabela(extras_dir / "wordtree_Sonda_both.csv")
+    txt = (extras_dir / "wordtree_Sonda_both.txt").read_text(encoding="utf-8")
+    assert code == 0
+    assert {linha["pai"] for linha in linhas} == {"sonda"}
+    assert txt.split("\n").count("[Sonda] (1)") == 2

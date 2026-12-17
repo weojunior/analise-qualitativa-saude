@@ -20,6 +20,7 @@ from labiialex_pipeline.extras import (
     word_tree,
     word_tree_both,
     word_tree_both_edges,
+    word_tree_query_form,
     yake_keyphrases,
 )
 from labiialex_pipeline.lexique import Lexique
@@ -405,7 +406,7 @@ def test_word_tree_both_edges_list_side_depth_parent_path_child_and_count(
     trees = word_tree_both(ucis, processor, "filho", depth=2)
 
     # Act
-    edges = word_tree_both_edges(trees)
+    edges = word_tree_both_edges(trees, "filho")
 
     # Assert
     assert edges == [
@@ -428,7 +429,7 @@ def test_tied_branches_keep_the_order_of_first_occurrence_in_txt_and_edges() -> 
 
     # Act
     lines = render_word_tree_both(trees)
-    edges = word_tree_both_edges(trees)
+    edges = word_tree_both_edges(trees, "sonda")
 
     # Assert
     direita = lines[lines.index(WORD_TREE_BOTH_HEADERS["direita"]) + 1:]
@@ -446,7 +447,7 @@ def test_word_tree_both_edges_follow_the_txt_line_by_line() -> None:
 
     # Act
     lines = render_word_tree_both(trees)
-    edges = word_tree_both_edges(trees)
+    edges = word_tree_both_edges(trees, "x")
 
     # Assert: cada linha da árvore, fora a raiz, é uma aresta, na mesma ordem
     ramos = [linha.strip() for linha in lines
@@ -464,7 +465,8 @@ def test_word_tree_both_does_not_cross_the_border_of_the_document() -> None:
     pre = Preprocessor(Lexique({}, {}, {}))
 
     # Act
-    edges = word_tree_both_edges(word_tree_both(ucis, pre, "sonda", depth=2))
+    edges = word_tree_both_edges(
+        word_tree_both(ucis, pre, "sonda", depth=2), "sonda")
 
     # Assert
     assert edges == [
@@ -484,14 +486,16 @@ def test_word_tree_both_keeps_the_merged_expression_as_one_token() -> None:
 
     # Act
     raiz = word_tree_both_edges(
-        word_tree_both(ucis, processor, "plano de saúde", depth=2))
-    ramo = word_tree_both_edges(word_tree_both(ucis, processor, "cobre", depth=2))
+        word_tree_both(ucis, processor, "plano de saúde", depth=2),
+        word_tree_query_form(processor, "plano de saúde"))
+    ramo = word_tree_both_edges(
+        word_tree_both(ucis, processor, "cobre", depth=2), "cobre")
 
     # Assert
     assert raiz == [
-        ("esquerda", 1, "plano de saúde", "o", 1),
-        ("direita", 1, "plano de saúde", "cobre", 1),
-        ("direita", 2, "plano de saúde cobre", "o", 1),
+        ("esquerda", 1, "plano_de_saúde", "o", 1),
+        ("direita", 1, "plano_de_saúde", "cobre", 1),
+        ("direita", 2, "plano_de_saúde cobre", "o", 1),
     ]
     assert ramo[:2] == [
         ("esquerda", 1, "cobre", "plano_de_saúde", 1),
@@ -508,4 +512,28 @@ def test_word_tree_both_without_occurrence_gives_two_empty_trees(
 
     # Assert
     assert [(t.count, t.children) for t in trees.values()] == [(0, {}), (0, {})]
-    assert word_tree_both_edges(trees) == []
+    assert word_tree_both_edges(trees, "sonda") == []
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [("plano de saúde", "plano_de_saúde"), ("Plano_de_Saúde", "plano_de_saúde"),
+     (unicodedata.normalize("NFD", "Remédio"), "remédio"), ("ﬁlho", "filho")],
+    ids=["expressao-com-espacos", "expressao-com-sublinhado", "nfd", "ligadura"],
+)
+def test_word_tree_query_form_gives_the_merged_token_of_the_query(
+    query: str, expected: str,
+) -> None:
+    """RN-39 A raiz do caminho no CSV é a forma de busca, sem espaço."""
+    # Arrange
+    config = PreprocessConfig(
+        user_expressions={("plano", "de", "saúde"): "plano_de_saúde"},
+    )
+    processor = Preprocessor(Lexique(dict(FORMS), dict(KEYS), {}), config)
+
+    # Act
+    forma = word_tree_query_form(processor, query)
+
+    # Assert
+    assert forma == expected
+    assert unicodedata.is_normalized("NFC", forma)

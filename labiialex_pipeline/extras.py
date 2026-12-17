@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .corpus import Uce, text_tokens
+from .corpus import Uce, Uci, text_tokens
 from .lexique import Lexique
 from .preprocess import Preprocessor
 
@@ -125,8 +125,13 @@ def word_tree(
 def _children_in_order(node: WordTreeNode) -> list[WordTreeNode]:
     """Filhos do nó na ordem do TXT e do CSV.
 
-    Contagem decrescente. No empate, vale a ordem de inserção, a da primeira
-    ocorrência do ramo no corpus (ordem estável do ``sorted``).
+    Args:
+        node: Nó da árvore.
+
+    Returns:
+        Os filhos em contagem decrescente. No empate, vale a ordem de
+        inserção, a da primeira ocorrência do ramo no corpus (ordem estável
+        do ``sorted``).
     """
     return sorted(node.children.values(), key=lambda c: c.count, reverse=True)
 
@@ -142,8 +147,25 @@ def render_word_tree(node: WordTreeNode, indent: int = 0) -> list[str]:
     return lines
 
 
+def word_tree_query_form(processor: "Preprocessor | Lexique", query: str) -> str:
+    """Forma de busca da consulta, a raiz do caminho no CSV do ``both``.
+
+    Args:
+        processor: Léxico ou pré-processador com as expressões do estudo.
+        query: Consulta como veio da linha de comando.
+
+    Returns:
+        A consulta em NFKC (cuja saída está em NFC) e em minúsculas, com a
+        expressão fundida (``plano de saúde`` vira ``plano_de_saúde``), como
+        o ``word_tree`` a compara com os tokens.
+    """
+    pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
+    return pre.query_form(unicodedata.normalize(WORD_TREE_QUERY_FORM, query))
+
+
 def word_tree_both(
-    ucis, processor: "Preprocessor | Lexique", query: str, depth: int = 2,
+    ucis: list[Uci], processor: "Preprocessor | Lexique", query: str,
+    depth: int = 2,
 ) -> dict[str, WordTreeNode]:
     """As árvores da esquerda e da direita da mesma consulta.
 
@@ -189,7 +211,16 @@ def render_word_tree_both(trees: dict[str, WordTreeNode]) -> list[str]:
 def _edges_below(
     node: WordTreeNode, path: list[str],
 ) -> list[tuple[int, str, str, int]]:
-    """Arestas abaixo do nó, em pré-ordem, na ordem do ``render_word_tree``."""
+    """Arestas abaixo do nó, em pré-ordem, na ordem do ``render_word_tree``.
+
+    Args:
+        node: Nó de onde as arestas descem.
+        path: Caminho da raiz até o nó, a raiz primeiro.
+
+    Returns:
+        Uma tupla ``(profundidade, pai, filho, contagem)`` por aresta, com o
+        pai unido por espaço.
+    """
     edges: list[tuple[int, str, str, int]] = []
     for child in _children_in_order(node):
         edges.append((len(path), " ".join(path), child.word, child.count))
@@ -198,23 +229,25 @@ def _edges_below(
 
 
 def word_tree_both_edges(
-    trees: dict[str, WordTreeNode],
+    trees: dict[str, WordTreeNode], root: str,
 ) -> list[tuple[str, int, str, str, int]]:
     """Arestas das duas árvores, na ordem das linhas do TXT.
 
     Args:
         trees: Saída do ``word_tree_both``.
+        root: Primeiro elemento do caminho, a forma de busca da consulta
+            (``word_tree_query_form``).
 
     Returns:
         Uma tupla ``(lado, profundidade, pai, filho, contagem)`` por ramo,
-        primeiro os da esquerda. O pai é o caminho da raiz até ele, unido por
-        espaço e a partir da consulta; os tokens do caminho não têm espaço,
-        porque a expressão fundida usa sublinhado.
+        primeiro os da esquerda. O pai é o caminho de ``root`` até o nó de
+        cima, unido por espaço. Nenhum elemento do caminho tem espaço, porque
+        a consulta que acha ramo e os tokens usam sublinhado na expressão.
     """
     return [
         (lado, *edge)
         for lado, _direcao in WORD_TREE_BOTH_SIDES
-        for edge in _edges_below(trees[lado], [trees[lado].word])
+        for edge in _edges_below(trees[lado], [root])
     ]
 
 

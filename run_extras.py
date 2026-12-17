@@ -478,7 +478,15 @@ def _conferir_arvores_dos_dois_lados(
 def _texto_das_arestas(
     arestas: list[tuple[str, int, str, str, int]],
 ) -> str:
-    """CSV das arestas da árvore dos dois lados, com ``;`` e cabeçalho."""
+    """CSV das arestas da árvore dos dois lados.
+
+    Args:
+        arestas: saída do ``extras.word_tree_both_edges``.
+
+    Returns:
+        O texto do CSV, com ``;``, cabeçalho, LF e aspas só quando preciso
+        (``csv.writer``).
+    """
     destino = io.StringIO()
     escritor = csv.writer(destino, delimiter=";", lineterminator="\n")
     escritor.writerow(COLUNAS_DA_ARVORE_DOS_DOIS_LADOS)
@@ -512,7 +520,8 @@ def do_wordtree_both(prepared: Path, out_dir: Path, query: str, depth: int) -> N
     _info, processor, ucis = _load(prepared)
     trees = extras.word_tree_both(ucis, processor, query, depth=depth)
     _conferir_arvores_dos_dois_lados(trees)
-    arestas = extras.word_tree_both_edges(trees)
+    arestas = extras.word_tree_both_edges(
+        trees, extras.word_tree_query_form(processor, query))
     out_dir.mkdir(parents=True, exist_ok=True)
     txt.write_text("\n".join(extras.render_word_tree_both(trees)),
                    encoding="utf-8", newline="\n")
