@@ -12,6 +12,25 @@ entre um motor Python próprio e o código ou pacote R canônico.
   python3 -m venv .venv
   ./.venv/bin/pip install -r requirements.txt
   ```
+- Alternativa para reproduzir a v1.0.0: o `requirements.lock.txt`, com hashes,
+  só rodas, para Linux x86_64 e macOS arm64 em Python 3.12. Ele reproduz o
+  ambiente em que os números da v1.0.0 foram medidos (por exemplo scikit-learn
+  1.9.0, networkx 3.6.1 e numpy 2.4.6), com o `igraph` 1.0.0, o `pytest` e os
+  leitores de `.xlsx` e `.pdf`. `cryptography` e `pillow` entram em versões mais
+  novas que as do ambiente de origem, porque as de lá têm aviso no OSV. O
+  `odfpy` fica fora, porque só existe como código-fonte no PyPI, e sem ele os
+  testes de leitura de `.odt` são pulados. O job `pytest` do CI usa as faixas do
+  `requirements.txt`, com versões mais novas, e o job `lock` instala pelo lock e
+  roda a suíte. Num ambiente novo, use o `python3.12` (com outro Python, como um
+  `python3` mais novo que o 3.12, o pip escolhe outras rodas e o
+  hash falha):
+  ```
+  python3.12 -m venv .venv
+  ./.venv/bin/pip install --require-hashes --only-binary=:all: --no-deps \
+      -r requirements.lock.txt
+  ./.venv/bin/pip check
+  ```
+  O lock substitui o `requirements.txt` e não se instala em cima dele.
 - R 4.4 ou superior, com os 7 pacotes CRAN que os scripts de `r/` carregam:
   ca, textometry, igraph, topicmodels, slam, ldatuning e syuzhet. A referência
   R da CHD usa só o R base. A distância de Labbé roda em Python e não usa o R.
@@ -138,6 +157,16 @@ O `run_all.py` faz as duas conferências sozinho antes de cada estudo (ver
 "Atalho: pipeline completo num comando").
 
 ## Preparação do corpus
+
+> Aviso de anonimização: antes de qualquer análise, o texto do corpus e os
+> nomes dos arquivos precisam estar anonimizados. O nome de cada arquivo entra
+> no `manifesto.json` e nos manifestos das etapas, e o texto aparece no KWIC,
+> na árvore de palavras, no corpus colorido e nas auditorias. Renomeie os
+> arquivos para códigos que não identifiquem ninguém (`E01`, `E02`, ...) e
+> substitua os nomes próprios do texto pelos marcadores `anon...` (ver o passo 0
+> do `ROTEIRO.md`). Guarde a chave entre código e nome real fora da pasta do
+> corpus e fora do Git. Uma opção automática de anonimização fica para uma
+> versão futura. Esta versão não anonimiza nada sozinha.
 
 Coloque seus documentos numa pasta. Formatos aceitos:
 **.txt, .md, .pdf, .docx, .odt** (um arquivo = um documento), **.csv, .xlsx, .tsv**
@@ -3739,6 +3768,8 @@ análise anterior, rode o commit em que ela foi feita.
 ## Documentação
 
 A especificação da versão 1.0.0 está em `docs/SPEC_v1.0.0.md`.
+
+O `CHANGELOG.md` registra o que mudou em cada versão e o `docs/RUNBOOK.md` resume, em uma página, como rodar, publicar e o que fazer diante das falhas conhecidas.
 
 O catálogo de requisitos (versão reduzida), o registro de mudanças e o diagrama de arquitetura estão em `docs/requisitos/`.
 
