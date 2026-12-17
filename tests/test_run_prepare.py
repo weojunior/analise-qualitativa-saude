@@ -16,6 +16,7 @@ import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -27,6 +28,7 @@ import run_prepare
 import run_sentiment
 from labiialex_pipeline import auditoria_preparo, manifesto
 from labiialex_pipeline.errors import ManifestoError, PipelineError
+from labiialex_pipeline.matrix import NOME_DTM_CONTAGENS
 
 FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
 #: Corpus sintético do repositório: 12 documentos e o metadata.csv.
@@ -204,10 +206,39 @@ RODADAS_DA_BASE: dict[str, tuple[str, ...]] = {
 CAMPOS_ESTAVEIS_DO_MANIFESTO: tuple[str, ...] = (
     "avisos", "configuracao", "corpus", "dicionario", "etapa", "parametros",
 )
+#: Saída que a matriz de ocorrências (RN-09, v1.39) acrescenta à base: a chave
+#: do ``outputs`` e o caminho, com a pasta trocada por ``<raiz>``.
+CHAVE_DAS_CONTAGENS: str = "dtm_contagens"
+CAMINHO_DAS_CONTAGENS: str = "<raiz>/saida/dtm_contagens.csv"
+
+
+def _prepared_esperado(prepared_da_base: dict[str, Any]) -> dict[str, Any]:
+    """Monta o ``prepared.json`` esperado a partir do da base.
+
+    A base é anterior ao ``dtm_contagens.csv``. O resto do arquivo não muda.
+
+    Args:
+        prepared_da_base: ``prepared.json`` congelado, com a pasta trocada
+            por ``<raiz>``.
+
+    Returns:
+        Uma cópia com a chave ``dtm_contagens`` no ``outputs``.
+    """
+    saidas = dict(prepared_da_base["outputs"])
+    saidas[CHAVE_DAS_CONTAGENS] = CAMINHO_DAS_CONTAGENS
+    return {**prepared_da_base, "outputs": saidas}
 
 
 def _trocar_raiz(valor: object, raizes: list[str]) -> object:
-    """Troca a pasta temporária por ``<raiz>`` em todo texto do JSON."""
+    """Troca a pasta temporária por ``<raiz>`` em todo texto do JSON.
+
+    Args:
+        valor: valor lido do JSON (texto, lista, dicionário ou escalar).
+        raizes: caminhos da pasta temporária, resolvido ou não.
+
+    Returns:
+        O mesmo valor, com cada caminho trocado por ``<raiz>`` nos textos.
+    """
     if isinstance(valor, str):
         for raiz in raizes:
             valor = valor.replace(raiz, "<raiz>")
@@ -240,12 +271,14 @@ def test_run_prepare_keeps_the_base_outputs_byte_for_byte(
     }
     assert hashes == base["sha256"]
     raizes = [raiz, str(tmp_path)]
-    assert _trocar_raiz(_json(saida / "prepared.json"), raizes) == base["prepared"]
+    assert _trocar_raiz(_json(saida / "prepared.json"), raizes) == (
+        _prepared_esperado(base["prepared"]))
     dados = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
     assert sorted(dados) == base["campos_do_manifesto"]
     assert {c: dados[c] for c in CAMPOS_ESTAVEIS_DO_MANIFESTO} == base["manifesto"]
     assert {p.name for p in saida.iterdir()} == {
-        *base["arquivos"], auditoria_preparo.NOME_ARQUIVO_AUDITORIA}
+        *base["arquivos"], auditoria_preparo.NOME_ARQUIVO_AUDITORIA,
+        NOME_DTM_CONTAGENS}
 
 
 #: Linha que a auditoria acrescenta ao console da base, com a pasta trocada.
@@ -256,11 +289,24 @@ LINHA_DA_AUDITORIA: str = (
 SEPARADOR_DO_LOG: str = "\n--- stderr ---\n"
 
 
+#: Linha do ``outputs`` da base depois da qual entra a das contagens.
+LINHA_DO_DTM_NO_RESUMO: str = '    "dtm": "<raiz>/saida/dtm.csv",'
+#: Linha que a matriz de ocorrências acrescenta ao ``outputs`` do Resumo.
+LINHA_DAS_CONTAGENS: str = (
+    f'    "{CHAVE_DAS_CONTAGENS}": "{CAMINHO_DAS_CONTAGENS}",')
+
+
 def _console_esperado(console_da_base: str) -> str:
-    """Console da base com a linha da auditoria antes da linha vazia do Resumo."""
+    """Console da base com as linhas que a ponta acrescenta.
+
+    A linha da auditoria entra antes da linha vazia do Resumo, e a do
+    ``dtm_contagens`` logo depois da do ``dtm`` no ``outputs``.
+    """
     linhas = console_da_base.split("\n")
     posicao = linhas.index("Resumo:") - 1
-    return "\n".join([*linhas[:posicao], LINHA_DA_AUDITORIA, *linhas[posicao:]])
+    linhas = [*linhas[:posicao], LINHA_DA_AUDITORIA, *linhas[posicao:]]
+    posicao = linhas.index(LINHA_DO_DTM_NO_RESUMO) + 1
+    return "\n".join([*linhas[:posicao], LINHA_DAS_CONTAGENS, *linhas[posicao:]])
 
 
 def _sem_a_raiz(texto: str, tmp_path: Path) -> str:
@@ -556,7 +602,7 @@ def test_run_prepare_grava_os_arquivos_da_preparacao(
     # Assert
     nomes = {p.name for p in saida.iterdir()}
     assert {
-        "dtm.csv", "forms.csv", "uce_meta.csv", "uce_texts.csv",
+        "dtm.csv", NOME_DTM_CONTAGENS, "forms.csv", "uce_meta.csv", "uce_texts.csv",
         "corpus_iramuteq.txt", "prepared.json", "prepared_diagnostics.json",
         "uce_sizes.png", manifesto.NOME_MANIFESTO_PREPARACAO,
     } <= nomes
@@ -576,7 +622,8 @@ def test_run_prepare_grava_o_resumo_no_prepared_json(
     assert info["lang"] == "pt"
     assert info["corpus_dir"] == str((tmp_path / "corpus").resolve())
     assert info["dictionaries"] == str((tmp_path / "dicionario").resolve())
-    assert set(info["outputs"]) == {"dtm", "forms", "uce_meta"}
+    assert set(info["outputs"]) == {"dtm", "dtm_contagens", "forms", "uce_meta"}
+    assert info["outputs"]["dtm_contagens"] == str(saida / NOME_DTM_CONTAGENS)
     assert info["turn_filter"] == list(run_prepare.DEFAULT_DROP_SPEAKERS)
 
 
@@ -621,6 +668,53 @@ def test_run_prepare_a_matriz_tem_uma_coluna_por_forma_retida(
     assert cabecalho.split(";")[0] == "uce_id"
     assert len(cabecalho.split(";")) - 1 == _json(
         saida / "prepared.json")["n_active_forms"]
+
+
+def _matriz(caminho: Path) -> tuple[list[str], list[str], list[list[int]]]:
+    """Lê uma matriz UCE x forma gravada pela preparação.
+
+    Args:
+        caminho: CSV com ``;``, primeira coluna ``uce_id``.
+
+    Returns:
+        O cabeçalho, os ids das UCEs e os valores de cada linha.
+    """
+    linhas = caminho.read_text(encoding="utf-8").splitlines()
+    cabecalho = linhas[0].split(";")
+    ids = [linha.split(";")[0] for linha in linhas[1:]]
+    valores = [[int(v) for v in linha.split(";")[1:]] for linha in linhas[1:]]
+    return cabecalho, ids, valores
+
+
+def test_run_prepare_grava_as_ocorrencias_com_o_formato_da_binaria(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-09 O dtm_contagens.csv tem as UCEs e as formas do dtm.csv."""
+    # Act
+    saida = _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    cab_bin, ids_bin, binaria = _matriz(saida / "dtm.csv")
+    cab_occ, ids_occ, contagens = _matriz(saida / NOME_DTM_CONTAGENS)
+    assert (cab_occ, ids_occ) == (cab_bin, ids_bin)
+    assert [[int(v > 0) for v in linha] for linha in contagens] == binaria
+    assert any(v > 1 for linha in contagens for v in linha)
+
+
+def test_run_prepare_as_ocorrencias_somam_a_frequencia_do_forms_csv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-09 A soma de cada coluna de ocorrências é a frequência da forma."""
+    # Act
+    saida = _rodar(tmp_path, monkeypatch, "--min-freq", "3")
+
+    # Assert
+    cabecalho, _, contagens = _matriz(saida / NOME_DTM_CONTAGENS)
+    somas = dict(zip(cabecalho[1:], map(sum, zip(*contagens))))
+    with (saida / "forms.csv").open(encoding="utf-8", newline="") as handle:
+        frequencias = {linha["forme"]: int(linha["frequencia"])
+                       for linha in csv.DictReader(handle, delimiter=";")}
+    assert somas == frequencias
 
 
 # ------------------------------------------ planilha com a coluna de texto

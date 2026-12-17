@@ -469,6 +469,10 @@ Na preparação (`run_prepare.py`):
 - Grava a auditoria da preparação em `auditoria_preparo.json`: quantos tokens
   ficaram fora da matriz e por quê, sinônimos aplicados e expressões fundidas
   (ver "Auditoria da preparação (Parte 1)").
+- Grava a matriz binária UCE x formas ativas (`dtm.csv`), que a CHD, o R e as
+  demais etapas leem, e as ocorrências de cada forma em cada UCE
+  (`dtm_contagens.csv`), com as mesmas linhas e colunas, que a distância de
+  Labbé soma. O `prepared.json` lista os dois no `outputs`.
 - Exporta os textos das UCEs (`uce_texts.csv`) para os segmentos típicos.
 
 Na CHD (`run_chd.py`):
@@ -565,6 +569,34 @@ como uma forma só, também na janela da negação (RN-14). A frase do sentiment
 também termina na quebra de linha, então uma expressão partida por quebra de
 linha casa na matriz e no KWIC e não no sentimento. Uma expressão do usuário
 que começa pela negação ("sem dor") é uma forma só e deixa de negar.
+
+O sentimento grava em `sentiment/`, para o nível rodado (`uci` ou `uce`):
+
+| Arquivo | Conteúdo |
+|---|---|
+| `sentiment_<nivel>.csv` | Uma linha por documento (ou UCE): `doc_id`, `uci_id` no nível `uce`, as variáveis, `score`, `n_pos`, `n_neg` e `rotulo` (positivo, neutro ou negativo). |
+| `sentiment_<nivel>_geral.csv` e `.png` | Proporção de positivo, neutro e negativo no corpus: `rotulo`, `n` e `proporcao` (n sobre o total), nessa ordem de classes, com zero na classe ausente. |
+| `sentiment_<nivel>_por_<trecho>.csv` e `.png` | A mesma proporção por valor da variável, em barras empilhadas, com o n de cada valor no rótulo. Colunas fixas `variavel` (o nome original), `valor`, `rotulo`, `n` e `proporcao`, que soma 1 em cada valor. |
+
+O `<trecho>` é o nome da variável em NFC com cada caractere fora de
+`[A-Za-z0-9_-]` trocado por `_` ("faixa/etária" vira `faixa_et_ria`). Quando
+duas variáveis dão o mesmo trecho, sem diferenciar maiúscula e minúscula (o
+sistema de arquivos do macOS não diferencia, então `Sexo` e `sexo` colidem), a
+seguinte na ordem do corpus recebe `_2`, `_3` e assim por diante, e o CSV guarda o nome original na coluna `variavel`.
+Os CSV de apoio trazem só o que alimenta o gráfico (rótulo da classe, nome e
+valor da variável, contagem e proporção), com `;`, UTF-8 e LF, e nenhum texto
+do corpus. Os valores passam a NFC e saem em ordem de ponto de código: "10"
+vem antes de "2", e maiúscula e letra acentuada vêm depois da minúscula sem
+acento ("ação" antes de "Água"). O documento sem a variável conta como "(sem
+valor)", no fim. O título de cada figura traz a ressalva "baseline lexical,
+não validado clinicamente". Ficam sem gráfico e sem CSV, com `>>> AVISO` no
+terminal que não cita valor: a variável `source` que o import cria com o nome
+de cada documento quando ele não está no `metadata.csv`, a variável com o
+nome de uma coluna calculada do sentimento (`doc_id`, `uci_id`, `score`,
+`n_pos`, `n_neg` e `rotulo`, que o quadro substitui pelo valor calculado), a
+variável de um valor só e a variável em que cada valor tem um documento só, como um código de
+participante (o documento sem valor não entra nessa conta). Sem nenhuma
+variável que sobre, sai só o gráfico geral.
 
 Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre sementes.
 Os tópicos do Python e do R, e os de cada semente nova e os da referência, são
@@ -3145,14 +3177,58 @@ navegador.
 $PY run_labbe.py --prepared output/MEU --by grupo
 ```
 
-O `run_labbe.py` soma a matriz UCE x formas por grupo (variável do metadata,
-que sem `--by` é `grupo` ou a primeira disponível) e calcula a distância
-intertextual de Labbé entre cada par de grupos. Grava em `labbe/` a tabela
-forma x grupo (`_labbe_table.csv`), a matriz simétrica com diagonal zero
+O `run_labbe.py` soma, por grupo, as ocorrências de cada forma ativa
+(`dtm_contagens.csv` da preparação), com a variável do metadata que sem `--by`
+é `grupo` ou a primeira disponível, e calcula a distância intertextual de Labbé
+entre cada par de grupos. Grava em `labbe/` a tabela forma x grupo
+(`_labbe_table.csv`), a matriz simétrica com diagonal zero
 (`labbe_distance.csv`, separador `;`), o heatmap e, com três grupos ou mais, o
 dendrograma. Roda em Python, sem o R e sem os Rscripts. Sem variável de grupo,
 ou com um grupo só, não há par e a etapa é pulada com aviso (código 0). Com um
 grupo sem nenhuma ocorrência, termina com falha (código 3).
+
+A tabela forma x grupo conta ocorrências, como o `make_lexitable` do IRaMuTeQ
+0.8a7 (`corpus.py`, que soma as ocorrências do lema em cada UCE do grupo) e o
+método publicado (Labbé e Labbé 2003, https://doi.org/10.4000/corpus.31). Até a
+versão 1.38 do catálogo de requisitos, a etapa somava o `dtm.csv` binário, e a
+tabela contava as UCEs com a forma. No `corpus_synth`, com o fluxo acima
+(`--uce-size 40 --min-freq 3`, variável `tema`), os totais por grupo passaram
+de 396, 395 e 374 para 628, 632 e 619 (alimentacao, familia, sintomas), e as
+distâncias ficaram assim:
+
+| Par | UCEs com a forma (até a v1.38) | Ocorrências |
+|---|---|---|
+| alimentacao x familia | 0,6056 | 0,7046 |
+| alimentacao x sintomas | 0,5894 | 0,6920 |
+| familia x sintomas | 0,5905 | 0,6785 |
+
+A unidade de contagem passou a ser a do IRaMuTeQ, mas a seleção de formas
+ainda difere. No diálogo do Labbé, o IRaMuTeQ usa por padrão formas ativas e
+suplementares e frequência mínima (`mineff`) 10 (`dialog.py`, linhas 1752 a
+1754 e 1769), e descarta a forma cuja linha soma menos que `mineff`
+(`corpus.py`, linhas 408 a 424). O pipeline usa só formas ativas e o
+`--min-freq` da preparação.
+
+Uma pasta preparada antes do `dtm_contagens.csv` ainda roda: a etapa soma o
+`dtm.csv`, imprime `>>> AVISO` dizendo que a tabela conta UCEs e não
+ocorrências e pede para rodar o `run_prepare.py` de novo. O resultado é o de
+antes da mudança. O mesmo acontece quando o `dtm_contagens.csv` não tem as
+formas (cabeçalho) ou as UCEs (coluna `uce_id`) do `dtm.csv`, por exemplo
+depois de trocar só um dos dois arquivos: o aviso diz que as contagens não
+correspondem à matriz. O `labbe/manifesto_labbe.json` registra nos parâmetros
+a matriz somada (`matriz`, `dtm_contagens.csv` ou `dtm.csv`) e o motivo da
+volta ao `dtm.csv` (`matriz_motivo`: `sem_dtm_contagens`,
+`dtm_contagens_fora_de_sincronia` ou nulo).
+
+Labbé e Labbé (2003, parágrafo 24) pedem que o texto mais curto passe de 1.000
+palavras e que o maior não passe de 10 vezes o menor. A etapa mede o tamanho de
+cada grupo em palavras do texto, pela soma da coluna `n_tokens` do
+`uce_meta.csv` em todas as UCEs do grupo. Quando o menor grupo tem 1.000
+palavras ou menos, ou a razão entre o maior e o menor passa de 10, imprime
+`>>> AVISO` com a grandeza usada e o tamanho de cada grupo, e calcula mesmo
+assim. Numa pasta preparada sem a coluna `n_tokens`, o aviso usa os totais da
+tabela forma x grupo e diz que é uma aproximação. No `corpus_synth`, com o
+fluxo acima, os grupos têm 810, 799 e 786 palavras, e o aviso aparece.
 
 O cálculo (`labiialex_pipeline/labbe.py`) é um port, reescrito em Python, do
 `distance-labbe.R` do IRaMuTeQ 0.8 alpha 7. Em cada par, o texto de total
@@ -3179,8 +3255,10 @@ O `tests/test_labbe.py` compara o port com a saída do script oficial gravada em
 `tests/fixtures/labbe` (tolerância 1e-12, sem R na integração contínua). O
 `README.md` da pasta traz o comando de geração e a proveniência. No
 `corpus_synth`, a matriz do port é igual, bit a bit, à do script 0.8a7 e à da
-1.0.9. Em relação ao `labbe_distance.csv` das versões anteriores, que vinha do
-R com 15 algarismos significativos, a maior diferença é 4,4e-16.
+1.0.9, conferido de novo sobre a tabela de ocorrências. Sobre a tabela de
+UCEs com a forma, em relação ao `labbe_distance.csv` das versões que ainda
+usavam o R, gravado com 15 algarismos significativos, a maior diferença era
+4,4e-16.
 
 ## Emoções (léxico NRC)
 
