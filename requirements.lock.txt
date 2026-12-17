@@ -1,0 +1,121 @@
+# Ambiente travado da v1.0.0 (núcleo, igraph e suíte de testes). Python 3.12, somente rodas:
+# Linux x86_64 (CI, Ubuntu 24.04, glibc 2.39) e macOS arm64 (uso local, macOS 14 ou superior, por causa das rodas do numpy e do scipy).
+# Gerado em 2026-12-17 a partir do PyPI (JSON, só leitura). Relatório: _estado/relatorios/B7-1_seguranca.md
+# Instalar num ambiente virtual novo do Python 3.12 (com outro Python o pip escolhe outras rodas e o hash falha), sem resolver dependências:
+#   python3.12 -m venv .venv
+#   ./.venv/bin/pip install --require-hashes --only-binary=:all: --no-deps -r requirements.lock.txt
+#   ./.venv/bin/pip check
+# Este arquivo reproduz o ambiente em que os números da v1.0.0 foram medidos: as versões vêm do pip freeze
+# do venv ~/Documents/labiia_lex/.venv (scikit-learn 1.9.0, networkx 3.6.1, numpy 2.4.6, scipy 1.17.1, pandas 3.0.3).
+# O job pytest do CI instala pelas faixas do requirements.txt, com versões mais novas (scikit-learn 1.10.0, networkx 3.7).
+# Acréscimos e desvios do venv:
+#   pytest 9.0.3, pluggy 1.7.0 e iniconfig 2.3.1 vêm do job pytest do CI, porque o venv não os tem (usa o pytest por PYTHONPATH).
+#   cryptography 49.0.0 e pillow 12.2.0 do venv têm aviso no OSV (2 e 88). Entram a 51.0.1 e a 13.0.0, as do CI, sem aviso.
+#   cloudpickle (só o CI tem), odfpy (só tem sdist) e defusedxml (só o odfpy o pede) ficam fora. Sem o odfpy, o teste de leitura de .odt é pulado.
+#   igraph 1.0.0 é a versão exata do doctor (IGRAPH_TESTED_VERSION).
+# Diretos do núcleo (requirements.txt): numpy, scipy, pandas, scikit-learn, matplotlib, networkx, python-docx, yake e wordcloud.
+# Direto opcional: igraph. Direto de teste: pytest. Leitores opcionais: openpyxl e pdfminer.six. Os demais são transitivos.
+# Cada pacote traz o hash da roda Linux x86_64 e o da roda macOS arm64 (um só hash quando a roda é a mesma).
+# Todos os pacotes têm 7 dias ou mais de publicação em 2026-12-17 e nenhum tem aviso no OSV.
+
+# Linux: cffi-2.0.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+# macOS: cffi-2.0.0-cp312-cp312-macosx_11_0_arm64.whl
+cffi==2.0.0 --hash=sha256:3e17ed538242334bf70832644a32a7aae3d83b57567f9fd60a26257e992b79ba --hash=sha256:8eca2a813c1cb7ad4fb74d368c2ffbbb4789d377ee5bb8df98373c2cc0dee76c
+# Linux: charset_normalizer-3.4.7-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+# macOS: charset_normalizer-3.4.7-cp312-cp312-macosx_10_13_universal2.whl
+charset-normalizer==3.4.7 --hash=sha256:5649fd1c7bade02f320a462fdefd0b4bd3ce036065836d4f42e0de958038e116 --hash=sha256:eca9705049ad3c7345d574e3510665cb2cf844c2f2dcfe675332677f081cbd46
+# click-8.4.1-py3-none-any.whl
+click==8.4.1 --hash=sha256:482be17c6991b8c19c5429a1e995d9b0efdbb63172824c41f99965dc0ade8ec2
+# Linux: contourpy-1.3.3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+# macOS: contourpy-1.3.3-cp312-cp312-macosx_11_0_arm64.whl
+contourpy==1.3.3 --hash=sha256:4d00e655fcef08aba35ec9610536bfe90267d7ab5ba944f7032549c55a146da1 --hash=sha256:556dba8fb6f5d8742f2923fe9457dbdd51e1049c4a43fd3986a0b14a1d815fc6
+# Linux: cryptography-51.0.1-cp311-abi3-manylinux_2_34_x86_64.whl
+# macOS: cryptography-51.0.1-cp311-abi3-macosx_11_0_arm64.whl
+cryptography==51.0.1 --hash=sha256:17805e0fa1d90997b0841d4091e7f96b333af9ad5807f6dfee3ea2e630f5ed54 --hash=sha256:bd30acaa76c9f3a0037cb2a9250558bf207b98b9fc97dc1322654986f8a789c2
+# cycler-0.12.1-py3-none-any.whl
+cycler==0.12.1 --hash=sha256:85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30
+# et_xmlfile-2.0.0-py3-none-any.whl
+et-xmlfile==2.0.0 --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa
+# Linux: fonttools-4.63.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+# macOS: fonttools-4.63.0-cp312-cp312-macosx_10_13_universal2.whl
+fonttools==4.63.0 --hash=sha256:58dc6bb86a78d782f00f9190ca02c119cf5bbe2807536e361e18d42019f877d8 --hash=sha256:37dd23e621e3b0aef1baa70a303b80aaf38449632cfc8fd2a55fb285bbccfc02
+# Linux: igraph-1.0.0-cp39-abi3-manylinux_2_28_x86_64.whl
+# macOS: igraph-1.0.0-cp39-abi3-macosx_11_0_arm64.whl
+igraph==1.0.0 --hash=sha256:2d04c2c76f686fb1f554ee35dfd3085f5e73b7965ba6b4cf06d53e66b1955522 --hash=sha256:1a27753cd80680a8f676c2d5a467aaa4a95e510b30748398ec4e4aeb982130e8
+# iniconfig-2.3.1-py3-none-any.whl
+iniconfig==2.3.1 --hash=sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7
+# Linux: jellyfish-1.2.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+# macOS: jellyfish-1.2.1-cp312-cp312-macosx_11_0_arm64.whl
+jellyfish==1.2.1 --hash=sha256:1a3ccff843822e7f3ad6f91662488a3630724c8587976bce114f3c7238e8ffa1 --hash=sha256:675ab43840488944899ca87f02d4813c1e32107e56afaba7489705a70214e8aa
+# joblib-1.5.3-py3-none-any.whl
+joblib==1.5.3 --hash=sha256:5fc3c5039fc5ca8c0276333a188bbd59d6b7ab37fe6632daa76bc7f9ec18e713
+# Linux: kiwisolver-1.5.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+# macOS: kiwisolver-1.5.0-cp312-cp312-macosx_11_0_arm64.whl
+kiwisolver==1.5.0 --hash=sha256:bb5136fb5352d3f422df33f0c879a1b0c204004324150cc3b5e3c4f310c9049f --hash=sha256:ed3a984b31da7481b103f68776f7128a89ef26ed40f4dc41a2223cda7fb24819
+# Linux: lxml-6.1.1-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl
+# macOS: lxml-6.1.1-cp312-cp312-macosx_10_13_universal2.whl
+lxml==6.1.1 --hash=sha256:ebe6af670449830d6d9b752c256a983291c766a1365ba5d5460048f9e33a7818 --hash=sha256:104c09bda8d2a562824c0e319d0768ce26a779b7601e0931d33b09b53c392ef7
+# Linux: matplotlib-3.11.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+# macOS: matplotlib-3.11.0-cp312-cp312-macosx_11_0_arm64.whl
+matplotlib==3.11.0 --hash=sha256:be5f93a1d21981bfb802ded0d77a0caa92d4342a47d45754fac77e314a506344 --hash=sha256:0515d495124be3124340e59f164d901ed4484e2246a5b74cfa483cac3b80bd97
+# narwhals-2.22.1-py3-none-any.whl
+narwhals==2.22.1 --hash=sha256:60567d774edf77db53906f89d9fbd164e66e56d66d388e1e6990f17ac33cfb53
+# networkx-3.6.1-py3-none-any.whl
+networkx==3.6.1 --hash=sha256:d47fbf302e7d9cbbb9e2555a0d267983d2aa476bac30e90dfbe5669bd57f3762
+# Linux: numpy-2.4.6-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+# macOS: numpy-2.4.6-cp312-cp312-macosx_14_0_arm64.whl
+numpy==2.4.6 --hash=sha256:90f9849678c75fe7afa2d348ac842c168b0a4d3d61919687216dfc547976d853 --hash=sha256:3213d622a0283a39a93d188f3cf72b26862df52fbb4ca3697f51705016523d41
+# openpyxl-3.1.5-py2.py3-none-any.whl
+openpyxl==3.1.5 --hash=sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2
+# packaging-26.2-py3-none-any.whl
+packaging==26.2 --hash=sha256:5fc45236b9446107ff2415ce77c807cee2862cb6fac22b8a73826d0693b0980e
+# Linux: pandas-3.0.3-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl
+# macOS: pandas-3.0.3-cp312-cp312-macosx_11_0_arm64.whl
+pandas==3.0.3 --hash=sha256:6dc0b3fd2169c9157deed50b4d519553a3655c8c6a96027136d654592be973a9 --hash=sha256:b168fc218fd80a6cbdbdbc1a97ddc7889ed057d7eb45f50d866ceab5f39904c4
+# pdfminer_six-20260107-py3-none-any.whl
+pdfminer-six==20260107 --hash=sha256:366585ba97e80dffa8f00cebe303d2f381884d8637af4ce422f1df3ef38111a9
+# Linux: pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+# macOS: pillow-13.0.0-cp312-cp312-macosx_11_0_arm64.whl
+pillow==13.0.0 --hash=sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca --hash=sha256:fc481f742ccda20e9ed760b8f978dff50f2a4e9bc253ac167fb0a05b0783ef52
+# pluggy-1.7.0-py3-none-any.whl
+pluggy==1.7.0 --hash=sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec
+# pycparser-3.0-py3-none-any.whl
+pycparser==3.0 --hash=sha256:b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992
+# pygments-2.20.0-py3-none-any.whl
+pygments==2.20.0 --hash=sha256:81a9e26dd42fd28a23a2d169d86d7ac03b46e2f8b59ed4698fb4785f946d0176
+# pyparsing-3.3.2-py3-none-any.whl
+pyparsing==3.3.2 --hash=sha256:850ba148bd908d7e2411587e247a1e4f0327839c40e2e5e6d05a007ecc69911d
+# pytest-9.0.3-py3-none-any.whl
+pytest==9.0.3 --hash=sha256:2c5efc453d45394fdd706ade797c0a81091eccd1d6e4bccfcd476e2b8e0ab5d9
+# python_dateutil-2.9.0.post0-py2.py3-none-any.whl
+python-dateutil==2.9.0.post0 --hash=sha256:a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427
+# python_docx-1.2.0-py3-none-any.whl
+python-docx==1.2.0 --hash=sha256:3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7
+# Linux: regex-2026.5.9-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+# macOS: regex-2026.5.9-cp312-cp312-macosx_11_0_arm64.whl
+regex==2026.5.9 --hash=sha256:dd2810d22146b6d838acc5ec15602cb6b47920aa4e33015df3868eedfd20bab8 --hash=sha256:f7a7c26137296beba7784de6eba69c6a93a63ccebc385e4962fe67e267a91225
+# Linux: scikit_learn-1.9.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+# macOS: scikit_learn-1.9.0-cp312-cp312-macosx_12_0_arm64.whl
+scikit-learn==1.9.0 --hash=sha256:056c92bb67ad4c28463c2f2653d9701449201e7e7a9e94e321be0f71c4fef2b8 --hash=sha256:5be45aa4a42a68a533913a6ed736cf309de2226411c79ef8d609a5456f1939b1
+# Linux: scipy-1.17.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+# macOS: scipy-1.17.1-cp312-cp312-macosx_14_0_arm64.whl
+scipy==1.17.1 --hash=sha256:02ae3b274fde71c5e92ac4d54bc06c42d80e399fec704383dcd99b301df37458 --hash=sha256:cc90d2e9c7e5c7f1a482c9875007c095c3194b1cfedca3c2f3291cdc2bc7c086
+# segtok-1.5.11-py3-none-any.whl
+segtok==1.5.11 --hash=sha256:910616b76198c3141b2772df530270d3b706e42ae69a5b30ef115c7bd5d1501a
+# six-1.17.0-py2.py3-none-any.whl
+six==1.17.0 --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274
+# tabulate-0.10.0-py3-none-any.whl
+tabulate==0.10.0 --hash=sha256:f0b0622e567335c8fabaaa659f1b33bcb6ddfe2e496071b743aa113f8774f2d3
+# texttable-1.7.0-py2.py3-none-any.whl
+texttable==1.7.0 --hash=sha256:72227d592c82b3d7f672731ae73e4d1f88cd8e2ef5b075a7a7f01a23a3743917
+# threadpoolctl-3.6.0-py3-none-any.whl
+threadpoolctl==3.6.0 --hash=sha256:43a0b8fd5a2928500110039e43a5eed8480b918967083ea48dc3ab9f13c4a7fb
+# typing_extensions-4.15.0-py3-none-any.whl
+typing-extensions==4.15.0 --hash=sha256:f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548
+# tzdata-2026.2-py2.py3-none-any.whl
+tzdata==2026.2 --hash=sha256:bbe9af844f658da81a5f95019480da3a89415801f6cc966806612cc7169bffe7
+# Linux: wordcloud-1.9.6-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+# macOS: wordcloud-1.9.6-cp312-cp312-macosx_11_0_arm64.whl
+wordcloud==1.9.6 --hash=sha256:f534204038811676890bc91c10bcca0b04c6933011c250b4b09323d2a0b0a8c1 --hash=sha256:ba607e25f7ab78085e6c7a9b3d9cb5eb637e73560e5a8b4f6924705d64a76b0e
+# yake-0.7.3-py3-none-any.whl
+yake==0.7.3 --hash=sha256:38f7f135ff8ed4bcdc05e16b533a9dc93299f1e694b0c308c3c086bab316c5fe

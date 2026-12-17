@@ -51,6 +51,22 @@ class ConfigError(PipelineError):
     """Arquivo de configuração ou argumento inválido (ausente, RTF, não UTF-8)."""
 
 
+class PastaPreparadaError(PipelineError):
+    """Pasta do ``--prepared`` inexistente, sem ``prepared.json`` ou ilegível."""
+
+
+class EmbeddingError(PipelineError):
+    """Falha nos tópicos por embeddings (modelo, dependência, K ou textos)."""
+
+
+class JanelaError(PipelineError):
+    """Falha na janela deslizante (termos, tamanho, passo ou corpus sem lema)."""
+
+
+class ExploradorError(PipelineError):
+    """Falha no explorador (nenhuma etapa gravada, CSV ou GEXF ilegível)."""
+
+
 #: Código de saída do ``main()`` de cada script quando a execução para numa
 #: ``PipelineError``. A mensagem sai no stderr, com "ERRO: ...", sem traceback.
 EXIT_PIPELINE_ERROR: int = 2

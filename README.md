@@ -12,6 +12,25 @@ entre um motor Python próprio e o código ou pacote R canônico.
   python3 -m venv .venv
   ./.venv/bin/pip install -r requirements.txt
   ```
+- Alternativa para reproduzir a v1.0.0: o `requirements.lock.txt`, com hashes,
+  só rodas, para Linux x86_64 e macOS arm64 em Python 3.12. Ele reproduz o
+  ambiente em que os números da v1.0.0 foram medidos (por exemplo scikit-learn
+  1.9.0, networkx 3.6.1 e numpy 2.4.6), com o `igraph` 1.0.0, o `pytest` e os
+  leitores de `.xlsx` e `.pdf`. `cryptography` e `pillow` entram em versões mais
+  novas que as do ambiente de origem, porque as de lá têm aviso no OSV. O
+  `odfpy` fica fora, porque só existe como código-fonte no PyPI, e sem ele os
+  testes de leitura de `.odt` são pulados. O job `pytest` do CI usa as faixas do
+  `requirements.txt`, com versões mais novas, e o job `lock` instala pelo lock e
+  roda a suíte. Num ambiente novo, use o `python3.12` (com outro Python, como um
+  `python3` mais novo que o 3.12, o pip escolhe outras rodas e o
+  hash falha):
+  ```
+  python3.12 -m venv .venv
+  ./.venv/bin/pip install --require-hashes --only-binary=:all: --no-deps \
+      -r requirements.lock.txt
+  ./.venv/bin/pip check
+  ```
+  O lock substitui o `requirements.txt` e não se instala em cima dele.
 - R 4.4 ou superior, com os 7 pacotes CRAN que os scripts de `r/` carregam:
   ca, textometry, igraph, topicmodels, slam, ldatuning e syuzhet. A referência
   R da CHD usa só o R base. A distância de Labbé roda em Python e não usa o R.
@@ -20,6 +39,11 @@ entre um motor Python próprio e o código ou pacote R canônico.
   recursos não são redistribuídos aqui. Ver `SETUP_DICIONARIOS.md`. Há dois
   dicionários de português em uso conhecido, e eles dão resultados diferentes.
   Ver a seção "Dicionários do lexique" abaixo.
+- Opcional, só para os tópicos por embeddings: um segundo ambiente virtual com
+  o `requirements_embeddings.lock.txt` e o modelo baixado uma vez. Ver
+  "Tópicos por embeddings (Parte 9)".
+- Opcional, só para o caderno Jupyter: o `requirements_notebook.lock.txt`,
+  depois do núcleo. Ver "Caderno passo a passo".
 
 Os comandos abaixo assumem que você está na raiz do repositório e usa o Python do
 ambiente. Defina uma vez por sessão:
@@ -134,6 +158,16 @@ O `run_all.py` faz as duas conferências sozinho antes de cada estudo (ver
 
 ## Preparação do corpus
 
+> Aviso de anonimização: antes de qualquer análise, o texto do corpus e os
+> nomes dos arquivos precisam estar anonimizados. O nome de cada arquivo entra
+> no `manifesto.json` e nos manifestos das etapas, e o texto aparece no KWIC,
+> na árvore de palavras, no corpus colorido e nas auditorias. Renomeie os
+> arquivos para códigos que não identifiquem ninguém (`E01`, `E02`, ...) e
+> substitua os nomes próprios do texto pelos marcadores `anon...` (ver o passo 0
+> do `ROTEIRO.md`). Guarde a chave entre código e nome real fora da pasta do
+> corpus e fora do Git. Uma opção automática de anonimização fica para uma
+> versão futura. Esta versão não anonimiza nada sozinha.
+
 Coloque seus documentos numa pasta. Formatos aceitos:
 **.txt, .md, .pdf, .docx, .odt** (um arquivo = um documento), **.csv, .xlsx, .tsv**
 (uma linha = um documento; a coluna de texto é detectada ou indicada por
@@ -192,6 +226,7 @@ $PY run_simi.py --prepared output/MEU --index cooccurrence --top 80
 # Parte 5. LDA, concordâncias e sentimento
 $PY run_lda.py --prepared output/MEU --k 4 --level uce
 $PY run_kwic.py --prepared output/MEU --query alimentação
+$PY run_kwic.py --prepared output/MEU --query "alimenta.*" --mode regex
 $PY run_sentiment.py --prepared output/MEU --level uci
 
 # Parte 8. Emoções NRC (8 categorias e valência, léxico NRC do syuzhet)
@@ -236,6 +271,55 @@ $PY run_extras.py --prepared output/MEU --what associacoes \
 # Parte 9 fora do run_all: candidatos a expressão multipalavra, para revisar
 # antes do --expressions (ver "Candidatos a expressão multipalavra (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what expressoes --top 30 --min-freq 2
+
+# Parte 9 fora do run_all: resumo extrativo por classe, com frases do corpus
+# (ver "Resumo extrativo por classe (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what resumo --frases 3
+
+# Parte 9 fora do run_all: conceitos com dicionário manual (ver "Conceitos
+# com dicionário manual (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what conceitos \
+    --conceitos conceitos.csv --janela 10
+
+# Parte 9 fora do run_all: keyness de um alvo (classe da CHD ou valor de uma
+# variável) contra o resto (ver "Keyness de dois grupos (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what keyness --classe 2
+
+# Parte 9 fora do run_all: PPMI dos pares de formas sobre a presença na UCE
+# (ver "PPMI dos pares de formas (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what ppmi
+
+# Parte 9 fora do run_all: mapa entre os tópicos da LDA, com frases
+# representativas quando a LDA é por UCE (ver "Mapa entre tópicos da LDA
+# (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what mapa_topicos --frases 3
+
+# Parte 9 fora do run_all: mapa temático (diagrama estratégico) das formas
+# pela coocorrência na UCE (ver "Mapa temático (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what mapa_tematico
+
+# Parte 9 fora do run_all: uma nuvem de palavras por classe da CHD, só com
+# as formas de sinal + do perfil (ver "Nuvem por classe (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what nuvem_classes
+
+# Parte 9 fora do run_all: árvore de palavras da esquerda e da direita da
+# mesma consulta, com o CSV das arestas e trechos do corpus (ver "Árvore de
+# palavras dos dois lados (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what wordtree --query criança \
+    --direction both --depth 2
+
+# Parte 9 fora do run_all e em ambiente separado: tópicos por embeddings das
+# UCEs, com o modelo baixado antes (ver "Tópicos por embeddings (Parte 9)")
+./.venv-embeddings/bin/python run_embeddings.py --prepared output/MEU --k 4
+
+# Parte 9 fora do run_all: frequência de termos numa janela que anda pelos
+# lemas ativos, por UCI (ver "Janela deslizante de termos (Parte 9)")
+$PY run_janela.py --prepared output/MEU --termos comida,enjoo \
+    --tamanho 50 --passo 10
+
+# Parte 9 fora do run_all: explorador da rede, das classes e dos tópicos num
+# HTML que abre sem internet (ver "Explorador interativo em HTML (Parte 9)")
+$PY run_explorador.py --prepared output/MEU
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -317,6 +401,9 @@ Na CHD (`run_chd.py`):
   saiu da classificação.
 - Grava `rotulos_classes.csv`, com um rótulo sugerido para cada classe pelas
   formas de maior qui-quadrado (ver "Rótulo sugerido das classes (Parte 2)").
+- Grava `perfil_oficial.csv`, com o perfil e o antiperfil de cada classe como o
+  IRaMuTeQ 0.8a7 os calcula, com corte 2 (ver "Perfil oficial das classes
+  (Parte 2)").
 - Gera `typical_segments.csv` (trechos reais mais representativos de cada classe) e
   **avisos** (classes pequenas, qui-quadrado com célula esperada <5, classe que não
   pôde ser dividida, UCEs que saíram da classificação).
@@ -334,7 +421,8 @@ Na CHD (`run_chd.py`):
 No KWIC (`run_kwic.py`), o CSV se chama `kwic_<consulta>_<modo>.csv`, com a
 consulta em NFC e o modo `lemma` ou `exact`, e os dois modos da mesma consulta
 gravam arquivos separados. A árvore de palavras grava
-`wordtree_<consulta>_<direção>.txt`, também com a consulta em NFC. A variável do
+`wordtree_<consulta>_<direção>.txt`, também com a consulta em NFC, e com
+`--direction both` também o `wordtree_<consulta>_both.csv`. A variável do
 corpus com o nome de uma coluna do KWIC (`uci_id`, `esquerda`, `palavra` ou
 `direita`) entra no CSV como `var_<nome>`.
 
@@ -346,6 +434,43 @@ só no contexto, na posição e nos ramos da árvore. Vírgula, ponto, interroga
 exclamação, dois-pontos, ponto e vírgula e número interrompem a expressão,
 como na segmentação. Consulta
 de duas ou mais palavras que não forma expressão não acha nada, como antes.
+
+O `--mode regex` do KWIC trata o `--query` como uma expressão regular do
+módulo `re` do Python (RN-37). A expressão passa pela mesma normalização do
+texto (NFKC, que já sai em NFC) e perde os espaços das pontas, mas não passa
+para minúsculas: a caixa fica com o `re.IGNORECASE`, e `SAÚDE` acha `saúde`.
+A expressão casa com a forma inteira do token, por `fullmatch`, e não com um
+pedaço dela. `saud` não acha `saúde`, `saúd.*` acha, e `^` e `$` são
+redundantes. A forma é a mesma que o modo `exact` compara, com as expressões
+do estudo já fundidas: `plano.*` acha `plano_de_saúde`, e casar um trecho que
+atravessa tokens não é possível. O ponto casa letra acentuada, e a classe
+`sa[uú]de` acha as duas grafias. Como o texto, a expressão passa pela NFKC:
+sinais de largura total e ligaduras viram o caractere comum (`sa．de` vira
+`sa.de`, e o ponto passa a ser curinga, e `ﬁlho` vira `filho`). Expressão
+inválida para o `re` (inclusive repetição grande demais, como
+`a{99999999999}`, e parênteses aninhados demais), com caractere fora do
+UTF-8 ou que casa com a cadeia vazia (a vazia, `.*`, `a*`, `saúde|`) para
+com "ERRO: ..." e código 2, antes de ler a pasta preparada. Para casar
+qualquer forma, use `.+`.
+
+O CSV do modo regex se chama `kwic_<stem>_regex_<hash>.csv`. O `<stem>` é a
+expressão com cada sequência fora de letra, dígito e sublinhado trocada por
+`_`, cortada em 40 caracteres, e o `<hash>` são os 8 primeiros hexadecimais
+do SHA-256 da expressão normalizada. Assim, `sa.de` e `sa-de` gravam arquivos
+separados, e a expressão digitada em NFD dá o mesmo nome que em NFC. As
+colunas são as dos outros modos. O terminal mostra só a expressão, as
+contagens, as formas casadas com a contagem de cada uma (até `--max`) e o
+caminho, sem nenhuma linha de contexto, com `>>> AVISO` de que o CSV traz
+texto do corpus e de que as formas podem trazer nome próprio. O CSV é dado
+de pesquisa sob a LGPD: fica fora do Git e só sai do computador com o corpus
+anonimizado. O `report.html` lista o CSV com a expressão do manifesto no
+título. O `run_all.py` segue no modo `lemma` e não roda o modo regex.
+
+Uma expressão com quantificador dentro de quantificador, como `(a+)+b` ou
+`(.*)*x`, pode levar muito tempo numa forma longa, porque o módulo `re` não
+tem limite de tempo. O KWIC casa cada forma distinta uma vez, e o custo fica
+preso ao vocabulário do corpus e não ao número de ocorrências. Se o comando
+demorar, interrompa com Ctrl+C e simplifique a expressão.
 
 No sentimento (`run_sentiment.py`), o `--lexicon` é um CSV com as colunas
 `forma` e `polaridade`. O separador (tab, ponto e vírgula ou vírgula) sai da
@@ -371,6 +496,15 @@ tópicos diferente entre os lados, o tópico sem par conta 0. As chaves do
 `topic_stability_jaccard`), e os valores ficam iguais ou menores que os da
 versão anterior, que tomava o maior Jaccard de cada tópico (RN-16).
 
+O `run_lda.py` grava também o phi e o theta completos do sklearn, que o mapa
+entre tópicos lê: `lda/lda_phi.csv` (`topico;forma;peso`, o `components_` com
+cada linha dividida pela soma, tópicos de 1 a K e formas na ordem do
+`forms.csv`) e `lda/lda_theta.csv` (`doc_id;topico;peso`, documentos na ordem
+do `lda_doc_topics.csv`). O peso sai com o `repr` do float, porque seis casas
+não bastam para o mapa, e a releitura dá a mesma matriz bit a bit. Os dois
+trazem só números, formas da matriz e identificadores, e os arquivos que já
+existiam não mudam (RN-35).
+
 A saída do R da rodada anterior (`lda_topics_r.csv`, `lda_ktuning.csv` e
 `lda_ktuning.png`) é apagada antes de chamar o R. Se o R falha ou não grava a
 saída, o console avisa com `>>>` e a comparação com o R e o `--ktuning` ficam
@@ -386,6 +520,12 @@ Número inválido na linha de comando (`--uce-size 0`, `--min-freq 0`,
 Erro esperado do pipeline (corpus que sumiu, dicionário sem léxico, arquivo de
 configuração inválido) termina cada script com "ERRO: ..." no stderr e
 código 2, sem traceback. As emoções seguem com código 3 para a falha do R.
+Na LDA, `--prepared` com pasta inexistente, sem `prepared.json`, com
+`prepared.json` ilegível ou sem `forms.csv` para do mesmo modo, antes de
+gravar: a mensagem diz o arquivo e sugere rodar o `run_prepare.py`, e nem a
+pasta nem o `lda/` são criados. `--prepared` que aponta para um arquivo para
+com a mensagem de que o caminho não é uma pasta. Dicionário ou corpus de origem
+que sumiram também param antes de criar o `lda/`.
 
 ## Segmentação em UCEs (Parte 1)
 
@@ -658,14 +798,72 @@ contagem da classe no `chd_classes.csv`, e a classe 0 fica fora. A classe sem
 forma positiva que passe no filtro recebe rótulo vazio, e o console avisa com
 `>>> AVISO`. Sem divisão da CHD, o arquivo sai só com o cabeçalho, como o
 `characteristic_terms.csv`. O `report.html` mostra a tabela na seção da CHD,
-antes das palavras características. O `characteristic_terms.csv`, o
-`chd_classes.csv`, o dendrograma e o `comparison.json` não mudam.
+antes das palavras características. A gravação do rótulo não muda o
+`characteristic_terms.csv`, o `chd_classes.csv`, o dendrograma nem o
+`comparison.json`.
 
-O qui-quadrado e o sinal do perfil são iguais aos do `new.build.prof` do
-`chdfunct.R` do IRaMuTeQ 0.8a7, com tolerância de 1e-10, para toda forma acima
-de 3,84 que o pipeline lista (`tests/fixtures/chd_perfil`, R 4.4.3). O oficial
-lista também, no antiperfil, as formas ausentes da classe, que o pipeline
-deixa fora. O oficial usa corte 2 (`lim = 2`), e o pipeline segue com 3,84.
+O `characteristic_terms.csv` traz, por classe, o perfil (sinal `+`) e o
+antiperfil (sinal `-`), como o `new.build.prof` do `chdfunct.R` do IRaMuTeQ
+0.8a7. Entra toda forma com qui-quadrado a partir de 3,84, inclusive a ausente
+da classe, que sai com sinal `-` e `n_classe` 0. As linhas seguem a classe e,
+dentro dela, o qui-quadrado decrescente, com o empate na ordem das colunas da
+matriz. O qui-quadrado e o sinal são iguais aos do oficial, com tolerância de
+1e-10, em toda forma acima de 3,84 (`tests/fixtures/chd_perfil`, R 4.4.3). O
+oficial usa corte 2 (`lim = 2`), e o pipeline segue com 3,84. A tabela
+"Palavras características" do `report.html` mostra primeiro as linhas `+` e
+depois as `-`, cada grupo na ordem do CSV, até 60 linhas. O rótulo, o
+dendrograma, os segmentos típicos e o Jaccard da saturação usam só as de sinal
+`+`. O aviso de χ² frágil, que sai no console, no `comparison.json` e no
+`report.html`, conta as formas de sinal `+` e `-` presentes na classe, e
+deixa fora as de `n_classe` 0.
+
+## Perfil oficial das classes (Parte 2)
+
+O `run_chd.py` grava `chd/perfil_oficial.csv`, igual ao `new.build.prof` do
+`Rscripts/chdfunct.R` do IRaMuTeQ 0.8a7 com `lim = 2`, depois do filtro do
+`make_and_write_profile` do `corpus.py`. O cálculo fica em
+`labiialex_pipeline/perfil_oficial.py`:
+
+1. A população são as UCEs classificadas (classe diferente de 0). Para cada
+   forma e classe, conta as UCEs da classe com a forma (`n_classe`) e, somando
+   as classes, as UCEs classificadas com a forma (`n_total`).
+2. Só entra a forma com `n_total` de pelo menos 3. O filtro vem antes da conta.
+3. O qui-quadrado soma os quatro termos de Pearson da tabela 2x2, sem Yates. A
+   conta 0/0 (forma em todas as UCEs classificadas) dá qui-quadrado 0. O sinal
+   é `+` só quando `n_classe` passa da contagem esperada.
+4. Perfil: qui-quadrado assinado acima de 2. Antiperfil: abaixo de -2, inclusive
+   a forma ausente da classe, com `n_classe` 0.
+5. O perfil vai por qui-quadrado decrescente e o antiperfil por qui-quadrado
+   crescente, os dois sobre o valor já arredondado em 3 casas. No empate, vale
+   a ordem das formas ativas do IRaMuTeQ: frequência de ocorrência decrescente
+   (coluna `frequencia` do `forms.csv` da Parte 1) e, no empate dela, a forma
+   em ordem decrescente de ponto de código.
+
+O arquivo usa `;`, ponto decimal e UTF-8, com as colunas
+`classe;tipo;n_classe;n_total;percentual;qui2;forma;p_valor`. O `tipo` é
+`perfil` ou `antiperfil`. As classes vêm em ordem crescente e, em cada uma, as
+linhas de perfil antes das de antiperfil. O `percentual` é `n_classe / n_total
+x 100` arredondado em 2 casas, o `qui2` é assinado e arredondado em 3 casas, os
+dois pelo algoritmo do `round` do R 4.x e gravados como o R os escreve
+(`74.07`, `100`, `-28.06`). O `round` do Python daria outro valor quando o
+número fica a menos de um ulp da meia unidade (o qui2 `4.7774999999999999`
+sai 4,778 no R e sairia 4,777 no Python). O `p_valor` é o
+do qui-quadrado com 1 grau de liberdade, sem arredondar, e acompanha o
+`pchisq` do R até o menor subnormal (qui2 perto de 1482), onde o `chi2.sf`
+do scipy sozinho zeraria a partir de cerca de 1425. Sem divisão da CHD, o
+arquivo sai só com o cabeçalho. Sem o `forms.csv` na pasta da Parte 1, o
+empate usa o número de UCEs com a forma, e o console avisa. Forma da matriz
+sem frequência no `forms.csv`, `forms.csv` ilegível, sem as colunas `forme` e
+`frequencia` ou com frequência que não é inteira param a etapa com
+"ERRO: ...", sem traceback.
+
+Os valores são iguais aos do R, com tolerância de 1e-10 no qui-quadrado e no
+percentual sem arredondar e no p-valor (relativa), e iguais sem tolerância nas
+colunas arredondadas, na ordem das linhas e no conjunto de formas, em três
+fixtures (`tests/fixtures/chd_perfil_oficial`, R 4.4.3), um deles com um
+empate que só o `round` do R produz. O
+`characteristic_terms.csv`, com corte 3,84, o rótulo e o `report.html` não
+mudam.
 
 ## Índices de associação da similitude (Parte 4)
 
@@ -774,6 +972,16 @@ vira aresta, como já valia para o `phi` antes dos índices novos. Por isso a
 aqui e completa lá. A divergência é deliberada, para não mudar as saídas
 anteriores do `phi`.
 
+Entre os pares positivos, a árvore daqui sai como a do oficial: árvore mínima
+sobre `1 / peso` na coocorrência e `1 - peso` nos demais índices, pelo
+algoritmo de Prim do igraph, com as arestas numeradas como o
+`graph.adjacency(mode = "lower")`. Por isso, quando dois pares empatam, a
+aresta escolhida é a do R, inclusive no empate que só aparece depois da troca
+(0,3 e 0,30000000000000004 dão o mesmo `1 - peso`). A regra do desempate está
+no README de `tests/fixtures/similitude`, seção Árvore máxima no empate de
+peso. Antes, a árvore tinha o mesmo peso total da do R, mas outras arestas
+no empate.
+
 ## Comunidades da similitude (Parte 4)
 
 As comunidades da similitude saem do algoritmo de Louvain (python-igraph)
@@ -875,7 +1083,7 @@ do `--top`.
 
 | Opção | Padrão | O que faz |
 | --- | --- | --- |
-| `--top N` | 60 (80 no `run_all.py`) | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate na fronteira do corte, a escolha segue a ordenação do numpy, sem regra fixa (ver abaixo). |
+| `--top N` | 60 (80 no `run_all.py`) | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate de frequência no corte, entra a forma menor em NFC por ponto de código (ver abaixo). |
 | `--grafo {arvore,completo}` | `arvore` | `arvore` liga as formas pela árvore máxima. `completo` liga todo par de índice positivo, como o `max.tree = FALSE` do IRaMuTeQ. |
 | `--comunidades {louvain,edge_betweenness}` | `louvain` | Algoritmo das comunidades. O `edge_betweenness` é o padrão da interface do IRaMuTeQ (`guifunct.py`, linha 398). O Louvain segue como padrão daqui (RN-07). |
 | `--seuil X` | desligado | Limiar de aresta, na escala do índice. Tira as arestas de peso menor ou igual a X e as formas que ficam sem aresta. |
@@ -889,18 +1097,22 @@ json, as chaves são `grafo`, `comunidades`, `seuil`, `seuil_warning` e
 
 ### Desempate do `--top`
 
-O corte usa o `argsort` padrão do numpy, invertido, que não é estável. Fora do
-empate o resultado é sempre o das N formas mais frequentes. No empate de
-frequência na fronteira do corte, a forma que entra não segue regra fixa: com
-mais de 16 formas empatadas, a escolha muda com o tamanho do vetor, e pode
-mudar entre versões do numpy e entre processadores. Na mesma máquina e com a
-mesma versão, duas rodadas dão a mesma escolha.
+O corte ordena as formas pelo número de UCEs, do maior para o menor. No empate
+de frequência, decide a forma em NFC comparada por ponto de código, a mesma
+regra do mapa de calor do `run_extras.py`. A comparação não usa locale: `ácido`
+vem depois de `zinco`, e `acido` vem antes de `ácido`. Uma forma gravada em NFD
+passa à NFC antes da comparação. A normalização é NFC e não NFKC, então a
+ligadura `ﬁ` continua uma letra só. Se duas colunas tiverem a mesma forma
+depois da NFC, fica a coluna anterior. Entram as N primeiras, e a rede segue a
+ordem das colunas da DTM, como antes.
 
-Proposta pendente para o Dr. Wilson: trocar por ordenação estável, em que no
-empate entra a forma de coluna anterior na DTM (ordem alfabética). A troca
-foi feita e desfeita no B3-2, porque mudou a pasta `simi/` do corpus do estudo
-preparado com `config_med/stopwords.txt` e `config_med/synonyms.csv` (o corte
-passou a pegar outras formas). No `corpus_synth` (39 formas) ela não muda nada.
+Antes da v1.38 do catálogo de requisitos, o corte usava o `argsort` padrão do
+numpy, invertido, que não é estável. Fora do empate o resultado era o mesmo de
+agora. No empate na fronteira do corte, a forma que entrava não seguia regra fixa e podia mudar com
+o tamanho do vetor, com a versão do numpy e com o processador. A regra nova foi
+decidida pelo Dr. Wilson em 17/12/2026 e muda as formas do `--top` quando há
+empate no corte. O efeito no corpus do estudo está em
+`docs/requisitos/MUDANCAS.md`, entrada v1.38.
 
 ### Grafo completo
 
@@ -1495,6 +1707,1358 @@ sequências quebradas são os do `Uce.tokens`. Um corpus inventado de 4
 documentos, com o CSV escrito à mão, confere a borda em palavra vazia, a
 quebra em pontuação e número e o marcador `anonmae`.
 
+## Resumo extrativo por classe (Parte 9)
+
+> Aviso de LGPD: o `extras/resumo_classes.csv` traz frases literais do
+> corpus. Ele fica na pasta de saída, que deve estar fora do Git (`output/`
+> está no `.gitignore`). Não versione, não anexe a relatório sem revisar e não
+> compartilhe o arquivo. O `run_doctor.py` falha quando a pasta de saída está
+> dentro do repositório e fora do `.gitignore`, e a mensagem cita este arquivo.
+
+O `run_extras.py --what resumo` escolhe, em cada classe da CHD, as frases que
+melhor representam a classe: frases parecidas com muitas outras frases da
+classe e que trazem as formas características dela. O IRaMuTeQ 0.8a7 não tem
+resumo, e os segmentos típicos da CHD (`chd/typical_segments.csv`) são o
+análogo mais próximo e ficam como estão. A ideia (PageRank sobre a
+similaridade entre frases, somado à sobreposição com os termos do alvo) vem do
+`extractive_summary.py` do labiia_lex 1.20.1, reescrita sem copiar código, e a
+definição abaixo é própria do projeto. O `run_all.py` não chama esta entrada,
+e o `report.html` não a mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what resumo --frases 3
+```
+
+A entrada lê primeiro o `chd/chd_classes.csv` (coluna `classe_py`), o
+`chd/characteristic_terms.csv` e o `uce_texts.csv`. Depois relê o dicionário e
+o corpus com as opções do `prepared.json`, como o `--what ngrams`, só para
+dar a cada frase os lemas ativos com o estado do lema da preparação.
+
+### Tema, frases candidatas e termos
+
+- Tema: cada classe da CHD maior que 0. A classe 0 (UCEs fora da
+  classificação) fica fora.
+- Termos do tema: as formas de sinal `+` do `characteristic_terms.csv` que
+  passam no filtro do rótulo sugerido (sai a forma que começa ou termina com
+  sublinhado e a forma só de dígitos), em qui-quadrado decrescente, com o
+  empate pela forma em ordem de ponto de código depois da NFC. Ficam as 12
+  primeiras depois do filtro: um marcador entre as formas de maior
+  qui-quadrado não reduz o tema a 11 termos. O qui-quadrado do arquivo tem
+  três casas, e por isso duas formas que o rótulo ordena pelo valor completo
+  podem empatar aqui e seguir a ordem da NFC.
+- Frases candidatas: as UCEs da classe, na ordem do `uce_texts.csv`, cortadas
+  em frases no `.`, `!`, `?`, `;` e na quebra de linha (o `split_sentences`
+  do tokenizador). Cada frase recebe os lemas ativos da própria frase, com as
+  expressões fundidas, como na matriz. Frase sem lema ativo fica fora, e
+  frase de texto idêntico a outra da mesma classe entra uma vez, na primeira
+  ocorrência.
+
+### Fórmulas
+
+Para uma classe com n frases candidatas, `A_i` é o conjunto dos lemas ativos
+distintos da frase i:
+
+- Similaridade: Dice, `S[i, j] = 2 |A_i ∩ A_j| / (|A_i| + |A_j|)` para i
+  diferente de j, com a diagonal zero.
+- Transição: `P[i, j] = S[i, j] / soma_k S[i, k]`. A linha de soma zero
+  (frase sem lema em comum com as outras) vale `1/n` em todas as colunas,
+  inclusive a da própria frase, como no 1.20.1.
+- PageRank: `r_0 = 1/n` e `r_t[j] = 0,15/n + 0,85 soma_i P[i, j] r_(t-1)[i]`,
+  com 30 iterações, sem critério de parada. A soma do PageRank da classe vale
+  1.
+- `sobreposicao` = termos do tema presentes em `A_i` / número de termos do
+  tema.
+- `escore` = `pagerank` + `sobreposicao`.
+
+A ordem é de escore decrescente. O empate exato fica com a frase que vem
+antes na ordem do `uce_texts.csv` e, na mesma UCE, com a de menor posição. A
+soma do PageRank corre frase a frase, na ordem, para que duas frases de mesmos
+lemas empatem bit a bit. Ficam as `--frases` primeiras de cada classe (padrão
+3).
+
+Diferenças em relação ao 1.20.1: lá o PageRank corre sobre as frases do
+corpus inteiro e cada frase recebe os lemas do segmento inteiro, e assim as
+frases do mesmo segmento empatam na similaridade. Aqui o PageRank corre sobre
+as frases da classe e cada frase tem os próprios lemas. Lá a frase sem
+nenhum termo do alvo é descartada. Aqui ela continua candidata, com
+sobreposição 0, e pode entrar no resumo de uma classe pequena, em que o
+PageRank de cada frase é alto. Lá os termos casados saem em ordem
+alfabética, e aqui na ordem do tema. Lá a frase repetida é tirada depois do
+corte, e o alvo pode ficar com menos frases que o pedido. Aqui a repetida sai
+antes do corte. O alvo daqui é a classe da CHD, não o tópico da LDA nem a
+comunidade do mapa temático. A sobreposição não é dividida pelo tamanho da frase, então frase longa tende a
+casar mais termos. O resumo é ponto de partida para a leitura das classes,
+não uma interpretação.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/resumo_classes.csv` | `classe;posicao;uce_id;frase;escore;pagerank;sobreposicao;termos_casados`, classes em ordem crescente e frases em ordem de escore, `posicao` de 1 a `--frases` dentro da classe, números com seis casas, `termos_casados` na ordem do tema unidos por ", ". A frase vai entre aspas quando traz `;` ou aspas. Traz texto do corpus. Fora do Git. |
+| `extras/manifesto_extras_resumo.json` | Manifesto da chamada, com `frases`, sem texto do corpus. |
+
+O console mostra só o caminho e, por classe, as UCEs, as frases candidatas,
+as gravadas e os termos do tema, nunca uma frase, e repete o aviso de que o
+arquivo traz texto do corpus. Sem o `chd/chd_classes.csv` ou o
+`chd/characteristic_terms.csv` (CHD não rodada), sem o `uce_texts.csv`, com
+coluna faltando num dos CSV lidos, com célula não numérica onde se espera
+número (a mensagem traz a coluna e o arquivo, sem o valor) ou com UCE de
+classe sem texto no
+`uce_texts.csv` (CHD de outra preparação, a mensagem traz só a contagem), a
+entrada para com "ERRO: ..." e código 2 antes de reler o dicionário e de
+gravar. Classe sem termo do tema ou sem frase candidata fica fora do arquivo,
+com um `>>> AVISO`. Duas rodadas gravam os mesmos bytes. O `--frases` entra
+só no manifesto desta entrada e no do mapa entre tópicos.
+
+### Conferência
+
+`pagerank`, `sobreposicao` e `escore` de todas as frases são iguais aos do
+laço explícito do R (`r/resumo_reference.R`), com tolerância absoluta de
+1e-10, num fixture sintético de 30 frases já lematizadas em 3 temas, com
+palavras inventadas (`tests/fixtures/resumo`). O número de lemas, os termos
+casados e a ordem são iguais sem tolerância, inclusive nos dois empates
+exatos do fixture e no desempate pela ordem do arquivo, que não é a do
+`uce_id`. O fixture cobre a frase isolada (linha de soma zero), a frase com
+todos os termos, a frase sem termo e o lema repetido na frase. O PageRank de
+duas iterações e um Dice do README do fixture batem com as contas à mão, e o
+PageRank de um tema de 40 frases sorteadas é igual, bit a bit, ao de um laço
+em Python puro.
+
+## Conceitos com dicionário manual (Parte 9)
+
+O `run_extras.py --what conceitos` agrupa formas em conceitos escolhidos pelo
+pesquisador e conta quantas vezes cada conceito aparece e quantas vezes dois
+conceitos aparecem perto um do outro na mesma UCE. O IRaMuTeQ 0.8a7 não tem
+equivalente. A ideia (dicionário manual de palavra para conceito, janela
+deslizante dentro do segmento, par de conceitos com +1 por janela) vem do
+modo manual do `cca_analysis.py` do labiia_lex 1.20.1, reescrita sem copiar
+código, e a definição abaixo é própria do projeto. O modo automático do 1.20.1,
+que sugere conceitos, fica fora. O `run_all.py` não chama esta entrada, e o
+`report.html` não a mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what conceitos \
+    --conceitos conceitos.csv --janela 10
+```
+
+### Dicionário de conceitos
+
+O `--conceitos` é um CSV em UTF-8 com o cabeçalho `conceito;termo` e um par
+por linha:
+
+```
+conceito;termo
+Alimentação;comida
+Alimentação;merenda
+Família;mãe
+Família;avó
+Cuidado;plano de saúde
+```
+
+- Separador `;`. A vírgula vale quando o cabeçalho não tem ponto e vírgula.
+  O BOM, se houver, é descartado, e arquivo em RTF ou fora do UTF-8 para com
+  erro. Linhas vazias são ignoradas, e células vazias no fim da linha também
+  (o Excel as grava).
+- O arquivo inteiro passa pela NFKC, como os outros arquivos de
+  configuração. O nome do conceito sai em NFKC (que já é NFC), sem espaço nas
+  pontas e com as maiúsculas do arquivo, então `m²` vira `m2` e `Dor` e `dor`
+  são dois conceitos. O nome não pode ter ponto e vírgula, aspas nem
+  caractere de controle (a tabulação inclusive).
+- Cada termo vira a forma da matriz como no `--query` das associações:
+  forma de busca (NFKC, minúsculas e expressão fundida, então "plano de
+  saúde" vira `plano_de_saúde`), depois lema e sinônimo do estudo. Assim
+  `Comidas` cai em `comida`, e um sinônimo do `--synonyms` cai no canônico.
+- Cada forma entra num conceito só. Dois termos de conceitos diferentes que
+  caem na mesma forma param a entrada com "ERRO: ..." e código 2, com os
+  números das duas linhas. Dois termos do mesmo conceito que caem na mesma
+  forma contam uma vez.
+- Termo cuja forma está fora da matriz (forma inativa, abaixo do
+  `--min-freq` da preparação ou ausente do corpus) dá um `>>> AVISO` com a
+  contagem e os números das linhas, e a análise segue sem ele. Conceito sem
+  nenhum termo na matriz dá outro `>>> AVISO` e fica fora das saídas. Sem
+  nenhum termo na matriz, a entrada para com erro antes de gravar.
+
+### Regra da janela
+
+A sequência de cada UCE é a dos lemas ativos, na ordem do texto, a mesma que
+alimenta a matriz, com o estado do lema da preparação. Todo lema ativo ocupa
+uma posição, tenha ou não conceito. Forma inativa (palavra vazia, forma
+suplementar, marcador) não ocupa posição. Para uma janela de w lemas
+(`--janela`, padrão 10, inteiro de 2 em diante):
+
+- Uma UCE de n lemas tem `n - w + 1` janelas, que começam nas posições 1, 2,
+  ... e deslizam de 1 em 1. Com n menor que w, a UCE vale como uma janela só.
+  A janela não atravessa UCE.
+- Em cada janela vale o conjunto dos conceitos presentes. Cada par de
+  conceitos distintos do conjunto ganha 1. Conceito repetido na janela, com o
+  mesmo lema ou com lemas diferentes, conta uma vez, e nunca forma par
+  consigo mesmo.
+- Dois lemas a d posições de distância cabem juntos em alguma janela quando
+  d é no máximo w - 1.
+- `ocorrencias` de um conceito conta as posições com lema dele, somadas
+  sobre as UCEs, e `n_uce` conta as UCEs com pelo menos uma dessas posições.
+  Como os termos estão todos na matriz, só as UCEs da matriz contam.
+- `n_termos` conta as formas da matriz do conceito, depois da resolução. O
+  termo fora da matriz não entra, e dois termos na mesma forma contam uma
+  vez.
+
+Diferenças em relação ao 1.20.1: lá o termo é comparado com a palavra do
+texto em minúsculas e sem acento, por uma tokenização própria, sem lema, que
+descarta palavra de menos de 3 letras, e a janela corre sobre os tokens do
+segmento. Aqui o termo passa pelo lema e pelos sinônimos do estudo, o acento
+conta, e a janela corre sobre os lemas ativos de cada UCE. Lá o segmento
+menor que a janela não tem janela nenhuma, e os pares dele não contam. Aqui a
+UCE menor que a janela vale uma janela, e com a janela padrão de 10 lemas
+isso alcança boa parte das UCEs, então a rede daqui tende a ter mais pares.
+Lá o total de janelas conta só as que têm 2 conceitos ou mais. Aqui o total
+do console conta todas. Lá o CSV das
+arestas usa vírgula e ordem de peso. Aqui o separador é `;` e o empate segue
+a ordem de ponto de código. A rede é descritiva: a contagem de janelas
+depende do tamanho da janela e do tamanho das UCEs, e não é teste de
+associação.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/conceitos_frequencia.csv` | `conceito;n_termos;ocorrencias;n_uce`, um conceito por linha, em ordem de ponto de código depois da NFC (`âncora` vem depois de `dínamo`, não antes). |
+| `extras/conceitos_arestas.csv` | `conceito_a;conceito_b;janelas`, com `conceito_a` antes de `conceito_b` em ordem de ponto de código, só pares com `janelas` > 0, em ordem de `janelas` decrescente e depois dos dois nomes. Sem par, sai só o cabeçalho, com `>>> AVISO`. |
+| `extras/conceitos.gexf` | A mesma rede para o Gephi, em GEXF 1.2: um nó por conceito, com o nome como rótulo e nos atributos `forma` e `frequencia` (as ocorrências), e o peso da aresta em `weight` (as janelas). Escrito à mão, sem posição de layout e sem data. |
+| `extras/manifesto_extras_conceitos.json` | Manifesto da chamada, com `janela` nos parâmetros e o dicionário em `configuracao.conceitos` (nome, tamanho e SHA-256). |
+
+As saídas trazem só os nomes dos conceitos e números, nunca texto do corpus
+nem os termos do dicionário, e não há figura. O nome do conceito é escrito
+pelo pesquisador: não use nome de pessoa. O console mostra os caminhos, o
+número de conceitos, de formas, de pares, de janelas e de UCEs e os avisos
+com números de linha do dicionário, nunca um termo, um conceito ou trecho de
+UCE. Sem `--conceitos`, com arquivo ausente, com `--janela 1`, sem o
+cabeçalho, com linha sem o par, com conceito que tem ponto e vírgula, aspas ou
+caractere de controle, com forma em dois conceitos ou sem termo na matriz, a
+entrada para com "ERRO: ..." e código 2 antes de gravar.
+`--janela` 0, negativo ou não inteiro para no `argparse`. Duas rodadas
+gravam os mesmos bytes, e a ordem das linhas do dicionário e a forma Unicode
+(NFC ou NFD) dele não mudam as saídas. O `--janela` entra só no manifesto
+desta entrada.
+
+### Conferência
+
+Frequências, `n_uce`, arestas e número de janelas, por UCE e no total, são
+iguais, sem tolerância, aos do laço explícito do R (`r/conceitos_reference.R`)
+nas janelas de 10 e de 3 lemas, num fixture sintético de 16 UCEs de 3 a 15
+lemas inventados e 5 conceitos (`tests/fixtures/conceitos`, R 4.4.3). O
+fixture cobre a UCE menor que a janela, o conceito repetido na janela, o par
+em todas as janelas de uma UCE, a UCE sem conceito, o lema do dicionário que
+não aparece, a distância que cabe ou não na janela e a ordem de ponto de
+código contra a de idioma. O README do fixture traz contagens à mão. Sobre o
+`corpus_synth`, as ocorrências e as UCEs de cada conceito batem com o
+`forms.csv` da preparação, as arestas batem com um laço por predicado sobre
+os lemas ativos, e um corpus inventado com o fixture do lema confere que a
+forma inativa não ocupa posição e que o termo vira o lema.
+
+## Keyness de dois grupos (Parte 9)
+
+O `run_extras.py --what keyness` compara um alvo com o resto das UCEs da
+matriz e ordena as formas pelo quanto aparecem mais no alvo (no topo) ou mais
+na referência (no fim). O IRaMuTeQ 0.8a7 não tem keyness. A ideia vem do
+`keyness_extra.py` e do `keyness_quanteda.R` do labiia_lex 1.20.1, que chamam
+o `textstat_keyness` do pacote R `quanteda.textstats`. Aqui a conta é
+reescrita em Python, sem copiar código, e dá o mesmo que o `textstat_keyness`
+do `quanteda.textstats` 0.97.2 a 1e-10, sem o R na hora de rodar. O
+`run_all.py` não chama esta entrada, e o `report.html` não a mostra.
+
+```bash
+# alvo: as UCEs da classe 2 da CHD (requer a Parte 2)
+$PY run_extras.py --prepared output/MEU --what keyness --classe 2
+
+# alvo: as UCEs com tema = familia no uce_meta.csv
+$PY run_extras.py --prepared output/MEU --what keyness \
+    --variavel tema --valor familia --medida lr --correcao padrao \
+    --min-freq 3 --top 20
+```
+
+### Alvo e referência
+
+As duas partes saem das UCEs da matriz (as linhas do `dtm.csv`). Cada chamada
+tem um alvo só, dado de um destes dois jeitos:
+
+- `--classe K`: o alvo são as UCEs da classe K na coluna `classe_py` do
+  `chd/chd_classes.csv`, e a referência são as outras UCEs da matriz, com as
+  da classe 0 (fora da classificação). K vale de 1 em diante, e `--classe 0`
+  para no `argparse`. Sem o `chd/chd_classes.csv`, a entrada para com erro.
+- `--variavel NOME --valor V`: o alvo são as UCEs com a variável do
+  `uce_meta.csv` igual a V, e a referência são as UCEs com outro valor da
+  mesma variável. UCE de valor vazio fica fora das duas partes, e o console
+  avisa quantas ficaram. Nome, valor e células são comparados depois da NFC,
+  e o valor copiado de um arquivo do macOS (NFD) acha as mesmas UCEs.
+
+### Unidade e contagem
+
+A unidade é a ocorrência, como no `textstat_keyness`, e não a presença por UCE
+do `dtm.csv`. A entrada relê o corpus e o dicionário com as opções do
+`prepared.json` e o estado do lema da preparação (RN-11) e conta, UCE por UCE,
+os lemas ativos que são formas da matriz, com o `build_count_matrix` da LDA.
+A forma inativa (palavra vazia, suplementar) não conta, e duas grafias com o
+mesmo lema somam na mesma forma. Somadas todas as UCEs, a contagem de cada
+forma é a `frequencia` do `forms.csv`.
+
+### Fórmulas
+
+Para cada forma, com as ocorrências depois do corte:
+
+| | Forma | Outras formas | Soma |
+| --- | --- | --- | --- |
+| Alvo | a | c | tN |
+| Referência | b | d | rN |
+| Soma | a + b | c + d | N |
+
+- Corte: entra a forma com a + b de pelo menos `--min-freq` (padrão 3). tN e
+  rN somam as ocorrências das formas que ficaram, como o `dfm_trim` antes do
+  `textstat_keyness`, e por isso c = tN - a e d = rN - b.
+- `E` = (a + b)(a + c) / N, o esperado de a. O sinal é `+` quando a > E e `-`
+  nos outros casos, inclusive quando a = E.
+- `lr` (padrão): G2 = 2 soma O ln(O / E + 1e-9) nas quatro células, com o
+  esperado de cada célula igual à soma da linha vezes a da coluna, dividida
+  por N. O `1e-9` dentro do logaritmo é o do pacote e deixa o G2 cerca de
+  4,5e-7 acima do G2 exato (o `g2_tabela` da rede de n-gramas). Quando a = E,
+  o resíduo dá -4,5e-7, que o CSV grava como `0.000000`.
+- `chi2`: X² = N (|ad - bc| - N delta)² / ((a + b)(c + d)(a + c)(b + d)), com
+  delta da correção abaixo.
+
+Correções (`--correcao`):
+
+| Correção | O que faz |
+| --- | --- |
+| `padrao` | O `correction = "default"` do pacote. Medido no R (`tests/fixtures/keyness`), dá bit a bit o mesmo que `yates` nas duas medidas. |
+| `yates` | Yates condicional do pacote: delta = 0,5 só quando \|ad - bc\| >= N / 2 e algum dos quatro esperados é menor que 5, e 0 nos outros casos. No `chi2` entra no numerador. No `lr` cada célula anda 0,5 na direção do esperado. Não é o Yates de sempre, e por isso o `chi2_contingency` do scipy com correção só coincide onde o critério do pacote liga. |
+| `nenhuma` | Sem correção. O `chi2` é o de Pearson do `chi2_contingency` do scipy sem correção. |
+| `williams` | Só com `--medida lr`: o G2 sem Yates dividido por q = 1 + (N/(a+b) + N/(c+d) - 1)(N/(a+c) + N/(b+d) - 1) / (6N), e q = 1 quando alguma célula é zero. Com `--medida chi2` a entrada para com erro, porque o pacote multiplica a estatística por q em vez de dividir. |
+
+`p_valor` = 1 - F(\|estatística\|), F a distribuição qui-quadrado com 1 grau de
+liberdade, a mesma conta do pacote. Até a estatística 40 coincide com a cauda
+superior em seis algarismos. Acima de cerca de 50 a subtração perde dígitos,
+e a partir de 70,14 o `p_valor` dá exatamente 0. Com esperado menor que 5 a
+aproximação pela qui-quadrado é fraca, e o `p_valor` serve para ordenar, não
+para teste formal.
+
+A ordem é a do `textstat_keyness` com `sort = TRUE`: estatística decrescente,
+com o sinal, e o empate pela forma em ordem de ponto de código depois da NFC
+(`zelo` vem antes de `ânimo`).
+
+### Diferença para as especificidades
+
+As especificidades (Parte 3, RN-05) são o método do IRaMuTeQ para o que
+distingue uma parte. Usam a lei hipergeométrica de Lafon sobre a tabela forma
+por parte, com todas as partes da variável ao mesmo tempo, contam presenças
+por UCE e dão o escore em log10 de uma probabilidade exata. O keyness compara
+uma parte com o resto numa tabela 2x2 por forma, conta ocorrências e usa uma
+estatística assintótica (G2 ou qui-quadrado). Os números de um não se
+comparam com os do outro.
+
+### Diferenças para o labiia_lex 1.20.1
+
+- Unidade: lá o `quanteda` tokeniza o texto bruto de cada documento, em
+  minúsculas, sem pontuação, número e as palavras vazias do
+  `quanteda::stopwords`, e conta formas de superfície. Aqui contam os lemas ativos da
+  preparação, com o dicionário, as palavras vazias e os sinônimos do estudo.
+- Partes: lá as partes são documentos (UCIs) separados por uma variável, e
+  os documentos sem valor ficam fora, como aqui. Aqui são UCEs, e o alvo
+  também pode ser uma classe da CHD.
+- Medidas: lá há também `exact` (Fisher), e a correção não é escolhida (vale
+  o `default`). Aqui há `lr` e `chi2`, com a correção explícita e o mesmo
+  padrão.
+- Ordem e lado: lá a ordem é pelo valor absoluto do escore, e a direção é do
+  alvo quando o escore é maior ou igual a 0. Aqui a ordem é a do pacote, com o
+  sinal, e o lado é `alvo` só quando a > E.
+- Saídas: lá saem também a figura do `textplot_keyness` e um JSON de resumo,
+  e o `top_n` decide as formas da figura e do resumo. Aqui sai só o CSV, com
+  todas as formas que passam o corte, e o `--top` decide só quantas o
+  console mostra.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/keyness_<alvo>.csv` | `forma;estatistica;p_valor;n_alvo;n_referencia;por_milhao_alvo;por_milhao_referencia;lado`, uma linha por forma que passa o corte, na ordem acima. `n_alvo` = a, `n_referencia` = b, `por_milhao_alvo` = a / tN vezes 1 milhão e `por_milhao_referencia` = b / rN vezes 1 milhão. `lado` é `alvo` quando a > E e `referencia` nos outros casos. `estatistica` e as taxas com seis casas, zero sempre sem sinal, `p_valor` com seis algarismos significativos. `<alvo>` é `classe_K` ou `<variavel>_<valor>`, sem acento, em minúsculas, com o que não é letra nem dígito trocado por sublinhado. |
+| `extras/manifesto_extras_keyness_<alvo>.json` | Manifesto da chamada, com o mesmo nome do CSV, com `classe`, `variavel`, `valor`, `medida`, `correcao`, `min_freq` e `top`. |
+
+O nome dos dois arquivos depende só do alvo. Rodar o mesmo alvo com outra
+medida ou correção regrava os dois, e o manifesto diz qual valeu. Alvos
+diferentes podem dar o mesmo nome (`--valor F` e `--valor f`, ou `família` e
+`familia`): a segunda chamada regrava os dois arquivos e mostra um
+`>>> AVISO`. O manifesto grava a variável e o valor em NFC. Não há
+figura. O CSV traz só formas e números, sem texto do corpus. O console mostra
+o caminho, as UCEs e as ocorrências de cada parte, o número de formas no CSV e
+abaixo do corte e até `--top` formas de cada lado (padrão 20), e avisa que as
+formas são vocabulário do corpus e podem trazer nome próprio que escapou da
+anonimização. Sem alvo, com os dois alvos, com variável sem valor ou valor sem
+variável, com variável fora do `uce_meta.csv`, com alvo ou referência sem UCE
+da matriz, com o corte que deixa uma das partes sem ocorrência ou uma forma
+só, com UCE da matriz que o corpus relido não produz ou com
+`--medida chi2 --correcao williams`, a entrada para com "ERRO: ..." e código 2
+antes de gravar. Duas rodadas gravam os mesmos bytes, e a ordem das linhas do
+`chd_classes.csv` e do `uce_meta.csv` não muda o CSV. Os padrões do keyness
+(`--top 20` e `--min-freq 3`) valem só nele: os outros subcomandos seguem com
+30 e 2, e as opções `classe`, `variavel`, `valor`, `medida` e `correcao` só
+entram no manifesto do keyness.
+
+### Conferência
+
+Estatística, `p_valor`, contagens e ordem são iguais às do `textstat_keyness`
+do `quanteda.textstats` 0.97.2 (com `quanteda` 4.4, R 4.4.3), com tolerância
+absoluta de 1e-10, nas oito combinações de medida e correção do fixture
+`tests/fixtures/keyness` (`r/keyness_reference.R`, 24 UCEs sintéticas em dois
+grupos, 14 formas inventadas). O fixture monta o `dfm` direto das contagens,
+sem tokenizar texto, e cobre forma só no alvo, forma só na referência, formas
+abaixo do corte e uma no limite, empate exato de estatística, a = E e formas
+com o Yates ligado e desligado. O README do fixture traz a leitura do
+`keyness.cpp` do pacote e a medida de que o `default` equivale ao `yates`.
+O `chi2` sem correção também bate com o `chi2_contingency` do scipy, o `chi2`
+com Yates bate com ele nas formas em que o critério do pacote liga, e o G2 sem
+correção fica a menos de 1e-6 do `g2_tabela` exato. Sobre o `corpus_synth`,
+as contagens por classe e por tema batem com um laço sobre os lemas ativos de
+cada UCE, a soma de todas as UCEs bate com o `forms.csv`, e um corpus
+inventado com o fixture do lema confere que a forma inativa não conta e que
+duas grafias do mesmo lema somam juntas. O `chi2` sem correção por classe
+também bate com o scipy. Testes em `tests/test_keyness.py` e
+`tests/test_run_extras.py`.
+
+## PPMI dos pares de formas (Parte 9)
+
+O `run_extras.py --what ppmi` mede, para cada par de formas da matriz, o
+quanto as duas aparecem juntas na mesma UCE além do que o acaso daria, pelo
+PPMI (PMI positivo). O IRaMuTeQ 0.8a7 não tem PMI de par de formas. A ideia
+(coocorrência por UCE e PPMI com suavização do contexto) vem do
+`association_metrics.py` do labiia_lex 1.20.1, reescrita sem copiar código. A
+coocorrência é a mesma da `fcm` do pacote R `quanteda` 4.4, conferida no
+fixture, e o pipeline não chama o R. A entrada lê só o `dtm.csv` da
+preparação, sem o dicionário e sem o corpus. O `run_all.py` não chama esta
+entrada, e o `report.html` não a mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what ppmi
+$PY run_extras.py --prepared output/MEU --what ppmi \
+    --alpha 0.75 --min-cooc 2 --top 200
+```
+
+### Fórmula
+
+B é a matriz de presença UCE x forma do `dtm.csv` (0 ou 1). A coocorrência é
+C = BᵀB com a diagonal zerada: C_ij conta as UCEs com as formas i e j.
+`total` soma todas as entradas de C, as duas metades. Para o par (i, j):
+
+- p_ij = C_ij / total (o `total` se cancela no PMI, porque p_ij / p_i =
+  C_ij / soma da linha i);
+- p_i = (soma da linha i de C) / total;
+- p_j = (soma da coluna j de C)^alpha / soma sobre k de (soma da coluna k de
+  C)^alpha;
+- PMI = log2(p_ij / (p_i p_j)) e PPMI = max(0, PMI).
+
+O par sem coocorrência (C_ij = 0) tem PMI -Inf e não entra. A forma que não
+divide UCE com nenhuma outra (linha de soma zero) fica fora da conta, sem
+divisão por zero, e o console avisa quantas são.
+
+### Suavização do contexto
+
+O `--alpha` eleva a soma de cada coluna antes de normalizar p_j. Com alpha
+menor que 1, a potência comprime as somas, a forma rara ganha fatia maior de
+p_j e o PPMI dos pares em que ela é a `forma_b` cai. O padrão é 0,75, o do
+1.20.1. O valor aceito é um real maior que 0 e no
+máximo 1. Com 1 não há suavização. Como p_i usa a linha e p_j a coluna
+suavizada, com alpha menor que 1 o PPMI de (i, j) difere do de (j, i). Por
+isso o par tem orientação fixa: `forma_a` vem antes de `forma_b` em ordem de
+ponto de código depois da NFC, e só esse lado (o triângulo superior) entra.
+
+### Seleção e ordem
+
+Entram os pares com PPMI > 0 (estrito: PMI exatamente 0 fica fora) e com
+C_ij de pelo menos `--min-cooc` (padrão 2). A ordem é PPMI decrescente,
+coocorrência decrescente, `forma_a` e `forma_b` em ordem de ponto de código
+(`zarpa` vem antes de `ânfora`). Ficam os `--top` primeiros (padrão 200 nesta
+entrada). Ordem e cortes usam o valor exato, não o arredondado do CSV.
+
+### Diferença para o PMI da rede de n-gramas
+
+O `pmi` da rede de n-gramas (RN-25) conta posições de bigrama ou trigrama na
+sequência de lemas ativos, com cada forma na sua posição, não corta em zero e
+não suaviza. O PPMI daqui conta UCEs com as duas formas em qualquer posição,
+sem ordem entre elas, corta em zero e suaviza o contexto. Os números de um
+não se comparam com os do outro.
+
+### Diferenças para o labiia_lex 1.20.1
+
+- Saída: lá o PPMI não grava arquivo próprio. Serve de alternativa no mapa
+  temático e num resumo de 20 pares da interface. Aqui sai o CSV com o
+  manifesto.
+- Orientação do par: lá o triângulo superior segue a ordem das colunas da
+  matriz, e com alpha menor que 1 o valor de um par muda com essa ordem. Aqui
+  a orientação é a do ponto de código depois da NFC, e a ordem das linhas e
+  das colunas do `dtm.csv` não muda o resultado.
+- Desempate: lá a ordem é PPMI e coocorrência decrescentes, sem a forma. Aqui
+  `forma_a` e `forma_b` decidem o empate, e a ordem se repete.
+- Entrada: lá qualquer contagem maior que 0 vira 1. Aqui o `dtm.csv` já é de
+  presença, e valor fora de 0 e 1 para com erro.
+- Opções: lá o alpha não é conferido. Aqui fora de (0, 1] para com erro.
+- Colunas: lá o par guarda só o PPMI. Aqui o CSV traz também o PMI, que nos
+  pares gravados é igual ao PPMI.
+
+Os padrões `alpha` 0,75, `min_cooc` 2 e `top_n` 200 são os mesmos.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/ppmi_pares.csv` | `forma_a;forma_b;coocorrencia;ppmi;pmi`, com `;`, UTF-8 e LF, um par por linha na ordem acima. `coocorrencia` = C_ij, `ppmi` e `pmi` com seis casas. Sem par que passe, só o cabeçalho. |
+| `extras/manifesto_extras_ppmi_pares.json` | Manifesto da chamada, com o mesmo nome do CSV, com `alpha`, `min_cooc` e `top`. |
+
+Não há figura. O CSV traz só formas e números, sem texto do corpus. O console
+mostra o caminho, o número de UCEs, de formas, de pares com coocorrência, de
+pares que passam os cortes e de pares gravados, e os 10 primeiros pares, e
+avisa que as formas são vocabulário do corpus e podem trazer nome próprio que
+escapou da anonimização. Sem par que passe (matriz com uma forma, sem UCE,
+sem coocorrência ou com `--min-cooc` acima de toda coocorrência), o CSV sai só
+com o cabeçalho e `>>> AVISO`, com código 0. Com `--alpha` fora de (0, 1],
+sem o `dtm.csv`, com ele vazio ou ilegível, com célula que não é inteiro ou
+fora de 0 e 1, ou com a mesma forma em duas colunas (igual no cabeçalho ou
+depois da NFC), a entrada para com "ERRO: ..." e
+código 2, antes de gravar e sem criar a pasta `extras/`. `--min-cooc 0`,
+`--top 0` e `--alpha` que não é número param no `argparse`. Duas rodadas
+gravam os mesmos bytes, e a ordem das linhas e das colunas do `dtm.csv` e a
+forma Unicode dos nomes (NFC ou NFD) não mudam o CSV. O padrão `--top 200`
+vale só nesta entrada (os outros subcomandos seguem com 30), e `alpha` e
+`min_cooc` só entram no manifesto do PPMI.
+
+### Conferência
+
+Coocorrência, PMI e PPMI são iguais aos do `r/ppmi_reference.R`, com
+tolerância absoluta de 1e-10 e a coocorrência exata, nos 66 pares do
+triângulo superior do fixture `tests/fixtures/ppmi` (24 UCEs sintéticas, 12
+formas inventadas com acento, R 4.4.3, `quanteda` 4.4), com alpha 0,75 e 1.
+O script obtém a coocorrência pela `quanteda::fcm(x, context = "document",
+count = "boolean", tri = FALSE)` e confere que ela é igual a BᵀB fora da
+diagonal. Na versão 4.4 a `fcm` já põe 0 na diagonal (soma das entradas 400,
+contra 506 de BᵀB, cuja diagonal soma 106). O PMI -Inf dos 20 pares sem
+coocorrência também é igual. O fixture cobre par sem coocorrência, par com
+coocorrência 1 e PPMI positivo que só o `--min-cooc` tira, par na borda do
+corte, forma em todas as UCEs, empate exato de PPMI com a mesma coocorrência
+(com desempate por `forma_a` em ponto de código, contra a ordem de
+localidade) e com coocorrência diferente. Com os padrões, passam 30 pares nos
+dois alphas. Os testes também cobrem um par com PMI exatamente 0, que fica
+fora, a forma sem coocorrência e a matriz sem par. Testes em
+`tests/test_ppmi.py` e `tests/test_run_extras.py`.
+
+## Mapa entre tópicos da LDA (Parte 9)
+
+> Aviso de LGPD: com a LDA por UCE, o `extras/mapa_topicos_frases.csv` traz
+> frases literais do corpus. Ele fica na pasta de saída, que deve estar fora
+> do Git (`output/` está no `.gitignore`). Não versione, não anexe a
+> relatório sem revisar e não compartilhe o arquivo. O `run_doctor.py` falha
+> quando a pasta de saída está dentro do repositório e fora do `.gitignore`,
+> e a mensagem cita este arquivo.
+
+O `run_extras.py --what mapa_topicos` põe os tópicos da LDA num plano: dois
+tópicos com vocabulário parecido ficam perto, e o círculo de cada tópico tem
+área proporcional à fatia do corpus que ele cobre. Com a LDA por UCE, grava
+também as frases que melhor representam cada tópico. O IRaMuTeQ 0.8a7 não tem
+LDA. A ideia (o mapa do LDAvis, de Sievert e Shirley, 2014) vem do
+`lda_intertopic.py` do labiia_lex 1.20.1, reescrita sem copiar código, e a
+página HTML interativa de lá fica fora. A definição abaixo é própria do
+projeto. O `run_all.py` não chama esta entrada, e o `report.html` não a
+mostra.
+
+```bash
+$PY run_lda.py    --prepared output/MEU --k 4 --level uce
+$PY run_extras.py --prepared output/MEU --what mapa_topicos --frases 3
+```
+
+A entrada lê a pasta `lda/` da última LDA: o `lda_phi.csv`, o
+`lda_theta.csv`, o `_counts.csv` (a matriz documento x forma que a LDA
+recebeu) e o `lda_comparison.json` (nível, K e número de documentos). Confere
+que os quatro são da mesma rodada antes de calcular. Uma LDA de antes desta
+versão não grava o phi e o theta, e o `run_lda.py` precisa rodar de novo.
+
+### Fórmulas
+
+Para phi (tópico x forma, linhas somando 1), theta (documento x tópico) e os
+tokens ativos de cada documento (a soma da linha no `_counts.csv`):
+
+- Corte: todo peso de phi menor que `EPS` = 1e-12 vira `EPS`, sem
+  renormalizar. Sem o corte, a forma de peso zero daria ln(0).
+- Distância: a divergência de Jensen-Shannon, sem tirar a raiz, com
+  logaritmo natural. Para os tópicos p e q, com m = (p + q)/2,
+  `js` = 0,5 soma p ln(p/m) + 0,5 soma q ln(q/m), cortada em zero por baixo.
+  Dois tópicos iguais têm `js` 0, e o maior valor possível é ln 2.
+- Coordenadas (PCoA): com D a matriz dos `js` e J = I - 1/K, B = -1/2 J
+  (D * D) J, a dupla centralização de D ao quadrado, elemento a elemento.
+  Dos autovalores de B (decomposição simétrica, `numpy.linalg.eigh`) ficam os
+  dois maiores, e a coordenada de cada eixo é o autovetor de norma 1 vezes a
+  raiz do autovalor. Autovalor abaixo de 1e-12 vira 0, e o eixo fica em 0. A
+  divergência sem raiz não é uma distância euclidiana, então B pode ter
+  autovalor negativo, que não entra nos dois eixos.
+- Sinal: o sinal de um autovetor é arbitrário e muda entre bibliotecas. Em
+  cada eixo, a coordenada de maior valor absoluto exato fica positiva, com o
+  empate no tópico de menor número.
+- K = 1: o tópico fica em (0, 0), sem distância. K = 2: os tópicos ficam em
+  (d/2, 0) e (-d/2, 0), com d o `js` do par, a mesma regra em conta exata
+  (o empate do pivô vai ao tópico 1).
+- Proporção: `freq_k` = soma sobre os documentos de theta[d, k] vezes os
+  tokens do documento, cortada em `EPS` por baixo, e `proporcao` =
+  `freq_k` / soma das `freq`. As proporções somam 1.
+- Rótulo: os 3 termos de maior peso exato em phi, com o empate pela forma em
+  ordem de ponto de código depois da NFC (`zênite` antes de `ânzio`), unidos
+  por ", ". São as 3 primeiras formas do `lda_topics_py.csv` do tópico, salvo
+  empate.
+
+### Frases representativas
+
+Só com a LDA por UCE (`--level uce`, o do `run_all.py`). Cada UCE pertence ao
+tópico dominante, o de maior theta exato, com o empate no menor tópico (o
+mesmo do `lda_doc_topics.csv`). As frases candidatas de um tópico são as das
+UCEs dele, na ordem do `uce_texts.csv`, e os termos do tema são os 12 termos
+de maior peso do tópico em phi. Daí em diante vale o resumo extrativo (RN-31,
+ver "Resumo extrativo por classe (Parte 9)"): o corte em frases, os lemas
+ativos de cada frase com o estado do lema da preparação, o Dice, o PageRank
+entre as candidatas do tópico, a sobreposição, o escore e a ordem. Ficam as
+`--frases` primeiras de cada tópico (padrão 3). Para dar os lemas às frases, a
+entrada relê o dicionário e o corpus com as opções do `prepared.json`. Tópico
+sem frase candidata fica fora do arquivo, com `>>> AVISO`.
+
+Com a LDA por UCI (`--level uci`, o padrão do `run_lda.py`), o documento é a
+entrevista inteira e não há frase representativa: o mapa sai, o dicionário e
+o corpus não são relidos, o console avisa com `>>> AVISO` e o arquivo das
+frases de uma rodada anterior sai da pasta, com outro `>>> AVISO`. Uma pasta
+no lugar desse arquivo para a entrada com `ERRO:` antes de gravar.
+
+### Diferenças para o labiia_lex 1.20.1
+
+- Entrada: lá o phi é renormalizado e, sem a matriz do modelo, estimado pelos
+  termos ou por theta e a matriz. Aqui o phi do `lda_phi.csv` precisa somar 1
+  em cada linha (tolerância de 1e-9), e o que não soma para com erro. Lá, sem
+  o tamanho dos documentos, a proporção usa a média de theta. Aqui o tamanho
+  vem do `_counts.csv`, e a falta dele para com erro.
+- K = 2: lá o tópico 1 fica em (-d/2, 0). Aqui fica em (d/2, 0), pela regra do
+  sinal, para haver uma regra só.
+- Autovalor: lá só o autovalor negativo vira 0. Aqui o abaixo de 1e-12 também,
+  para que o ruído numérico (cerca de 1e-17) não vire coordenada de 3e-9.
+- Rótulo: lá a página interativa ordena os termos pela relevância do LDAvis,
+  com lambda. Aqui o rótulo usa só o peso em phi, e a página não existe.
+- Frases: lá o PageRank corre sobre as frases do corpus inteiro, e as
+  candidatas de um tópico são todas as frases. Aqui as candidatas são as
+  frases das UCEs do tópico dominante, e o PageRank corre entre elas, como no
+  resumo por classe.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/mapa_topicos.csv` | `topico;x;y;proporcao;rotulo`, um tópico por linha em ordem crescente, números com seis casas. |
+| `extras/mapa_topicos_distancias.csv` | `topico_a;topico_b;js`, cada par uma vez, com `topico_a` < `topico_b`, `js` com seis casas. Com K = 1, só o cabeçalho. |
+| `extras/mapa_topicos.png` | Os tópicos no plano dos dois eixos, círculo de área proporcional à `proporcao`, com o número e o rótulo do tópico. |
+| `extras/mapa_topicos_frases.csv` | Só com a LDA por UCE. `topico;posicao;uce_id;frase;escore;pagerank;sobreposicao;termos_casados`, as colunas do resumo por classe com o tópico no lugar da classe. Traz texto do corpus. Fora do Git. |
+| `extras/manifesto_extras_mapa_topicos.json` | Manifesto da chamada, com `frases`, sem texto do corpus. O dicionário aparece com `fonte` `em uso` só com a LDA por UCE. |
+
+O console mostra os caminhos, o número de tópicos, de documentos e de pares
+e, por tópico, a proporção e as duas coordenadas, mais as UCEs, as frases
+candidatas e as gravadas de cada tópico, nunca uma frase nem um rótulo.
+Avisa que os rótulos são formas do corpus e podem trazer nome próprio que
+escapou da anonimização e que o arquivo das frases traz texto do corpus. Sem
+a pasta `lda/` ou sem um dos quatro arquivos, com um deles vazio, fora do
+UTF-8, com cabeçalho diferente (inclusive coluna repetida) ou com célula não
+numérica, com phi ou theta degenerados (par repetido depois da NFC, par
+faltando, peso negativo ou não finito, linha que não soma 1), com arquivos de
+rodadas diferentes ou, com a LDA por UCE, sem o `uce_texts.csv` ou com UCE da
+LDA sem texto, a entrada para com "ERRO: ..." e código 2, antes de reler o
+dicionário e de gravar e sem criar a pasta `extras/`. A mensagem não traz
+forma, frase nem identificador de documento. Duas rodadas gravam os mesmos
+bytes, figura inclusive, e a ordem das linhas e a forma Unicode das formas
+(NFC ou NFD) não mudam o mapa. O `--frases` entra só nos manifestos desta
+entrada e do resumo.
+
+O mapa é exploratório, como a LDA (ver "Limitações conhecidas"): a posição
+depende da semente e do K, e dois eixos resumem só parte das distâncias.
+Leia as distâncias no CSV antes de interpretar a figura.
+
+### Conferência
+
+`js`, coordenadas, proporção e rótulo são iguais aos do
+`r/mapa_topicos_reference.R`, com tolerância absoluta de 1e-13 no `js` e de
+1e-10 nas coordenadas e na proporção, e o rótulo sem tolerância, num fixture
+sintético de 5 tópicos, 12 formas inventadas com acento e 14 documentos
+(`tests/fixtures/mapa_topicos`, R 4.4.3, só o R base). O script calcula o
+`js` por laço explícito e as coordenadas pelo `stats::cmdscale(D, k = 2)`,
+que recebe D e o eleva ao quadrado por dentro, e confere o `cmdscale` contra
+a dupla centralização feita à mão. A tolerância de 1e-13 separa o corte em
+`EPS` da convenção 0 ln 0 = 0, que muda cada `js` em 6e-11 a 1,2e-10. O
+fixture cobre dois tópicos idênticos (`js` zero exato), peso zero de um lado e
+dos dois, empate de peso no rótulo, autovalor negativo e um par conferido à
+mão termo a termo. Os testes também cobrem a regra do sinal com o eixo negado,
+K = 1, K = 2 e o autovalor dos dois lados do limiar. Testes em
+`tests/test_lda_mapa.py`, `tests/test_run_lda.py` e
+`tests/test_run_extras.py`.
+
+## Mapa temático (Parte 9)
+
+O `run_extras.py --what mapa_tematico` agrupa as formas mais frequentes em
+temas pela coocorrência na UCE e põe cada tema num diagrama estratégico: o
+eixo x mede o quanto o tema se liga aos outros (centralidade) e o eixo y o
+quanto as formas do tema se ligam entre si (densidade). O IRaMuTeQ 0.8a7 não
+tem mapa temático. A ideia (rede de coocorrência pelo índice de equivalência,
+comunidades e as medidas de Callon com os quatro quadrantes) vem do
+`thematic_map_analysis.py` do labiia_lex 1.20.1, reescrita sem copiar código,
+e o diagrama estratégico segue Callon, Courtial e Laville (1991,
+[doi:10.1007/BF02019280](https://doi.org/10.1007/BF02019280)). A definição
+abaixo é própria do projeto. A entrada lê só o `dtm.csv` da preparação, sem o
+dicionário e sem o corpus. O `run_all.py` não chama esta entrada, e o
+`report.html` não a mostra.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what mapa_tematico
+$PY run_extras.py --prepared output/MEU --what mapa_tematico \
+    --top 120 --min-cooc 2 --max-arestas 400 --resolucao 0.5
+```
+
+### Fórmulas
+
+B é a matriz de presença UCE x forma do `dtm.csv` (0 ou 1), com as formas em
+NFC. Para a forma i, c_i é o número de UCEs com a forma, e para o par (i, j),
+c_ij é o número de UCEs com as duas.
+
+- Nós: as `--top` formas de maior c_i (padrão 120 nesta entrada), com o
+  empate pela forma em ordem de ponto de código (`zulfo` antes de `zárdio`).
+  A forma sem aresta continua no grafo.
+- Arestas: os pares de nós com c_ij de pelo menos `--min-cooc` (padrão 2),
+  com peso E = c_ij² / (c_i c_j), o índice de equivalência, que vai de 0 a 1
+  e vale 1 quando as duas formas aparecem sempre juntas. A conta usa produto
+  inteiro e uma divisão, e dois pares com a mesma razão empatam bit a bit. A
+  ordem é E decrescente, c_ij decrescente, `forma_a` e `forma_b` em ordem de
+  ponto de código, e ficam as `--max-arestas` primeiras (padrão 400). Ordem e
+  cortes usam o valor exato, não o arredondado do CSV.
+- Comunidades: o `louvain_communities` do `networkx`, com o peso E, a
+  `--resolucao` (padrão 0,5) e a semente 42. O grafo recebe primeiro todos os
+  nós, em ordem de ponto de código, porque o Louvain do `networkx` sorteia
+  sobre a ordem dos nós: numa matriz sorteada de 150 formas, 30 ordens dos
+  nós deram 26 partições, e com os nós em ordem deram uma. As arestas entram
+  depois, também em ordem de ponto de código, o que fixa a ordem dos
+  vizinhos de cada nó. Com os nós em ordem, 30 ordens das arestas deram a
+  mesma partição, e a ordem das arestas fica por defesa. As comunidades são
+  numeradas por tamanho decrescente e, no empate, pela menor forma em ordem
+  de ponto de código.
+- Centralidade = 10 x a soma de E das arestas com uma ponta na comunidade e
+  a outra fora.
+- Densidade = 100 x a soma de E das arestas com as duas pontas na
+  comunidade / o número de formas da comunidade.
+- Rótulo: as 2 formas de maior c_i da comunidade, com o empate pela forma.
+
+Os nomes das duas medidas vêm do diagrama estratégico de Callon, Courtial e
+Laville. Os fatores 10 e 100 e a divisão pelo número de formas seguem o
+`thematic_map_analysis.py` do labiia_lex 1.20.1. Não foi conferido se o
+artigo de 1991 traz esses fatores.
+
+### Quadrantes pela mediana
+
+Só as comunidades de 2 formas ou mais entram no diagrama. A comunidade de 1
+forma, com ou sem aresta, fica fora do diagrama e das medianas e aparece só
+no `mapa_tematico_nos.csv`. Para cada medida, a mediana é o valor do meio
+entre as comunidades do diagrama, ou a média dos dois do meio quando o número
+é par. A comunidade com a medida maior ou igual à mediana fica acima, e com a
+medida menor fica abaixo:
+
+| Quadrante | Centralidade | Densidade | Leitura |
+| --- | --- | --- | --- |
+| motor | acima | acima | tema desenvolvido e ligado aos outros |
+| básico | acima | abaixo | tema transversal, pouco desenvolvido |
+| especializado | abaixo | acima | tema desenvolvido e isolado |
+| periférico | abaixo | abaixo | tema emergente ou em declínio |
+
+Com 3 comunidades, a do meio fica exatamente na mediana dos dois eixos e cai
+em motor. O quadrante é posição relativa às medianas do próprio corpus e não
+se compara entre corpora.
+
+### Diferença para as comunidades da similitude
+
+A similitude (Parte 4) usa o Louvain do `igraph`, com 20 reinícios, sobre a
+árvore máxima ou o grafo completo e com o índice escolhido em `--index`. O
+mapa temático usa o Louvain do `networkx`, com uma semente, sobre as arestas
+pelo índice de equivalência. Os dois grafos e os dois algoritmos são
+diferentes, e a partição de um pode não ser a do outro, mesmo com as mesmas
+formas. A similitude não muda.
+
+### Diferenças para o labiia_lex 1.20.1
+
+- Quadrante: lá a posição usa a média dos ranks de centralidade e densidade.
+  Aqui usa a mediana de cada medida, com a igualdade contando como acima.
+- Ilhas: lá arestas extras religam as partes do grafo sem ligação entre si,
+  e a forma sem aresta sai do grafo. Aqui não há religação, e a forma sem
+  aresta vira comunidade de 1 forma, fora do diagrama.
+- Formas: lá entram as formas das arestas escolhidas, com teto de nós, e,
+  sem par na coocorrência mínima, o mapa recorre à coocorrência 1 e depois a
+  uma janela de palavras. Aqui as formas são as `--top` de maior c_i, e sem
+  par a entrada para com erro.
+- Rótulo: lá as palavras do rótulo combinam a frequência no tema e o
+  PageRank, como no bibliometrix. Aqui são as 2 formas de maior c_i.
+- Saídas: lá o mapa grava também frases representativas, documentos por tema
+  e temas por categoria. Aqui ficam de fora, e nenhuma saída traz texto do
+  corpus.
+- Ordem: lá as arestas entram no grafo na ordem do ranking. Aqui nós e
+  arestas entram em ordem de ponto de código depois da NFC, e a ordem das
+  linhas e das colunas do `dtm.csv` não muda o resultado.
+
+O índice de equivalência, `min_cooc` 2, `top_edges` 400, a resolução 0,5, a
+semente 42 e os fatores 10 e 100 são os mesmos.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/mapa_tematico_comunidades.csv` | `comunidade;n_formas;centralidade;densidade;quadrante;rotulo;formas`, uma comunidade do diagrama por linha, em ordem numérica. `rotulo` e `formas` vêm unidos por ", ", em ordem de c_i decrescente e de ponto de código. |
+| `extras/mapa_tematico_nos.csv` | `forma;comunidade;n_uce`, todos os nós, inclusive os das comunidades de 1 forma, em ordem de c_i decrescente e de ponto de código. |
+| `extras/mapa_tematico_arestas.csv` | `forma_a;forma_b;coocorrencia;equivalencia`, na ordem de E. |
+| `extras/mapa_tematico.png` | O diagrama estratégico: centralidade no eixo x, densidade no y, círculo de área proporcional ao número de formas com o número e o rótulo da comunidade, as medianas tracejadas e o nome de cada quadrante no canto. |
+| `extras/manifesto_extras_mapa_tematico.json` | Manifesto da chamada, com `top`, `min_cooc`, `max_arestas` e `resolucao`. |
+
+Os CSV têm `;`, UTF-8, LF e números com seis casas, e trazem só formas e
+números, sem texto do corpus. O console mostra os caminhos, as contagens de
+UCEs, formas, pares e arestas, as medianas e, por comunidade do diagrama, o
+número de formas, as duas medidas e o quadrante, nunca uma forma. Avisa que
+os rótulos e os CSV trazem formas do corpus, que podem trazer nome próprio
+que escapou da anonimização. Com `--resolucao` que não é maior que 0, com a
+pasta `extras` ou o caminho de uma saída ocupado por outro tipo de arquivo,
+sem o `dtm.csv`, com ele vazio ou ilegível, com célula que não é inteiro ou
+fora de 0 e 1, com a mesma forma em duas colunas (igual no cabeçalho ou
+depois da NFC), sem par na coocorrência mínima ou com menos de 2 comunidades
+de 2 formas ou mais, a entrada para com "ERRO: ..." e código 2, antes de
+gravar e sem criar a pasta `extras/`. A mensagem não traz forma. `--top 0`,
+`--min-cooc 0`, `--max-arestas 0` e `--resolucao` que não é número finito
+param no `argparse`. Duas rodadas gravam os mesmos bytes, figura inclusive, e
+a ordem das linhas e das colunas do `dtm.csv` e a forma Unicode dos nomes
+(NFC ou NFD) não mudam as saídas. O padrão `--top 120` vale só nesta entrada,
+`max_arestas` e `resolucao` só entram no manifesto do mapa temático, e
+`min_cooc` entra nele e no do PPMI.
+
+O mapa é exploratório. A partição depende da resolução e da versão do
+`networkx`. A versão conferida é a 3.6.1 (`# testada: 3.6.1` no
+`requirements.txt`). A 3.7, que muda o cálculo do ganho do Louvain, deu a
+mesma partição no fixture e em 40 grafos sorteados (400 UCEs, 150 formas,
+sementes 0 a 39). As versões 3.0 a 3.5, que o `requirements.txt` aceita, não
+foram verificadas. O `run_doctor.py` não confere essa versão, porque a
+entrada fica fora do `run_all`. No fixture, duas comunidades se fundem com
+resolução 0,4, e um teste confere essa fusão. Leia as arestas no CSV antes de
+interpretar a figura.
+
+### Conferência
+
+Dada a partição fixada à mão no fixture `tests/fixtures/mapa_tematico` (36
+UCEs sintéticas, 16 formas inventadas com acento, comunidades de 5, 4, 4, 2 e
+1 formas), a coocorrência, a ordem das arestas, os nós, os rótulos e os
+quadrantes são iguais aos do laço explícito do `r/mapa_tematico_reference.R`
+(R 4.4.3, só o R base) sem tolerância, e E, centralidade, densidade e
+medianas com tolerância absoluta de 1e-10. O script não roda Louvain. O
+Louvain do `networkx` 3.6.1 dá a partição do fixture, e o
+`igraph::cluster_louvain` do R (igraph 2.3.1) dá a mesma, só como informação.
+O fixture cobre os quatro quadrantes, a comunidade de 1 forma sem aresta, E
+igual a 1, empate exato de E com coocorrência diferente e com a mesma, um
+empate de quatro arestas que separa o ponto de código da ordem de localidade,
+os cortes do `--min-cooc`, do `--max-arestas` e do `--top` dentro de empate e
+um caso feito à mão. Os testes também cobrem a ordem pelo valor exato de E
+contra o arredondado, o empate na mediana, a comunidade de 1 forma com aresta
+e a partição sem depender da ordem de chegada num grafo em que o `networkx`
+sem a ordem dos nós dá outra. Testes em `tests/test_mapa_tematico.py` e
+`tests/test_run_extras.py`.
+
+## Nuvem por classe (Parte 9)
+
+O `run_extras.py --what nuvem_classes` desenha uma nuvem de palavras por
+classe da CHD, a partir do perfil que a CHD já grava
+(`chd/characteristic_terms.csv`). O IRaMuTeQ 0.8a7 tem a nuvem do perfil da
+classe (`ClusterCloud`, no `textwordcloud.py`), com o tamanho pelo
+qui-quadrado ou pela frequência, e o labiia_lex 1.20.1 tem a nuvem por
+classe no `wordcloud.py` (`run_per_class`). A ideia é reescrita sem copiar
+código, e a definição abaixo é própria do projeto. A entrada lê só as classes
+(`chd/chd_classes.csv`) e o perfil da CHD, sem o dicionário e sem o corpus. O `run_all.py` não chama esta
+entrada, o `report.html` não a mostra, e a nuvem global (`--what
+wordcloud`) não muda.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what nuvem_classes
+$PY run_extras.py --prepared output/MEU --what nuvem_classes \
+    --top 100 --tamanho frequencia
+```
+
+### Regra
+
+- Por classe maior que 0 da CHD, entram só as formas de sinal `+` do perfil, as
+  que a classe usa mais do que o esperado. Saem, como no rótulo das classes
+  (RN-26), a forma que começa ou termina com sublinhado (marcador do corpus)
+  e a forma só de dígitos. A forma passa a NFC.
+- O tamanho é o qui-quadrado do perfil (`--tamanho qui2`, o padrão) ou a
+  frequência da forma na classe (`--tamanho frequencia`, a coluna
+  `n_classe`).
+- A ordem é de tamanho decrescente pelo valor exato, com o empate pela forma
+  em ordem de ponto de código, e ficam as `--top` primeiras (padrão 100
+  nesta entrada).
+- A figura usa o `WordCloud` do pacote `wordcloud` com a largura (1100), a
+  altura (750), a fonte padrão do pacote e a semente (0) da nuvem global. O
+  fundo é a cor da classe no corpus colorido (a classe 11 volta à primeira
+  cor) e as formas são pretas, porque as cores da paleta são claras e têm
+  contraste de pelo menos 4,5:1 contra o preto. O `max_words` é o número de
+  formas, para o pacote não cortar em 200.
+- A classe sem forma de sinal `+` que passe fica sem PNG, com aviso no
+  console. Vale também para a classe sem linha no perfil, porque nenhuma
+  forma dela passou no limiar da CHD. A `nuvem_classe_<k>.png` de uma rodada
+  anterior (k de 1 em diante, sem zero à esquerda, só arquivo) cuja classe
+  ficou sem nuvem é apagada, com aviso da contagem.
+
+O labiia_lex 1.20.1 usa o valor absoluto do qui-quadrado e põe na nuvem da
+classe também as formas de sinal `-`, que a classe evita. Aqui elas ficam
+fora. O 1.20.1 desenha pelo R (`ggwordcloud` ou `wordcloud2`), com forma e
+paleta escolhidas na interface. Aqui o desenho é o do pacote Python
+`wordcloud`, o mesmo da nuvem global.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/nuvem_classe_<k>.png` | A nuvem da classe k, 1100 x 750 pixels, uma por classe com forma. |
+| `extras/nuvem_classes.csv` | `classe;forma;tamanho`, as formas que alimentam cada nuvem, por classe em ordem crescente e na ordem da seleção. O `qui2` vai com seis casas e a frequência como inteiro. |
+| `extras/manifesto_extras_nuvem_classes.json` | Manifesto da chamada, com `top` e `tamanho`. |
+
+O CSV tem `;`, UTF-8, LF e aspas só quando preciso, e traz só formas e
+números, sem texto do corpus. Ele lista o que a nuvem recebe: uma forma que
+não cabe na figura pode faltar no desenho. O console mostra os caminhos e o
+número de formas de cada classe, nunca uma forma, e avisa que as nuvens e o
+CSV trazem formas do corpus, que podem trazer nome próprio que escapou da
+anonimização. Sem o `chd/chd_classes.csv` ou o
+`chd/characteristic_terms.csv`, com coluna faltando ou célula não numérica
+num deles, sem classe maior que 0 (a CHD não dividiu o corpus), com classe
+do perfil fora das classes da CHD, sem nenhuma classe com forma que passe,
+com a mesma forma duas vezes numa classe (igual ou depois da NFC), com
+tamanho não finito ou não maior que 0, quando o `wordcloud` não acha espaço
+para desenhar uma nuvem (formas longas demais), ou com a pasta `extras` ou o
+caminho de uma saída ocupado por outro tipo de arquivo, a entrada para com
+"ERRO: ..." e código 2, antes de gravar e sem criar a pasta `extras/`. As
+nuvens são montadas em memória antes de gravar o CSV e as PNG. A mensagem não traz forma. `--top 0` e
+`--tamanho` fora de `qui2` e `frequencia` param no `argparse`. O padrão
+`--top 100` vale só nesta entrada, e `tamanho` só entra no manifesto dela.
+
+Na mesma instalação, duas rodadas gravam os mesmos bytes, PNG inclusive, e
+a ordem das linhas e a forma Unicode do perfil não mudam as saídas. Os bytes
+da PNG dependem da versão do `wordcloud` (1.9.6 testada), do Pillow e da
+fonte, e por isso os testes conferem o CSV, a existência e a dimensão de
+cada PNG e os parâmetros entregues ao `WordCloud`, sem comparar a imagem
+entre versões. A nuvem é figura de apoio: o tamanho da forma não é medida
+para comparar classes, e a leitura da classe parte do perfil completo no
+`characteristic_terms.csv`. Testes em `tests/test_nuvem_classes.py` e
+`tests/test_run_extras.py`.
+
+## Árvore de palavras dos dois lados (Parte 9)
+
+> Aviso de LGPD: o `extras/wordtree_<consulta>_both.txt` e o
+> `extras/wordtree_<consulta>_both.csv` trazem trechos do corpus (até
+> `--depth` palavras antes e depois de cada ocorrência da consulta), como o
+> TXT de um lado. Eles ficam na pasta de saída, que deve estar fora do Git
+> (`output/` está no `.gitignore`). Não versione e não compartilhe os
+> arquivos. O `run_doctor.py` falha quando a pasta de saída está dentro do
+> repositório e fora do `.gitignore`, e a mensagem cita o
+> `extras/wordtree_*`.
+
+O `run_extras.py --what wordtree --direction both` grava a árvore da
+esquerda (o que precede a consulta) e a da direita (o que segue) da mesma
+consulta. O labiia_lex 1.20.1 monta os caminhos para os dois lados da mesma
+raiz no `word_tree_extra.py`. A ideia é reescrita sem copiar código, e a
+definição abaixo é própria do projeto. O `run_all.py` não chama a árvore de
+palavras, e as direções `right` e `left` não mudam.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what wordtree --query criança \
+    --direction both --depth 2
+```
+
+### Regra
+
+- Cada lado é a árvore de `--direction left` e de `--direction right` com a
+  mesma consulta e o mesmo `--depth`, sem mudança no cálculo. O contexto é o
+  da UCI, com as expressões do estudo fundidas (RN-15), e não passa para a
+  UCI vizinha.
+- A consulta passa a NFC antes de entrar na raiz e no nome dos arquivos.
+- Os filhos de cada nó saem em contagem decrescente. No empate, vale a ordem
+  da primeira ocorrência do ramo no corpus, a mesma do TXT de um lado.
+- Sem PNG e sem poda: o desenho em colunas, o `min_branch_freq` e o
+  `top_branches` do 1.20.1 ficam fora. Todo ramo entra.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/wordtree_<consulta>_both.txt` | A árvore da esquerda e depois a da direita, cada uma com uma linha de cabeçalho e com as linhas iguais às do TXT do lado, separadas por uma linha vazia. Traz trechos do corpus. Fora do Git. |
+| `extras/wordtree_<consulta>_both.csv` | `lado;profundidade;pai;filho;contagem`, uma linha por ramo, na ordem das linhas do TXT (primeiro a esquerda). O `lado` é `esquerda` ou `direita`. O `pai` é o caminho da consulta até o nó de cima, unido por espaço, e na profundidade 1 é só a consulta, na forma de busca. Traz trechos do corpus. Fora do Git. |
+| `extras/manifesto_extras_wordtree_<consulta>_both.json` | Manifesto da chamada, com `query`, `direction` igual a `both` e `depth`. |
+
+Na árvore da esquerda, o caminho vai da consulta para trás: no `pai`
+`criança come`, `come` é a palavra logo antes de `criança`. No `pai`, a
+consulta entra na forma de busca, a que a árvore compara com os tokens: em
+NFKC, em minúsculas e com a expressão fundida (`--query "Plano de Saúde"`
+dá `plano_de_saúde`). O TXT segue com a consulta digitada na raiz, como o
+de um lado. Nenhum elemento do caminho tem espaço, porque a expressão
+fundida usa sublinhado. O CSV tem `;`, UTF-8, LF e aspas só quando preciso.
+
+O console mostra a consulta, as ocorrências, o número de ramos (linhas do
+CSV) de cada lado e os caminhos, com aviso de que os dois arquivos trazem
+trechos do corpus, e nunca um ramo.
+
+A consulta ausente do corpus e o lado sem ramo (a consulta no começo ou no
+fim da UCI em todas as ocorrências) não param a entrada, como nas direções
+de um lado. O TXT traz a raiz com a contagem (0 quando a consulta não
+ocorre), e o lado vazio fica só com a raiz. O CSV traz só o cabeçalho, ou só
+as arestas do lado que tem ramo. O código é 0, o console mostra 0 ramos no
+lado vazio e um aviso próprio, sem a consulta nem palavra do corpus. Nesse
+caso, a árvore de um lado (`--direction right` ou `left`) dá o mesmo
+resultado do lado que tem ramo.
+
+Sem `--query` ou com a pasta `extras` ou o caminho de uma saída ocupado por
+outro tipo de arquivo, a entrada para com "ERRO: ..." e código 2, antes de
+ler o corpus e sem criar a pasta `extras/`. A mensagem do caminho ocupado
+traz o caminho. As direções `right` e `left` seguem como antes: gravam só o
+TXT, mostram as 25 primeiras linhas da árvore no console e, com a consulta
+ausente, gravam a raiz com contagem 0. Duas rodadas gravam os mesmos bytes. Testes em `tests/test_extras.py` e
+`tests/test_run_extras.py`.
+
+## Tópicos por embeddings (Parte 9)
+
+> Aviso de LGPD: o `embeddings/vetores.npy` traz um vetor por UCE calculado
+> a partir do texto do corpus, e o `embeddings/vetores_ids.csv` traz o
+> `uce_id` de cada linha. Os vetores são dado sensível: ficam só na pasta da
+> rodada, que deve estar fora do Git (`embeddings/` e `*.npy` estão no
+> `.gitignore`). Não versione e não compartilhe os dois arquivos. Para não
+> gravá-los, use `--sem-vetores`. O `run_doctor.py` falha quando a pasta de
+> saída está dentro do repositório e fora do `.gitignore`, e a mensagem cita
+> o `embeddings/vetores.npy`.
+
+O `run_embeddings.py` agrupa as UCEs em K tópicos pela proximidade de
+sentido, medida por um modelo de linguagem, e descreve cada tópico pelas
+formas da matriz. É uma leitura complementar à CHD, que agrupa pelas formas
+em comum. O labiia_lex 1.20.1 tem a mesma ideia em
+`src/analysis/embedding_topics.py`. A ideia é reescrita sem copiar código, e
+a definição abaixo é própria do projeto (RN-41). O `run_all.py` não chama os
+tópicos por embeddings, e a etapa usa um ambiente virtual separado.
+
+### Instalação em ambiente separado
+
+O modelo é o `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`
+(Apache-2.0, revisão `e8f8c211226b894fcb81acc59f3b34ba3efd5f42`, 384
+dimensões, pesos de cerca de 470 MB), de Reimers e Gurevych (ver `NOTICE`). As
+dependências (sentence-transformers, torch, transformers e tokenizers, com o
+numpy, o scipy e o scikit-learn) ficam fora do `requirements.txt` e do CI.
+Instale num ambiente virtual próprio, a partir da raiz do repositório (a
+pasta `.venv-embeddings/` está no `.gitignore`). No macOS arm64 com Python
+3.12, use o lock com hashes:
+
+```bash
+python3.12 -m venv .venv-embeddings
+./.venv-embeddings/bin/pip install --require-hashes --only-binary=:all: \
+    --no-deps -r requirements_embeddings.lock.txt
+```
+
+Em outra plataforma, o `requirements_embeddings.txt` fixa os 7 pacotes
+diretos nas versões do lock, e o pip escolhe as dependências indiretas:
+
+```bash
+./.venv-embeddings/bin/pip install -r requirements_embeddings.txt
+```
+
+Depois, baixe o modelo uma vez. É o único passo com rede:
+
+```bash
+./.venv-embeddings/bin/python baixar_modelo_embeddings.py
+```
+
+O script baixa só os 9 arquivos necessários, com os pesos em safetensors
+(sem `pytorch_model.bin`, `tf_model.h5` ou ONNX), para
+`~/.cache/aqs/modelos/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/`,
+ou para a pasta do `--destino`. Cada arquivo tem tamanho e SHA-256 fixos no
+código. A leitura para quando passa do tamanho esperado. O arquivo baixado
+com outro tamanho ou hash é apagado e o script para com "ERRO: ..." e código
+2, como na queda da conexão. Arquivo já presente e correto não é baixado de
+novo.
+Usa os certificados do sistema pelo `truststore`, para funcionar na rede do
+hospital.
+
+### Comando
+
+```bash
+./.venv-embeddings/bin/python run_embeddings.py --prepared output/MEU --k 4
+```
+
+| Opção | Efeito |
+| --- | --- |
+| `--prepared` | Pasta gravada pelo `run_prepare.py`, com o `uce_texts.csv` e o `dtm.csv`. |
+| `--k` | Número de tópicos, obrigatório, de 2 a min(50, UCEs com texto menos 1). |
+| `--modelo` | Pasta do modelo baixado. Padrão: a pasta do download acima. |
+| `--threads` | Threads do torch, padrão 1, que repete os mesmos bytes na mesma máquina. |
+| `--sem-vetores` | Não grava o `vetores.npy` nem o `vetores_ids.csv` e apaga os de rodada anterior na mesma pasta. |
+
+A etapa roda sem rede: liga o modo offline do Hugging Face antes de importar
+o modelo, confere o tamanho e o SHA-256 de cada arquivo da pasta antes de
+carregar, abre só arquivos locais e não executa código do repositório do
+modelo. Sem as dependências, com o modelo ausente ou com um arquivo dele
+diferente do esperado, a etapa para com "ERRO: ..." e código 2, antes de
+criar a pasta `embeddings/`, e a mensagem diz o que instalar ou baixar.
+
+### Regra
+
+- Entra cada UCE do `uce_texts.csv` cujo texto, em NFC e sem os espaços das
+  pontas, não é vazio. As demais ficam fora e são contadas no JSON.
+- O texto é tokenizado pelo tokenizador do modelo, sem truncar, e dividido
+  em blocos consecutivos de até 126 tokens (o limite de 128 do modelo menos
+  os dois tokens especiais). Cada bloco passa pelo modelo, e o vetor da UCE é
+  a média dos vetores dos blocos ponderada pelo número de tokens de cada um,
+  normalizada para comprimento 1. O 1.20.1 corta o texto no limite do modelo.
+- O agrupamento é o `KMeans` do scikit-learn com o algoritmo de Lloyd, 10
+  inícios, semente 42, até 300 iterações e tolerância 0, em 1 thread. O
+  1.20.1 usa o `MiniBatchKMeans`, que dá partição diferente.
+- Os tópicos são numerados de 1 a K pelo tamanho decrescente e, no empate,
+  pela primeira UCE no corpus.
+- A similaridade de cada UCE é o cosseno com o centro do tópico. As 5
+  representativas de cada tópico são as de maior similaridade, pelo valor
+  exato e, no empate, pelo `uce_id`.
+- Os termos de cada tópico saem do mesmo qui-quadrado das palavras
+  características da CHD (corte 3,84, sinais `+` e `-`) sobre o `dtm.csv`, e
+  o rótulo segue a regra do "Rótulo sugerido das classes (Parte 2)". O
+  1.20.1 usa TF-IDF do texto bruto.
+- Quando há `chd/chd_classes.csv`, o JSON traz o Rand ajustado entre os
+  tópicos e as classes da CHD (UCEs com classe maior que 0), com 4 casas.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `embeddings/topicos_embeddings.csv` | `uce_id;topico;similaridade`, na ordem do `uce_texts.csv`. |
+| `embeddings/topicos_embeddings_termos.csv` | `topico;rank;forma;qui2;sinal;n_topico;n_total`. |
+| `embeddings/topicos_embeddings_rotulos.csv` | `topico;n_uce;rotulo;termos`, com o rótulo sugerido. Revise antes de publicar. |
+| `embeddings/topicos_embeddings_similaridade.csv` | `topico_a;topico_b;cosseno` entre os centros, um par por linha. |
+| `embeddings/topicos_embeddings_representativas.csv` | `topico;rank;uce_id;similaridade`, sem o texto da UCE. |
+| `embeddings/topicos_embeddings.json` | Modelo, revisão, licença, SHA-256 dos pesos, versões das dependências, parâmetros e resultado do k-means, contagens de UCEs e de blocos, tamanhos, Rand ajustado contra a CHD e SHA-256 do `vetores.npy`. |
+| `embeddings/vetores.npy` | Vetores em float32, uma linha por UCE com texto. Dado sensível, fora do Git. |
+| `embeddings/vetores_ids.csv` | `uce_id` de cada linha do `vetores.npy`. Fora do Git. |
+| `embeddings/manifesto_embeddings.json` | Manifesto da etapa, com `k`, `threads` e `sem_vetores` e com as versões de sentence-transformers, tokenizers, torch e transformers. |
+
+Os CSV usam `;`, UTF-8 e LF, com 6 casas nos cossenos e 3 no qui-quadrado.
+O console mostra só contagens, o tempo da codificação e os caminhos, com o
+aviso sobre os vetores, e nunca o texto de uma UCE.
+
+### Reprodução e conferência
+
+Na mesma máquina, com as mesmas versões e `--threads 1`, duas rodadas gravam
+os mesmos bytes em todas as saídas, inclusive o `vetores.npy`, fora a `data`
+do manifesto. Entre máquinas ou versões do torch, os últimos dígitos dos
+vetores mudam, e uma UCE na fronteira entre dois tópicos pode trocar de
+tópico. Registre o JSON e o manifesto da rodada no método do artigo.
+
+A referência independente (RNF-03) cobre o agrupamento e a média dos
+blocos. Com os centros iniciais gravados em `tests/fixtures/embeddings`, o
+agrupamento dá os mesmos rótulos e os mesmos centros que o `stats::kmeans`
+do R 4.4.3, e no caminho de produção a partição tem Rand ajustado 1 com a
+do R. O vetor do modelo não tem referência em R: o teste local
+`tests/test_embeddings_modelo_real.py` compara o vetor do pipeline com o
+`encode` do sentence-transformers e com o `AutoModel` do transformers, a
+1e-4, em 5 frases inventadas de um bloco, e compara a média dos blocos de
+dois textos inventados de 3 e de 5 blocos com a média ponderada feita bloco a
+bloco pelo `AutoModel`, a 1e-6. Esse teste usa o modelo baixado e roda só no
+Mac, com `AQS_MODELO_EMBEDDINGS` apontando a pasta do modelo, e no CI fica
+pulado. No `corpus_synth`, com `--k 3`, os três tópicos repetem os três
+assuntos do corpus (Rand ajustado 1), com 24, 24 e 23 UCEs.
+
+## Janela deslizante de termos (Parte 9)
+
+O `run_janela.py` mostra como a frequência de até 6 termos muda ao longo do
+corpus: uma janela de tamanho fixo anda com passo fixo pela sequência de
+lemas ativos e, em cada posição, conta quantas vezes cada termo aparece. O
+IRaMuTeQ 0.8a7 não tem esta análise. A ideia (Rolling Window) vem do
+`src/analysis/rolling_window.py` do labiia_lex 1.20.1, que a declara
+inspirada no Rolling Window Analysis do Lexos. A ideia é reescrita sem copiar
+código, e a definição abaixo é própria do projeto (RN-42). O `run_all.py` não
+chama a janela, e o `report.html` não a mostra.
+
+```bash
+$PY run_janela.py --prepared output/MEU --termos comida,enjoo \
+    --tamanho 50 --passo 10
+$PY run_janela.py --prepared output/MEU --termos comida,enjoo \
+    --tamanho 50 --passo 10 --modo global
+```
+
+| Opção | Efeito |
+| --- | --- |
+| `--prepared` | Pasta gravada pelo `run_prepare.py`. A etapa relê o dicionário e o corpus de origem, como o KWIC e os conceitos. |
+| `--termos` | De 1 a 6 termos separados por vírgula, obrigatório. |
+| `--tamanho` | Tamanho da janela, em lemas ativos, obrigatório e sem padrão. |
+| `--passo` | Quantos lemas a janela anda de uma posição para a próxima, obrigatório, de 1 até o tamanho. |
+| `--modo` | `por_uci` (padrão): cada UCI tem as suas janelas, e nenhuma atravessa a fronteira entre UCIs. `global`: o corpus concatenado na ordem dos documentos, como no 1.20.1. |
+
+O tamanho e o passo não têm padrão porque são escolha de método do
+pesquisador. Em lemas ativos a janela cobre mais texto que a mesma janela em
+palavras de superfície, porque as palavras vazias e as formas suplementares
+não ocupam posição. Para escolher, olhe o número de lemas de cada UCI no
+`janela_termos.json` de uma primeira rodada.
+
+### Regra
+
+- A sequência de cada UCI é a dos lemas ativos de todas as suas UCEs, na
+  ordem do texto, com o estado do lema da preparação, a mesma que alimenta a
+  matriz. Todo lema ativo ocupa uma posição.
+- Cada termo vira a forma pelo caminho do KWIC: forma de busca (NFKC,
+  minúsculas e expressão fundida), depois lema do dicionário e sinônimo do
+  estudo. Assim `Comidas` cai em `comida`. O casamento com a sequência é pelo
+  lema exato, com acento: `saude` não casa com `saúde`. Termo cuja forma não
+  está entre os lemas ativos do corpus dá `>>> AVISO` e fica fora. Termo que
+  repete a forma de outro entra uma vez, com `>>> AVISO`. Sem nenhum termo
+  entre os lemas ativos, a etapa para com "ERRO: ..." e código 2.
+- Posições e janelas contam a partir de 1. A janela k cobre de
+  `inicio = 1 + (k - 1) x passo` até `fim = inicio + tamanho - 1`, inclusive.
+  Só entram janelas inteiras: a última termina no máximo no último lema. Os
+  lemas depois dela (a cauda) não entram em nenhuma janela, são contados no
+  JSON e dão `>>> AVISO`.
+- Unidade com menos lemas que o tamanho vira uma janela única, de 1 até o
+  número de lemas dela, com `>>> AVISO` e contagem no JSON (como nos
+  conceitos). UCI sem lema ativo não tem janela.
+- `contagem` é o número de posições da janela com o lema do termo,
+  `proporcao` é a contagem dividida pelo número de lemas da janela
+  (`fim - inicio + 1`), e `presenca` é 1 quando a contagem passa de 0. Não há
+  suavização.
+- No modo `global`, o `uci_id` da janela lista as UCIs que ela toca, na
+  ordem do corpus, separadas por `|`, e o console diz quantas janelas
+  atravessam a fronteira. A ordem dos documentos é a da pasta do corpus, não
+  uma ordem no tempo, e a janela que atravessa mistura falas de documentos
+  diferentes. Por isso o padrão é `por_uci` (decisão do Dr. Wilson de
+  16/12/2026), e os resultados de um modo não valem para o outro.
+
+### Diferenças para o labiia_lex 1.20.1
+
+- Fronteira: o 1.20.1 só tem o corpus concatenado. Aqui o padrão é por UCI,
+  e o `--modo global` reproduz o 1.20.1.
+- Unidade: o 1.20.1 conta palavras de superfície, com as palavras vazias.
+  Aqui a unidade é o lema ativo.
+- Acento: o 1.20.1 tira o acento do texto e do termo, e `saúde` e `saude`
+  coincidem. Aqui o casamento é pelo lema do dicionário, com acento, e o
+  termo digitado sem o acento do lema fica fora, com aviso.
+- Tamanho e passo: o 1.20.1 usa 100 e 10 por padrão. Aqui os dois são
+  obrigatórios.
+- Cauda: o 1.20.1 descarta os lemas que não completam uma janela sem
+  avisar. Aqui a cauda é contada e avisada.
+- Janela maior que a unidade: o 1.20.1 reduz a janela ao tamanho do corpus
+  inteiro. Aqui a regra vale por unidade (janela única).
+- Posição: o 1.20.1 guarda o centro da janela. Aqui o par `inicio` e `fim`.
+- Suavização: o diálogo do 1.20.1 suaviza a curva com bordas preenchidas por
+  zero, o que abaixa as pontas. Aqui não há suavização.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `janela/janela_termos.csv` | `uci_id;janela;inicio;fim;termo;contagem;proporcao;presenca`, uma linha por janela e termo, na ordem das UCIs, das janelas e dos termos. O `termo` é a forma (lema) do termo. |
+| `janela/janela_termos.json` | Modo, unidade, tamanho, passo, termos e formas, avisos dos termos, UCIs, UCIs sem lema, lemas, janelas, janelas únicas, janelas que atravessam, lemas cobertos e na cauda, cobertura de cada unidade e posição de cada UCI na sequência concatenada. |
+| `janela/janela_termos.png` | Proporção de cada termo pelo centro da janela, na posição do corpus concatenado, com uma linha vertical no início de cada UCI. No modo por UCI, cada UCI é um trecho separado da curva. |
+| `janela/manifesto_janela.json` | Manifesto da etapa, com `termos`, `tamanho`, `passo` e `modo`. |
+
+O CSV usa `;`, UTF-8 e LF, com a proporção no menor texto que volta ao
+mesmo número. Nenhuma saída traz texto do corpus. O console mostra só
+contagens, caminhos, os termos digitados e os avisos. O termo digitado pode
+ser um nome próprio que escapou da anonimização: confira os termos antes de
+compartilhar o CSV, o JSON e a figura.
+
+### Conferência
+
+A referência independente (RNF-03) é o `r/janela_reference.R`, só com o R
+base: a contagem sai do `stats::filter` (soma móvel) e é conferida dentro do
+script pelo `embed` com `rowSums`. No fixture `tests/fixtures/janela` (87
+lemas inventados em 3 UCIs de 41, 7 e 39 lemas, tamanho 10, passo 3, com
+lemas isca sem acento), as linhas dos dois modos e a cobertura de cada
+unidade são iguais às do R 4.4.3, com a proporção a 1e-12. O README do
+fixture traz 8 janelas contadas à mão. No `corpus_synth`, os testes
+comparam o CSV com um laço por fatia sobre os lemas ativos que o próprio
+pipeline monta, nos dois modos. A conta é com inteiros e não tem sorteio, e
+duas rodadas gravam os mesmos bytes no CSV, no JSON e na figura.
+
+## Explorador interativo em HTML (Parte 9)
+
+> Aviso de LGPD: o `explorador/explorador.html` traz as formas do corpus
+> (lemas da rede de similitude, das classes da CHD e dos tópicos da LDA),
+> inclusive nome próprio que tenha escapado da anonimização. Não traz texto
+> de UCE. Fica na pasta de saída, que deve estar fora do Git (`output/` está
+> no `.gitignore`). Não versione e não compartilhe o arquivo. O
+> `run_doctor.py` falha quando a pasta de saída está dentro do repositório e
+> fora do `.gitignore`, e a mensagem cita este arquivo.
+
+O `run_explorador.py` junta, num arquivo HTML só, a rede de similitude, as
+classes da CHD e os tópicos da LDA de uma rodada, para explorar os resultados
+no navegador. O arquivo abre por duplo clique, sem servidor e sem internet. A
+ideia vem do explorador interativo do labiia_lex 1.20.1
+(`src/interactive_explorer.py`), reescrita sem copiar código e sem a
+biblioteca `vis-network` (RN-43). O `run_all.py` não chama o explorador, e o
+`report.html` não o mostra.
+
+```bash
+$PY run_explorador.py --prepared output/MEU
+```
+
+| Opção | Efeito |
+| --- | --- |
+| `--prepared` | Pasta gravada pelo `run_prepare.py`, com as saídas das etapas já rodadas. |
+
+O explorador lê só o que as etapas gravaram, sem reler o corpus, o dicionário
+nem o R:
+
+| Painel | Arquivos lidos | O que mostra |
+| --- | --- | --- |
+| Similitude | `simi/simi_nodes.csv`, `simi/simi_edges.csv`, `simi/simi_graph.gexf` e, quando existe, `simi/simi_centralidades.csv` | A rede com as posições do `simi_graph.png` (as do GEXF), a cor da comunidade, o tamanho do nó por frequência, grau, força, intermediação, proximidade ou autovetor, a busca de forma, o filtro de comunidade, só a forma escolhida e os vizinhos, zoom, movimento e nós arrastáveis, a ficha da forma e a tabela ordenável das formas. |
+| Classes da CHD | `chd/rotulos_classes.csv` e `chd/characteristic_terms.csv` | Cada classe com o número de UCEs e o rótulo sugerido (RN-26), e as formas características com qui-quadrado, sinal e contagens, com filtro por sinal e por forma. |
+| Tópicos da LDA | `lda/lda_topics_py.csv` | Os termos de cada tópico com posição e peso, e a marcação de uma forma em todos os tópicos. |
+
+Painel cujo arquivo falta (etapa não rodada nesta pasta) fica fora, com
+`>>> AVISO` no console e no topo do HTML. Sem as centralidades, o tamanho do
+nó só segue a frequência, também com aviso. A similitude sem ligações (o
+`simi_edges.csv` sem cabeçalho que o `run_simi.py` grava quando o grafo não
+tem aresta) abre só com os nós. Sem nenhum dos três painéis, a
+etapa para com "ERRO: ..." e código 2. Os embeddings e a janela deslizante
+ainda não entram no explorador.
+
+Botões de exportação: PNG da rede como está na tela, CSV das formas (com a
+posição atual de cada nó), CSV das ligações, CSV da classe escolhida (todas
+as formas características dela, sem os filtros de sinal e de forma) e CSV dos
+tópicos. A posição de um nó arrastado não é salva: ao reabrir o arquivo, a
+rede volta às posições do GEXF.
+
+### Garantias
+
+- Um arquivo, com CSS, JS e dados dentro. Não há endereço `http://` nem
+  `https://`, `fetch`, `XMLHttpRequest` nem `import(`, e a política de
+  conteúdo do HTML bloqueia qualquer acesso à rede.
+- Os números embutidos são os das células dos CSV e do GEXF, sem
+  arredondar. Célula vazia (comunidade sem o igraph, centralidade sem valor,
+  rótulo vazio) vira nulo e aparece como "sem valor".
+- O JSON dos dados vai ordenado e sem data, e duas rodadas sobre as mesmas
+  saídas gravam o mesmo HTML, byte a byte. Ele traz o SHA-256 de cada arquivo
+  lido, que o HTML mostra em "Arquivos de origem e SHA-256".
+- Forma com `<`, `>` ou `&` vai escapada e não quebra o HTML. O JS monta a
+  página só com `textContent`, nunca com HTML vindo dos dados.
+- Acima de 20 MB o HTML é gravado com `>>> AVISO`, porque o navegador pode
+  ficar lento.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `explorador/explorador.html` | O explorador, com as formas do corpus. Fora do Git. |
+| `explorador/manifesto_explorador.json` | Manifesto da etapa, sem texto do corpus. |
+
+### Conferência
+
+Não há método novo, e então não há referência do R. A conferência (RNF-03,
+pela decisão D6 do brief B6-2) tem duas partes. Os testes leem de volta o
+JSON do HTML e o comparam, número a número, com os CSV e o GEXF de origem,
+lidos pela biblioteca padrão fora do núcleo, e conferem a ausência de rede, o
+escape, a repetição byte a byte e que nenhuma sequência de 6 palavras de uma
+UCE do `corpus_synth` aparece no HTML. O comportamento do JS (busca, filtros,
+zoom, exportação) não tem teste automatizado e é conferido à mão no
+navegador.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -1754,6 +3318,118 @@ Cada etapa e o `run_all.py` gravam um manifesto com o que a rodada usou (ver
 
 Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
 
+## Caderno passo a passo
+
+> Aviso de LGPD: o Jupyter grava as saídas das células dentro do `.ipynb`
+> quando o caderno é salvo. Com corpus real, essas saídas trazem formas do
+> corpus (termos dos tópicos, comunidades da similitude). Antes de usar
+> corpus real, copie o caderno para fora do repositório (para a pasta do
+> estudo, fora do Git) e trabalhe na cópia. Rodando de dentro do
+> repositório, a célula de parâmetros para com `PipelineError` se o corpus
+> não for o `corpus_synth`. O `.gitignore` ignora todo `.ipynb` do clone que
+> não seja o oficial, em qualquer pasta, e o `.ipynb_checkpoints/`, e um
+> teste falha se o oficial tiver saída.
+
+O `notebooks/analise_passo_a_passo.ipynb` roda o mesmo estudo do comando
+único, uma etapa por célula, para acompanhar e interpretar cada resultado
+antes de seguir (RN-44). Não há lógica própria no caderno: a lista de passos,
+com os scripts e os argumentos, sai de `run_all.passos_do_estudo`, e cada
+célula chama o `run_step`, a checagem do ambiente e o manifesto da rodada do
+próprio `run_all.py`. Com os mesmos parâmetros, as saídas, os logs e os
+manifestos são os mesmos do `run_all.py`.
+
+| Célula | O que roda |
+| --- | --- |
+| `parametros` | Lê os parâmetros e monta os argumentos pelo parser do `run_all.py`. |
+| `etapa-00-checagem` | Checagem do ambiente (ou o registro de que foi pulada) e a pasta de saída. |
+| `etapa-01-preparacao` a `etapa-10-relatorio` | Preparação, CHD, AFC e especificidades, similitude, LDA, Labbé, emoções, complementares, KWIC e relatório, na ordem do `run_all.py`. |
+| `etapa-11-manifesto` | O `manifesto.json` da rodada e o resumo das etapas. |
+| `opcional-*` | Sentimento, saturação, janela deslizante, explorador, tópicos por embeddings e outras análises do `run_extras.py`, desligadas por padrão. |
+
+A preparação que falha para o caderno, como no `run_all.py`. Etapa que falha
+depois dela fica registrada e as demais seguem. Se o `manifesto.json` da
+rodada não puder ser gravado, a célula do manifesto para com
+`PipelineError` (o `run_all.py` termina com código 1). Os erros do caderno
+são `PipelineError`, fora a pasta do repositório não encontrada
+(`FileNotFoundError`), que acontece antes de o pacote poder ser importado.
+Termo repetido no KWIC roda duas vezes, como no `run_all.py`. As células
+opcionais rodam só com `RODAR_... = True`, gravam o log em `logs/` e o
+manifesto na pasta delas, e não entram no `manifesto.json` da rodada.
+
+As células opcionais rodam o script com o Python do kernel do caderno. Os
+tópicos por embeddings pedem o torch e as demais dependências de
+`requirements_embeddings.txt`: se elas estão no `.venv-embeddings`, abra o
+caderno com o kernel desse ambiente ou rode o `run_embeddings.py` nele pela
+linha de comando. Sem elas no kernel, a etapa para com `ERRO:`.
+
+### Parâmetros
+
+Sem nada definido, o caderno roda o exemplo no `corpus_synth`, com as mesmas
+opções do comando do "Atalho", e grava em `output/notebook_exemplo`. Cada
+parâmetro vem de uma variável de ambiente, lida quando o kernel abre:
+
+| Variável | Padrão | Opção do `run_all.py` |
+| --- | --- | --- |
+| `AQS_NB_REPO` | a primeira pasta acima do caderno com o `run_all.py` | (pasta do repositório) |
+| `AQS_NB_CORPUS` | `corpus_synth` | `--corpus` |
+| `AQS_NB_OUT` | `output/notebook_exemplo` | `--out` |
+| `AQS_NB_STOPWORDS` | `config_med/stopwords.txt` (vazia: sem lista) | `--stopwords` |
+| `AQS_NB_N_CLASSES` | `4` | `--n-classes` |
+| `AQS_NB_K` | `4` | `--k` |
+| `AQS_NB_TOP` | `80` | `--top` |
+| `AQS_NB_KWIC` | `comida,enjoo` | `--kwic` |
+| `AQS_NB_SEM_CHECAGEM` | desligada (`1` liga) | `--sem-checagem` |
+| `AQS_NB_OPCOES` | nenhuma | outras opções, como na linha de comando |
+
+O dicionário vem de `LABIIALEX_DICT`, como no `run_all.py`. Na cópia fora do
+repositório, defina `AQS_NB_REPO` ou edite os padrões da célula
+`parametros`. Caminhos relativos valem a partir da pasta do caderno.
+
+### Instalação e uso
+
+Depois do núcleo, no mesmo ambiente virtual:
+
+```
+./.venv/bin/pip install --require-hashes --only-binary :all: --no-deps \
+    -r requirements_notebook.lock.txt
+```
+
+O lock fixa 34 pacotes com o SHA-256 das rodas para Linux x86_64 e macOS
+arm64 em Python 3.12. A roda do `debugpy` no macOS pede o macOS 15 ou
+superior. Em outra plataforma, use o `requirements_notebook.txt`, que fixa
+só os 3 pacotes diretos (nbclient 0.11.0, nbformat 5.11.1 e ipykernel
+7.4.0). O VS Code abre o caderno só com o `ipykernel`. Para abrir no
+navegador, instale também o JupyterLab, que fica fora do lock.
+
+Ressalva de segurança: o `ipykernel` 7.4.0 depende do `nest-asyncio2`
+1.7.4, continuação do `nest-asyncio` mantida numa conta pessoal
+(`Chaoses-Ib/nest-asyncio2`), projeto de novembro de 2025, sem atestado de
+publicação no PyPI. O hash do lock fixa o arquivo conferido em 17/12/2026.
+Nenhuma das dependências tinha aviso conhecido no OSV nessa data.
+
+Para rodar o caderno inteiro sem abrir o Jupyter, como o teste faz:
+
+```
+AQS_NB_SEM_CHECAGEM=1 $PY -c "import nbformat; from nbclient import NotebookClient; \
+nb = nbformat.read('notebooks/analise_passo_a_passo.ipynb', as_version=4); \
+NotebookClient(nb, resources={'metadata': {'path': 'notebooks'}}).execute()"
+```
+
+### Conferência
+
+Não há método novo. A conferência (RNF-03) é a igualdade com o `run_all.py`:
+o `tests/test_notebook.py` roda o caderno inteiro com o `nbclient` no
+`corpus_synth` e um `run_all.py` com as mesmas opções em outra pasta, e
+compara o SHA-256 de cada arquivo de saída, com o caminho da pasta, a `data`,
+o `commit` e a hora da checagem normalizados, e exige as etapas na ordem do
+`run_all.py`, todas com sucesso (só as emoções podem falhar, quando não há
+`Rscript` no `PATH`), e o código de saída do `run_all.py` coerente com
+isso. O mesmo arquivo confere, sem
+Jupyter, a estrutura do caderno: sem saídas, `execution_count` nulo, ids de
+célula fixos, metadado só com `kernelspec` e `language_info`, sem travessão,
+sem caminho absoluto e as células cobrindo os passos do `run_all.py` na
+ordem.
+
 ## Manifesto da rodada
 
 Cada etapa grava um manifesto em JSON na pasta da sua saída, e o `run_all.py`
@@ -1768,8 +3444,11 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, e `expressoes_candidatas`, com o nome do CSV e do TXT. |
-| `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC e a direção `right`, `left` ou `both`, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, `mapa_topicos`, `mapa_tematico` e `nuvem_classes`. |
+| `janela/manifesto_janela.json` | Pasta `janela`, só no `run_janela.py`. |
+| `explorador/manifesto_explorador.json` | Pasta `explorador`, só no `run_explorador.py`. Não traz parâmetro, porque a única opção é a pasta. |
+| `embeddings/manifesto_embeddings.json` | Pasta `embeddings`, só no `run_embeddings.py`. Traz também as versões de sentence-transformers, tokenizers, torch e transformers. |
+| `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. No modo regex, `kwic/manifesto_kwic_<stem>_regex_<hash>.json`, com a expressão no campo `parametros`. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
 manifesto não puder ser gravado ou um arquivo não puder ser lido para o hash, a
@@ -1799,13 +3478,17 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
   do `expression_<lang>.txt`. O `lexique` leva também o hash normalizado e a
   origem, quando o hash é de um dicionário conhecido. O campo `fonte` diz de
   onde vem a descrição. Na preparação e nas etapas que recarregam o dicionário
-  (LDA, n-gramas, árvore de palavras, YAKE, candidatos a expressão, KWIC e
-  sentimento), `fonte` é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
-  similitude, Labbé, emoções, saturação, nuvem e mapa de calor), o campo copia
+  (LDA, n-gramas, árvore de palavras, YAKE, candidatos a expressão, conceitos,
+  keyness, KWIC, sentimento e mapa entre tópicos com a LDA por UCE), `fonte`
+  é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
+  similitude, Labbé, emoções, saturação, nuvem, nuvem por classe, mapa de
+  calor, PPMI, mapa temático e mapa entre tópicos com a LDA por UCI), o
+  campo copia
   o que o `manifesto_prepare.json` registrou e `fonte` é `preparação`, porque
   essas etapas não usam o dicionário que está no disco agora.
 - `configuracao`: nome, tamanho e SHA-256 dos arquivos de stopwords, sinônimos
-  e expressões, e do léxico extra do `run_sentiment.py`.
+  e expressões, do léxico extra do `run_sentiment.py` e do dicionário de
+  conceitos do `run_extras.py --what conceitos`.
 - `data`: a única chave com data e hora. As demais não mudam entre duas
   rodadas com a mesma entrada, salvo `commit` e `commit_sujo`.
 - `avisos`: os avisos da etapa, descritos abaixo.
@@ -1891,11 +3574,19 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
   matriz aleatória. Com `nbcl_p1 = K` e `mincl = 1`, a seleção dá a CHD do
   modo `k` de 2 a 6 classes.
 - Perfil das classes da CHD: qui-quadrado e sinal iguais aos do
-  `new.build.prof` do IRaMuTeQ 0.8a7, com tolerância de 1e-10, nas formas
-  acima de 3,84 (`tests/fixtures/chd_perfil`).
+  `new.build.prof` do IRaMuTeQ 0.8a7, com tolerância de 1e-10, em todas as
+  formas acima de 3,84, inclusive as do antiperfil ausentes da classe
+  (`tests/fixtures/chd_perfil`).
+- Perfil oficial das classes (`chd/perfil_oficial.csv`, corte 2): linhas, ordem,
+  colunas arredondadas e conjunto de formas iguais aos do `new.build.prof` do
+  IRaMuTeQ 0.8a7, e qui-quadrado, percentual e p-valor sem arredondar a 1e-10,
+  em 569 linhas de três fixtures (`tests/fixtures/chd_perfil_oficial`).
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
-- Similitude: árvore máxima com peso total idêntico ao `igraph`.
+- Similitude: árvore máxima com as mesmas arestas, também no empate de peso,
+  e o mesmo peso desfeito, bit a bit, que o `do.simi` do IRaMuTeQ 0.8a7
+  refeito no igraph 2.3.1 do R, em 66 matrizes de coocorrência e de Jaccard
+  (`tests/fixtures/similitude`, arquivos `arv_*`).
 - Comunidades por edge betweenness: partição, ordem de remoção das arestas e
   modularidade iguais ao `cluster_edge_betweenness` do igraph 2.3.1 do R em
   seis grafos sintéticos (`tests/fixtures/similitude`, arquivos `eb_*`), e
@@ -1942,21 +3633,45 @@ em `labiialex_pipeline/preflight.py`.
 Dois workflows do GitHub Actions servem para mudanças no código:
 
 - `.github/workflows/testes.yml` roda a suíte em Python 3.12 a cada push na
-  `main` e em cada PR.
+  `main` e em cada PR. Num segundo job, instala o
+  `requirements_notebook.lock.txt` e executa o caderno passo a passo pelo
+  `tests/test_notebook.py`, com o mini dicionário de `tests/fixtures/lema`
+  e `--sem-checagem`.
 - `.github/workflows/referencia-r.yml` refaz as mesmas saídas do R pelo
-  `tests/test_r_reference.py`. Roda sob demanda e em PR que mexe nos scripts de
-  `r/`, nos fixtures ou na comparação, com as versões que geraram os fixtures
-  e com as versões do dia. Se só a versão do dia falhar, o R ou um pacote
-  mudou, e a paridade com o Python precisa ser revista.
+  `tests/test_r_reference.py` e roda os scripts de `r/` que regeneram um
+  fixture a partir de entradas congeladas, pelo `tests/test_r_fixtures.py`
+  (associações, expressões, n-gramas, similitude, resumo, conceitos,
+  keyness, PPMI, mapa entre tópicos, mapa temático, k-means dos tópicos por
+  embeddings e janela deslizante). Roda sob demanda e em
+  PR
+  que mexe em qualquer arquivo de `r/`, nos fixtures ou na comparação, com o
+  CRAN congelado em 10/09/2026 e com as versões do dia. Se só a versão do dia
+  falhar, o R ou um pacote mudou, e a paridade com o Python precisa ser
+  revista.
 
-O mesmo teste roda no Mac, com o R e os dois pacotes instalados:
+Os mesmos testes rodam no Mac, com o R e os pacotes instalados:
 
 ```bash
 python3 -m pytest tests/test_r_reference.py -v
+LC_ALL=en_US.UTF-8 python3 -m pytest tests/test_r_fixtures.py -v
 ```
 
-Sem o R, esses quatro testes aparecem como pulados. O CHD.R do IRaMuTeQ fica
-fora do CI, porque os Rscripts não são redistribuídos.
+Sem o R, esses testes aparecem como pulados. O `tests/test_r_fixtures.py`
+precisa também do `igraph`, do `proxy`, do `quanteda` e do
+`quanteda.textstats` do R, e lista no cabeçalho os scripts
+que ficam fora e o motivo. O CHD.R do IRaMuTeQ fica fora do CI, porque os
+Rscripts não são redistribuídos.
+
+O teste de execução do `tests/test_notebook.py` (marca `notebook`) fica
+pulado sem o `nbclient`, o `nbformat` ou o `ipykernel`, e falha com
+`AQS_EXIGIR_NOTEBOOK=1`, que o job do caderno define. Usa o dicionário de
+`LABIIALEX_DICT` quando a variável existe e o mini dicionário sintético
+quando não. Para pular só ele: `python3 -m pytest -m "not notebook"`.
+
+O `tests/test_embeddings_modelo_real.py` usa o modelo dos tópicos por
+embeddings e fica pulado sem a variável `AQS_MODELO_EMBEDDINGS`. Os demais
+testes da etapa usam um codificador falso e rodam sem torch. Ver "Tópicos
+por embeddings (Parte 9)".
 
 Os testes dos leitores de .odt, .xlsx e .pdf precisam do `odfpy`, do
 `openpyxl` e do `pdfminer.six`. O `testes.yml` instala os três, e no Mac eles
@@ -1990,9 +3705,10 @@ casos aparecem como pulados.
   pelo lema (Parte 1)"). Antes, cada forma tinha o estado da própria classe.
 - AFC: % de inércia sobre a inércia total (não sobre eixos truncados).
 - Formas características por qui-quadrado sem correção de Yates (convenção
-  IRaMuTeQ), limiar 3,84. Dentro da CHD, a eliminação das formas sub-representadas
-  da linhagem mantém o limiar adaptativo e o Yates do `CHD.R`, porque deles depende
-  a partição.
+  IRaMuTeQ), limiar 3,84, com o antiperfil (sinal `-`) junto do perfil.
+  Dentro da CHD, a eliminação das formas sub-representadas da linhagem
+  mantém o limiar adaptativo e o Yates do `CHD.R`, porque deles depende a
+  partição.
 - Similitude: célula `d = nrow` (UCEs), como no caminho que o IRaMuTeQ executa
   (o trecho do `simi.R` com `ncol` é código morto), e matriz binarizada.
 - Similitude: o -Inf de um índice vira 0 também quando não há Inf, caso em
@@ -2105,10 +3821,13 @@ análise anterior, rode o commit em que ela foi feita.
   IRaMuTeQ cria. Com índices de sinal (Fager, Phi, Yule e outros) a rede daqui
   pode ter menos arestas que a do IRaMuTeQ (ver "Índices de associação da
   similitude (Parte 4)"). O grafo completo segue a mesma regra.
-- A **árvore máxima** da similitude pode escolher outra aresta que a do
-  igraph quando há empate de peso (comum na coocorrência, que tem pesos
-  inteiros). O peso total coincide, mas o Louvain, o edge betweenness e o
-  limiar recebem outra árvore. Pendência anterior às opções de seleção.
+- O desempate da **árvore máxima** segue o Prim do igraph, reconstruído
+  pelo comportamento no R e conferido no código C do igraph 0.10.16
+  (`src/misc/spanning_trees.c` e `src/core/indheap.c`). O igraph 2.3.1 do R
+  traz o núcleo C 0.10.17 ou posterior, cuja versão exata não foi lida. As
+  arestas são as do `do.simi` refeito no igraph 2.3.1 do R nas 66 matrizes do
+  fixture. Outra versão do igraph pode mudar o desempate, e o IRaMuTeQ real
+  (interface) não foi conferido.
 - O **edge betweenness** recebe as arestas na ordem do `do.simi`, conferida
   contra o igraph do R refeito a partir da matriz. Não foi conferido contra o
   IRaMuTeQ real.
@@ -2119,6 +3838,8 @@ análise anterior, rode o commit em que ela foi feita.
 ## Documentação
 
 A especificação da versão 1.0.0 está em `docs/SPEC_v1.0.0.md`.
+
+O `CHANGELOG.md` registra o que mudou em cada versão e o `docs/RUNBOOK.md` resume, em uma página, como rodar, publicar e o que fazer diante das falhas conhecidas.
 
 O catálogo de requisitos (versão reduzida), o registro de mudanças e o diagrama de arquitetura estão em `docs/requisitos/`.
 

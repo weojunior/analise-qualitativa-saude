@@ -1,4 +1,4 @@
-# Requisitos: RNF-05
+# Requisitos: RNF-05, RN-41
 """Testes do diagnóstico somente leitura (labiialex_pipeline/doctor.py)."""
 
 from __future__ import annotations
@@ -33,9 +33,14 @@ RSCRIPT = "/usr/local/bin/Rscript"
 SUBPROCESS_TIMEOUT_S = 120
 #: Scripts R que só regeneram fixture e nenhuma etapa do pipeline roda. O
 #: pacote que o dos índices carrega (proxy) não é dependência do run_all.py. O
-#: do edge betweenness carrega só o igraph, que a similitude já usa.
+#: do edge betweenness carrega só o igraph, que a similitude já usa. O do
+#: keyness carrega o quanteda e o quanteda.textstats, que o pipeline não chama
+#: (o keyness é reescrito em Python e conferido contra o fixture). O do PPMI
+#: carrega o quanteda só para a coocorrência por documento (``fcm``).
 FIXTURE_ONLY_R_SCRIPTS = frozenset({"simi_indices_reference.R",
-                                    "simi_edge_betweenness_reference.R"})
+                                    "simi_edge_betweenness_reference.R",
+                                    "keyness_reference.R",
+                                    "ppmi_reference.R"})
 
 
 def _all_r_packages(version: str | None = "1.0") -> dict[str, str | None]:
@@ -632,6 +637,12 @@ def test_check_output_inside_repo_without_ignore_cites_files_with_corpus_text(
     # Assert
     assert "chd/typical_segments.csv" in falha.message
     assert "extras/corpus_colorido.html" in falha.message
+    assert "extras/resumo_classes.csv" in falha.message
+    assert "extras/mapa_topicos_frases.csv" in falha.message
+    assert "extras/wordtree_*" in falha.message
+    assert "kwic/kwic_*.csv" in falha.message
+    assert "embeddings/vetores.npy" in falha.message
+    assert "explorador/explorador.html" in falha.message
 
 
 def test_check_output_existing_folder_with_content_warns(tmp_path: Path) -> None:
@@ -832,6 +843,22 @@ def test_requirements_pins_tested_igraph_version_commented() -> None:
 
     # Assert: comentada, porque o igraph é opcional
     assert f"# igraph=={doctor.IGRAPH_TESTED_VERSION}" in lines
+
+
+#: Workflow do pytest no CI, que instala o igraph opcional.
+WORKFLOW_TESTES = REPO_ROOT / ".github" / "workflows" / "testes.yml"
+
+
+def test_workflow_testes_installs_tested_igraph_version() -> None:
+    """O CI instala o igraph na versão testada, a mesma do requirements.txt."""
+    # Arrange
+    text = WORKFLOW_TESTES.read_text(encoding="utf-8")
+
+    # Act
+    tokens = text.split()
+
+    # Assert: sem isso, subir a versão no doctor deixaria o CI na antiga
+    assert f"igraph=={doctor.IGRAPH_TESTED_VERSION}" in tokens
 
 
 def test_requirements_notes_tested_versions_in_comment() -> None:

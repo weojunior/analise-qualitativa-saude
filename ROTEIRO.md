@@ -15,6 +15,11 @@ Ver `SETUP_DICIONARIOS.md` para obter os dicionários e os Rscripts do IRaMuTeQ.
 Os Rscripts servem à referência R da CHD. A distância de Labbé roda em Python,
 sem os Rscripts.
 
+Para reproduzir a v1.0.0 com as versões em que os números foram medidos, crie
+o ambiente com `python3.12 -m venv .venv` e instale pelo
+`requirements.lock.txt` (README, seção "Instalação"). O `docs/RUNBOOK.md` reúne
+em uma página como rodar, publicar e o que fazer quando algo falha.
+
 ## Visão geral do fluxo
 
 1. Montar o corpus numa pasta.
@@ -55,6 +60,13 @@ ou parênteses): por exemplo `anonmae`, `anonpai`, `anoncrianca`, `anonmedico`,
 iniciado por `anon` que não seja palavra do dicionário. Por isso "anonimato"
 continua na análise e não serve de marcador. Guarde a chave (marcador para
 nome real) em arquivo separado e seguro, fora da pasta do corpus.
+
+Anonimize também os nomes dos arquivos: renomeie cada um para um código que não
+identifique ninguém (`E01`, `E02`, ...). O nome de cada arquivo entra no
+`manifesto.json` e nos manifestos das etapas, e o texto aparece no KWIC, na
+árvore de palavras, no corpus colorido e nas auditorias. Uma opção automática de
+anonimização fica para uma versão futura, e esta versão não anonimiza nada
+sozinha.
 
 ## Passo 1. Montar o corpus
 
@@ -236,6 +248,7 @@ $PY run_simi.py      --prepared output/ESTUDO --top 80 --layout fa2
 $PY run_lda.py       --prepared output/ESTUDO --k 4 --level uce --stability
 $PY run_emotions.py  --prepared output/ESTUDO
 $PY run_kwic.py      --prepared output/ESTUDO --query PALAVRA
+$PY run_kwic.py      --prepared output/ESTUDO --query "PADRÃO.*" --mode regex
 $PY run_extras.py    --prepared output/ESTUDO --what wordcloud
 $PY run_extras.py    --prepared output/ESTUDO --what ngrams --n 2
 $PY run_extras.py    --prepared output/ESTUDO --what wordtree --query PALAVRA
@@ -309,6 +322,169 @@ trazer um nome próprio que escapou da anonimização. Revise antes de
 compartilhar. Detalhes no README, seção "Candidatos a expressão multipalavra
 (Parte 9)".
 
+O resumo extrativo por classe também fica fora do comando único. Rode depois
+da CHD, quando quiser as frases que melhor representam cada classe:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what resumo --frases 3
+```
+
+Sai o `extras/resumo_classes.csv`, com as 3 frases de maior escore de cada
+classe (o `--frases` muda o número), o escore, o PageRank, a sobreposição e os
+termos do tema que cada frase traz. O escore junta a semelhança da frase com
+as outras frases da classe e a presença das 12 primeiras formas
+características da classe. É ponto de partida para ler a classe, não uma
+interpretação. Atenção: o arquivo traz frases do corpus. Deixe-o na pasta de
+saída, fora do Git, e não o envie nem o anexe a relatório sem revisar.
+Detalhes no README, seção "Resumo extrativo por classe (Parte 9)".
+
+A análise de conceitos com dicionário manual também fica fora do comando
+único. Escreva um CSV `conceito;termo`, um par por linha, com os conceitos
+que interessam ao estudo e as palavras de cada um, num editor de texto puro
+(VS Code ou nano, nunca o TextEdit):
+
+```
+conceito;termo
+Alimentação;comida
+Família;mãe
+```
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what conceitos \
+    --conceitos conceitos.csv --janela 10
+```
+
+Saem o `extras/conceitos_frequencia.csv`, com as ocorrências e as UCEs de
+cada conceito, o `extras/conceitos_arestas.csv`, com o número de janelas de
+10 lemas em que cada par de conceitos aparece junto, e o
+`extras/conceitos.gexf`, a mesma rede para o Gephi. Cada termo passa pelo
+lema e pelos sinônimos do estudo, como no `--query`. O console avisa, pelo
+número da linha, os termos que ficaram fora da matriz. Se dois conceitos
+pegarem a mesma palavra, a entrada para com erro e diz as duas linhas. As
+saídas trazem só os nomes dos conceitos e números: não use nome de pessoa
+como conceito. Detalhes no README, seção "Conceitos com dicionário manual
+(Parte 9)".
+
+O keyness também fica fora do comando único. Ele compara um grupo de UCEs
+com o resto e mostra as formas que aparecem mais em cada lado. O grupo é uma
+classe da CHD (depois do Passo 4) ou um valor de uma variável do estudo:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what keyness --classe 2
+$PY run_extras.py    --prepared output/ESTUDO --what keyness \
+    --variavel tema --valor familia
+```
+
+Sai o `extras/keyness_classe_2.csv` (ou `extras/keyness_tema_familia.csv`),
+com a estatística, o p-valor, as ocorrências e a taxa por milhão de cada
+forma nos dois lados, e o lado em que a forma pesa mais. O padrão é o G2
+com a correção de Yates do `quanteda` (`--medida lr --correcao padrao`), e
+entra a forma com pelo menos 3 ocorrências (`--min-freq 3`). O console lista
+as 20 formas mais marcadas de cada lado (`--top 20`). Use um alvo só por
+chamada. As UCEs sem valor da variável ficam fora dos dois lados. Revise as
+formas antes de publicar: podem trazer nome próprio que escapou da
+anonimização. Detalhes no README, seção "Keyness de dois grupos (Parte 9)".
+
+O PPMI dos pares de formas também fica fora do comando único. Ele mostra
+quais pares de formas aparecem juntos na mesma UCE mais do que o acaso daria,
+e lê só a matriz da preparação:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what ppmi
+```
+
+Sai o `extras/ppmi_pares.csv`, com os 200 pares de maior PPMI (`--top 200`),
+cada um com o número de UCEs em que as duas formas aparecem juntas. Entra o
+par que aparece junto em pelo menos 2 UCEs (`--min-cooc 2`). O `--alpha 0.75`
+(padrão) reduz o peso das formas raras. Com `--alpha 1` não há essa
+suavização. Revise os pares antes de publicar: as formas podem trazer nome
+próprio que escapou da anonimização. Detalhes no README, seção "PPMI dos
+pares de formas (Parte 9)".
+
+O mapa entre os tópicos da LDA também fica fora do comando único. Ele põe os
+tópicos num plano, perto quando o vocabulário é parecido, com círculo maior
+para o tópico que cobre mais do corpus, e lê a pasta `lda/` da última LDA:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what mapa_topicos --frases 3
+```
+
+Saem o `extras/mapa_topicos.csv` (posição, proporção e os 3 termos de cada
+tópico), o `extras/mapa_topicos_distancias.csv` e a figura
+`extras/mapa_topicos.png`. Com a LDA por UCE (`--level uce`, o do comando
+único), sai também o `extras/mapa_topicos_frases.csv`, com as 3 frases que
+melhor representam cada tópico (`--frases 3`). Esse arquivo traz texto do
+corpus: não o versione nem o compartilhe. Com a LDA por UCI não há frases, e
+o console avisa. Se a LDA foi rodada antes desta versão, rode o `run_lda.py` de
+novo, porque o mapa precisa do `lda/lda_phi.csv` e do `lda/lda_theta.csv`. O
+mapa é exploratório como a LDA: revise os rótulos antes de publicar a
+figura, porque podem trazer nome próprio. Detalhes no README, seção "Mapa
+entre tópicos da LDA (Parte 9)".
+
+O mapa temático também fica fora do comando único. Ele junta as formas mais
+frequentes em temas pela coocorrência na UCE e põe cada tema num diagrama de
+quatro quadrantes (motor, básico, especializado e periférico), e lê só a
+matriz da preparação:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what mapa_tematico
+```
+
+Saem o `extras/mapa_tematico_comunidades.csv` (por tema, o número de formas,
+a centralidade, a densidade, o quadrante, as 2 formas do rótulo e as demais),
+o `extras/mapa_tematico_nos.csv` (o tema de cada forma), o
+`extras/mapa_tematico_arestas.csv` e a figura `extras/mapa_tematico.png`.
+Entram as 120 formas mais frequentes (`--top 120`) e os pares que aparecem
+juntos em pelo menos 2 UCEs (`--min-cooc 2`). O quadrante é relativo às
+medianas dos temas do próprio corpus, e o agrupamento muda com a
+`--resolucao` (padrão 0,5): compare com as comunidades da similitude antes de
+interpretar. Revise os rótulos antes de publicar a figura, porque podem
+trazer nome próprio. Detalhes no README, seção "Mapa temático (Parte 9)".
+
+A nuvem por classe também fica fora do comando único. Ela desenha uma nuvem
+de palavras para cada classe da CHD, só com as formas que a classe usa mais
+do que o esperado (sinal `+` no perfil), e lê só as saídas da CHD:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what nuvem_classes
+```
+
+Saem uma figura por classe, `extras/nuvem_classe_<k>.png`, no fundo da cor
+da classe, e o `extras/nuvem_classes.csv`, com as formas e o tamanho de cada
+uma. Entram até 100 formas por classe (`--top 100`), com o tamanho pelo
+qui-quadrado. Para o tamanho pela frequência na classe, use `--tamanho
+frequencia`. A nuvem é figura de apoio: interprete a classe pelo perfil
+completo e revise as formas antes de publicar, porque podem trazer nome
+próprio. Detalhes no README, seção "Nuvem por classe (Parte 9)".
+
+A árvore de palavras dos dois lados também fica fora do comando único. Ela
+grava, para a mesma consulta, a árvore do que vem antes e a do que vem
+depois, e um CSV com uma linha por ramo:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what wordtree --query PALAVRA --direction both
+```
+
+Saem o `extras/wordtree_<consulta>_both.txt` e o
+`extras/wordtree_<consulta>_both.csv`. Os dois trazem trechos do corpus e
+ficam fora do Git, e o console mostra só as contagens. Se a palavra ficar no
+começo ou no fim de todos os documentos, um lado fica vazio, com 0 ramos e
+um aviso no console, e a árvore do outro lado basta. Detalhes no README,
+seção "Árvore de palavras dos dois lados (Parte 9)".
+
+### Opção C: caderno Jupyter (uma etapa por célula)
+
+O `notebooks/analise_passo_a_passo.ipynb` roda as mesmas etapas da opção A,
+na mesma ordem e com os mesmos argumentos, uma por célula. Serve para ler o
+resultado de cada etapa antes de rodar a seguinte. As análises fora do
+comando único (sentimento, saturação, janela deslizante, explorador, tópicos
+por embeddings e as demais do `run_extras.py`) ficam no fim, desligadas.
+
+Com corpus real, copie antes o caderno para fora do repositório, porque o
+Jupyter grava as saídas das células no arquivo. As dependências do caderno
+entram pelo `requirements_notebook.lock.txt`, depois do núcleo. Instalação,
+parâmetros e ressalvas no README, seção "Caderno passo a passo".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância
@@ -342,11 +518,14 @@ aparecem nos avisos do console e em `chd/comparison.json`.
 
 ## Passo 5. Interpretar
 
-- CHD: `chd/characteristic_terms.csv` (palavras por classe) e
-  `chd/typical_segments.csv` (trechos reais para nomear cada classe).
+- CHD: `chd/characteristic_terms.csv` (palavras por classe: sinal `+` para a
+  forma sobre-representada, sinal `-` para a sub-representada ou ausente da
+  classe) e `chd/typical_segments.csv` (trechos reais para nomear cada classe).
   `chd/rotulos_classes.csv` sugere um rótulo por classe com as 3 formas de
   maior qui-quadrado, sem marcadores nem números. É sugestão automática: leia
   as palavras e os segmentos típicos e dê à classe o nome que eles sustentam.
+  `chd/perfil_oficial.csv` traz o perfil e o antiperfil como o IRaMuTeQ 0.8a7
+  os mostra (corte 2, com percentual e p-valor), para conferir com o oficial.
 - AFC: `afc_spec/afc_plane.png` (oposições entre classes e palavras).
 - Especificidades: `afc_spec/specificities_<variavel>.csv` (o que distingue cada
   grupo ou modalidade).
@@ -392,12 +571,19 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   detalhe.
 - LDA: tópicos no terminal e em `lda/`. O Jaccard Python x R e a estabilidade
   entre sementes pareiam os tópicos um a um e ficam iguais ou menores que os de
-  rodadas feitas antes dessa correção.
+  rodadas feitas antes dessa correção. O `lda/lda_phi.csv` e o
+  `lda/lda_theta.csv` trazem os pesos completos de cada tópico e de cada
+  documento, que o mapa entre tópicos lê.
 - KWIC: `kwic/kwic_<palavra>_<modo>.csv` (contextos de uso), com a palavra em
   NFC e o modo `lemma` ou `exact`. Uma variável do corpus com o nome de uma
   coluna do KWIC sai como `var_<nome>`. KWIC, árvore de palavras e sentimento
   usam as expressões do estudo como a matriz: "plano de saúde" acha a
-  expressão, e "plano" não conta as ocorrências de dentro dela.
+  expressão, e "plano" não conta as ocorrências de dentro dela. No
+  `--mode regex`, o `--query` é uma expressão regular que casa com a forma
+  inteira (`saúd.*` acha `saúde`, mas não `saudade`), sem diferença de
+  maiúsculas, e o CSV é `kwic/kwic_<stem>_regex_<hash>.csv`. O terminal
+  mostra só as formas casadas e as contagens, e o contexto fica no CSV, que
+  traz texto do corpus e não vai para o Git.
 - Sentimento: `sentiment/`. A negação para na vírgula e nos dois-pontos. No
   `--lexicon`, a polaridade do usuário substitui a da semente (`neu` tira o
   termo do léxico), e com o termo repetido vale a última linha.
@@ -420,7 +606,9 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   nem a coautor fora da equipe autorizada, e retire-o antes de compartilhar a
   pasta `emotions/`.
 - Complementares: `extras/`. O `extras/corpus_colorido.html`, quando pedido,
-  traz o texto do corpus inteiro e fica fora do Git.
+  traz o texto do corpus inteiro e fica fora do Git. O
+  `extras/resumo_classes.csv`, quando pedido, traz frases do corpus e também
+  fica fora do Git.
 
 ### Saturação lexical
 
@@ -572,6 +760,64 @@ sozinho não reproduz a rodada.
 - Para comparar grupos, condições ou tempos, registre-os como variáveis no
   `metadata.csv` e use as especificidades.
 
+Os tópicos por embeddings também ficam fora do comando único e usam um
+ambiente virtual próprio, com o modelo de linguagem baixado uma vez (ver o
+README, seção "Tópicos por embeddings (Parte 9)", para instalar e baixar).
+Eles agrupam as UCEs pela proximidade de sentido medida pelo modelo, e não
+pelas formas em comum, como a CHD. O número de tópicos é obrigatório:
+
+```
+./.venv-embeddings/bin/python run_embeddings.py --prepared output/ESTUDO --k 4
+```
+
+Saem, na pasta `embeddings/`, o tópico e a similaridade de cada UCE, os
+termos e o rótulo sugerido de cada tópico, as 5 UCEs representativas (só o
+`uce_id`) e o `topicos_embeddings.json`, com o modelo, as versões e o Rand
+ajustado contra a CHD. Comece pelo mesmo K da CHD e compare as duas
+partições pelo Rand ajustado e pelas representativas. O `vetores.npy` e o
+`vetores_ids.csv` são dado sensível derivado do texto: ficam fora do Git e
+não se compartilham, e o `--sem-vetores` evita gravá-los. A etapa roda sem
+rede, e na mesma máquina duas rodadas dão o mesmo resultado. Em outra
+máquina, uma UCE na fronteira entre dois tópicos pode mudar de tópico.
+Detalhes no README, seção "Tópicos por embeddings (Parte 9)".
+
+A janela deslizante de termos também fica fora do comando único. Ela mostra
+onde, ao longo de cada entrevista, os termos escolhidos aparecem mais: uma
+janela de tamanho fixo anda pelos lemas ativos e conta cada termo. O
+tamanho e o passo, em lemas ativos, são obrigatórios, porque são escolha de
+método:
+
+```
+$PY run_janela.py --prepared output/ESTUDO --termos comida,enjoo \
+    --tamanho 50 --passo 10
+```
+
+Por padrão cada UCI tem as suas janelas, e nenhuma janela mistura duas
+entrevistas. O `--modo global` junta o corpus na ordem dos arquivos, como o
+labiia_lex 1.20.1, mas essa ordem não é uma ordem no tempo, e a janela que
+atravessa a fronteira mistura falantes. Saem, na pasta `janela/`, o CSV com
+a contagem, a proporção e a presença de cada termo em cada janela, o JSON
+com os lemas de cada UCI e os que ficaram fora (a cauda) e a figura. O
+termo casa pelo lema do dicionário, com acento: `saude` não encontra
+`saúde`. Detalhes no README, seção "Janela deslizante de termos (Parte 9)".
+
+Para explorar os resultados no navegador, o explorador junta a rede de
+similitude, as classes da CHD e os tópicos da LDA num arquivo HTML que abre
+por duplo clique, sem internet. Ele lê o que as etapas já gravaram, então
+rode antes o comando único (ou a similitude, a CHD e a LDA):
+
+```
+$PY run_explorador.py --prepared output/ESTUDO
+```
+
+Abra `explorador/explorador.html` no navegador. Na rede dá para buscar uma
+forma, filtrar uma comunidade, ver só os vizinhos, mudar o tamanho do nó pela
+centralidade, arrastar nós e baixar o PNG e os CSV. Etapa que não rodou vira
+aviso no topo, e o resto do explorador abre. O arquivo traz as formas do
+corpus (não traz texto de UCE): fica na pasta de saída, fora do Git, e não
+deve ser compartilhado. Detalhes no README, seção "Explorador interativo em
+HTML (Parte 9)".
+
 ## Boas práticas e limitações
 
 - Triangulação: confie mais nos achados que aparecem em vários métodos
@@ -579,7 +825,7 @@ sozinho não reproduz a rodada.
 - A CHD é sensível ao pré-processamento. Com as UCEs do tamanho do IRaMuTeQ,
   uma lista de stopwords agressiva colapsa a CHD (ver "Stopwords e a CHD" no
   passo 2). Para similitude, nuvem e LDA, uma limpeza mais agressiva ajuda.
-- LDA, emoções e sentimento são exploratórios. O léxico NRC das emoções foi
+- LDA, tópicos por embeddings, emoções e sentimento são exploratórios. O léxico NRC das emoções foi
   traduzido automaticamente para o português. Palavra sem acento no corpus
   ("remedio") ou com grafia diferente da do léxico não casa, salvo as 23 grafias
   brasileiras da tabela de variantes do Acordo de 1990. Antes de

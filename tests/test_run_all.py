@@ -1,4 +1,4 @@
-# Requisitos: RNF-05, RNF-06, RNF-07
+# Requisitos: RNF-05, RNF-06, RNF-07, RN-44
 """Testes do orquestrador (run_all.py): código de saída e checagem do ambiente."""
 
 from __future__ import annotations
@@ -614,3 +614,155 @@ def test_main_with_a_number_below_one_stops_at_argparse(
     assert stop.value.code == 2
     assert option in capsys.readouterr().err
     assert calls == []
+
+
+# ------------------------------------------- passos do estudo (B6-4, D2)
+#: Passos do run_all no corpus_synth com --kwic comida,enjoo, na ordem.
+PASSOS_COM_KWIC = [
+    "preparacao", "chd", "afc_especificidades", "similitude", "lda", "labbe",
+    "emocoes", "extras_wordcloud", "extras_ngrams", "extras_ngrams3",
+    "extras_heatmap", "extras_yake", "kwic_comida", "kwic_enjoo", "relatorio",
+]
+
+
+def _args(*extra: str) -> argparse.Namespace:
+    return run_all.criar_parser().parse_args(["--corpus", "c", "--out", "o", *extra])
+
+
+def test_criar_parser_keeps_the_run_all_defaults() -> None:
+    # Act
+    args = _args()
+
+    # Assert
+    assert (args.lang, args.uce_size, args.min_freq) == ("pt", 40, 3)
+    assert (args.n_classes, args.selecao, args.top, args.k) == (4, "k", 60, 4)
+    assert args.kwic == ""
+    assert args.sem_checagem is False
+
+
+def test_passos_do_estudo_lists_the_steps_in_the_run_all_order() -> None:
+    """RN-44 A lista de passos que o caderno usa é a do run_all."""
+    # Arrange
+    args = _args("--kwic", "comida, enjoo,")
+
+    # Act
+    passos = run_all.passos_do_estudo(args, "o")
+
+    # Assert
+    assert [nome for nome, _, _ in passos] == PASSOS_COM_KWIC
+
+
+def test_passos_do_estudo_keeps_the_arguments_of_each_step() -> None:
+    # Arrange
+    args = _args("--stopwords", "sw.txt", "--n-classes", "5", "--top", "80",
+                 "--k", "6", "--kwic", "comida")
+
+    # Act
+    passos = {nome: (script, argumentos)
+              for nome, script, argumentos in run_all.passos_do_estudo(args, "o")}
+
+    # Assert
+    assert passos["preparacao"] == ("run_prepare.py", [
+        "--corpus", "c", "--out", "o", "--lang", "pt", "--uce-size", "40",
+        "--min-freq", "3", "--stopwords", "sw.txt",
+    ])
+    assert passos["chd"] == ("run_chd.py", [
+        "--prepared", "o", "--n-classes", "5", "--selecao", "k", "--stability",
+    ])
+    assert passos["similitude"] == ("run_simi.py", [
+        "--prepared", "o", "--index", "cooccurrence", "--top", "80",
+        "--layout", "fa2",
+    ])
+    assert passos["lda"] == ("run_lda.py", [
+        "--prepared", "o", "--k", "6", "--level", "uce", "--stability",
+        "--ktuning",
+    ])
+    assert passos["extras_ngrams3"] == ("run_extras.py", [
+        "--prepared", "o", "--what", "ngrams", "--n", "3",
+    ])
+    assert passos["kwic_comida"] == ("run_kwic.py", [
+        "--prepared", "o", "--query", "comida",
+    ])
+    assert passos["relatorio"] == ("report.py", ["--prepared", "o"])
+
+
+def test_passos_do_estudo_points_every_step_to_the_given_output() -> None:
+    # Arrange
+    args = _args()
+
+    # Act
+    passos = run_all.passos_do_estudo(args, "outra_saida")
+
+    # Assert
+    for _, _, argumentos in passos:
+        opcao = "--out" if "--out" in argumentos else "--prepared"
+        assert argumentos[argumentos.index(opcao) + 1] == "outra_saida"
+
+
+def test_main_runs_the_steps_of_passos_do_estudo_in_order(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], preflight_ok: None,
+) -> None:
+    # Arrange
+    chamadas: list[tuple[str, str, list[str]]] = []
+
+    def passo(name: str, script: str, script_args: list[str], log_dir: Path) -> bool:
+        chamadas.append((name, script, script_args))
+        return True
+
+    monkeypatch.setattr(sys, "argv", [*run_all_args, "--kwic", "comida,enjoo"])
+    monkeypatch.setattr(run_all, "run_step", passo)
+    args = run_all.criar_parser().parse_args(
+        [*run_all_args[1:], "--kwic", "comida,enjoo"],
+    )
+
+    # Act
+    run_all.main()
+
+    # Assert
+    assert chamadas == run_all.passos_do_estudo(args, args.out)
+
+
+def test_checar_ambiente_without_check_records_skip_and_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    def falhar(*args: object) -> None:
+        raise AssertionError("--sem-checagem não roda a checagem")
+
+    monkeypatch.setattr(run_all, "run_preflight", falhar)
+
+    # Act
+    ok, registro = run_all.checar_ambiente(_args("--sem-checagem"))
+
+    # Assert
+    assert ok is True
+    assert registro["checagem"] == "pulada"
+
+
+def test_checar_ambiente_passes_the_preflight_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(run_all, "run_preflight", lambda *args: (False, {"x": 1}))
+
+    # Act
+    resultado = run_all.checar_ambiente(_args())
+
+    # Assert
+    assert resultado == (False, {"x": 1})
+
+
+def test_preparar_saida_writes_the_record_and_returns_the_logs(
+    out_dir: Path,
+) -> None:
+    # Arrange
+    args = run_all.criar_parser().parse_args(["--corpus", "c", "--out", str(out_dir)])
+
+    # Act
+    logs = run_all.preparar_saida(args, dict(CHECKED_RECORD))
+
+    # Assert
+    assert logs == out_dir / "logs"
+    assert logs.is_dir()
+    registro = json.loads((out_dir / preflight.RECORD_NAME).read_text(encoding="utf-8"))
+    assert registro == CHECKED_RECORD

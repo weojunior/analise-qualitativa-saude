@@ -1,0 +1,5 @@
+modo;uci_id;n_lemas;n_janelas;janela_unica;lemas_cobertos;lemas_nao_cobertos
+por_uci;SIN01;41;11;0;40;1
+por_uci;SIN02;7;1;1;7;0
+por_uci;SIN03;39;10;0;37;2
+global;;87;26;0;85;2

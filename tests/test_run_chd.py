@@ -1,6 +1,7 @@
-# Requisitos: RNF-08, RN-26
+# Requisitos: RNF-08, RN-26, RN-40
 """Testes do run_chd.py: Rscripts, referência R ausente, CHD sem divisão,
-seleção de classes do IRaMuTeQ e linha de UCEs classificadas."""
+seleção de classes do IRaMuTeQ, linha de UCEs classificadas, contagem do
+aviso de qui-quadrado frágil e gravação do perfil oficial."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from labiialex_pipeline import reinert
 import run_chd
 
 ENV_RSCRIPTS = "LABIIALEX_RSCRIPTS"
@@ -665,3 +667,194 @@ def test_main_writes_rotulos_and_warns_class_without_label(
     ]
     assert f">>> AVISO: classe {sem_rotulo} sem forma positiva" in (
         capsys.readouterr().out)
+
+
+def test_fragile_counts_leave_out_forms_absent_from_class() -> None:
+    # Arrange: na classe 1, uma forma presente e uma ausente, as duas frágeis
+    terms = {
+        1: [
+            reinert.CharacteristicTerm("dose", 9.0, "+", 3, 3, min_expected=1.5),
+            reinert.CharacteristicTerm("sono", 6.0, "-", 0, 3, min_expected=1.5),
+            reinert.CharacteristicTerm("fome", 5.0, "-", 1, 9, min_expected=2.0),
+            reinert.CharacteristicTerm("mãe", 4.0, "+", 6, 8, min_expected=6.0),
+        ],
+        2: [reinert.CharacteristicTerm("dose", 9.0, "-", 0, 3, min_expected=1.5)],
+    }
+
+    # Act
+    counts = run_chd.fragile_counts(terms)
+
+    # Assert: a forma de n_classe 0 fica fora, como antes do antiperfil
+    assert counts == {1: 2, 2: 0}
+
+
+def test_main_fragile_warning_leaves_out_forms_absent_from_class(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange: dois blocos de 6 UCEs, comida só no primeiro e enjoo só no
+    # segundo. Em cada classe, a forma presente (+) e a ausente (-) têm
+    # qui-quadrado 12 e célula esperada 3, as duas frágeis.
+    uce_ids = [f"ALI01__uce{i:04d}" for i in range(12)]
+    (tmp_path / "dtm.csv").write_text(
+        "uce_id;comida;enjoo\n"
+        + "".join(f"{u};{int(i < 6)};{int(i >= 6)}\n" for i, u in enumerate(uce_ids)),
+        encoding="utf-8")
+    (tmp_path / "uce_meta.csv").write_text(
+        "uce_id;tema\n" + "".join(f"{u};alimentacao\n" for u in uce_ids),
+        encoding="utf-8")
+    monkeypatch.setattr(run_chd, "run_r_reference", lambda *args: None)
+    monkeypatch.setattr(sys, "argv", [
+        "run_chd.py", "--prepared", str(tmp_path), "--n-classes", "2",
+    ])
+
+    # Act
+    run_chd.main()
+
+    # Assert: só a forma presente de cada classe entra no aviso
+    terms = pd.read_csv(tmp_path / "chd" / "characteristic_terms.csv", sep=";")
+    cmp = json.loads(
+        (tmp_path / "chd" / "comparison.json").read_text(encoding="utf-8"))
+    fragile = [w for w in cmp["warnings"] if "χ² frágil" in w]
+    assert (terms["n_classe"] == 0).sum() == 2
+    assert len(fragile) == 1
+    assert fragile[0].startswith("2 formas características")
+    assert fragile[0].endswith("Por classe: C1:1, C2:1")
+
+
+# --------------------------------------------- perfil oficial (chd/perfil_oficial.csv)
+#: Cabeçalho do ``chd/perfil_oficial.csv``.
+CABECALHO_PERFIL_OFICIAL = "classe;tipo;n_classe;n_total;percentual;qui2;forma;p_valor"
+
+
+def _linhas_esperadas_dois_blocos(
+    prepared: Path, perfil_a: list[str], perfil_b: list[str],
+) -> list[str]:
+    """Linhas do perfil oficial dos dois blocos, com o p-valor do qui2 12.
+
+    Em cada classe, as 2 formas do bloco dela têm qui2 +12 e as 2 do outro
+    bloco -12: todo o perfil empata, e a ordem é a das linhas de x.
+
+    Args:
+        prepared: pasta da rodada, de onde sai a classe de cada bloco.
+        perfil_a: formas do bloco de ``2024`` e ``_ctx``, na ordem esperada.
+        perfil_b: formas do bloco de ``dose`` e ``enjoo``, na ordem esperada.
+    """
+    from scipy.stats import chi2
+
+    classes = pd.read_csv(prepared / "chd" / "chd_classes.csv", sep=";")
+    classe_a = int(classes["classe_py"].iloc[0])
+    p_valor = repr(float(chi2.sf(12.0, 1)))
+    linhas = []
+    for classe in (1, 2):
+        dentro, fora = ((perfil_a, perfil_b) if classe == classe_a
+                        else (perfil_b, perfil_a))
+        linhas += [f"{classe};perfil;6;6;100;12;{f};{p_valor}" for f in dentro]
+        linhas += [f"{classe};antiperfil;0;6;0;-12;{f};{p_valor}" for f in fora]
+    return linhas
+
+
+def _rodar_dois_blocos(
+    monkeypatch: pytest.MonkeyPatch, prepared: Path, forms_csv: str | None,
+) -> int:
+    """Roda o main com 2 classes nos dois blocos e, se dado, um forms.csv."""
+    _write_dois_blocos(prepared)
+    if forms_csv is not None:
+        (prepared / "forms.csv").write_text(forms_csv, encoding="utf-8")
+    monkeypatch.setattr(run_chd, "run_r_reference", lambda *args: None)
+    monkeypatch.setattr(sys, "argv", [
+        "run_chd.py", "--prepared", str(prepared), "--n-classes", "2",
+    ])
+    return run_chd.main()
+
+
+def test_main_with_single_class_writes_perfil_oficial_header(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-40 sem divisão da CHD, o perfil oficial sai só com o cabeçalho."""
+    # Act
+    _run_main(monkeypatch, tmp_path, "--n-classes", "1")
+
+    # Assert
+    csv_path = tmp_path / "chd" / "perfil_oficial.csv"
+    assert csv_path.read_text(encoding="utf-8").splitlines() == [
+        CABECALHO_PERFIL_OFICIAL,
+    ]
+
+
+def test_main_writes_perfil_oficial_in_forms_csv_frequency_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-40 o empate segue a coluna frequencia do forms.csv, não o n_uce."""
+    # Arrange: ordem oficial 2024 (9), dose (8), enjoo (7), _ctx (6). Pelo
+    # n_uce (6 em todas) ou pela presença, o empate iria pela forma
+    # decrescente (_ctx antes de 2024, enjoo antes de dose), a ordem inversa.
+    forms_csv = ("forme;frequencia;n_uce\n2024;9;6\n_ctx;6;6\ndose;8;6\n"
+                 "enjoo;7;6\n")
+
+    # Act
+    code = _rodar_dois_blocos(monkeypatch, tmp_path, forms_csv)
+
+    # Assert
+    texto = (tmp_path / "chd" / "perfil_oficial.csv").read_text(encoding="utf-8")
+    assert code == 0
+    assert texto.splitlines() == [CABECALHO_PERFIL_OFICIAL] + (
+        _linhas_esperadas_dois_blocos(tmp_path, ["2024", "_ctx"],
+                                      ["dose", "enjoo"]))
+    assert "forms.csv ausente" not in capsys.readouterr().out
+
+
+def test_main_without_forms_csv_orders_perfil_oficial_by_presence_and_warns(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-40 sem forms.csv, a ordem usa a presença por UCE, com aviso."""
+    # Act: todas as formas em 6 UCEs, e o empate vai pela forma decrescente
+    code = _rodar_dois_blocos(monkeypatch, tmp_path, None)
+
+    # Assert
+    texto = (tmp_path / "chd" / "perfil_oficial.csv").read_text(encoding="utf-8")
+    assert code == 0
+    assert texto.splitlines()[1:] == _linhas_esperadas_dois_blocos(
+        tmp_path, ["_ctx", "2024"], ["enjoo", "dose"])
+    assert "[aviso] forms.csv ausente" in capsys.readouterr().out
+
+
+def test_main_with_form_missing_from_forms_csv_stops_with_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-40 forma da matriz sem frequência no forms.csv para a etapa."""
+    # Arrange: enjoo fora do forms.csv
+    forms_csv = "forme;frequencia;n_uce\n2024;6;6\n_ctx;9;6\ndose;7;6\n"
+
+    # Act
+    code = _rodar_dois_blocos(monkeypatch, tmp_path, forms_csv)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == run_chd.EXIT_PIPELINE_ERROR
+    assert "ERRO:" in err and "enjoo" in err
+    assert not (tmp_path / "chd" / "perfil_oficial.csv").exists()
+
+
+@pytest.mark.parametrize("forms_csv", [
+    "forme;n_uce\n2024;6\n_ctx;6\ndose;6\nenjoo;6\n",          # sem frequencia
+    "frequencia;n_uce\n9;6\n6;6\n8;6\n7;6\n",                 # sem forme
+    "forme;frequencia;n_uce\n2024;nove;6\n_ctx;6;6\ndose;8;6\nenjoo;7;6\n",
+    "forme;frequencia;n_uce\n2024;9.5;6\n_ctx;6;6\ndose;8;6\nenjoo;7;6\n",
+    "",                                                        # vazio
+])
+def test_main_with_malformed_forms_csv_stops_with_error_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], forms_csv: str,
+) -> None:
+    """RN-40 forms.csv malformado para a etapa com ERRO, sem traceback."""
+    # Act
+    code = _rodar_dois_blocos(monkeypatch, tmp_path, forms_csv)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == run_chd.EXIT_PIPELINE_ERROR
+    assert err.startswith("ERRO:") and "forms.csv" in err
+    assert not (tmp_path / "chd" / "perfil_oficial.csv").exists()

@@ -1,4 +1,5 @@
-# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29
+# Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32, RN-33,
+# RN-34, RN-35, RN-36, RN-38, RN-39
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -6,6 +7,7 @@ from __future__ import annotations
 import csv
 import inspect
 import json
+import shutil
 import sys
 import types
 import unicodedata
@@ -1733,3 +1735,4172 @@ def test_main_expressoes_error_shows_uce_position_not_document_id(
     assert "UCE 2 " in erro
     assert "joao" not in erro
     assert not (preparada / "extras" / CSV_DAS_EXPRESSOES).exists()
+
+
+# ------------------------------------------------------------- resumo extrativo
+
+#: CSV do resumo extrativo, na pasta ``extras``.
+CSV_DO_RESUMO = "resumo_classes.csv"
+
+
+def _manifesto_do_resumo(preparada: Path) -> Path:
+    """Manifesto do resumo extrativo."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "resumo")
+
+
+def _esperado_do_resumo(preparada: Path, n_frases: int) -> str:
+    """CSV que as funções puras dão sobre os CSV da pasta preparada."""
+    from labiialex_pipeline import resumo
+    from labiialex_pipeline.corpus import text_tokens
+    from labiialex_pipeline.reinert import CharacteristicTerm
+
+    _, processor, _ = run_extras._load(preparada)
+    classes = {linha["uce_id"]: int(linha["classe_py"])
+               for linha in _ler_tabela(preparada / "chd" / "chd_classes.csv")}
+    textos = _ler_tabela(preparada / "uce_texts.csv")
+    termos: dict[int, list[CharacteristicTerm]] = {}
+    for linha in _ler_tabela(preparada / "chd" / "characteristic_terms.csv"):
+        termos.setdefault(int(linha["classe"]), []).append(CharacteristicTerm(
+            form=linha["forma"], chi2=float(linha["qui2"]), sign=linha["sinal"],
+            n_in_class=int(linha["n_classe"]), n_total=int(linha["n_total"])))
+
+    def _lematizar(frase: str) -> list[str]:
+        return [processor.lemma(t) for t in text_tokens(frase, processor)
+                if processor.is_active(t)]
+
+    blocos = []
+    for classe in sorted({c for c in classes.values() if c > 0}):
+        uces = [(linha["uce_id"], linha["texto"]) for linha in textos
+                if classes.get(linha["uce_id"]) == classe]
+        candidatas = resumo.montar_candidatas(uces, _lematizar)
+        pontuadas = resumo.pontuar_frases(
+            candidatas, resumo.termos_do_tema(termos[classe]))
+        blocos.append((classe, resumo.selecionar_frases(pontuadas, n_frases)))
+    return resumo.texto_do_csv(blocos)
+
+
+def test_main_resumo_writes_csv_of_pure_functions_and_manifest(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-31 O CSV é o das funções puras, e o manifesto tem o nome resumo."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DO_RESUMO).read_text(
+        encoding="utf-8") == _esperado_do_resumo(preparada, 3)
+    assert _manifesto_do_resumo(preparada).is_file()
+    assert sorted(p.name for p in extras_dir.iterdir()) == [
+        "manifesto_extras_resumo.json", CSV_DO_RESUMO]
+
+
+@pytest.mark.parametrize("n_frases", [1, 2, 4])
+def test_main_resumo_keeps_up_to_frases_per_class_ranked_from_one(
+    preparada: Path, rodar: Callable[..., int], n_frases: int,
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo",
+                 "--frases", str(n_frases))
+
+    # Assert
+    linhas = _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)
+    classes = [int(linha["classe"]) for linha in linhas]
+    assert code == 0
+    assert classes == sorted(classes)
+    assert set(classes) == {1, 2, 3}
+    for classe in set(classes):
+        posicoes = [int(linha["posicao"]) for linha in linhas
+                    if int(linha["classe"]) == classe]
+        assert posicoes == list(range(1, len(posicoes) + 1))
+        assert len(posicoes) <= n_frases
+    assert (preparada / "extras" / CSV_DO_RESUMO).read_text(
+        encoding="utf-8") == _esperado_do_resumo(preparada, n_frases)
+
+
+def test_main_resumo_takes_each_sentence_from_an_uce_of_its_class(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    classes = {linha["uce_id"]: linha["classe_py"]
+               for linha in _ler_tabela(preparada / "chd" / "chd_classes.csv")}
+    textos = {linha["uce_id"]: linha["texto"]
+              for linha in _ler_tabela(preparada / "uce_texts.csv")}
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    linhas = _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)
+    assert code == 0
+    assert linhas
+    for linha in linhas:
+        assert classes[linha["uce_id"]] == linha["classe"]
+        assert linha["frase"] in textos[linha["uce_id"]]
+        escore = float(linha["escore"])
+        soma = float(linha["pagerank"]) + float(linha["sobreposicao"])
+        assert escore == pytest.approx(soma, abs=2e-6)
+
+
+#: Palavras seguidas de cada frase que não podem aparecer no console.
+JANELA_DO_CONSOLE = 3
+
+
+def _janelas(texto: str, tamanho: int = JANELA_DO_CONSOLE) -> list[str]:
+    """Trechos de ``tamanho`` palavras seguidas do texto (o texto, se menor)."""
+    palavras = texto.split()
+    if len(palavras) <= tamanho:
+        return [" ".join(palavras)] if palavras else []
+    return [" ".join(palavras[k:k + tamanho])
+            for k in range(len(palavras) - tamanho + 1)]
+
+
+def _marcar_todas_as_frases(preparada: Path) -> list[str]:
+    """Põe uma marca única no começo de cada frase de cada UCE.
+
+    Returns:
+        As marcas, na ordem do ``uce_texts.csv``.
+    """
+    from labiialex_pipeline.tokenize import split_sentences
+
+    marcas: list[str] = []
+
+    def _marcar(linha: dict[str, str]) -> dict[str, str]:
+        frases = []
+        for frase in split_sentences(linha["texto"]):
+            marcas.append(f"zzmarca{len(marcas):04d}zz")
+            frases.append(f"{marcas[-1]} {frase}")
+        return {**linha, "texto": " ".join(frases)}
+
+    _reescrever_tabela(preparada / "uce_texts.csv", lambda linha: True, _marcar)
+    return marcas
+
+
+@pytest.mark.parametrize("n_frases", ["3", "500"])
+def test_main_resumo_console_shows_counts_and_warning_but_no_sentence(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], n_frases: str,
+) -> None:
+    """RN-31 O console mostra caminho e contagens, nunca trecho de frase."""
+    # Arrange: marca em cada frase e trechos especiais em algumas UCEs
+    marcas = _marcar_todas_as_frases(preparada)
+    _marcar_textos(preparada)
+    textos = [linha["texto"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo",
+                 "--frases", n_frases)
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    frases = [linha["frase"]
+              for linha in _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)]
+    trechos = {janela for texto in textos + frases for janela in _janelas(texto)}
+    assert code == 0
+    assert frases
+    assert any(marca in frase for marca in marcas for frase in frases)
+    assert not [marca for marca in marcas if marca in console]
+    assert not [trecho for trecho in trechos if trecho in console]
+    assert not any(trecho in console for trecho in TRECHOS_ESPECIAIS)
+    assert MARCA_NO_TEXTO not in console
+    assert CSV_DO_RESUMO in console
+    assert "classe 1: " in console
+    assert any(linha.startswith(">>> AVISO") and "texto do corpus" in linha
+               for linha in saida.out.splitlines())
+
+
+@pytest.mark.parametrize("arquivo", ["chd_classes.csv", "characteristic_terms.csv"])
+def test_main_resumo_without_chd_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], arquivo: str,
+) -> None:
+    """RNF-08 Sem a CHD, para com ERRO e código 2, antes de gravar."""
+    # Arrange
+    (preparada / "chd" / arquivo).unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert arquivo in err
+    assert not (preparada / "extras").exists()
+    assert not _manifesto_do_resumo(preparada).exists()
+
+
+def test_main_resumo_without_chd_does_not_read_dictionary(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: reler o corpus ou o dicionário quebra o teste
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("sem a CHD, o resumo não relê o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+    (preparada / "chd" / "chd_classes.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    assert code == 2
+
+
+def test_main_resumo_without_uce_texts_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "uce_texts.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert "uce_texts.csv" in err
+    assert not (preparada / "extras").exists()
+
+
+def test_main_resumo_with_class_uce_missing_text_returns_2_without_id(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A CHD de outra preparação para antes de gravar, só com a contagem."""
+    # Arrange: tira do uce_texts.csv uma UCE que está numa classe
+    classes = {linha["uce_id"]: linha["classe_py"]
+               for linha in _ler_tabela(preparada / "chd" / "chd_classes.csv")}
+    caminho = preparada / "uce_texts.csv"
+    linhas = _ler_tabela(caminho)
+    tirada = next(linha["uce_id"] for linha in linhas
+                  if classes.get(linha["uce_id"], "0") != "0")
+    with caminho.open("w", encoding="utf-8", newline="") as arquivo:
+        escritor = csv.writer(arquivo, delimiter=";")
+        escritor.writerow(["uce_id", "texto"])
+        escritor.writerows([linha["uce_id"], linha["texto"]] for linha in linhas
+                           if linha["uce_id"] != tirada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: 1 UCEs")
+    assert tirada not in err
+    assert not (preparada / "extras").exists()
+
+
+def _reescrever_tabela(
+    caminho: Path, manter: Callable[[dict[str, str]], bool],
+    trocar: Callable[[dict[str, str]], dict[str, str]] = lambda linha: linha,
+) -> None:
+    """Regrava um CSV com ``;``, só com as linhas mantidas e trocadas."""
+    with caminho.open(encoding="utf-8", newline="") as arquivo:
+        leitor = csv.DictReader(arquivo, delimiter=";")
+        colunas = list(leitor.fieldnames or [])
+        linhas = [trocar(linha) for linha in leitor if manter(linha)]
+    with caminho.open("w", encoding="utf-8", newline="") as arquivo:
+        escritor = csv.DictWriter(arquivo, colunas, delimiter=";")
+        escritor.writeheader()
+        escritor.writerows(linhas)
+
+
+def test_main_resumo_class_without_candidate_warns_and_goes_on(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: as UCEs da classe 1 ficam sem texto
+    classes = {linha["uce_id"]: linha["classe_py"]
+               for linha in _ler_tabela(preparada / "chd" / "chd_classes.csv")}
+
+    def _sem_texto(linha: dict[str, str]) -> dict[str, str]:
+        if classes.get(linha["uce_id"]) == "1":
+            return {**linha, "texto": ""}
+        return linha
+
+    _reescrever_tabela(preparada / "uce_texts.csv", lambda linha: True, _sem_texto)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    out = capsys.readouterr().out
+    linhas = _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)
+    assert code == 0
+    assert {linha["classe"] for linha in linhas} == {"2", "3"}
+    assert any(linha.startswith(">>> AVISO: classe 1 sem frase candidata")
+               for linha in out.splitlines())
+
+
+def test_main_resumo_class_without_theme_term_warns_and_goes_on(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: a classe 2 perde as formas positivas
+    _reescrever_tabela(
+        preparada / "chd" / "characteristic_terms.csv",
+        lambda linha: not (linha["classe"] == "2" and linha["sinal"] == "+"))
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    out = capsys.readouterr().out
+    linhas = _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)
+    assert code == 0
+    assert {linha["classe"] for linha in linhas} == {"1", "3"}
+    assert any(linha.startswith(">>> AVISO: classe 2 sem termo do tema")
+               for linha in out.splitlines())
+
+
+def test_main_resumo_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    caminho = preparada / "extras" / CSV_DO_RESUMO
+    rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+    primeira = caminho.read_bytes()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    assert code == 0
+    assert caminho.read_bytes() == primeira
+    assert b"\r" not in primeira
+
+
+def test_main_resumo_reads_dictionary_and_records_frases_in_manifest(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo",
+                 "--frases", "2")
+
+    # Assert
+    dados = json.loads(_manifesto_do_resumo(preparada).read_text(encoding="utf-8"))
+    assert code == 0
+    assert "resumo" in run_extras.LEEM_O_DICIONARIO
+    assert '"frases": 2' in json.dumps(dados, ensure_ascii=False)
+
+
+def test_parametros_do_manifesto_of_resumo_keep_frases_only() -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="resumo", n=2, query="", direction="right", depth=2,
+        top=30, indice="frequencia", min_freq=2, frases=5)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "frases"}
+    assert parametros["frases"] == 5
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido"])
+def test_parametros_do_manifesto_of_other_extras_skip_frases(what: str) -> None:
+    """O manifesto dos extras do run_all não ganha o --frases."""
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what=what, n=2, query="", direction="right", depth=2,
+        top=30, indice="frequencia", min_freq=2, frases=3)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top"}
+
+
+def _cenario_do_lema(preparada: Path) -> dict[str, str]:
+    """Troca textos, termos e a ordem da CHD por formas do fixture do lema.
+
+    Classe 1: a primeira UCE ganha "fadez fasup. fasup fasupb." e a segunda
+    "fadezum.", as outras ficam sem texto. ``fadez`` e ``fadezum`` têm o lema
+    ``lemahom`` (ativo) e ``fasup`` e ``fasupb`` o lema ``lemasup``
+    (suplementar). Classe 2: a primeira UCE ganha "fadez." e a segunda
+    "fadezum.", com os mesmos lemas, e as outras ficam sem texto. As classes
+    1 e 2 têm um termo só, ``lemahom``. Uma UCE da classe 3 vai para a classe
+    0 com o texto "fadez fadezum.", e a classe 0 também ganha o termo. O
+    ``chd_classes.csv`` fica em ordem inversa à do ``uce_texts.csv``.
+
+    Returns:
+        O ``uce_id`` de cada papel: ``u1a``, ``u1b``, ``u2a``, ``u2b``, ``z``.
+    """
+    caminho_chd = preparada / "chd" / "chd_classes.csv"
+    classes = {linha["uce_id"]: linha["classe_py"]
+               for linha in _ler_tabela(caminho_chd)}
+    ordem = [linha["uce_id"] for linha in _ler_tabela(preparada / "uce_texts.csv")]
+    da_classe = {c: [u for u in ordem if classes.get(u) == c] for c in "123"}
+    papeis = {"u1a": da_classe["1"][0], "u1b": da_classe["1"][1],
+              "u2a": da_classe["2"][0], "u2b": da_classe["2"][1],
+              "z": da_classe["3"][0]}
+    textos = {papeis["u1a"]: "fadez fasup. fasup fasupb.",
+              papeis["u1b"]: "fadezum.", papeis["u2a"]: "fadez.",
+              papeis["u2b"]: "fadezum.", papeis["z"]: "fadez fadezum."}
+
+    def _texto(linha: dict[str, str]) -> dict[str, str]:
+        if linha["uce_id"] in textos:
+            return {**linha, "texto": textos[linha["uce_id"]]}
+        if classes.get(linha["uce_id"]) in ("1", "2"):
+            return {**linha, "texto": ""}
+        return linha
+
+    _reescrever_tabela(preparada / "uce_texts.csv", lambda linha: True, _texto)
+    caminho_termos = preparada / "chd" / "characteristic_terms.csv"
+    _reescrever_tabela(caminho_termos,
+                       lambda linha: linha["classe"] not in ("1", "2"))
+    with caminho_termos.open("a", encoding="utf-8", newline="") as arquivo:
+        # a classe 0 ganha termo também, para entrar no resumo se não fosse
+        # filtrada
+        for classe in ("0", "1", "2"):
+            arquivo.write(f"{classe};lemahom;50.0;+;2;2\n")
+    with caminho_chd.open(encoding="utf-8", newline="") as arquivo:
+        leitor = csv.DictReader(arquivo, delimiter=";")
+        colunas = list(leitor.fieldnames or [])
+        linhas = list(leitor)
+    for linha in linhas:
+        if linha["uce_id"] == papeis["z"]:
+            linha["classe_py"] = "0"
+    with caminho_chd.open("w", encoding="utf-8", newline="") as arquivo:
+        escritor = csv.DictWriter(arquivo, colunas, delimiter=";")
+        escritor.writeheader()
+        escritor.writerows(reversed(linhas))
+    return papeis
+
+
+def test_main_resumo_gives_each_sentence_active_lemmas_of_the_preparation(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-31 Lema do dicionário, só das formas ativas, na própria frase."""
+    # Arrange: fasup e fasupb são suplementares, fadez e fadezum dão lemahom
+    papeis = _cenario_do_lema(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo",
+                 "--frases", "5")
+
+    # Assert
+    linhas = [linha for linha in _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)
+              if linha["classe"] == "1"]
+    assert code == 0
+    assert [(linha["uce_id"], linha["frase"], linha["termos_casados"],
+             linha["pagerank"], linha["escore"]) for linha in linhas] == [
+        (papeis["u1a"], "fadez fasup.", "lemahom", "0.500000", "1.500000"),
+        (papeis["u1b"], "fadezum.", "lemahom", "0.500000", "1.500000"),
+    ]
+    assert "classe 1: " in capsys.readouterr().out
+
+
+def test_main_resumo_skips_class_zero_and_follows_uce_texts_order(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-31 Classe 0 fora, e o empate segue o uce_texts.csv, não a CHD."""
+    # Arrange: o chd_classes.csv fica em ordem inversa à do uce_texts.csv
+    papeis = _cenario_do_lema(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo",
+                 "--frases", "500")
+
+    # Assert
+    linhas = _ler_tabela(preparada / "extras" / CSV_DO_RESUMO)
+    assert code == 0
+    assert {linha["classe"] for linha in linhas} == {"1", "2", "3"}
+    assert papeis["z"] not in {linha["uce_id"] for linha in linhas}
+    assert "classe 0" not in capsys.readouterr().out
+    assert [linha["uce_id"] for linha in linhas if linha["classe"] == "2"] == [
+        papeis["u2a"], papeis["u2b"]]
+
+
+@pytest.mark.parametrize(("arquivo", "coluna"), [
+    ("chd_classes.csv", "classe_py"), ("characteristic_terms.csv", "qui2"),
+    ("characteristic_terms.csv", "n_total")])
+def test_main_resumo_with_non_numeric_cell_prints_error_and_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], arquivo: str, coluna: str,
+) -> None:
+    """RNF-08 Célula não numérica para com ERRO e código 2, sem traceback."""
+    # Arrange
+    _reescrever_tabela(preparada / "chd" / arquivo, lambda linha: True,
+                       lambda linha: {**linha, coluna: "não é número"})
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "resumo")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert coluna in err and arquivo in err
+    assert "não é número" not in err
+    assert not (preparada / "extras").exists()
+
+
+# ------------------------------------------------- conceitos com dicionário
+
+#: Arquivos dos conceitos, na pasta ``extras``.
+CSV_DA_FREQUENCIA_DOS_CONCEITOS = "conceitos_frequencia.csv"
+CSV_DAS_ARESTAS_DOS_CONCEITOS = "conceitos_arestas.csv"
+GEXF_DOS_CONCEITOS = "conceitos.gexf"
+ARQUIVOS_DOS_CONCEITOS = (CSV_DA_FREQUENCIA_DOS_CONCEITOS,
+                          CSV_DAS_ARESTAS_DOS_CONCEITOS, GEXF_DOS_CONCEITOS)
+#: Textos do corpus inventado do fixture do lema. fasup e fasupb têm o lema
+#: suplementar lemasup, fadez e fadezum o lema ativo lemahom, faum o lema
+#: ativo lemaum, e zebu e gnu ficam fora do léxico (ativas, sem conceito).
+TEXTOS_DOS_CONCEITOS = [
+    "fadez fasup fasup fasupb faum.", "fadezum zebu faum.", "faum fadez.",
+    "zebu gnu.",
+]
+#: Dicionário dos textos acima: fadezum vira lemahom, que também é o lema de
+#: fadez, FAUM vira lemaum, e fasup cai em lemasup, fora da matriz.
+DICIONARIO_DOS_TEXTOS = "conceito;termo\nCalor;fadezum\nUnidade;FAUM\nSombra;fasup\n"
+
+
+def _gravar_dicionario(pasta: Path, texto: str, nome: str = "conceitos.csv") -> Path:
+    """Grava o dicionário de conceitos em UTF-8 e devolve o caminho."""
+    caminho = pasta / nome
+    caminho.write_bytes(texto.encode("utf-8"))
+    return caminho
+
+
+def _manifesto_dos_conceitos(preparada: Path) -> Path:
+    """Manifesto dos conceitos."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "conceitos")
+
+
+def _formas_mais_frequentes(preparada: Path, quantas: int) -> list[dict[str, str]]:
+    """Linhas do forms.csv de maior frequência, desempate pela forma."""
+    linhas = _ler_tabela(preparada / "forms.csv")
+    return sorted(linhas, key=lambda l: (-int(l["frequencia"]), l["forme"]))[:quantas]
+
+
+def _dicionario_do_synth(preparada: Path, tmp_path: Path) -> tuple[Path, dict]:
+    """Dicionário com três conceitos das formas mais frequentes do synth.
+
+    ``Ação`` tem as duas primeiras formas, ``Bem`` a terceira e ``Zelo`` a
+    quarta. ``Nada`` tem só um termo fora da matriz.
+
+    Returns:
+        O caminho do dicionário e o conceito de cada forma da matriz.
+    """
+    formas = [linha["forme"] for linha in _formas_mais_frequentes(preparada, 4)]
+    mapa = {formas[0]: "Ação", formas[1]: "Ação", formas[2]: "Bem",
+            formas[3]: "Zelo"}
+    linhas = [f"{conceito};{forma}" for forma, conceito in mapa.items()]
+    linhas.append("Nada;palavrainexistentenocorpus")
+    caminho = _gravar_dicionario(tmp_path, "conceito;termo\n"
+                                 + "\n".join(linhas) + "\n")
+    return caminho, mapa
+
+
+def _sequencias_ativas(preparada: Path) -> list[list[str]]:
+    """Lemas ativos de cada UCE, como a preparação os vê."""
+    info, processor, ucis = run_extras._load(preparada)
+    return [list(uce.active_lemmas)
+            for uce in run_extras._segment(ucis, processor, info)]
+
+
+def _arestas_em_laco(
+    sequencias: list[list[str]], mapa: dict[str, str], janela: int,
+) -> list[str]:
+    """Linhas do CSV das arestas por predicado, janela a janela, par a par."""
+    conceitos = sorted(set(mapa.values()))
+    contagem = {(a, b): 0 for a in conceitos for b in conceitos if a < b}
+    for lemas in sequencias:
+        n = len(lemas)
+        inicios = range(n - janela + 1) if n >= janela else range(min(n, 1))
+        for inicio in inicios:
+            trecho = lemas[inicio:inicio + janela]
+            for a, b in contagem:
+                if (any(mapa.get(lema) == a for lema in trecho)
+                        and any(mapa.get(lema) == b for lema in trecho)):
+                    contagem[a, b] += 1
+    pares = sorted(((-n, a, b) for (a, b), n in contagem.items() if n > 0))
+    return [f"{a};{b};{-n}" for n, a, b in pares]
+
+
+def test_main_conceitos_writes_csvs_gexf_and_manifest_with_file_hash(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-32 Três saídas e o manifesto com o SHA-256 do dicionário."""
+    # Arrange
+    dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    import hashlib
+
+    extras_dir = preparada / "extras"
+    dados = json.loads(_manifesto_dos_conceitos(preparada).read_text(
+        encoding="utf-8"))
+    assert code == 0
+    assert all((extras_dir / nome).is_file() for nome in ARQUIVOS_DOS_CONCEITOS)
+    assert not list(extras_dir.glob("*.png"))
+    assert "conceitos" in run_extras.LEEM_O_DICIONARIO
+    assert dados["dicionario"]["fonte"] == "em uso"
+    assert dados["parametros"]["janela"] == 10
+    assert "conceitos" not in dados["parametros"]
+    assert dados["configuracao"]["conceitos"] == {
+        "nome": "conceitos.csv", "tamanho": dicionario.stat().st_size,
+        "sha256": hashlib.sha256(dicionario.read_bytes()).hexdigest()}
+    assert str(tmp_path) not in json.dumps(dados, ensure_ascii=False)
+
+
+def test_main_conceitos_frequencies_match_forms_csv_of_the_matrix(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-32 Ocorrências e UCEs batem com a frequência das formas da preparação."""
+    # Arrange
+    dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
+    formas = _formas_mais_frequentes(preparada, 4)
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+          "--conceitos", str(dicionario))
+
+    # Assert
+    linhas = {linha["conceito"]: linha for linha in _ler_tabela(
+        preparada / "extras" / CSV_DA_FREQUENCIA_DOS_CONCEITOS)}
+    assert list(linhas) == ["Ação", "Bem", "Zelo"]
+    assert [linhas[c]["n_termos"] for c in linhas] == ["2", "1", "1"]
+    assert int(linhas["Ação"]["ocorrencias"]) == (
+        int(formas[0]["frequencia"]) + int(formas[1]["frequencia"]))
+    assert (linhas["Bem"]["ocorrencias"], linhas["Bem"]["n_uce"]) == (
+        formas[2]["frequencia"], formas[2]["n_uce"])
+    assert (linhas["Zelo"]["ocorrencias"], linhas["Zelo"]["n_uce"]) == (
+        formas[3]["frequencia"], formas[3]["n_uce"])
+    assert max(int(formas[0]["n_uce"]), int(formas[1]["n_uce"])) <= int(
+        linhas["Ação"]["n_uce"]) <= int(formas[0]["n_uce"]) + int(
+        formas[1]["n_uce"])
+
+
+@pytest.mark.parametrize("janela", [10, 3])
+def test_main_conceitos_edges_equal_window_loop_over_active_lemmas(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path, janela: int,
+) -> None:
+    """RN-32 Arestas iguais às de um laço por predicado sobre os lemas."""
+    # Arrange
+    dicionario, mapa = _dicionario_do_synth(preparada, tmp_path)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario), "--janela", str(janela))
+
+    # Assert
+    linhas = (preparada / "extras" / CSV_DAS_ARESTAS_DOS_CONCEITOS).read_text(
+        encoding="utf-8").splitlines()
+    esperado = _arestas_em_laco(_sequencias_ativas(preparada), mapa, janela)
+    assert code == 0
+    assert esperado
+    assert linhas == ["conceito_a;conceito_b;janelas", *esperado]
+
+
+def test_main_conceitos_gexf_reopens_with_concepts_and_window_weights(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-32 O GEXF reaberto traz os conceitos e as janelas."""
+    # Arrange
+    import networkx as nx
+
+    dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+          "--conceitos", str(dicionario))
+
+    # Assert
+    extras_dir = preparada / "extras"
+    lido = nx.read_gexf(extras_dir / GEXF_DOS_CONCEITOS)
+    rotulo = {no: d["label"] for no, d in lido.nodes(data=True)}
+    frequencias = _ler_tabela(extras_dir / CSV_DA_FREQUENCIA_DOS_CONCEITOS)
+    arestas = _ler_tabela(extras_dir / CSV_DAS_ARESTAS_DOS_CONCEITOS)
+    assert [(d["label"], d["frequencia"]) for _, d in lido.nodes(data=True)] == [
+        (linha["conceito"], int(linha["ocorrencias"])) for linha in frequencias]
+    assert {frozenset((rotulo[u], rotulo[v])): d["weight"]
+            for u, v, d in lido.edges(data=True)} == {
+        frozenset((linha["conceito_a"], linha["conceito_b"])):
+            float(linha["janelas"]) for linha in arestas}
+
+
+def test_main_conceitos_uce_of_one_lemma_counts_its_concept(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-32 A UCE de um lema ativo só conta a ocorrência e a UCE do conceito.
+
+    "fadez fasup." tem um lema ativo (lemahom), e "faum." outro (lemaum).
+    """
+    # Arrange
+    preparada = _preparar_textos(
+        tmp_path, rodar, monkeypatch,
+        ["fadez fasup.", "faum.", "fadez faum.", "zebu gnu."])
+    dicionario = _gravar_dicionario(tmp_path, DICIONARIO_DOS_TEXTOS)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DA_FREQUENCIA_DOS_CONCEITOS).read_text(
+        encoding="utf-8") == (
+        "conceito;n_termos;ocorrencias;n_uce\nCalor;1;2;2\nUnidade;1;2;2\n")
+    assert (extras_dir / CSV_DAS_ARESTAS_DOS_CONCEITOS).read_text(
+        encoding="utf-8") == "conceito_a;conceito_b;janelas\nCalor;Unidade;1\n"
+
+
+@pytest.mark.parametrize(("janela", "janelas_do_par"), [(2, 2), (10, 3)])
+def test_main_conceitos_inactive_form_takes_no_position_and_lemma_resolves(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    janela: int, janelas_do_par: int,
+) -> None:
+    """RN-32 Na janela 2, fasup não separa fadez de faum, e zebu separa.
+
+    fadezum resolve para lemahom, que também conta fadez. Com a janela 2, o
+    par Calor;Unidade aparece no texto 1 (fasup é suplementar e não ocupa
+    posição) e no 3, e não no 2 (zebu é ativa e fica entre os dois).
+    """
+    # Arrange
+    preparada = _preparar_textos(tmp_path, rodar, monkeypatch,
+                                 TEXTOS_DOS_CONCEITOS)
+    dicionario = _gravar_dicionario(tmp_path, DICIONARIO_DOS_TEXTOS)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario), "--janela", str(janela))
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DA_FREQUENCIA_DOS_CONCEITOS).read_text(
+        encoding="utf-8") == (
+        "conceito;n_termos;ocorrencias;n_uce\nCalor;1;3;3\nUnidade;1;3;3\n")
+    assert (extras_dir / CSV_DAS_ARESTAS_DOS_CONCEITOS).read_text(
+        encoding="utf-8") == (
+        f"conceito_a;conceito_b;janelas\nCalor;Unidade;{janelas_do_par}\n")
+
+
+def test_main_conceitos_term_outside_matrix_warns_with_lines_and_goes_on(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-32 Termo fora da matriz dá aviso com o número da linha."""
+    # Arrange
+    preparada = _preparar_textos(tmp_path, rodar, monkeypatch,
+                                 TEXTOS_DOS_CONCEITOS)
+    dicionario = _gravar_dicionario(tmp_path, DICIONARIO_DOS_TEXTOS)
+    capsys.readouterr()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO")]
+    assert code == 0
+    assert any("1 termo" in aviso and "linha 4" in aviso for aviso in avisos)
+    assert any("1 conceito" in aviso and "linha 4" in aviso for aviso in avisos)
+    assert not any("fasup" in aviso or "Sombra" in aviso for aviso in avisos)
+
+
+def test_main_conceitos_never_shows_terms_or_corpus_text(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-32 Termos (que podem ser nomes) e texto do corpus ficam fora do console.
+
+    As saídas só trazem nomes de conceito e números.
+    """
+    # Arrange: joaozinho está no corpus e no dicionário, mariazinha só no
+    # dicionário
+    textos = ["joaozinho chorou cedo.", "joaozinho chorou hoje.",
+              "mamãe chegou cedo.", "mamãe chegou hoje."]
+    preparada = _preparar_textos(tmp_path, rodar, monkeypatch, textos)
+    dicionario = _gravar_dicionario(
+        tmp_path, "conceito;termo\nPessoa;joaozinho\nPessoa;mariazinha\n"
+                  "Família;mamãe\nTempo;cedo\n")
+    capsys.readouterr()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    extras_dir = preparada / "extras"
+    gravado = "".join((extras_dir / nome).read_text(encoding="utf-8")
+                      for nome in ARQUIVOS_DOS_CONCEITOS)
+    trechos = {janela for texto in textos for janela in _janelas(texto, 2)}
+    assert code == 0
+    for palavra in ("joaozinho", "mariazinha", "mamãe", "chorou", "cedo"):
+        assert palavra not in console
+        assert palavra not in gravado
+    assert not [trecho for trecho in trechos if trecho in console]
+    linhas = _ler_tabela(extras_dir / CSV_DA_FREQUENCIA_DOS_CONCEITOS)
+    assert {linha["conceito"] for linha in linhas} == {"Pessoa", "Família", "Tempo"}
+    assert all(linha[c].isdigit() for linha in linhas
+               for c in ("n_termos", "ocorrencias", "n_uce"))
+
+
+def test_main_conceitos_form_in_two_concepts_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-32 RNF-08 ERRO com as linhas, sem o termo, e nada gravado."""
+    # Arrange
+    dicionario = _gravar_dicionario(
+        tmp_path, "conceito;termo\nAlimento;comida\nCasa;criança\n"
+                  "Cuidado;COMIDA\n")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO:")
+    assert "linhas 2 e 4" in err
+    assert "comida" not in err.lower()
+    assert not (preparada / "extras").exists()
+    assert not _manifesto_dos_conceitos(preparada).exists()
+
+
+@pytest.mark.parametrize("texto", [
+    "conceito;termo\nNada;palavrainexistentenocorpus\n", "conceito;termo\n",
+    "conceito;palavra\nAlimento;comida\n", "conceito;termo\nAlimento\n",
+    "conceito;termo\nAli\x01mento;comida\n",
+])
+def test_main_conceitos_with_unusable_dictionary_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], texto: str,
+) -> None:
+    """RN-32 RNF-08 Dicionário sem uso ou inválido: ERRO e código 2."""
+    # Arrange
+    dicionario = _gravar_dicionario(tmp_path, texto)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO:")
+    assert not (preparada / "extras").exists()
+
+
+@pytest.mark.parametrize("argumentos", [
+    (), ("--conceitos", "nao_existe.csv"), ("--janela", "1"),
+])
+def test_main_conceitos_without_file_or_with_window_1_returns_2(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], argumentos: tuple[str, ...],
+) -> None:
+    """RN-32 RNF-08 Sem --conceitos, arquivo ausente ou --janela 1: ERRO e código 2."""
+    # Arrange
+    dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
+    if "--conceitos" not in argumentos and "--janela" in argumentos:
+        argumentos = (*argumentos, "--conceitos", str(dicionario))
+    elif "--conceitos" in argumentos:
+        argumentos = ("--conceitos", str(tmp_path / argumentos[1]))
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 *argumentos)
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO:")
+    assert not (preparada / "extras").exists()
+
+
+@pytest.mark.parametrize("janela", ["0", "-2", "dez"])
+def test_main_conceitos_invalid_window_stops_at_argparse(
+    preparada: Path, rodar: Callable[..., int], janela: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    with pytest.raises(SystemExit) as saida:
+        rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+              "--conceitos", "x.csv", "--janela", janela)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert saida.value.code == 2
+    assert "argument --janela" in err.splitlines()[-1]
+
+
+def _bytes_dos_conceitos(preparada: Path) -> dict[str, bytes]:
+    """Bytes das três saídas dos conceitos."""
+    return {nome: (preparada / "extras" / nome).read_bytes()
+            for nome in ARQUIVOS_DOS_CONCEITOS}
+
+
+def test_main_conceitos_nfd_dictionary_gives_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-32 Conceito e termo em NFD dão os mesmos arquivos que em NFC."""
+    # Arrange
+    texto = "conceito;termo\nAção;comida\nCriação;criança\n"
+    nfc = _gravar_dicionario(tmp_path, texto, "nfc.csv")
+    nfd = _gravar_dicionario(tmp_path, unicodedata.normalize("NFD", texto),
+                             "nfd.csv")
+    rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+          "--conceitos", str(nfc))
+    esperado = _bytes_dos_conceitos(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(nfd))
+
+    # Assert
+    assert code == 0
+    assert nfc.read_bytes() != nfd.read_bytes()
+    assert _bytes_dos_conceitos(preparada) == esperado
+    assert "Ação;" in esperado[CSV_DA_FREQUENCIA_DOS_CONCEITOS].decode("utf-8")
+
+
+def test_main_conceitos_resolves_terms_like_the_query(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RN-32 Sinônimo do estudo e maiúsculas dão o mesmo resultado que a forma."""
+    # Arrange
+    _apontar_sinonimos(preparada, "variante;canonico\ncomidinha;comida\n")
+    direto = _gravar_dicionario(tmp_path, "conceito;termo\nA;comida\nB;criança\n",
+                                "direto.csv")
+    variante = _gravar_dicionario(
+        tmp_path, "conceito;termo\nA;Comidinha\nB;CRIANÇA\n", "variante.csv")
+    rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+          "--conceitos", str(direto))
+    esperado = _bytes_dos_conceitos(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(variante))
+
+    # Assert
+    assert code == 0
+    assert _bytes_dos_conceitos(preparada) == esperado
+
+
+@pytest.mark.parametrize("semente", [0, 1, 2])
+def test_main_conceitos_permuted_dictionary_gives_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path, semente: int,
+) -> None:
+    """RN-32 RNF-01 A ordem das linhas do dicionário não muda as saídas."""
+    # Arrange
+    dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
+    cabecalho, *linhas = dicionario.read_text(encoding="utf-8").splitlines()
+    rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+          "--conceitos", str(dicionario))
+    esperado = _bytes_dos_conceitos(preparada)
+    Random(semente).shuffle(linhas)
+    permutado = _gravar_dicionario(tmp_path, "\n".join([cabecalho, *linhas]) + "\n",
+                                   "permutado.csv")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(permutado))
+
+    # Assert
+    assert code == 0
+    assert _bytes_dos_conceitos(preparada) == esperado
+
+
+def test_main_conceitos_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes."""
+    # Arrange
+    dicionario, _ = _dicionario_do_synth(preparada, tmp_path)
+    argumentos = ("--prepared", str(preparada), "--what", "conceitos",
+                  "--conceitos", str(dicionario))
+    rodar(run_extras, *argumentos)
+    primeira = _bytes_dos_conceitos(preparada)
+
+    # Act
+    code = rodar(run_extras, *argumentos)
+
+    # Assert
+    assert code == 0
+    assert _bytes_dos_conceitos(preparada) == primeira
+    assert all(b"\r" not in dados for dados in primeira.values())
+
+
+def test_main_conceitos_without_pair_writes_header_and_warns(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-32 Sem par na janela, o CSV das arestas sai só com o cabeçalho."""
+    # Arrange: um conceito só não forma par
+    dicionario = _gravar_dicionario(tmp_path, "conceito;termo\nA;comida\n")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "conceitos",
+                 "--conceitos", str(dicionario))
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DAS_ARESTAS_DOS_CONCEITOS).read_text(
+        encoding="utf-8") == "conceito_a;conceito_b;janelas\n"
+    assert (extras_dir / GEXF_DOS_CONCEITOS).is_file()
+    assert any(linha.startswith(">>> AVISO") and "par" in linha
+               for linha in capsys.readouterr().out.splitlines())
+
+
+def test_parametros_do_manifesto_of_conceitos_keep_janela_and_conceitos() -> None:
+    """RN-32 A janela fica nos parâmetros, e o arquivo sai deles pelo caminho."""
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="conceitos", n=2, query="", direction="right",
+        depth=2, top=30, indice="frequencia", min_freq=2, frases=3,
+        conceitos="d.csv", janela=7)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "conceitos", "janela"}
+    assert "conceitos" in run_extras.manifesto.PARAMETROS_DE_CAMINHO
+    assert set(run_extras.manifesto.parametros_efetivos(parametros)) == {
+        "what", "n", "query", "direction", "depth", "top", "janela"}
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido", "associacoes", "resumo"])
+def test_parametros_do_manifesto_of_other_extras_skip_conceitos_options(
+    what: str,
+) -> None:
+    """RN-32 O manifesto dos outros extras não ganha o --janela nem o --conceitos."""
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what=what, n=2, query="", direction="right", depth=2,
+        top=30, indice="frequencia", min_freq=2, frases=3, conceitos=None,
+        janela=10)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert not {"janela", "conceitos"} & set(parametros)
+
+
+# ------------------------------------------------------------------ keyness
+
+#: Opções que só o keyness usa, fora do manifesto dos outros subcomandos.
+OPCOES_DO_KEYNESS = {"classe", "variavel", "valor", "medida", "correcao"}
+
+
+def _keyness(preparada: Path, nome: str) -> Path:
+    """CSV do keyness na pasta ``extras``."""
+    return preparada / "extras" / f"keyness_{nome}.csv"
+
+
+def _manifesto_do_keyness(preparada: Path, nome: str) -> Path:
+    """Manifesto do keyness, com o mesmo nome do CSV."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", f"keyness_{nome}")
+
+
+def _vocabulario(preparada: Path) -> list[str]:
+    """Formas da matriz, na ordem das colunas do ``dtm.csv``."""
+    with (preparada / "dtm.csv").open(encoding="utf-8", newline="") as arquivo:
+        return next(csv.reader(arquivo, delimiter=";"))[1:]
+
+
+def _ocorrencias_por_uce(preparada: Path) -> dict[str, dict[str, int]]:
+    """Ocorrências das formas da matriz em cada UCE, por laço nos lemas."""
+    vocabulario = set(_vocabulario(preparada))
+    info, processor, ucis = run_extras._load(preparada)
+    contagens: dict[str, dict[str, int]] = {}
+    for uce in run_extras._segment(ucis, processor, info):
+        por_forma = contagens.setdefault(uce.uce_id, {})
+        for lema in uce.active_lemmas:
+            if lema in vocabulario:
+                por_forma[lema] = por_forma.get(lema, 0) + 1
+    return contagens
+
+
+def _esperado_por_laco(
+    preparada: Path, alvo: set[str], referencia: set[str], min_freq: int = 3,
+) -> tuple[dict[str, tuple[int, int]], int, int]:
+    """Contagens (a, b) de cada forma que passa o corte e as margens."""
+    por_uce = _ocorrencias_por_uce(preparada)
+    soma: dict[str, list[int]] = {}
+    for uce_id, por_forma in por_uce.items():
+        lado = 0 if uce_id in alvo else 1 if uce_id in referencia else None
+        if lado is None:
+            continue
+        for forma, n in por_forma.items():
+            soma.setdefault(forma, [0, 0])[lado] += n
+    mantidas = {f: (a, b) for f, (a, b) in soma.items() if a + b >= min_freq}
+    return (mantidas, sum(a for a, _ in mantidas.values()),
+            sum(b for _, b in mantidas.values()))
+
+
+def _classes(preparada: Path) -> dict[str, str]:
+    """Classe de cada UCE do ``chd_classes.csv``."""
+    return {linha["uce_id"]: linha["classe_py"]
+            for linha in _ler_tabela(preparada / "chd" / "chd_classes.csv")}
+
+
+def _corpus_synth() -> Path:
+    """Pasta do corpus sintético do repositório."""
+    return Path(run_extras.__file__).resolve().parent / "corpus_synth"
+
+
+def _nada_do_keyness_gravado(preparada: Path) -> bool:
+    """Sem a pasta ``extras`` e sem CSV nem manifesto do keyness."""
+    return (not (preparada / "extras").exists()
+            and not list(preparada.rglob("*keyness*")))
+
+
+def test_main_keyness_classe_writes_csv_and_manifest_with_the_same_name(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-33 Um CSV e um manifesto com o mesmo nome, sem PNG, com o dicionário."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--classe", "1")
+
+    # Assert
+    dados = json.loads(_manifesto_do_keyness(preparada, "classe_1").read_text(
+        encoding="utf-8"))
+    assert code == 0
+    assert _keyness(preparada, "classe_1").is_file()
+    assert not list((preparada / "extras").glob("*.png"))
+    assert "keyness" in run_extras.LEEM_O_DICIONARIO
+    assert dados["dicionario"]["fonte"] == "em uso"
+    assert {chave: dados["parametros"][chave] for chave in (
+        "classe", "variavel", "valor", "medida", "correcao", "min_freq", "top")} == {
+        "classe": 1, "variavel": None, "valor": None, "medida": "lr",
+        "correcao": "padrao", "min_freq": 3, "top": 20}
+
+
+def test_main_keyness_classe_counts_equal_a_loop_with_class_0_in_reference(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-33 Classe 0 entra na referência, e as contagens são as de um laço."""
+    # Arrange: duas UCEs da classe 3 vão para a classe 0
+    classes = _classes(preparada)
+    da_classe_3 = [u for u, c in classes.items() if c == "3"][:2]
+    _reescrever_tabela(
+        preparada / "chd" / "chd_classes.csv", lambda linha: True,
+        lambda linha: ({**linha, "classe_py": "0"}
+                       if linha["uce_id"] in da_classe_3 else linha))
+    classes = _classes(preparada)
+    alvo = {u for u, c in classes.items() if c == "1"}
+    esperado, tokens_alvo, tokens_ref = _esperado_por_laco(
+        preparada, alvo, set(classes) - alvo)
+    sem_classe_0, _, _ = _esperado_por_laco(
+        preparada, alvo, {u for u, c in classes.items() if c not in ("0", "1")})
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--classe", "1", "--medida", "chi2", "--correcao", "nenhuma")
+
+    # Assert
+    from scipy.stats import chi2_contingency
+
+    linhas = _ler_tabela(_keyness(preparada, "classe_1"))
+    assert code == 0
+    assert {l["forma"]: (int(l["n_alvo"]), int(l["n_referencia"]))
+            for l in linhas} == esperado
+    assert esperado != sem_classe_0
+    for linha in linhas:
+        a, b = esperado[linha["forma"]]
+        valor = chi2_contingency([[a, b], [tokens_alvo - a, tokens_ref - b]],
+                                 correction=False).statistic
+        assert abs(float(linha["estatistica"])) == pytest.approx(valor, abs=1e-6)
+        assert float(linha["por_milhao_alvo"]) == pytest.approx(
+            a / tokens_alvo * 1e6, abs=1e-6)
+
+
+def test_main_keyness_recount_totals_equal_forms_csv(preparada: Path) -> None:
+    """RN-33 A recontagem por UCE soma a frequência de cada forma do forms.csv."""
+    # Act
+    por_uce = _ocorrencias_por_uce(preparada)
+
+    # Assert
+    total: dict[str, int] = {}
+    for por_forma in por_uce.values():
+        for forma, n in por_forma.items():
+            total[forma] = total.get(forma, 0) + n
+    assert total == {linha["forme"]: int(linha["frequencia"])
+                     for linha in _ler_tabela(preparada / "forms.csv")}
+
+
+def test_main_keyness_variavel_drops_empty_values_from_both_sides(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-33 UCE de valor vazio fica fora do alvo e da referência, com aviso."""
+    # Arrange: três UCEs ficam sem tema, uma de cada valor
+    meta = _ler_tabela(preparada / "uce_meta.csv")
+    vazias = {next(l["uce_id"] for l in meta if l["tema"] == valor)
+              for valor in {l["tema"] for l in meta}}
+    _reescrever_tabela(preparada / "uce_meta.csv", lambda linha: True,
+                       lambda linha: ({**linha, "tema": ""}
+                                      if linha["uce_id"] in vazias else linha))
+    matriz = set(_classes(preparada))
+    tema = {l["uce_id"]: l["tema"] for l in _ler_tabela(preparada / "uce_meta.csv")}
+    alvo = {u for u in matriz if tema[u] == "familia"}
+    referencia = {u for u in matriz if tema[u] not in ("familia", "")}
+    esperado, _, _ = _esperado_por_laco(preparada, alvo, referencia)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--variavel", "tema", "--valor", "familia")
+
+    # Assert
+    out = capsys.readouterr().out
+    linhas = _ler_tabela(_keyness(preparada, "tema_familia"))
+    assert code == 0
+    assert {l["forma"]: (int(l["n_alvo"]), int(l["n_referencia"]))
+            for l in linhas} == esperado
+    assert f"{len(vazias & matriz)} UCEs da matriz sem valor de tema" in out
+    assert _manifesto_do_keyness(preparada, "tema_familia").is_file()
+
+
+def test_main_keyness_nfd_value_gives_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 O valor pedido em NFD acha as UCEs gravadas em NFC."""
+    # Arrange
+    _reescrever_tabela(
+        preparada / "uce_meta.csv", lambda linha: True,
+        lambda linha: {**linha, "tema": linha["tema"].replace(
+            "familia", "família")})
+    nfd = unicodedata.normalize("NFD", "família")
+
+    # Act
+    code_nfc = rodar(run_extras, "--prepared", str(preparada), "--what",
+                     "keyness", "--variavel", "tema", "--valor", "família")
+    nfc = _keyness(preparada, "tema_familia").read_bytes()
+    code_nfd = rodar(run_extras, "--prepared", str(preparada), "--what",
+                     "keyness", "--variavel", "tema", "--valor", nfd)
+
+    # Assert
+    assert (code_nfc, code_nfd) == (0, 0)
+    assert _keyness(preparada, "tema_familia").read_bytes() == nfc
+    assert len(nfc.splitlines()) > 1
+
+
+def test_main_keyness_warns_when_another_target_had_the_same_file(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-33 F e f dão o mesmo keyness_tema_f.csv: a segunda chamada avisa."""
+    # Arrange
+    trocas = {"familia": "F", "alimentacao": "f"}
+    _reescrever_tabela(preparada / "uce_meta.csv", lambda linha: True,
+                       lambda linha: {**linha, "tema": trocas.get(
+                           linha["tema"], linha["tema"])})
+    rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+          "--variavel", "tema", "--valor", "F")
+    capsys.readouterr()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--variavel", "tema", "--valor", "f")
+    segunda = capsys.readouterr().out
+    rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+          "--variavel", "tema", "--valor", "f")
+    terceira = capsys.readouterr().out
+
+    # Assert
+    aviso = "eram de outro alvo com o mesmo nome de arquivo"
+    assert code == 0
+    assert aviso in segunda
+    assert aviso not in terceira
+
+
+def test_main_keyness_manifest_keeps_variable_and_value_in_nfc(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-33 Variável e valor digitados em NFD entram em NFC no manifesto."""
+    # Arrange
+    _reescrever_tabela(
+        preparada / "uce_meta.csv", lambda linha: True,
+        lambda linha: {**linha, "tema": linha["tema"].replace(
+            "familia", "família")})
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--variavel", unicodedata.normalize("NFD", "tema"),
+                 "--valor", unicodedata.normalize("NFD", "família"))
+
+    # Assert
+    dados = json.loads(_manifesto_do_keyness(preparada, "tema_familia").read_text(
+        encoding="utf-8"))
+    assert code == 0
+    assert dados["parametros"]["valor"] == "família"
+    assert unicodedata.is_normalized("NFC", dados["parametros"]["valor"])
+
+
+def test_main_keyness_nfd_cells_of_uce_meta_match_the_nfc_value(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-33 Células do uce_meta.csv em NFD acham o valor pedido em NFC."""
+    # Arrange
+    def _com_acento(forma: str) -> Callable[[dict[str, str]], dict[str, str]]:
+        return lambda linha: {**linha, "tema": unicodedata.normalize(
+            forma, linha["tema"].replace("familia", "família"))}
+
+    _reescrever_tabela(preparada / "uce_meta.csv", lambda linha: True,
+                       _com_acento("NFC"))
+    rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+          "--variavel", "tema", "--valor", "família")
+    com_nfc = _keyness(preparada, "tema_familia").read_bytes()
+    _reescrever_tabela(preparada / "uce_meta.csv", lambda linha: True,
+                       _com_acento("NFD"))
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--variavel", "tema", "--valor", "família")
+
+    # Assert
+    assert code == 0
+    assert _keyness(preparada, "tema_familia").read_bytes() == com_nfc
+    assert len(com_nfc.splitlines()) > 1
+
+
+@pytest.mark.parametrize("semente", [0, 1, 2])
+def test_main_keyness_permuted_tables_give_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int], semente: int,
+) -> None:
+    """RNF-01 A ordem das linhas do chd_classes.csv e do uce_meta.csv não conta."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+          "--classe", "2")
+    rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+          "--variavel", "tema", "--valor", "sintomas")
+    antes = {nome: _keyness(preparada, nome).read_bytes()
+             for nome in ("classe_2", "tema_sintomas")}
+    for caminho in (preparada / "chd" / "chd_classes.csv",
+                    preparada / "uce_meta.csv"):
+        cabecalho, *linhas = caminho.read_text(encoding="utf-8").splitlines()
+        Random(semente).shuffle(linhas)
+        caminho.write_text("\n".join([cabecalho, *linhas]) + "\n",
+                           encoding="utf-8")
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+          "--classe", "2")
+    rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+          "--variavel", "tema", "--valor", "sintomas")
+
+    # Assert
+    assert {nome: _keyness(preparada, nome).read_bytes() for nome in antes} == antes
+
+
+def test_main_keyness_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas dão o mesmo CSV."""
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+          "--classe", "3")
+    primeira = _keyness(preparada, "classe_3").read_bytes()
+    rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+          "--classe", "3")
+
+    # Assert
+    assert _keyness(preparada, "classe_3").read_bytes() == primeira
+
+
+def test_main_keyness_counts_lemmas_and_skips_inactive_forms(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-33 Conta o lema ativo (fadez e fadezum somam em lemahom), não o suplementar.
+
+    Alvo: textos 1 e 3. Referência: texto 2 (classe 2) e texto 4 (classe 0).
+    """
+    # Arrange
+    preparada = _preparar_textos(tmp_path, rodar, monkeypatch,
+                                 TEXTOS_DOS_CONCEITOS)
+    uces = [linha["uce_id"] for linha in _ler_tabela(preparada / "uce_meta.csv")]
+    (preparada / "chd").mkdir()
+    (preparada / "chd" / "chd_classes.csv").write_text(
+        "uce_id;classe_py\n" + "".join(
+            f"{u};{c}\n" for u, c in zip(uces, ("1", "2", "1", "0"))),
+        encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--classe", "1", "--min-freq", "1")
+
+    # Assert
+    linhas = _ler_tabela(_keyness(preparada, "classe_1"))
+    assert code == 0
+    assert len(uces) == 4
+    assert {l["forma"]: (l["n_alvo"], l["n_referencia"]) for l in linhas} == {
+        "lemahom": ("2", "1"), "lemaum": ("2", "1"), "zebu": ("0", "2"),
+        "gnu": ("0", "1")}
+
+
+def test_main_keyness_console_lists_top_forms_of_each_side_without_text(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-33 O console traz caminho, contagens e até --top formas de cada lado."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--classe", "1", "--top", "3")
+
+    # Assert
+    out, err = capsys.readouterr()
+    linhas = _ler_tabela(_keyness(preparada, "classe_1"))
+    do_alvo = [l["forma"] for l in linhas if l["lado"] == "alvo"][:3]
+    da_ref = [l["forma"] for l in reversed(linhas) if l["lado"] == "referencia"][:3]
+    listadas = [linha.split()[-1] for linha in out.splitlines()
+                if linha.startswith("    ")]
+    assert code == 0
+    assert str(_keyness(preparada, "classe_1")) in out
+    assert listadas == do_alvo + da_ref
+    textos = [p.read_text(encoding="utf-8").lower()
+              for p in _corpus_synth().glob("*.txt")]
+    janelas = {j for texto in textos for j in _janelas(texto)}
+    assert not [j for j in janelas if j in out or j in err]
+
+
+@pytest.mark.parametrize("argumentos", [
+    (),
+    ("--classe", "1", "--variavel", "tema", "--valor", "familia"),
+    ("--variavel", "tema"),
+    ("--valor", "familia"),
+    ("--classe", "1", "--valor", "familia"),
+    ("--variavel", "inexistente", "--valor", "x"),
+    ("--variavel", "n_tokens", "--valor", "40"),
+    ("--variavel", "tema", "--valor", "valor_que_nao_existe"),
+    ("--variavel", "tema", "--valor", ""),
+    ("--classe", "99"),
+    ("--classe", "1", "--medida", "chi2", "--correcao", "williams"),
+    ("--classe", "1", "--min-freq", "1000000"),
+])
+def test_main_keyness_invalid_target_or_options_return_2_and_write_nothing(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], argumentos: tuple[str, ...],
+) -> None:
+    """RN-33 Alvo inválido, chi2 com Williams ou alvo vazio no corte: código 2."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 *argumentos)
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert _nada_do_keyness_gravado(preparada)
+
+
+def test_main_keyness_uce_without_chd_line_stays_out_of_both_sides(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-33 UCE da matriz sem linha no chd_classes.csv fica fora, com aviso."""
+    # Arrange: uma UCE da classe 2 some do chd_classes.csv
+    classes = _classes(preparada)
+    tirada = next(u for u, c in classes.items() if c == "2")
+    _reescrever_tabela(preparada / "chd" / "chd_classes.csv",
+                       lambda linha: linha["uce_id"] != tirada)
+    alvo = {u for u, c in classes.items() if c == "1"}
+    referencia = set(classes) - alvo - {tirada}
+    esperado, _, _ = _esperado_por_laco(preparada, alvo, referencia)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--classe", "1")
+
+    # Assert
+    out = capsys.readouterr().out
+    linhas = _ler_tabela(_keyness(preparada, "classe_1"))
+    assert code == 0
+    assert {l["forma"]: (int(l["n_alvo"]), int(l["n_referencia"]))
+            for l in linhas} == esperado
+    assert (">>> AVISO: 1 UCEs da matriz sem linha no chd/chd_classes.csv "
+            "ficaram fora do alvo e da referência.") in out
+    assert tirada not in out
+
+
+def test_main_keyness_matrix_uce_missing_from_resegmentation_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-33 UCE da matriz que o corpus não produz: ERRO, código 2, nada gravado."""
+    # Arrange: uma UCE inventada entra no dtm.csv e na classe 1
+    falsa = "ZZZ99__uce0000"
+    dtm = preparada / "dtm.csv"
+    n_formas = len(_vocabulario(preparada))
+    with dtm.open("a", encoding="utf-8") as arquivo:
+        arquivo.write(";".join([falsa, *["1"] * n_formas]) + "\n")
+    caminho_chd = preparada / "chd" / "chd_classes.csv"
+    colunas = list(_ler_tabela(caminho_chd)[0])
+    with caminho_chd.open("a", encoding="utf-8", newline="") as arquivo:
+        csv.DictWriter(arquivo, colunas, delimiter=";").writerow(
+            {c: falsa if c == "uce_id" else "1" if c == "classe_py" else ""
+             for c in colunas})
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--classe", "1")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: 1 UCEs da matriz não aparecem na resegmentação")
+    assert falsa not in err
+    assert _nada_do_keyness_gravado(preparada)
+
+
+def test_main_keyness_one_form_after_the_cut_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-33 Corte que deixa uma forma só: ERRO, código 2, nada gravado."""
+    # Arrange: o corte logo acima da segunda maior frequência
+    frequencias = sorted((int(l["frequencia"]) for l in _ler_tabela(
+        preparada / "forms.csv")), reverse=True)
+    assert frequencias[0] > frequencias[1]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--classe", "1", "--min-freq", str(frequencias[1] + 1))
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "Traceback" not in err
+    assert _nada_do_keyness_gravado(preparada)
+
+
+def test_main_keyness_empty_reference_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-33 Com todas as UCEs no mesmo valor, a referência fica vazia: código 2."""
+    # Arrange
+    _reescrever_tabela(preparada / "uce_meta.csv", lambda linha: True,
+                       lambda linha: {**linha, "tema": "unico"})
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--variavel", "tema", "--valor", "unico")
+
+    # Assert
+    assert code == 2
+    assert "referência" in capsys.readouterr().err
+    assert _nada_do_keyness_gravado(preparada)
+
+
+def test_main_keyness_classe_without_chd_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-33 Sem a CHD, o alvo por classe para antes de ler o dicionário."""
+    # Arrange
+    (preparada / "chd" / "chd_classes.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--classe", "1")
+
+    # Assert
+    assert code == 2
+    assert "run_chd.py" in capsys.readouterr().err
+    assert _nada_do_keyness_gravado(preparada)
+
+
+def test_main_keyness_invalid_class_stops_at_argparse(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-33 --classe 0 para no argparse: a classe 0 só entra na referência."""
+    # Act / Assert
+    with pytest.raises(SystemExit) as saida:
+        rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+              "--classe", "0")
+    assert saida.value.code == 2
+    assert _nada_do_keyness_gravado(preparada)
+
+
+def test_main_other_subcommands_keep_top_30_and_min_freq_2(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-33 Os padrões do keyness (20 e 3) não mudam os dos outros subcomandos."""
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ngram_net")
+
+    # Assert
+    caminho = preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", run_extras._nome_da_rede_ngramas(2, "frequencia"))
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert (dados["parametros"]["top"], dados["parametros"]["min_freq"]) == (30, 2)
+    assert not OPCOES_DO_KEYNESS & set(dados["parametros"])
+
+
+def test_parametros_do_manifesto_of_keyness_keep_its_options() -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="keyness", n=2, query="", direction="right", depth=2,
+        top=20, indice="frequencia", min_freq=3, frases=3, conceitos=None,
+        janela=10, classe=None, variavel="tema", valor="familia", medida="lr",
+        correcao="padrao")
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "min_freq", *OPCOES_DO_KEYNESS}
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido", "associacoes", "resumo", "conceitos",
+             "ngram_net", "expressoes"])
+def test_parametros_do_manifesto_of_other_extras_skip_keyness_options(
+    what: str,
+) -> None:
+    """RN-33 O manifesto dos outros extras não ganha as opções do keyness."""
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what=what, n=2, query="", direction="right", depth=2,
+        top=30, indice="frequencia", min_freq=2, frases=3, conceitos=None,
+        janela=10, classe=None, variavel=None, valor=None, medida="lr",
+        correcao="padrao")
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert not OPCOES_DO_KEYNESS & set(parametros)
+
+
+# --------------------------------------------------------------------- ppmi
+
+#: Opções que só o PPMI usa, fora do manifesto dos outros subcomandos.
+OPCOES_DO_PPMI = {"alpha", "min_cooc"}
+#: Nome do CSV e do manifesto do PPMI.
+NOME_DO_PPMI = "ppmi_pares"
+
+
+def _ppmi(preparada: Path) -> Path:
+    """CSV dos pares do PPMI na pasta ``extras``."""
+    return preparada / "extras" / f"{NOME_DO_PPMI}.csv"
+
+
+def _manifesto_do_ppmi(preparada: Path) -> Path:
+    """Manifesto do PPMI, com o mesmo nome do CSV."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", NOME_DO_PPMI)
+
+
+def _esperado_do_ppmi(
+    preparada: Path, alpha: float = 0.75, min_cooc: int = 2, top: int = 200,
+) -> str:
+    """CSV que a função pura dá sobre o dtm.csv da pasta preparada."""
+    with (preparada / "dtm.csv").open(encoding="utf-8", newline="") as arquivo:
+        cabecalho, *linhas = list(csv.reader(arquivo, delimiter=";"))
+    matriz = np.array([[int(v) for v in linha[1:]] for linha in linhas])
+    resultado = run_extras.ppmi.calcular_ppmi(matriz, cabecalho[1:], alpha,
+                                              min_cooc, top)
+    return run_extras.ppmi.texto_do_csv(resultado.pares)
+
+
+def _nada_do_ppmi_gravado(preparada: Path) -> bool:
+    """Sem a pasta ``extras`` e sem CSV nem manifesto do PPMI."""
+    return (not (preparada / "extras").exists()
+            and not list(preparada.rglob("*ppmi*")))
+
+
+def _regravar_dtm(
+    preparada: Path, linhas: list[list[str]],
+) -> None:
+    """Regrava o ``dtm.csv`` da cópia com as linhas dadas (cabeçalho junto)."""
+    (preparada / "dtm.csv").write_text(
+        "\n".join(";".join(linha) for linha in linhas) + "\n", encoding="utf-8")
+
+
+def _ler_dtm(preparada: Path) -> list[list[str]]:
+    """Linhas do ``dtm.csv`` da cópia, com o cabeçalho."""
+    with (preparada / "dtm.csv").open(encoding="utf-8", newline="") as arquivo:
+        return list(csv.reader(arquivo, delimiter=";"))
+
+
+def test_main_ppmi_writes_csv_and_manifest_with_the_same_name(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-34 CSV igual ao da função pura, manifesto, sem PNG e sem reler o corpus."""
+    # Arrange: reler o corpus ou o dicionário quebra o teste
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("o PPMI não relê o corpus nem o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    texto = _ppmi(preparada).read_text(encoding="utf-8")
+    dados = json.loads(_manifesto_do_ppmi(preparada).read_text(encoding="utf-8"))
+    assert code == 0
+    assert texto == _esperado_do_ppmi(preparada)
+    assert texto.startswith("forma_a;forma_b;coocorrencia;ppmi;pmi\n")
+    assert len(texto.splitlines()) > 1
+    assert sorted(p.name for p in (preparada / "extras").iterdir()) == [
+        f"manifesto_extras_{NOME_DO_PPMI}.json", f"{NOME_DO_PPMI}.csv"]
+    assert "ppmi" not in run_extras.LEEM_O_DICIONARIO
+    assert {chave: dados["parametros"][chave]
+            for chave in ("alpha", "min_cooc", "top")} == {
+        "alpha": 0.75, "min_cooc": 2, "top": 200}
+    assert "min_freq" not in dados["parametros"]
+    assert not OPCOES_DO_KEYNESS & set(dados["parametros"])
+
+
+def test_main_ppmi_applies_alpha_min_cooc_and_top(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+                 "--alpha", "1", "--min-cooc", "3", "--top", "5")
+
+    # Assert
+    dados = json.loads(_manifesto_do_ppmi(preparada).read_text(encoding="utf-8"))
+    assert code == 0
+    assert _ppmi(preparada).read_text(encoding="utf-8") == _esperado_do_ppmi(
+        preparada, 1.0, 3, 5)
+    assert len(_ppmi(preparada).read_text(encoding="utf-8").splitlines()) == 6
+    assert {chave: dados["parametros"][chave]
+            for chave in ("alpha", "min_cooc", "top")} == {
+        "alpha": 1.0, "min_cooc": 3, "top": 5}
+
+
+def test_main_ppmi_min_cooc_boundary_keeps_the_pair_at_the_cut(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-34 O par com coocorrência igual ao --min-cooc entra, e com 1 a mais sai."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+          "--min-cooc", "1", "--top", "1000000")
+    linhas = _ppmi(preparada).read_text(encoding="utf-8").splitlines()[1:]
+    maior = max(int(linha.split(";")[2]) for linha in linhas)
+    no_maior = {tuple(linha.split(";")[:2]) for linha in linhas
+                if int(linha.split(";")[2]) == maior}
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+          "--min-cooc", str(maior), "--top", "1000000")
+    no_corte = {tuple(linha.split(";")[:2]) for linha in _ppmi(
+        preparada).read_text(encoding="utf-8").splitlines()[1:]}
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+          "--min-cooc", str(maior + 1), "--top", "1000000")
+    acima = _ppmi(preparada).read_text(encoding="utf-8").splitlines()[1:]
+
+    # Assert
+    assert no_maior and no_maior <= no_corte
+    assert acima == []
+
+
+@pytest.mark.parametrize("semente", [0, 1, 2])
+def test_main_ppmi_permuted_rows_and_columns_of_dtm_give_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int], semente: int,
+) -> None:
+    """RNF-01 A ordem das linhas e das colunas do dtm.csv não muda o CSV."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+          "--min-cooc", "1")
+    antes = _ppmi(preparada).read_bytes()
+    cabecalho, *linhas = _ler_dtm(preparada)
+    gerador = Random(semente)
+    colunas = list(range(1, len(cabecalho)))
+    gerador.shuffle(colunas)
+    gerador.shuffle(linhas)
+    _regravar_dtm(preparada, [[linha[0], *(linha[k] for k in colunas)]
+                              for linha in [cabecalho, *linhas]])
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+          "--min-cooc", "1")
+
+    # Assert
+    assert _ler_dtm(preparada)[0] != cabecalho
+    assert _ppmi(preparada).read_bytes() == antes
+
+
+def test_main_ppmi_nfd_header_gives_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+    antes = _ppmi(preparada).read_bytes()
+    cabecalho, *linhas = _ler_dtm(preparada)
+    em_nfd = [unicodedata.normalize("NFD", nome) for nome in cabecalho]
+    _regravar_dtm(preparada, [em_nfd, *linhas])
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    assert em_nfd != cabecalho
+    assert _ppmi(preparada).read_bytes() == antes
+
+
+def test_main_ppmi_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas dão o mesmo CSV."""
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+    primeira = _ppmi(preparada).read_bytes()
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    assert _ppmi(preparada).read_bytes() == primeira
+
+
+def test_main_ppmi_console_shows_counts_and_warns_about_names(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    saida = capsys.readouterr().out
+    uces = {linha[0] for linha in _ler_dtm(preparada)[1:]}
+    assert code == 0
+    assert str(_ppmi(preparada)) in saida
+    assert "nome próprio" in saida
+    assert not any(uce in saida for uce in uces)
+
+
+@pytest.mark.parametrize("argumentos", [
+    ("--min-cooc", "1000000"),
+])
+def test_main_ppmi_without_pair_writes_header_and_warns(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], argumentos: tuple[str, ...],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+                 *argumentos)
+
+    # Assert
+    assert code == 0
+    assert _ppmi(preparada).read_text(encoding="utf-8") == (
+        "forma_a;forma_b;coocorrencia;ppmi;pmi\n")
+    assert ">>> AVISO: nenhum par" in capsys.readouterr().out
+    assert _manifesto_do_ppmi(preparada).is_file()
+
+
+@pytest.mark.parametrize("colunas", [1, 0])
+def test_main_ppmi_matrix_with_one_or_no_form_writes_header_and_warns(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], colunas: int,
+) -> None:
+    """RN-34 Matriz degenerada: só o cabeçalho e o aviso, sem traceback."""
+    # Arrange
+    _regravar_dtm(preparada, [linha[:1 + colunas] for linha in _ler_dtm(preparada)])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    assert code == 0
+    assert _ppmi(preparada).read_text(encoding="utf-8") == (
+        "forma_a;forma_b;coocorrencia;ppmi;pmi\n")
+    assert ">>> AVISO: nenhum par" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("alpha", ["0", "-0.5", "1.5", "1.0000001", "nan", "inf"])
+def test_main_ppmi_alpha_outside_zero_to_one_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], alpha: str,
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+                 "--alpha", alpha)
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert _nada_do_ppmi_gravado(preparada)
+
+
+@pytest.mark.parametrize("argumentos", [
+    ("--min-cooc", "0"), ("--top", "0"), ("--alpha", "meio"),
+])
+def test_main_ppmi_invalid_argument_stops_at_argparse(
+    preparada: Path, rodar: Callable[..., int], argumentos: tuple[str, ...],
+) -> None:
+    # Act / Assert
+    with pytest.raises(SystemExit) as saida:
+        rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+              *argumentos)
+    assert saida.value.code == 2
+    assert _nada_do_ppmi_gravado(preparada)
+
+
+def test_main_ppmi_without_dtm_returns_2_and_names_the_ppmi(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "dtm.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: o PPMI requer a preparação")
+    assert _nada_do_ppmi_gravado(preparada)
+
+
+@pytest.mark.parametrize("celula", ["2", "x", "", "0.5"])
+def test_main_ppmi_dtm_with_cell_outside_0_and_1_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], celula: str,
+) -> None:
+    # Arrange
+    linhas = _ler_dtm(preparada)
+    linhas[1][1] = celula
+    _regravar_dtm(preparada, linhas)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert _nada_do_ppmi_gravado(preparada)
+
+
+def test_main_other_subcommands_keep_top_30_without_ppmi_options(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-34 O padrão 200 do --top vale só no PPMI."""
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ngram_net")
+
+    # Assert
+    caminho = preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", run_extras._nome_da_rede_ngramas(2, "frequencia"))
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert dados["parametros"]["top"] == 30
+    assert not OPCOES_DO_PPMI & set(dados["parametros"])
+
+
+def test_parametros_do_manifesto_of_ppmi_keep_its_options() -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="ppmi", n=2, query="", direction="right", depth=2,
+        top=200, indice="frequencia", min_freq=2, frases=3, conceitos=None,
+        janela=10, classe=None, variavel=None, valor=None, medida="lr",
+        correcao="padrao", alpha=0.75, min_cooc=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", *OPCOES_DO_PPMI}
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido", "associacoes", "resumo", "conceitos",
+             "ngram_net", "expressoes", "keyness"])
+def test_parametros_do_manifesto_of_other_extras_skip_ppmi_options(
+    what: str,
+) -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what=what, n=2, query="", direction="right", depth=2,
+        top=30, indice="frequencia", min_freq=2, frases=3, conceitos=None,
+        janela=10, classe=None, variavel=None, valor=None, medida="lr",
+        correcao="padrao", alpha=0.75, min_cooc=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert not OPCOES_DO_PPMI & set(parametros)
+
+
+def test_main_ppmi_checks_alpha_before_reading_the_matrix(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "dtm.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi",
+                 "--alpha", "2")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: o --alpha")
+
+
+def test_main_ppmi_form_without_cooccurrence_warns_and_stays_out(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-34 Forma só numa UCE sem outra forma: aviso da contagem, mesmos pares."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+    antes = _ppmi(preparada).read_bytes()
+    sem_aviso = capsys.readouterr().out
+    cabecalho, *linhas = _ler_dtm(preparada)
+    _regravar_dtm(preparada, [
+        [*cabecalho, "xilema"], *([*linha, "0"] for linha in linhas),
+        ["UCE_SO_XILEMA", *(["0"] * (len(cabecalho) - 1)), "1"]])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    assert code == 0
+    assert _ppmi(preparada).read_bytes() == antes
+    assert "não coocorrem" not in sem_aviso
+    assert (">>> AVISO: 1 formas não coocorrem com nenhuma outra"
+            in capsys.readouterr().out)
+
+
+def test_main_ppmi_dtm_with_the_same_column_twice_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-34 Coluna repetida no dtm.csv para, sem o renome do pandas (a.1)."""
+    # Arrange
+    linhas = _ler_dtm(preparada)
+    _regravar_dtm(preparada, [[*linha, linha[1]] for linha in linhas])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert linhas[0][1] in erro
+    assert _nada_do_ppmi_gravado(preparada)
+
+
+def test_ler_matriz_keeps_the_header_as_written(preparada: Path) -> None:
+    """RN-28 As formas saem como no cabeçalho, sem sufixo de coluna repetida."""
+    # Arrange
+    linhas = _ler_dtm(preparada)
+
+    # Act
+    _, formas = run_extras._ler_matriz(preparada)
+
+    # Assert
+    assert formas == linhas[0][1:]
+
+
+@pytest.mark.parametrize("conteudo", ["", "\n", '"uce_id;a\n1;1\n'])
+def test_main_ppmi_empty_or_unreadable_dtm_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], conteudo: str,
+) -> None:
+    """RN-34 dtm.csv vazio ou ilegível: ERRO e código 2, sem traceback."""
+    # Arrange
+    (preparada / "dtm.csv").write_text(conteudo, encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert _nada_do_ppmi_gravado(preparada)
+
+
+# ------------------------------------------------------ mapa entre tópicos
+
+#: Arquivos do mapa entre tópicos, na pasta ``extras``.
+CSV_DO_MAPA = "mapa_topicos.csv"
+CSV_DAS_DISTANCIAS_DO_MAPA = "mapa_topicos_distancias.csv"
+PNG_DO_MAPA = "mapa_topicos.png"
+CSV_DAS_FRASES_DO_MAPA = "mapa_topicos_frases.csv"
+#: Tópicos da LDA dos testes do mapa.
+K_DO_MAPA = 4
+
+
+def _rodar_lda(pasta: Path, k: int = K_DO_MAPA, nivel: str = "uce") -> None:
+    """Roda a LDA sem o R na pasta preparada, no nível pedido."""
+    import run_lda
+    from labiialex_pipeline import rscript
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
+        mp.setattr(sys, "argv", ["run_lda.py", "--prepared", str(pasta), "--k",
+                                 str(k), "--level", nivel])
+        assert run_lda.main() == 0
+
+
+@pytest.fixture(scope="module")
+def base_com_lda(base: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Pasta preparada, com a CHD e a LDA no nível da UCE feitas."""
+    import shutil
+
+    destino = tmp_path_factory.mktemp("mapa") / "saida"
+    shutil.copytree(base, destino)
+    _rodar_lda(destino)
+    return destino
+
+
+@pytest.fixture()
+def com_lda(
+    base_com_lda: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> Path:
+    """Cópia da pasta com a LDA, com o Rscript fora do caminho."""
+    import shutil
+
+    from labiialex_pipeline import rscript
+
+    destino = tmp_path / "saida"
+    shutil.copytree(base_com_lda, destino)
+    monkeypatch.setattr(rscript, "RSCRIPT", "rscript_que_nao_existe")
+    return destino
+
+
+def _manifesto_do_mapa(preparada: Path) -> Path:
+    """Manifesto do mapa entre tópicos."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "mapa_topicos")
+
+
+def _insumos_do_mapa(preparada: Path):  # noqa: ANN202
+    """Phi, theta e tokens relidos da pasta lda/, pelas funções puras."""
+    from labiialex_pipeline import lda_mapa
+
+    lda = preparada / "lda"
+    phi = lda_mapa.montar_phi(
+        (int(r["topico"]), r["forma"], float(r["peso"]))
+        for r in _ler_tabela(lda / "lda_phi.csv"))
+    theta = lda_mapa.montar_theta(
+        ((r["doc_id"], int(r["topico"]), float(r["peso"]))
+         for r in _ler_tabela(lda / "lda_theta.csv")), phi.topicos)
+    with (lda / "_counts.csv").open(encoding="utf-8", newline="") as arquivo:
+        _, *linhas = list(csv.reader(arquivo, delimiter=";"))
+    tokens = {linha[0]: sum(int(c) for c in linha[1:]) for linha in linhas}
+    return phi, theta, tokens
+
+
+def _esperado_das_frases(preparada: Path, n_frases: int) -> str:
+    """CSV das frases que as funções puras dão, com o tópico do doc_topics."""
+    from labiialex_pipeline import lda_mapa, resumo
+    from labiialex_pipeline.corpus import text_tokens
+
+    phi, _theta, _ = _insumos_do_mapa(preparada)
+    _, processor, _ = run_extras._load(preparada)
+    dominante = {r["doc_id"]: int(r["topico_dominante"])
+                 for r in _ler_tabela(preparada / "lda" / "lda_doc_topics.csv")}
+    textos = _ler_tabela(preparada / "uce_texts.csv")
+
+    def _lematizar(frase: str) -> list[str]:
+        return [processor.lemma(t) for t in text_tokens(frase, processor)
+                if processor.is_active(t)]
+
+    blocos = []
+    for topico in phi.topicos:
+        uces = [(r["uce_id"], r["texto"]) for r in textos
+                if dominante.get(r["uce_id"]) == topico]
+        candidatas = resumo.montar_candidatas(uces, _lematizar)
+        if not candidatas:
+            continue
+        pontuadas = resumo.pontuar_frases(
+            candidatas, lda_mapa.termos_do_tema(phi, topico))
+        blocos.append((topico, resumo.selecionar_frases(pontuadas, n_frases)))
+    return lda_mapa.texto_das_frases(blocos)
+
+
+def test_main_mapa_topicos_writes_csv_of_pure_functions_and_manifest(
+    com_lda: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-35 O mapa e as distâncias são os das funções puras sobre a lda/."""
+    # Arrange
+    from labiialex_pipeline import lda_mapa
+
+    phi, theta, tokens = _insumos_do_mapa(com_lda)
+    mapa = lda_mapa.calcular_mapa(phi, theta, tokens)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    extras_dir = com_lda / "extras"
+    assert code == 0
+    assert (extras_dir / CSV_DO_MAPA).read_text(
+        encoding="utf-8") == lda_mapa.texto_do_mapa(mapa)
+    assert (extras_dir / CSV_DAS_DISTANCIAS_DO_MAPA).read_text(
+        encoding="utf-8") == lda_mapa.texto_das_distancias(mapa)
+    assert len(mapa.pontos) == K_DO_MAPA
+    assert len(mapa.distancias) == K_DO_MAPA * (K_DO_MAPA - 1) // 2
+    assert sorted(p.name for p in extras_dir.iterdir()) == sorted([
+        "manifesto_extras_mapa_topicos.json", CSV_DO_MAPA,
+        CSV_DAS_DISTANCIAS_DO_MAPA, PNG_DO_MAPA, CSV_DAS_FRASES_DO_MAPA])
+    assert _manifesto_do_mapa(com_lda).is_file()
+
+
+def test_main_mapa_topicos_label_follows_the_topics_of_run_lda(
+    com_lda: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-35 O rótulo traz as 3 primeiras formas do lda_topics_py.csv."""
+    # Act
+    rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    topicos = _ler_tabela(com_lda / "lda" / "lda_topics_py.csv")
+    mapa = _ler_tabela(com_lda / "extras" / CSV_DO_MAPA)
+    assert [int(r["topico"]) for r in mapa] == list(range(1, K_DO_MAPA + 1))
+    for linha in mapa:
+        formas = [r["forma"] for r in topicos if r["topico"] == linha["topico"]]
+        assert linha["rotulo"].split(", ") == formas[:3]
+    assert sum(float(r["proporcao"]) for r in mapa) == pytest.approx(1, abs=1e-5)
+
+
+@pytest.mark.parametrize("n_frases", [1, 3])
+def test_main_mapa_topicos_writes_sentences_of_pure_functions(
+    com_lda: Path, rodar: Callable[..., int], n_frases: int,
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos",
+                 "--frases", str(n_frases))
+
+    # Assert
+    caminho = com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA
+    linhas = _ler_tabela(caminho)
+    assert code == 0
+    assert caminho.read_text(encoding="utf-8") == _esperado_das_frases(
+        com_lda, n_frases)
+    assert linhas
+    for topico in {linha["topico"] for linha in linhas}:
+        posicoes = [int(r["posicao"]) for r in linhas if r["topico"] == topico]
+        assert posicoes == list(range(1, len(posicoes) + 1))
+        assert len(posicoes) <= n_frases
+
+
+def test_main_mapa_topicos_takes_each_sentence_from_an_uce_of_its_topic(
+    com_lda: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    dominante = {r["doc_id"]: r["topico_dominante"]
+                 for r in _ler_tabela(com_lda / "lda" / "lda_doc_topics.csv")}
+    textos = {r["uce_id"]: r["texto"]
+              for r in _ler_tabela(com_lda / "uce_texts.csv")}
+
+    # Act
+    rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    linhas = _ler_tabela(com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA)
+    assert len({linha["topico"] for linha in linhas}) > 1
+    for linha in linhas:
+        assert dominante[linha["uce_id"]] == linha["topico"]
+        assert linha["frase"] in textos[linha["uce_id"]]
+
+
+@pytest.mark.parametrize("n_frases", ["3", "500"])
+def test_main_mapa_topicos_console_shows_counts_and_warning_but_no_sentence(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], n_frases: str,
+) -> None:
+    """RN-35 O console mostra caminho, contagens e números, nunca frase."""
+    # Arrange: marca em cada frase e trechos especiais em algumas UCEs
+    marcas = _marcar_todas_as_frases(com_lda)
+    _marcar_textos(com_lda)
+    textos = [r["texto"] for r in _ler_tabela(com_lda / "uce_texts.csv")]
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos",
+                 "--frases", n_frases)
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    frases = [r["frase"] for r in _ler_tabela(
+        com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA)]
+    rotulos = [r["rotulo"] for r in _ler_tabela(com_lda / "extras" / CSV_DO_MAPA)]
+    trechos = {janela for texto in textos + frases for janela in _janelas(texto)}
+    assert code == 0
+    assert any(marca in frase for marca in marcas for frase in frases)
+    assert not [marca for marca in marcas if marca in console]
+    assert not [trecho for trecho in trechos if trecho in console]
+    assert not any(trecho in console for trecho in TRECHOS_ESPECIAIS)
+    assert MARCA_NO_TEXTO not in console
+    assert not [rotulo for rotulo in rotulos if rotulo in console]
+    assert CSV_DAS_FRASES_DO_MAPA in console
+    assert "tópico 1: " in console
+    assert any(linha.startswith(">>> AVISO") and "texto do corpus" in linha
+               for linha in saida.out.splitlines())
+
+
+def test_main_mapa_topicos_repeats_same_bytes(
+    com_lda: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes, figura inclusive."""
+    # Arrange
+    nomes = (CSV_DO_MAPA, CSV_DAS_DISTANCIAS_DO_MAPA, PNG_DO_MAPA,
+             CSV_DAS_FRASES_DO_MAPA)
+    rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+    antes = {n: (com_lda / "extras" / n).read_bytes() for n in nomes}
+
+    # Act
+    rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    assert {n: (com_lda / "extras" / n).read_bytes() for n in nomes} == antes
+
+
+def test_main_mapa_topicos_reads_dictionary_and_records_frases_in_manifest(
+    com_lda: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos",
+                 "--frases", "2")
+
+    # Assert
+    dados = json.loads(_manifesto_do_mapa(com_lda).read_text(encoding="utf-8"))
+    assert code == 0
+    assert dados["parametros"]["frases"] == 2
+    assert dados["dicionario"]["fonte"] == run_extras.manifesto.FONTE_EM_USO
+
+
+def test_parametros_do_manifesto_of_mapa_topicos_keep_frases_only() -> None:
+    # Arrange
+    args = run_extras.argparse.Namespace(
+        prepared="x", what="mapa_topicos", n=2, query="", direction="right",
+        depth=2, top=30, indice="frequencia", min_freq=2, frases=5, janela=10,
+        alpha=0.75, min_cooc=2)
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "frases"}
+
+
+def test_main_mapa_topicos_at_uci_level_writes_no_sentence_nor_reads_dictionary(
+    com_lda: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: frases de uma rodada anterior no nível da UCE
+    rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+    _rodar_lda(com_lda, nivel="uci")
+    capsys.readouterr()
+
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("no nível da UCI, o mapa não relê o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    saida = capsys.readouterr().out
+    dados = json.loads(_manifesto_do_mapa(com_lda).read_text(encoding="utf-8"))
+    mapa = _ler_tabela(com_lda / "extras" / CSV_DO_MAPA)
+    assert code == 0
+    assert len(mapa) == K_DO_MAPA
+    assert not (com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA).exists()
+    assert any(linha.startswith(">>> AVISO") and "uci" in linha
+               for linha in saida.splitlines())
+    assert dados["dicionario"]["fonte"] == run_extras.manifesto.FONTE_PREPARACAO
+
+
+@pytest.mark.parametrize(("nivel", "fonte"), [
+    ("uce", run_extras.manifesto.FONTE_EM_USO),
+    ("uci", run_extras.manifesto.FONTE_PREPARACAO),
+])
+def test_main_mapa_topicos_reads_the_lda_json_once_and_records_the_dictionary(
+    com_lda: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    nivel: str, fonte: str,
+) -> None:
+    """RN-35 O nível vem da única leitura do JSON, dentro do tratamento de erro."""
+    # Arrange
+    if nivel == "uci":
+        _rodar_lda(com_lda, nivel="uci")
+    leituras: list[Path] = []
+    original = run_extras._comparacao_da_lda
+
+    def _contar(prepared: Path) -> dict[str, object]:
+        leituras.append(prepared)
+        return original(prepared)
+
+    monkeypatch.setattr(run_extras, "_comparacao_da_lda", _contar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    dados = json.loads(_manifesto_do_mapa(com_lda).read_text(encoding="utf-8"))
+    assert code == 0
+    assert leituras == [com_lda]
+    assert dados["dicionario"]["fonte"] == fonte
+
+
+@pytest.mark.parametrize("anterior", [True, False])
+def test_main_mapa_topicos_at_uci_level_warns_only_when_it_removes_old_sentences(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], anterior: bool,
+) -> None:
+    """RN-35 Apagar as frases de uma rodada anterior aparece no console."""
+    # Arrange: com ou sem as frases de uma rodada no nível da UCE
+    if anterior:
+        rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+    _rodar_lda(com_lda, nivel="uci")
+    capsys.readouterr()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO") and "apagad" in linha]
+    assert code == 0
+    assert not (com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA).exists()
+    assert len(avisos) == int(anterior)
+    assert all(CSV_DAS_FRASES_DO_MAPA in linha for linha in avisos)
+
+
+@pytest.mark.parametrize("nivel", ["uce", "uci"])
+def test_main_mapa_topicos_with_sentences_path_that_is_a_dir_returns_2(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], nivel: str,
+) -> None:
+    """RNF-08 O caminho das frases ocupado por uma pasta para antes de gravar."""
+    # Arrange
+    if nivel == "uci":
+        _rodar_lda(com_lda, nivel="uci")
+    (com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA).mkdir(parents=True)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "Traceback" not in erro
+    assert CSV_DAS_FRASES_DO_MAPA in erro
+    assert sorted(p.name for p in (com_lda / "extras").iterdir()) == [
+        CSV_DAS_FRASES_DO_MAPA]
+    assert not _manifesto_do_mapa(com_lda).exists()
+
+
+@pytest.mark.parametrize("k", [1, 2])
+def test_main_mapa_topicos_with_one_or_two_topics(
+    preparada: Path, rodar: Callable[..., int], k: int,
+) -> None:
+    """RN-35 K = 1 fica na origem, sem distância; K = 2 tem o eixo 2 zero."""
+    # Arrange
+    _rodar_lda(preparada, k=k)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_topicos")
+
+    # Assert
+    mapa = _ler_tabela(preparada / "extras" / CSV_DO_MAPA)
+    distancias = _ler_tabela(preparada / "extras" / CSV_DAS_DISTANCIAS_DO_MAPA)
+    assert code == 0
+    assert len(mapa) == k
+    assert len(distancias) == k * (k - 1) // 2
+    assert [r["y"] for r in mapa] == ["0.000000"] * k
+    assert (preparada / "extras" / PNG_DO_MAPA).is_file()
+    if k == 1:
+        assert mapa[0]["x"] == "0.000000"
+        assert mapa[0]["proporcao"] == "1.000000"
+    else:
+        assert float(mapa[0]["x"]) == -float(mapa[1]["x"]) > 0
+
+
+def _nada_do_mapa_gravado(preparada: Path) -> bool:
+    return (not (preparada / "extras").exists()
+            and not _manifesto_do_mapa(preparada).exists())
+
+
+def _apagar_lda(pasta: Path) -> None:
+    import shutil
+
+    shutil.rmtree(pasta / "lda")
+
+
+@pytest.mark.parametrize("apagar", [
+    "lda", "lda_phi.csv", "lda_theta.csv", "_counts.csv", "lda_comparison.json",
+])
+def test_main_mapa_topicos_without_lda_input_returns_2_before_writing(
+    com_lda: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], apagar: str,
+) -> None:
+    """RNF-08 Sem a LDA ou sem arquivo dela: ERRO e código 2, sem o corpus."""
+    # Arrange
+    if apagar == "lda":
+        _apagar_lda(com_lda)
+    else:
+        (com_lda / "lda" / apagar).unlink()
+
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("sem a LDA, o mapa não relê o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "Traceback" not in erro
+    assert "run_lda.py" in erro
+    assert _nada_do_mapa_gravado(com_lda)
+
+
+def _regravar(caminho: Path, texto: str) -> None:
+    caminho.write_text(texto, encoding="utf-8")
+
+
+def _trocar_linhas(caminho: Path, trocar: Callable[[list[str]], list[str]]) -> None:
+    linhas = caminho.read_text(encoding="utf-8").split("\n")
+    _regravar(caminho, "\n".join(trocar(linhas)))
+
+
+@pytest.mark.parametrize(("arquivo", "trocar"), [
+    ("lda_phi.csv", lambda linhas: [""]),
+    ("lda_phi.csv", lambda linhas: linhas[:1] + [""]),
+    ("lda_phi.csv", lambda linhas: linhas[:2] + [""]),
+    ("lda_phi.csv", lambda linhas: [linhas[0] + ";peso"]
+     + [linha + ";0.5" for linha in linhas[1:-1]] + [""]),
+    ("lda_phi.csv", lambda linhas: [linhas[0]] + [linhas[1] + ";x"]
+     + linhas[2:]),
+    ("lda_phi.csv", lambda linhas: [linhas[0], "1;a;não_é_número", *linhas[2:]]),
+    ("lda_phi.csv", lambda linhas: [*linhas[:-1], linhas[1], ""]),
+    ("lda_theta.csv", lambda linhas: [""]),
+    ("lda_theta.csv", lambda linhas: [linhas[0]] + [linhas[1].replace(
+        ";1;", ";9;", 1)] + linhas[2:]),
+    ("lda_theta.csv", lambda linhas: [*linhas[:-4], ""]),
+    ("_counts.csv", lambda linhas: [linhas[0] + ";" + linhas[0].split(";")[1]]
+     + [linha + ";0" for linha in linhas[1:-1]] + [""]),
+    ("_counts.csv", lambda linhas: [linhas[0].replace(";", ";zz", 1)]
+     + linhas[1:]),
+    ("_counts.csv", lambda linhas: [*linhas[:-2], ""]),
+    ("_counts.csv", lambda linhas: [linhas[0], linhas[1].rsplit(";", 1)[0]
+                                    + ";-1", *linhas[2:]]),
+    ("lda_comparison.json", lambda linhas: ["{"]),
+    ("lda_comparison.json", lambda linhas: ['{"k": 4, "level": "doc", '
+                                            '"n_docs": 1}']),
+])
+def test_main_mapa_topicos_with_degenerate_lda_returns_2_before_writing(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], arquivo: str,
+    trocar: Callable[[list[str]], list[str]],
+) -> None:
+    """RNF-08 Vazio, coluna repetida, uma linha só, outra rodada: código 2."""
+    # Arrange
+    _trocar_linhas(com_lda / "lda" / arquivo, trocar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "Traceback" not in erro
+    assert _nada_do_mapa_gravado(com_lda)
+
+
+@pytest.mark.parametrize("chave", ["k", "n_docs"])
+def test_main_mapa_topicos_with_one_count_of_another_run_returns_2(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], chave: str,
+) -> None:
+    """RN-35 Só o K ou só o número de documentos de outra rodada: código 2."""
+    # Arrange: o JSON da própria rodada com uma única contagem trocada
+    caminho = com_lda / "lda" / "lda_comparison.json"
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    dados[chave] += 1
+    _regravar(caminho, json.dumps(dados))
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "outra rodada" in erro
+    assert _nada_do_mapa_gravado(com_lda)
+
+
+def test_main_mapa_topicos_with_undecodable_phi_returns_2(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (com_lda / "lda" / "lda_phi.csv").write_bytes(b"topico;forma;peso\n1;\xff;1\n")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert _nada_do_mapa_gravado(com_lda)
+
+
+def test_main_mapa_topicos_without_uce_texts_returns_2(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (com_lda / "uce_texts.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert _nada_do_mapa_gravado(com_lda)
+
+
+def test_main_mapa_topicos_with_uce_missing_text_returns_2_without_id(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: a primeira UCE da LDA some do uce_texts.csv
+    primeira = _ler_tabela(com_lda / "lda" / "lda_doc_topics.csv")[0]["doc_id"]
+    _reescrever_tabela(com_lda / "uce_texts.csv",
+                       lambda linha: linha["uce_id"] != primeira)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: 1 ")
+    assert primeira not in erro
+    assert _nada_do_mapa_gravado(com_lda)
+
+
+def test_main_mapa_topicos_phi_in_nfd_gives_the_same_map(
+    com_lda: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-35 Formas do phi em NFD casam com as do _counts.csv, mesmo mapa."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+    antes = (com_lda / "extras" / CSV_DO_MAPA).read_bytes()
+    caminho = com_lda / "lda" / "lda_phi.csv"
+    _regravar(caminho, unicodedata.normalize(
+        "NFD", caminho.read_text(encoding="utf-8")))
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    assert code == 0
+    assert (com_lda / "extras" / CSV_DO_MAPA).read_bytes() == antes
+
+
+def test_main_mapa_topicos_topic_without_candidate_warns_and_goes_on(
+    com_lda: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: as UCEs do tópico 1 ficam sem texto
+    dominante = {r["doc_id"]: r["topico_dominante"]
+                 for r in _ler_tabela(com_lda / "lda" / "lda_doc_topics.csv")}
+
+    def _sem_texto(linha: dict[str, str]) -> dict[str, str]:
+        if dominante.get(linha["uce_id"]) == "1":
+            return {**linha, "texto": ""}
+        return linha
+
+    _reescrever_tabela(com_lda / "uce_texts.csv", lambda linha: True, _sem_texto)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(com_lda), "--what", "mapa_topicos")
+
+    # Assert
+    saida = capsys.readouterr().out
+    topicos = {r["topico"] for r in _ler_tabela(
+        com_lda / "extras" / CSV_DAS_FRASES_DO_MAPA)}
+    assert code == 0
+    assert "1" not in topicos
+    assert topicos
+    assert ">>> AVISO: tópico 1 sem frase candidata" in saida
+
+
+# ------------------------------------------------------ mapa temático
+
+#: Arquivos do mapa temático, na pasta ``extras``.
+CSV_DAS_COMUNIDADES_DO_TEMATICO = "mapa_tematico_comunidades.csv"
+CSV_DOS_NOS_DO_TEMATICO = "mapa_tematico_nos.csv"
+CSV_DAS_ARESTAS_DO_TEMATICO = "mapa_tematico_arestas.csv"
+PNG_DO_TEMATICO = "mapa_tematico.png"
+SAIDAS_DO_TEMATICO = (CSV_DAS_COMUNIDADES_DO_TEMATICO, CSV_DOS_NOS_DO_TEMATICO,
+                      CSV_DAS_ARESTAS_DO_TEMATICO, PNG_DO_TEMATICO)
+#: Opções que só o mapa temático grava no manifesto (o min_cooc com o PPMI).
+OPCOES_DO_TEMATICO = {"min_cooc", "max_arestas", "resolucao"}
+#: Prefixo das formas trocadas no teste do console.
+MARCA_DA_FORMA = "zzformamarcada"
+#: Fixture do R do mapa temático.
+FIXTURE_DO_TEMATICO = Path(__file__).resolve().parent / "fixtures" / "mapa_tematico"
+
+
+def _manifesto_do_tematico(preparada: Path) -> Path:
+    """Manifesto do mapa temático."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "mapa_tematico")
+
+
+def _esperado_do_tematico(
+    preparada: Path, top: int = 120, min_cooc: int = 2, max_arestas: int = 400,
+    resolucao: float = 0.5,
+) -> dict[str, str]:
+    """Os três CSV que as funções puras dão sobre o dtm.csv da pasta."""
+    from labiialex_pipeline import mapa_tematico
+
+    cabecalho, *linhas = _ler_dtm(preparada)
+    matriz = np.array([[int(v) for v in linha[1:]] for linha in linhas])
+    mapa = mapa_tematico.calcular_mapa(matriz, cabecalho[1:], top, min_cooc,
+                                       max_arestas, resolucao)
+    return {
+        CSV_DAS_COMUNIDADES_DO_TEMATICO: mapa_tematico.texto_das_comunidades(mapa),
+        CSV_DOS_NOS_DO_TEMATICO: mapa_tematico.texto_dos_nos(mapa),
+        CSV_DAS_ARESTAS_DO_TEMATICO: mapa_tematico.texto_das_arestas(mapa),
+    }
+
+
+def _bytes_do_tematico(preparada: Path) -> dict[str, bytes]:
+    """Bytes das quatro saídas do mapa temático."""
+    return {nome: (preparada / "extras" / nome).read_bytes()
+            for nome in SAIDAS_DO_TEMATICO}
+
+
+def _nada_do_tematico_gravado(preparada: Path) -> bool:
+    """Sem a pasta ``extras`` e sem saída nem manifesto do mapa temático."""
+    return (not (preparada / "extras").exists()
+            and not list(preparada.rglob("*mapa_tematico*")))
+
+
+def test_main_mapa_tematico_writes_csvs_of_pure_functions_png_and_manifest(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-36 CSV das funções puras, sem reler o corpus nem o dicionário."""
+    # Arrange: reler o corpus ou o dicionário quebra o teste
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("o mapa temático não relê o corpus nem o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    dados = json.loads(_manifesto_do_tematico(preparada).read_text(
+        encoding="utf-8"))
+    assert code == 0
+    for nome, texto in _esperado_do_tematico(preparada).items():
+        assert (extras_dir / nome).read_text(encoding="utf-8") == texto
+    assert sorted(p.name for p in extras_dir.iterdir()) == sorted([
+        "manifesto_extras_mapa_tematico.json", *SAIDAS_DO_TEMATICO])
+    assert (extras_dir / PNG_DO_TEMATICO).read_bytes().startswith(b"\x89PNG")
+    assert "mapa_tematico" not in run_extras.LEEM_O_DICIONARIO
+    assert {chave: dados["parametros"][chave]
+            for chave in ("top", *sorted(OPCOES_DO_TEMATICO))} == {
+        "top": 120, "max_arestas": 400, "min_cooc": 2, "resolucao": 0.5}
+    assert not {"min_freq", "frases", "alpha"} & set(dados["parametros"])
+    assert dados["dicionario"]["fonte"] == run_extras.manifesto.FONTE_PREPARACAO
+
+
+def test_main_mapa_tematico_applies_top_min_cooc_max_arestas_and_resolucao(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-36 As quatro opções chegam às funções puras e ao manifesto."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico", "--top", "20", "--min-cooc", "3",
+                 "--max-arestas", "50", "--resolucao", "1")
+
+    # Assert
+    dados = json.loads(_manifesto_do_tematico(preparada).read_text(
+        encoding="utf-8"))
+    nos = (preparada / "extras" / CSV_DOS_NOS_DO_TEMATICO).read_text(
+        encoding="utf-8")
+    assert code == 0
+    for nome, texto in _esperado_do_tematico(preparada, 20, 3, 50, 1.0).items():
+        assert (preparada / "extras" / nome).read_text(encoding="utf-8") == texto
+    assert len(nos.splitlines()) == 21
+    assert len((preparada / "extras" / CSV_DAS_ARESTAS_DO_TEMATICO).read_text(
+        encoding="utf-8").splitlines()) <= 51
+    assert {chave: dados["parametros"][chave]
+            for chave in ("top", *sorted(OPCOES_DO_TEMATICO))} == {
+        "top": 20, "max_arestas": 50, "min_cooc": 3, "resolucao": 1.0}
+
+
+def test_main_mapa_tematico_passes_resolucao_to_louvain(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-36 Com o dtm do fixture, --resolucao 0.4 funde as comunidades 3 e 4.
+
+    Valores fixos, não as funções puras, para que a resolução ignorada nas
+    duas pontas não passe: em 0,5 o fixture tem 4 comunidades no diagrama, e
+    em 0,4 tem 3, com a fundida (6 formas) em primeiro.
+    """
+    # Arrange
+    shutil.copyfile(FIXTURE_DO_TEMATICO / "dtm.csv", preparada / "dtm.csv")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico", "--resolucao", "0.4")
+
+    # Assert
+    linhas = (preparada / "extras" / CSV_DAS_COMUNIDADES_DO_TEMATICO).read_text(
+        encoding="utf-8").splitlines()
+    assert code == 0
+    assert [linha.split(";")[:5] for linha in linhas[1:]] == [
+        ["1", "6", "0.740741", "48.500000", "especializado"],
+        ["2", "5", "6.349206", "96.560847", "motor"],
+        ["3", "4", "7.089947", "34.722222", "básico"],
+    ]
+
+
+def test_main_mapa_tematico_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes, figura inclusive."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "mapa_tematico")
+    antes = _bytes_do_tematico(preparada)
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "mapa_tematico")
+
+    # Assert
+    assert _bytes_do_tematico(preparada) == antes
+
+
+@pytest.mark.parametrize("semente", [0, 1, 2])
+def test_main_mapa_tematico_permuted_rows_and_columns_give_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int], semente: int,
+) -> None:
+    """RNF-01 A ordem das linhas e das colunas do dtm.csv não muda as saídas."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "mapa_tematico")
+    antes = _bytes_do_tematico(preparada)
+    cabecalho, *linhas = _ler_dtm(preparada)
+    gerador = Random(semente)
+    colunas = list(range(1, len(cabecalho)))
+    gerador.shuffle(colunas)
+    gerador.shuffle(linhas)
+    _regravar_dtm(preparada, [[linha[0], *(linha[k] for k in colunas)]
+                              for linha in [cabecalho, *linhas]])
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "mapa_tematico")
+
+    # Assert
+    assert _ler_dtm(preparada)[0] != cabecalho
+    assert _bytes_do_tematico(preparada) == antes
+
+
+def test_main_mapa_tematico_nfd_header_gives_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "mapa_tematico")
+    antes = _bytes_do_tematico(preparada)
+    cabecalho, *linhas = _ler_dtm(preparada)
+    em_nfd = [unicodedata.normalize("NFD", nome) for nome in cabecalho]
+    _regravar_dtm(preparada, [em_nfd, *linhas])
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "mapa_tematico")
+
+    # Assert
+    assert em_nfd != cabecalho
+    assert _bytes_do_tematico(preparada) == antes
+
+
+def test_main_mapa_tematico_console_shows_numbers_but_no_form(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-36 O console mostra caminhos, contagens e medidas, nunca uma forma."""
+    # Arrange
+    _marcar_formas(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico")
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    rotulos = (preparada / "extras" / CSV_DAS_COMUNIDADES_DO_TEMATICO).read_text(
+        encoding="utf-8")
+    assert code == 0
+    assert MARCA_DA_FORMA in rotulos
+    assert MARCA_DA_FORMA not in console
+    assert "comunidade 1: " in console
+    assert CSV_DAS_COMUNIDADES_DO_TEMATICO in console
+    assert any(linha.startswith(">>> AVISO") and "nome próprio" in linha
+               for linha in saida.out.splitlines())
+
+
+def _marcar_formas(preparada: Path) -> None:
+    """Troca cada forma do dtm.csv por uma marca que não aparece em outro lugar."""
+    cabecalho, *linhas = _ler_dtm(preparada)
+    _regravar_dtm(preparada, [
+        [cabecalho[0], *(f"{MARCA_DA_FORMA}{k:03d}"
+                         for k in range(1, len(cabecalho)))], *linhas])
+
+
+def _uma_comunidade_so(preparada: Path) -> None:
+    """Três formas sempre juntas e uma solta: uma comunidade no diagrama."""
+    xa, xb, xc, xd = (f"{MARCA_DA_FORMA}{letra}" for letra in "abcd")
+    _regravar_dtm(preparada, [["uce_id", xa, xb, xc, xd],
+                              ["u1", "1", "1", "1", "0"],
+                              ["u2", "1", "1", "1", "0"],
+                              ["u3", "1", "1", "1", "1"]])
+
+
+def _coluna_repetida(preparada: Path) -> None:
+    linhas = _ler_dtm(preparada)
+    _regravar_dtm(preparada, [[*linha, linha[1]] for linha in linhas])
+
+
+def _coluna_repetida_depois_da_nfc(preparada: Path) -> None:
+    forma = f"{MARCA_DA_FORMA}ê"
+    _regravar_dtm(preparada, [["uce_id", forma,
+                               unicodedata.normalize("NFD", forma), "xb"],
+                              ["u1", "1", "1", "1"], ["u2", "1", "1", "1"]])
+
+
+def _so_o_cabecalho(preparada: Path) -> None:
+    _regravar_dtm(preparada, [_ler_dtm(preparada)[0]])
+
+
+@pytest.mark.parametrize(("estragar", "opcoes", "trecho"), [
+    (_uma_comunidade_so, (), "1 comunidade"),
+    (_coluna_repetida, (), "mais de uma coluna"),
+    (_coluna_repetida_depois_da_nfc, (), "depois da NFC"),
+    (_so_o_cabecalho, (), "nenhum par"),
+    (lambda p: None, ("--min-cooc", "1000"), "nenhum par"),
+    (lambda p: (p / "dtm.csv").unlink(), (), "o mapa temático requer"),
+    (lambda p: (p / "dtm.csv").write_text("", encoding="utf-8"), (), "vazio"),
+    (lambda p: (p / "dtm.csv").write_text("\n", encoding="utf-8"), (), "vazio"),
+    (lambda p: None, ("--resolucao", "0"), "--resolucao"),
+    (lambda p: None, ("--resolucao", "-1"), "--resolucao"),
+], ids=["uma_comunidade", "coluna_repetida", "repetida_na_nfc", "sem_uce",
+        "sem_aresta", "sem_dtm", "dtm_vazio", "dtm_so_quebra",
+        "resolucao_zero", "resolucao_negativa"])
+def test_main_mapa_tematico_degenerate_input_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+    estragar: Callable[[Path], None], opcoes: tuple[str, ...], trecho: str,
+) -> None:
+    """RN-36 ERRO e código 2, sem traceback, sem forma na mensagem e sem gravar."""
+    # Arrange
+    _marcar_formas(preparada)
+    estragar(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico", *opcoes)
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert trecho in erro
+    assert "Traceback" not in erro
+    assert MARCA_DA_FORMA not in unicodedata.normalize("NFC", erro)
+    assert _nada_do_tematico_gravado(preparada)
+
+
+def test_main_mapa_tematico_checks_options_before_reading_the_matrix(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "dtm.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico", "--resolucao", "-0.5")
+
+    # Assert
+    assert code == 2
+    assert "--resolucao" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("opcoes", [
+    ("--max-arestas", "0"), ("--resolucao", "nan"), ("--resolucao", "inf"),
+    ("--resolucao", "abc"), ("--top", "0"), ("--min-cooc", "0"),
+])
+def test_main_mapa_tematico_invalid_argument_stops_at_argparse(
+    preparada: Path, rodar: Callable[..., int], opcoes: tuple[str, ...],
+) -> None:
+    # Act
+    with pytest.raises(SystemExit) as saida:
+        rodar(run_extras, "--prepared", str(preparada), "--what",
+              "mapa_tematico", *opcoes)
+
+    # Assert
+    assert saida.value.code == 2
+    assert _nada_do_tematico_gravado(preparada)
+
+
+@pytest.mark.parametrize("ocupado", [*SAIDAS_DO_TEMATICO])
+def test_main_mapa_tematico_output_path_that_is_a_dir_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], ocupado: str,
+) -> None:
+    """RN-36 Caminho de saída ocupado por pasta para antes de gravar."""
+    # Arrange
+    (preparada / "extras" / ocupado).mkdir(parents=True)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert sorted(p.name for p in (preparada / "extras").iterdir()) == [ocupado]
+
+
+def test_main_mapa_tematico_extras_that_is_a_file_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "extras").write_text("", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert (preparada / "extras").is_file()
+
+
+def test_main_other_subcommands_keep_top_30_without_mapa_tematico_options(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-36 O padrão 120 do --top vale só no mapa temático."""
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ngram_net")
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    rede = json.loads((preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", run_extras._nome_da_rede_ngramas(2, "frequencia"))).read_text(
+            encoding="utf-8"))
+    ppmi_ = json.loads(_manifesto_do_ppmi(preparada).read_text(encoding="utf-8"))
+    assert rede["parametros"]["top"] == 30
+    assert ppmi_["parametros"]["top"] == 200
+    assert not OPCOES_DO_TEMATICO & set(rede["parametros"])
+    assert not {"max_arestas", "resolucao"} & set(ppmi_["parametros"])
+
+
+def _args_de_todas_as_opcoes(what: str, top: int = 30) -> run_extras.argparse.Namespace:
+    return run_extras.argparse.Namespace(
+        prepared="x", what=what, n=2, query="", direction="right", depth=2,
+        top=top, indice="frequencia", min_freq=2, frases=3, conceitos=None,
+        janela=10, classe=None, variavel=None, valor=None, medida="lr",
+        correcao="padrao", alpha=0.75, min_cooc=2, max_arestas=400,
+        resolucao=0.5)
+
+
+def test_parametros_do_manifesto_of_mapa_tematico_keep_its_options() -> None:
+    # Act
+    parametros = run_extras._parametros_do_manifesto(
+        _args_de_todas_as_opcoes("mapa_tematico", 120))
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", *OPCOES_DO_TEMATICO}
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido", "associacoes", "resumo", "conceitos",
+             "ngram_net", "expressoes", "keyness", "ppmi", "mapa_topicos"])
+def test_parametros_do_manifesto_of_other_extras_skip_mapa_tematico_options(
+    what: str,
+) -> None:
+    # Act
+    parametros = run_extras._parametros_do_manifesto(
+        _args_de_todas_as_opcoes(what))
+
+    # Assert
+    assert not {"max_arestas", "resolucao"} & set(parametros)
+
+
+# ------------------------------------------------------- nuvem por classe
+
+#: Saídas fixas da nuvem por classe, na pasta ``extras``.
+CSV_DA_NUVEM = "nuvem_classes.csv"
+#: Marca que substitui as formas do perfil nos testes de vazamento.
+MARCA_DA_NUVEM = "zzformadanuvem"
+#: Assinatura de todo arquivo PNG.
+ASSINATURA_PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def _caminho_do_perfil(preparada: Path) -> Path:
+    return preparada / "chd" / "characteristic_terms.csv"
+
+
+def _ler_perfil(preparada: Path) -> list[list[str]]:
+    with _caminho_do_perfil(preparada).open(encoding="utf-8", newline="") as f:
+        return list(csv.reader(f, delimiter=";"))
+
+
+def _regravar_perfil(preparada: Path, linhas: list[list[str]]) -> None:
+    with _caminho_do_perfil(preparada).open("w", encoding="utf-8", newline="") as f:
+        csv.writer(f, delimiter=";", lineterminator="\n").writerows(linhas)
+
+
+def _manifesto_da_nuvem(preparada: Path) -> Path:
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "nuvem_classes")
+
+
+def _esperado_da_nuvem(
+    preparada: Path, top: int = 100, tamanho: str = "qui2",
+) -> tuple[str, dict[int, list[str]]]:
+    """CSV das funções puras sobre o perfil, lido aqui por conta própria."""
+    from labiialex_pipeline import nuvem_classes
+    from labiialex_pipeline.reinert import CharacteristicTerm
+
+    cabecalho, *linhas = _ler_perfil(preparada)
+    col = {nome: k for k, nome in enumerate(cabecalho)}
+    perfis: dict[int, list[CharacteristicTerm]] = {}
+    for linha in linhas:
+        perfis.setdefault(int(linha[col["classe"]]), []).append(CharacteristicTerm(
+            form=linha[col["forma"]], chi2=float(linha[col["qui2"]]),
+            sign=linha[col["sinal"]], n_in_class=int(linha[col["n_classe"]]),
+            n_total=int(linha[col["n_total"]])))
+    nuvens = nuvem_classes.montar_nuvens(perfis, top, tamanho)
+    return (nuvem_classes.texto_do_csv(nuvens, tamanho),
+            {c: [p.forma for p in palavras] for c, palavras in nuvens.items()})
+
+
+def _dimensao_png(caminho: Path) -> tuple[int, int]:
+    """Largura e altura gravadas no cabeçalho IHDR do PNG."""
+    dados = caminho.read_bytes()
+    return (int.from_bytes(dados[16:20], "big"), int.from_bytes(dados[20:24], "big"))
+
+
+def _bytes_da_nuvem(preparada: Path) -> dict[str, bytes]:
+    """Bytes do CSV e das PNG da nuvem por classe."""
+    return {p.name: p.read_bytes()
+            for p in sorted((preparada / "extras").iterdir())
+            if p.name == CSV_DA_NUVEM or p.name.startswith("nuvem_classe_")}
+
+
+def _nada_da_nuvem_gravado(preparada: Path) -> bool:
+    """Sem a pasta ``extras`` e sem saída nem manifesto da nuvem por classe."""
+    return (not (preparada / "extras").exists()
+            and not list(preparada.rglob("*nuvem_classe*")))
+
+
+def test_main_nuvem_classes_writes_csv_of_pure_functions_pngs_and_manifest(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-38 CSV das funções puras e uma PNG por classe, sem reler o dicionário."""
+    # Arrange: reler o corpus ou o dicionário quebra o teste
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("a nuvem por classe não relê o corpus nem o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+    texto, formas = _esperado_da_nuvem(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    dados = json.loads(_manifesto_da_nuvem(preparada).read_text(encoding="utf-8"))
+    pngs = [f"nuvem_classe_{c}.png" for c in formas]
+    assert code == 0
+    assert len(formas) == 3 and all(formas.values())
+    assert (extras_dir / CSV_DA_NUVEM).read_text(encoding="utf-8") == texto
+    assert sorted(p.name for p in extras_dir.iterdir()) == sorted([
+        "manifesto_extras_nuvem_classes.json", CSV_DA_NUVEM, *pngs])
+    for nome in pngs:
+        assert (extras_dir / nome).read_bytes().startswith(ASSINATURA_PNG)
+        assert _dimensao_png(extras_dir / nome) == (1100, 750)
+    assert "nuvem_classes" not in run_extras.LEEM_O_DICIONARIO
+    assert (dados["parametros"]["top"], dados["parametros"]["tamanho"]) == (
+        100, "qui2")
+    assert not {"min_freq", "frases", "alpha", "max_arestas"} & set(
+        dados["parametros"])
+    assert dados["dicionario"]["fonte"] == run_extras.manifesto.FONTE_PREPARACAO
+
+
+def test_main_nuvem_classes_applies_top_and_tamanho_frequencia(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-38 O --top e o --tamanho chegam às funções puras e ao manifesto."""
+    # Arrange
+    texto, formas = _esperado_da_nuvem(preparada, 5, "frequencia")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes", "--top", "5", "--tamanho", "frequencia")
+
+    # Assert
+    dados = json.loads(_manifesto_da_nuvem(preparada).read_text(encoding="utf-8"))
+    assert code == 0
+    assert (preparada / "extras" / CSV_DA_NUVEM).read_text(encoding="utf-8") == texto
+    assert texto != _esperado_da_nuvem(preparada, 5, "qui2")[0]
+    assert all(len(lista) == 5 for lista in formas.values())
+    assert (dados["parametros"]["top"], dados["parametros"]["tamanho"]) == (
+        5, "frequencia")
+
+
+def test_main_nuvem_classes_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes, PNG inclusive."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "nuvem_classes")
+    antes = _bytes_da_nuvem(preparada)
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "nuvem_classes")
+
+    # Assert
+    assert len(antes) == 4
+    assert _bytes_da_nuvem(preparada) == antes
+
+
+@pytest.mark.parametrize("mudar", ["embaralhar", "nfd"])
+def test_main_nuvem_classes_row_order_and_nfd_give_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int], mudar: str,
+) -> None:
+    """RNF-01 A ordem das linhas e a forma Unicode do perfil não mudam a saída."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "nuvem_classes")
+    antes = _bytes_da_nuvem(preparada)
+    cabecalho, *linhas = _ler_perfil(preparada)
+    original = [list(linha) for linha in linhas]
+    if mudar == "embaralhar":
+        Random(7).shuffle(linhas)
+    else:
+        linhas = [[unicodedata.normalize("NFD", c) for c in linha]
+                  for linha in linhas]
+    _regravar_perfil(preparada, [cabecalho, *linhas])
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "nuvem_classes")
+
+    # Assert
+    assert _ler_perfil(preparada)[1:] != original
+    assert _bytes_da_nuvem(preparada) == antes
+
+
+def test_main_nuvem_classes_uses_size_and_seed_of_the_global_cloud(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-38 A nuvem da classe usa o tamanho e a semente do do_wordcloud."""
+    # Arrange: um wordcloud falso que guarda o que recebe
+    from labiialex_pipeline import nuvem_classes
+
+    chamadas: list[dict[str, object]] = []
+    fake = types.ModuleType("wordcloud")
+
+    class WordCloud:
+        def __init__(self, **kwargs: object) -> None:
+            self.registro = dict(kwargs)
+            chamadas.append(self.registro)
+
+        def generate_from_frequencies(self, frequencies: dict) -> WordCloud:
+            self.registro["frequencias"] = list(frequencies.items())
+            return self
+
+        def to_file(self, filename: str) -> None:
+            Path(filename).write_bytes(ASSINATURA_PNG)
+
+    fake.WordCloud = WordCloud
+    monkeypatch.setitem(sys.modules, "wordcloud", fake)
+    (preparada / "extras").mkdir()
+    run_extras.do_wordcloud(preparada, preparada / "extras")
+    _, formas = _esperado_da_nuvem(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    global_, *das_classes = chamadas
+    assert code == 0
+    assert len(das_classes) == len(formas)
+    for classe, registro in zip(formas, das_classes):
+        assert {chave: registro[chave] for chave in
+                ("width", "height", "random_state")} == {
+            chave: global_[chave] for chave in ("width", "height", "random_state")}
+        assert registro["background_color"] == nuvem_classes.cor_da_classe(classe)
+        assert registro["color_func"]("x", 10, (0, 0), None, None) == "#000000"
+        assert registro["max_words"] == len(formas[classe])
+        assert [f for f, _ in registro["frequencias"]] == formas[classe]
+
+
+def _marcar_formas_do_perfil(preparada: Path) -> None:
+    """Troca cada forma do perfil por uma marca, mantendo o resto."""
+    cabecalho, *linhas = _ler_perfil(preparada)
+    k = cabecalho.index("forma")
+    for numero, linha in enumerate(linhas, start=1):
+        linha[k] = f"{MARCA_DA_NUVEM}{numero:04d}"
+    _regravar_perfil(preparada, [cabecalho, *linhas])
+
+
+def test_main_nuvem_classes_console_shows_counts_but_no_form(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-38 O console mostra caminhos e contagens, nunca uma forma."""
+    # Arrange
+    _marcar_formas_do_perfil(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    assert code == 0
+    assert MARCA_DA_NUVEM in (preparada / "extras" / CSV_DA_NUVEM).read_text(
+        encoding="utf-8")
+    assert MARCA_DA_NUVEM not in console
+    assert "classe 1: " in console and CSV_DA_NUVEM in console
+    assert any(linha.startswith(">>> AVISO") and "nome próprio" in linha
+               for linha in saida.out.splitlines())
+
+
+def test_main_nuvem_classes_class_without_positive_form_warns_and_drops_old_png(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-38 Classe sem forma + fica sem PNG, e a PNG antiga dela sai."""
+    # Arrange
+    cabecalho, *linhas = _ler_perfil(preparada)
+    col_classe, col_sinal = cabecalho.index("classe"), cabecalho.index("sinal")
+    for linha in linhas:
+        if linha[col_classe] == "2":
+            linha[col_sinal] = "-"
+    _regravar_perfil(preparada, [cabecalho, *linhas])
+    extras_dir = preparada / "extras"
+    extras_dir.mkdir()
+    ficam = ("nuvem_classe_x.png", "nuvem_classe_0.png", "nuvem_classe_007.png",
+             "nuvem_classe_9.png.bak", "minha_nuvem_classe_9.png")
+    for nome in ("nuvem_classe_2.png", "nuvem_classe_9.png", *ficam):
+        (extras_dir / nome).write_bytes(b"antiga")
+    (extras_dir / "nuvem_classe_8.png").mkdir()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    saida = capsys.readouterr().out
+    texto = (extras_dir / CSV_DA_NUVEM).read_text(encoding="utf-8")
+    assert code == 0
+    assert texto == _esperado_da_nuvem(preparada)[0]
+    assert not [linha for linha in texto.splitlines() if linha.startswith("2;")]
+    assert sorted(p.name for p in extras_dir.iterdir()) == sorted([
+        "manifesto_extras_nuvem_classes.json", CSV_DA_NUVEM, "nuvem_classe_1.png",
+        "nuvem_classe_3.png", "nuvem_classe_8.png", *ficam])
+    assert (extras_dir / "nuvem_classe_8.png").is_dir()
+    assert any(linha.startswith(">>> AVISO: classe 2 sem forma")
+               for linha in saida.splitlines())
+    assert any(linha.startswith(">>> AVISO") and "2 nuvens" in linha
+               for linha in saida.splitlines())
+
+
+def _so_cabecalho_no_perfil(preparada: Path) -> None:
+    _regravar_perfil(preparada, _ler_perfil(preparada)[:1])
+
+
+def _so_classe_zero(preparada: Path) -> None:
+    cabecalho, *linhas = _ler_perfil(preparada)
+    k = cabecalho.index("classe")
+    _regravar_perfil(preparada, [cabecalho, *[[*linha[:k], "0", *linha[k + 1:]]
+                                              for linha in linhas]])
+
+
+def _reescrever_classes_da_chd(preparada: Path, classe: str) -> None:
+    caminho = preparada / "chd" / "chd_classes.csv"
+    with caminho.open(encoding="utf-8", newline="") as f:
+        cabecalho, *linhas = list(csv.reader(f, delimiter=";"))
+    k = cabecalho.index("classe_py")
+    for linha in linhas:
+        linha[k] = classe
+    with caminho.open("w", encoding="utf-8", newline="") as f:
+        csv.writer(f, delimiter=";", lineterminator="\n").writerows(
+            [cabecalho, *linhas])
+
+
+def _chd_sem_classe(preparada: Path) -> None:
+    _reescrever_classes_da_chd(preparada, "0")
+
+
+def _classe_do_perfil_fora_da_chd(preparada: Path) -> None:
+    cabecalho, *linhas = _ler_perfil(preparada)
+    linhas[0][cabecalho.index("classe")] = "9"
+    _regravar_perfil(preparada, [cabecalho, *linhas])
+
+
+def _todo_sinal_negativo(preparada: Path) -> None:
+    cabecalho, *linhas = _ler_perfil(preparada)
+    k = cabecalho.index("sinal")
+    _regravar_perfil(preparada, [cabecalho, *[[*linha[:k], "-", *linha[k + 1:]]
+                                              for linha in linhas]])
+
+
+def _trocar_primeira_celula(coluna: str, valor: str) -> Callable[[Path], None]:
+    def _trocar(preparada: Path) -> None:
+        cabecalho, *linhas = _ler_perfil(preparada)
+        k = cabecalho.index(coluna)
+        sinal = cabecalho.index("sinal")
+        alvo = next(linha for linha in linhas if linha[sinal] == "+")
+        alvo[k] = valor
+        _regravar_perfil(preparada, [cabecalho, *linhas])
+    return _trocar
+
+
+def _tirar_coluna_qui2(preparada: Path) -> None:
+    cabecalho, *linhas = _ler_perfil(preparada)
+    k = cabecalho.index("qui2")
+    _regravar_perfil(preparada, [linha[:k] + linha[k + 1:]
+                                 for linha in [cabecalho, *linhas]])
+
+
+def _forma_repetida_na_nfc(preparada: Path) -> None:
+    cabecalho, *linhas = _ler_perfil(preparada)
+    forma = f"{MARCA_DA_NUVEM}ç"
+    k = cabecalho.index("forma")
+    primeira, segunda = [linha for linha in linhas
+                         if linha[cabecalho.index("classe")] == "1"][:2]
+    primeira[k] = forma
+    segunda[k] = unicodedata.normalize("NFD", forma)
+    _regravar_perfil(preparada, [cabecalho, *linhas])
+
+
+@pytest.mark.parametrize(("estragar", "trecho"), [
+    (lambda p: _caminho_do_perfil(p).unlink(), "requer a Parte 2"),
+    (lambda p: shutil.rmtree(p / "chd"), "requer a Parte 2"),
+    (_so_cabecalho_no_perfil, "nenhuma das 3 classes"),
+    (_so_classe_zero, "nenhuma das 3 classes"),
+    (_chd_sem_classe, "não tem classe maior que 0"),
+    (lambda p: (p / "chd" / "chd_classes.csv").unlink(), "requer a Parte 2"),
+    (_classe_do_perfil_fora_da_chd, "classe 9"),
+    (_todo_sinal_negativo, "nenhuma das 3 classes"),
+    (_tirar_coluna_qui2, "falta a coluna qui2"),
+    (_trocar_primeira_celula("qui2", "abc"), "não numérico na coluna qui2"),
+    (_trocar_primeira_celula("qui2", "nan"), "não finito"),
+    (_trocar_primeira_celula("classe", "x"), "não numérico na coluna classe"),
+    (_forma_repetida_na_nfc, "mais de uma linha"),
+], ids=["sem_perfil", "sem_chd", "perfil_vazio", "so_classe_zero",
+        "chd_sem_classe", "sem_chd_classes", "classe_fora_da_chd",
+        "sem_forma_positiva", "sem_coluna", "qui2_texto", "qui2_nan",
+        "classe_texto", "repetida_na_nfc"])
+def test_main_nuvem_classes_degenerate_input_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+    estragar: Callable[[Path], None], trecho: str,
+) -> None:
+    """RNF-08 RN-38 ERRO e código 2, sem traceback, sem forma e sem gravar."""
+    # Arrange
+    _marcar_formas_do_perfil(preparada)
+    estragar(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert trecho in erro
+    assert "Traceback" not in erro
+    assert MARCA_DA_NUVEM not in unicodedata.normalize("NFC", erro)
+    assert _nada_da_nuvem_gravado(preparada)
+
+
+@pytest.mark.parametrize("opcoes", [
+    ("--top", "0"), ("--top", "-1"), ("--top", "x"), ("--tamanho", "chi2"),
+])
+def test_main_nuvem_classes_invalid_argument_stops_at_argparse(
+    preparada: Path, rodar: Callable[..., int], opcoes: tuple[str, ...],
+) -> None:
+    # Act
+    with pytest.raises(SystemExit) as saida:
+        rodar(run_extras, "--prepared", str(preparada), "--what",
+              "nuvem_classes", *opcoes)
+
+    # Assert
+    assert saida.value.code == 2
+    assert _nada_da_nuvem_gravado(preparada)
+
+
+@pytest.mark.parametrize("ocupado", [CSV_DA_NUVEM, "nuvem_classe_1.png"])
+def test_main_nuvem_classes_output_path_that_is_a_dir_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], ocupado: str,
+) -> None:
+    # Arrange
+    (preparada / "extras" / ocupado).mkdir(parents=True)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert sorted(p.name for p in (preparada / "extras").iterdir()) == [ocupado]
+
+
+def test_main_nuvem_classes_extras_that_is_a_file_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "extras").write_text("", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert (preparada / "extras").is_file()
+
+
+def test_main_wordcloud_keeps_top_30_without_tamanho(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-38 O padrão 100 do --top e o --tamanho valem só na nuvem por classe."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "wordcloud")
+
+    # Assert
+    dados = json.loads((preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "wordcloud")).read_text(encoding="utf-8"))
+    assert code == 0
+    assert dados["parametros"]["top"] == 30
+    assert "tamanho" not in dados["parametros"]
+
+
+def test_parametros_do_manifesto_of_nuvem_classes_keep_tamanho() -> None:
+    # Arrange
+    args = _args_de_todas_as_opcoes("nuvem_classes", 100)
+    args.tamanho = "qui2"
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "tamanho"}
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido", "associacoes", "resumo", "conceitos",
+             "ngram_net", "expressoes", "keyness", "ppmi", "mapa_topicos",
+             "mapa_tematico"])
+def test_parametros_do_manifesto_of_other_extras_skip_tamanho(what: str) -> None:
+    # Arrange
+    args = _args_de_todas_as_opcoes(what)
+    args.tamanho = "qui2"
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert "tamanho" not in parametros
+
+
+def test_main_nuvem_classes_class_without_profile_line_warns_and_drops_old_png(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-38 Classe da CHD sem linha no perfil dá aviso próprio e fica sem PNG."""
+    # Arrange
+    cabecalho, *linhas = _ler_perfil(preparada)
+    k = cabecalho.index("classe")
+    _regravar_perfil(preparada, [cabecalho, *[l for l in linhas if l[k] != "2"]])
+    extras_dir = preparada / "extras"
+    extras_dir.mkdir()
+    (extras_dir / "nuvem_classe_2.png").write_bytes(b"antiga")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert not (extras_dir / "nuvem_classe_2.png").exists()
+    assert (extras_dir / "nuvem_classe_1.png").is_file()
+    assert (extras_dir / "nuvem_classe_3.png").is_file()
+    assert any(linha.startswith(">>> AVISO: classe 2 sem forma")
+               for linha in saida.splitlines())
+
+
+def _wordcloud_sem_espaco(
+    monkeypatch: pytest.MonkeyPatch, classe_que_falha: int,
+) -> None:
+    """WordCloud falso que levanta ValueError na n-ésima nuvem, como o real."""
+    fake = types.ModuleType("wordcloud")
+    contagem = [0]
+
+    class WordCloud:
+        def __init__(self, **kwargs: object) -> None:
+            pass
+
+        def generate_from_frequencies(self, frequencies: dict) -> WordCloud:
+            contagem[0] += 1
+            if contagem[0] == classe_que_falha:
+                raise ValueError(f"Couldn't find space to draw {list(frequencies)}")
+            return self
+
+        def to_file(self, filename: str) -> None:
+            Path(filename).write_bytes(ASSINATURA_PNG)
+
+    fake.WordCloud = WordCloud
+    monkeypatch.setitem(sys.modules, "wordcloud", fake)
+
+
+@pytest.mark.parametrize("classe_que_falha", [1, 3])
+def test_main_nuvem_classes_wordcloud_error_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], classe_que_falha: int,
+) -> None:
+    """RNF-08 RN-38 Erro do WordCloud vira ERRO e código 2, sem gravar nada."""
+    # Arrange
+    _marcar_formas_do_perfil(preparada)
+    _wordcloud_sem_espaco(monkeypatch, classe_que_falha)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert f"classe {classe_que_falha}" in erro
+    assert "Traceback" not in erro and MARCA_DA_NUVEM not in erro
+    assert _nada_da_nuvem_gravado(preparada)
+
+
+def test_main_nuvem_classes_real_wordcloud_without_space_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-38 Formas que não cabem na figura param o wordcloud real sem gravar."""
+    # Arrange: duas formas de 1500 letras na classe 1, como na revisão
+    cabecalho, *linhas = _ler_perfil(preparada)
+    col = {nome: k for k, nome in enumerate(cabecalho)}
+    longas = []
+    for letra in "ab":
+        linha = [""] * len(cabecalho)
+        linha[col["classe"]], linha[col["forma"]] = "1", letra * 1500
+        linha[col["qui2"]], linha[col["sinal"]] = "999.0", "+"
+        linha[col["n_classe"]], linha[col["n_total"]] = "5", "5"
+        longas.append(linha)
+    _regravar_perfil(preparada, [cabecalho, *[l for l in linhas
+                                              if l[col["classe"]] != "1"],
+                                 *longas])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ") and "classe 1" in erro
+    assert "Traceback" not in erro and "a" * 50 not in erro
+    assert _nada_da_nuvem_gravado(preparada)
+
+
+# ------------------------------------- B5-9: árvore de palavras dos dois lados
+
+#: Cabeçalho do CSV das arestas da árvore dos dois lados.
+COLUNAS_DA_ARVORE = ["lado", "profundidade", "pai", "filho", "contagem"]
+
+
+def _rodar_arvore(
+    rodar: Callable[..., int], preparada: Path, consulta: str, direcao: str,
+    *extra: str,
+) -> int:
+    """Roda o ``--what wordtree`` com a consulta e a direção dadas."""
+    return rodar(run_extras, "--prepared", str(preparada), "--what", "wordtree",
+                 "--query", consulta, "--direction", direcao, *extra)
+
+
+def _trocar_documentos(
+    monkeypatch: pytest.MonkeyPatch, textos: list[str],
+) -> None:
+    """Faz o ``_load`` devolver documentos sintéticos, com o mesmo dicionário."""
+    from labiialex_pipeline.corpus import Uci
+
+    carregar = run_extras._load
+
+    def _load(prepared: Path):
+        info, processor, _ucis = carregar(prepared)
+        return info, processor, [Uci(f"D{i:02d}", {}, texto)
+                                 for i, texto in enumerate(textos)]
+
+    monkeypatch.setattr(run_extras, "_load", _load)
+
+
+def _ramos(no, caminho: tuple[str, ...]) -> dict[tuple[str, ...], int]:
+    """Cada ramo da árvore pelo caminho a partir da raiz, com a contagem."""
+    ramos: dict[tuple[str, ...], int] = {}
+    for palavra, filho in no.children.items():
+        ramos[(*caminho, palavra)] = filho.count
+        ramos.update(_ramos(filho, (*caminho, palavra)))
+    return ramos
+
+
+def test_main_wordtree_both_halves_equal_the_left_and_right_files(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-39 As metades do TXT são os TXT de left e de right."""
+    # Arrange
+    for direcao in ("left", "right"):
+        assert _rodar_arvore(rodar, preparada, "comida", direcao, "--depth",
+                             "3") == 0
+    extras_dir = preparada / "extras"
+    esquerda = (extras_dir / "wordtree_comida_left.txt").read_text(
+        encoding="utf-8").split("\n")
+    direita = (extras_dir / "wordtree_comida_right.txt").read_text(
+        encoding="utf-8").split("\n")
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "comida", "both", "--depth", "3")
+
+    # Assert
+    linhas = (extras_dir / "wordtree_comida_both.txt").read_text(
+        encoding="utf-8").split("\n")
+    cabecalhos = run_extras.extras.WORD_TREE_BOTH_HEADERS
+    assert code == 0
+    assert len(esquerda) > 2 and len(direita) > 2
+    assert linhas == [cabecalhos["esquerda"], *esquerda, "",
+                      cabecalhos["direita"], *direita]
+
+
+def test_main_wordtree_both_csv_read_back_gives_the_two_trees(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-39 O CSV relido dá cada ramo das duas árvores, com a contagem."""
+    # Arrange
+    info, processor, ucis = run_extras._load(preparada)
+    esperado = {
+        (lado, *caminho): contagem
+        for lado, direcao in (("esquerda", "left"), ("direita", "right"))
+        for caminho, contagem in _ramos(run_extras.extras.word_tree(
+            ucis, processor, "comida", direction=direcao, depth=3), ()).items()
+    }
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "comida", "both", "--depth", "3")
+
+    # Assert
+    caminho = preparada / "extras" / "wordtree_comida_both.csv"
+    with caminho.open(encoding="utf-8", newline="") as arquivo:
+        cabecalho, *linhas = list(csv.reader(arquivo, delimiter=";"))
+    lido = {}
+    for lado, profundidade, pai, filho, contagem in linhas:
+        trecho = pai.split(" ")
+        assert trecho[0] == "comida"
+        assert len(trecho) == int(profundidade)
+        lido[(lado, *trecho[1:], filho)] = int(contagem)
+    assert code == 0
+    assert cabecalho == COLUNAS_DA_ARVORE
+    assert len(lido) == len(linhas)
+    assert lido == esperado
+    assert [linha[0] for linha in linhas] == sorted(
+        (linha[0] for linha in linhas), key=["esquerda", "direita"].index)
+
+
+def test_main_wordtree_both_csv_keeps_the_order_of_the_txt(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-39 Cada linha da árvore no TXT, fora a raiz, é a do CSV na mesma ordem."""
+    # Act
+    _rodar_arvore(rodar, preparada, "comida", "both", "--depth", "3")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    txt = (extras_dir / "wordtree_comida_both.txt").read_text(
+        encoding="utf-8").split("\n")
+    linhas = _ler_tabela(extras_dir / "wordtree_comida_both.csv")
+    ramos = [(len(t) - len(t.lstrip(" "))) // 2 for t in txt if t.startswith("  ")]
+    assert [f"{l['filho']} ({l['contagem']})" for l in linhas] == [
+        t.strip() for t in txt if t.startswith("  ")]
+    assert [int(l["profundidade"]) for l in linhas] == ramos
+
+
+def test_texto_das_arestas_quotes_a_field_and_reads_back_whole() -> None:
+    """RN-39 O CSV sai do csv.writer: ``;`` e aspas voltam inteiros na releitura."""
+    # Arrange
+    arestas = [("esquerda", 1, 'a;b "c"', "d", 2), ("direita", 2, "a e", "f", 1)]
+
+    # Act
+    texto = run_extras._texto_das_arestas(arestas)
+
+    # Assert
+    cabecalho, *linhas = list(csv.reader(texto.splitlines(), delimiter=";"))
+    assert cabecalho == COLUNAS_DA_ARVORE
+    assert linhas == [[str(campo) for campo in a] for a in arestas]
+    assert texto.endswith("\n") and "\r" not in texto
+
+
+def test_main_wordtree_both_names_the_files_and_the_manifest(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-39 TXT, CSV e manifesto com o nome wordtree_<consulta>_both."""
+    # Act
+    code = _rodar_arvore(rodar, preparada, "comida", "both", "--depth", "1")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert sorted(p.name for p in extras_dir.iterdir()) == [
+        "manifesto_extras_wordtree_comida_both.json",
+        "wordtree_comida_both.csv",
+        "wordtree_comida_both.txt",
+    ]
+    dados = json.loads((extras_dir / "manifesto_extras_wordtree_comida_both.json")
+                       .read_text(encoding="utf-8"))
+    parametros = dados["parametros"]
+    assert parametros["what"] == "wordtree"
+    assert parametros["direction"] == "both"
+    assert parametros["depth"] == 1
+    assert parametros["query"] == "comida"
+
+
+def test_main_wordtree_both_with_the_query_in_nfd_names_everything_in_nfc(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-39 Consulta em NFD: nomes, raiz e pai em NFC."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["muita alimentação boa"])
+    consulta = unicodedata.normalize("NFD", "alimentação")
+    nfc = unicodedata.normalize("NFC", "alimentação")
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, consulta, "both")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    nomes = {unicodedata.normalize("NFC", p.name) for p in extras_dir.iterdir()}
+    assert code == 0
+    assert f"wordtree_{nfc}_both.txt" in nomes
+    assert f"manifesto_extras_wordtree_{nfc}_both.json" in nomes
+    txt = next(p for p in extras_dir.glob("wordtree_*_both.txt"))
+    assert f"[{nfc}] (1)" in txt.read_text(encoding="utf-8").split("\n")
+    csv_ = next(p for p in extras_dir.glob("wordtree_*_both.csv"))
+    assert {linha["pai"] for linha in _ler_tabela(csv_)} == {nfc}
+
+
+def test_main_wordtree_both_console_shows_counts_but_no_branch(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-39 O console mostra a raiz, as contagens e o aviso, e nenhum ramo."""
+    # Arrange: cada palavra de contexto é uma marca que não ocorre no console
+    _trocar_documentos(monkeypatch, [
+        "zqumesq zqdoisesq sonda zqumdir zqdoisdir",
+        "zqtresesq sonda zqtresdir",
+        "sonda zqquatrodir",
+    ])
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "sonda", "both")
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert "zqumesq" in (extras_dir / "wordtree_sonda_both.txt").read_text(
+        encoding="utf-8")
+    assert "zqquatrodir" in (extras_dir / "wordtree_sonda_both.csv").read_text(
+        encoding="utf-8")
+    assert "zq" not in console
+    assert "3 ocorrências" in console
+    assert "esquerda: 3 ramos" in console
+    assert "direita: 4 ramos" in console
+    assert any(linha.startswith(">>> AVISO") and "trechos do corpus" in linha
+               for linha in saida.out.splitlines())
+
+
+def test_main_wordtree_both_repeats_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-39 RNF-01 Duas rodadas gravam os mesmos bytes no TXT e no CSV."""
+    # Arrange
+    _rodar_arvore(rodar, preparada, "comida", "both")
+    extras_dir = preparada / "extras"
+    primeira = {p.name: p.read_bytes() for p in extras_dir.glob("wordtree_*")}
+
+    # Act
+    _rodar_arvore(rodar, preparada, "comida", "both")
+
+    # Assert
+    segunda = {p.name: p.read_bytes() for p in extras_dir.glob("wordtree_*")}
+    assert len(primeira) == 2
+    assert segunda == primeira
+
+
+@pytest.mark.parametrize(
+    ("textos", "ocorrencias", "ramos", "avisos"),
+    [
+        (["muita comida boa"], 0, {"esquerda": 0, "direita": 0}, ["não ocorre"]),
+        (["sonda azul", "sonda verde"], 2, {"esquerda": 0, "direita": 2},
+         ["à esquerda"]),
+        (["azul sonda", "verde sonda"], 2, {"esquerda": 2, "direita": 0},
+         ["à direita"]),
+        (["sonda"], 1, {"esquerda": 0, "direita": 0},
+         ["à esquerda", "à direita"]),
+        (["sonda azul. verde", "sonda"], 2, {"esquerda": 0, "direita": 2},
+         ["à esquerda"]),
+    ],
+    ids=["consulta-ausente", "sempre-no-inicio", "sempre-no-fim",
+         "documento-de-uma-palavra", "inicio-em-todos-os-documentos"],
+)
+def test_main_wordtree_both_empty_side_writes_the_files_and_warns(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], textos: list[str], ocorrencias: int,
+    ramos: dict[str, int], avisos: list[str],
+) -> None:
+    """RN-39 Consulta ausente ou lado sem ramo gravam, com 0 ramos e aviso."""
+    # Arrange
+    _trocar_documentos(monkeypatch, textos)
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "sonda", "both")
+
+    # Assert
+    saida = capsys.readouterr()
+    extras_dir = preparada / "extras"
+    linhas = _ler_tabela(extras_dir / "wordtree_sonda_both.csv")
+    txt = (extras_dir / "wordtree_sonda_both.txt").read_text(
+        encoding="utf-8").split("\n")
+    cabecalhos = run_extras.extras.WORD_TREE_BOTH_HEADERS
+    assert code == 0
+    assert saida.err == ""
+    assert (extras_dir / "wordtree_sonda_both.csv").read_text(
+        encoding="utf-8").startswith(";".join(COLUNAS_DA_ARVORE) + "\n")
+    assert {lado: sum(linha["lado"] == lado for linha in linhas)
+            for lado in ramos} == ramos
+    assert txt.count(f"[sonda] ({ocorrencias})") == 2
+    assert txt[0] == cabecalhos["esquerda"]
+    assert cabecalhos["direita"] in txt
+    assert f"{ocorrencias} ocorrências" in saida.out
+    for lado, n in ramos.items():
+        assert f"{lado}: {n} ramos" in saida.out
+    linhas_de_aviso = [linha for linha in saida.out.splitlines()
+                       if linha.startswith(">>> AVISO")]
+    for trecho in avisos:
+        assert any(trecho in linha for linha in linhas_de_aviso)
+    assert not any("sonda" in linha for linha in linhas_de_aviso
+                   if "trechos do corpus" not in linha)
+    for palavra in ("azul", "verde", "boa", "comida"):
+        assert palavra not in saida.out
+    assert (extras_dir / "manifesto_extras_wordtree_sonda_both.json").exists()
+
+
+def test_main_wordtree_both_with_branches_on_both_sides_has_no_empty_warning(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-39 Com ramo dos dois lados, só o aviso dos trechos do corpus."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["azul sonda verde"])
+
+    # Act
+    _rodar_arvore(rodar, preparada, "sonda", "both")
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO")]
+    assert len(avisos) == 1
+    assert "trechos do corpus" in avisos[0]
+
+
+def test_main_wordtree_both_without_query_stops_before_reading_the_corpus(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-39 RNF-08 Sem --query, o both para com ERRO antes de ler o corpus."""
+    # Arrange
+    def _nao_ler(prepared: Path):
+        raise AssertionError("leu o corpus")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_ler)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "wordtree",
+                 "--direction", "both")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert not (preparada / "extras").exists()
+
+
+@pytest.mark.parametrize("ocupado", ["extras", "txt", "csv"])
+def test_main_wordtree_both_with_an_output_path_taken_stops_without_writing(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], ocupado: str,
+) -> None:
+    """RN-39 RNF-08 Pasta extras que é arquivo ou saída que é pasta: ERRO."""
+    # Arrange
+    extras_dir = preparada / "extras"
+    if ocupado == "extras":
+        extras_dir.write_text("", encoding="utf-8")
+    else:
+        (extras_dir / f"wordtree_comida_both.{ocupado}").mkdir(parents=True)
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "comida", "both")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    if ocupado != "extras":
+        assert sorted(p.name for p in extras_dir.iterdir()) == [
+            f"wordtree_comida_both.{ocupado}"]
+
+
+def test_main_wordtree_rejects_an_unknown_direction_at_argparse(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-39 Direção fora de right, left e both para no argparse."""
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        _rodar_arvore(rodar, preparada, "comida", "ambos")
+
+    # Assert
+    assert stop.value.code == 2
+    assert "both" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("direcao", ["left", "right"])
+def test_main_wordtree_one_side_keeps_the_txt_and_the_console(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], direcao: str,
+) -> None:
+    """RN-39 As direções de um lado seguem com o TXT e o console de antes, sem CSV."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["azul sonda verde"])
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "sonda", direcao)
+
+    # Assert
+    extras_dir = preparada / "extras"
+    caminho = extras_dir / f"wordtree_sonda_{direcao}.txt"
+    vizinha = "azul" if direcao == "left" else "verde"
+    assert code == 0
+    assert caminho.read_text(encoding="utf-8") == f"[sonda] (1)\n  {vizinha} (1)"
+    assert not list(extras_dir.glob("*.csv"))
+    assert capsys.readouterr().out.endswith(
+        f"Árvore de palavras ('sonda', {direcao}) -> {caminho}\n\n"
+        f"[sonda] (1)\n  {vizinha} (1)\n")
+
+
+@pytest.mark.parametrize("direcao", ["left", "right"])
+def test_main_wordtree_one_side_without_occurrence_writes_the_root_with_zero(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], direcao: str,
+) -> None:
+    """RN-39 Right e left sem ocorrência gravam a raiz com 0 e saem com 0."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["azul verde"])
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "sonda", direcao)
+
+    # Assert
+    caminho = preparada / "extras" / f"wordtree_sonda_{direcao}.txt"
+    saida = capsys.readouterr()
+    assert code == 0
+    assert caminho.read_text(encoding="utf-8") == "[sonda] (0)"
+    assert "ERRO" not in saida.err
+    assert (preparada / "extras"
+            / f"manifesto_extras_wordtree_sonda_{direcao}.json").exists()
+
+
+def test_main_wordtree_both_puts_the_search_form_of_the_query_in_the_parent(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-39 O pai traz a consulta em minúsculas, e o TXT a consulta digitada."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["azul sonda verde"])
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "Sonda", "both")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    linhas = _ler_tabela(extras_dir / "wordtree_Sonda_both.csv")
+    txt = (extras_dir / "wordtree_Sonda_both.txt").read_text(encoding="utf-8")
+    assert code == 0
+    assert {linha["pai"] for linha in linhas} == {"sonda"}
+    assert txt.split("\n").count("[Sonda] (1)") == 2

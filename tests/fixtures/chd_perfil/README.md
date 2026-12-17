@@ -60,11 +60,10 @@ Formato de `perfil_r.csv`: separador `;`, ponto decimal, UTF-8, 17 algarismos si
 
 ## População e diferenças em relação ao `reinert.py`
 
-O oficial usa só as UCEs classificadas (`nst` conta as de classe diferente de 0, e `rs` soma só as colunas das classes 1 a K). O `_class_profiles` do pipeline faz o mesmo (`matrix[classified]`), então a população coincide. A forma é contada por presença na UCE nos dois.
+O oficial usa só as UCEs classificadas (`nst` conta as de classe diferente de 0, e `rs` soma só as colunas das classes 1 a K). O `_class_profiles` do pipeline faz o mesmo (`matrix[classified]`), então a população coincide. A forma é contada por presença na UCE nos dois. Os dois listam no antiperfil (`aprof` no oficial) a forma ausente da classe com qui-quadrado acima do corte, com sinal `-` e `n_classe` 0 (`espera` na classe 3, por exemplo). O rótulo usa só sinal `+`, então não é afetado.
 
 Diferenças que este fixture torna visíveis:
 
 1. **Sinal com qui-quadrado 0.** O oficial dá `-` quando `obs1 == exp1` (comparação estrita). O `_signed_chi2_terms` dá `+` quando `a >= esperado`. Só afeta formas com qui-quadrado 0, que o corte de 3,84 já descarta.
-2. **Forma ausente da classe.** O pipeline exige `a > 0`, então não lista formas de sinal `-` com `n_classe` 0, mesmo com qui-quadrado alto (`espera` na classe 3, por exemplo). O oficial as lista no antiperfil (`aprof`). O rótulo usa só sinal `+`, então não é afetado.
-3. **Corte de formas.** O oficial só leva ao perfil as formas com soma maior ou igual a 3 UCEs (`corpus.py`, linha 810) e depois `lim = 2`. Este fixture não aplica nenhum dos dois.
-4. **p-valor.** O pipeline não grava p-valor. O do perfil do oficial é o de `qui2` não assinado.
+2. **Corte de formas.** O oficial só leva ao perfil as formas com soma maior ou igual a 3 UCEs (`corpus.py`, linha 810) e depois `lim = 2`. Este fixture não aplica nenhum dos dois.
+3. **p-valor.** O pipeline não grava p-valor. O do perfil do oficial é o de `qui2` não assinado.

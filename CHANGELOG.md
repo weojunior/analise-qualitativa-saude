@@ -1,0 +1,126 @@
+# Registro de mudanças
+
+Todas as mudanças da versão estão neste arquivo. O formato segue o Keep a Changelog, em português, e as versões seguem o versionamento semântico. O detalhe de cada requisito, com origem e impacto, está em `docs/requisitos/MUDANCAS.md`.
+
+## [Não lançado]
+
+Mudanças decididas pelo Dr. Wilson em 17/12/2026, depois da v1.0.0. Os números citados são do `corpus_synth` e do corpus do estudo da CSP, e nenhum texto de corpus consta neste arquivo.
+
+### Mudanças de resultado
+
+- Árvore máxima da similitude (#68, RN-06, catálogo v1.37): a árvore sai como no `do.simi` do IRaMuTeQ 0.8a7, pelo Prim do igraph com o desempate do heap dele, e passa a ser igual à do igraph do R também no empate de peso. O peso total não muda.
+- Desempate do `--top` da similitude (#68, RN-19, catálogo v1.38, proposta do B3-2): no corte do `--top`, as formas empatadas na frequência entram pela forma em NFC, em ordem de ponto de código, a mesma regra do mapa de calor. Antes o empate seguia o `argsort` do numpy, sem regra documentável.
+- Efeito combinado dos dois na pasta `simi/`, contra a v1.0.0 (o resto do `run_all` fica igual por hash):
+  - `corpus_synth` (`--top 80`, `config_med/stopwords.txt`): nenhuma forma troca no corte, 31 das 38 arestas ficam, as comunidades passam de 6 para 7 e o Jaccard da árvore Python contra a do R vai de 0,6889 para 1,0. O desempate sozinho não muda nada, porque as 39 formas cabem no corte.
+  - Corpus do estudo sem `config_med` (`--top 60`): nenhuma forma troca no corte, 56 das 59 arestas ficam, as comunidades passam de 6 para 5 e o Jaccard vai de 0,9032 para 1,0. O desempate sozinho não muda nada.
+  - Corpus do estudo com `config_med` (`--top 60`): 1 das 60 formas troca no corte, 53 das 59 arestas ficam, as comunidades passam de 7 para 9 e o Jaccard vai de 0,8154 para 1,0. Só a árvore daria 53 arestas e 8 comunidades. O desempate troca a forma e mais 4 arestas.
+  - O peso total da árvore fica igual nos três casos (629, 1451 e 662).
+
+## [1.0.0] - 2026-12-17
+
+Primeira versão numerada. Reúne os Blocos 0 a 6 da especificação (`docs/SPEC_v1.0.0.md`) e os PRs fora de bloco #70, #71, #73, #74 e #78. A seção "Mudanças de resultado" lista o que altera números ou arquivos que já existiam. A seção "Acrescentado" lista o que é novo e não altera nenhuma saída existente. Os números citados são do `corpus_synth` e do corpus do estudo da CSP, e nenhum texto de corpus consta neste arquivo.
+
+### Mudanças de resultado
+
+Bloco 0 e Bloco 1
+
+- Distância de Labbé (#40, decisão do Dr. Wilson em 14/12/2026): passa a seguir o `distance-labbe.R` do IRaMuTeQ 0.8a7, antes a 1.0.9. Muda o valor dos pares em que alguma forma do texto maior tem frequência reescalada exatamente 1,0. No `corpus_synth` nenhum par muda. O `labbe_distance.csv` grava o float completo (antes 15 algarismos, diferença de até 4,4e-16). Grupo de total zero termina com erro (antes dava distância 0). Grupo único pula a etapa com aviso e código de saída 0.
+- Similitude (#39): o `simi_comparison.json` perde a chave `bug_demo`, e o console perde a linha da demonstração. Nenhum valor calculado muda.
+- Estado do lema (#44, RN-11): o lema é ativo ou suplementar pela classe da primeira forma no corpus, como no IRaMuTeQ 0.8a7. Sem mudança com o dicionário padrão. Muda com dicionário que tenha lema misto.
+
+Bloco 2
+
+- Emoções NRC (#49, decisão de 14/12/2026): contagem própria em Python, sobre o léxico do syuzhet 1.0.7 exportado pelo R, com casamento exato após NFC (palavras com acento e cedilha passam a contar) e contagem por ocorrência. Todos os números mudam. Média por documento no `corpus_synth`, antes e depois: antecipação 0,67 e 23,25, nojo 0,67 e 7,67, medo 3,00 e 17,83, alegria 1,00 e 26,83, tristeza 4,67 e 24,92, surpresa 0 e 3,00, confiança 2,00 e 28,00, negativo 3,67 e 20,83, positivo 2,58 e 40,67, raiva 0 e 0. Pontos por categoria no corpus do estudo, antes e depois: raiva 96 e 209, antecipação 77 e 336, nojo 101 e 240, medo 147 e 429, alegria 70 e 332, tristeza 172 e 477, surpresa 53 e 160, confiança 125 e 396, negativo 318 e 677, positivo 226 e 745 (1.564 de 18.738 tokens casados). As colunas `negative` e `positive` passam a `negativo` e `positivo`, e o `_docs.csv` sai.
+- Variantes do Acordo Ortográfico de 1990 no léxico NRC (#53): 24 variantes versionadas, conferidas no VOLP da ABL em 15/12/2026. As 19 grafias brasileiras anteriores ao Acordo ganham a variante vigente e mantêm a original. As 5 lusitanas saem do casamento. O léxico de casamento passa de 5.228 para 5.246 palavras. No corpus do estudo, os tokens casados passam de 1.564 para 1.574 (raiva 209 para 210, nojo 240 para 244, medo 429 para 430, negativo 677 para 683). O `corpus_synth` fica igual.
+- Tratamento de entradas e erros (#50): nomes e formatos mudam, e nenhum número muda no `corpus_synth` nem no corpus do estudo. O CSV e o manifesto do KWIC passam a `kwic_<consulta NFC>_<modo>`. As marcas do eixo do dendrograma passam a ter 1 na raiz. O `prepared.json` ganha `text_column` e o SHA-256 do corpus, com aviso quando o corpus muda depois da preparação. A preparação recusa RTF e bytes fora do UTF-8. Erros esperados saem como "ERRO: ..." com código 2. O `run_doctor.py` passa a conferir as stopwords, os sinônimos e as expressões do estudo. Variável do corpus com nome de coluna do KWIC ganha o prefixo `var_`. Tipo gramatical fora do `key.cfg` recebe a chave 0 do IRaMuTeQ 0.8a7 (fora da matriz), decisão de 14/12/2026: no dicionário atual, 35 formas `adj ` deixam de ser ativas e 18 (`conj`, `pro_int`) deixam de ser suplementares, sem efeito no `corpus_synth` e no corpus do estudo.
+- Saturação lexical (#51): ordem natural dos grupos pelos números do rótulo, `--ordem` explícita, `--thematic-k` sem padrão, `--variavel` (padrão `grupo`) e categorias temáticas só por `--categorias` (as sementes do estudo de oncologia saem do código e vão de exemplo ao ROTEIRO). No JSON, `saturacao_lexical_cronologica` sai e entram `saturacao_estrutural`, `saturacao_combinada` e `ordem_dos_grupos`. Os números ficam iguais: no `corpus_synth` (12 grupos) e no corpus do estudo (7 grupos) a ordem natural coincide com a alfabética.
+- LDA (#52): Jaccard entre Python e R e estabilidade entre sementes pelo pareamento um a um (algoritmo húngaro), com tópico sem par contando 0. No `corpus_synth` (`--k 4 --level uce --stability`), o Jaccard passa de 0,75 para 0,6667 e a estabilidade de 0,829 para 0,796. No corpus do estudo, de 0,3638 para 0,3454 e de 0,4655 para 0,4401.
+- Sentimento e KWIC (#52): o `--lexicon` do usuário substitui a polaridade da semente, a negação para em vírgula, ponto e vírgula e dois-pontos, e as expressões do estudo valem por frase, no KWIC e na árvore de palavras. O `corpus_synth` fica igual. No corpus do estudo, a soma do sentimento passa de -75 para -77 e 1 de 555 UCEs muda de rótulo.
+- Mapa de calor (#52, decisão de 15/12/2026): o empate do corte vale pela forma em ordem alfabética (NFC), e as linhas saem em ordem alfabética. No `corpus_synth` com `--top 30`, `fome` entra no lugar de `tratamento`.
+
+Bloco 5 e PRs fora de bloco
+
+- LDA (#80, B5-5): o `run_lda.py` grava `lda/lda_phi.csv` e `lda/lda_theta.csv`. É o único PR do Bloco 5 que muda o `run_all`, e só acrescenta esses dois arquivos (172 arquivos no corpus do estudo).
+- Perfil da CHD (#70, decisão de 15/12/2026): o antiperfil passa a trazer também as formas ausentes da classe, como o `new.build.prof` do IRaMuTeQ. No `corpus_synth`, o `characteristic_terms.csv` passa de 46 para 126 linhas. No corpus do estudo entram 59 linhas `-` sem `config_med` e 63 com. As linhas `+`, o rótulo, os segmentos, o dendrograma e o `comparison.json` ficam iguais.
+
+### Acrescentado
+
+Bloco 1
+
+- Manifesto da rodada (#45, RNF-06): `manifesto.json` no `run_all` e `manifesto_<etapa>.json` em cada etapa, com parâmetros, versões, commit e SHA-256 dos insumos, e aviso quando o dicionário difere do da preparação. O `report.html` ganha uma linha.
+- Dois dicionários de português documentados (#46): o `lexique_pt` do 0.8a7 segue como padrão e o da 1.20.1 fica como alternativa. A comparação no corpus do estudo da CSP dá Rand 0,64 entre os dois sem stopwords e com K=4, e com `config_med` o dicionário novo não divide a raiz da CHD. A escolha do padrão depende do Dr. Wilson.
+
+Bloco 2
+
+- Testes das saídas e dos scripts (#48): 91 testes `xfail` estritos para os defeitos D1 a D23, que passaram a testes comuns nos PRs seguintes. Nenhuma linha de produção.
+- Novos arquivos das emoções (#49): `emotions_auditoria_tokens.csv` (traz texto do corpus, fica fora do Git) e `emotions.json`. A auditoria ganha a coluna `variante_de` e o `emotions.json` ganha o bloco `variantes` (#53).
+- `run_all.py --text-column` (#50), `--ordem`, `--categorias` e `--variavel` na saturação (#51) e `--lexicon` no sentimento (#52).
+
+Bloco 3, similitude
+
+- Índices de associação (#55): os 25 do `proxy::simil` e o binomial em três versões, `binomial` (como o `binom.sim` do `simi.R`), `binomial_log` e `binomial_z` (escore z do labiia_lex 1.20.1).
+- Opções de seleção (#56): `--seuil`, `--grafo {arvore,completo}` e `--comunidades {louvain,edge_betweenness}`. Os padrões são os de antes, e as opções só entram no JSON e no manifesto quando fogem deles.
+- Rede de uma palavra com `--palavra FORMA` (#57), como o `graph.word` do IRaMuTeQ 0.8a7, e relatório de sensibilidade das comunidades (`simi_sensibilidade.json` e `simi_sensibilidade_formas.csv`), com modularidade, NMI e ARI dos 20 reinícios do Louvain.
+- Janela de coocorrência `--janela N`, centralidades (`simi_centralidades.csv`) e exportação em Pajek e GraphML (#58). A janela é definição própria, o IRaMuTeQ 0.8a7 não tem. O `run_all` passa a gravar os arquivos novos dos PRs #57 e #58, e nenhum arquivo existente muda.
+- Redes de bigramas e trigramas com índice de associação, por `run_extras.py --what ngram_net` (#59).
+
+Bloco 4, extras da camada 1
+
+- Rótulo sugerido de cada classe da CHD (#61, `chd/rotulos_classes.csv`).
+- Corpus colorido por classe em HTML (#62, `run_extras.py --what corpus_colorido`). O arquivo traz o corpus inteiro, então fica fora do `run_all` e do Git.
+- Associações de palavra-chave por G² de Dunning (#63, `--what associacoes`).
+- Candidatos a expressão multipalavra (#64, `--what expressoes`).
+- Auditoria da preparação (#65, `auditoria_preparo.json`, com tabela no `report.html`). O `run_all` grava o arquivo, e `dtm.csv`, `forms.csv` e `prepared.json` não mudam.
+
+Bloco 5, extras da camada 2
+
+- Resumo extrativo por classe, com PageRank (#72, RN-31, `--what resumo`).
+- Análise de conceitos com dicionário manual e exportação em GEXF (#75, RN-32, `--what conceitos`).
+- Keyness de dois grupos, conferido contra o `quanteda.textstats` (#76, RN-33).
+- PPMI dos pares de formas, conferido contra o `quanteda::fcm` (#79, RN-34).
+- Mapa entre os tópicos da LDA (#80, RN-35, `--what mapa_topicos`).
+- Mapa temático, diagrama estratégico (#81, RN-36).
+- KWIC por expressão regular (#82, RN-37, `run_kwic.py --mode regex`).
+- Nuvem de palavras por classe da CHD (#83, RN-38).
+- Árvore de palavras dos dois lados (#84, RN-39, `--direction both`).
+
+Bloco 6, extras da camada 3
+
+- Tópicos por embeddings de sentença (#86, RN-41 e RIA-01, `run_embeddings.py`). O modelo `paraphrase-multilingual-MiniLM-L12-v2` (Apache-2.0) vem na revisão `e8f8c211226b894fcb81acc59f3b34ba3efd5f42`, com SHA-256 conferido. Roda num ambiente virtual separado, com `requirements_embeddings.lock.txt`, e o download do modelo é o único passo com rede. KMeans Lloyd com `--k` obrigatório (decisão do Dr. Wilson de 16/12/2026).
+- Janela deslizante de termos (#87, RN-42, `run_janela.py`), com `--tamanho` e `--passo` obrigatórios. Por padrão a janela não atravessa a UCI, e `--modo global` é opcional (decisão de 16/12/2026).
+- Explorador em HTML local estático (#88, RN-43, `run_explorador.py`), com painéis de similitude, CHD e LDA, sem texto de UCE e com política de segurança de conteúdo que bloqueia a rede.
+- Caderno Jupyter passo a passo (#89, RN-44, `notebooks/analise_passo_a_passo.ipynb`). Uma célula por etapa do `run_all`, parâmetros por variável de ambiente, análises opcionais desligadas e exemplo no `corpus_synth`. O caderno vai ao Git sem saídas, e o teste de execução compara o resultado com o do `run_all` por hash. Para com erro quando roda dentro do clone com um corpus que não é o `corpus_synth`, para que as saídas de um corpus real não entrem no repositório. As dependências entram por `requirements_notebook.lock.txt`, e o `run_all.py` passa a montar a lista de passos em `passos_do_estudo`, sem mudar padrão, argumento ou ordem.
+
+PR fora de bloco
+
+- Perfil oficial das classes (#74, RN-40): arquivo novo `chd/perfil_oficial.csv`, com `lim = 2` e filtro das 3 UCEs, sem mudança nas saídas existentes.
+
+Ambiente e publicação (Bloco 7)
+
+- `requirements.lock.txt`: núcleo, `igraph` 1.0.0, `pytest` e leitores de `.xlsx` e `.pdf`, com as versões do ambiente em que os números da v1.0.0 foram medidos (`cryptography` e `pillow` em versões mais novas, por aviso no OSV), hashes para Linux x86_64 e macOS arm64, Python 3.12, só rodas. O job `lock` do CI instala por ele e roda a suíte.
+- `docs/RUNBOOK.md`, de uma página: como rodar, publicar e agir diante das falhas conhecidas.
+- `CITATION.cff` com versão e data de lançamento.
+
+### Alterado sem mudar números
+
+- Integração contínua: os fixtures do R rodam também quando mudam os scripts de `r/` (#71), o job `pytest` instala o `igraph` 1.0.0 (#73) e o `referencia-r.yml` instala `quanteda` e `quanteda.textstats` do CRAN congelado de 10/09/2026 (#77).
+- `run_lda.py --prepared` com pasta inválida sai com "ERRO: ..." e código 2, antes de gravar (#78, RNF-08).
+- Bloco 6: o `run_all` fica igual à `main` no `corpus_synth` e no corpus do estudo, com e sem `config_med`, em todos os quatro PRs.
+
+### Fora desta versão
+
+Abertos para o Dr. Wilson, não integrados na `main`:
+
+- #67, documentação do Labbé.
+- #68, árvore máxima da similitude igual à do igraph do R no empate de peso. Muda a `simi/`: no `corpus_synth` 7 de 38 arestas e as comunidades passam de 6 para 7. No corpus do estudo sem `config_med`, 3 de 59 arestas e as comunidades passam de 6 para 5. Com `config_med`, 6 de 59 e de 7 para 8. O peso total é igual.
+- #69, rascunho da divergência D1 do Labbé. A `dtm.csv` é binária e o método publicado soma ocorrências, então esta versão calcula a distância sobre a soma da `dtm.csv` binária. Com ocorrências, no estudo7 publicado as distâncias mudariam de -0,0085 a +0,0302 e o par mais próximo passaria de 4-7 para 2-4.
+
+Decisões que continuam com o Dr. Wilson:
+
+- Qual dicionário é o padrão (o `lexique_pt` do 0.8a7 segue como padrão desta versão).
+- Limiar do RIA-01, o critério mínimo de qualidade do agrupamento por embeddings, marcado `PENDENTE: Dr. Wilson` no catálogo.
+- Tamanho e passo da janela deslizante no estudo real.
+- Desempate estável do `--top` da similitude (B3-2), que muda a similitude do corpus do estudo com `config_med`.
+- Explorador em HTML (D6): o RNF-03 fica sem referência externa e é cumprido por igualdade com os CSV e o GEXF de origem.
+
+Esta versão não está depositada no Zenodo e não traz DOI.

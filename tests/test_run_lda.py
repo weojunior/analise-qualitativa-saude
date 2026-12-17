@@ -1,4 +1,4 @@
-# Requisitos: RNF-01, RNF-06, RN-11, RNF-08, RN-16
+# Requisitos: RNF-01, RNF-06, RN-11, RNF-08, RN-16, RN-35
 """Testes do run_lda.py: LDA do sklearn, cruzamento com o R e estabilidade.
 
 O R é trocado por uma função que grava os tópicos esperados, e o sklearn roda
@@ -8,6 +8,7 @@ no teste da estabilidade, que troca a LDA por uma com componentes fixos.
 
 from __future__ import annotations
 
+import csv
 import json
 import subprocess
 import sys
@@ -412,3 +413,279 @@ def test_main_with_invalid_number_stops_at_argparse(
     assert stop.value.code == 2
     assert opcao in err
     assert "Traceback" not in err
+
+
+def _rodar_main_com(
+    monkeypatch: pytest.MonkeyPatch, pasta: Path,
+) -> int:
+    """Roda o ``main`` do run_lda com ``--prepared`` apontando para a pasta."""
+    monkeypatch.setattr(sys, "argv", ["run_lda.py", "--prepared", str(pasta)])
+    return run_lda.main()
+
+
+def test_main_with_missing_prepared_dir_exits_2_without_creating_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 pasta inexistente sai com "ERRO:" e código 2, sem criar nada."""
+    # Arrange
+    pasta = tmp_path / "nao_existe"
+
+    # Act
+    codigo = _rodar_main_com(monkeypatch, pasta)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert codigo == 2
+    assert err.startswith("ERRO:")
+    assert "prepared.json" in err
+    assert "run_prepare.py" in err
+    assert "Traceback" not in err
+    assert not pasta.exists()
+
+
+def _montar_vazia(pasta: Path) -> str:
+    """Pasta vazia: falta o prepared.json."""
+    pasta.mkdir()
+    return "prepared.json"
+
+
+def _montar_sem_forms(pasta: Path) -> str:
+    """Pasta com o prepared.json e sem o forms.csv."""
+    pasta.mkdir()
+    (pasta / "prepared.json").write_text("{}", encoding="utf-8")
+    return "forms.csv"
+
+
+def _montar_json_ilegivel(pasta: Path) -> str:
+    """Pasta com um prepared.json que não é JSON."""
+    pasta.mkdir()
+    (pasta / "prepared.json").write_text("{não é json", encoding="utf-8")
+    return "prepared.json"
+
+
+@pytest.mark.parametrize(
+    "montar", [_montar_vazia, _montar_sem_forms, _montar_json_ilegivel],
+    ids=["vazia", "sem_forms", "json_ilegivel"],
+)
+def test_main_with_invalid_prepared_dir_exits_2_without_writing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], montar: Callable[[Path], str],
+) -> None:
+    """RNF-08 pasta inválida sai com "ERRO:", o arquivo e código 2, sem lda/."""
+    # Arrange
+    pasta = tmp_path / "saida"
+    arquivo = montar(pasta)
+    antes = sorted(pasta.iterdir())
+
+    # Act
+    codigo = _rodar_main_com(monkeypatch, pasta)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert codigo == 2
+    assert err.startswith("ERRO:")
+    assert arquivo in err
+    assert "run_prepare.py" in err
+    assert "Traceback" not in err
+    assert sorted(pasta.iterdir()) == antes
+
+
+def test_main_with_prepared_path_that_is_a_file_says_it_is_not_a_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 --prepared que é um arquivo sai com "ERRO:" e diz que não é pasta."""
+    # Arrange
+    arquivo = tmp_path / "arquivo.txt"
+    arquivo.write_text("x", encoding="utf-8")
+
+    # Act
+    codigo = _rodar_main_com(monkeypatch, arquivo)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert codigo == 2
+    assert err.startswith("ERRO:")
+    assert "não é uma pasta" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("chave", ["dictionaries", "corpus_dir"])
+def test_main_with_missing_source_exits_2_without_creating_lda(
+    preparada: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], chave: str,
+) -> None:
+    """RNF-08 dicionário ou corpus de origem que sumiu: código 2 e nenhum lda/."""
+    # Arrange
+    caminho = preparada / "prepared.json"
+    info = json.loads(caminho.read_text(encoding="utf-8"))
+    info[chave] = str(preparada / "origem_que_sumiu")
+    caminho.write_text(json.dumps(info), encoding="utf-8")
+
+    # Act
+    codigo = _rodar_main_com(monkeypatch, preparada)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert codigo == 2
+    assert err.startswith("ERRO:")
+    assert "Traceback" not in err
+    assert not (preparada / "lda").exists()
+
+
+# ------------------------------------------- B5-5: phi e theta completos
+
+
+@pytest.fixture()
+def lda_guardada(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, np.ndarray]]:
+    """Troca a LDA do sklearn por uma subclasse que guarda cada ajuste.
+
+    Returns:
+        A lista, em ordem de ajuste, de cada LDA e do theta que ela devolveu.
+    """
+    from sklearn.decomposition import LatentDirichletAllocation as Lda
+
+    ajustadas: list[tuple[object, np.ndarray]] = []
+
+    class _LdaQueGuarda(Lda):
+        def fit_transform(self, counts, *args, **kwargs):  # type: ignore[override]
+            theta = super().fit_transform(counts, *args, **kwargs)
+            ajustadas.append((self, theta.copy()))
+            return theta
+
+    monkeypatch.setattr(
+        "sklearn.decomposition.LatentDirichletAllocation", _LdaQueGuarda)
+    return ajustadas
+
+
+def _ler_longo(caminho: Path, colunas: tuple[str, str, str]) -> list[list[str]]:
+    """Lê um CSV longo com ``;`` como texto, conferindo o cabeçalho."""
+    linhas = caminho.read_text(encoding="utf-8").split("\n")
+    assert linhas[0] == ";".join(colunas)
+    assert linhas[-1] == ""
+    return [linha.split(";") for linha in linhas[1:-1]]
+
+
+def _formas(preparada: Path) -> list[str]:
+    return pd.read_csv(preparada / "forms.csv", sep=";", encoding="utf-8")[
+        "forme"].astype(str).tolist()
+
+
+def test_main_writes_phi_that_rereads_as_the_normalized_components(
+    preparada: Path, rodar: Callable[..., int],
+    lda_guardada: list[tuple[object, np.ndarray]],
+) -> None:
+    """RN-35 O phi relido é o components_ normalizado, bit a bit."""
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert: a releitura dá, bit a bit, components_ com as linhas somando 1
+    lda, _theta = lda_guardada[0]
+    esperado = lda.components_ / lda.components_.sum(axis=1, keepdims=True)
+    formas = _formas(preparada)
+    linhas = _ler_longo(preparada / "lda" / "lda_phi.csv",
+                        ("topico", "forma", "peso"))
+    relido = np.full((3, len(formas)), np.nan)
+    for topico, forma, peso in linhas:
+        relido[int(topico) - 1, formas.index(forma)] = float(peso)
+        assert peso == repr(float(peso))
+    assert code == 0
+    assert len(linhas) == 3 * len(formas)
+    assert [(t, f) for t, f, _ in linhas] == [
+        (str(t), f) for t in (1, 2, 3) for f in formas]
+    assert np.array_equal(relido, esperado)
+    assert np.allclose(relido.sum(axis=1), 1.0, rtol=0, atol=1e-12)
+
+
+def test_main_writes_theta_of_every_document_in_the_order_of_doc_topics(
+    preparada: Path, rodar: Callable[..., int],
+    lda_guardada: list[tuple[object, np.ndarray]],
+) -> None:
+    """RN-35 O theta relido é o do fit_transform, bit a bit."""
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert
+    _lda, theta = lda_guardada[0]
+    docs = pd.read_csv(preparada / "lda" / "lda_doc_topics.csv", sep=";",
+                       dtype={"doc_id": str})
+    linhas = _ler_longo(preparada / "lda" / "lda_theta.csv",
+                        ("doc_id", "topico", "peso"))
+    ids = docs["doc_id"].tolist()
+    assert [(d, t) for d, t, _ in linhas] == [
+        (d, str(t)) for d in ids for t in (1, 2, 3)]
+    relido = np.array([float(p) for _, _, p in linhas]).reshape(len(ids), 3)
+    assert all(p == repr(float(p)) for _, _, p in linhas)
+    assert np.array_equal(relido, theta)
+    assert (relido.argmax(axis=1) + 1).tolist() == docs[
+        "topico_dominante"].tolist()
+
+
+def test_main_keeps_the_old_lda_files_and_adds_only_phi_and_theta(
+    preparada: Path, rodar: Callable[..., int],
+    lda_guardada: list[tuple[object, np.ndarray]],
+) -> None:
+    """RN-35 A LDA só ganha o phi e o theta."""
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert: o peso do lda_topics_py.csv segue o components_ sem normalizar
+    lda, _theta = lda_guardada[0]
+    nomes = {p.name for p in (preparada / "lda").iterdir()}
+    topicos = pd.read_csv(preparada / "lda" / "lda_topics_py.csv", sep=";")
+    formas = _formas(preparada)
+    assert nomes == {"_counts.csv", "lda_comparison.json", "lda_doc_topics.csv",
+                     "lda_topics_py.csv", "manifesto_lda.json", "lda_phi.csv",
+                     "lda_theta.csv"}
+    for linha in topicos.itertuples():
+        bruto = lda.components_[linha.topico - 1, formas.index(linha.forma)]
+        assert linha.peso == round(float(bruto), 3)
+
+
+def test_main_phi_and_theta_carry_no_text_and_repeat_byte_for_byte(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 A mesma semente grava o mesmo phi e o mesmo theta."""
+    # Arrange
+    args = ("--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+    rodar(run_lda, *args)
+    lda = preparada / "lda"
+    antes = {n: (lda / n).read_bytes() for n in ("lda_phi.csv", "lda_theta.csv")}
+
+    # Act
+    rodar(run_lda, *args)
+
+    # Assert: só identificador, forma da matriz e número
+    textos = set(pd.read_csv(preparada / "uce_texts.csv", sep=";")["texto"])
+    for nome, conteudo in antes.items():
+        assert (lda / nome).read_bytes() == conteudo
+        assert not any(t in conteudo.decode("utf-8") for t in textos)
+
+
+@pytest.mark.parametrize("colunas", [run_lda.COLUNAS_PHI, run_lda.COLUNAS_THETA])
+def test_gravar_longo_quotes_a_label_with_semicolon_and_quotes(
+    tmp_path: Path, colunas: tuple[str, str, str],
+) -> None:
+    """RN-35 Rótulo com ``;`` e aspas volta inteiro na releitura do CSV."""
+    # Arrange
+    rotulos = ['ent;01', 'fala "a"', "simples"]
+    matriz = np.array([[0.25, 0.5, 0.25], [0.1, 0.2, 0.7], [0.3, 0.3, 0.4]])
+    caminho = tmp_path / "longo.csv"
+
+    # Act
+    run_lda._gravar_longo(caminho, colunas, rotulos, matriz)
+
+    # Assert: o csv.reader com o mesmo separador devolve cada rótulo inteiro
+    with caminho.open(encoding="utf-8", newline="") as arquivo:
+        linhas = list(csv.reader(arquivo, delimiter=";"))
+    assert tuple(linhas[0]) == colunas
+    assert all(len(linha) == 3 for linha in linhas)
+    rotulo, topico = (1, 0) if colunas[0] == "topico" else (0, 1)
+    assert sorted({linha[rotulo] for linha in linhas[1:]}) == sorted(rotulos)
+    for linha in linhas[1:]:
+        i = rotulos.index(linha[rotulo])
+        t = int(linha[topico]) - 1
+        peso = matriz[t, i] if colunas[0] == "topico" else matriz[i, t]
+        assert linha[2] == repr(float(peso))
+    assert caminho.read_bytes().count(b"\r") == 0
