@@ -5823,3 +5823,25 @@ def test_main_wordtree_one_side_keeps_the_txt_and_the_console(
     assert capsys.readouterr().out.endswith(
         f"Árvore de palavras ('sonda', {direcao}) -> {caminho}\n\n"
         f"[sonda] (1)\n  {vizinha} (1)\n")
+
+
+@pytest.mark.parametrize("direcao", ["left", "right"])
+def test_main_wordtree_one_side_without_occurrence_writes_the_root_with_zero(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], direcao: str,
+) -> None:
+    """RN-39 Right e left sem ocorrência gravam a raiz com 0 e saem com 0."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["azul verde"])
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "sonda", direcao)
+
+    # Assert
+    caminho = preparada / "extras" / f"wordtree_sonda_{direcao}.txt"
+    saida = capsys.readouterr()
+    assert code == 0
+    assert caminho.read_text(encoding="utf-8") == "[sonda] (0)"
+    assert "ERRO" not in saida.err
+    assert (preparada / "extras"
+            / f"manifesto_extras_wordtree_sonda_{direcao}.json").exists()
