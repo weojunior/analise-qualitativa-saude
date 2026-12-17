@@ -16,6 +16,10 @@ Mudanças decididas pelo Dr. Wilson em 17/12/2026, depois da v1.0.0. Os números
   - Corpus do estudo com `config_med` (`--top 60`): 1 das 60 formas troca no corte, 53 das 59 arestas ficam, as comunidades passam de 7 para 9 e o Jaccard vai de 0,8154 para 1,0. Só a árvore daria 53 arestas e 8 comunidades. O desempate troca a forma e mais 4 arestas.
   - O peso total da árvore fica igual nos três casos (629, 1451 e 662).
 
+### Alterado sem mudar números
+
+- `CITATION.cff` com a afiliação do autor e as referências de Camargo e Justo (2013) e Reinert (1990), com DOI.
+
 ## [1.0.0] - 2026-12-17
 
 Primeira versão numerada. Reúne os Blocos 0 a 6 da especificação (`docs/SPEC_v1.0.0.md`) e os PRs fora de bloco #70, #71, #73, #74 e #78. A seção "Mudanças de resultado" lista o que altera números ou arquivos que já existiam. A seção "Acrescentado" lista o que é novo e não altera nenhuma saída existente. Os números citados são do `corpus_synth` e do corpus do estudo da CSP, e nenhum texto de corpus consta neste arquivo.
