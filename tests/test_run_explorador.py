@@ -156,7 +156,7 @@ def test_main_html_sem_rede_nem_busca_externa(
     # Assert
     html = _html(pasta)
     for proibido in ("http://", "https://", "fetch", "XMLHttpRequest", "import(",
-                     "<link", " src=", "—"):
+                     "<link", " src=", "\u2014"):
         assert proibido not in html
 
 
