@@ -602,8 +602,7 @@ def test_nomes_de_arquivo_avoids_collision_with_an_existing_suffix() -> None:
     assert nomes == {"a_b_2": "a_b_2", "a/b": "a_b", "a b": "a_b_3"}
 
 
-@pytest.mark.parametrize("variavel", ["n", "rotulo", "proporcao", "valor",
-                                      "variavel"])
+@pytest.mark.parametrize("variavel", ["n", "proporcao", "valor", "variavel"])
 def test_main_variable_named_like_a_support_column_runs(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path, variavel: str,
 ) -> None:
@@ -621,6 +620,69 @@ def test_main_variable_named_like_a_support_column_runs(
     assert code == 0
     assert list(por.columns) == COLUNAS_POR_VARIAVEL
     assert set(por["variavel"]) == {variavel}
+    assert list(por["valor"].drop_duplicates()) == ["ALI", "FAM", "SIN"]
+    assert por["n"].astype(int).sum() == len(DOCUMENTOS)
+    assert por.groupby("valor")["n"].apply(
+        lambda n: n.astype(int).sum()).tolist() == [4, 4, 4]
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+@pytest.mark.parametrize(
+    "variavel", ["rotulo", "score", "n_pos", "n_neg", "doc_id", "uci_id"])
+def test_main_variable_named_like_a_computed_column_gets_no_chart(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], variavel: str, nivel: str,
+) -> None:
+    """N2 variável com nome de coluna calculada fica sem gráfico, com aviso."""
+    # Arrange: a variável do usuário e uma variável comum
+    _apontar_corpus(preparada, tmp_path, metadata=_metadata({
+        variavel: lambda i, nome: f"g{i % 2}",
+        "tema": lambda i, nome: nome[:3],
+    }))
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
+
+    # Assert
+    pasta = preparada / "sentiment"
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert not list(pasta.glob(f"sentiment_{nivel}_por_{variavel}*"))
+    assert (pasta / f"sentiment_{nivel}_por_tema.csv").is_file()
+    assert run_sentiment.AVISO_COLUNA_CALCULADA.format(variavel=variavel) in saida
+
+
+def test_nomes_de_arquivo_treats_names_differing_only_in_case_as_a_collision(
+) -> None:
+    """N1 o sistema de arquivos do macOS não diferencia caixa."""
+    # Act
+    nomes = run_sentiment.nomes_de_arquivo(["Sexo", "sexo", "SEXO_2"])
+
+    # Assert
+    assert nomes == {"Sexo": "Sexo", "sexo": "sexo_3", "SEXO_2": "SEXO_2"}
+
+
+def test_main_variables_differing_only_in_case_write_two_files(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """N1 Sexo e sexo gravam dois CSV, cada um com o seu nome original."""
+    # Arrange
+    _apontar_corpus(preparada, tmp_path, metadata=_metadata({
+        "Sexo": lambda i, nome: nome[:3],
+        "sexo": lambda i, nome: "x" if i % 2 else "y",
+    }))
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada))
+
+    # Assert
+    pasta = preparada / "sentiment"
+    primeiro = pd.read_csv(pasta / "sentiment_uci_por_Sexo.csv", sep=";", dtype=str)
+    segundo = pd.read_csv(pasta / "sentiment_uci_por_sexo_2.csv", sep=";",
+                          dtype=str)
+    assert code == 0
+    assert set(primeiro["variavel"]) == {"Sexo"}
+    assert set(segundo["variavel"]) == {"sexo"}
 
 
 def test_main_identifier_variable_gets_no_chart_nor_csv_and_a_warning(
