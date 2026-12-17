@@ -237,5 +237,18 @@ safetensors (Apache License 2.0) e truststore (MIT) são instaladas pelo
 usuário a partir do requirements_embeddings.txt e não são redistribuídas
 aqui.
 
+Janela deslizante de termos
+O run_janela.py e o labiialex_pipeline/janela.py reescrevem a ideia de
+src/analysis/rolling_window.py do labiia_lex 1.20.1 (Prof. Rafael Cardoso
+Sampaio e equipe, GNU GPL v3), que o próprio arquivo declara inspirada no
+Rolling Window Analysis do Lexos, sem código do Lexos: uma janela de
+tamanho fixo anda com passo fixo e conta termos em cada posição, com
+contagem, proporção e presença. O código não é copiado: a unidade em lemas
+ativos, o casamento pelo lema do dicionário sem tirar o acento, as janelas
+por UCI como padrão (o modo global repete o corpus concatenado do 1.20.1),
+a janela única da unidade menor que a janela, a cauda contada e avisada, o
+par inicio e fim no lugar do centro e o formato das saídas são próprios, e a
+suavização do diálogo do 1.20.1 fica fora.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

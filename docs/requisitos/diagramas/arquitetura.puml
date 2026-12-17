@@ -28,6 +28,7 @@ package "Etapas run_*.py" {
   [run_saturation.py\nRN-13\nfora do run_all] as sat
   [run_embeddings.py\nRN-41, RIA-01\nfora do run_all, sem rede] as emb
   [baixar_modelo_embeddings.py\nRIA-01\núnico passo com rede] as baixar
+  [run_janela.py\nRN-42\nfora do run_all] as jan
 }
 
 package "labiialex_pipeline/ (Python 3.12, P-01)" {
@@ -66,6 +67,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [nuvem_classes.py\nRN-38\nfora do run_all] as nuvem
   [embeddings.py\nRN-41\nfora do run_all] as embpy
   [modelo_embeddings.py\nRN-41, RIA-01] as modelopy
+  [janela.py\nRN-42\nfora do run_all] as janpy
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
@@ -77,6 +79,7 @@ package "Referência R (r/, P-02). CI: R 4.4.3 (fixada) e R release (atual)" {
   [lda_reference.R\nlda_ktuning.R] as rlda
   [emotions_reference.R\nsyuzhet 1.0.7 (P-02)\nexporta o léxico NRC] as remo
   [embeddings_kmeans_reference.R\nR base, RN-41, RNF-03] as rkmeans
+  [janela_reference.R\nR base, RN-42, RNF-03] as rjanela
 }
 
 package "Saídas (--out, fora do Git, RN-10)" {
@@ -167,6 +170,9 @@ embpy ..> rkmeans
 baixar --> modelopy
 baixar ..> modeloemb
 modeloemb ..> modelopy
+jan --> janpy
+jan --> corp
+janpy ..> rjanela
 outras --> remo
 emo --> tok
 
@@ -179,6 +185,7 @@ lda --> saidas
 outras --> saidas
 sat --> saidas
 emb --> saidas
+jan --> saidas
 saidas --> relatorio
 
 runall --> manif
@@ -191,6 +198,7 @@ lda --> manif
 outras --> manif
 sat --> manif
 emb --> manif
+jan --> manif
 manif --> manifestos
 checagem --> manif
 manifestos --> relatorio

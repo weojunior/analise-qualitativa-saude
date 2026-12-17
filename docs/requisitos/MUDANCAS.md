@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.34, 2026-12-17
+Origem: especificação 1.0.0, seção 4, Bloco 6: janela deslizante. Brief B6-3, decisões D1 a D8 (D3 do Dr. Wilson em 16/12/2026), e relatório do conferente do R do B6-3.
+Criados: RN-42 (janela deslizante de termos, `run_janela.py`). Alterados: RNF-08 (erros da janela deslizante). Substituídos: nenhum.
+Impacto: nenhum. O `run_all.py` não chama a etapa nova, que só grava na pasta `janela` quando pedida, e as saídas do `corpus_synth` ficam iguais às da base `5553acb` (107 arquivos, manifestos inclusive, fora `data` e `commit`). O manifesto ganha a etapa `janela`, o `errors.py` ganha o `JanelaError`, e o diagrama de arquitetura ganha o `run_janela.py`, o `janela.py` e a referência do R.
+
 ## v1.33, 2026-12-17
 Origem: especificação 1.0.0, seção 4, Bloco 6: tópicos por embeddings. Brief B6-1, decisões D1 a D11, e relatório de segurança do B6-1.
 Criados: RN-41 (tópicos por embeddings, `run_embeddings.py`), RIA-01 (modelo `paraphrase-multilingual-MiniLM-L12-v2`, primeiro uso de IA do pipeline, com o limiar pendente do Dr. Wilson). Alterados: RNF-08 (erros dos tópicos por embeddings e do download do modelo). Substituídos: nenhum.

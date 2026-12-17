@@ -60,6 +60,7 @@ PASTA_DA_ETAPA: dict[str, str] = {
     "saturation": "saturation",
     "sentiment": "sentiment",
     "embeddings": "embeddings",
+    "janela": "janela",
 }
 
 #: Nomes dos arquivos da saída que alimentam o manifesto.

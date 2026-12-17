@@ -1,4 +1,4 @@
-# Requisitos: RNF-06, RNF-07, RN-41
+# Requisitos: RNF-06, RNF-07, RN-41, RN-42
 """Testes do manifesto da rodada (labiialex_pipeline/manifesto.py).
 
 O manifesto registra, sem caminho absoluto e sem texto do corpus, o que a
@@ -646,6 +646,7 @@ def test_registrar_etapa_repetida_grava_o_mesmo_arquivo(tmp_path: Path) -> None:
         ("extras", "wordcloud", "extras/manifesto_extras_wordcloud.json"),
         ("kwic", "comida", "kwic/manifesto_kwic_comida.json"),
         ("embeddings", None, "embeddings/manifesto_embeddings.json"),
+        ("janela", None, "janela/manifesto_janela.json"),
     ],
 )
 def test_registrar_etapa_usa_o_nome_e_a_pasta_de_cada_etapa(
