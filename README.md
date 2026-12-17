@@ -262,8 +262,13 @@ Os códigos seguem a ordem dos nomes. Por isso, se o corpus ganha ou perde um
 arquivo depois da preparação, os códigos dos seguintes mudam, e a chave e a
 matriz da preparação deixam de valer para o corpus relido. Nesse caso a etapa
 que relê o corpus para com "ERRO" e código 2, antes de gravar resultado, e pede
-para refazer a preparação com uma chave nova. Arquivo só editado mantém os
-códigos e gera apenas o aviso de corpus mudado, que cita o código. A troca de um
+para refazer a preparação com uma chave nova. Arquivo só editado mantém o
+código do arquivo e gera apenas o aviso de corpus mudado, que cita o código.
+Mas, dentro de um .zip, membro novo ou removido desloca os códigos dos membros
+(`_01`, `_02`...), e numa planilha linha inserida ou removida desloca os
+códigos das linhas (`_lin0001`...). Nesses casos a etapa não para, porque o
+arquivo de topo só aparece como alterado, e a chave deixa de valer para esses
+códigos internos. Refaça a preparação. A troca de um
 arquivo por outro na mesma posição da ordem não muda nenhum código e não é
 distinguível de uma edição, então só gera o aviso. Refaça a preparação sempre
 que esse aviso aparecer numa rodada pseudonimizada.
