@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
@@ -1051,3 +1052,32 @@ def test_etapa_pseudonimizada_para_quando_o_corpus_ganha_arquivo(
     assert "AAA_novo" not in erro
     novos = {p for p in saida.rglob("*")} - antes
     assert not [p for p in novos if p.is_file()]
+
+
+def test_run_prepare_sem_permissao_na_pasta_da_chave_sai_com_erro_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-45 RNF-08 OSError ao gravar a chave sai com ERRO, sem o caminho."""
+    # Arrange
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("como root, a permissão da pasta não impede a gravação")
+    trancada = tmp_path / "trancada"
+    trancada.mkdir()
+    trancada.chmod(0o555)
+    chave = trancada / "segredo_chave.csv"
+
+    # Act
+    try:
+        saida = _rodar(
+            tmp_path, monkeypatch, "--pseudonimizar", "--chave", str(chave),
+            codigo_esperado=2,
+        )
+    finally:
+        trancada.chmod(0o755)
+
+    # Assert
+    capturado = capsys.readouterr()
+    assert capturado.err.startswith("ERRO: ")
+    assert "segredo_chave" not in capturado.err + capturado.out
+    assert not (saida / "prepared.json").exists()

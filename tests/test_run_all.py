@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import shutil
 import sys
 import zipfile
@@ -934,3 +935,47 @@ def test_run_all_pseudonimizado_nao_grava_nome_de_arquivo_do_corpus(
     meta = (saida / "uce_meta.csv").read_text(encoding="utf-8")
     assert "E10_lin0002" in meta and "E09_02" in meta
     assert code == 0, sorted(a.name for a in (saida / "logs").iterdir())
+
+
+def test_run_all_with_unwritable_key_stops_without_the_key_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-45 RNF-08 Chave que não pode ser gravada: ERRO e código 2 na
+    preparação, sem traceback e sem o caminho da chave no console nem em logs/."""
+    # Arrange
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("como root, a permissão da pasta não impede a gravação")
+    corpus = tmp_path / "corpus"
+    shutil.copytree(CORPUS_SYNTH, corpus)
+    dicionario = tmp_path / "dicionario"
+    dicionario.mkdir()
+    for nome in ("lexique_pt.txt", "key.cfg"):
+        shutil.copy(FIXTURE_LEMA / nome, dicionario / nome)
+    monkeypatch.setenv("LABIIALEX_DICT", str(dicionario))
+    trancada = tmp_path / "trancada"
+    trancada.mkdir()
+    trancada.chmod(0o555)
+    chave = trancada / "segredo_chave.csv"
+    saida = tmp_path / "saida"
+    monkeypatch.setattr(sys, "argv", [
+        "run_all.py", "--corpus", str(corpus), "--out", str(saida),
+        "--sem-checagem", "--pseudonimizar", "--chave", str(chave),
+    ])
+
+    # Act
+    try:
+        code = run_all.main()
+    finally:
+        trancada.chmod(0o755)
+
+    # Assert
+    console = capsys.readouterr()
+    log = (saida / "logs" / "preparacao.log").read_text(encoding="utf-8")
+    assert code == 1
+    assert "ERRO: " in log
+    assert "Traceback" not in log
+    for texto in (log, console.out, console.err):
+        assert "segredo_chave" not in texto
+        assert "trancada" not in texto
+    assert not chave.exists()

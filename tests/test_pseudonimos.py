@@ -6,6 +6,7 @@ A tabela é função pura dos nomes. Os testes de chave gravam só em ``tmp_path
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -328,3 +329,30 @@ def test_conferir_chave_recusa_saida_ainda_inexistente_com_a_caixa_trocada(
         pseudonimos.conferir_caminho_da_chave(
             chave, pseudonimizar=True, saida=saida, corpus=corpus,
         )
+
+
+def _pasta_trancada(tmp_path: Path) -> Path:
+    """Pasta sem permissão de escrita, para a chave não poder ser gravada."""
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("como root, a permissão da pasta não impede a gravação")
+    pasta = tmp_path / "trancada"
+    pasta.mkdir()
+    pasta.chmod(0o555)
+    return pasta
+
+
+def test_gravar_chave_sem_permissao_levanta_erro_sem_o_caminho(
+    tmp_path: Path,
+) -> None:
+    """RN-45 RNF-08 Falha de gravação vira erro do pipeline, sem o caminho."""
+    # Arrange
+    chave = _pasta_trancada(tmp_path) / "segredo_chave.csv"
+
+    # Act / Assert
+    try:
+        with pytest.raises(PseudonimizacaoError, match="--chave") as erro:
+            pseudonimos.gravar_chave(chave, LINHAS)
+        assert "segredo_chave" not in str(erro.value)
+        assert "trancada" not in str(erro.value)
+    finally:
+        chave.parent.chmod(0o755)

@@ -92,6 +92,10 @@ MSG_CHAVE_NO_GIT = (
     "--chave não pode ficar dentro de um repositório Git ({pasta}), porque a "
     "tabela identifica os participantes. Grave a chave fora do repositório."
 )
+MSG_CHAVE_NAO_GRAVADA = (
+    "Não foi possível gravar a chave no caminho dado em --chave: {motivo}. "
+    "Confira a permissão de escrita e o espaço da pasta."
+)
 MSG_CHAVE_DIFERENTE = (
     "Já existe no caminho dado em --chave uma chave com outro conteúdo, talvez "
     "de outro estudo ou de outro corpus. Ela não foi sobrescrita. Escolha outro "
@@ -329,14 +333,23 @@ def gravar_chave(caminho: str | Path, linhas: Iterable[tuple[str, str, str]]) ->
         está.
 
     Raises:
-        PseudonimizacaoError: se já existe chave com outro conteúdo.
+        PseudonimizacaoError: se já existe chave com outro conteúdo, ou se a
+            chave não pode ser lida ou gravada. A mensagem não traz o caminho,
+            porque o console da preparação vai para ``logs/`` no ``run_all``.
     """
     destino = Path(caminho)
     dados = montar_texto_da_chave(linhas).encode(CODIFICACAO)
-    if destino.exists():
-        if destino.read_bytes() != dados:
-            raise PseudonimizacaoError(MSG_CHAVE_DIFERENTE)
-        return destino
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    destino.write_bytes(dados)
+    try:
+        if destino.exists():
+            if destino.read_bytes() != dados:
+                raise PseudonimizacaoError(MSG_CHAVE_DIFERENTE)
+            return destino
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_bytes(dados)
+    except OSError as erro:
+        # strerror, e não str(erro), e sem encadear: a causa traz o caminho
+        motivo = erro.strerror or type(erro).__name__
+        raise PseudonimizacaoError(
+            MSG_CHAVE_NAO_GRAVADA.format(motivo=motivo)
+        ) from None
     return destino
