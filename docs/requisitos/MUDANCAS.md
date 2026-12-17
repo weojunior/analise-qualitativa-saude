@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.36, 2026-12-17
+Origem: especificação 1.0.0, seção 4, Bloco 6: caderno Jupyter passo a passo, pedido do Dr. Wilson de 15/12/2026. Brief B6-4, decisões D1 a D8.
+Criados: RN-44 (caderno `notebooks/analise_passo_a_passo.ipynb` com os passos do `run_all.py`). Alterados: nenhum. Substituídos: nenhum.
+Impacto: nenhum. O `run_all.py` passa a montar a lista de passos em `passos_do_estudo` e separa o parser, a checagem e a abertura da saída em funções, sem mudar padrão, argumento ou ordem, e as saídas do `corpus_synth` ficam iguais às da base `62a9db8` (manifestos inclusive, fora `data` e `commit`). O diagrama de arquitetura ganha o caderno. Na revisão 1, o RN-44 passa a citar a trava do corpus que não é o synth com o caderno dentro do repositório, o `*.ipynb` do `.gitignore`, o `PipelineError` do caderno e do manifesto não gravado, o KWIC repetido e a conferência do sucesso das etapas no teste de execução.
+
 ## v1.35, 2026-12-17
 Origem: especificação 1.0.0, seção 4, Bloco 6: explorador interativo em HTML local estático. Brief B6-2, decisões D1 a D7.
 Criados: RN-43 (explorador em HTML, `run_explorador.py`). Alterados: RNF-08 (erros do explorador). Substituídos: nenhum.

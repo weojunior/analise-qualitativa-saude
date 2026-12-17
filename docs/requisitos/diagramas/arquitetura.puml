@@ -15,6 +15,7 @@ package "Entradas (fora do Git, exceto o corpus sintético)" {
 package "Orquestração" {
   [run_all.py\nRNF-02\nchecagem antes do corpus] as runall
   [run_doctor.py\nRNF-05] as rundoctor
+  [notebooks/analise_passo_a_passo.ipynb\nRN-44\nos passos do run_all, uma célula cada] as caderno
 }
 
 package "Etapas run_*.py" {
@@ -95,6 +96,7 @@ corpus --> prep
 config --> prep
 dicts --> prep
 runall --> rundoctor
+caderno --> runall : passos_do_estudo, run_step
 runall --> prep
 runall --> chd
 runall --> afcspec

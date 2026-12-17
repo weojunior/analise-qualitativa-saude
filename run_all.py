@@ -215,7 +215,29 @@ def run_preflight(
     return not blocked and not parity.blocks, record
 
 
-def main() -> int:
+#: Passo que, se falha, encerra a rodada sem as etapas seguintes.
+PASSO_PREPARACAO = "preparacao"
+#: Último passo: o relatório HTML que junta as saídas.
+PASSO_RELATORIO = "relatorio"
+#: Complementares do run_extras.py, na ordem do run_all: passo, --what e extras.
+PASSOS_EXTRAS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("wordcloud", "wordcloud", ()),
+    ("ngrams", "ngrams", ("--n", "2")),
+    ("ngrams3", "ngrams", ("--n", "3")),
+    ("heatmap", "heatmap", ()),
+    ("yake", "yake", ("--n", "3")),
+)
+
+
+def criar_parser() -> argparse.ArgumentParser:
+    """Monta o parser da linha de comando do run_all.
+
+    O caderno ``notebooks/analise_passo_a_passo.ipynb`` usa o mesmo parser,
+    para que os argumentos, com os padrões, sejam os do run_all.
+
+    Returns:
+        O parser, com as opções e os padrões do run_all.
+    """
     p = argparse.ArgumentParser(description="Pipeline completo + relatório")
     p.add_argument("--corpus", required=True)
     p.add_argument("--out", required=True)
@@ -243,34 +265,26 @@ def main() -> int:
     p.add_argument("--sem-checagem", action="store_true",
                    help="pula a checagem do ambiente (diagnóstico e paridade com o "
                         "R). O registro diz que ela foi pulada")
-    args = p.parse_args()
+    return p
 
-    preflight = run_doctor.load_preflight()
-    if args.sem_checagem:
-        print(f"\n=== {CHECK_TITLE}: pulada (--sem-checagem) ===", flush=True)
-        record = preflight.build_skipped_record(
-            datetime.now().astimezone(), platform.python_version(),
-        )
-    else:
-        config_files = {
-            option: getattr(args, option)
-            for option, _ in run_doctor.CONFIG_FILE_OPTIONS
-            if getattr(args, option)
-        }
-        ok, record = run_preflight(
-            args.corpus, args.out, run_doctor.load_doctor(), preflight,
-            config_files,
-        )
-        if not ok:
-            return 1
 
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    logs = out / "logs"
-    logs.mkdir(exist_ok=True)
-    print(f"{INDENT}Registro: {preflight.write_record(out, record)}")
+def passos_do_estudo(
+    args: argparse.Namespace, saida: str,
+) -> list[tuple[str, str, list[str]]]:
+    """Lista os passos do estudo, na ordem em que o run_all os roda.
 
-    prep_args = ["--corpus", args.corpus, "--out", args.out, "--lang", args.lang,
+    Função pura: não roda nada e não toca o disco. O run_all e o caderno
+    passo a passo rodam cada passo com ``run_step``.
+
+    Args:
+        args: argumentos do run_all, já com os padrões.
+        saida: pasta de saída, repassada a cada etapa como foi escrita.
+
+    Returns:
+        Um item por passo: o nome (o do log e do manifesto da rodada), o
+        script e os argumentos da linha de comando.
+    """
+    prep_args = ["--corpus", args.corpus, "--out", saida, "--lang", args.lang,
                  "--uce-size", str(args.uce_size), "--min-freq", str(args.min_freq)]
     for flag, val in (("--text-column", args.text_column),
                       ("--stopwords", args.stopwords), ("--synonyms", args.synonyms),
@@ -279,39 +293,95 @@ def main() -> int:
         if val:
             prep_args += [flag, val]
 
-    results: dict[str, bool] = {}
-    results["preparacao"] = run_step("preparacao", "run_prepare.py", prep_args, logs)
-    if not results["preparacao"]:
-        print("\nPreparação falhou; abortando.")
-        gravar_manifesto_da_rodada(args, out, results, record)
+    passos: list[tuple[str, str, list[str]]] = [
+        (PASSO_PREPARACAO, "run_prepare.py", prep_args),
+        ("chd", "run_chd.py",
+         ["--prepared", saida, "--n-classes", str(args.n_classes),
+          "--selecao", args.selecao, "--stability"]),
+        ("afc_especificidades", "run_afc_spec.py", ["--prepared", saida]),
+        ("similitude", "run_simi.py",
+         ["--prepared", saida, "--index", "cooccurrence", "--top", str(args.top),
+          "--layout", "fa2"]),
+        ("lda", "run_lda.py",
+         ["--prepared", saida, "--k", str(args.k), "--level", "uce",
+          "--stability", "--ktuning"]),
+        ("labbe", "run_labbe.py", ["--prepared", saida]),
+        ("emocoes", "run_emotions.py", ["--prepared", saida]),
+    ]
+    for passo, what, extra in PASSOS_EXTRAS:
+        passos.append((f"extras_{passo}", "run_extras.py",
+                       ["--prepared", saida, "--what", what, *extra]))
+    for term in [t.strip() for t in args.kwic.split(",") if t.strip()]:
+        passos.append((f"{PREFIXO_KWIC}{term}", "run_kwic.py",
+                       ["--prepared", saida, "--query", term]))
+    passos.append((PASSO_RELATORIO, "report.py", ["--prepared", saida]))
+    return passos
+
+
+def checar_ambiente(args: argparse.Namespace) -> tuple[bool, dict[str, Any]]:
+    """Faz a checagem do ambiente, ou registra que ela foi pulada.
+
+    Args:
+        args: argumentos do run_all. Com ``sem_checagem``, a checagem não roda.
+
+    Returns:
+        Se o estudo pode começar e o registro da checagem.
+    """
+    preflight = run_doctor.load_preflight()
+    if args.sem_checagem:
+        print(f"\n=== {CHECK_TITLE}: pulada (--sem-checagem) ===", flush=True)
+        record = preflight.build_skipped_record(
+            datetime.now().astimezone(), platform.python_version(),
+        )
+        return True, record
+    config_files = {
+        option: getattr(args, option)
+        for option, _ in run_doctor.CONFIG_FILE_OPTIONS
+        if getattr(args, option)
+    }
+    return run_preflight(
+        args.corpus, args.out, run_doctor.load_doctor(), preflight, config_files,
+    )
+
+
+def preparar_saida(args: argparse.Namespace, record: dict[str, Any]) -> Path:
+    """Cria a pasta de saída e a de logs e grava o registro da checagem.
+
+    Args:
+        args: argumentos do run_all.
+        record: registro da checagem do ambiente.
+
+    Returns:
+        A pasta dos logs das etapas.
+    """
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    logs = out / "logs"
+    logs.mkdir(exist_ok=True)
+    preflight = run_doctor.load_preflight()
+    print(f"{INDENT}Registro: {preflight.write_record(out, record)}")
+    return logs
+
+
+def main() -> int:
+    args = criar_parser().parse_args()
+
+    ok, record = checar_ambiente(args)
+    if not ok:
         return 1
 
-    results["chd"] = run_step("chd", "run_chd.py",
-        ["--prepared", args.out, "--n-classes", str(args.n_classes),
-         "--selecao", args.selecao, "--stability"], logs)
-    results["afc_especificidades"] = run_step("afc_especificidades", "run_afc_spec.py",
-        ["--prepared", args.out], logs)
-    results["similitude"] = run_step("similitude", "run_simi.py",
-        ["--prepared", args.out, "--index", "cooccurrence", "--top", str(args.top),
-         "--layout", "fa2"], logs)
-    results["lda"] = run_step("lda", "run_lda.py",
-        ["--prepared", args.out, "--k", str(args.k), "--level", "uce",
-         "--stability", "--ktuning"], logs)
-    results["labbe"] = run_step("labbe", "run_labbe.py", ["--prepared", args.out], logs)
-    results["emocoes"] = run_step("emocoes", "run_emotions.py", ["--prepared", args.out], logs)
+    out = Path(args.out)
+    logs = preparar_saida(args, record)
 
-    for what, extra in (("wordcloud", []), ("ngrams", ["--n", "2"]),
-                        ("ngrams3", ["--n", "3"]), ("heatmap", []), ("yake", ["--n", "3"])):
-        base_what = "ngrams" if what == "ngrams3" else what
-        results[f"extras_{what}"] = run_step(f"extras_{what}", "run_extras.py",
-            ["--prepared", args.out, "--what", base_what, *extra], logs)
-
-    for term in [t.strip() for t in args.kwic.split(",") if t.strip()]:
-        results[f"kwic_{term}"] = run_step(f"kwic_{term}", "run_kwic.py",
-            ["--prepared", args.out, "--query", term], logs)
-
-    print("\n=== relatorio ===")
-    results["relatorio"] = run_step("relatorio", "report.py", ["--prepared", args.out], logs)
+    results: dict[str, bool] = {}
+    for name, script, script_args in passos_do_estudo(args, args.out):
+        if name == PASSO_RELATORIO:
+            print(f"\n=== {PASSO_RELATORIO} ===")
+        results[name] = run_step(name, script, script_args, logs)
+        if name == PASSO_PREPARACAO and not results[name]:
+            print("\nPreparação falhou; abortando.")
+            gravar_manifesto_da_rodada(args, out, results, record)
+            return 1
 
     ok = sum(1 for v in results.values() if v)
     print(f"\nConcluído: {ok}/{len(results)} etapas com sucesso.")

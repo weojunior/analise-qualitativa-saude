@@ -460,6 +460,18 @@ começo ou no fim de todos os documentos, um lado fica vazio, com 0 ramos e
 um aviso no console, e a árvore do outro lado basta. Detalhes no README,
 seção "Árvore de palavras dos dois lados (Parte 9)".
 
+### Opção C: caderno Jupyter (uma etapa por célula)
+
+O `notebooks/analise_passo_a_passo.ipynb` roda as mesmas etapas da opção A,
+na mesma ordem e com os mesmos argumentos, uma por célula. Serve para ler o
+resultado de cada etapa antes de rodar a seguinte. As análises fora do
+comando único (sentimento, saturação, janela deslizante, explorador, tópicos
+por embeddings e as demais do `run_extras.py`) ficam no fim, desligadas.
+
+Com corpus real, copie antes o caderno para fora do repositório, porque o
+Jupyter grava as saídas das células no arquivo. Instalação, parâmetros e
+ressalvas no README, seção "Caderno passo a passo".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância
