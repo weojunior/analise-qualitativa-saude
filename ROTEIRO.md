@@ -756,6 +756,26 @@ rede, e na mesma máquina duas rodadas dão o mesmo resultado. Em outra
 máquina, uma UCE na fronteira entre dois tópicos pode mudar de tópico.
 Detalhes no README, seção "Tópicos por embeddings (Parte 9)".
 
+A janela deslizante de termos também fica fora do comando único. Ela mostra
+onde, ao longo de cada entrevista, os termos escolhidos aparecem mais: uma
+janela de tamanho fixo anda pelos lemas ativos e conta cada termo. O
+tamanho e o passo, em lemas ativos, são obrigatórios, porque são escolha de
+método:
+
+```
+$PY run_janela.py --prepared output/ESTUDO --termos comida,enjoo \
+    --tamanho 50 --passo 10
+```
+
+Por padrão cada UCI tem as suas janelas, e nenhuma janela mistura duas
+entrevistas. O `--modo global` junta o corpus na ordem dos arquivos, como o
+labiia_lex 1.20.1, mas essa ordem não é uma ordem no tempo, e a janela que
+atravessa a fronteira mistura falantes. Saem, na pasta `janela/`, o CSV com
+a contagem, a proporção e a presença de cada termo em cada janela, o JSON
+com os lemas de cada UCI e os que ficaram fora (a cauda) e a figura. O
+termo casa pelo lema do dicionário, com acento: `saude` não encontra
+`saúde`. Detalhes no README, seção "Janela deslizante de termos (Parte 9)".
+
 ## Boas práticas e limitações
 
 - Triangulação: confie mais nos achados que aparecem em vários métodos

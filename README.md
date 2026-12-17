@@ -280,6 +280,11 @@ $PY run_extras.py --prepared output/MEU --what wordtree --query criança \
 # Parte 9 fora do run_all e em ambiente separado: tópicos por embeddings das
 # UCEs, com o modelo baixado antes (ver "Tópicos por embeddings (Parte 9)")
 ./.venv-embeddings/bin/python run_embeddings.py --prepared output/MEU --k 4
+
+# Parte 9 fora do run_all: frequência de termos numa janela que anda pelos
+# lemas ativos, por UCI (ver "Janela deslizante de termos (Parte 9)")
+$PY run_janela.py --prepared output/MEU --termos comida,enjoo \
+    --tamanho 50 --passo 10
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -2808,6 +2813,116 @@ Mac, com `AQS_MODELO_EMBEDDINGS` apontando a pasta do modelo, e no CI fica
 pulado. No `corpus_synth`, com `--k 3`, os três tópicos repetem os três
 assuntos do corpus (Rand ajustado 1), com 24, 24 e 23 UCEs.
 
+## Janela deslizante de termos (Parte 9)
+
+O `run_janela.py` mostra como a frequência de até 6 termos muda ao longo do
+corpus: uma janela de tamanho fixo anda com passo fixo pela sequência de
+lemas ativos e, em cada posição, conta quantas vezes cada termo aparece. O
+IRaMuTeQ 0.8a7 não tem esta análise. A ideia (Rolling Window) vem do
+`src/analysis/rolling_window.py` do labiia_lex 1.20.1, que a declara
+inspirada no Rolling Window Analysis do Lexos. A ideia é reescrita sem copiar
+código, e a definição abaixo é própria do projeto (RN-42). O `run_all.py` não
+chama a janela, e o `report.html` não a mostra.
+
+```bash
+$PY run_janela.py --prepared output/MEU --termos comida,enjoo \
+    --tamanho 50 --passo 10
+$PY run_janela.py --prepared output/MEU --termos comida,enjoo \
+    --tamanho 50 --passo 10 --modo global
+```
+
+| Opção | Efeito |
+| --- | --- |
+| `--prepared` | Pasta gravada pelo `run_prepare.py`. A etapa relê o dicionário e o corpus de origem, como o KWIC e os conceitos. |
+| `--termos` | De 1 a 6 termos separados por vírgula, obrigatório. |
+| `--tamanho` | Tamanho da janela, em lemas ativos, obrigatório e sem padrão. |
+| `--passo` | Quantos lemas a janela anda de uma posição para a próxima, obrigatório, de 1 até o tamanho. |
+| `--modo` | `por_uci` (padrão): cada UCI tem as suas janelas, e nenhuma atravessa a fronteira entre UCIs. `global`: o corpus concatenado na ordem dos documentos, como no 1.20.1. |
+
+O tamanho e o passo não têm padrão porque são escolha de método do
+pesquisador. Em lemas ativos a janela cobre mais texto que a mesma janela em
+palavras de superfície, porque as palavras vazias e as formas suplementares
+não ocupam posição. Para escolher, olhe o número de lemas de cada UCI no
+`janela_termos.json` de uma primeira rodada.
+
+### Regra
+
+- A sequência de cada UCI é a dos lemas ativos de todas as suas UCEs, na
+  ordem do texto, com o estado do lema da preparação, a mesma que alimenta a
+  matriz. Todo lema ativo ocupa uma posição.
+- Cada termo vira a forma pelo caminho do KWIC: forma de busca (NFKC,
+  minúsculas e expressão fundida), depois lema do dicionário e sinônimo do
+  estudo. Assim `Comidas` cai em `comida`. O casamento com a sequência é pelo
+  lema exato, com acento: `saude` não casa com `saúde`. Termo cuja forma não
+  está entre os lemas ativos do corpus dá `>>> AVISO` e fica fora. Termo que
+  repete a forma de outro entra uma vez, com `>>> AVISO`. Sem nenhum termo
+  entre os lemas ativos, a etapa para com "ERRO: ..." e código 2.
+- Posições e janelas contam a partir de 1. A janela k cobre de
+  `inicio = 1 + (k - 1) x passo` até `fim = inicio + tamanho - 1`, inclusive.
+  Só entram janelas inteiras: a última termina no máximo no último lema. Os
+  lemas depois dela (a cauda) não entram em nenhuma janela, são contados no
+  JSON e dão `>>> AVISO`.
+- Unidade com menos lemas que o tamanho vira uma janela única, de 1 até o
+  número de lemas dela, com `>>> AVISO` e contagem no JSON (como nos
+  conceitos). UCI sem lema ativo não tem janela.
+- `contagem` é o número de posições da janela com o lema do termo,
+  `proporcao` é a contagem dividida pelo número de lemas da janela
+  (`fim - inicio + 1`), e `presenca` é 1 quando a contagem passa de 0. Não há
+  suavização.
+- No modo `global`, o `uci_id` da janela lista as UCIs que ela toca, na
+  ordem do corpus, separadas por `|`, e o console diz quantas janelas
+  atravessam a fronteira. A ordem dos documentos é a da pasta do corpus, não
+  uma ordem no tempo, e a janela que atravessa mistura falas de documentos
+  diferentes. Por isso o padrão é `por_uci` (decisão do Dr. Wilson de
+  16/12/2026), e os resultados de um modo não valem para o outro.
+
+### Diferenças para o labiia_lex 1.20.1
+
+- Fronteira: o 1.20.1 só tem o corpus concatenado. Aqui o padrão é por UCI,
+  e o `--modo global` reproduz o 1.20.1.
+- Unidade: o 1.20.1 conta palavras de superfície, com as palavras vazias.
+  Aqui a unidade é o lema ativo.
+- Acento: o 1.20.1 tira o acento do texto e do termo, e `saúde` e `saude`
+  coincidem. Aqui o casamento é pelo lema do dicionário, com acento, e o
+  termo digitado sem o acento do lema fica fora, com aviso.
+- Tamanho e passo: o 1.20.1 usa 100 e 10 por padrão. Aqui os dois são
+  obrigatórios.
+- Cauda: o 1.20.1 descarta os lemas que não completam uma janela sem
+  avisar. Aqui a cauda é contada e avisada.
+- Janela maior que a unidade: o 1.20.1 reduz a janela ao tamanho do corpus
+  inteiro. Aqui a regra vale por unidade (janela única).
+- Posição: o 1.20.1 guarda o centro da janela. Aqui o par `inicio` e `fim`.
+- Suavização: o diálogo do 1.20.1 suaviza a curva com bordas preenchidas por
+  zero, o que abaixa as pontas. Aqui não há suavização.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `janela/janela_termos.csv` | `uci_id;janela;inicio;fim;termo;contagem;proporcao;presenca`, uma linha por janela e termo, na ordem das UCIs, das janelas e dos termos. O `termo` é a forma (lema) do termo. |
+| `janela/janela_termos.json` | Modo, unidade, tamanho, passo, termos e formas, avisos dos termos, UCIs, UCIs sem lema, lemas, janelas, janelas únicas, janelas que atravessam, lemas cobertos e na cauda, cobertura de cada unidade e posição de cada UCI na sequência concatenada. |
+| `janela/janela_termos.png` | Proporção de cada termo pelo centro da janela, na posição do corpus concatenado, com uma linha vertical no início de cada UCI. No modo por UCI, cada UCI é um trecho separado da curva. |
+| `janela/manifesto_janela.json` | Manifesto da etapa, com `termos`, `tamanho`, `passo` e `modo`. |
+
+O CSV usa `;`, UTF-8 e LF, com a proporção no menor texto que volta ao
+mesmo número. Nenhuma saída traz texto do corpus. O console mostra só
+contagens, caminhos, os termos digitados e os avisos. O termo digitado pode
+ser um nome próprio que escapou da anonimização: confira os termos antes de
+compartilhar o CSV, o JSON e a figura.
+
+### Conferência
+
+A referência independente (RNF-03) é o `r/janela_reference.R`, só com o R
+base: a contagem sai do `stats::filter` (soma móvel) e é conferida dentro do
+script pelo `embed` com `rowSums`. No fixture `tests/fixtures/janela` (87
+lemas inventados em 3 UCIs de 41, 7 e 39 lemas, tamanho 10, passo 3, com
+lemas isca sem acento), as linhas dos dois modos e a cobertura de cada
+unidade são iguais às do R 4.4.3, com a proporção a 1e-12. O README do
+fixture traz 8 janelas contadas à mão. No `corpus_synth`, os testes
+comparam o CSV com um laço por fatia sobre os lemas ativos que o próprio
+pipeline monta, nos dois modos. A conta é com inteiros e não tem sorteio, e
+duas rodadas gravam os mesmos bytes no CSV, no JSON e na figura.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -3224,7 +3339,8 @@ Dois workflows do GitHub Actions servem para mudanças no código:
   `tests/test_r_reference.py` e roda os scripts de `r/` que regeneram um
   fixture a partir de entradas congeladas, pelo `tests/test_r_fixtures.py`
   (associações, expressões, n-gramas, similitude, resumo, conceitos,
-  keyness, PPMI, mapa entre tópicos e mapa temático). Roda sob demanda e em
+  keyness, PPMI, mapa entre tópicos, mapa temático, k-means dos tópicos por
+  embeddings e janela deslizante). Roda sob demanda e em
   PR
   que mexe em qualquer arquivo de `r/`, nos fixtures ou na comparação, com o
   CRAN congelado em 10/09/2026 e com as versões do dia. Se só a versão do dia
