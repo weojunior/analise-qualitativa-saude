@@ -639,6 +639,7 @@ def test_check_output_inside_repo_without_ignore_cites_files_with_corpus_text(
     assert "extras/corpus_colorido.html" in falha.message
     assert "extras/resumo_classes.csv" in falha.message
     assert "extras/mapa_topicos_frases.csv" in falha.message
+    assert "kwic/kwic_*.csv" in falha.message
 
 
 def test_check_output_existing_folder_with_content_warns(tmp_path: Path) -> None:
