@@ -158,6 +158,16 @@ O `run_all.py` faz as duas conferências sozinho antes de cada estudo (ver
 
 ## Preparação do corpus
 
+> Aviso de anonimização: antes de qualquer análise, o texto do corpus e os
+> nomes dos arquivos precisam estar anonimizados. O nome de cada arquivo entra
+> no `manifesto.json` e nos manifestos das etapas, e o texto aparece no KWIC,
+> na árvore de palavras, no corpus colorido e nas auditorias. Renomeie os
+> arquivos para códigos que não identifiquem ninguém (`E01`, `E02`, ...) e
+> substitua os nomes próprios do texto pelos marcadores `anon...` (ver o passo 0
+> do `ROTEIRO.md`). Guarde a chave entre código e nome real fora da pasta do
+> corpus e fora do Git. Uma opção automática de anonimização fica para uma
+> versão futura. Esta versão não anonimiza nada sozinha.
+
 Coloque seus documentos numa pasta. Formatos aceitos:
 **.txt, .md, .pdf, .docx, .odt** (um arquivo = um documento), **.csv, .xlsx, .tsv**
 (uma linha = um documento; a coluna de texto é detectada ou indicada por

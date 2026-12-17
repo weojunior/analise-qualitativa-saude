@@ -61,6 +61,13 @@ iniciado por `anon` que não seja palavra do dicionário. Por isso "anonimato"
 continua na análise e não serve de marcador. Guarde a chave (marcador para
 nome real) em arquivo separado e seguro, fora da pasta do corpus.
 
+Anonimize também os nomes dos arquivos: renomeie cada um para um código que não
+identifique ninguém (`E01`, `E02`, ...). O nome de cada arquivo entra no
+`manifesto.json` e nos manifestos das etapas, e o texto aparece no KWIC, na
+árvore de palavras, no corpus colorido e nas auditorias. Uma opção automática de
+anonimização fica para uma versão futura, e esta versão não anonimiza nada
+sozinha.
+
 ## Passo 1. Montar o corpus
 
 Crie uma pasta (por exemplo `meu_corpus/`) e coloque os documentos. Formatos
