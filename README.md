@@ -20,6 +20,9 @@ entre um motor Python próprio e o código ou pacote R canônico.
   recursos não são redistribuídos aqui. Ver `SETUP_DICIONARIOS.md`. Há dois
   dicionários de português em uso conhecido, e eles dão resultados diferentes.
   Ver a seção "Dicionários do lexique" abaixo.
+- Opcional, só para os tópicos por embeddings: um segundo ambiente virtual com
+  o `requirements_embeddings.lock.txt` e o modelo baixado uma vez. Ver
+  "Tópicos por embeddings (Parte 9)".
 
 Os comandos abaixo assumem que você está na raiz do repositório e usa o Python do
 ambiente. Defina uma vez por sessão:
@@ -273,6 +276,10 @@ $PY run_extras.py --prepared output/MEU --what nuvem_classes
 # palavras dos dois lados (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what wordtree --query criança \
     --direction both --depth 2
+
+# Parte 9 fora do run_all e em ambiente separado: tópicos por embeddings das
+# UCEs, com o modelo baixado antes (ver "Tópicos por embeddings (Parte 9)")
+./.venv-embeddings/bin/python run_embeddings.py --prepared output/MEU --k 4
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -2656,6 +2663,146 @@ TXT, mostram as 25 primeiras linhas da árvore no console e, com a consulta
 ausente, gravam a raiz com contagem 0. Duas rodadas gravam os mesmos bytes. Testes em `tests/test_extras.py` e
 `tests/test_run_extras.py`.
 
+## Tópicos por embeddings (Parte 9)
+
+> Aviso de LGPD: o `embeddings/vetores.npy` traz um vetor por UCE calculado
+> a partir do texto do corpus, e o `embeddings/vetores_ids.csv` traz o
+> `uce_id` de cada linha. Os vetores são dado sensível: ficam só na pasta da
+> rodada, que deve estar fora do Git (`embeddings/` e `*.npy` estão no
+> `.gitignore`). Não versione e não compartilhe os dois arquivos. Para não
+> gravá-los, use `--sem-vetores`. O `run_doctor.py` falha quando a pasta de
+> saída está dentro do repositório e fora do `.gitignore`, e a mensagem cita
+> o `embeddings/vetores.npy`.
+
+O `run_embeddings.py` agrupa as UCEs em K tópicos pela proximidade de
+sentido, medida por um modelo de linguagem, e descreve cada tópico pelas
+formas da matriz. É uma leitura complementar à CHD, que agrupa pelas formas
+em comum. O labiia_lex 1.20.1 tem a mesma ideia em
+`src/analysis/embedding_topics.py`. A ideia é reescrita sem copiar código, e
+a definição abaixo é própria do projeto (RN-41). O `run_all.py` não chama os
+tópicos por embeddings, e a etapa usa um ambiente virtual separado.
+
+### Instalação em ambiente separado
+
+O modelo é o `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`
+(Apache-2.0, revisão `e8f8c211226b894fcb81acc59f3b34ba3efd5f42`, 384
+dimensões, pesos de cerca de 470 MB), de Reimers e Gurevych (ver `NOTICE`). As
+dependências (sentence-transformers, torch, transformers e tokenizers, com o
+numpy, o scipy e o scikit-learn) ficam fora do `requirements.txt` e do CI.
+Instale num ambiente virtual próprio, a partir da raiz do repositório. No
+macOS arm64 com Python 3.12, use o lock com hashes:
+
+```bash
+python3.12 -m venv .venv-embeddings
+./.venv-embeddings/bin/pip install --require-hashes --only-binary=:all: \
+    --no-deps -r requirements_embeddings.lock.txt
+```
+
+Em outra plataforma, o `requirements_embeddings.txt` fixa os 7 pacotes
+diretos nas versões do lock, e o pip escolhe as dependências indiretas:
+
+```bash
+./.venv-embeddings/bin/pip install -r requirements_embeddings.txt
+```
+
+Depois, baixe o modelo uma vez. É o único passo com rede:
+
+```bash
+./.venv-embeddings/bin/python baixar_modelo_embeddings.py
+```
+
+O script baixa só os 9 arquivos necessários, com os pesos em safetensors
+(sem `pytorch_model.bin`, `tf_model.h5` ou ONNX), para
+`~/.cache/aqs/modelos/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/`,
+ou para a pasta do `--destino`. Cada arquivo tem tamanho e SHA-256 fixos no
+código. O arquivo baixado com outro hash é apagado e o script para com
+"ERRO: ..." e código 2. Arquivo já presente e correto não é baixado de novo.
+Usa os certificados do sistema pelo `truststore`, para funcionar na rede do
+hospital.
+
+### Comando
+
+```bash
+./.venv-embeddings/bin/python run_embeddings.py --prepared output/MEU --k 4
+```
+
+| Opção | Efeito |
+| --- | --- |
+| `--prepared` | Pasta gravada pelo `run_prepare.py`, com o `uce_texts.csv` e o `dtm.csv`. |
+| `--k` | Número de tópicos, obrigatório, de 2 a min(50, UCEs com texto menos 1). |
+| `--modelo` | Pasta do modelo baixado. Padrão: a pasta do download acima. |
+| `--threads` | Threads do torch, padrão 1, que repete os mesmos bytes na mesma máquina. |
+| `--sem-vetores` | Não grava o `vetores.npy` nem o `vetores_ids.csv` e apaga os de rodada anterior na mesma pasta. |
+
+A etapa roda sem rede: liga o modo offline do Hugging Face antes de importar
+o modelo, confere o tamanho e o SHA-256 de cada arquivo da pasta antes de
+carregar, abre só arquivos locais e não executa código do repositório do
+modelo. Sem as dependências, com o modelo ausente ou com um arquivo dele
+diferente do esperado, a etapa para com "ERRO: ..." e código 2, antes de
+criar a pasta `embeddings/`, e a mensagem diz o que instalar ou baixar.
+
+### Regra
+
+- Entra cada UCE do `uce_texts.csv` cujo texto, em NFC e sem os espaços das
+  pontas, não é vazio. As demais ficam fora e são contadas no JSON.
+- O texto é tokenizado pelo tokenizador do modelo, sem truncar, e dividido
+  em blocos consecutivos de até 126 tokens (o limite de 128 do modelo menos
+  os dois tokens especiais). Cada bloco passa pelo modelo, e o vetor da UCE é
+  a média dos vetores dos blocos ponderada pelo número de tokens de cada um,
+  normalizada para comprimento 1. O 1.20.1 corta o texto no limite do modelo.
+- O agrupamento é o `KMeans` do scikit-learn com o algoritmo de Lloyd, 10
+  inícios, semente 42, até 300 iterações e tolerância 0, em 1 thread. O
+  1.20.1 usa o `MiniBatchKMeans`, que dá partição diferente.
+- Os tópicos são numerados de 1 a K pelo tamanho decrescente e, no empate,
+  pela primeira UCE no corpus.
+- A similaridade de cada UCE é o cosseno com o centro do tópico. As 5
+  representativas de cada tópico são as de maior similaridade, pelo valor
+  exato e, no empate, pelo `uce_id`.
+- Os termos de cada tópico saem do mesmo qui-quadrado das palavras
+  características da CHD (corte 3,84, sinais `+` e `-`) sobre o `dtm.csv`, e
+  o rótulo segue a regra do "Rótulo sugerido das classes (Parte 2)". O
+  1.20.1 usa TF-IDF do texto bruto.
+- Quando há `chd/chd_classes.csv`, o JSON traz o Rand ajustado entre os
+  tópicos e as classes da CHD (UCEs com classe maior que 0), com 4 casas.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `embeddings/topicos_embeddings.csv` | `uce_id;topico;similaridade`, na ordem do `uce_texts.csv`. |
+| `embeddings/topicos_embeddings_termos.csv` | `topico;rank;forma;qui2;sinal;n_topico;n_total`. |
+| `embeddings/topicos_embeddings_rotulos.csv` | `topico;n_uce;rotulo;termos`, com o rótulo sugerido. Revise antes de publicar. |
+| `embeddings/topicos_embeddings_similaridade.csv` | `topico_a;topico_b;cosseno` entre os centros, um par por linha. |
+| `embeddings/topicos_embeddings_representativas.csv` | `topico;rank;uce_id;similaridade`, sem o texto da UCE. |
+| `embeddings/topicos_embeddings.json` | Modelo, revisão, licença, SHA-256 dos pesos, versões das dependências, parâmetros e resultado do k-means, contagens de UCEs e de blocos, tamanhos, Rand ajustado contra a CHD e SHA-256 do `vetores.npy`. |
+| `embeddings/vetores.npy` | Vetores em float32, uma linha por UCE com texto. Dado sensível, fora do Git. |
+| `embeddings/vetores_ids.csv` | `uce_id` de cada linha do `vetores.npy`. Fora do Git. |
+| `embeddings/manifesto_embeddings.json` | Manifesto da etapa, com `k`, `threads` e `sem_vetores` e com as versões de sentence-transformers, tokenizers, torch e transformers. |
+
+Os CSV usam `;`, UTF-8 e LF, com 6 casas nos cossenos e 3 no qui-quadrado.
+O console mostra só contagens, o tempo da codificação e os caminhos, com o
+aviso sobre os vetores, e nunca o texto de uma UCE.
+
+### Reprodução e conferência
+
+Na mesma máquina, com as mesmas versões e `--threads 1`, duas rodadas gravam
+os mesmos bytes em todas as saídas, inclusive o `vetores.npy`, fora a `data`
+do manifesto. Entre máquinas ou versões do torch, os últimos dígitos dos
+vetores mudam, e uma UCE na fronteira entre dois tópicos pode trocar de
+tópico. Registre o JSON e o manifesto da rodada no método do artigo.
+
+A referência independente (RNF-03) cobre o agrupamento e a média dos
+blocos. Com os centros iniciais gravados em `tests/fixtures/embeddings`, o
+agrupamento dá os mesmos rótulos e os mesmos centros que o `stats::kmeans`
+do R 4.4.3, e no caminho de produção a partição tem Rand ajustado 1 com a
+do R. O vetor do modelo não tem referência em R: o teste local
+`tests/test_embeddings_modelo_real.py` compara o vetor do pipeline com o
+`encode` do sentence-transformers e com o `AutoModel` do transformers, a
+1e-4, em 5 frases inventadas. Esse teste usa o modelo baixado e roda só no
+Mac, com `AQS_MODELO_EMBEDDINGS` apontando a pasta do modelo, e no CI fica
+pulado. No `corpus_synth`, com `--k 3`, os três tópicos repetem os três
+assuntos do corpus (Rand ajustado 1), com 24, 24 e 23 UCEs.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -2884,6 +3031,7 @@ compartilhe o manifesto.
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
 | `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC e a direção `right`, `left` ou `both`, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, `mapa_topicos`, `mapa_tematico` e `nuvem_classes`. |
+| `embeddings/manifesto_embeddings.json` | Pasta `embeddings`, só no `run_embeddings.py`. Traz também as versões de sentence-transformers, tokenizers, torch e transformers. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. No modo regex, `kwic/manifesto_kwic_<stem>_regex_<hash>.json`, com a expressão no campo `parametros`. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
@@ -3090,6 +3238,11 @@ precisa também do `igraph`, do `proxy`, do `quanteda` e do
 `quanteda.textstats` do R, e lista no cabeçalho os scripts
 que ficam fora e o motivo. O CHD.R do IRaMuTeQ fica fora do CI, porque os
 Rscripts não são redistribuídos.
+
+O `tests/test_embeddings_modelo_real.py` usa o modelo dos tópicos por
+embeddings e fica pulado sem a variável `AQS_MODELO_EMBEDDINGS`. Os demais
+testes da etapa usam um codificador falso e rodam sem torch. Ver "Tópicos
+por embeddings (Parte 9)".
 
 Os testes dos leitores de .odt, .xlsx e .pdf precisam do `odfpy`, do
 `openpyxl` e do `pdfminer.six`. O `testes.yml` instala os três, e no Mac eles

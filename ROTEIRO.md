@@ -735,6 +735,27 @@ sozinho não reproduz a rodada.
 - Para comparar grupos, condições ou tempos, registre-os como variáveis no
   `metadata.csv` e use as especificidades.
 
+Os tópicos por embeddings também ficam fora do comando único e usam um
+ambiente virtual próprio, com o modelo de linguagem baixado uma vez (ver o
+README, seção "Tópicos por embeddings (Parte 9)", para instalar e baixar).
+Eles agrupam as UCEs pela proximidade de sentido medida pelo modelo, e não
+pelas formas em comum, como a CHD. O número de tópicos é obrigatório:
+
+```
+./.venv-embeddings/bin/python run_embeddings.py --prepared output/ESTUDO --k 4
+```
+
+Saem, na pasta `embeddings/`, o tópico e a similaridade de cada UCE, os
+termos e o rótulo sugerido de cada tópico, as 5 UCEs representativas (só o
+`uce_id`) e o `topicos_embeddings.json`, com o modelo, as versões e o Rand
+ajustado contra a CHD. Comece pelo mesmo K da CHD e compare as duas
+partições pelo Rand ajustado e pelas representativas. O `vetores.npy` e o
+`vetores_ids.csv` são dado sensível derivado do texto: ficam fora do Git e
+não se compartilham, e o `--sem-vetores` evita gravá-los. A etapa roda sem
+rede, e na mesma máquina duas rodadas dão o mesmo resultado. Em outra
+máquina, uma UCE na fronteira entre dois tópicos pode mudar de tópico.
+Detalhes no README, seção "Tópicos por embeddings (Parte 9)".
+
 ## Boas práticas e limitações
 
 - Triangulação: confie mais nos achados que aparecem em vários métodos
@@ -742,7 +763,7 @@ sozinho não reproduz a rodada.
 - A CHD é sensível ao pré-processamento. Com as UCEs do tamanho do IRaMuTeQ,
   uma lista de stopwords agressiva colapsa a CHD (ver "Stopwords e a CHD" no
   passo 2). Para similitude, nuvem e LDA, uma limpeza mais agressiva ajuda.
-- LDA, emoções e sentimento são exploratórios. O léxico NRC das emoções foi
+- LDA, tópicos por embeddings, emoções e sentimento são exploratórios. O léxico NRC das emoções foi
   traduzido automaticamente para o português. Palavra sem acento no corpus
   ("remedio") ou com grafia diferente da do léxico não casa, salvo as 23 grafias
   brasileiras da tabela de variantes do Acordo de 1990. Antes de
