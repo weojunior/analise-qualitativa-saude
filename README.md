@@ -3078,7 +3078,7 @@ grupo sem nenhuma ocorrência, termina com falha (código 3).
 A tabela forma x grupo conta ocorrências, como o `make_lexitable` do IRaMuTeQ
 0.8a7 (`corpus.py`, que soma as ocorrências do lema em cada UCE do grupo) e o
 método publicado (Labbé e Labbé 2003, https://doi.org/10.4000/corpus.31). Até a
-versão 1.19 do catálogo de requisitos, a etapa somava o `dtm.csv` binário, e a
+versão 1.38 do catálogo de requisitos, a etapa somava o `dtm.csv` binário, e a
 tabela contava as UCEs com a forma. No `corpus_synth`, com o fluxo acima
 (`--uce-size 40 --min-freq 3`, variável `tema`), os totais por grupo passaram
 de 396, 395 e 374 para 628, 632 e 619 (alimentacao, familia, sintomas), e as

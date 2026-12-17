@@ -2,8 +2,8 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
-## v1.20, 2026-12-15
-Origem: conferência do Labbé com o método publicado, 15/12/2026 (Labbé e Labbé 2003, https://doi.org/10.4000/corpus.31, e `make_lexitable` do `corpus.py` do IRaMuTeQ 0.8a7). Versão a renumerar no merge se outro PR subir o catálogo antes.
+## v1.39, 2026-12-17
+Origem: conferência do Labbé com o método publicado, 15/12/2026 (Labbé e Labbé 2003, https://doi.org/10.4000/corpus.31, e `make_lexitable` do `corpus.py` do IRaMuTeQ 0.8a7). Proposta como v1.20 em 15/12/2026 e renumerada para v1.39 no merge com a main, depois da v1.38. Integração decidida pelo Dr. Wilson em 17/12/2026, depois da v1.0.0 (`_estado/ESTADO.md`, item 5). Brief v1.0.1, item 2.
 Criados: nenhum. Alterados: RN-09. Substituídos: nenhum.
 Diferença que fica: a unidade de contagem passa a ser a do IRaMuTeQ, mas a seleção de formas difere. O IRaMuTeQ usa por padrão formas ativas e suplementares e `mineff` 10 no diálogo do Labbé (`dialog.py:1752-1754` e `:1769`) e descarta a linha com soma menor que `mineff` (`corpus.py:408-424`). O pipeline usa só formas ativas e o `min_freq` da preparação.
 Impacto:
