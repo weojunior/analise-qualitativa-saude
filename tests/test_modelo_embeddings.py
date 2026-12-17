@@ -290,3 +290,24 @@ def test_carregar_com_threads_menor_que_um_para(
     # Act / Assert
     with pytest.raises(EmbeddingError, match="threads"):
         carregar_codificador(modelo_falso, threads=threads)
+
+
+def test_requirements_embeddings_fixa_os_sete_diretos_nas_versoes_do_lock() -> None:
+    # Arrange
+    raiz = Path(__file__).resolve().parents[1]
+    diretos = [linha for linha in (raiz / "requirements_embeddings.txt")
+               .read_text(encoding="utf-8").splitlines()
+               if linha and not linha.startswith("#")]
+    texto_do_lock = (raiz / "requirements_embeddings.lock.txt").read_text(
+        encoding="utf-8")
+    lock = {linha.split(" ", 1)[0] for linha in texto_do_lock.splitlines()
+            if linha and not linha.startswith("#")}
+    requirements = (raiz / "requirements.txt").read_text(encoding="utf-8")
+
+    # Assert
+    assert len(diretos) == 7
+    assert all("==" in linha for linha in diretos)
+    assert set(diretos) <= lock
+    assert {d.split("==")[0] for d in diretos} >= set(DISTRIBUICOES_DO_MODELO)
+    assert "torch" not in requirements
+    assert "sentence-transformers" not in requirements
