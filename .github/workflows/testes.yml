@@ -103,7 +103,9 @@ jobs:
         run: python -m pytest -ra tests/test_notebook.py
 
   # Ambiente travado da v1.0.0: a suíte roda com as versões exatas e os hashes
-  # do requirements.lock.txt, só rodas, sem resolver dependências. Cobre o
+  # do requirements.lock.txt, só rodas, sem resolver dependências. As versões
+  # são as do ambiente em que os números da v1.0.0 foram medidos, e o job
+  # pytest, acima, usa as faixas do requirements.txt (versões mais novas). Cobre o
   # núcleo, o igraph e o pytest. O odfpy fica fora do lock (só tem sdist), então
   # os testes de leitura de .odt são pulados aqui.
   lock:
