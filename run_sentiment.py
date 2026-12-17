@@ -118,6 +118,11 @@ AVISO_VALOR_UNICO = (
     ">>> AVISO: a variável '{variavel}' tem um valor só; sem gráfico por "
     "'{variavel}'."
 )
+AVISO_COLUNA_CALCULADA = (
+    ">>> AVISO: a variável '{variavel}' tem o nome de uma coluna calculada "
+    "pelo sentimento, que a substitui no quadro; sem gráfico e sem CSV por "
+    "'{variavel}'. Renomeie a coluna no metadata.csv."
+)
 AVISO_IDENTIFICADOR = (
     ">>> AVISO: a variável '{variavel}' tem um documento por valor, como um "
     "identificador; sem gráfico e sem CSV por '{variavel}'."
@@ -320,7 +325,9 @@ def escolher_variaveis(ucis: list[Uci]) -> tuple[list[str], list[str]]:
 
     Ficam de fora, com aviso: a variável ``source`` que o import cria quando
     o documento não está no metadata.csv (o valor é o próprio nome do
-    documento), a variável de um valor só e a variável em que cada valor
+    documento), a variável com o nome de uma coluna calculada
+    (``COLUNAS_FIXAS``), que o quadro substitui pelo valor calculado, a
+    variável de um valor só e a variável em que cada valor
     presente tem um documento só, como um identificador de participante. Os
     documentos sem a variável contam como um valor, ``SEM_VALOR``, que não
     entra na conta do identificador.
@@ -345,7 +352,9 @@ def escolher_variaveis(ucis: list[Uci]) -> tuple[list[str], list[str]]:
     for nome in nomes:
         valores = [_limpar_valor(uci.variables.get(nome)) for uci in ucis]
         presentes = [v for v in valores if v != SEM_VALOR]
-        if len(set(valores)) < 2:
+        if nome in COLUNAS_FIXAS:
+            avisos.append(AVISO_COLUNA_CALCULADA.format(variavel=nome))
+        elif len(set(valores)) < 2:
             avisos.append(AVISO_VALOR_UNICO.format(variavel=nome))
         elif len(set(presentes)) == len(presentes):
             avisos.append(AVISO_IDENTIFICADOR.format(variavel=nome))
@@ -358,10 +367,12 @@ def nomes_de_arquivo(variaveis: list[str]) -> dict[str, str]:
     """Dá a cada variável um trecho seguro para o nome do arquivo.
 
     O nome passa a NFC, e cada caractere fora de ``[A-Za-z0-9_-]`` vira
-    ``_``. Quando dois nomes dão o mesmo trecho, ou o trecho já é de outra
-    variável, o seguinte na ordem recebe o sufixo ``_2``, ``_3`` e assim por
-    diante, o primeiro livre. Os trechos que não precisam de sufixo são
-    reservados antes, para que o sufixo não tome o nome de outra variável.
+    ``_``. Quando dois nomes dão o mesmo trecho, sem diferenciar caixa
+    (``casefold``, porque o sistema de arquivos do macOS e o do Windows não
+    diferenciam), ou o trecho já é de outra variável, o seguinte na ordem
+    recebe o sufixo ``_2``, ``_3`` e assim por diante, o primeiro livre. Os
+    trechos que não precisam de sufixo são reservados antes, para que o
+    sufixo não tome o nome de outra variável.
 
     Args:
         variaveis: nomes das variáveis, na ordem dos gráficos.
@@ -374,17 +385,17 @@ def nomes_de_arquivo(variaveis: list[str]) -> dict[str, str]:
     trechos: dict[str, str] = {}
     pendentes: list[str] = []
     for variavel in variaveis:
-        if base[variavel] in usados:
+        if base[variavel].casefold() in usados:
             pendentes.append(variavel)
         else:
             trechos[variavel] = base[variavel]
-            usados.add(base[variavel])
+            usados.add(base[variavel].casefold())
     for variavel in pendentes:
         sufixo = 2
-        while f"{base[variavel]}_{sufixo}" in usados:
+        while f"{base[variavel]}_{sufixo}".casefold() in usados:
             sufixo += 1
         trechos[variavel] = f"{base[variavel]}_{sufixo}"
-        usados.add(trechos[variavel])
+        usados.add(trechos[variavel].casefold())
     return {v: trechos[v] for v in variaveis}
 
 
