@@ -743,3 +743,12 @@ def test_gitignore_cobre_a_pasta_embeddings_e_os_npy() -> None:
     assert "*.npy" in linhas
     assert "!tests/fixtures/embeddings/" in linhas
     assert linhas.index("!tests/fixtures/embeddings/") > linhas.index("embeddings/")
+
+
+def test_gitignore_cobre_o_ambiente_virtual_dos_embeddings() -> None:
+    """RN-41 O .venv-embeddings do README fica fora do Git."""
+    # Arrange
+    linhas = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+    # Assert
+    assert ".venv-embeddings/" in linhas
