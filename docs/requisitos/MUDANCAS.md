@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.30, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-9: árvore de palavras dos dois lados.
+Criados: RN-39 (`--direction both` da árvore de palavras). Alterados: RNF-08 (erros da árvore dos dois lados). Substituídos: nenhum.
+Impacto: nenhum. O `run_all.py` não chama a árvore de palavras, as direções `right` e `left` gravam o mesmo TXT e mostram o mesmo console, e as saídas do `corpus_synth` ficam iguais (106 arquivos, manifestos inclusive, fora `data` e `commit`). A direção nova só grava quando pedida, o aviso do doctor sobre a pasta de saída dentro do repositório passa a citar o `extras/wordtree_*`, e o diagrama de arquitetura cita o RN-39 no `extras.py`.
+
 ## v1.29, 2026-12-16
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-8: nuvem de palavras por classe da CHD.
 Criados: RN-38 (nuvem por classe). Alterados: RNF-01 (a nuvem de cada classe repete na mesma instalação), RNF-08 (erros da nuvem por classe), RN-33 e RN-34 (o padrão do `--top` passa a citar o 100 da nuvem por classe, correção de texto sem mudança de comportamento). Substituídos: nenhum.

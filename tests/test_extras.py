@@ -1,4 +1,4 @@
-# Requisitos: RN-15, RN-17
+# Requisitos: RN-15, RN-17, RN-39
 """Testes das análises complementares (labiialex_pipeline/extras.py)."""
 
 from __future__ import annotations
@@ -330,6 +330,7 @@ def test_form_class_proportions_compares_the_tied_forms_in_nfc() -> None:
 
 
 def test_word_tree_directions_add_both_to_the_two_sides() -> None:
+    """RN-39 A linha de comando aceita right, left e both."""
     # Assert
     assert WORD_TREE_SIDES == ("right", "left")
     assert WORD_TREE_DIRECTIONS == ("right", "left", "both")
@@ -338,7 +339,7 @@ def test_word_tree_directions_add_both_to_the_two_sides() -> None:
 def test_word_tree_with_direction_both_raises_value_error(
     ucis: list[Uci], processor: Preprocessor,
 ) -> None:
-    """O word_tree monta um lado só; o both é do word_tree_both."""
+    """RN-39 O word_tree monta um lado só; o both é do word_tree_both."""
     # Act
     with pytest.raises(ValueError, match="both"):
         word_tree(ucis, processor, "filho", direction="both")
@@ -348,6 +349,7 @@ def test_word_tree_with_direction_both_raises_value_error(
 def test_word_tree_both_gives_the_left_and_the_right_trees(
     ucis: list[Uci], processor: Preprocessor, depth: int,
 ) -> None:
+    """RN-39 Cada lado é a árvore do word_tree daquela direção."""
     # Act
     trees = word_tree_both(ucis, processor, "filho", depth=depth)
 
@@ -362,6 +364,7 @@ def test_word_tree_both_gives_the_left_and_the_right_trees(
 def test_word_tree_both_puts_the_query_in_nfc_at_the_root(
     ucis: list[Uci], processor: Preprocessor,
 ) -> None:
+    """RN-39 A consulta entra em NFC na raiz dos dois lados."""
     # Arrange
     query = unicodedata.normalize("NFD", "remédio")
 
@@ -377,6 +380,7 @@ def test_word_tree_both_puts_the_query_in_nfc_at_the_root(
 def test_render_word_tree_both_writes_left_then_right_with_a_header_each(
     ucis: list[Uci], processor: Preprocessor,
 ) -> None:
+    """RN-39 O TXT traz a esquerda e depois a direita, cada uma com cabeçalho."""
     # Arrange
     trees = word_tree_both(ucis, processor, "filho", depth=2)
 
@@ -396,6 +400,7 @@ def test_render_word_tree_both_writes_left_then_right_with_a_header_each(
 def test_word_tree_both_edges_list_side_depth_parent_path_child_and_count(
     ucis: list[Uci], processor: Preprocessor,
 ) -> None:
+    """RN-39 Cada aresta traz lado, profundidade, caminho do pai, filho e contagem."""
     # Arrange
     trees = word_tree_both(ucis, processor, "filho", depth=2)
 
@@ -413,7 +418,7 @@ def test_word_tree_both_edges_list_side_depth_parent_path_child_and_count(
 
 
 def test_tied_branches_keep_the_order_of_first_occurrence_in_txt_and_edges() -> None:
-    """Empate de contagem: vale a primeira ocorrência, nos dois arquivos."""
+    """RN-39 Empate de contagem: vale a primeira ocorrência, nos dois arquivos."""
     # Arrange: à direita, verde e azul têm 1 cada e verde aparece antes, fora
     # da ordem alfabética, e zebra (2) vem antes das duas; à esquerda, as três
     # têm 1 e saem na ordem do texto
@@ -433,7 +438,7 @@ def test_tied_branches_keep_the_order_of_first_occurrence_in_txt_and_edges() -> 
 
 
 def test_word_tree_both_edges_follow_the_txt_line_by_line() -> None:
-    """A ordem do CSV é a do TXT, ramo a ramo, nos dois lados."""
+    """RN-39 A ordem do CSV é a do TXT, ramo a ramo, nos dois lados."""
     # Arrange
     ucis = [Uci("ENT01", {}, "a b x c d. e b x c f. a g x h d. b x c d")]
     pre = Preprocessor(Lexique({}, {}, {}))
@@ -453,7 +458,7 @@ def test_word_tree_both_edges_follow_the_txt_line_by_line() -> None:
 
 
 def test_word_tree_both_does_not_cross_the_border_of_the_document() -> None:
-    """O contexto para no começo e no fim da UCI, sem passar para a vizinha."""
+    """RN-39 O contexto para no começo e no fim da UCI, sem passar para a vizinha."""
     # Arrange
     ucis = [Uci("A", {}, "sonda azul"), Uci("B", {}, "verde sonda")]
     pre = Preprocessor(Lexique({}, {}, {}))
@@ -469,7 +474,7 @@ def test_word_tree_both_does_not_cross_the_border_of_the_document() -> None:
 
 
 def test_word_tree_both_keeps_the_merged_expression_as_one_token() -> None:
-    """RN-15 A expressão é um token no ramo e na raiz dos dois lados."""
+    """RN-39 RN-15 A expressão é um token no ramo e na raiz dos dois lados."""
     # Arrange
     config = PreprocessConfig(
         user_expressions={("plano", "de", "saúde"): "plano_de_saúde"},
@@ -497,6 +502,7 @@ def test_word_tree_both_keeps_the_merged_expression_as_one_token() -> None:
 def test_word_tree_both_without_occurrence_gives_two_empty_trees(
     ucis: list[Uci], processor: Preprocessor,
 ) -> None:
+    """RN-39 Sem ocorrência, as duas árvores ficam vazias e sem aresta."""
     # Act
     trees = word_tree_both(ucis, processor, "sonda", depth=2)
 

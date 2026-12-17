@@ -1,5 +1,5 @@
 # Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32, RN-33,
-# RN-34, RN-35, RN-36, RN-38
+# RN-34, RN-35, RN-36, RN-38, RN-39
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -5517,6 +5517,7 @@ def _ramos(no, caminho: tuple[str, ...]) -> dict[tuple[str, ...], int]:
 def test_main_wordtree_both_halves_equal_the_left_and_right_files(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
+    """RN-39 As metades do TXT são os TXT de left e de right."""
     # Arrange
     for direcao in ("left", "right"):
         assert _rodar_arvore(rodar, preparada, "comida", direcao, "--depth",
@@ -5543,7 +5544,7 @@ def test_main_wordtree_both_halves_equal_the_left_and_right_files(
 def test_main_wordtree_both_csv_read_back_gives_the_two_trees(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """O CSV relido dá cada ramo das duas árvores, com a contagem."""
+    """RN-39 O CSV relido dá cada ramo das duas árvores, com a contagem."""
     # Arrange
     info, processor, ucis = run_extras._load(preparada)
     esperado = {
@@ -5577,7 +5578,7 @@ def test_main_wordtree_both_csv_read_back_gives_the_two_trees(
 def test_main_wordtree_both_csv_keeps_the_order_of_the_txt(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """Cada linha da árvore no TXT, fora a raiz, é a linha do CSV de mesma ordem."""
+    """RN-39 Cada linha da árvore no TXT, fora a raiz, é a do CSV na mesma ordem."""
     # Act
     _rodar_arvore(rodar, preparada, "comida", "both", "--depth", "3")
 
@@ -5593,7 +5594,7 @@ def test_main_wordtree_both_csv_keeps_the_order_of_the_txt(
 
 
 def test_texto_das_arestas_quotes_a_field_and_reads_back_whole() -> None:
-    """O CSV sai do csv.writer: ``;`` e aspas voltam inteiros na releitura."""
+    """RN-39 O CSV sai do csv.writer: ``;`` e aspas voltam inteiros na releitura."""
     # Arrange
     arestas = [("esquerda", 1, 'a;b "c"', "d", 2), ("direita", 2, "a e", "f", 1)]
 
@@ -5610,6 +5611,7 @@ def test_texto_das_arestas_quotes_a_field_and_reads_back_whole() -> None:
 def test_main_wordtree_both_names_the_files_and_the_manifest(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
+    """RN-39 TXT, CSV e manifesto com o nome wordtree_<consulta>_both."""
     # Act
     code = _rodar_arvore(rodar, preparada, "comida", "both", "--depth", "1")
 
@@ -5633,6 +5635,7 @@ def test_main_wordtree_both_names_the_files_and_the_manifest(
 def test_main_wordtree_both_with_the_query_in_nfd_names_everything_in_nfc(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RN-39 Consulta em NFD: nomes, raiz e pai em NFC."""
     # Arrange
     _trocar_documentos(monkeypatch, ["muita alimentação boa"])
     consulta = unicodedata.normalize("NFD", "alimentação")
@@ -5657,7 +5660,7 @@ def test_main_wordtree_both_console_shows_counts_but_no_branch(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """O console mostra a raiz, as contagens e o aviso, e nenhum ramo."""
+    """RN-39 O console mostra a raiz, as contagens e o aviso, e nenhum ramo."""
     # Arrange: cada palavra de contexto é uma marca que não ocorre no console
     _trocar_documentos(monkeypatch, [
         "zqumesq zqdoisesq sonda zqumdir zqdoisdir",
@@ -5688,7 +5691,7 @@ def test_main_wordtree_both_console_shows_counts_but_no_branch(
 def test_main_wordtree_both_repeats_the_same_bytes(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """RNF-01 Duas rodadas gravam os mesmos bytes no TXT e no CSV."""
+    """RN-39 RNF-01 Duas rodadas gravam os mesmos bytes no TXT e no CSV."""
     # Arrange
     _rodar_arvore(rodar, preparada, "comida", "both")
     extras_dir = preparada / "extras"
@@ -5720,7 +5723,7 @@ def test_main_wordtree_both_degenerate_case_stops_without_writing(
     capsys: pytest.CaptureFixture[str], textos: list[str], consulta: str,
     trecho: str,
 ) -> None:
-    """RNF-08 Caso degenerado para com ERRO e código 2, sem criar o extras."""
+    """RN-39 RNF-08 Caso degenerado para com ERRO e código 2, sem criar o extras."""
     # Arrange
     _trocar_documentos(monkeypatch, textos)
 
@@ -5742,7 +5745,7 @@ def test_main_wordtree_both_without_query_stops_before_reading_the_corpus(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RNF-08 Sem --query, o both para com ERRO antes de ler o corpus."""
+    """RN-39 RNF-08 Sem --query, o both para com ERRO antes de ler o corpus."""
     # Arrange
     def _nao_ler(prepared: Path):
         raise AssertionError("leu o corpus")
@@ -5764,7 +5767,7 @@ def test_main_wordtree_both_with_an_output_path_taken_stops_without_writing(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str], ocupado: str,
 ) -> None:
-    """RNF-08 Pasta extras que é arquivo, ou saída que é pasta, para com ERRO."""
+    """RN-39 RNF-08 Pasta extras que é arquivo ou saída que é pasta: ERRO."""
     # Arrange
     extras_dir = preparada / "extras"
     if ocupado == "extras":
@@ -5787,6 +5790,7 @@ def test_main_wordtree_rejects_an_unknown_direction_at_argparse(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RN-39 Direção fora de right, left e both para no argparse."""
     # Act
     with pytest.raises(SystemExit) as stop:
         _rodar_arvore(rodar, preparada, "comida", "ambos")
@@ -5801,7 +5805,7 @@ def test_main_wordtree_one_side_keeps_the_txt_and_the_console(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], direcao: str,
 ) -> None:
-    """As direções de um lado seguem com o TXT e o console de antes, sem CSV."""
+    """RN-39 As direções de um lado seguem com o TXT e o console de antes, sem CSV."""
     # Arrange
     _trocar_documentos(monkeypatch, ["azul sonda verde"])
 
