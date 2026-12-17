@@ -893,6 +893,31 @@ empate que só o `round` do R produz. O
 `characteristic_terms.csv`, com corte 3,84, o rótulo e o `report.html` não
 mudam.
 
+## Variável sem valor em parte das UCEs (Parte 3)
+
+Uma variável pode faltar em parte do corpus: o documento fora do
+`metadata.csv`, a planilha sem a coluna ou o campo deixado em branco. A UCE
+desse documento chega à Parte 3 sem valor na variável. Conta como sem valor o
+campo vazio e o campo só com espaço.
+
+A UCE sem valor fica fora das especificidades e da AFC por variável daquela
+variável, e só delas. Não se cria uma modalidade "sem valor". A tabela forma x
+modalidade soma só as UCEs com valor, e o R recebe essa mesma tabela, de modo
+que a comparação com o `textometry` e com o `ca` continua valendo. A CHD, a
+AFC das classes e as análises das outras variáveis usam todas as UCEs.
+
+O `afc_spec_comparison.json` registra em `uces_sem_valor` quantas UCEs
+ficaram fora em cada variável, zero incluído. Quando o número passa de zero, o
+console (e o `logs/afc_especificidades.log` do `run_all`) traz uma linha
+`>>> AVISO` com a contagem, sem valor de variável. A variável em que nenhuma
+UCE tem valor é pulada nas duas análises, com o motivo no json, sem chamar o
+R.
+
+Esta é a versão conservadora da regra (RN-04 e RN-05), marcada para revisão do
+Dr. Wilson. Antes dela, no pandas 3, a etapa parava com `TypeError`. No pandas
+2, a UCE sem valor formava a modalidade "nan", com especificidades e AFC de um
+grupo que não existe no estudo.
+
 ## Índices de associação da similitude (Parte 4)
 
 O `--index` do `run_simi.py` escolhe o índice de associação entre as formas. O

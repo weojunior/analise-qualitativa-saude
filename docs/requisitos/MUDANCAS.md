@@ -2,6 +2,18 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.42, 2026-12-17
+Origem: pedido do Dr. Wilson de 17/12/2026 ("entra"), sobre o achado da pseudonimização (`_estado/relatorios/extra_pseudonimizacao.md`): a AFC e as especificidades paravam com `TypeError` no pandas 3 quando uma variável faltava em parte das UCEs. Brief v1.0.1, item 7. Versão conservadora, marcada para revisão do Dr. Wilson.
+Criados: nenhum. Alterados: RN-04 (AFC por variável só com as UCEs com valor) e RN-05 (regra da UCE sem valor nas especificidades e na AFC por variável, contagem no json e no console, variável sem nenhum valor pulada). Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_afc_spec.py` separa, em cada variável, as UCEs com valor antes de montar a tabela forma x modalidade das especificidades e da AFC por variável. A CHD, a AFC das classes e o `run_all.py` não mudam. A etapa que parava com `TypeError` (código 1 no `run_all`) passa a terminar com código 0.
+- Estados: nenhum.
+- Telas: o console da etapa (e o `logs/afc_especificidades.log` do `run_all`) ganha uma linha `>>> AVISO` por variável com UCE sem valor, com a contagem e sem valor de variável, e uma linha `>>> Especificidades puladas` quando nenhuma UCE tem valor. Sem UCE sem valor, o console não muda.
+- Dados: o `afc_spec_comparison.json` ganha a chave `uces_sem_valor`, com a contagem por variável, zero incluído, e as chaves `specificities` e `afc_por_variavel` ganham `pulada` e `motivo` para a variável sem nenhuma UCE com valor. Sem UCE sem valor, os demais arquivos de `afc_spec/` ficam com os mesmos bytes. No `corpus_synth` com o `tema` retirado do `metadata.csv` em 3 dos 12 documentos (opções dos portões), 18 das 71 UCEs ficam fora do `tema`, as especificidades do `tema` batem com o `textometry` (correlação 1,0 e sinal 1,0 em 79 pares) e a AFC do `tema` bate com o `ca` (0,0 pp). Na main `d89c3b6`, o mesmo corpus parava com `TypeError`. No pandas 2, a UCE sem valor formava a modalidade "nan", e quem analisou assim verá a modalidade sumir e os escores das outras mudarem.
+- Testes: `tests/test_run_afc_spec.py` reproduz o `TypeError` pelo `main()` e cobre o vazio, o só espaço e o NaN como ausentes, o valor com espaço em volta mantido, a tabela das especificidades e a da AFC por variável só com as UCEs com valor, a contagem no json (com e sem UCE sem valor), o aviso no console e a variável sem nenhum valor pulada com motivo e sem chamar o R.
+- IA: nenhum.
+- Requisitos vizinhos: RN-10 (o aviso não traz valor de variável). RN-14 (o sentimento já trata o documento sem valor como "(sem valor)", regra própria que não muda). RN-33 (o keyness já deixa a UCE de valor vazio fora das duas partes, sem mudança).
+
 ## v1.41, 2026-12-17
 Origem: decisão do Dr. Wilson de 17/12/2026, depois da v1.0.0 ("Sim, na v1.0.1"): o `run_sentiment.py` passa a desenhar a proporção do sentimento. Brief v1.0.1, item 5.
 Criados: nenhum. Alterados: RN-14 (saídas novas do sentimento). Substituídos: nenhum.
