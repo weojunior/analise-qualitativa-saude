@@ -12,10 +12,13 @@ Escolhas de cálculo em relação ao ``simi.R`` original:
   tratamento de NaN e infinitos do oficial.
 
 A árvore máxima (``arbre maximum``) é o grafo de similitude canônico: liga todas
-as formas pelos vínculos mais fortes sem ciclos. O grafo completo (``max.tree =
-FALSE`` do oficial) leva todo par de peso positivo. Comunidades, layout, GEXF e
-figura seguem o grafo escolhido. O limiar de aresta (``seuil``) tira, desse
-grafo, as arestas de peso até ele e as formas que ficam sem aresta.
+as formas pelos vínculos mais fortes sem ciclos. Ela sai como no ``do.simi``
+do oficial, pelo Prim do igraph sobre ``1 / w`` ou ``1 - w``, e por isso
+escolhe as mesmas arestas que o R também no empate de peso. O grafo completo
+(``max.tree = FALSE`` do oficial) leva todo par de peso positivo.
+Comunidades, layout, GEXF e figura seguem o grafo escolhido. O limiar de
+aresta (``seuil``) tira, desse grafo, as arestas de peso até ele e as formas
+que ficam sem aresta.
 
 As comunidades saem do Louvain com reinícios de semente fixa. O Louvain do igraph
 sorteia a ordem dos nós, e a mesma árvore dava partições diferentes a cada
@@ -34,11 +37,11 @@ from __future__ import annotations
 
 import random
 import types
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.sparse.csgraph import minimum_spanning_tree
 
 from labiialex_pipeline import similitude_indices, similitude_janela
 from labiialex_pipeline.errors import SimilitudeError
@@ -65,6 +68,13 @@ SEUIL_IGNORED_WARNING = (
 )
 #: Casas decimais do maior valor do índice no aviso do limiar.
 SEUIL_WARNING_DECIMALS = 4
+
+#: Normalização da forma no desempate do ``--top``, a mesma do mapa de calor
+#: (``extras.HEATMAP_SORT_FORM``).
+TOP_SORT_FORM: str = "NFC"
+#: Erro de formas e frequências de tamanhos diferentes no ``--top``.
+TOP_LENGTH_ERROR = ("o --top recebeu {forms} formas e {frequency} frequências; "
+                    "as duas listas seguem as colunas da matriz")
 
 #: Reinícios do Louvain; fica a partição de maior modularidade entre eles.
 LOUVAIN_RESTARTS = 20
@@ -196,26 +206,38 @@ def cooccurrence_matrix(binary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return cooc, frequency
 
 
-def top_form_indices(frequency: np.ndarray, top: int) -> np.ndarray:
-    """Formas do ``--top``: as mais frequentes, como antes do B3-2.
+def top_form_indices(
+    frequency: np.ndarray, forms: list[str], top: int
+) -> np.ndarray:
+    """Formas do ``--top``: as mais frequentes, com desempate pela forma.
 
-    Usa o ``argsort`` padrão do numpy (não estável), invertido, como o
-    ``run_simi.py`` sempre fez. No empate de frequência na fronteira do corte,
-    a forma escolhida depende da ordenação do numpy e não segue regra fixa
-    (pode mudar com o tamanho do vetor). A ordenação estável, com desempate
-    pela coluna anterior, mudou o corpus do estudo e ficou como proposta
-    pendente para o Dr. Wilson.
+    As formas ficam em ordem de frequência (número de UCEs) decrescente. No
+    empate de frequência, decide a forma em NFC comparada por ponto de código
+    (a comparação de ``str`` do Python, sem locale), a mesma regra do mapa de
+    calor (``extras.HEATMAP_SORT_FORM``). Assim "ácido" vem depois de "zinco",
+    e a forma em NFD empata com a mesma forma em NFC. Duas colunas com a mesma
+    forma depois da NFC ficam na ordem das colunas (ordenação estável). Entram
+    as ``top`` primeiras. Antes da v1.38 do catálogo, o corte usava o
+    ``argsort`` não estável do numpy, e o empate na fronteira não tinha regra.
 
     Args:
         frequency: número de UCEs de cada forma, na ordem das colunas.
+        forms: forma de cada coluna, na mesma ordem.
         top: número máximo de formas.
 
     Returns:
         Índices das formas escolhidas, em ordem crescente.
+
+    Raises:
+        SimilitudeError: formas e frequências de tamanhos diferentes.
     """
     frequency = np.asarray(frequency)
-    order = np.argsort(frequency)[::-1][: min(top, len(frequency))]
-    return np.sort(order)
+    if len(forms) != len(frequency):
+        raise SimilitudeError(TOP_LENGTH_ERROR.format(
+            forms=len(forms), frequency=len(frequency)))
+    order = sorted(range(len(frequency)), key=lambda k: (
+        -int(frequency[k]), unicodedata.normalize(TOP_SORT_FORM, forms[k])))
+    return np.sort(np.array(order[:top], dtype=int))
 
 
 def association_matrix(
@@ -259,13 +281,15 @@ def complete_graph_edges(
 
 
 def graph_edges(
-    similarity: np.ndarray, grafo: str,
+    similarity: np.ndarray, grafo: str, index: str,
 ) -> tuple[list[tuple[int, int, float]], list[tuple[int, int, float]]]:
     """Arestas da árvore máxima e do grafo escolhido.
 
     Args:
         similarity: matriz forma x forma do índice.
         grafo: ``"arvore"`` ou ``"completo"``.
+        index: nome Python do índice, que decide o desempate da árvore
+            (``maximum_spanning_tree``).
 
     Returns:
         A árvore máxima e as arestas do grafo escolhido (a própria árvore no
@@ -275,7 +299,7 @@ def graph_edges(
         SimilitudeError: tipo de grafo desconhecido.
     """
     validate_graph(grafo)
-    tree = maximum_spanning_tree(similarity)
+    tree = maximum_spanning_tree(similarity, index)
     if grafo == GRAPH_TREE:
         return tree, tree
     return tree, complete_graph_edges(similarity)
@@ -350,13 +374,185 @@ def tree_weight_as_r(index: str) -> Callable[[float], float]:
     return lambda weight: 1 - (1 - weight)
 
 
-def maximum_spanning_tree(similarity: np.ndarray) -> list[tuple[int, int, float]]:
-    """Árvore máxima: MST sobre o negativo da similaridade (apenas pesos > 0)."""
-    sim = np.where(similarity > 0, similarity, 0.0)
-    mst = minimum_spanning_tree(-sim)        # minimiza -sim = maximiza sim
-    coo = mst.tocoo()
-    edges = [(int(i), int(j), float(-w)) for i, j, w in zip(coo.row, coo.col, coo.data)]
-    return edges
+def tree_key_as_r(index: str) -> Callable[[np.ndarray], np.ndarray]:
+    """Peso trocado que o ``do.simi`` dá à árvore mínima.
+
+    O oficial (``simi.R:141-147``) troca o peso por ``1 / w`` na coocorrência
+    e por ``1 - w`` nos demais índices. Dois pesos diferentes podem dar o mesmo
+    peso trocado (``1 - 0,30000000000000004`` e ``1 - 0,3`` valem 0,7), e o
+    empate da árvore se decide sobre o peso trocado.
+
+    Args:
+        index: nome Python do índice.
+
+    Returns:
+        Função dos pesos originais para os pesos trocados.
+    """
+    if index == TREE_INVERSE_INDEX:
+        return lambda weights: 1.0 / weights
+    return lambda weights: 1.0 - weights
+
+
+def maximum_spanning_tree(
+    similarity: np.ndarray, index: str,
+) -> list[tuple[int, int, float]]:
+    """Árvore máxima como o ``do.simi`` do IRaMuTeQ, também no empate de peso.
+
+    Refaz o caminho do oficial (``simi.R:136-157``) com o igraph 2.3.1 do R:
+    ``graph.adjacency(mode = "lower")`` numera as arestas pela forma de maior
+    índice e, dentro dela, pela de menor índice. O peso vira ``1 / w`` ou
+    ``1 - w`` (``tree_key_as_r``), e o ``minimum.spanning.tree`` roda o Prim
+    do igraph (``_prim_like_igraph``). Só par de peso positivo vira aresta,
+    regra deste projeto (README, Índices de associação da similitude).
+
+    Args:
+        similarity: matriz forma x forma do índice, simétrica.
+        index: nome Python do índice, que decide a troca do peso.
+
+    Returns:
+        Arestas (i, j, peso) com i < j, em ordem de (i, j), e o peso da matriz.
+    """
+    sim = np.asarray(similarity, dtype=float)
+    high, low = np.nonzero(np.tril(sim, k=-1) > 0)   # ordem do mode = "lower"
+    weights = sim[high, low]
+    keys = tree_key_as_r(index)(weights)
+    chosen = _prim_like_igraph(len(sim), low, high, keys)
+    tree = [(int(low[e]), int(high[e]), float(weights[e])) for e in chosen]
+    return sorted(tree)
+
+
+def _prim_like_igraph(
+    n_nodes: int, low: np.ndarray, high: np.ndarray, keys: np.ndarray,
+) -> list[int]:
+    """Prim do igraph (``igraph_i_minimum_spanning_tree_prim``) sobre as chaves.
+
+    Parte de cada forma ainda fora da árvore, na ordem dos índices, e põe no
+    heap as arestas dela para formas de fora, na ordem do vizinho. Tira do
+    heap a de menor chave e, se ela leva a uma forma nova, a forma entra e as
+    arestas dela vão ao heap. O empate se decide pelo heap do igraph
+    (``_IgraphHeap``). Código C de referência: ``src/misc/spanning_trees.c``
+    do igraph 0.10.16. A regra foi conferida contra o R no fixture ``arv_*``.
+
+    Args:
+        n_nodes: número de formas.
+        low: forma de menor índice de cada aresta.
+        high: forma de maior índice de cada aresta.
+        keys: peso trocado de cada aresta (menor entra antes).
+
+    Returns:
+        Índices das arestas da árvore, na ordem em que entraram.
+    """
+    incident: list[list[tuple[int, int]]] = [[] for _ in range(n_nodes)]
+    for edge, (a, b) in enumerate(zip(low.tolist(), high.tolist())):
+        incident[a].append((b, edge))
+        incident[b].append((a, edge))
+    # As arestas chegam em ordem de (maior, menor), e cada lista já sai pelo
+    # vizinho. A ordenação fica como defesa, se a numeração mudar.
+    for edges in incident:
+        edges.sort()
+    key_list = keys.tolist()
+    added = [False] * n_nodes
+    chosen: list[int] = []
+    heap = _IgraphHeap()
+
+    def _push_edges_of(node: int) -> None:
+        for neighbor, edge in incident[node]:
+            if not added[neighbor]:
+                heap.push(-key_list[edge], node, edge)
+
+    for start in range(n_nodes):
+        if added[start]:
+            continue
+        added[start] = True
+        _push_edges_of(start)
+        while heap:
+            origin, edge = heap.pop_max()
+            target = int(high[edge]) if origin == low[edge] else int(low[edge])
+            if not added[target]:
+                added[target] = True
+                chosen.append(edge)
+                _push_edges_of(target)
+    return chosen
+
+
+class _IgraphHeap:
+    """Heap binário de máximo como o ``igraph_d_indheap_t`` do igraph.
+
+    Guarda (valor, forma de origem, aresta). O desempate segue o igraph, que
+    não compara as arestas: ao subir, o elemento novo passa o pai de mesmo
+    valor (só para quando é estritamente menor), e ao descer, no empate entre
+    os dois filhos, vai para o da esquerda. Código C de referência:
+    ``src/core/indheap.c`` do igraph 0.10.16.
+    """
+
+    def __init__(self) -> None:
+        self._values: list[float] = []
+        self._items: list[tuple[int, int]] = []
+
+    def __bool__(self) -> bool:
+        """Verdadeiro enquanto houver elemento no heap."""
+        return bool(self._values)
+
+    def push(self, value: float, origin: int, edge: int) -> None:
+        """Põe um elemento e o sobe, como o ``igraph_d_indheap_push``.
+
+        A subida (``igraph_d_indheap_i_shift_up``) troca com o pai enquanto o
+        elemento não for estritamente menor que ele.
+
+        Args:
+            value: chave do elemento (menos o peso trocado da aresta).
+            origin: forma de onde a aresta saiu.
+            edge: índice da aresta.
+        """
+        self._values.append(value)
+        self._items.append((origin, edge))
+        node = len(self._values) - 1
+        while node > 0:
+            parent = (node + 1) // 2 - 1
+            if self._values[node] < self._values[parent]:
+                break
+            self._swap(node, parent)
+            node = parent
+
+    def pop_max(self) -> tuple[int, int]:
+        """Tira o topo, como o ``igraph_d_indheap_delete_max``.
+
+        Troca o topo com o último, tira o último e afunda o novo topo.
+
+        Returns:
+            Forma de origem e índice da aresta do elemento tirado.
+        """
+        top = self._items[0]
+        self._swap(0, len(self._values) - 1)
+        self._values.pop()
+        self._items.pop()
+        self._sink(0)
+        return top
+
+    def _sink(self, node: int) -> None:
+        """Afunda um elemento como o ``igraph_d_indheap_i_sink``.
+
+        Escolhe o filho da esquerda quando ele é maior ou igual ao da direita,
+        e só troca quando o elemento é estritamente menor que esse filho.
+        """
+        size = len(self._values)
+        while True:
+            left = (node + 1) * 2 - 1
+            right = left + 1
+            if left >= size:
+                return
+            child = (left if right == size
+                     or self._values[left] >= self._values[right] else right)
+            if not self._values[node] < self._values[child]:
+                return
+            self._swap(node, child)
+            node = child
+
+    def _swap(self, a: int, b: int) -> None:
+        """Troca duas posições do heap (``igraph_d_indheap_i_switch``)."""
+        values, items = self._values, self._items
+        values[a], values[b] = values[b], values[a]
+        items[a], items[b] = items[b], items[a]
 
 
 def detect_communities(
@@ -641,8 +837,7 @@ class GraphSelection:
 
 
 def select_graph(
-    similarity: np.ndarray, grafo: str, seuil: float | None,
-    index: str = "cooccurrence",
+    similarity: np.ndarray, grafo: str, seuil: float | None, index: str,
 ) -> GraphSelection:
     """Árvore ou grafo completo, com o limiar, a partir da matriz do índice.
 
@@ -650,8 +845,9 @@ def select_graph(
         similarity: matriz forma x forma do índice, já finalizada.
         grafo: ``"arvore"`` ou ``"completo"``.
         seuil: limiar de aresta; None desliga.
-        index: nome Python do índice, que decide o peso comparado com o
-            limiar na árvore (``tree_weight_as_r``).
+        index: nome Python do índice, que decide o desempate da árvore
+            (``maximum_spanning_tree``) e o peso comparado com o limiar na
+            árvore (``tree_weight_as_r``).
 
     Returns:
         A árvore máxima inteira, o grafo escolhido depois do limiar e o maior
@@ -661,7 +857,7 @@ def select_graph(
         SimilitudeError: tipo de grafo desconhecido ou limiar que não deixa
             nenhuma forma no grafo.
     """
-    tree, edges = graph_edges(similarity, grafo)
+    tree, edges = graph_edges(similarity, grafo, index)
     maximum = float(similarity.max()) if similarity.size else 0.0
     kept = apply_threshold(
         len(similarity), edges, seuil, maximum,

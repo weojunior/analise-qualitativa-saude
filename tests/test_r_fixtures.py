@@ -113,6 +113,8 @@ CASOS = (
                      r"semente_\d+"),
                 )),
     CasoFixture("simi_janela_reference.R", "similitude", r"janela_n.+\.csv"),
+    CasoFixture("simi_arvore_reference.R", "similitude", r"arv_.+_arestas\.csv",
+                pacotes=("igraph",)),
     CasoFixture("resumo_reference.R", "resumo", r"resumo_r\.csv"),
     CasoFixture("conceitos_reference.R", "conceitos", r"conceitos_r_j\d+\.csv"),
     CasoFixture("keyness_reference.R", "keyness", r"keyness_.+\.csv",

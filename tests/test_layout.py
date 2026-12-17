@@ -33,7 +33,7 @@ def _synth_tree(dtm: np.ndarray) -> list[tuple[int, int, float]]:
     """Árvore máxima de coocorrência do corpus sintético (50 formas)."""
     cooc, frequency = similitude.cooccurrence_matrix(dtm)
     sim = similitude.association_matrix(cooc, frequency, dtm.shape[0])
-    return similitude.maximum_spanning_tree(sim)
+    return similitude.maximum_spanning_tree(sim, "cooccurrence")
 
 
 def _aligned_max_distance(a: np.ndarray, b: np.ndarray) -> float:

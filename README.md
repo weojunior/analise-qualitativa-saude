@@ -968,6 +968,16 @@ vira aresta, como já valia para o `phi` antes dos índices novos. Por isso a
 aqui e completa lá. A divergência é deliberada, para não mudar as saídas
 anteriores do `phi`.
 
+Entre os pares positivos, a árvore daqui sai como a do oficial: árvore mínima
+sobre `1 / peso` na coocorrência e `1 - peso` nos demais índices, pelo
+algoritmo de Prim do igraph, com as arestas numeradas como o
+`graph.adjacency(mode = "lower")`. Por isso, quando dois pares empatam, a
+aresta escolhida é a do R, inclusive no empate que só aparece depois da troca
+(0,3 e 0,30000000000000004 dão o mesmo `1 - peso`). A regra do desempate está
+no README de `tests/fixtures/similitude`, seção Árvore máxima no empate de
+peso. Antes, a árvore tinha o mesmo peso total da do R, mas outras arestas
+no empate.
+
 ## Comunidades da similitude (Parte 4)
 
 As comunidades da similitude saem do algoritmo de Louvain (python-igraph)
@@ -1069,7 +1079,7 @@ do `--top`.
 
 | Opção | Padrão | O que faz |
 | --- | --- | --- |
-| `--top N` | 60 (80 no `run_all.py`) | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate na fronteira do corte, a escolha segue a ordenação do numpy, sem regra fixa (ver abaixo). |
+| `--top N` | 60 (80 no `run_all.py`) | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate de frequência no corte, entra a forma menor em NFC por ponto de código (ver abaixo). |
 | `--grafo {arvore,completo}` | `arvore` | `arvore` liga as formas pela árvore máxima. `completo` liga todo par de índice positivo, como o `max.tree = FALSE` do IRaMuTeQ. |
 | `--comunidades {louvain,edge_betweenness}` | `louvain` | Algoritmo das comunidades. O `edge_betweenness` é o padrão da interface do IRaMuTeQ (`guifunct.py`, linha 398). O Louvain segue como padrão daqui (RN-07). |
 | `--seuil X` | desligado | Limiar de aresta, na escala do índice. Tira as arestas de peso menor ou igual a X e as formas que ficam sem aresta. |
@@ -1083,18 +1093,22 @@ json, as chaves são `grafo`, `comunidades`, `seuil`, `seuil_warning` e
 
 ### Desempate do `--top`
 
-O corte usa o `argsort` padrão do numpy, invertido, que não é estável. Fora do
-empate o resultado é sempre o das N formas mais frequentes. No empate de
-frequência na fronteira do corte, a forma que entra não segue regra fixa: com
-mais de 16 formas empatadas, a escolha muda com o tamanho do vetor, e pode
-mudar entre versões do numpy e entre processadores. Na mesma máquina e com a
-mesma versão, duas rodadas dão a mesma escolha.
+O corte ordena as formas pelo número de UCEs, do maior para o menor. No empate
+de frequência, decide a forma em NFC comparada por ponto de código, a mesma
+regra do mapa de calor do `run_extras.py`. A comparação não usa locale: `ácido`
+vem depois de `zinco`, e `acido` vem antes de `ácido`. Uma forma gravada em NFD
+passa à NFC antes da comparação. A normalização é NFC e não NFKC, então a
+ligadura `ﬁ` continua uma letra só. Se duas colunas tiverem a mesma forma
+depois da NFC, fica a coluna anterior. Entram as N primeiras, e a rede segue a
+ordem das colunas da DTM, como antes.
 
-Proposta pendente para o Dr. Wilson: trocar por ordenação estável, em que no
-empate entra a forma de coluna anterior na DTM (ordem alfabética). A troca
-foi feita e desfeita no B3-2, porque mudou a pasta `simi/` do corpus do estudo
-preparado com `config_med/stopwords.txt` e `config_med/synonyms.csv` (o corte
-passou a pegar outras formas). No `corpus_synth` (39 formas) ela não muda nada.
+Antes da v1.38 do catálogo de requisitos, o corte usava o `argsort` padrão do
+numpy, invertido, que não é estável. Fora do empate o resultado era o mesmo de
+agora. No empate na fronteira do corte, a forma que entrava não seguia regra fixa e podia mudar com
+o tamanho do vetor, com a versão do numpy e com o processador. A regra nova foi
+decidida pelo Dr. Wilson em 17/12/2026 e muda as formas do `--top` quando há
+empate no corte. O efeito no corpus do estudo está em
+`docs/requisitos/MUDANCAS.md`, entrada v1.38.
 
 ### Grafo completo
 
@@ -3519,7 +3533,10 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
   em 569 linhas de três fixtures (`tests/fixtures/chd_perfil_oficial`).
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
-- Similitude: árvore máxima com peso total idêntico ao `igraph`.
+- Similitude: árvore máxima com as mesmas arestas, também no empate de peso,
+  e o mesmo peso desfeito, bit a bit, que o `do.simi` do IRaMuTeQ 0.8a7
+  refeito no igraph 2.3.1 do R, em 66 matrizes de coocorrência e de Jaccard
+  (`tests/fixtures/similitude`, arquivos `arv_*`).
 - Comunidades por edge betweenness: partição, ordem de remoção das arestas e
   modularidade iguais ao `cluster_edge_betweenness` do igraph 2.3.1 do R em
   seis grafos sintéticos (`tests/fixtures/similitude`, arquivos `eb_*`), e
@@ -3754,10 +3771,13 @@ análise anterior, rode o commit em que ela foi feita.
   IRaMuTeQ cria. Com índices de sinal (Fager, Phi, Yule e outros) a rede daqui
   pode ter menos arestas que a do IRaMuTeQ (ver "Índices de associação da
   similitude (Parte 4)"). O grafo completo segue a mesma regra.
-- A **árvore máxima** da similitude pode escolher outra aresta que a do
-  igraph quando há empate de peso (comum na coocorrência, que tem pesos
-  inteiros). O peso total coincide, mas o Louvain, o edge betweenness e o
-  limiar recebem outra árvore. Pendência anterior às opções de seleção.
+- O desempate da **árvore máxima** segue o Prim do igraph, reconstruído
+  pelo comportamento no R e conferido no código C do igraph 0.10.16
+  (`src/misc/spanning_trees.c` e `src/core/indheap.c`). O igraph 2.3.1 do R
+  traz o núcleo C 0.10.17 ou posterior, cuja versão exata não foi lida. As
+  arestas são as do `do.simi` refeito no igraph 2.3.1 do R nas 66 matrizes do
+  fixture. Outra versão do igraph pode mudar o desempate, e o IRaMuTeQ real
+  (interface) não foi conferido.
 - O **edge betweenness** recebe as arestas na ordem do `do.simi`, conferida
   contra o igraph do R refeito a partir da matriz. Não foi conferido contra o
   IRaMuTeQ real.
