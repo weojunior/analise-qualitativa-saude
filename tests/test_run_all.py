@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import _r_com_syuzhet
 
 import run_all
 import run_doctor
@@ -889,9 +890,14 @@ def _corpus_de_aceite(pasta: Path) -> list[str]:
 
 def test_run_all_pseudonimizado_nao_grava_nome_de_arquivo_do_corpus(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """RN-45 Teste de aceite: nenhum arquivo da saída, logs inclusive, traz nome
-    de arquivo, nome base ou id de planilha do corpus."""
+    de arquivo, nome base ou id de planilha do corpus.
+
+    Sem o R e o syuzhet (job ``pytest`` do CI), só a etapa das emoções falha, e
+    a varredura vale para as demais saídas.
+    """
     # Arrange
     corpus = tmp_path / "corpus"
     proibidos = _corpus_de_aceite(corpus)
@@ -934,7 +940,13 @@ def test_run_all_pseudonimizado_nao_grava_nome_de_arquivo_do_corpus(
     # ALI E01-E04, FAM E05-E08, Lote E09, Respostas E10, SIN E11-E14
     meta = (saida / "uce_meta.csv").read_text(encoding="utf-8")
     assert "E10_lin0002" in meta and "E09_02" in meta
-    assert code == 0, sorted(a.name for a in (saida / "logs").iterdir())
+    falhas = [linha for linha in capsys.readouterr().out.splitlines()
+              if "[FALHOU]" in linha]
+    if _r_com_syuzhet():
+        assert code == 0, falhas
+    else:
+        assert code == 1
+        assert len(falhas) == 1 and falhas[0].endswith("emocoes.log"), falhas
 
 
 def test_run_all_with_unwritable_key_stops_without_the_key_path(
