@@ -28,6 +28,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -85,6 +86,7 @@ OPCOES_PADRAO = ["--n-classes", "4", "--k", "4", "--top", "80",
 
 RE_EXECUTAR = re.compile(r"\bexecutar\(([^)]*)\)")
 RE_EXECUTAR_PREFIXO = re.compile(r"\bexecutar_prefixo\(([^)]*)\)")
+RE_RAISE = re.compile(r"\braise (\w+)\(")
 RE_OPCIONAL_DESLIGADA = re.compile(r"^RODAR_[A-Z_]+ = False$", re.MULTILINE)
 RE_CAMINHO_ABSOLUTO = re.compile(
     r"(/Users/|/home/|/private/|/tmp/|/var/folders/|[A-Za-z]:\\\\)"
@@ -283,6 +285,56 @@ def test_notebook_optional_cells_are_off_by_default() -> None:
     assert len(opcionais) == 6
     for id_celula, fonte in opcionais.items():
         assert len(RE_OPCIONAL_DESLIGADA.findall(fonte)) == 1, id_celula
+
+
+def test_notebook_raises_only_pipeline_error_after_finding_the_repository() -> None:
+    """Erro do usuário no caderno é PipelineError (revisão 1, m3)."""
+    # Act
+    levantadas = {
+        (celula["id"], nome)
+        for celula in _caderno()["cells"] if celula["cell_type"] == "code"
+        for nome in RE_RAISE.findall(_fonte(celula))
+    }
+
+    # Assert: só a busca do repositório, antes do import do pacote, foge
+    assert ("parametros", "FileNotFoundError") in levantadas
+    outras = levantadas - {("parametros", "FileNotFoundError")}
+    assert outras
+    assert {nome for _, nome in outras} == {"PipelineError"}
+
+
+def _rodar_manifesto(tmp_path: Path, gravado: bool) -> None:
+    """Roda a célula do manifesto com um run_all falso que grava ou não."""
+    falso = SimpleNamespace(gravar_manifesto_da_rodada=lambda *args: gravado)
+    escopo: dict[str, Any] = {
+        "run_all": falso, "args": argparse.Namespace(out=str(tmp_path)),
+        "Path": Path, "resultados": {"chd": True, "lda": False}, "registro": {},
+        "LOGS": tmp_path, "PipelineError": PipelineError,
+    }
+    fonte = _fonte(_celulas()["etapa-11-manifesto"])
+    exec(compile(fonte, "etapa-11-manifesto", "exec"), escopo)
+
+
+def test_manifest_cell_raises_when_the_round_manifest_is_not_written(
+    tmp_path: Path,
+) -> None:
+    """A célula do manifesto não engole a falha da gravação (revisão 1, m4)."""
+    # Act / Assert
+    with pytest.raises(PipelineError, match="manifesto"):
+        _rodar_manifesto(tmp_path, gravado=False)
+
+
+def test_manifest_cell_reports_failed_steps_without_raising(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    _rodar_manifesto(tmp_path, gravado=True)
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert "Concluído: 1/2 etapas com sucesso." in saida
+    assert "lda" in saida
+
 
 
 def test_gitignore_ignores_notebooks_but_the_official_one() -> None:
