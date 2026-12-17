@@ -124,6 +124,28 @@ def test_agrupar_passa_tolerancia_zero_e_300_iteracoes_ao_kmeans(
         "max_iter": 300, "tol": 0.0}
 
 
+def test_agrupar_com_grupo_vazio_para(
+    vetores_r: np.ndarray, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-41 Partição com menos de K grupos não segue adiante."""
+    # Arrange: um KMeans que devolve só 3 rótulos distintos para K = 4
+    class _KMeansComGrupoVazio:
+        def __init__(self, **kwargs: object) -> None:
+            self.n_clusters = int(kwargs["n_clusters"])
+
+        def fit(self, dados: np.ndarray) -> None:
+            self.labels_ = np.arange(dados.shape[0]) % (self.n_clusters - 1)
+            self.cluster_centers_ = np.zeros((self.n_clusters, dados.shape[1]))
+            self.inertia_ = 0.0
+            self.n_iter_ = 1
+
+    monkeypatch.setattr(embeddings, "KMeans", _KMeansComGrupoVazio)
+
+    # Act / Assert
+    with pytest.raises(EmbeddingError, match="3 dos 4 tópicos"):
+        agrupar(vetores_r, 4)
+
+
 def test_agrupar_repete_o_resultado(vetores_r: np.ndarray) -> None:
     # Act
     a = agrupar(vetores_r, 4)

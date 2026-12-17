@@ -256,7 +256,8 @@ def agrupar(
         Rótulos, centroides, inércia e iterações.
 
     Raises:
-        EmbeddingError: há menos vetores distintos que ``k``.
+        EmbeddingError: há menos vetores distintos que ``k``, ou a partição
+            final deixa algum dos ``k`` grupos vazio.
     """
     dados = np.asarray(vetores, dtype=np.float64)
     distintos = np.unique(dados, axis=0).shape[0]
@@ -274,6 +275,11 @@ def agrupar(
                         tol=TOLERANCIA)
     with threadpool_limits(limits=THREADS_DO_KMEANS):
         modelo.fit(dados)
+    ocupados = np.unique(modelo.labels_).size
+    if ocupados != k:
+        raise EmbeddingError(
+            f"o k-means deixou só {ocupados} dos {k} tópicos com UCE; "
+            "tente outro --k")
     return Agrupamento(
         rotulos=np.asarray(modelo.labels_, dtype=np.int64),
         centroides=np.asarray(modelo.cluster_centers_, dtype=np.float64),
