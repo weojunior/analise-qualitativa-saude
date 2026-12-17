@@ -408,6 +408,26 @@ mapa é exploratório como a LDA: revise os rótulos antes de publicar a
 figura, porque podem trazer nome próprio. Detalhes no README, seção "Mapa
 entre tópicos da LDA (Parte 9)".
 
+O mapa temático também fica fora do comando único. Ele junta as formas mais
+frequentes em temas pela coocorrência na UCE e põe cada tema num diagrama de
+quatro quadrantes (motor, básico, especializado e periférico), e lê só a
+matriz da preparação:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what mapa_tematico
+```
+
+Saem o `extras/mapa_tematico_comunidades.csv` (por tema, o número de formas,
+a centralidade, a densidade, o quadrante, as 2 formas do rótulo e as demais),
+o `extras/mapa_tematico_nos.csv` (o tema de cada forma), o
+`extras/mapa_tematico_arestas.csv` e a figura `extras/mapa_tematico.png`.
+Entram as 120 formas mais frequentes (`--top 120`) e os pares que aparecem
+juntos em pelo menos 2 UCEs (`--min-cooc 2`). O quadrante é relativo às
+medianas dos temas do próprio corpus, e o agrupamento muda com a
+`--resolucao` (padrão 0,5): compare com as comunidades da similitude antes de
+interpretar. Revise os rótulos antes de publicar a figura, porque podem
+trazer nome próprio. Detalhes no README, seção "Mapa temático (Parte 9)".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância

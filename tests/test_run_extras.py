@@ -1,5 +1,5 @@
 # Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32, RN-33,
-# RN-34, RN-35
+# RN-34, RN-35, RN-36
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -7,6 +7,7 @@ from __future__ import annotations
 import csv
 import inspect
 import json
+import shutil
 import sys
 import types
 import unicodedata
@@ -4462,3 +4463,416 @@ def test_main_mapa_topicos_topic_without_candidate_warns_and_goes_on(
     assert "1" not in topicos
     assert topicos
     assert ">>> AVISO: tópico 1 sem frase candidata" in saida
+
+
+# ------------------------------------------------------ mapa temático
+
+#: Arquivos do mapa temático, na pasta ``extras``.
+CSV_DAS_COMUNIDADES_DO_TEMATICO = "mapa_tematico_comunidades.csv"
+CSV_DOS_NOS_DO_TEMATICO = "mapa_tematico_nos.csv"
+CSV_DAS_ARESTAS_DO_TEMATICO = "mapa_tematico_arestas.csv"
+PNG_DO_TEMATICO = "mapa_tematico.png"
+SAIDAS_DO_TEMATICO = (CSV_DAS_COMUNIDADES_DO_TEMATICO, CSV_DOS_NOS_DO_TEMATICO,
+                      CSV_DAS_ARESTAS_DO_TEMATICO, PNG_DO_TEMATICO)
+#: Opções que só o mapa temático grava no manifesto (o min_cooc com o PPMI).
+OPCOES_DO_TEMATICO = {"min_cooc", "max_arestas", "resolucao"}
+#: Prefixo das formas trocadas no teste do console.
+MARCA_DA_FORMA = "zzformamarcada"
+#: Fixture do R do mapa temático.
+FIXTURE_DO_TEMATICO = Path(__file__).resolve().parent / "fixtures" / "mapa_tematico"
+
+
+def _manifesto_do_tematico(preparada: Path) -> Path:
+    """Manifesto do mapa temático."""
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "mapa_tematico")
+
+
+def _esperado_do_tematico(
+    preparada: Path, top: int = 120, min_cooc: int = 2, max_arestas: int = 400,
+    resolucao: float = 0.5,
+) -> dict[str, str]:
+    """Os três CSV que as funções puras dão sobre o dtm.csv da pasta."""
+    from labiialex_pipeline import mapa_tematico
+
+    cabecalho, *linhas = _ler_dtm(preparada)
+    matriz = np.array([[int(v) for v in linha[1:]] for linha in linhas])
+    mapa = mapa_tematico.calcular_mapa(matriz, cabecalho[1:], top, min_cooc,
+                                       max_arestas, resolucao)
+    return {
+        CSV_DAS_COMUNIDADES_DO_TEMATICO: mapa_tematico.texto_das_comunidades(mapa),
+        CSV_DOS_NOS_DO_TEMATICO: mapa_tematico.texto_dos_nos(mapa),
+        CSV_DAS_ARESTAS_DO_TEMATICO: mapa_tematico.texto_das_arestas(mapa),
+    }
+
+
+def _bytes_do_tematico(preparada: Path) -> dict[str, bytes]:
+    """Bytes das quatro saídas do mapa temático."""
+    return {nome: (preparada / "extras" / nome).read_bytes()
+            for nome in SAIDAS_DO_TEMATICO}
+
+
+def _nada_do_tematico_gravado(preparada: Path) -> bool:
+    """Sem a pasta ``extras`` e sem saída nem manifesto do mapa temático."""
+    return (not (preparada / "extras").exists()
+            and not list(preparada.rglob("*mapa_tematico*")))
+
+
+def test_main_mapa_tematico_writes_csvs_of_pure_functions_png_and_manifest(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-36 CSV das funções puras, sem reler o corpus nem o dicionário."""
+    # Arrange: reler o corpus ou o dicionário quebra o teste
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("o mapa temático não relê o corpus nem o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    dados = json.loads(_manifesto_do_tematico(preparada).read_text(
+        encoding="utf-8"))
+    assert code == 0
+    for nome, texto in _esperado_do_tematico(preparada).items():
+        assert (extras_dir / nome).read_text(encoding="utf-8") == texto
+    assert sorted(p.name for p in extras_dir.iterdir()) == sorted([
+        "manifesto_extras_mapa_tematico.json", *SAIDAS_DO_TEMATICO])
+    assert (extras_dir / PNG_DO_TEMATICO).read_bytes().startswith(b"\x89PNG")
+    assert "mapa_tematico" not in run_extras.LEEM_O_DICIONARIO
+    assert {chave: dados["parametros"][chave]
+            for chave in ("top", *sorted(OPCOES_DO_TEMATICO))} == {
+        "top": 120, "max_arestas": 400, "min_cooc": 2, "resolucao": 0.5}
+    assert not {"min_freq", "frases", "alpha"} & set(dados["parametros"])
+    assert dados["dicionario"]["fonte"] == run_extras.manifesto.FONTE_PREPARACAO
+
+
+def test_main_mapa_tematico_applies_top_min_cooc_max_arestas_and_resolucao(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-36 As quatro opções chegam às funções puras e ao manifesto."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico", "--top", "20", "--min-cooc", "3",
+                 "--max-arestas", "50", "--resolucao", "1")
+
+    # Assert
+    dados = json.loads(_manifesto_do_tematico(preparada).read_text(
+        encoding="utf-8"))
+    nos = (preparada / "extras" / CSV_DOS_NOS_DO_TEMATICO).read_text(
+        encoding="utf-8")
+    assert code == 0
+    for nome, texto in _esperado_do_tematico(preparada, 20, 3, 50, 1.0).items():
+        assert (preparada / "extras" / nome).read_text(encoding="utf-8") == texto
+    assert len(nos.splitlines()) == 21
+    assert len((preparada / "extras" / CSV_DAS_ARESTAS_DO_TEMATICO).read_text(
+        encoding="utf-8").splitlines()) <= 51
+    assert {chave: dados["parametros"][chave]
+            for chave in ("top", *sorted(OPCOES_DO_TEMATICO))} == {
+        "top": 20, "max_arestas": 50, "min_cooc": 3, "resolucao": 1.0}
+
+
+def test_main_mapa_tematico_passes_resolucao_to_louvain(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-36 Com o dtm do fixture, --resolucao 0.4 funde as comunidades 3 e 4.
+
+    Valores fixos, não as funções puras, para que a resolução ignorada nas
+    duas pontas não passe: em 0,5 o fixture tem 4 comunidades no diagrama, e
+    em 0,4 tem 3, com a fundida (6 formas) em primeiro.
+    """
+    # Arrange
+    shutil.copyfile(FIXTURE_DO_TEMATICO / "dtm.csv", preparada / "dtm.csv")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico", "--resolucao", "0.4")
+
+    # Assert
+    linhas = (preparada / "extras" / CSV_DAS_COMUNIDADES_DO_TEMATICO).read_text(
+        encoding="utf-8").splitlines()
+    assert code == 0
+    assert [linha.split(";")[:5] for linha in linhas[1:]] == [
+        ["1", "6", "0.740741", "48.500000", "especializado"],
+        ["2", "5", "6.349206", "96.560847", "motor"],
+        ["3", "4", "7.089947", "34.722222", "básico"],
+    ]
+
+
+def test_main_mapa_tematico_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes, figura inclusive."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "mapa_tematico")
+    antes = _bytes_do_tematico(preparada)
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "mapa_tematico")
+
+    # Assert
+    assert _bytes_do_tematico(preparada) == antes
+
+
+@pytest.mark.parametrize("semente", [0, 1, 2])
+def test_main_mapa_tematico_permuted_rows_and_columns_give_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int], semente: int,
+) -> None:
+    """RNF-01 A ordem das linhas e das colunas do dtm.csv não muda as saídas."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "mapa_tematico")
+    antes = _bytes_do_tematico(preparada)
+    cabecalho, *linhas = _ler_dtm(preparada)
+    gerador = Random(semente)
+    colunas = list(range(1, len(cabecalho)))
+    gerador.shuffle(colunas)
+    gerador.shuffle(linhas)
+    _regravar_dtm(preparada, [[linha[0], *(linha[k] for k in colunas)]
+                              for linha in [cabecalho, *linhas]])
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "mapa_tematico")
+
+    # Assert
+    assert _ler_dtm(preparada)[0] != cabecalho
+    assert _bytes_do_tematico(preparada) == antes
+
+
+def test_main_mapa_tematico_nfd_header_gives_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "mapa_tematico")
+    antes = _bytes_do_tematico(preparada)
+    cabecalho, *linhas = _ler_dtm(preparada)
+    em_nfd = [unicodedata.normalize("NFD", nome) for nome in cabecalho]
+    _regravar_dtm(preparada, [em_nfd, *linhas])
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "mapa_tematico")
+
+    # Assert
+    assert em_nfd != cabecalho
+    assert _bytes_do_tematico(preparada) == antes
+
+
+def test_main_mapa_tematico_console_shows_numbers_but_no_form(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-36 O console mostra caminhos, contagens e medidas, nunca uma forma."""
+    # Arrange
+    _marcar_formas(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico")
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    rotulos = (preparada / "extras" / CSV_DAS_COMUNIDADES_DO_TEMATICO).read_text(
+        encoding="utf-8")
+    assert code == 0
+    assert MARCA_DA_FORMA in rotulos
+    assert MARCA_DA_FORMA not in console
+    assert "comunidade 1: " in console
+    assert CSV_DAS_COMUNIDADES_DO_TEMATICO in console
+    assert any(linha.startswith(">>> AVISO") and "nome próprio" in linha
+               for linha in saida.out.splitlines())
+
+
+def _marcar_formas(preparada: Path) -> None:
+    """Troca cada forma do dtm.csv por uma marca que não aparece em outro lugar."""
+    cabecalho, *linhas = _ler_dtm(preparada)
+    _regravar_dtm(preparada, [
+        [cabecalho[0], *(f"{MARCA_DA_FORMA}{k:03d}"
+                         for k in range(1, len(cabecalho)))], *linhas])
+
+
+def _uma_comunidade_so(preparada: Path) -> None:
+    """Três formas sempre juntas e uma solta: uma comunidade no diagrama."""
+    xa, xb, xc, xd = (f"{MARCA_DA_FORMA}{letra}" for letra in "abcd")
+    _regravar_dtm(preparada, [["uce_id", xa, xb, xc, xd],
+                              ["u1", "1", "1", "1", "0"],
+                              ["u2", "1", "1", "1", "0"],
+                              ["u3", "1", "1", "1", "1"]])
+
+
+def _coluna_repetida(preparada: Path) -> None:
+    linhas = _ler_dtm(preparada)
+    _regravar_dtm(preparada, [[*linha, linha[1]] for linha in linhas])
+
+
+def _coluna_repetida_depois_da_nfc(preparada: Path) -> None:
+    forma = f"{MARCA_DA_FORMA}ê"
+    _regravar_dtm(preparada, [["uce_id", forma,
+                               unicodedata.normalize("NFD", forma), "xb"],
+                              ["u1", "1", "1", "1"], ["u2", "1", "1", "1"]])
+
+
+def _so_o_cabecalho(preparada: Path) -> None:
+    _regravar_dtm(preparada, [_ler_dtm(preparada)[0]])
+
+
+@pytest.mark.parametrize(("estragar", "opcoes", "trecho"), [
+    (_uma_comunidade_so, (), "1 comunidade"),
+    (_coluna_repetida, (), "mais de uma coluna"),
+    (_coluna_repetida_depois_da_nfc, (), "depois da NFC"),
+    (_so_o_cabecalho, (), "nenhum par"),
+    (lambda p: None, ("--min-cooc", "1000"), "nenhum par"),
+    (lambda p: (p / "dtm.csv").unlink(), (), "o mapa temático requer"),
+    (lambda p: (p / "dtm.csv").write_text("", encoding="utf-8"), (), "vazio"),
+    (lambda p: (p / "dtm.csv").write_text("\n", encoding="utf-8"), (), "vazio"),
+    (lambda p: None, ("--resolucao", "0"), "--resolucao"),
+    (lambda p: None, ("--resolucao", "-1"), "--resolucao"),
+], ids=["uma_comunidade", "coluna_repetida", "repetida_na_nfc", "sem_uce",
+        "sem_aresta", "sem_dtm", "dtm_vazio", "dtm_so_quebra",
+        "resolucao_zero", "resolucao_negativa"])
+def test_main_mapa_tematico_degenerate_input_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+    estragar: Callable[[Path], None], opcoes: tuple[str, ...], trecho: str,
+) -> None:
+    """RN-36 ERRO e código 2, sem traceback, sem forma na mensagem e sem gravar."""
+    # Arrange
+    _marcar_formas(preparada)
+    estragar(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico", *opcoes)
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert trecho in erro
+    assert "Traceback" not in erro
+    assert MARCA_DA_FORMA not in unicodedata.normalize("NFC", erro)
+    assert _nada_do_tematico_gravado(preparada)
+
+
+def test_main_mapa_tematico_checks_options_before_reading_the_matrix(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "dtm.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico", "--resolucao", "-0.5")
+
+    # Assert
+    assert code == 2
+    assert "--resolucao" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("opcoes", [
+    ("--max-arestas", "0"), ("--resolucao", "nan"), ("--resolucao", "inf"),
+    ("--resolucao", "abc"), ("--top", "0"), ("--min-cooc", "0"),
+])
+def test_main_mapa_tematico_invalid_argument_stops_at_argparse(
+    preparada: Path, rodar: Callable[..., int], opcoes: tuple[str, ...],
+) -> None:
+    # Act
+    with pytest.raises(SystemExit) as saida:
+        rodar(run_extras, "--prepared", str(preparada), "--what",
+              "mapa_tematico", *opcoes)
+
+    # Assert
+    assert saida.value.code == 2
+    assert _nada_do_tematico_gravado(preparada)
+
+
+@pytest.mark.parametrize("ocupado", [*SAIDAS_DO_TEMATICO])
+def test_main_mapa_tematico_output_path_that_is_a_dir_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], ocupado: str,
+) -> None:
+    """RN-36 Caminho de saída ocupado por pasta para antes de gravar."""
+    # Arrange
+    (preparada / "extras" / ocupado).mkdir(parents=True)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert sorted(p.name for p in (preparada / "extras").iterdir()) == [ocupado]
+
+
+def test_main_mapa_tematico_extras_that_is_a_file_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "extras").write_text("", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "mapa_tematico")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert (preparada / "extras").is_file()
+
+
+def test_main_other_subcommands_keep_top_30_without_mapa_tematico_options(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-36 O padrão 120 do --top vale só no mapa temático."""
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ngram_net")
+    rodar(run_extras, "--prepared", str(preparada), "--what", "ppmi")
+
+    # Assert
+    rede = json.loads((preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", run_extras._nome_da_rede_ngramas(2, "frequencia"))).read_text(
+            encoding="utf-8"))
+    ppmi_ = json.loads(_manifesto_do_ppmi(preparada).read_text(encoding="utf-8"))
+    assert rede["parametros"]["top"] == 30
+    assert ppmi_["parametros"]["top"] == 200
+    assert not OPCOES_DO_TEMATICO & set(rede["parametros"])
+    assert not {"max_arestas", "resolucao"} & set(ppmi_["parametros"])
+
+
+def _args_de_todas_as_opcoes(what: str, top: int = 30) -> run_extras.argparse.Namespace:
+    return run_extras.argparse.Namespace(
+        prepared="x", what=what, n=2, query="", direction="right", depth=2,
+        top=top, indice="frequencia", min_freq=2, frases=3, conceitos=None,
+        janela=10, classe=None, variavel=None, valor=None, medida="lr",
+        correcao="padrao", alpha=0.75, min_cooc=2, max_arestas=400,
+        resolucao=0.5)
+
+
+def test_parametros_do_manifesto_of_mapa_tematico_keep_its_options() -> None:
+    # Act
+    parametros = run_extras._parametros_do_manifesto(
+        _args_de_todas_as_opcoes("mapa_tematico", 120))
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", *OPCOES_DO_TEMATICO}
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido", "associacoes", "resumo", "conceitos",
+             "ngram_net", "expressoes", "keyness", "ppmi", "mapa_topicos"])
+def test_parametros_do_manifesto_of_other_extras_skip_mapa_tematico_options(
+    what: str,
+) -> None:
+    # Act
+    parametros = run_extras._parametros_do_manifesto(
+        _args_de_todas_as_opcoes(what))
+
+    # Assert
+    assert not {"max_arestas", "resolucao"} & set(parametros)
