@@ -1013,3 +1013,37 @@ def test_etapa_pseudonimizada_avisa_o_corpus_mudado_pelo_codigo(
     assert len(avisos) == 1
     assert "alterados: E01" in avisos[0]
     assert "ALI01" not in avisos[0]
+
+
+@pytest.mark.parametrize(
+    "script", [run_sentiment, run_kwic, run_extras],
+    ids=["sentimento", "kwic", "complementares"],
+)
+def test_etapa_pseudonimizada_para_quando_o_corpus_ganha_arquivo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], script: ModuleType,
+) -> None:
+    """RN-45 RNF-08 Arquivo novo desloca os códigos: ERRO e código 2, sem saída."""
+    # Arrange
+    chave = _chave(tmp_path)
+    saida = _rodar(tmp_path, monkeypatch, "--pseudonimizar", "--chave", str(chave))
+    antes = {p for p in saida.rglob("*")}
+    (tmp_path / "corpus" / "AAA_novo.txt").write_text("comida nova\n", encoding="utf-8")
+    capsys.readouterr()
+    extras = {run_extras: ["--what", "ngrams"], run_kwic: ["--query", "comida"]}
+    monkeypatch.setattr(sys, "argv", [
+        f"{script.__name__}.py", "--prepared", str(saida),
+        *extras.get(script, []),
+    ])
+
+    # Act
+    codigo = script.main()
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert codigo == 2
+    assert erro.startswith("ERRO: ")
+    assert "Refaça a preparação" in erro
+    assert "AAA_novo" not in erro
+    novos = {p for p in saida.rglob("*")} - antes
+    assert not [p for p in novos if p.is_file()]

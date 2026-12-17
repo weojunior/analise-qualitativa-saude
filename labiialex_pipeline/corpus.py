@@ -23,6 +23,7 @@ from typing import Any, NamedTuple
 
 from .errors import CorpusImportError
 from .lexique import Lexique
+from .manifesto import conferir_codigos_do_corpus
 from .pseudonimos import (
     CHAVE_PSEUDONIMIZAR,
     codigo_da_linha,
@@ -362,7 +363,10 @@ def import_prepared(info: Mapping[str, Any]) -> list[Uci]:
 
     Raises:
         CorpusImportError: se o corpus não existe mais ou não pode ser lido.
+        PseudonimizacaoError: na preparação pseudonimizada, se o corpus
+            ganhou, perdeu ou trocou arquivos e os códigos se deslocaram.
     """
+    conferir_codigos_do_corpus(info)
     return import_directory(
         info["corpus_dir"],
         text_column=info.get(PREPARED_TEXT_COLUMN),

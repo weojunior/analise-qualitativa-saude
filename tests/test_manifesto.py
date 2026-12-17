@@ -23,7 +23,11 @@ from pathlib import Path
 import pytest
 
 from labiialex_pipeline import manifesto
-from labiialex_pipeline.errors import ManifestoError, PipelineError
+from labiialex_pipeline.errors import (
+    ManifestoError,
+    PipelineError,
+    PseudonimizacaoError,
+)
 
 FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
 #: shasum -a 256 de tests/fixtures/lema/lexique_pt.txt e do key.cfg.
@@ -1194,3 +1198,71 @@ def test_registrar_rodada_pseudonimizada_lista_o_corpus_por_codigo(
     assert dados["corpus"]["arquivos"][0]["nome"] == "E01"
     assert "Maria" not in texto
     assert "chave_secreta" not in texto
+
+
+def _info_pseudonimizada(corpus: Path) -> dict[str, object]:
+    return {
+        "corpus_dir": str(corpus),
+        "pseudonimizar": True,
+        manifesto.CHAVE_HASHES_CORPUS: manifesto.hashes_do_corpus(
+            corpus, pseudonimizar=True,
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    "mudanca", ["novo", "removido", "trocado"],
+)
+def test_conferir_codigos_para_quando_os_codigos_se_deslocam(
+    tmp_path: Path, mudanca: str,
+) -> None:
+    """RN-45 RNF-08 Arquivo novo, removido ou trocado desloca os códigos e para."""
+    # Arrange
+    corpus = _corpus_com_nomes(tmp_path / "corpus")
+    info = _info_pseudonimizada(corpus)
+    # trocado: Maria1 entra antes de Maria2, que passa de E02 a E03, e Maria10
+    # sai, então o número de códigos não muda
+    if mudanca in ("novo", "trocado"):
+        (corpus / "Maria1.txt").write_text("um", encoding="utf-8")
+    if mudanca in ("removido", "trocado"):
+        (corpus / "Maria10.txt").unlink()
+
+    # Act / Assert
+    with pytest.raises(PseudonimizacaoError, match="Refaça a preparação") as erro:
+        manifesto.conferir_codigos_do_corpus(info)
+    assert "Maria" not in str(erro.value)
+
+
+def test_conferir_codigos_aceita_arquivo_so_alterado(tmp_path: Path) -> None:
+    """RN-45 Mesmo conjunto de arquivos mantém os códigos e só avisa."""
+    # Arrange
+    corpus = _corpus_com_nomes(tmp_path / "corpus")
+    info = _info_pseudonimizada(corpus)
+    (corpus / "Maria2.txt").write_text("mudou", encoding="utf-8")
+
+    # Act
+    manifesto.conferir_codigos_do_corpus(info)
+
+    # Assert
+    assert len(manifesto.avisos_corpus(info)) == 1
+
+
+@pytest.mark.parametrize(
+    "registro",
+    [{"pseudonimizar": False}, {}],
+    ids=["desligada", "sem-a-chave"],
+)
+def test_conferir_codigos_sem_a_opcao_nao_para(
+    tmp_path: Path, registro: dict[str, bool],
+) -> None:
+    """RN-45 Sem a opção, arquivo novo continua só com o aviso."""
+    # Arrange
+    corpus = _corpus_com_nomes(tmp_path / "corpus")
+    info = {
+        "corpus_dir": str(corpus), **registro,
+        manifesto.CHAVE_HASHES_CORPUS: manifesto.hashes_do_corpus(corpus),
+    }
+    (corpus / "Maria5.txt").write_text("cinco", encoding="utf-8")
+
+    # Act / Assert
+    manifesto.conferir_codigos_do_corpus(info)

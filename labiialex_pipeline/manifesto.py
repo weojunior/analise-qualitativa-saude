@@ -32,7 +32,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .errors import ManifestoError
+from .errors import ManifestoError, PseudonimizacaoError
 from .pseudonimos import CHAVE_PSEUDONIMIZAR, mapear_arquivos
 
 #: Bytes lidos por vez no cálculo do hash de arquivo.
@@ -159,6 +159,12 @@ MSG_CORPUS_MUDOU = (
     "O corpus mudou depois da preparação ({arquivos}). A etapa relê o corpus "
     "de agora, e as etapas que só leem a matriz seguem com o da preparação. "
     "Refaça a preparação para todas partirem do mesmo corpus."
+)
+MSG_CODIGOS_DESLOCADOS = (
+    "O corpus ganhou, perdeu ou trocou arquivos depois da preparação "
+    "pseudonimizada ({arquivos}). Os códigos seguem a ordem dos nomes, então "
+    "deixariam de apontar para os arquivos da chave e da matriz da preparação. "
+    "Refaça a preparação com --pseudonimizar e uma chave nova."
 )
 #: Chave do ``prepared.json`` com o SHA-256 de cada arquivo do corpus.
 CHAVE_HASHES_CORPUS = "corpus_sha256"
@@ -486,6 +492,53 @@ def avisos_corpus(info: Mapping[str, Any]) -> list[str]:
     if not partes:
         return []
     return [MSG_CORPUS_MUDOU.format(arquivos="; ".join(partes))]
+
+
+def conferir_codigos_do_corpus(info: Mapping[str, Any]) -> None:
+    """Para a etapa quando os códigos da preparação pseudonimizada se deslocam.
+
+    Com ``"pseudonimizar": true`` no ``prepared.json`` (RN-45), um arquivo novo
+    ou removido muda a numeração dos seguintes, e a chave e a matriz da
+    preparação deixam de bater com o corpus relido. Também conta como troca o
+    código cujo conteúdo de agora é o de outro código na preparação, sinal de
+    arquivo novo e removido no mesmo grupo. Arquivo só alterado mantém os
+    códigos e fica com o aviso de ``avisos_corpus``. Sem a opção, sem os
+    hashes ou sem a pasta do corpus, nada é conferido aqui.
+
+    Args:
+        info: conteúdo do ``prepared.json``.
+
+    Raises:
+        PseudonimizacaoError: com os códigos novos, removidos e trocados.
+        ManifestoError: se um arquivo da pasta não pode ser lido.
+    """
+    anteriores = info.get(CHAVE_HASHES_CORPUS)
+    if (
+        not info.get(CHAVE_PSEUDONIMIZAR)
+        or not isinstance(anteriores, Mapping)
+        or not Path(info["corpus_dir"]).is_dir()
+    ):
+        return
+    atuais = hashes_do_corpus(info["corpus_dir"], True)
+    conteudos_anteriores = set(anteriores.values())
+    trocados = sorted(
+        codigo for codigo in atuais.keys() & anteriores.keys()
+        if atuais[codigo] != anteriores[codigo]
+        and atuais[codigo] in conteudos_anteriores
+    )
+    partes = [
+        f"{rotulo}: {', '.join(codigos)}"
+        for rotulo, codigos in (
+            ("novos", sorted(atuais.keys() - anteriores.keys())),
+            ("removidos", sorted(anteriores.keys() - atuais.keys())),
+            ("trocados", trocados),
+        )
+        if codigos
+    ]
+    if partes:
+        raise PseudonimizacaoError(
+            MSG_CODIGOS_DESLOCADOS.format(arquivos="; ".join(partes))
+        )
 
 
 # --------------------------------------------------------------------- versões
