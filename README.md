@@ -3231,8 +3231,10 @@ Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
 > quando o caderno é salvo. Com corpus real, essas saídas trazem formas do
 > corpus (termos dos tópicos, comunidades da similitude). Antes de usar
 > corpus real, copie o caderno para fora do repositório (para a pasta do
-> estudo, fora do Git) e trabalhe na cópia. O `.gitignore` ignora todo
-> `notebooks/*.ipynb` que não seja o oficial e o `.ipynb_checkpoints/`, e um
+> estudo, fora do Git) e trabalhe na cópia. Rodando de dentro do
+> repositório, a célula de parâmetros para com `PipelineError` se o corpus
+> não for o `corpus_synth`. O `.gitignore` ignora todo `.ipynb` do clone que
+> não seja o oficial, em qualquer pasta, e o `.ipynb_checkpoints/`, e um
 > teste falha se o oficial tiver saída.
 
 O `notebooks/analise_passo_a_passo.ipynb` roda o mesmo estudo do comando
@@ -3252,9 +3254,20 @@ manifestos são os mesmos do `run_all.py`.
 | `opcional-*` | Sentimento, saturação, janela deslizante, explorador, tópicos por embeddings e outras análises do `run_extras.py`, desligadas por padrão. |
 
 A preparação que falha para o caderno, como no `run_all.py`. Etapa que falha
-depois dela fica registrada e as demais seguem. As células opcionais rodam
-só com `RODAR_... = True`, gravam o log em `logs/` e o manifesto na pasta
-delas, e não entram no `manifesto.json` da rodada.
+depois dela fica registrada e as demais seguem. Se o `manifesto.json` da
+rodada não puder ser gravado, a célula do manifesto para com
+`PipelineError` (o `run_all.py` termina com código 1). Os erros do caderno
+são `PipelineError`, fora a pasta do repositório não encontrada
+(`FileNotFoundError`), que acontece antes de o pacote poder ser importado.
+Termo repetido no KWIC roda duas vezes, como no `run_all.py`. As células
+opcionais rodam só com `RODAR_... = True`, gravam o log em `logs/` e o
+manifesto na pasta delas, e não entram no `manifesto.json` da rodada.
+
+As células opcionais rodam o script com o Python do kernel do caderno. Os
+tópicos por embeddings pedem o torch e as demais dependências de
+`requirements_embeddings.txt`: se elas estão no `.venv-embeddings`, abra o
+caderno com o kernel desse ambiente ou rode o `run_embeddings.py` nele pela
+linha de comando. Sem elas no kernel, a etapa para com `ERRO:`.
 
 ### Parâmetros
 
@@ -3315,7 +3328,10 @@ Não há método novo. A conferência (RNF-03) é a igualdade com o `run_all.py`
 o `tests/test_notebook.py` roda o caderno inteiro com o `nbclient` no
 `corpus_synth` e um `run_all.py` com as mesmas opções em outra pasta, e
 compara o SHA-256 de cada arquivo de saída, com o caminho da pasta, a `data`,
-o `commit` e a hora da checagem normalizados. O mesmo arquivo confere, sem
+o `commit` e a hora da checagem normalizados, e exige as etapas na ordem do
+`run_all.py`, todas com sucesso (só as emoções podem falhar, quando não há
+`Rscript` no `PATH`), e o código de saída do `run_all.py` coerente com
+isso. O mesmo arquivo confere, sem
 Jupyter, a estrutura do caderno: sem saídas, `execution_count` nulo, ids de
 célula fixos, metadado só com `kernelspec` e `language_info`, sem travessão,
 sem caminho absoluto e as células cobrindo os passos do `run_all.py` na
