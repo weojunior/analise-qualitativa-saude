@@ -236,7 +236,7 @@ def top_form_indices(
         raise SimilitudeError(TOP_LENGTH_ERROR.format(
             forms=len(forms), frequency=len(frequency)))
     order = sorted(range(len(frequency)), key=lambda k: (
-        -frequency[k], unicodedata.normalize(TOP_SORT_FORM, forms[k])))
+        -int(frequency[k]), unicodedata.normalize(TOP_SORT_FORM, forms[k])))
     return np.sort(np.array(order[:top], dtype=int))
 
 
