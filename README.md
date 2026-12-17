@@ -227,7 +227,10 @@ Os códigos seguem estas regras:
   ordem natural do caminho dentro do .zip.
 - Cada linha de planilha vira `<código>_lin0001`, `_lin0002`..., pelo número da
   linha. O valor da coluna `id`, `file`, `doc_id` ou `documento`, quando existe,
-  vai só para a chave.
+  vai só para a chave. Se a planilha tem mais de uma dessas colunas, só a
+  primeira, da esquerda para a direita, sai das saídas. As outras continuam
+  como variável, com o valor escrito (o nome do áudio na coluna `file`, por
+  exemplo, aparece nas saídas).
 - A ordem de leitura do corpus não muda, só a numeração.
 
 O `metadata.csv` continua casando pelo nome real do arquivo, e as variáveis
@@ -239,19 +242,31 @@ keyness, por exemplo), use o código.
 `--chave CAMINHO` é obrigatória com a opção. É o arquivo da tabela que liga
 cada código ao nome real, e ele é dado sensível. O pipeline para com "ERRO" e
 código 2, antes de criar a pasta de saída, quando o caminho é uma pasta ou fica
-dentro da pasta de saída, da pasta do corpus ou de um repositório Git. Se já
+dentro da pasta de saída, da pasta do corpus ou de um repositório Git. A
+comparação das pastas é feita pelo sistema de arquivos, então `Corpus` e
+`corpus` contam como a mesma pasta no macOS. Se já
 existe uma chave com outro conteúdo no mesmo caminho, de outro estudo, por
 exemplo, a preparação para sem sobrescrevê-la. A chave é um CSV em UTF-8, com
 `;`, que começa por uma linha de aviso e tem as colunas `codigo`, `arquivo` e
-`id_original`. O console mostra o caminho dela com `>>> AVISO`.
+`id_original`. O console mostra um `>>> AVISO` de dado sensível sem o caminho
+da chave, porque o `run_all.py` grava o console da preparação em `logs/`,
+dentro da saída. Quando a chave de outro estudo para a preparação, nenhum
+resultado da análise é gravado.
 
 O `prepared.json` registra `"pseudonimizar": true`, e as etapas que releem o
 corpus (KWIC, sentimento, emoções, complementares, LDA, similitude e janela
 deslizante) refazem a mesma troca sem ler a chave. Os manifestos listam o
-corpus pelo código, com tamanho e SHA-256, e nunca o caminho da chave. O aviso
-de corpus mudado também cita códigos. Um arquivo novo no meio da ordem desloca
-os códigos dos seguintes, e o aviso os mostra como alterados, o que é correto,
-porque o corpus mudou.
+corpus pelo código, com tamanho e SHA-256, e nunca o caminho da chave.
+
+Os códigos seguem a ordem dos nomes. Por isso, se o corpus ganha ou perde um
+arquivo depois da preparação, os códigos dos seguintes mudam, e a chave e a
+matriz da preparação deixam de valer para o corpus relido. Nesse caso a etapa
+que relê o corpus para com "ERRO" e código 2, antes de gravar resultado, e pede
+para refazer a preparação com uma chave nova. Arquivo só editado mantém os
+códigos e gera apenas o aviso de corpus mudado, que cita o código. A troca de um
+arquivo por outro na mesma posição da ordem não muda nenhum código e não é
+distinguível de uma edição, então só gera o aviso. Refaça a preparação sempre
+que esse aviso aparecer numa rodada pseudonimizada.
 
 Três cuidados continuam com você:
 
