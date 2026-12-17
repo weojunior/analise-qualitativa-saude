@@ -72,10 +72,10 @@ def test_main_grava_csv_json_png_e_manifesto(
     assert codigo == 0
     for nome in SAIDAS:
         assert (preparada / "janela" / nome).is_file()
-    texto = (preparada / "janela" / "janela_termos.csv").read_text(encoding="utf-8")
-    assert texto.startswith("uci_id;janela;inicio;fim;termo;contagem;proporcao;"
-                            "presenca\n")
-    assert "\r" not in texto
+    conteudo = (preparada / "janela" / "janela_termos.csv").read_bytes()
+    assert conteudo.startswith(b"uci_id;janela;inicio;fim;termo;contagem;"
+                               b"proporcao;presenca\n")
+    assert b"\r" not in conteudo
     assert (preparada / "janela" / "janela_termos.png").read_bytes()[:4] == b"\x89PNG"
 
 
