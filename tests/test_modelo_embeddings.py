@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -284,6 +285,34 @@ def test_carregar_liga_o_modo_offline_antes_de_importar(
 
     # Assert
     assert all(os.environ[nome] == "1" for nome in VARIAVEIS_OFFLINE)
+
+
+def test_carregar_passa_as_threads_ao_torch_e_abre_so_arquivo_local(
+    modelo_falso: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RIA-01 O torch recebe o --threads e o modelo abre só do disco."""
+    # Arrange
+    threads_recebidas: list[int] = []
+    argumentos: list[dict[str, object]] = []
+
+    def _abrir(caminho: str, **kwargs: object) -> None:
+        argumentos.append(kwargs)
+        raise OSError("modelo falso")
+
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(
+        set_num_threads=threads_recebidas.append))
+    monkeypatch.setitem(sys.modules, "sentence_transformers",
+                        types.SimpleNamespace(SentenceTransformer=_abrir))
+
+    # Act
+    with pytest.raises(EmbeddingError, match="não abriu"):
+        carregar_codificador(modelo_falso, threads=3)
+
+    # Assert
+    assert threads_recebidas == [3]
+    assert argumentos == [{"device": "cpu", "local_files_only": True,
+                           "trust_remote_code": False,
+                           "model_kwargs": {"use_safetensors": True}}]
 
 
 @pytest.mark.parametrize("threads", [0, -1])

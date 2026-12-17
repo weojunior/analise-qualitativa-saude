@@ -228,6 +228,46 @@ def test_run_embeddings_avisa_que_os_vetores_sao_dado_sensivel(
     assert "sensível" in saida
 
 
+def test_run_embeddings_grava_csv_com_aspas_quando_o_id_pede(
+    preparada: Path, falso: CodificadorFalso, rodar: Callable[..., int],
+) -> None:
+    """RN-41 O csv.writer protege o uce_id com ponto e vírgula e aspas."""
+    # Arrange
+    estranho = 'uce;com "aspas"'
+    linhas = [(l["uce_id"], l["texto"]) for l in _textos(preparada)]
+    antigo = linhas[0][0]
+    linhas[0] = (estranho, linhas[0][1])
+    _gravar_textos(preparada, linhas)
+    with (preparada / "dtm.csv").open(encoding="utf-8", newline="") as arquivo:
+        matriz = list(csv.reader(arquivo, delimiter=";"))
+    matriz = [[estranho if i > 0 and linha[0] == antigo and j == 0 else c
+               for j, c in enumerate(linha)] for i, linha in enumerate(matriz)]
+    with (preparada / "dtm.csv").open("w", encoding="utf-8", newline="") as saida:
+        csv.writer(saida, delimiter=";").writerows(matriz)
+
+    # Act
+    codigo = rodar(run_embeddings, "--prepared", str(preparada), "--k", "3")
+
+    # Assert
+    assert codigo == 0
+    topicos = _ler_csv(preparada / "embeddings" / "topicos_embeddings.csv")
+    assert [l["uce_id"] for l in topicos] == [
+        uce for uce, texto in linhas if texto.strip()]
+    assert all(set(l) == {"uce_id", "topico", "similaridade"} for l in topicos)
+    ids = _ler_csv(preparada / "embeddings" / "vetores_ids.csv")
+    assert ids[0]["uce_id"] == estranho
+
+
+@pytest.mark.parametrize(("valor", "esperado"), [
+    (-1e-9, "0.000000"), (0.0, "0.000000"), (-0.5, "-0.500000"),
+    (0.1234567, "0.123457"),
+])
+def test_fmt_nao_grava_menos_zero(valor: float, esperado: str) -> None:
+    """RN-41 Cosseno com 6 casas e sem -0."""
+    # Act / Assert
+    assert run_embeddings._fmt(valor) == esperado
+
+
 def test_run_embeddings_sem_vetores_nao_grava_e_apaga_os_antigos(
     preparada: Path, falso: CodificadorFalso, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],

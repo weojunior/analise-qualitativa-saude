@@ -99,6 +99,31 @@ def test_agrupar_de_producao_usa_lloyd_dez_inicios_e_semente_42() -> None:
     assert (ALGORITMO, N_INICIOS, SEMENTE) == ("lloyd", 10, 42)
 
 
+def test_agrupar_passa_tolerancia_zero_e_300_iteracoes_ao_kmeans(
+    vetores_r: np.ndarray, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-41 O k-means só para quando a partição não muda (tolerância 0)."""
+    # Arrange
+    recebidos: list[dict[str, object]] = []
+    original = embeddings.KMeans
+
+    def _espiao(**kwargs: object) -> object:
+        recebidos.append(kwargs)
+        return original(**kwargs)
+
+    monkeypatch.setattr(embeddings, "KMeans", _espiao)
+
+    # Act
+    agrupar(vetores_r, 4)
+
+    # Assert
+    assert len(recebidos) == 1
+    assert {chave: recebidos[0][chave] for chave in
+            ("algorithm", "n_init", "random_state", "max_iter", "tol")} == {
+        "algorithm": "lloyd", "n_init": 10, "random_state": 42,
+        "max_iter": 300, "tol": 0.0}
+
+
 def test_agrupar_repete_o_resultado(vetores_r: np.ndarray) -> None:
     # Act
     a = agrupar(vetores_r, 4)
