@@ -2,9 +2,9 @@
 
 Todas as mudanças da versão estão neste arquivo. O formato segue o Keep a Changelog, em português, e as versões seguem o versionamento semântico. O detalhe de cada requisito, com origem e impacto, está em `docs/requisitos/MUDANCAS.md`.
 
-## [Não lançado]
+## [1.0.1] - 2026-12-17
 
-Mudanças decididas pelo Dr. Wilson em 17/12/2026, depois da v1.0.0. Os números citados são do `corpus_synth` e do corpus do estudo da CSP, e nenhum texto de corpus consta neste arquivo.
+Mudanças decididas pelo Dr. Wilson em 17/12/2026, depois da v1.0.0, nos PRs #68, #69, #93, #94, #95, #96, #97 e #98 (catálogo de requisitos v1.37 a v1.44). Os números citados são do `corpus_synth` e do corpus do estudo da CSP, e nenhum texto de corpus consta neste arquivo.
 
 ### Mudanças de resultado
 
@@ -22,20 +22,18 @@ Mudanças decididas pelo Dr. Wilson em 17/12/2026, depois da v1.0.0. Os números
 
 ### Alterado sem mudar números
 
-- Limiar do RIA-01 (catálogo v1.40): passa de `PENDENTE: Dr. Wilson` a "não se aplica", pela decisão do Dr. Wilson: agrupamento exploratório, sem decisão sobre participante; a validação é a leitura do pesquisador e a comparação com a CHD. Nenhuma saída muda.
-- `CITATION.cff` com a afiliação do autor e as referências de Camargo e Justo (2013) e Reinert (1990), com DOI.
+- Limiar do RIA-01 (#95, catálogo v1.40): passa de `PENDENTE: Dr. Wilson` a "não se aplica", pela decisão do Dr. Wilson: agrupamento exploratório, sem decisão sobre participante; a validação é a leitura do pesquisador e a comparação com a CHD. Nenhuma saída muda.
+- `CITATION.cff` com a afiliação do autor e as referências de Camargo e Justo (2013) e Reinert (1990), com DOI (#93).
+- `docs/RUNBOOK.md` e caderno `notebooks/analise_passo_a_passo.ipynb` atualizados para a v1.0.1 (#98): refazer a preparação para o Labbé por ocorrências, modos de falha do Labbé, da AFC e do sentimento, e um parágrafo de leitura na AFC, na similitude, no Labbé e no sentimento, sem célula nova. O RUNBOOK e o aviso de LGPD do caderno citam o `--pseudonimizar` (#94).
 
 ### Acrescentado
 
-- Gráficos do sentimento (RN-14, catálogo v1.41): o `run_sentiment.py` grava em `sentiment/` a proporção de positivo, neutro e negativo no corpus (`sentiment_<nivel>_geral.png`) e por variável do `metadata.csv` (`sentiment_<nivel>_por_<trecho>.png`, com o nome da variável seguro para arquivo), cada uma com o CSV que a alimenta. A variável de um valor só ou com um documento por valor fica sem gráfico, com aviso. O `sentiment_<nivel>.csv` não muda.
-
-### Acrescentado
-
-- Pseudonimização dos nomes de arquivo (RN-45, pedido do Dr. Wilson de 17/12/2026): `--pseudonimizar` e `--chave CAMINHO` no `run_prepare.py`, no `run_all.py` e no caderno (`AQS_NB_PSEUDONIMIZAR` e `AQS_NB_CHAVE`). Com a opção, cada documento vira `E01`, `E02`... pela ordem natural do nome, membro de .zip vira `<código>_01` e linha de planilha vira `<código>_lin0001` em todas as saídas, inclusive nos manifestos e no `prepared.json`. A tabela de reidentificação vai para a chave, recusada dentro da saída, do corpus ou de repositório Git. Se o corpus ganha, perde ou troca arquivos depois da preparação, as etapas que releem o corpus param com ERRO e pedem nova preparação, porque os códigos mudariam. A opção não muda o texto do corpus. Sem ela, as saídas ficam com os mesmos bytes, e com ela os números das análises não mudam.
+- Gráficos do sentimento (#96, RN-14, catálogo v1.41): o `run_sentiment.py` grava em `sentiment/` a proporção de positivo, neutro e negativo no corpus (`sentiment_<nivel>_geral.png`) e por variável do `metadata.csv` (`sentiment_<nivel>_por_<trecho>.png`, com o nome da variável seguro para arquivo), cada uma com o CSV que a alimenta. A variável de um valor só ou com um documento por valor fica sem gráfico, com aviso. O `sentiment_<nivel>.csv` não muda.
+- Pseudonimização dos nomes de arquivo (#94, RN-45, catálogo v1.44, pedido do Dr. Wilson de 17/12/2026): `--pseudonimizar` e `--chave CAMINHO` no `run_prepare.py`, no `run_all.py` e no caderno (`AQS_NB_PSEUDONIMIZAR` e `AQS_NB_CHAVE`). Com a opção, cada documento vira `E01`, `E02`... pela ordem natural do nome, membro de .zip vira `<código>_01` e linha de planilha vira `<código>_lin0001` em todas as saídas, inclusive nos manifestos e no `prepared.json`. A tabela de reidentificação vai para a chave, recusada dentro da saída, do corpus ou de repositório Git. Se o corpus ganha, perde ou troca arquivos depois da preparação, as etapas que releem o corpus param com ERRO e pedem nova preparação, porque os códigos mudariam. A opção não muda o texto do corpus. Sem ela, as saídas ficam com os mesmos bytes, e com ela os números das análises não mudam.
 
 ### Corrigido
 
-- Variável sem valor em parte das UCEs na AFC e nas especificidades (RN-04 e RN-05, catálogo v1.42 e v1.43, decidido pelo Dr. Wilson em 17/12/2026): a UCE de documento sem a variável, com o campo vazio, só com espaço ou com um texto que o pandas lê como NA ("NA", "N/A", "null", "None", "nan" e os demais NA padrão do `read_csv`) fica fora das especificidades e da AFC por variável daquela variável, e só delas, sem modalidade "sem valor". Antes, no pandas 3, a etapa parava com `TypeError`, e no pandas 2 a UCE formava a modalidade "nan". O `afc_spec_comparison.json` ganha `uces_sem_valor`, com a contagem por variável, e o console avisa quando ela passa de zero. Uma modalidade escrita assim no `metadata.csv`, como "NA" de "não se aplica", fica fora das especificidades e da AFC da variável, porque a CHD já grava esses textos vazios. A variável sem nenhuma UCE com valor é pulada com motivo, sem chamar o R, e a que fica com uma modalidade só passa a ter o pulo das especificidades registrado no json, sem a frase "fica só nas especificidades" no console. Sem UCE sem valor, só o json muda (a chave nova, com zero), e o resto do `run_all` do `corpus_synth` fica igual por hash. No `corpus_synth` sem o `tema` em 3 dos 12 documentos, 18 das 71 UCEs ficam fora do `tema`, e a comparação com o `textometry` (correlação 1,0) e com o `ca` (0,0 pp) continua batendo.
+- Variável sem valor em parte das UCEs na AFC e nas especificidades (#97 e #98, RN-04 e RN-05, catálogo v1.42 e v1.43, decidido pelo Dr. Wilson em 17/12/2026): a UCE de documento sem a variável, com o campo vazio, só com espaço ou com um texto que o pandas lê como NA ("NA", "N/A", "null", "None", "nan" e os demais NA padrão do `read_csv`) fica fora das especificidades e da AFC por variável daquela variável, e só delas, sem modalidade "sem valor". Antes, no pandas 3, a etapa parava com `TypeError`, e no pandas 2 a UCE formava a modalidade "nan". O `afc_spec_comparison.json` ganha `uces_sem_valor`, com a contagem por variável, e o console avisa quando ela passa de zero. Uma modalidade escrita assim no `metadata.csv`, como "NA" de "não se aplica", fica fora das especificidades e da AFC da variável, porque a CHD já grava esses textos vazios. A variável sem nenhuma UCE com valor é pulada com motivo, sem chamar o R, e a que fica com uma modalidade só passa a ter o pulo das especificidades registrado no json, sem a frase "fica só nas especificidades" no console. Sem UCE sem valor, só o json muda (a chave nova, com zero), e o resto do `run_all` do `corpus_synth` fica igual por hash. No `corpus_synth` sem o `tema` em 3 dos 12 documentos, 18 das 71 UCEs ficam fora do `tema`, e a comparação com o `textometry` (correlação 1,0) e com o `ca` (0,0 pp) continua batendo.
 
 ## [1.0.0] - 2026-12-17
 
