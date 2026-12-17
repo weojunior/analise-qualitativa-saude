@@ -910,6 +910,8 @@ def test_run_all_pseudonimizado_nao_grava_nome_de_arquivo_do_corpus(
     for ident in IDS_DA_PLANILHA:
         assert f";{PLANILHA};{ident}\n" in texto_da_chave
     assert f";{LOTE}/{MEMBROS_DO_LOTE[1]};\n" in texto_da_chave
+    # o caminho da chave também não pode ir para a saída (logs inclusive)
+    proibidos = [*proibidos, str(chave), chave.name]
     achados = []
     arquivos = [a for a in saida.rglob("*") if a.is_file()]
     for arquivo in arquivos:

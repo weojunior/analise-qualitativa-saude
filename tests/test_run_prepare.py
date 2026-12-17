@@ -886,8 +886,10 @@ def test_run_prepare_pseudonimizado_grava_a_chave_e_troca_os_nomes(
     assert texto_da_chave.startswith("# >>> AVISO: dado sensível.")
     assert "E01;ALI01.txt;\n" in texto_da_chave
     assert "O01;metadata.csv;\n" in texto_da_chave
-    assert any(">>> AVISO" in linha and str(chave) in linha
+    assert any(">>> AVISO: dado sensível" in linha and "--chave" in linha
                for linha in console.splitlines())
+    # o console do run_all vira logs/ dentro da saída: o caminho fica fora
+    assert "chave_do_estudo" not in console
     info = _json(saida / "prepared.json")
     assert info["pseudonimizar"] is True
     assert sorted(info["corpus_sha256"]) == [
@@ -965,7 +967,9 @@ def test_run_prepare_nao_sobrescreve_a_chave_de_outro_estudo(
     )
 
     # Assert
-    assert capsys.readouterr().err.startswith("ERRO: ")
+    erro = capsys.readouterr().err
+    assert erro.startswith("ERRO: ")
+    assert "chave_do_estudo" not in erro
     assert chave.read_text(encoding="utf-8") == "chave de outro estudo\n"
     assert not (saida / "prepared.json").exists()
     assert not (saida / "corpus_iramuteq.txt").exists()

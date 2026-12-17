@@ -190,7 +190,7 @@ def _executar(args: argparse.Namespace) -> int:
     if chave is not None:
         # gravada antes das saídas: chave de outro estudo para a rodada aqui
         pseudonimos.gravar_chave(chave, linhas_da_chave)
-        print(pseudonimos.MSG_CHAVE_GRAVADA.format(caminho=chave))
+        print(pseudonimos.MSG_CHAVE_GRAVADA)
     corpus_export = export_iramuteq_corpus(ucis, out_dir / "corpus_iramuteq.txt")
     print(f"      corpus limpo exportado p/ IRaMuTeQ: {corpus_export}")
 

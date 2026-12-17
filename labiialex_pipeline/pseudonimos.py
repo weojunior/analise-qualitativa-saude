@@ -60,11 +60,12 @@ FIM_DE_LINHA = "\n"
 CODIFICACAO = "utf-8"
 #: Pasta ou arquivo que marca a raiz de um repositório Git (arquivo no worktree).
 MARCA_DO_GIT = ".git"
-#: Linha do console depois de gravar a chave.
+#: Linha do console depois de gravar a chave. Sem o caminho, porque o console
+#: da preparação vai para ``logs/`` dentro da saída no ``run_all.py``.
 MSG_CHAVE_GRAVADA = (
     ">>> AVISO: dado sensível. A chave que liga cada código ao nome real do "
-    "arquivo foi gravada em {caminho}. Guarde-a fora do Git e longe da pasta "
-    "de saída."
+    "arquivo foi gravada no caminho dado em --chave. Guarde-a fora do Git e "
+    "longe da pasta de saída."
 )
 
 MSG_SEM_CHAVE = (
@@ -91,9 +92,9 @@ MSG_CHAVE_NO_GIT = (
     "tabela identifica os participantes. Grave a chave fora do repositório."
 )
 MSG_CHAVE_DIFERENTE = (
-    "Já existe em {caminho} uma chave com outro conteúdo, talvez de outro "
-    "estudo ou de outro corpus. Ela não foi sobrescrita. Escolha outro caminho "
-    "para --chave ou mova o arquivo antigo."
+    "Já existe no caminho dado em --chave uma chave com outro conteúdo, talvez "
+    "de outro estudo ou de outro corpus. Ela não foi sobrescrita. Escolha outro "
+    "caminho para --chave ou mova o arquivo antigo."
 )
 
 
@@ -298,7 +299,7 @@ def gravar_chave(caminho: str | Path, linhas: Iterable[tuple[str, str, str]]) ->
     dados = montar_texto_da_chave(linhas).encode(CODIFICACAO)
     if destino.exists():
         if destino.read_bytes() != dados:
-            raise PseudonimizacaoError(MSG_CHAVE_DIFERENTE.format(caminho=destino))
+            raise PseudonimizacaoError(MSG_CHAVE_DIFERENTE)
         return destino
     destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_bytes(dados)
