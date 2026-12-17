@@ -5,6 +5,8 @@ Uso:
     python run_extras.py --prepared OUT_DIR --what wordcloud
     python run_extras.py --prepared OUT_DIR --what ngrams --n 2
     python run_extras.py --prepared OUT_DIR --what wordtree --query criança --direction right
+    python run_extras.py --prepared OUT_DIR --what wordtree --query criança \
+        --direction both --depth 2              (fora do run_all)
     python run_extras.py --prepared OUT_DIR --what heatmap        (requer Parte 2)
     python run_extras.py --prepared OUT_DIR --what yake --n 3
     python run_extras.py --prepared OUT_DIR --what ngram_net --n 2 --indice g2 \
@@ -38,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import json
 import re
 import sys
@@ -119,6 +122,9 @@ ARQUIVO_DA_NUVEM_POR_CLASSE = "nuvem_classes.csv"
 FIGURA_DA_NUVEM_DA_CLASSE = "nuvem_classe_{classe}.png"
 #: Nome da figura de uma classe, para achar as de uma rodada anterior.
 PADRAO_DA_FIGURA_DA_NUVEM = re.compile(r"nuvem_classe_([1-9][0-9]*)\.png")
+#: Cabeçalho do CSV das arestas da árvore de palavras dos dois lados.
+COLUNAS_DA_ARVORE_DOS_DOIS_LADOS = ("lado", "profundidade", "pai", "filho",
+                                    "contagem")
 #: Opções que só a rede de n-gramas usa. Ficam fora do manifesto dos outros
 #: subcomandos, para o manifesto do run_all seguir igual ao de antes do B3-5.
 OPCOES_DA_REDE_NGRAMAS = ("indice", "min_freq")
@@ -420,6 +426,115 @@ def do_wordtree(prepared, out_dir, processor, ucis, query, direction, depth):
     path.write_text("\n".join(lines), encoding="utf-8")
     print(f"Árvore de palavras ('{query}', {direction}) -> {path}\n")
     print("\n".join(lines[:25]))
+
+
+def _conferir_saidas_da_arvore(out_dir: Path, caminhos: tuple[Path, ...]) -> None:
+    """Para quando a pasta ``extras`` ou uma saída não pode ser um arquivo.
+
+    Args:
+        out_dir: pasta ``extras``.
+        caminhos: TXT e CSV da árvore dos dois lados.
+
+    Raises:
+        ConfigError: ``extras`` existe e não é pasta, ou o caminho de uma
+            saída existe e não é arquivo.
+    """
+    if out_dir.exists() and not out_dir.is_dir():
+        raise ConfigError(f"{out_dir} existe e não é uma pasta; remova ou "
+                          "renomeie antes de rodar a árvore de palavras")
+    for caminho in caminhos:
+        if caminho.exists() and not caminho.is_file():
+            raise ConfigError(f"{caminho} existe e não é um arquivo; remova ou "
+                              "renomeie antes de rodar a árvore de palavras")
+
+
+def _avisos_das_arvores(trees: dict[str, extras.WordTreeNode]) -> list[str]:
+    """Avisos da consulta ausente e do lado sem ramo, sem a consulta.
+
+    Args:
+        trees: saída do ``extras.word_tree_both``.
+
+    Returns:
+        Um aviso quando a consulta não ocorre no corpus, ou um por lado sem
+        ramo (a consulta na borda do documento em todas as ocorrências), e
+        nenhum quando os dois lados têm ramo. Os arquivos são gravados assim
+        mesmo.
+    """
+    if all(tree.count == 0 for tree in trees.values()):
+        return ["a consulta não ocorre no corpus; o TXT traz só as raízes, "
+                "com contagem 0, e o CSV só o cabeçalho. Confira a grafia e "
+                "o lema"]
+    return [f"a consulta não tem contexto à {lado} em nenhuma ocorrência (fica "
+            f"na borda do documento em todas); o lado {lado} traz só a raiz e "
+            "nenhuma linha no CSV"
+            for lado, _direcao in extras.WORD_TREE_BOTH_SIDES
+            if not trees[lado].children]
+
+
+def _texto_das_arestas(
+    arestas: list[tuple[str, int, str, str, int]],
+) -> str:
+    """CSV das arestas da árvore dos dois lados.
+
+    Args:
+        arestas: saída do ``extras.word_tree_both_edges``.
+
+    Returns:
+        O texto do CSV, com ``;``, cabeçalho, LF e aspas só quando preciso
+        (``csv.writer``).
+    """
+    destino = io.StringIO()
+    escritor = csv.writer(destino, delimiter=";", lineterminator="\n")
+    escritor.writerow(COLUNAS_DA_ARVORE_DOS_DOIS_LADOS)
+    escritor.writerows(arestas)
+    return destino.getvalue()
+
+
+def do_wordtree_both(prepared: Path, out_dir: Path, query: str, depth: int) -> None:
+    """Grava a árvore da esquerda e a da direita da mesma consulta.
+
+    Confere a consulta e os caminhos, lê o corpus e monta as duas árvores
+    antes de criar a pasta: com erro, nada é gravado. A consulta ausente e o
+    lado sem ramo gravam os dois arquivos, com ``>>> AVISO``. O console
+    mostra só as ocorrências da raiz, o número de ramos de cada lado e os
+    caminhos.
+
+    Args:
+        prepared: pasta preparada.
+        out_dir: pasta ``extras``.
+        query: palavra-chave ou expressão, como na árvore de um lado.
+        depth: quantos tokens cada árvore desce a partir da consulta.
+
+    Raises:
+        ConfigError: sem ``--query`` ou com a pasta ``extras`` ou uma saída
+            ocupada por outro tipo de arquivo.
+    """
+    if not query:
+        raise ConfigError("informe --query para a árvore de palavras")
+    nome = f"wordtree_{query_file_stem(query)}_{extras.WORD_TREE_BOTH}"
+    txt, csv_ = out_dir / f"{nome}.txt", out_dir / f"{nome}.csv"
+    _conferir_saidas_da_arvore(out_dir, (txt, csv_))
+    _info, processor, ucis = _load(prepared)
+    trees = extras.word_tree_both(ucis, processor, query, depth=depth)
+    arestas = extras.word_tree_both_edges(
+        trees, extras.word_tree_query_form(processor, query))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    txt.write_text("\n".join(extras.render_word_tree_both(trees)),
+                   encoding="utf-8", newline="\n")
+    csv_.write_text(_texto_das_arestas(arestas), encoding="utf-8", newline="\n")
+    ramos = Counter(aresta[0] for aresta in arestas)
+    raiz = trees["direita"]
+    print(f"Árvore de palavras ('{raiz.word}', {extras.WORD_TREE_BOTH}, "
+          f"profundidade {depth}): {raiz.count} ocorrências")
+    for lado, _direcao in extras.WORD_TREE_BOTH_SIDES:
+        print(f"  {lado}: {ramos[lado]} ramos")
+    print(f"  -> {txt}")
+    print(f"  -> {csv_}")
+    print(f">>> AVISO: o {txt.name} e o {csv_.name} trazem trechos do corpus "
+          f"(até {depth} palavras de cada lado da consulta). Não os versione "
+          "nem os compartilhe.")
+    for aviso in _avisos_das_arvores(trees):
+        print(f">>> AVISO: {aviso}")
 
 
 def do_heatmap(prepared, out_dir, top):
@@ -2101,7 +2216,11 @@ def main() -> int:
     p.add_argument("--query", default="",
                    help="palavra-chave (wordtree); de 1 a 6 termos separados "
                         "por vírgula (associacoes)")
-    p.add_argument("--direction", choices=["right", "left"], default="right")
+    p.add_argument("--direction", choices=list(extras.WORD_TREE_DIRECTIONS),
+                   default="right",
+                   help="lado da árvore de palavras: right (o que segue), left "
+                        "(o que precede) ou both (os dois, com o CSV das "
+                        "arestas)")
     p.add_argument("--depth", type=positive_int, default=2)
     p.add_argument("--top", type=positive_int, default=None,
                    help="formas no heatmap; n-gramas na rede (ngram_net); "
@@ -2331,6 +2450,11 @@ def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
     if args.what == "nuvem_classes":
         # lê a CHD e monta as nuvens em memória antes de criar a pasta
         do_nuvem_classes(prepared, out_dir, args.top, args.tamanho)
+        return 0, [_variante(args)]
+    if args.what == "wordtree" and args.direction == extras.WORD_TREE_BOTH:
+        # confere a consulta, lê o corpus e monta as duas árvores antes de
+        # criar a pasta: com erro, nada é gravado
+        do_wordtree_both(prepared, out_dir, args.query, args.depth)
         return 0, [_variante(args)]
     if args.what == "expressoes":
         # relê o corpus e calcula antes de criar a pasta

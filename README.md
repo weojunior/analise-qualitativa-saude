@@ -267,6 +267,12 @@ $PY run_extras.py --prepared output/MEU --what mapa_tematico
 # Parte 9 fora do run_all: uma nuvem de palavras por classe da CHD, só com
 # as formas de sinal + do perfil (ver "Nuvem por classe (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what nuvem_classes
+
+# Parte 9 fora do run_all: árvore de palavras da esquerda e da direita da
+# mesma consulta, com o CSV das arestas e trechos do corpus (ver "Árvore de
+# palavras dos dois lados (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what wordtree --query criança \
+    --direction both --depth 2
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -361,7 +367,8 @@ Na CHD (`run_chd.py`):
 No KWIC (`run_kwic.py`), o CSV se chama `kwic_<consulta>_<modo>.csv`, com a
 consulta em NFC e o modo `lemma` ou `exact`, e os dois modos da mesma consulta
 gravam arquivos separados. A árvore de palavras grava
-`wordtree_<consulta>_<direção>.txt`, também com a consulta em NFC. A variável do
+`wordtree_<consulta>_<direção>.txt`, também com a consulta em NFC, e com
+`--direction both` também o `wordtree_<consulta>_both.csv`. A variável do
 corpus com o nome de uma coluna do KWIC (`uci_id`, `esquerda`, `palavra` ou
 `direita`) entra no CSV como `var_<nome>`.
 
@@ -2516,6 +2523,78 @@ para comparar classes, e a leitura da classe parte do perfil completo no
 `characteristic_terms.csv`. Testes em `tests/test_nuvem_classes.py` e
 `tests/test_run_extras.py`.
 
+## Árvore de palavras dos dois lados (Parte 9)
+
+> Aviso de LGPD: o `extras/wordtree_<consulta>_both.txt` e o
+> `extras/wordtree_<consulta>_both.csv` trazem trechos do corpus (até
+> `--depth` palavras antes e depois de cada ocorrência da consulta), como o
+> TXT de um lado. Eles ficam na pasta de saída, que deve estar fora do Git
+> (`output/` está no `.gitignore`). Não versione e não compartilhe os
+> arquivos. O `run_doctor.py` falha quando a pasta de saída está dentro do
+> repositório e fora do `.gitignore`, e a mensagem cita o
+> `extras/wordtree_*`.
+
+O `run_extras.py --what wordtree --direction both` grava a árvore da
+esquerda (o que precede a consulta) e a da direita (o que segue) da mesma
+consulta. O labiia_lex 1.20.1 monta os caminhos para os dois lados da mesma
+raiz no `word_tree_extra.py`. A ideia é reescrita sem copiar código, e a
+definição abaixo é própria do projeto. O `run_all.py` não chama a árvore de
+palavras, e as direções `right` e `left` não mudam.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what wordtree --query criança \
+    --direction both --depth 2
+```
+
+### Regra
+
+- Cada lado é a árvore de `--direction left` e de `--direction right` com a
+  mesma consulta e o mesmo `--depth`, sem mudança no cálculo. O contexto é o
+  da UCI, com as expressões do estudo fundidas (RN-15), e não passa para a
+  UCI vizinha.
+- A consulta passa a NFC antes de entrar na raiz e no nome dos arquivos.
+- Os filhos de cada nó saem em contagem decrescente. No empate, vale a ordem
+  da primeira ocorrência do ramo no corpus, a mesma do TXT de um lado.
+- Sem PNG e sem poda: o desenho em colunas, o `min_branch_freq` e o
+  `top_branches` do 1.20.1 ficam fora. Todo ramo entra.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/wordtree_<consulta>_both.txt` | A árvore da esquerda e depois a da direita, cada uma com uma linha de cabeçalho e com as linhas iguais às do TXT do lado, separadas por uma linha vazia. Traz trechos do corpus. Fora do Git. |
+| `extras/wordtree_<consulta>_both.csv` | `lado;profundidade;pai;filho;contagem`, uma linha por ramo, na ordem das linhas do TXT (primeiro a esquerda). O `lado` é `esquerda` ou `direita`. O `pai` é o caminho da consulta até o nó de cima, unido por espaço, e na profundidade 1 é só a consulta, na forma de busca. Traz trechos do corpus. Fora do Git. |
+| `extras/manifesto_extras_wordtree_<consulta>_both.json` | Manifesto da chamada, com `query`, `direction` igual a `both` e `depth`. |
+
+Na árvore da esquerda, o caminho vai da consulta para trás: no `pai`
+`criança come`, `come` é a palavra logo antes de `criança`. No `pai`, a
+consulta entra na forma de busca, a que a árvore compara com os tokens: em
+NFKC, em minúsculas e com a expressão fundida (`--query "Plano de Saúde"`
+dá `plano_de_saúde`). O TXT segue com a consulta digitada na raiz, como o
+de um lado. Nenhum elemento do caminho tem espaço, porque a expressão
+fundida usa sublinhado. O CSV tem `;`, UTF-8, LF e aspas só quando preciso.
+
+O console mostra a consulta, as ocorrências, o número de ramos (linhas do
+CSV) de cada lado e os caminhos, com aviso de que os dois arquivos trazem
+trechos do corpus, e nunca um ramo.
+
+A consulta ausente do corpus e o lado sem ramo (a consulta no começo ou no
+fim da UCI em todas as ocorrências) não param a entrada, como nas direções
+de um lado. O TXT traz a raiz com a contagem (0 quando a consulta não
+ocorre), e o lado vazio fica só com a raiz. O CSV traz só o cabeçalho, ou só
+as arestas do lado que tem ramo. O código é 0, o console mostra 0 ramos no
+lado vazio e um aviso próprio, sem a consulta nem palavra do corpus. Nesse
+caso, a árvore de um lado (`--direction right` ou `left`) dá o mesmo
+resultado do lado que tem ramo.
+
+Sem `--query` ou com a pasta `extras` ou o caminho de uma saída ocupado por
+outro tipo de arquivo, a entrada para com "ERRO: ..." e código 2, antes de
+ler o corpus e sem criar a pasta `extras/`. A mensagem do caminho ocupado
+traz o caminho. As direções `right` e `left` seguem como antes: gravam só o
+TXT, mostram as 25 primeiras linhas da árvore no console e, com a consulta
+ausente, gravam a raiz com contagem 0. Duas rodadas gravam os mesmos bytes. Testes em `tests/test_extras.py` e
+`tests/test_run_extras.py`.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -2743,7 +2822,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, `mapa_topicos`, `mapa_tematico` e `nuvem_classes`. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC e a direção `right`, `left` ou `both`, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, `mapa_topicos`, `mapa_tematico` e `nuvem_classes`. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. No modo regex, `kwic/manifesto_kwic_<stem>_regex_<hash>.json`, com a expressão no campo `parametros`. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o

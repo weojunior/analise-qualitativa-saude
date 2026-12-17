@@ -1,5 +1,5 @@
 # Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32, RN-33,
-# RN-34, RN-35, RN-36, RN-38
+# RN-34, RN-35, RN-36, RN-38, RN-39
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -5472,3 +5472,435 @@ def test_main_nuvem_classes_real_wordcloud_without_space_returns_2(
     assert erro.startswith("ERRO: ") and "classe 1" in erro
     assert "Traceback" not in erro and "a" * 50 not in erro
     assert _nada_da_nuvem_gravado(preparada)
+
+
+# ------------------------------------- B5-9: árvore de palavras dos dois lados
+
+#: Cabeçalho do CSV das arestas da árvore dos dois lados.
+COLUNAS_DA_ARVORE = ["lado", "profundidade", "pai", "filho", "contagem"]
+
+
+def _rodar_arvore(
+    rodar: Callable[..., int], preparada: Path, consulta: str, direcao: str,
+    *extra: str,
+) -> int:
+    """Roda o ``--what wordtree`` com a consulta e a direção dadas."""
+    return rodar(run_extras, "--prepared", str(preparada), "--what", "wordtree",
+                 "--query", consulta, "--direction", direcao, *extra)
+
+
+def _trocar_documentos(
+    monkeypatch: pytest.MonkeyPatch, textos: list[str],
+) -> None:
+    """Faz o ``_load`` devolver documentos sintéticos, com o mesmo dicionário."""
+    from labiialex_pipeline.corpus import Uci
+
+    carregar = run_extras._load
+
+    def _load(prepared: Path):
+        info, processor, _ucis = carregar(prepared)
+        return info, processor, [Uci(f"D{i:02d}", {}, texto)
+                                 for i, texto in enumerate(textos)]
+
+    monkeypatch.setattr(run_extras, "_load", _load)
+
+
+def _ramos(no, caminho: tuple[str, ...]) -> dict[tuple[str, ...], int]:
+    """Cada ramo da árvore pelo caminho a partir da raiz, com a contagem."""
+    ramos: dict[tuple[str, ...], int] = {}
+    for palavra, filho in no.children.items():
+        ramos[(*caminho, palavra)] = filho.count
+        ramos.update(_ramos(filho, (*caminho, palavra)))
+    return ramos
+
+
+def test_main_wordtree_both_halves_equal_the_left_and_right_files(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-39 As metades do TXT são os TXT de left e de right."""
+    # Arrange
+    for direcao in ("left", "right"):
+        assert _rodar_arvore(rodar, preparada, "comida", direcao, "--depth",
+                             "3") == 0
+    extras_dir = preparada / "extras"
+    esquerda = (extras_dir / "wordtree_comida_left.txt").read_text(
+        encoding="utf-8").split("\n")
+    direita = (extras_dir / "wordtree_comida_right.txt").read_text(
+        encoding="utf-8").split("\n")
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "comida", "both", "--depth", "3")
+
+    # Assert
+    linhas = (extras_dir / "wordtree_comida_both.txt").read_text(
+        encoding="utf-8").split("\n")
+    cabecalhos = run_extras.extras.WORD_TREE_BOTH_HEADERS
+    assert code == 0
+    assert len(esquerda) > 2 and len(direita) > 2
+    assert linhas == [cabecalhos["esquerda"], *esquerda, "",
+                      cabecalhos["direita"], *direita]
+
+
+def test_main_wordtree_both_csv_read_back_gives_the_two_trees(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-39 O CSV relido dá cada ramo das duas árvores, com a contagem."""
+    # Arrange
+    info, processor, ucis = run_extras._load(preparada)
+    esperado = {
+        (lado, *caminho): contagem
+        for lado, direcao in (("esquerda", "left"), ("direita", "right"))
+        for caminho, contagem in _ramos(run_extras.extras.word_tree(
+            ucis, processor, "comida", direction=direcao, depth=3), ()).items()
+    }
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "comida", "both", "--depth", "3")
+
+    # Assert
+    caminho = preparada / "extras" / "wordtree_comida_both.csv"
+    with caminho.open(encoding="utf-8", newline="") as arquivo:
+        cabecalho, *linhas = list(csv.reader(arquivo, delimiter=";"))
+    lido = {}
+    for lado, profundidade, pai, filho, contagem in linhas:
+        trecho = pai.split(" ")
+        assert trecho[0] == "comida"
+        assert len(trecho) == int(profundidade)
+        lido[(lado, *trecho[1:], filho)] = int(contagem)
+    assert code == 0
+    assert cabecalho == COLUNAS_DA_ARVORE
+    assert len(lido) == len(linhas)
+    assert lido == esperado
+    assert [linha[0] for linha in linhas] == sorted(
+        (linha[0] for linha in linhas), key=["esquerda", "direita"].index)
+
+
+def test_main_wordtree_both_csv_keeps_the_order_of_the_txt(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-39 Cada linha da árvore no TXT, fora a raiz, é a do CSV na mesma ordem."""
+    # Act
+    _rodar_arvore(rodar, preparada, "comida", "both", "--depth", "3")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    txt = (extras_dir / "wordtree_comida_both.txt").read_text(
+        encoding="utf-8").split("\n")
+    linhas = _ler_tabela(extras_dir / "wordtree_comida_both.csv")
+    ramos = [(len(t) - len(t.lstrip(" "))) // 2 for t in txt if t.startswith("  ")]
+    assert [f"{l['filho']} ({l['contagem']})" for l in linhas] == [
+        t.strip() for t in txt if t.startswith("  ")]
+    assert [int(l["profundidade"]) for l in linhas] == ramos
+
+
+def test_texto_das_arestas_quotes_a_field_and_reads_back_whole() -> None:
+    """RN-39 O CSV sai do csv.writer: ``;`` e aspas voltam inteiros na releitura."""
+    # Arrange
+    arestas = [("esquerda", 1, 'a;b "c"', "d", 2), ("direita", 2, "a e", "f", 1)]
+
+    # Act
+    texto = run_extras._texto_das_arestas(arestas)
+
+    # Assert
+    cabecalho, *linhas = list(csv.reader(texto.splitlines(), delimiter=";"))
+    assert cabecalho == COLUNAS_DA_ARVORE
+    assert linhas == [[str(campo) for campo in a] for a in arestas]
+    assert texto.endswith("\n") and "\r" not in texto
+
+
+def test_main_wordtree_both_names_the_files_and_the_manifest(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-39 TXT, CSV e manifesto com o nome wordtree_<consulta>_both."""
+    # Act
+    code = _rodar_arvore(rodar, preparada, "comida", "both", "--depth", "1")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert sorted(p.name for p in extras_dir.iterdir()) == [
+        "manifesto_extras_wordtree_comida_both.json",
+        "wordtree_comida_both.csv",
+        "wordtree_comida_both.txt",
+    ]
+    dados = json.loads((extras_dir / "manifesto_extras_wordtree_comida_both.json")
+                       .read_text(encoding="utf-8"))
+    parametros = dados["parametros"]
+    assert parametros["what"] == "wordtree"
+    assert parametros["direction"] == "both"
+    assert parametros["depth"] == 1
+    assert parametros["query"] == "comida"
+
+
+def test_main_wordtree_both_with_the_query_in_nfd_names_everything_in_nfc(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-39 Consulta em NFD: nomes, raiz e pai em NFC."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["muita alimentação boa"])
+    consulta = unicodedata.normalize("NFD", "alimentação")
+    nfc = unicodedata.normalize("NFC", "alimentação")
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, consulta, "both")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    nomes = {unicodedata.normalize("NFC", p.name) for p in extras_dir.iterdir()}
+    assert code == 0
+    assert f"wordtree_{nfc}_both.txt" in nomes
+    assert f"manifesto_extras_wordtree_{nfc}_both.json" in nomes
+    txt = next(p for p in extras_dir.glob("wordtree_*_both.txt"))
+    assert f"[{nfc}] (1)" in txt.read_text(encoding="utf-8").split("\n")
+    csv_ = next(p for p in extras_dir.glob("wordtree_*_both.csv"))
+    assert {linha["pai"] for linha in _ler_tabela(csv_)} == {nfc}
+
+
+def test_main_wordtree_both_console_shows_counts_but_no_branch(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-39 O console mostra a raiz, as contagens e o aviso, e nenhum ramo."""
+    # Arrange: cada palavra de contexto é uma marca que não ocorre no console
+    _trocar_documentos(monkeypatch, [
+        "zqumesq zqdoisesq sonda zqumdir zqdoisdir",
+        "zqtresesq sonda zqtresdir",
+        "sonda zqquatrodir",
+    ])
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "sonda", "both")
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    extras_dir = preparada / "extras"
+    assert code == 0
+    assert "zqumesq" in (extras_dir / "wordtree_sonda_both.txt").read_text(
+        encoding="utf-8")
+    assert "zqquatrodir" in (extras_dir / "wordtree_sonda_both.csv").read_text(
+        encoding="utf-8")
+    assert "zq" not in console
+    assert "3 ocorrências" in console
+    assert "esquerda: 3 ramos" in console
+    assert "direita: 4 ramos" in console
+    assert any(linha.startswith(">>> AVISO") and "trechos do corpus" in linha
+               for linha in saida.out.splitlines())
+
+
+def test_main_wordtree_both_repeats_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-39 RNF-01 Duas rodadas gravam os mesmos bytes no TXT e no CSV."""
+    # Arrange
+    _rodar_arvore(rodar, preparada, "comida", "both")
+    extras_dir = preparada / "extras"
+    primeira = {p.name: p.read_bytes() for p in extras_dir.glob("wordtree_*")}
+
+    # Act
+    _rodar_arvore(rodar, preparada, "comida", "both")
+
+    # Assert
+    segunda = {p.name: p.read_bytes() for p in extras_dir.glob("wordtree_*")}
+    assert len(primeira) == 2
+    assert segunda == primeira
+
+
+@pytest.mark.parametrize(
+    ("textos", "ocorrencias", "ramos", "avisos"),
+    [
+        (["muita comida boa"], 0, {"esquerda": 0, "direita": 0}, ["não ocorre"]),
+        (["sonda azul", "sonda verde"], 2, {"esquerda": 0, "direita": 2},
+         ["à esquerda"]),
+        (["azul sonda", "verde sonda"], 2, {"esquerda": 2, "direita": 0},
+         ["à direita"]),
+        (["sonda"], 1, {"esquerda": 0, "direita": 0},
+         ["à esquerda", "à direita"]),
+        (["sonda azul. verde", "sonda"], 2, {"esquerda": 0, "direita": 2},
+         ["à esquerda"]),
+    ],
+    ids=["consulta-ausente", "sempre-no-inicio", "sempre-no-fim",
+         "documento-de-uma-palavra", "inicio-em-todos-os-documentos"],
+)
+def test_main_wordtree_both_empty_side_writes_the_files_and_warns(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], textos: list[str], ocorrencias: int,
+    ramos: dict[str, int], avisos: list[str],
+) -> None:
+    """RN-39 Consulta ausente ou lado sem ramo gravam, com 0 ramos e aviso."""
+    # Arrange
+    _trocar_documentos(monkeypatch, textos)
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "sonda", "both")
+
+    # Assert
+    saida = capsys.readouterr()
+    extras_dir = preparada / "extras"
+    linhas = _ler_tabela(extras_dir / "wordtree_sonda_both.csv")
+    txt = (extras_dir / "wordtree_sonda_both.txt").read_text(
+        encoding="utf-8").split("\n")
+    cabecalhos = run_extras.extras.WORD_TREE_BOTH_HEADERS
+    assert code == 0
+    assert saida.err == ""
+    assert (extras_dir / "wordtree_sonda_both.csv").read_text(
+        encoding="utf-8").startswith(";".join(COLUNAS_DA_ARVORE) + "\n")
+    assert {lado: sum(linha["lado"] == lado for linha in linhas)
+            for lado in ramos} == ramos
+    assert txt.count(f"[sonda] ({ocorrencias})") == 2
+    assert txt[0] == cabecalhos["esquerda"]
+    assert cabecalhos["direita"] in txt
+    assert f"{ocorrencias} ocorrências" in saida.out
+    for lado, n in ramos.items():
+        assert f"{lado}: {n} ramos" in saida.out
+    linhas_de_aviso = [linha for linha in saida.out.splitlines()
+                       if linha.startswith(">>> AVISO")]
+    for trecho in avisos:
+        assert any(trecho in linha for linha in linhas_de_aviso)
+    assert not any("sonda" in linha for linha in linhas_de_aviso
+                   if "trechos do corpus" not in linha)
+    for palavra in ("azul", "verde", "boa", "comida"):
+        assert palavra not in saida.out
+    assert (extras_dir / "manifesto_extras_wordtree_sonda_both.json").exists()
+
+
+def test_main_wordtree_both_with_branches_on_both_sides_has_no_empty_warning(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-39 Com ramo dos dois lados, só o aviso dos trechos do corpus."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["azul sonda verde"])
+
+    # Act
+    _rodar_arvore(rodar, preparada, "sonda", "both")
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO")]
+    assert len(avisos) == 1
+    assert "trechos do corpus" in avisos[0]
+
+
+def test_main_wordtree_both_without_query_stops_before_reading_the_corpus(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-39 RNF-08 Sem --query, o both para com ERRO antes de ler o corpus."""
+    # Arrange
+    def _nao_ler(prepared: Path):
+        raise AssertionError("leu o corpus")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_ler)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "wordtree",
+                 "--direction", "both")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert not (preparada / "extras").exists()
+
+
+@pytest.mark.parametrize("ocupado", ["extras", "txt", "csv"])
+def test_main_wordtree_both_with_an_output_path_taken_stops_without_writing(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], ocupado: str,
+) -> None:
+    """RN-39 RNF-08 Pasta extras que é arquivo ou saída que é pasta: ERRO."""
+    # Arrange
+    extras_dir = preparada / "extras"
+    if ocupado == "extras":
+        extras_dir.write_text("", encoding="utf-8")
+    else:
+        (extras_dir / f"wordtree_comida_both.{ocupado}").mkdir(parents=True)
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "comida", "both")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    if ocupado != "extras":
+        assert sorted(p.name for p in extras_dir.iterdir()) == [
+            f"wordtree_comida_both.{ocupado}"]
+
+
+def test_main_wordtree_rejects_an_unknown_direction_at_argparse(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-39 Direção fora de right, left e both para no argparse."""
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        _rodar_arvore(rodar, preparada, "comida", "ambos")
+
+    # Assert
+    assert stop.value.code == 2
+    assert "both" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("direcao", ["left", "right"])
+def test_main_wordtree_one_side_keeps_the_txt_and_the_console(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], direcao: str,
+) -> None:
+    """RN-39 As direções de um lado seguem com o TXT e o console de antes, sem CSV."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["azul sonda verde"])
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "sonda", direcao)
+
+    # Assert
+    extras_dir = preparada / "extras"
+    caminho = extras_dir / f"wordtree_sonda_{direcao}.txt"
+    vizinha = "azul" if direcao == "left" else "verde"
+    assert code == 0
+    assert caminho.read_text(encoding="utf-8") == f"[sonda] (1)\n  {vizinha} (1)"
+    assert not list(extras_dir.glob("*.csv"))
+    assert capsys.readouterr().out.endswith(
+        f"Árvore de palavras ('sonda', {direcao}) -> {caminho}\n\n"
+        f"[sonda] (1)\n  {vizinha} (1)\n")
+
+
+@pytest.mark.parametrize("direcao", ["left", "right"])
+def test_main_wordtree_one_side_without_occurrence_writes_the_root_with_zero(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], direcao: str,
+) -> None:
+    """RN-39 Right e left sem ocorrência gravam a raiz com 0 e saem com 0."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["azul verde"])
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "sonda", direcao)
+
+    # Assert
+    caminho = preparada / "extras" / f"wordtree_sonda_{direcao}.txt"
+    saida = capsys.readouterr()
+    assert code == 0
+    assert caminho.read_text(encoding="utf-8") == "[sonda] (0)"
+    assert "ERRO" not in saida.err
+    assert (preparada / "extras"
+            / f"manifesto_extras_wordtree_sonda_{direcao}.json").exists()
+
+
+def test_main_wordtree_both_puts_the_search_form_of_the_query_in_the_parent(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-39 O pai traz a consulta em minúsculas, e o TXT a consulta digitada."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["azul sonda verde"])
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "Sonda", "both")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    linhas = _ler_tabela(extras_dir / "wordtree_Sonda_both.csv")
+    txt = (extras_dir / "wordtree_Sonda_both.txt").read_text(encoding="utf-8")
+    assert code == 0
+    assert {linha["pai"] for linha in linhas} == {"sonda"}
+    assert txt.split("\n").count("[Sonda] (1)") == 2

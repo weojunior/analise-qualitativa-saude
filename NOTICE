@@ -187,5 +187,16 @@ valor absoluto do qui-quadrado), o filtro do rótulo, a ordem e o empate, o
 desenho pelo pacote Python wordcloud com os parâmetros da nuvem global, o
 fundo na cor da classe e o formato das saídas são próprios.
 
+Árvore de palavras dos dois lados
+O --direction both do run_extras.py --what wordtree e o word_tree_both de
+labiialex_pipeline/extras.py reescrevem a ideia de
+src/analysis/word_tree_extra.py do labiia_lex 1.20.1 (linhas 43 a 479, Prof.
+Rafael Cardoso Sampaio e equipe, GNU GPL v3): caminhos para a esquerda e para
+a direita da mesma raiz, com o lado de cada aresta. O código não é copiado:
+as duas árvores do word_tree de um lado, o caminho do pai a partir da
+consulta, a ordem das arestas pela do TXT, o TXT com as duas árvores e o
+console sem ramo são próprios, e o desenho em colunas, a poda por frequência
+e o limite de ramos do 1.20.1 ficam fora.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

@@ -445,6 +445,21 @@ frequencia`. A nuvem é figura de apoio: interprete a classe pelo perfil
 completo e revise as formas antes de publicar, porque podem trazer nome
 próprio. Detalhes no README, seção "Nuvem por classe (Parte 9)".
 
+A árvore de palavras dos dois lados também fica fora do comando único. Ela
+grava, para a mesma consulta, a árvore do que vem antes e a do que vem
+depois, e um CSV com uma linha por ramo:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what wordtree --query PALAVRA --direction both
+```
+
+Saem o `extras/wordtree_<consulta>_both.txt` e o
+`extras/wordtree_<consulta>_both.csv`. Os dois trazem trechos do corpus e
+ficam fora do Git, e o console mostra só as contagens. Se a palavra ficar no
+começo ou no fim de todos os documentos, um lado fica vazio, com 0 ramos e
+um aviso no console, e a árvore do outro lado basta. Detalhes no README,
+seção "Árvore de palavras dos dois lados (Parte 9)".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância
