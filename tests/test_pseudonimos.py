@@ -283,3 +283,48 @@ def test_gravar_chave_diferente_da_existente_nao_sobrescreve(tmp_path: Path) -> 
     with pytest.raises(PseudonimizacaoError, match="outro"):
         pseudonimos.gravar_chave(chave, LINHAS)
     assert chave.read_text(encoding="utf-8") == "chave de outro estudo\n"
+
+
+def _sem_diferenca_de_caixa(pasta: Path) -> bool:
+    """Diz se o sistema de arquivos da pasta trata ``Aa`` e ``aA`` como iguais."""
+    sonda = pasta / "SondaCaixa"
+    sonda.mkdir()
+    return (pasta / "sONDAcAIXA").exists()
+
+
+@pytest.mark.parametrize("alvo", ["saida", "corpus"])
+def test_conferir_chave_recusa_a_pasta_com_a_caixa_trocada(
+    tmp_path: Path, alvo: str,
+) -> None:
+    """RN-45 Em sistema sem diferença de caixa, Corpus/ e corpus/ são a mesma pasta."""
+    # Arrange
+    if not _sem_diferenca_de_caixa(tmp_path):
+        pytest.skip("o sistema de arquivos do tmp_path diferencia caixa")
+    corpus, saida = _pastas(tmp_path)
+    saida.mkdir()
+    chave = tmp_path / alvo.upper() / "sub" / "chave.csv"
+
+    # Act / Assert
+    with pytest.raises(PseudonimizacaoError, match="dentro da pasta"):
+        pseudonimos.conferir_caminho_da_chave(
+            chave, pseudonimizar=True, saida=saida, corpus=corpus,
+        )
+
+
+def test_conferir_chave_recusa_saida_ainda_inexistente_com_a_caixa_trocada(
+    tmp_path: Path,
+) -> None:
+    """RN-45 A saída que ainda não existe é comparada pelo pai que existe."""
+    # Arrange
+    if not _sem_diferenca_de_caixa(tmp_path):
+        pytest.skip("o sistema de arquivos do tmp_path diferencia caixa")
+    corpus, _ = _pastas(tmp_path)
+    saida = tmp_path / "estudo" / "saida"
+    (tmp_path / "estudo").mkdir()
+    chave = tmp_path / "ESTUDO" / "Saida" / "chave.csv"
+
+    # Act / Assert
+    with pytest.raises(PseudonimizacaoError, match="saída"):
+        pseudonimos.conferir_caminho_da_chave(
+            chave, pseudonimizar=True, saida=saida, corpus=corpus,
+        )

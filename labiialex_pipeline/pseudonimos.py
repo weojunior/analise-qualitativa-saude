@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import re
 from collections.abc import Iterable
 from pathlib import Path
@@ -215,6 +216,41 @@ def _repositorio_git(caminho: Path) -> Path | None:
     return None
 
 
+def _pai_existente(pasta: Path) -> tuple[Path, tuple[str, ...]]:
+    """Separa a pasta no ancestral mais próximo que existe e no resto."""
+    base = pasta
+    while not base.exists() and base != base.parent:
+        base = base.parent
+    return base, pasta.relative_to(base).parts
+
+
+def _dentro_de(caminho: Path, pasta: Path) -> bool:
+    """Diz se ``caminho`` fica dentro de ``pasta`` pelo sistema de arquivos.
+
+    A comparação de texto não basta no macOS, onde ``Corpus`` e ``corpus`` são
+    a mesma pasta. O ancestral da pasta que existe é comparado com os da chave
+    por ``os.path.samefile``, e o trecho que ainda não existe é comparado pelo
+    ``casefold``, o que recusa a mais num sistema que diferencia caixa.
+
+    Args:
+        caminho: caminho absoluto da chave.
+        pasta: caminho absoluto da pasta de saída ou do corpus.
+
+    Returns:
+        True se a chave fica na pasta ou abaixo dela.
+    """
+    if caminho.is_relative_to(pasta):
+        return True
+    base, resto = _pai_existente(pasta)
+    for ancestral in (caminho, *caminho.parents):
+        if ancestral.exists() and os.path.samefile(ancestral, base):
+            sobra = caminho.relative_to(ancestral).parts
+            return len(sobra) >= len(resto) and [
+                parte.casefold() for parte in sobra[: len(resto)]
+            ] == [parte.casefold() for parte in resto]
+    return False
+
+
 def conferir_caminho_da_chave(
     chave: str | Path | None,
     *,
@@ -248,10 +284,10 @@ def conferir_caminho_da_chave(
     if caminho.is_dir():
         raise PseudonimizacaoError(MSG_CHAVE_PASTA.format(caminho=caminho))
     pasta_saida = Path(saida).expanduser().resolve()
-    if caminho.is_relative_to(pasta_saida):
+    if _dentro_de(caminho, pasta_saida):
         raise PseudonimizacaoError(MSG_CHAVE_NA_SAIDA.format(pasta=pasta_saida))
     pasta_corpus = Path(corpus).expanduser().resolve()
-    if caminho.is_relative_to(pasta_corpus):
+    if _dentro_de(caminho, pasta_corpus):
         raise PseudonimizacaoError(MSG_CHAVE_NO_CORPUS.format(pasta=pasta_corpus))
     repositorio = _repositorio_git(caminho)
     if repositorio is not None:
