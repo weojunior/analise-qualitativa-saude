@@ -1,4 +1,4 @@
-# Requisitos: RNF-05
+# Requisitos: RNF-05, RN-41
 """Testes do diagnóstico somente leitura (labiialex_pipeline/doctor.py)."""
 
 from __future__ import annotations

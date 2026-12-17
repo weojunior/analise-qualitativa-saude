@@ -1,3 +1,4 @@
+# Requisitos: RN-41, RNF-03
 """Testes do núcleo dos tópicos por embeddings (labiialex_pipeline/embeddings.py).
 
 O agrupamento é conferido contra o ``stats::kmeans`` do R em
@@ -60,6 +61,7 @@ def vetores_r() -> np.ndarray:
 def test_agrupar_com_os_centros_do_r_da_mesma_particao_e_centroides(
     vetores_r: np.ndarray,
 ) -> None:
+    """RN-41 Com os centros do R, os mesmos rótulos e centroides a 1e-10."""
     # Arrange
     centros = _ler("centros_iniciais.csv").iloc[:, 1:].to_numpy(dtype=float)
     particao = _ler("kmeans_r_particao.csv")["grupo"].to_numpy()
@@ -79,6 +81,7 @@ def test_agrupar_com_os_centros_do_r_da_mesma_particao_e_centroides(
 
 
 def test_agrupar_de_producao_da_a_particao_do_r(vetores_r: np.ndarray) -> None:
+    """RN-41 Com 10 inícios e semente 42, Rand ajustado 1 com o R."""
     # Arrange
     particao = _ler("kmeans_r_particao.csv")["grupo"].to_numpy()
 
@@ -194,6 +197,7 @@ def test_dividir_em_blocos_com_capacidade_zero_para() -> None:
 def test_codificar_uces_faz_a_media_ponderada_pelos_tokens_e_l2(
     codificador_falso: Callable[..., object],
 ) -> None:
+    """RN-41 Média dos blocos ponderada pelos tokens de conteúdo, em L2."""
     # Arrange: 5 palavras com capacidade 3 dão blocos de 3 e 2 tokens
     codificador = codificador_falso(3)
     texto = "um dois tres quatro cinco"
@@ -299,6 +303,7 @@ def test_numerar_topicos_pelo_tamanho_decrescente() -> None:
 
 
 def test_numerar_topicos_desempata_pela_primeira_uce() -> None:
+    """RN-41 Empate do tamanho decidido pela primeira UCE."""
     # Arrange: rótulos 1 e 0 com 2 UCEs; o 1 aparece primeiro
     rotulos = np.array([1, 0, 1, 0])
 
@@ -368,6 +373,7 @@ def test_representativas_pega_as_mais_proximas_de_cada_topico() -> None:
 
 
 def test_representativas_ordena_pelo_valor_exato_e_nao_pelo_arredondado() -> None:
+    """RN-41 A ordem usa o valor exato, não o de 6 casas."""
     # Arrange: iguais a 6 casas, diferentes no valor exato; o id menor perde
     ids = ["a", "b"]
     topicos = np.array([1, 1])
@@ -397,6 +403,7 @@ def test_representativas_desempata_pelo_id_em_nfc() -> None:
 
 
 def test_termos_dos_topicos_usa_o_qui2_assinado_sobre_a_matriz() -> None:
+    """RN-41 Termos pelo qui-quadrado assinado do RN-26 sobre a matriz."""
     # Arrange: forma "x" só no tópico 1, forma "y" só no 2
     matriz = np.array([[1, 0], [1, 0], [1, 0], [0, 1], [0, 1], [0, 1]])
     formas = ["x", "y"]

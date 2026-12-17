@@ -1,3 +1,4 @@
+# Requisitos: RN-41, RIA-01, RNF-03
 """Testes com o modelo real de embeddings, só locais (fora do CI).
 
 Pulados sem ``AQS_MODELO_EMBEDDINGS=<pasta do modelo baixado>`` ou sem o

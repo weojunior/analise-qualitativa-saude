@@ -1,4 +1,4 @@
-# Requisitos: RNF-05
+# Requisitos: RNF-05, RN-41
 """Testes que refazem, com o R, os fixtures gerados pelos scripts de ``r/``.
 
 Cada caso roda um script de referência no padrão

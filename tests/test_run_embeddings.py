@@ -1,3 +1,4 @@
+# Requisitos: RN-41, RNF-08
 """Testes do ``run_embeddings.py`` com o codificador falso, sem torch e sem rede.
 
 A pasta preparada é a do ``corpus_synth`` com a CHD feita (fixture
@@ -98,6 +99,7 @@ def modelo_pequeno(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_run_embeddings_grava_as_saidas_e_o_manifesto(
     preparada: Path, falso: CodificadorFalso, rodar: Callable[..., int],
 ) -> None:
+    """RN-41 O script grava os CSV, o JSON, os vetores e o manifesto."""
     # Act
     codigo = rodar(run_embeddings, "--prepared", str(preparada), "--k", "3")
 
@@ -388,6 +390,7 @@ def test_run_embeddings_roda_inteiro_sem_conectar_a_rede(
     preparada: Path, falso: CodificadorFalso, rodar: Callable[..., int],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RN-41 O caminho inteiro roda sem abrir conexão."""
     # Arrange
     conexoes: list[object] = []
 
@@ -427,6 +430,7 @@ def test_run_embeddings_nao_poe_texto_da_uce_no_console_nem_nas_saidas(
     preparada: Path, falso: CodificadorFalso, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RN-41 Nenhum texto de UCE no console nem nas saídas."""
     # Arrange: a sentinela entra em todo texto e não está na matriz
     linhas = [(l["uce_id"], f"{l['texto']} {SENTINELA}") for l in _textos(preparada)]
     _gravar_textos(preparada, linhas)
@@ -550,6 +554,7 @@ def test_uces_sem_texto_demais_para(
     preparada: Path, falso: CodificadorFalso, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-08 Menos de 3 UCEs com texto param com ERRO e código 2."""
     # Arrange
     linhas = [(l["uce_id"], "" if i > 1 else l["texto"])
               for i, l in enumerate(_textos(preparada))]
@@ -642,6 +647,7 @@ def test_modelo_com_hash_errado_para_com_erro(
     preparada: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
     modelo_pequeno: Path,
 ) -> None:
+    """RNF-08 Arquivo do modelo com SHA-256 errado para com ERRO."""
     # Arrange: mesmo tamanho, outro conteúdo
     (modelo_pequeno / "model.safetensors").write_bytes(b"PESOS FALSOS")
 

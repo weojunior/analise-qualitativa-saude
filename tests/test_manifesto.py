@@ -1,4 +1,4 @@
-# Requisitos: RNF-06, RNF-07
+# Requisitos: RNF-06, RNF-07, RN-41
 """Testes do manifesto da rodada (labiialex_pipeline/manifesto.py).
 
 O manifesto registra, sem caminho absoluto e sem texto do corpus, o que a
@@ -662,6 +662,7 @@ def test_registrar_etapa_usa_o_nome_e_a_pasta_de_cada_etapa(
 def test_registrar_etapa_com_pacotes_extras_junta_as_versoes_em_ordem(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RN-41 As versões do modelo entram só no manifesto da etapa."""
     # Arrange
     preparada = _preparar(tmp_path)
     instaladas = {"numpy": "2.0.0", "torch": "2.15.0"}

@@ -1,3 +1,4 @@
+# Requisitos: RIA-01, RNF-08
 """Testes do ``baixar_modelo_embeddings.py`` sem rede.
 
 O download é trocado por uma função que devolve bytes de memória, e a lista do
@@ -130,6 +131,7 @@ def test_baixar_arquivo_com_hash_ou_tamanho_errado_apaga_e_para(
 def test_baixar_arquivo_com_erro_de_rede_para_sem_deixar_parcial(
     tmp_path: Path,
 ) -> None:
+    """RIA-01 Falha de rede não deixa arquivo com o nome final."""
     # Arrange
     arquivo = _arquivo("config.json", CONFIG)
 

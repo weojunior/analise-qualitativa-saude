@@ -1,3 +1,4 @@
+# Requisitos: RN-41, RIA-01, RNF-08
 """Testes da identidade, da conferência e da carga do modelo de embeddings.
 
 Nenhum teste daqui baixa nem carrega o modelo real: a pasta do modelo é
@@ -82,6 +83,7 @@ def test_lista_do_modelo_traz_os_nove_arquivos_com_safetensors() -> None:
 
 
 def test_lista_do_modelo_nao_traz_pickle_tensorflow_nem_onnx() -> None:
+    """RIA-01 Só safetensors, sem pickle, TensorFlow nem ONNX."""
     # Assert
     for arquivo in ARQUIVOS_DO_MODELO:
         assert not arquivo.caminho.endswith(EXTENSOES_PROIBIDAS), arquivo.caminho
@@ -270,6 +272,7 @@ def test_carregar_confere_a_pasta_antes_da_dependencia(
 def test_carregar_liga_o_modo_offline_antes_de_importar(
     modelo_falso: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """RIA-01 O modo offline vale antes da importação."""
     # Arrange
     for nome in VARIAVEIS_OFFLINE:
         monkeypatch.delenv(nome, raising=False)
