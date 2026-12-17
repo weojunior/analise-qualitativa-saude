@@ -67,6 +67,10 @@ class ExploradorError(PipelineError):
     """Falha no explorador (nenhuma etapa gravada, CSV ou GEXF ilegível)."""
 
 
+class PseudonimizacaoError(PipelineError):
+    """Opção de pseudônimos inválida (``--chave`` ausente, em lugar proibido)."""
+
+
 #: Código de saída do ``main()`` de cada script quando a execução para numa
 #: ``PipelineError``. A mensagem sai no stderr, com "ERRO: ...", sem traceback.
 EXIT_PIPELINE_ERROR: int = 2
