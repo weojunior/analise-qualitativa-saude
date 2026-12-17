@@ -2689,8 +2689,9 @@ O modelo é o `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`
 dimensões, pesos de cerca de 470 MB), de Reimers e Gurevych (ver `NOTICE`). As
 dependências (sentence-transformers, torch, transformers e tokenizers, com o
 numpy, o scipy e o scikit-learn) ficam fora do `requirements.txt` e do CI.
-Instale num ambiente virtual próprio, a partir da raiz do repositório. No
-macOS arm64 com Python 3.12, use o lock com hashes:
+Instale num ambiente virtual próprio, a partir da raiz do repositório (a
+pasta `.venv-embeddings/` está no `.gitignore`). No macOS arm64 com Python
+3.12, use o lock com hashes:
 
 ```bash
 python3.12 -m venv .venv-embeddings
@@ -2715,8 +2716,10 @@ O script baixa só os 9 arquivos necessários, com os pesos em safetensors
 (sem `pytorch_model.bin`, `tf_model.h5` ou ONNX), para
 `~/.cache/aqs/modelos/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/`,
 ou para a pasta do `--destino`. Cada arquivo tem tamanho e SHA-256 fixos no
-código. O arquivo baixado com outro hash é apagado e o script para com
-"ERRO: ..." e código 2. Arquivo já presente e correto não é baixado de novo.
+código. A leitura para quando passa do tamanho esperado. O arquivo baixado
+com outro tamanho ou hash é apagado e o script para com "ERRO: ..." e código
+2, como na queda da conexão. Arquivo já presente e correto não é baixado de
+novo.
 Usa os certificados do sistema pelo `truststore`, para funcionar na rede do
 hospital.
 
@@ -2798,7 +2801,9 @@ do R 4.4.3, e no caminho de produção a partição tem Rand ajustado 1 com a
 do R. O vetor do modelo não tem referência em R: o teste local
 `tests/test_embeddings_modelo_real.py` compara o vetor do pipeline com o
 `encode` do sentence-transformers e com o `AutoModel` do transformers, a
-1e-4, em 5 frases inventadas. Esse teste usa o modelo baixado e roda só no
+1e-4, em 5 frases inventadas de um bloco, e compara a média dos blocos de
+dois textos inventados de 3 e de 5 blocos com a média ponderada feita bloco a
+bloco pelo `AutoModel`, a 1e-6. Esse teste usa o modelo baixado e roda só no
 Mac, com `AQS_MODELO_EMBEDDINGS` apontando a pasta do modelo, e no CI fica
 pulado. No `corpus_synth`, com `--k 3`, os três tópicos repetem os três
 assuntos do corpus (Rand ajustado 1), com 24, 24 e 23 UCEs.
