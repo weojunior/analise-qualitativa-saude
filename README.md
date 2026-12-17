@@ -486,6 +486,24 @@ também termina na quebra de linha, então uma expressão partida por quebra de
 linha casa na matriz e no KWIC e não no sentimento. Uma expressão do usuário
 que começa pela negação ("sem dor") é uma forma só e deixa de negar.
 
+O sentimento grava em `sentiment/`, para o nível rodado (`uci` ou `uce`):
+
+| Arquivo | Conteúdo |
+|---|---|
+| `sentiment_<nivel>.csv` | Uma linha por documento (ou UCE): `doc_id`, `uci_id` no nível `uce`, as variáveis, `score`, `n_pos`, `n_neg` e `rotulo` (positivo, neutro ou negativo). |
+| `sentiment_<nivel>_geral.csv` e `.png` | Proporção de positivo, neutro e negativo no corpus: `rotulo`, `n` e `proporcao` (n sobre o total), nessa ordem de classes, com zero na classe ausente. |
+| `sentiment_<nivel>_por_<variável>.csv` e `.png` | A mesma proporção por valor da variável, em barras empilhadas: a variável, `rotulo`, `n` e `proporcao`, que soma 1 em cada valor. |
+
+Os CSV de apoio trazem só o que alimenta o gráfico (rótulo da classe, nome e
+valor da variável, contagem e proporção), com `;`, UTF-8 e LF, e nenhum texto
+do corpus. Os valores da variável saem em ordem alfabética (ordenação de texto
+do Python, então "10" vem antes de "2"), e o documento sem a variável conta
+como "(sem valor)", no fim. O título de cada figura traz a ressalva "baseline
+lexical, não validado clinicamente". Sem `metadata.csv`, a variável `source`
+que o import cria com o nome de cada documento não ganha gráfico, e sai só o
+geral, com aviso no terminal. A variável de um valor só também fica sem
+gráfico, com aviso.
+
 Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre sementes.
 Os tópicos do Python e do R, e os de cada semente nova e os da referência, são
 pareados um a um pelo algoritmo húngaro (`scipy.optimize.linear_sum_assignment`,
