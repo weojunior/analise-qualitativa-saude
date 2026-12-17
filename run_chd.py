@@ -19,7 +19,9 @@ do corpus ficaram classificadas.
 
 Saídas em OUT_DIR/chd/:
     chd_classes.csv          uce_id, uci_id, variáveis, classe_py, classe_r
-    characteristic_terms.csv classe, forma, qui2, sinal (motor Python)
+    characteristic_terms.csv classe, forma, qui2, sinal, n_classe, n_total: perfil
+                             (+) e antiperfil (-), inclusive a forma ausente da
+                             classe (motor Python)
     rotulos_classes.csv      classe, n_uce, rótulo sugerido e termos principais
     comparison.json          concordância Python x R (Rand ajustado) e resumo
 """
@@ -74,6 +76,8 @@ MIN_NBCL_P1 = 2
 PERCENT_DIGITS = 1
 #: Sem divisão da CHD não há perfil de classe, e o rótulo sai só com o cabeçalho.
 MIN_CLASSES_ROTULO = 2
+#: Célula esperada abaixo da qual o qui-quadrado da forma é frágil.
+FRAGILE_MIN_EXPECTED = 5
 
 
 def load_dtm(dtm_path: Path) -> tuple[sparse.csr_matrix, list[str], list[str]]:
@@ -83,6 +87,29 @@ def load_dtm(dtm_path: Path) -> tuple[sparse.csr_matrix, list[str], list[str]]:
     forms = list(frame.columns[1:])
     values = frame.iloc[:, 1:].to_numpy(dtype=np.int8)
     return sparse.csr_matrix(values), forms, uce_ids
+
+
+def fragile_counts(
+    characteristic_terms: dict[int, list[CharacteristicTerm]],
+) -> dict[int, int]:
+    """Formas características de qui-quadrado frágil em cada classe.
+
+    Conta a forma com célula esperada abaixo de ``FRAGILE_MIN_EXPECTED`` e
+    presente na classe. A forma ausente da classe (antiperfil, ``n_classe`` 0)
+    fica fora para manter a contagem de antes da inclusão dessas formas.
+    Incluí-las é decisão pendente do Dr. Wilson.
+
+    Args:
+        characteristic_terms: formas características de cada classe.
+
+    Returns:
+        O número de formas frágeis de cada classe.
+    """
+    return {
+        class_id: sum(1 for t in terms
+                      if t.min_expected < FRAGILE_MIN_EXPECTED and t.n_in_class > 0)
+        for class_id, terms in characteristic_terms.items()
+    }
 
 
 def write_class_labels(
@@ -424,10 +451,8 @@ def _executar(args: argparse.Namespace) -> int:
     small = [c for c, s in result.class_sizes.items() if s < 2 * args.min_class_size]
     if small:
         warnings.append(f"Classes pequenas (<{2*args.min_class_size} UCEs): {small}.")
-    fragile = {
-        c: sum(1 for t in terms if t.min_expected < 5)
-        for c, terms in result.characteristic_terms.items()
-    }
+    # Sem as formas ausentes da classe: decisão pendente do Dr. Wilson.
+    fragile = fragile_counts(result.characteristic_terms)
     total_fragile = sum(fragile.values())
     if total_fragile:
         warnings.append(f"{total_fragile} formas características têm célula esperada <5 "

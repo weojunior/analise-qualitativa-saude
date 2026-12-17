@@ -744,14 +744,24 @@ contagem da classe no `chd_classes.csv`, e a classe 0 fica fora. A classe sem
 forma positiva que passe no filtro recebe rótulo vazio, e o console avisa com
 `>>> AVISO`. Sem divisão da CHD, o arquivo sai só com o cabeçalho, como o
 `characteristic_terms.csv`. O `report.html` mostra a tabela na seção da CHD,
-antes das palavras características. O `characteristic_terms.csv`, o
-`chd_classes.csv`, o dendrograma e o `comparison.json` não mudam.
+antes das palavras características. A gravação do rótulo não muda o
+`characteristic_terms.csv`, o `chd_classes.csv`, o dendrograma nem o
+`comparison.json`.
 
-O qui-quadrado e o sinal do perfil são iguais aos do `new.build.prof` do
-`chdfunct.R` do IRaMuTeQ 0.8a7, com tolerância de 1e-10, para toda forma acima
-de 3,84 que o pipeline lista (`tests/fixtures/chd_perfil`, R 4.4.3). O oficial
-lista também, no antiperfil, as formas ausentes da classe, que o pipeline
-deixa fora. O oficial usa corte 2 (`lim = 2`), e o pipeline segue com 3,84.
+O `characteristic_terms.csv` traz, por classe, o perfil (sinal `+`) e o
+antiperfil (sinal `-`), como o `new.build.prof` do `chdfunct.R` do IRaMuTeQ
+0.8a7. Entra toda forma com qui-quadrado a partir de 3,84, inclusive a ausente
+da classe, que sai com sinal `-` e `n_classe` 0. As linhas seguem a classe e,
+dentro dela, o qui-quadrado decrescente, com o empate na ordem das colunas da
+matriz. O qui-quadrado e o sinal são iguais aos do oficial, com tolerância de
+1e-10, em toda forma acima de 3,84 (`tests/fixtures/chd_perfil`, R 4.4.3). O
+oficial usa corte 2 (`lim = 2`), e o pipeline segue com 3,84. A tabela
+"Palavras características" do `report.html` mostra primeiro as linhas `+` e
+depois as `-`, cada grupo na ordem do CSV, até 60 linhas. O rótulo, o
+dendrograma, os segmentos típicos e o Jaccard da saturação usam só as de sinal
+`+`. O aviso de χ² frágil, que sai no console, no `comparison.json` e no
+`report.html`, conta as formas de sinal `+` e `-` presentes na classe, e
+deixa fora as de `n_classe` 0.
 
 ## Índices de associação da similitude (Parte 4)
 
@@ -2949,8 +2959,9 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
   matriz aleatória. Com `nbcl_p1 = K` e `mincl = 1`, a seleção dá a CHD do
   modo `k` de 2 a 6 classes.
 - Perfil das classes da CHD: qui-quadrado e sinal iguais aos do
-  `new.build.prof` do IRaMuTeQ 0.8a7, com tolerância de 1e-10, nas formas
-  acima de 3,84 (`tests/fixtures/chd_perfil`).
+  `new.build.prof` do IRaMuTeQ 0.8a7, com tolerância de 1e-10, em todas as
+  formas acima de 3,84, inclusive as do antiperfil ausentes da classe
+  (`tests/fixtures/chd_perfil`).
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.
@@ -3057,9 +3068,10 @@ casos aparecem como pulados.
   pelo lema (Parte 1)"). Antes, cada forma tinha o estado da própria classe.
 - AFC: % de inércia sobre a inércia total (não sobre eixos truncados).
 - Formas características por qui-quadrado sem correção de Yates (convenção
-  IRaMuTeQ), limiar 3,84. Dentro da CHD, a eliminação das formas sub-representadas
-  da linhagem mantém o limiar adaptativo e o Yates do `CHD.R`, porque deles depende
-  a partição.
+  IRaMuTeQ), limiar 3,84, com o antiperfil (sinal `-`) junto do perfil.
+  Dentro da CHD, a eliminação das formas sub-representadas da linhagem
+  mantém o limiar adaptativo e o Yates do `CHD.R`, porque deles depende a
+  partição.
 - Similitude: célula `d = nrow` (UCEs), como no caminho que o IRaMuTeQ executa
   (o trecho do `simi.R` com `ncol` é código morto), e matriz binarizada.
 - Similitude: o -Inf de um índice vira 0 também quando não há Inf, caso em

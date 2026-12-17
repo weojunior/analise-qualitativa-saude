@@ -1,6 +1,7 @@
 # Requisitos: RNF-08, RN-26
 """Testes do run_chd.py: Rscripts, referência R ausente, CHD sem divisão,
-seleção de classes do IRaMuTeQ e linha de UCEs classificadas."""
+seleção de classes do IRaMuTeQ, linha de UCEs classificadas e contagem do
+aviso de qui-quadrado frágil."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from labiialex_pipeline import reinert
 import run_chd
 
 ENV_RSCRIPTS = "LABIIALEX_RSCRIPTS"
@@ -665,3 +667,55 @@ def test_main_writes_rotulos_and_warns_class_without_label(
     ]
     assert f">>> AVISO: classe {sem_rotulo} sem forma positiva" in (
         capsys.readouterr().out)
+
+
+def test_fragile_counts_leave_out_forms_absent_from_class() -> None:
+    # Arrange: na classe 1, uma forma presente e uma ausente, as duas frágeis
+    terms = {
+        1: [
+            reinert.CharacteristicTerm("dose", 9.0, "+", 3, 3, min_expected=1.5),
+            reinert.CharacteristicTerm("sono", 6.0, "-", 0, 3, min_expected=1.5),
+            reinert.CharacteristicTerm("fome", 5.0, "-", 1, 9, min_expected=2.0),
+            reinert.CharacteristicTerm("mãe", 4.0, "+", 6, 8, min_expected=6.0),
+        ],
+        2: [reinert.CharacteristicTerm("dose", 9.0, "-", 0, 3, min_expected=1.5)],
+    }
+
+    # Act
+    counts = run_chd.fragile_counts(terms)
+
+    # Assert: a forma de n_classe 0 fica fora, como antes do antiperfil
+    assert counts == {1: 2, 2: 0}
+
+
+def test_main_fragile_warning_leaves_out_forms_absent_from_class(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange: dois blocos de 6 UCEs, comida só no primeiro e enjoo só no
+    # segundo. Em cada classe, a forma presente (+) e a ausente (-) têm
+    # qui-quadrado 12 e célula esperada 3, as duas frágeis.
+    uce_ids = [f"ALI01__uce{i:04d}" for i in range(12)]
+    (tmp_path / "dtm.csv").write_text(
+        "uce_id;comida;enjoo\n"
+        + "".join(f"{u};{int(i < 6)};{int(i >= 6)}\n" for i, u in enumerate(uce_ids)),
+        encoding="utf-8")
+    (tmp_path / "uce_meta.csv").write_text(
+        "uce_id;tema\n" + "".join(f"{u};alimentacao\n" for u in uce_ids),
+        encoding="utf-8")
+    monkeypatch.setattr(run_chd, "run_r_reference", lambda *args: None)
+    monkeypatch.setattr(sys, "argv", [
+        "run_chd.py", "--prepared", str(tmp_path), "--n-classes", "2",
+    ])
+
+    # Act
+    run_chd.main()
+
+    # Assert: só a forma presente de cada classe entra no aviso
+    terms = pd.read_csv(tmp_path / "chd" / "characteristic_terms.csv", sep=";")
+    cmp = json.loads(
+        (tmp_path / "chd" / "comparison.json").read_text(encoding="utf-8"))
+    fragile = [w for w in cmp["warnings"] if "χ² frágil" in w]
+    assert (terms["n_classe"] == 0).sum() == 2
+    assert len(fragile) == 1
+    assert fragile[0].startswith("2 formas características")
+    assert fragile[0].endswith("Por classe: C1:1, C2:1")
