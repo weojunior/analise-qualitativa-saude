@@ -642,6 +642,7 @@ def test_check_output_inside_repo_without_ignore_cites_files_with_corpus_text(
     assert "extras/wordtree_*" in falha.message
     assert "kwic/kwic_*.csv" in falha.message
     assert "embeddings/vetores.npy" in falha.message
+    assert "explorador/explorador.html" in falha.message
 
 
 def test_check_output_existing_folder_with_content_warns(tmp_path: Path) -> None:

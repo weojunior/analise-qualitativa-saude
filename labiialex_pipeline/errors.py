@@ -63,6 +63,10 @@ class JanelaError(PipelineError):
     """Falha na janela deslizante (termos, tamanho, passo ou corpus sem lema)."""
 
 
+class ExploradorError(PipelineError):
+    """Falha no explorador (nenhuma etapa gravada, CSV ou GEXF ilegível)."""
+
+
 #: Código de saída do ``main()`` de cada script quando a execução para numa
 #: ``PipelineError``. A mensagem sai no stderr, com "ERRO: ...", sem traceback.
 EXIT_PIPELINE_ERROR: int = 2

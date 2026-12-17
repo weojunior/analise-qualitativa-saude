@@ -647,6 +647,7 @@ def test_registrar_etapa_repetida_grava_o_mesmo_arquivo(tmp_path: Path) -> None:
         ("kwic", "comida", "kwic/manifesto_kwic_comida.json"),
         ("embeddings", None, "embeddings/manifesto_embeddings.json"),
         ("janela", None, "janela/manifesto_janela.json"),
+        ("explorador", None, "explorador/manifesto_explorador.json"),
     ],
 )
 def test_registrar_etapa_usa_o_nome_e_a_pasta_de_cada_etapa(

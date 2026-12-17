@@ -776,6 +776,23 @@ com os lemas de cada UCI e os que ficaram fora (a cauda) e a figura. O
 termo casa pelo lema do dicionário, com acento: `saude` não encontra
 `saúde`. Detalhes no README, seção "Janela deslizante de termos (Parte 9)".
 
+Para explorar os resultados no navegador, o explorador junta a rede de
+similitude, as classes da CHD e os tópicos da LDA num arquivo HTML que abre
+por duplo clique, sem internet. Ele lê o que as etapas já gravaram, então
+rode antes o comando único (ou a similitude, a CHD e a LDA):
+
+```
+$PY run_explorador.py --prepared output/ESTUDO
+```
+
+Abra `explorador/explorador.html` no navegador. Na rede dá para buscar uma
+forma, filtrar uma comunidade, ver só os vizinhos, mudar o tamanho do nó pela
+centralidade, arrastar nós e baixar o PNG e os CSV. Etapa que não rodou vira
+aviso no topo, e o resto do explorador abre. O arquivo traz as formas do
+corpus (não traz texto de UCE): fica na pasta de saída, fora do Git, e não
+deve ser compartilhado. Detalhes no README, seção "Explorador interativo em
+HTML (Parte 9)".
+
 ## Boas práticas e limitações
 
 - Triangulação: confie mais nos achados que aparecem em vários métodos

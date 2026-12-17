@@ -285,6 +285,10 @@ $PY run_extras.py --prepared output/MEU --what wordtree --query criança \
 # lemas ativos, por UCI (ver "Janela deslizante de termos (Parte 9)")
 $PY run_janela.py --prepared output/MEU --termos comida,enjoo \
     --tamanho 50 --passo 10
+
+# Parte 9 fora do run_all: explorador da rede, das classes e dos tópicos num
+# HTML que abre sem internet (ver "Explorador interativo em HTML (Parte 9)")
+$PY run_explorador.py --prepared output/MEU
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -2923,6 +2927,89 @@ comparam o CSV com um laço por fatia sobre os lemas ativos que o próprio
 pipeline monta, nos dois modos. A conta é com inteiros e não tem sorteio, e
 duas rodadas gravam os mesmos bytes no CSV, no JSON e na figura.
 
+## Explorador interativo em HTML (Parte 9)
+
+> Aviso de LGPD: o `explorador/explorador.html` traz as formas do corpus
+> (lemas da rede de similitude, das classes da CHD e dos tópicos da LDA),
+> inclusive nome próprio que tenha escapado da anonimização. Não traz texto
+> de UCE. Fica na pasta de saída, que deve estar fora do Git (`output/` está
+> no `.gitignore`). Não versione e não compartilhe o arquivo. O
+> `run_doctor.py` falha quando a pasta de saída está dentro do repositório e
+> fora do `.gitignore`, e a mensagem cita este arquivo.
+
+O `run_explorador.py` junta, num arquivo HTML só, a rede de similitude, as
+classes da CHD e os tópicos da LDA de uma rodada, para explorar os resultados
+no navegador. O arquivo abre por duplo clique, sem servidor e sem internet. A
+ideia vem do explorador interativo do labiia_lex 1.20.1
+(`src/interactive_explorer.py`), reescrita sem copiar código e sem a
+biblioteca `vis-network` (RN-43). O `run_all.py` não chama o explorador, e o
+`report.html` não o mostra.
+
+```bash
+$PY run_explorador.py --prepared output/MEU
+```
+
+| Opção | Efeito |
+| --- | --- |
+| `--prepared` | Pasta gravada pelo `run_prepare.py`, com as saídas das etapas já rodadas. |
+
+O explorador lê só o que as etapas gravaram, sem reler o corpus, o dicionário
+nem o R:
+
+| Painel | Arquivos lidos | O que mostra |
+| --- | --- | --- |
+| Similitude | `simi/simi_nodes.csv`, `simi/simi_edges.csv`, `simi/simi_graph.gexf` e, quando existe, `simi/simi_centralidades.csv` | A rede com as posições do `simi_graph.png` (as do GEXF), a cor da comunidade, o tamanho do nó por frequência, grau, força, intermediação, proximidade ou autovetor, a busca de forma, o filtro de comunidade, só a forma escolhida e os vizinhos, zoom, movimento e nós arrastáveis, a ficha da forma e a tabela ordenável das formas. |
+| Classes da CHD | `chd/rotulos_classes.csv` e `chd/characteristic_terms.csv` | Cada classe com o número de UCEs e o rótulo sugerido (RN-26), e as formas características com qui-quadrado, sinal e contagens, com filtro por sinal e por forma. |
+| Tópicos da LDA | `lda/lda_topics_py.csv` | Os termos de cada tópico com posição e peso, e a marcação de uma forma em todos os tópicos. |
+
+Painel cujo arquivo falta (etapa não rodada nesta pasta) fica fora, com
+`>>> AVISO` no console e no topo do HTML. Sem as centralidades, o tamanho do
+nó só segue a frequência, também com aviso. A similitude sem ligações (o
+`simi_edges.csv` sem cabeçalho que o `run_simi.py` grava quando o grafo não
+tem aresta) abre só com os nós. Sem nenhum dos três painéis, a
+etapa para com "ERRO: ..." e código 2. Os embeddings e a janela deslizante
+ainda não entram no explorador.
+
+Botões de exportação: PNG da rede como está na tela, CSV das formas (com a
+posição atual de cada nó), CSV das ligações, CSV da classe escolhida (todas
+as formas características dela, sem os filtros de sinal e de forma) e CSV dos
+tópicos. A posição de um nó arrastado não é salva: ao reabrir o arquivo, a
+rede volta às posições do GEXF.
+
+### Garantias
+
+- Um arquivo, com CSS, JS e dados dentro. Não há endereço `http://` nem
+  `https://`, `fetch`, `XMLHttpRequest` nem `import(`, e a política de
+  conteúdo do HTML bloqueia qualquer acesso à rede.
+- Os números embutidos são os das células dos CSV e do GEXF, sem
+  arredondar. Célula vazia (comunidade sem o igraph, centralidade sem valor,
+  rótulo vazio) vira nulo e aparece como "sem valor".
+- O JSON dos dados vai ordenado e sem data, e duas rodadas sobre as mesmas
+  saídas gravam o mesmo HTML, byte a byte. Ele traz o SHA-256 de cada arquivo
+  lido, que o HTML mostra em "Arquivos de origem e SHA-256".
+- Forma com `<`, `>` ou `&` vai escapada e não quebra o HTML. O JS monta a
+  página só com `textContent`, nunca com HTML vindo dos dados.
+- Acima de 20 MB o HTML é gravado com `>>> AVISO`, porque o navegador pode
+  ficar lento.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `explorador/explorador.html` | O explorador, com as formas do corpus. Fora do Git. |
+| `explorador/manifesto_explorador.json` | Manifesto da etapa, sem texto do corpus. |
+
+### Conferência
+
+Não há método novo, e então não há referência do R. A conferência (RNF-03,
+pela decisão D6 do brief B6-2) tem duas partes. Os testes leem de volta o
+JSON do HTML e o comparam, número a número, com os CSV e o GEXF de origem,
+lidos pela biblioteca padrão fora do núcleo, e conferem a ausência de rede, o
+escape, a repetição byte a byte e que nenhuma sequência de 6 palavras de uma
+UCE do `corpus_synth` aparece no HTML. O comportamento do JS (busca, filtros,
+zoom, exportação) não tem teste automatizado e é conferido à mão no
+navegador.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -3151,6 +3238,8 @@ compartilhe o manifesto.
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
 | `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC e a direção `right`, `left` ou `both`, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, `mapa_topicos`, `mapa_tematico` e `nuvem_classes`. |
+| `janela/manifesto_janela.json` | Pasta `janela`, só no `run_janela.py`. |
+| `explorador/manifesto_explorador.json` | Pasta `explorador`, só no `run_explorador.py`. Não traz parâmetro, porque a única opção é a pasta. |
 | `embeddings/manifesto_embeddings.json` | Pasta `embeddings`, só no `run_embeddings.py`. Traz também as versões de sentence-transformers, tokenizers, torch e transformers. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. No modo regex, `kwic/manifesto_kwic_<stem>_regex_<hash>.json`, com a expressão no campo `parametros`. |
 
