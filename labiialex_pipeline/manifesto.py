@@ -59,6 +59,7 @@ PASTA_DA_ETAPA: dict[str, str] = {
     "kwic": "kwic",
     "saturation": "saturation",
     "sentiment": "sentiment",
+    "embeddings": "embeddings",
 }
 
 #: Nomes dos arquivos da saída que alimentam o manifesto.
@@ -74,7 +75,7 @@ MODELO_EXPRESSAO = "expression_{lang}.txt"
 #: os arquivos que eles apontam entram como nome e hash.
 PARAMETROS_DE_CAMINHO = frozenset({
     "corpus", "out", "prepared", "dictionaries", "stopwords", "synonyms",
-    "expressions", "rscripts", "lexicon", "categorias", "conceitos",
+    "expressions", "rscripts", "lexicon", "categorias", "conceitos", "modelo",
 })
 
 #: Parâmetros que listam rótulos de falante ou de grupo (``--ordem`` da
@@ -459,17 +460,26 @@ def avisos_corpus(info: Mapping[str, Any]) -> list[str]:
 
 
 # --------------------------------------------------------------------- versões
-def versoes_pacotes() -> dict[str, str | None]:
+def versoes_pacotes(extras: Sequence[str] = ()) -> dict[str, str | None]:
     """Lê as versões dos pacotes Python pelo metadado, sem importá-los.
 
+    Args:
+        extras: distribuições a mais, que só uma etapa usa (a dos embeddings
+            passa sentence-transformers, torch, transformers e tokenizers).
+            Ficam fora de ``PACOTES_PYTHON`` para não mudar o manifesto das
+            outras etapas.
+
     Returns:
-        Versão de cada pacote de ``PACOTES_PYTHON``, em ordem alfabética, ou
-        None quando não está instalado.
+        Versão de cada pacote de ``PACOTES_PYTHON`` e de ``extras``, em ordem
+        alfabética, ou None quando não está instalado.
     """
+    distribuicoes = {nome: PACOTES_PYTHON[nome] for nome in PACOTES_PYTHON}
+    for nome in extras:
+        distribuicoes.setdefault(nome, (nome,))
     versoes: dict[str, str | None] = {}
-    for nome in sorted(PACOTES_PYTHON):
+    for nome in sorted(distribuicoes):
         versoes[nome] = None
-        for distribuicao in PACOTES_PYTHON[nome]:
+        for distribuicao in distribuicoes[nome]:
             try:
                 versoes[nome] = importlib.metadata.version(distribuicao)
             except importlib.metadata.PackageNotFoundError:
@@ -851,6 +861,7 @@ def registrar_etapa(
     comparar: bool = True,
     le_dicionario: bool = True,
     arquivos: Mapping[str, str | Path | None] | None = None,
+    pacotes_extras: Sequence[str] = (),
     raiz: str | Path = RAIZ_PIPELINE,
     agora: datetime | None = None,
 ) -> tuple[Path, list[str]]:
@@ -874,6 +885,8 @@ def registrar_etapa(
             comparação nem aviso.
         arquivos: arquivos de configuração além dos da preparação (por exemplo
             ``{"lexicon": caminho}``), descritos por nome e hash.
+        pacotes_extras: distribuições cuja versão entra só no manifesto desta
+            etapa (ver ``versoes_pacotes``).
         raiz: pasta do pipeline, onde o Git é consultado.
         agora: instante do registro, ou None para o relógio.
 
@@ -912,7 +925,7 @@ def registrar_etapa(
         parametros=parametros_efetivos(argumentos),
         data=agora_iso(agora),
         python=platform.python_version(),
-        pacotes=versoes_pacotes(),
+        pacotes=versoes_pacotes(pacotes_extras),
         r=versoes_r_do_registro(ler_json(pasta / NOME_REGISTRO_AMBIENTE)),
         commit=commit,
         commit_sujo=sujo,
