@@ -2,7 +2,7 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
-## v1.33, 2026-12-17
+## v1.37, 2026-12-17
 Origem: pendência do Bloco 3 (relatório B3-2 e revisão 1 do B3-2): a árvore máxima diferia da do R no empate de peso. Item extra da árvore.
 Criados: nenhum. Alterados: RN-06 (a árvore segue o `do.simi` também no empate de peso, e a verificação passa de manual a teste). Substituídos: nenhum.
 Impacto:
@@ -13,6 +13,26 @@ Impacto:
 - Testes: `tests/test_similitude_arvore.py` cobre RN-06 contra o fixture do R (`arv_*` em `tests/fixtures/similitude`, gerado por `r/simi_arvore_reference.R`): arestas na ordem do R e peso desfeito bit a bit em 66 matrizes, ordem e peso da saída e um ciclo com todos os pesos iguais.
 - IA: nenhum.
 - Requisitos vizinhos: RN-18 (só par de valor positivo entra na árvore, sem mudança). RN-19 (limiar com o peso desfeito e ordem das arestas do edge betweenness, sem mudança, agora sobre a árvore do R). RN-07 (o Louvain recebe a árvore do R). RNF-03 (a referência é o igraph do R, externa ao código do pipeline).
+
+## v1.36, 2026-12-17
+Origem: especificação 1.0.0, seção 4, Bloco 6: caderno Jupyter passo a passo, pedido do Dr. Wilson de 15/12/2026. Brief B6-4, decisões D1 a D8.
+Criados: RN-44 (caderno `notebooks/analise_passo_a_passo.ipynb` com os passos do `run_all.py`). Alterados: nenhum. Substituídos: nenhum.
+Impacto: nenhum. O `run_all.py` passa a montar a lista de passos em `passos_do_estudo` e separa o parser, a checagem e a abertura da saída em funções, sem mudar padrão, argumento ou ordem, e as saídas do `corpus_synth` ficam iguais às da base `62a9db8` (manifestos inclusive, fora `data` e `commit`). O diagrama de arquitetura ganha o caderno. Na revisão 1, o RN-44 passa a citar a trava do corpus que não é o synth com o caderno dentro do repositório, o `*.ipynb` do `.gitignore`, o `PipelineError` do caderno e do manifesto não gravado, o KWIC repetido e a conferência do sucesso das etapas no teste de execução.
+
+## v1.35, 2026-12-17
+Origem: especificação 1.0.0, seção 4, Bloco 6: explorador interativo em HTML local estático. Brief B6-2, decisões D1 a D7.
+Criados: RN-43 (explorador em HTML, `run_explorador.py`). Alterados: RNF-08 (erros do explorador). Substituídos: nenhum.
+Impacto: nenhum. O `run_all.py` não chama a etapa nova, que só grava na pasta `explorador` quando pedida, e as saídas do `corpus_synth` ficam iguais às da base `8080be2` (manifestos inclusive, fora `data` e `commit`). O manifesto ganha a etapa `explorador`, o `errors.py` ganha o `ExploradorError`, a mensagem de LGPD do `run_doctor.py` cita o `explorador/explorador.html`, e o diagrama de arquitetura ganha o `run_explorador.py` e o `explorador.py`.
+
+## v1.34, 2026-12-17
+Origem: especificação 1.0.0, seção 4, Bloco 6: janela deslizante. Brief B6-3, decisões D1 a D8 (D3 do Dr. Wilson em 16/12/2026), e relatório do conferente do R do B6-3.
+Criados: RN-42 (janela deslizante de termos, `run_janela.py`). Alterados: RNF-08 (erros da janela deslizante). Substituídos: nenhum.
+Impacto: nenhum. O `run_all.py` não chama a etapa nova, que só grava na pasta `janela` quando pedida, e as saídas do `corpus_synth` ficam iguais às da base `5553acb` (107 arquivos, manifestos inclusive, fora `data` e `commit`). O manifesto ganha a etapa `janela`, o `errors.py` ganha o `JanelaError`, e o diagrama de arquitetura ganha o `run_janela.py`, o `janela.py` e a referência do R.
+
+## v1.33, 2026-12-17
+Origem: especificação 1.0.0, seção 4, Bloco 6: tópicos por embeddings. Brief B6-1, decisões D1 a D11, e relatório de segurança do B6-1.
+Criados: RN-41 (tópicos por embeddings, `run_embeddings.py`), RIA-01 (modelo `paraphrase-multilingual-MiniLM-L12-v2`, primeiro uso de IA do pipeline, com o limiar pendente do Dr. Wilson). Alterados: RNF-08 (erros dos tópicos por embeddings e do download do modelo). Substituídos: nenhum.
+Impacto: nenhum. O `run_all.py` não chama a etapa nova, o `PACOTES_PYTHON` do manifesto não muda e as saídas do `corpus_synth` ficam iguais às da base `3786025` (107 arquivos, manifestos inclusive, fora `data` e `commit`). A etapa só grava quando pedida, num ambiente virtual separado (`requirements_embeddings.txt` e o lock com hashes), e o download do modelo é o único passo com rede. O manifesto ganha a etapa `embeddings`, o aviso do doctor sobre a pasta de saída dentro do repositório passa a citar o `embeddings/vetores.npy`, o `.gitignore` cobre `embeddings/` e `*.npy`, e o diagrama de arquitetura ganha o `run_embeddings.py`, o `baixar_modelo_embeddings.py`, o `embeddings.py`, o `modelo_embeddings.py`, a referência do R e o modelo baixado. Na revisão 1, o RNF-08 passa a citar o `chd/chd_classes.csv` fora do UTF-8, o tópico vazio do k-means e, no download, a conexão cortada, a falha ao gravar o nome final e a leitura que para no tamanho esperado, e o `.gitignore` cobre o `.venv-embeddings/`.
 
 ## v1.32, 2026-12-16
 Origem: brief extra 2, perfil das classes igual ao IRaMuTeQ oficial, aprovado pelo Dr. Wilson em 15/12/2026, com a decisão do orquestrador sobre a ordem das formas (item 6). Relatório do conferente do R do extra 2.

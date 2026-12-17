@@ -58,3 +58,46 @@ jobs:
 
       - name: Rodar a suíte
         run: python -m pytest -ra
+
+  # O caderno passo a passo roda inteiro num job próprio, com o nbclient, e
+  # suas saídas são comparadas por hash com as de um run_all.py nas mesmas
+  # opções (tests/test_notebook.py). As dependências do caderno entram pelo
+  # lock com hashes, só rodas, sem resolver dependências. Sem o R, a etapa
+  # de emoções falha igual nos dois lados. O dicionário é o mini dicionário
+  # sintético de tests/fixtures/lema.
+  caderno:
+    name: caderno passo a passo (Python 3.12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar o Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements_notebook.lock.txt
+
+      - name: Instalar o núcleo
+        run: python -m pip install -r requirements.txt pytest==9.0.3
+
+      - name: Instalar o caderno pelo lock
+        run: |
+          python -m pip install --require-hashes --only-binary :all: --no-deps -r requirements_notebook.lock.txt
+
+      - name: Conferir as dependências instaladas
+        run: python -m pip check
+
+      - name: Registrar as versões instaladas
+        run: python -m pip freeze
+
+      - name: Rodar o caderno
+        env:
+          AQS_EXIGIR_NOTEBOOK: "1"
+        run: python -m pytest -ra tests/test_notebook.py

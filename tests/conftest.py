@@ -230,3 +230,57 @@ def r_com_syuzhet(monkeypatch: pytest.MonkeyPatch) -> None:
             pytest.fail(motivo)
         pytest.skip(motivo)
     monkeypatch.setenv("LC_ALL", "en_US.UTF-8")
+
+
+#: Dimensão dos vetores do codificador falso dos embeddings.
+DIMENSAO_FALSA = 16
+
+
+class CodificadorFalso:
+    """Codificador determinístico, sem modelo, no protocolo de ``embeddings``.
+
+    Cada palavra (separada por espaço, em minúsculas) é um token, com id tirado
+    do SHA-256 dela. O vetor de um bloco é a média de vetores pseudoaleatórios
+    dos tokens, com semente igual ao id. Serve para a suíte rodar sem torch.
+
+    Attributes:
+        capacidade: tokens de conteúdo por bloco.
+        descricao: o que vai para o JSON da etapa no lugar do modelo.
+        blocos_recebidos: tamanho de cada bloco codificado, na ordem.
+    """
+
+    def __init__(self, capacidade: int = 1000) -> None:
+        self.capacidade = capacidade
+        self.descricao = {"id": "codificador-falso", "revisao": None,
+                          "sha256_model_safetensors": None, "versoes": {}}
+        self.blocos_recebidos: list[int] = []
+
+    def tokenizar(self, texto: str) -> list[int]:
+        import hashlib
+
+        return [int(hashlib.sha256(p.lower().encode("utf-8")).hexdigest()[:8], 16)
+                for p in texto.split()]
+
+    def codificar_blocos(self, blocos: list[list[int]]) -> np.ndarray:
+        saida = np.zeros((len(blocos), DIMENSAO_FALSA), dtype=np.float32)
+        for i, bloco in enumerate(blocos):
+            self.blocos_recebidos.append(len(bloco))
+            for token in bloco:
+                saida[i] += np.random.default_rng(token).standard_normal(DIMENSAO_FALSA)
+            saida[i] /= max(len(bloco), 1)
+        return saida
+
+
+@pytest.fixture()
+def codificador_falso() -> Callable[..., CodificadorFalso]:
+    """Fábrica do codificador falso dos embeddings (recebe a capacidade)."""
+    return CodificadorFalso
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Registra a marca ``notebook`` do teste que executa o caderno."""
+    config.addinivalue_line(
+        "markers",
+        "notebook: executa o caderno passo a passo com o nbclient (job do CI "
+        "do caderno)",
+    )

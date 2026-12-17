@@ -1,0 +1,17 @@
+# Tópicos por embeddings (run_embeddings.py e baixar_modelo_embeddings.py).
+# Fora do requirements.txt e do CI: instale num ambiente virtual separado
+# (ver o README, seção "Tópicos por embeddings").
+#
+# No macOS arm64 com Python 3.12, use o lock com hashes, que traz também as
+# dependências indiretas (numpy, scipy e scikit-learn entre elas):
+#   pip install --require-hashes --only-binary=:all: --no-deps \
+#       -r requirements_embeddings.lock.txt
+# Em outra plataforma, este arquivo fixa os 7 pacotes diretos nas versões do
+# lock, e o pip escolhe as indiretas.
+sentence-transformers==6.3.0
+torch==2.15.0
+transformers==5.27.0
+tokenizers==0.23.3
+huggingface-hub==2.6.0
+safetensors==0.8.0
+truststore==0.10.5
