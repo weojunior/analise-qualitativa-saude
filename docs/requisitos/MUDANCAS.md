@@ -2,6 +2,18 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.41, 2026-12-17
+Origem: decisão do Dr. Wilson de 17/12/2026, depois da v1.0.0 ("Sim, na v1.0.1"): o `run_sentiment.py` passa a desenhar a proporção do sentimento. Brief v1.0.1, item 5.
+Criados: nenhum. Alterados: RN-14 (saídas novas do sentimento). Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_sentiment.py` grava, depois do `sentiment_<nivel>.csv`, os gráficos e os CSV de apoio. O `run_all.py` não chama o `run_sentiment.py`, e as saídas dele não mudam. O caderno só roda o sentimento com `RODAR_SENTIMENTO = True`.
+- Estados: nenhum.
+- Telas: o console do sentimento ganha uma linha por arquivo novo e um `>>> AVISO`, sem valor de variável, quando não sobra variável para os gráficos, quando uma variável tem um valor só ou quando cada valor dela tem um documento só.
+- Dados: arquivos novos em `sentiment/`, por nível rodado: `sentiment_<nivel>_geral.csv` e `.png`, e `sentiment_<nivel>_por_<trecho>.csv` e `.png` para cada variável com mais de um valor e que não é identificador. O trecho é o nome da variável seguro para arquivo, e o CSV guarda o nome original. No `corpus_synth` (variável `tema`), são 4 arquivos novos por nível. O `sentiment_<nivel>.csv` fica com os mesmos bytes (SHA-256 conferido nos níveis `uci` e `uce` do `corpus_synth`). Nenhum texto do corpus vai para os arquivos novos.
+- Testes: `tests/test_run_sentiment.py` cobre a dimensão dos PNG, as contagens e as proporções dos CSV de apoio contra o `sentiment_<nivel>.csv` nos dois níveis, a soma 1 por valor, a ordem dos valores com "(sem valor)" no fim, a classe ausente com zero, o formato dos CSV (`;`, UTF-8 e LF), a ressalva no título, o corpus sem `metadata.csv`, a variável de um valor só, o nome de variável com barra, espaço, acento e caractere proibido no Windows, a colisão de trechos, inclusive só por caixa, a variável com nome de coluna do CSV de apoio (com o conteúdo do CSV), a variável com nome de coluna calculada, a variável identificador, o metadata parcial, o valor em NFC e NFD, o n no rótulo e o SHA-256 do `sentiment_<nivel>.csv` igual ao da base `9941afc`.
+- IA: nenhum.
+- Requisitos vizinhos: RN-10 (os arquivos novos ficam na pasta de saída). RN-12 (as emoções seguem com os gráficos delas, sem mudança).
+
 ## v1.40, 2026-12-17
 Origem: decisão do Dr. Wilson de 17/12/2026, depois da v1.0.0 (`_estado/ESTADO.md`, itens 2 e 5): o limiar do RIA-01 deixa de ser pendente e passa a "não se aplica", porque o agrupamento é exploratório, sem decisão sobre participante, e a validação é a leitura do pesquisador e a comparação com a CHD. Brief v1.0.1, item 4.
 Criados: nenhum. Alterados: RIA-01 (limiar). Substituídos: nenhum.
