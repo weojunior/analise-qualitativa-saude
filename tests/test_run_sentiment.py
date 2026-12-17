@@ -275,3 +275,225 @@ def test_main_lexicon_option_adds_the_terms_of_the_file(
     assert code == 0
     assert (f"Léxico: {len(SEED_POSITIVE) + 1} positivos, "
             f"{len(SEED_NEGATIVE)} negativos.") in capsys.readouterr().out
+
+
+# ------------------------------------------ gráficos da proporção do sentimento
+
+
+#: Classes do sentimento, na ordem das figuras e dos CSV de apoio.
+ROTULOS = ["positivo", "neutro", "negativo"]
+#: Colunas do CSV de apoio do gráfico geral.
+COLUNAS_GERAL = ["rotulo", "n", "proporcao"]
+
+
+def _corpus_sem_metadata(preparada: Path, tmp_path: Path,
+                         metadata: str | None) -> None:
+    """Aponta a pasta preparada para uma cópia do corpus sintético.
+
+    Args:
+        preparada: pasta preparada do fixture.
+        tmp_path: pasta temporária do teste.
+        metadata: conteúdo do metadata.csv da cópia, ou None para não gravar.
+    """
+    import json
+    import shutil
+
+    from conftest import CORPUS_SYNTH
+
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    for arquivo in CORPUS_SYNTH.glob("*.txt"):
+        shutil.copy(arquivo, corpus / arquivo.name)
+    if metadata is not None:
+        (corpus / "metadata.csv").write_text(metadata, encoding="utf-8")
+    info_path = preparada / "prepared.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    info["corpus_dir"] = str(corpus)
+    info_path.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+
+
+def _dimensao_png(path: Path) -> tuple[int, int]:
+    """Abre o PNG e devolve a largura e a altura em pixels."""
+    import matplotlib.pyplot as plt
+
+    altura, largura = plt.imread(path).shape[:2]
+    return largura, altura
+
+
+def _pixels(figsize: tuple[float, float]) -> tuple[int, int]:
+    return (round(figsize[0] * run_sentiment.DPI_FIGURA),
+            round(figsize[1] * run_sentiment.DPI_FIGURA))
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+def test_main_draws_the_overall_and_per_variable_pngs_with_the_expected_size(
+    preparada: Path, rodar: Callable[..., int], nivel: str,
+) -> None:
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
+
+    # Assert
+    pasta = preparada / "sentiment"
+    assert code == 0
+    assert _dimensao_png(pasta / f"sentiment_{nivel}_geral.png") == _pixels(
+        run_sentiment.TAMANHO_GERAL)
+    assert _dimensao_png(pasta / f"sentiment_{nivel}_por_tema.png") == _pixels(
+        run_sentiment.TAMANHO_POR_VARIAVEL)
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+def test_main_overall_csv_matches_the_counts_of_the_sentiment_csv(
+    preparada: Path, rodar: Callable[..., int], nivel: str,
+) -> None:
+    # Act
+    rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
+
+    # Assert
+    pasta = preparada / "sentiment"
+    base = pd.read_csv(pasta / f"sentiment_{nivel}.csv", sep=";")
+    geral = pd.read_csv(pasta / f"sentiment_{nivel}_geral.csv", sep=";")
+    contagem = base["rotulo"].value_counts()
+    assert list(geral.columns) == COLUNAS_GERAL
+    assert list(geral["rotulo"]) == ROTULOS
+    assert list(geral["n"]) == [int(contagem.get(r, 0)) for r in ROTULOS]
+    assert list(geral["proporcao"]) == pytest.approx(
+        [contagem.get(r, 0) / len(base) for r in ROTULOS])
+    assert geral["proporcao"].sum() == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+def test_main_per_variable_csv_matches_the_counts_and_sums_one_per_value(
+    preparada: Path, rodar: Callable[..., int], nivel: str,
+) -> None:
+    # Act
+    rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
+
+    # Assert
+    pasta = preparada / "sentiment"
+    base = pd.read_csv(pasta / f"sentiment_{nivel}.csv", sep=";", dtype=str)
+    por = pd.read_csv(pasta / f"sentiment_{nivel}_por_tema.csv", sep=";",
+                      dtype={"tema": str})
+    valores = sorted(base["tema"].unique())
+    assert list(por.columns) == ["tema", *COLUNAS_GERAL]
+    assert list(por["tema"]) == [v for v in valores for _ in ROTULOS]
+    assert list(por["rotulo"]) == ROTULOS * len(valores)
+    for valor, grupo in por.groupby("tema", sort=False):
+        linhas = base[base["tema"] == valor]["rotulo"]
+        assert list(grupo["n"]) == [int((linhas == r).sum()) for r in ROTULOS]
+        assert grupo["proporcao"].sum() == pytest.approx(1.0)
+        assert list(grupo["proporcao"]) == pytest.approx(
+            [(linhas == r).sum() / len(linhas) for r in ROTULOS])
+
+
+def test_main_support_csvs_use_semicolon_utf8_and_lf(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    # Act
+    rodar(run_sentiment, "--prepared", str(preparada))
+
+    # Assert
+    pasta = preparada / "sentiment"
+    for nome in ("sentiment_uci_geral.csv", "sentiment_uci_por_tema.csv"):
+        bruto = (pasta / nome).read_bytes()
+        assert b"\r\n" not in bruto
+        assert bruto.endswith(b"\n")
+        assert bruto.decode("utf-8").splitlines()[0].count(";") >= 2
+
+
+def test_main_without_metadata_draws_only_the_overall_chart_with_a_warning(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: sem metadata.csv, o import cria a variável source = nome do arquivo
+    _corpus_sem_metadata(preparada, tmp_path, metadata=None)
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada))
+
+    # Assert
+    pasta = preparada / "sentiment"
+    assert code == 0
+    assert (pasta / "sentiment_uci_geral.png").is_file()
+    assert (pasta / "sentiment_uci_geral.csv").is_file()
+    assert sorted(p.name for p in pasta.glob("*_por_*")) == []
+    assert run_sentiment.AVISO_SEM_VARIAVEL in capsys.readouterr().out
+
+
+def test_main_variable_with_a_single_value_gets_no_chart_and_a_warning(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: todos os documentos com o mesmo tema
+    linhas = "".join(f"{p.name},unico\n" for p in
+                     sorted((Path(__file__).resolve().parents[1]
+                             / "corpus_synth").glob("*.txt")))
+    _corpus_sem_metadata(preparada, tmp_path, metadata="file,tema\n" + linhas)
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada))
+
+    # Assert
+    pasta = preparada / "sentiment"
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert (pasta / "sentiment_uci_geral.png").is_file()
+    assert not (pasta / "sentiment_uci_por_tema.png").exists()
+    assert not (pasta / "sentiment_uci_por_tema.csv").exists()
+    assert run_sentiment.AVISO_VALOR_UNICO.format(variavel="tema") in saida
+
+
+def test_proporcao_por_variavel_puts_missing_values_last_in_sorted_order() -> None:
+    # Arrange: valores fora de ordem e um documento sem a variável
+    frame = pd.DataFrame({
+        "doc_id": ["a", "b", "c", "d"],
+        "grupo": ["b", "a", None, "b"],
+        "rotulo": ["positivo", "negativo", "neutro", "neutro"],
+    })
+
+    # Act
+    tabela = run_sentiment.proporcao_por_variavel(frame, "grupo")
+
+    # Assert
+    assert list(tabela.columns) == ["grupo", *COLUNAS_GERAL]
+    assert list(tabela["grupo"].drop_duplicates()) == [
+        "a", "b", run_sentiment.SEM_VALOR]
+    assert int(tabela["n"].sum()) == len(frame)
+    b = tabela[tabela["grupo"] == "b"]
+    assert list(b["n"]) == [1, 1, 0]
+    assert list(b["proporcao"]) == pytest.approx([0.5, 0.5, 0.0])
+
+
+def test_proporcao_geral_keeps_absent_classes_with_zero() -> None:
+    # Arrange
+    frame = pd.DataFrame({"doc_id": ["a", "b"],
+                          "rotulo": ["positivo", "positivo"]})
+
+    # Act
+    tabela = run_sentiment.proporcao_geral(frame)
+
+    # Assert
+    assert list(tabela["rotulo"]) == ROTULOS
+    assert list(tabela["n"]) == [2, 0, 0]
+    assert list(tabela["proporcao"]) == pytest.approx([1.0, 0.0, 0.0])
+
+
+def test_figures_carry_the_lexical_baseline_caveat() -> None:
+    # Arrange
+    frame = pd.DataFrame({"doc_id": ["a", "b"], "grupo": ["x", "y"],
+                          "rotulo": ["positivo", "negativo"]})
+
+    # Act
+    figuras = [
+        run_sentiment.figura_geral(run_sentiment.proporcao_geral(frame), "uci"),
+        run_sentiment.figura_por_variavel(
+            run_sentiment.proporcao_por_variavel(frame, "grupo"), "grupo", "uci"),
+    ]
+
+    # Assert
+    import matplotlib.pyplot as plt
+
+    for figura in figuras:
+        textos = " ".join(ax.get_title() for ax in figura.axes)
+        assert run_sentiment.RESSALVA in textos
+        plt.close(figura)
+    assert run_sentiment.RESSALVA == "baseline lexical, não validado clinicamente"
