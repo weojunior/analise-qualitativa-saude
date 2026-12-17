@@ -42,6 +42,17 @@ NUMERICAS = {
     "lda/lda_topics_py.csv": {"topico": int, "rank": int, "peso": float},
 }
 
+#: Colunas de texto de cada arquivo que o explorador embute.
+TEXTUAIS = {
+    "simi/simi_nodes.csv": ("forma",),
+    "simi/simi_edges.csv": ("forma_i", "forma_j"),
+    "simi/simi_centralidades.csv": ("forma",),
+    "chd/rotulos_classes.csv": ("rotulo",),
+    "chd/characteristic_terms.csv": ("forma", "sinal"),
+    "lda/lda_topics_py.csv": ("forma",),
+}
+
+
 
 @pytest.fixture(scope="module")
 def rodada(base: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
@@ -81,10 +92,13 @@ def _ler_csv(caminho: Path) -> list[dict[str, str]]:
 
 
 def _conferir_linhas(
-    origem: list[dict[str, str]], embutidas: list[dict], numericas: dict,
+    origem: list[dict[str, str]], embutidas: list[dict], arquivo: str,
 ) -> None:
+    numericas = NUMERICAS[arquivo]
     assert len(embutidas) == len(origem)
     for linha, dado in zip(origem, embutidas, strict=True):
+        # toda coluna lida do arquivo tem de estar no dado embutido
+        assert set(numericas) | set(TEXTUAIS[arquivo]) <= set(dado)
         for coluna, valor in dado.items():
             if coluna not in linha:
                 continue
@@ -123,13 +137,13 @@ def test_main_dados_iguais_numero_a_numero_aos_csv_e_ao_gexf(
     # Assert
     simi = dados["similitude"]
     nos = _ler_csv(pasta / "simi/simi_nodes.csv")
-    _conferir_linhas(nos, simi["nos"], NUMERICAS["simi/simi_nodes.csv"])
+    _conferir_linhas(nos, simi["nos"], "simi/simi_nodes.csv")
     _conferir_linhas(_ler_csv(pasta / "simi/simi_edges.csv"), simi["arestas"],
-                     NUMERICAS["simi/simi_edges.csv"])
+                     "simi/simi_edges.csv")
     centralidades = {linha["forma"]: linha
                      for linha in _ler_csv(pasta / "simi/simi_centralidades.csv")}
     _conferir_linhas([centralidades[n["forma"]] for n in nos], simi["nos"],
-                     NUMERICAS["simi/simi_centralidades.csv"])
+                     "simi/simi_centralidades.csv")
     raiz = ET.parse(pasta / "simi/simi_graph.gexf").getroot()
     posicoes = {}
     for no in raiz.iter("{http://www.gexf.net/1.2draft}node"):
@@ -137,12 +151,12 @@ def test_main_dados_iguais_numero_a_numero_aos_csv_e_ao_gexf(
         posicoes[no.get("label")] = (float(pos.get("x")), float(pos.get("y")))
     assert {n["forma"]: (n["x"], n["y"]) for n in simi["nos"]} == posicoes
     _conferir_linhas(_ler_csv(pasta / "chd/rotulos_classes.csv"),
-                     dados["chd"]["classes"], NUMERICAS["chd/rotulos_classes.csv"])
+                     dados["chd"]["classes"], "chd/rotulos_classes.csv")
     _conferir_linhas(_ler_csv(pasta / "chd/characteristic_terms.csv"),
                      dados["chd"]["termos"],
-                     NUMERICAS["chd/characteristic_terms.csv"])
+                     "chd/characteristic_terms.csv")
     _conferir_linhas(_ler_csv(pasta / "lda/lda_topics_py.csv"),
-                     dados["lda"]["termos"], NUMERICAS["lda/lda_topics_py.csv"])
+                     dados["lda"]["termos"], "lda/lda_topics_py.csv")
     assert dados["avisos"] == []
 
 
