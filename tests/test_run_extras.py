@@ -1,5 +1,5 @@
 # Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32, RN-33,
-# RN-34, RN-35, RN-36
+# RN-34, RN-35, RN-36, RN-38
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -4949,7 +4949,7 @@ def _nada_da_nuvem_gravado(preparada: Path) -> bool:
 def test_main_nuvem_classes_writes_csv_of_pure_functions_pngs_and_manifest(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """CSV das funções puras e uma PNG por classe, sem reler o dicionário."""
+    """RN-38 CSV das funções puras e uma PNG por classe, sem reler o dicionário."""
     # Arrange: reler o corpus ou o dicionário quebra o teste
     def _nao_carregar(prepared: Path) -> None:
         raise AssertionError("a nuvem por classe não relê o corpus nem o dicionário")
@@ -4984,6 +4984,7 @@ def test_main_nuvem_classes_writes_csv_of_pure_functions_pngs_and_manifest(
 def test_main_nuvem_classes_applies_top_and_tamanho_frequencia(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
+    """RN-38 O --top e o --tamanho chegam às funções puras e ao manifesto."""
     # Arrange
     texto, formas = _esperado_da_nuvem(preparada, 5, "frequencia")
 
@@ -5045,7 +5046,7 @@ def test_main_nuvem_classes_row_order_and_nfd_give_the_same_bytes(
 def test_main_nuvem_classes_uses_size_and_seed_of_the_global_cloud(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A nuvem da classe usa o tamanho e a semente do do_wordcloud."""
+    """RN-38 A nuvem da classe usa o tamanho e a semente do do_wordcloud."""
     # Arrange: um wordcloud falso que guarda o que recebe
     from labiialex_pipeline import nuvem_classes
 
@@ -5101,7 +5102,7 @@ def test_main_nuvem_classes_console_shows_counts_but_no_form(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """O console mostra caminhos e contagens, nunca uma forma."""
+    """RN-38 O console mostra caminhos e contagens, nunca uma forma."""
     # Arrange
     _marcar_formas_do_perfil(preparada)
 
@@ -5125,7 +5126,7 @@ def test_main_nuvem_classes_class_without_positive_form_warns_and_drops_old_png(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Classe sem forma + fica sem PNG, e a PNG antiga dela sai."""
+    """RN-38 Classe sem forma + fica sem PNG, e a PNG antiga dela sai."""
     # Arrange
     cabecalho, *linhas = _ler_perfil(preparada)
     col_classe, col_sinal = cabecalho.index("classe"), cabecalho.index("sinal")
@@ -5223,7 +5224,7 @@ def test_main_nuvem_classes_degenerate_input_returns_2_and_writes_nothing(
     capsys: pytest.CaptureFixture[str],
     estragar: Callable[[Path], None], trecho: str,
 ) -> None:
-    """ERRO e código 2, sem traceback, sem forma na mensagem e sem gravar."""
+    """RNF-08 RN-38 ERRO e código 2, sem traceback, sem forma e sem gravar."""
     # Arrange
     _marcar_formas_do_perfil(preparada)
     estragar(preparada)
@@ -5296,7 +5297,7 @@ def test_main_nuvem_classes_extras_that_is_a_file_returns_2(
 def test_main_wordcloud_keeps_top_30_without_tamanho(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """O padrão 100 do --top e o --tamanho valem só na nuvem por classe."""
+    """RN-38 O padrão 100 do --top e o --tamanho valem só na nuvem por classe."""
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what", "wordcloud")
 

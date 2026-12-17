@@ -1,4 +1,4 @@
-# Requisitos: RN-26, RNF-01
+# Requisitos: RN-26, RN-38
 """Testes da nuvem por classe (labiialex_pipeline/nuvem_classes.py).
 
 Sem referência externa: a nuvem é desenho, e o que se confere é a escolha das
@@ -47,6 +47,7 @@ def test_padroes_sao_qui2_e_top_100() -> None:
 
 
 def test_selecionar_palavras_keeps_only_positive_sign() -> None:
+    """RN-38 Só a forma de sinal +, ao contrário do valor absoluto do 1.20.1."""
     # Arrange
     termos = [_termo("sonda", 9.0), _termo("comida", 30.0, "-"),
               _termo("dieta", 4.0)]
@@ -60,6 +61,7 @@ def test_selecionar_palavras_keeps_only_positive_sign() -> None:
 
 @pytest.mark.parametrize("forma", ["_ctx", "ctx_", "_", "2024", "7", ""])
 def test_selecionar_palavras_drops_marker_and_digit_forms(forma: str) -> None:
+    """RN-26 RN-38 Sai a forma com sublinhado na ponta e a forma só de dígitos."""
     # Arrange
     termos = [_termo(forma, 50.0), _termo("sonda", 9.0)]
 
@@ -79,6 +81,7 @@ def test_selecionar_palavras_keeps_underscore_in_the_middle() -> None:
 
 
 def test_selecionar_palavras_sizes_by_frequency_in_class() -> None:
+    """RN-38 Com --tamanho frequencia, o tamanho é o n_classe."""
     # Arrange: a ordem pelo qui2 seria a inversa
     termos = [_termo("sonda", 30.0, n_classe=2), _termo("dieta", 4.0, n_classe=11)]
 
@@ -90,6 +93,7 @@ def test_selecionar_palavras_sizes_by_frequency_in_class() -> None:
 
 
 def test_selecionar_palavras_breaks_tie_by_code_point_after_nfc() -> None:
+    """RN-38 Empate pela forma em ordem de ponto de código."""
     # Arrange: "Zeta" < "alfa" < "ábaco" em ponto de código
     termos = [_termo("ábaco", 5.0), _termo("alfa", 5.0), _termo("Zeta", 5.0)]
 
@@ -101,6 +105,7 @@ def test_selecionar_palavras_breaks_tie_by_code_point_after_nfc() -> None:
 
 
 def test_selecionar_palavras_orders_by_exact_value_not_rounded() -> None:
+    """RN-38 A ordem usa o valor exato, não o arredondado do CSV."""
     # Arrange: as duas dão 5.000000 com seis casas, e a forma "a" viria antes
     termos = [_termo("a", 5.0000001), _termo("b", 5.0000004)]
 
@@ -162,6 +167,7 @@ def test_selecionar_palavras_with_invalid_size_raises_without_form(
 
 
 def test_montar_nuvens_gives_each_class_above_zero_in_order() -> None:
+    """RN-38 Uma nuvem por classe maior que 0, a classe 0 fora."""
     # Arrange
     perfis = {2: [_termo("b", 4.0)], 0: [_termo("z", 9.0)],
               1: [_termo("a", 5.0)], 3: [_termo("c", 6.0, "-")]}

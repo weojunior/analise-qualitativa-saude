@@ -59,6 +59,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [ppmi.py\nRN-34\nfora do run_all] as ppmi
   [lda_mapa.py\nRN-35\nfora do run_all] as ldamapa
   [mapa_tematico.py\nRN-36\nfora do run_all] as tematico
+  [nuvem_classes.py\nRN-38\nfora do run_all] as nuvem
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
@@ -143,6 +144,9 @@ outras --> ldamapa
 ldamapa --> resumo
 outras --> tematico
 tematico --> simil
+outras --> nuvem
+nuvem --> rotulos
+nuvem --> colorido
 outras --> layout
 senti --> corp
 consultas --> corp
