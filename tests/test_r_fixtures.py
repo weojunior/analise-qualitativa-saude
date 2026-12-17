@@ -125,6 +125,8 @@ CASOS = (
                 r"(arestas|comunidades|nos|medianas)_r\.csv"),
     CasoFixture("embeddings_kmeans_reference.R", "embeddings",
                 r"kmeans_r_(particao|centroides|resumo)\.csv"),
+    CasoFixture("janela_reference.R", "janela",
+                r"(janela_r_(por_uci|global)|cobertura_r)\.csv"),
 )
 
 #: Scripts de ``r/`` que ficam fora da regeneração, com o motivo.
