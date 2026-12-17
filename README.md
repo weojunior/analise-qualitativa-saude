@@ -2563,26 +2563,36 @@ $PY run_extras.py --prepared output/MEU --what wordtree --query criança \
 | Arquivo | Conteúdo |
 | --- | --- |
 | `extras/wordtree_<consulta>_both.txt` | A árvore da esquerda e depois a da direita, cada uma com uma linha de cabeçalho e com as linhas iguais às do TXT do lado, separadas por uma linha vazia. Traz trechos do corpus. Fora do Git. |
-| `extras/wordtree_<consulta>_both.csv` | `lado;profundidade;pai;filho;contagem`, uma linha por ramo, na ordem das linhas do TXT (primeiro a esquerda). O `lado` é `esquerda` ou `direita`. O `pai` é o caminho da consulta até o nó de cima, unido por espaço, e na profundidade 1 é só a consulta. Traz trechos do corpus. Fora do Git. |
+| `extras/wordtree_<consulta>_both.csv` | `lado;profundidade;pai;filho;contagem`, uma linha por ramo, na ordem das linhas do TXT (primeiro a esquerda). O `lado` é `esquerda` ou `direita`. O `pai` é o caminho da consulta até o nó de cima, unido por espaço, e na profundidade 1 é só a consulta, na forma de busca. Traz trechos do corpus. Fora do Git. |
 | `extras/manifesto_extras_wordtree_<consulta>_both.json` | Manifesto da chamada, com `query`, `direction` igual a `both` e `depth`. |
 
 Na árvore da esquerda, o caminho vai da consulta para trás: no `pai`
-`criança come`, `come` é a palavra logo antes de `criança`. Os tokens do
-caminho não têm espaço, porque a expressão fundida usa sublinhado
-(`plano_de_saúde`). O CSV tem `;`, UTF-8, LF e aspas só quando preciso.
+`criança come`, `come` é a palavra logo antes de `criança`. No `pai`, a
+consulta entra na forma de busca, a que a árvore compara com os tokens: em
+NFKC, em minúsculas e com a expressão fundida (`--query "Plano de Saúde"`
+dá `plano_de_saúde`). O TXT segue com a consulta digitada na raiz, como o
+de um lado. Nenhum elemento do caminho tem espaço, porque a expressão
+fundida usa sublinhado. O CSV tem `;`, UTF-8, LF e aspas só quando preciso.
 
 O console mostra a consulta, as ocorrências, o número de ramos (linhas do
 CSV) de cada lado e os caminhos, com aviso de que os dois arquivos trazem
-trechos do corpus, e nunca um ramo. Sem `--query`, com a consulta ausente do
-corpus, com um lado sem ramo (a consulta no começo ou no fim da UCI em todas
-as ocorrências) ou com a pasta `extras` ou o caminho de uma saída ocupado por
-outro tipo de arquivo, a entrada para com "ERRO: ..." e código 2, sem criar a
-pasta `extras/`. A mensagem da consulta ausente e a do lado sem ramo não
-trazem a consulta nem palavra do corpus, e a do lado sem ramo sugere a
-direção de um lado só. A do caminho ocupado traz o caminho. As direções `right` e `left`
-seguem como antes: gravam só o TXT, mostram as 25 primeiras linhas da árvore
-no console e, com a consulta ausente, gravam a raiz com contagem 0. Duas
-rodadas gravam os mesmos bytes. Testes em `tests/test_extras.py` e
+trechos do corpus, e nunca um ramo.
+
+A consulta ausente do corpus e o lado sem ramo (a consulta no começo ou no
+fim da UCI em todas as ocorrências) não param a entrada, como nas direções
+de um lado. O TXT traz a raiz com a contagem (0 quando a consulta não
+ocorre), e o lado vazio fica só com a raiz. O CSV traz só o cabeçalho, ou só
+as arestas do lado que tem ramo. O código é 0, o console mostra 0 ramos no
+lado vazio e um aviso próprio, sem a consulta nem palavra do corpus. Nesse
+caso, a árvore de um lado (`--direction right` ou `left`) dá o mesmo
+resultado do lado que tem ramo.
+
+Sem `--query` ou com a pasta `extras` ou o caminho de uma saída ocupado por
+outro tipo de arquivo, a entrada para com "ERRO: ..." e código 2, antes de
+ler o corpus e sem criar a pasta `extras/`. A mensagem do caminho ocupado
+traz o caminho. As direções `right` e `left` seguem como antes: gravam só o
+TXT, mostram as 25 primeiras linhas da árvore no console e, com a consulta
+ausente, gravam a raiz com contagem 0. Duas rodadas gravam os mesmos bytes. Testes em `tests/test_extras.py` e
 `tests/test_run_extras.py`.
 
 ## Distância de Labbé entre grupos

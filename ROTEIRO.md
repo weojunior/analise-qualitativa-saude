@@ -456,8 +456,8 @@ $PY run_extras.py    --prepared output/ESTUDO --what wordtree --query PALAVRA --
 Saem o `extras/wordtree_<consulta>_both.txt` e o
 `extras/wordtree_<consulta>_both.csv`. Os dois trazem trechos do corpus e
 ficam fora do Git, e o console mostra só as contagens. Se a palavra ficar no
-começo ou no fim de todos os documentos, um lado fica vazio e a rodada para
-com erro: use `--direction right` ou `--direction left`. Detalhes no README,
+começo ou no fim de todos os documentos, um lado fica vazio, com 0 ramos e
+um aviso no console, e a árvore do outro lado basta. Detalhes no README,
 seção "Árvore de palavras dos dois lados (Parte 9)".
 
 ## Passo 4. Escolher o número de classes da CHD
