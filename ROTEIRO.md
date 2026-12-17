@@ -431,7 +431,7 @@ trazer nome próprio. Detalhes no README, seção "Mapa temático (Parte 9)".
 
 A nuvem por classe também fica fora do comando único. Ela desenha uma nuvem
 de palavras para cada classe da CHD, só com as formas que a classe usa mais
-do que o esperado (sinal `+` no perfil), e lê só o perfil da CHD:
+do que o esperado (sinal `+` no perfil), e lê só as saídas da CHD:
 
 ```
 $PY run_extras.py    --prepared output/ESTUDO --what nuvem_classes

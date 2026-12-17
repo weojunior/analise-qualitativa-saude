@@ -2439,8 +2439,8 @@ classe da CHD, a partir do perfil que a CHD já grava
 classe (`ClusterCloud`, no `textwordcloud.py`), com o tamanho pelo
 qui-quadrado ou pela frequência, e o labiia_lex 1.20.1 tem a nuvem por
 classe no `wordcloud.py` (`run_per_class`). A ideia é reescrita sem copiar
-código, e a definição abaixo é própria do projeto. A entrada lê só o perfil
-da CHD, sem o dicionário e sem o corpus. O `run_all.py` não chama esta
+código, e a definição abaixo é própria do projeto. A entrada lê só as classes
+(`chd/chd_classes.csv`) e o perfil da CHD, sem o dicionário e sem o corpus. O `run_all.py` não chama esta
 entrada, o `report.html` não a mostra, e a nuvem global (`--what
 wordcloud`) não muda.
 
@@ -2452,7 +2452,7 @@ $PY run_extras.py --prepared output/MEU --what nuvem_classes \
 
 ### Regra
 
-- Por classe maior que 0, entram só as formas de sinal `+` do perfil, as
+- Por classe maior que 0 da CHD, entram só as formas de sinal `+` do perfil, as
   que a classe usa mais do que o esperado. Saem, como no rótulo das classes
   (RN-26), a forma que começa ou termina com sublinhado (marcador do corpus)
   e a forma só de dígitos. A forma passa a NFC.
@@ -2469,8 +2469,10 @@ $PY run_extras.py --prepared output/MEU --what nuvem_classes \
   contraste de pelo menos 4,5:1 contra o preto. O `max_words` é o número de
   formas, para o pacote não cortar em 200.
 - A classe sem forma de sinal `+` que passe fica sem PNG, com aviso no
-  console. A `nuvem_classe_<k>.png` de uma rodada anterior cuja classe ficou
-  sem nuvem é apagada, com aviso da contagem.
+  console. Vale também para a classe sem linha no perfil, porque nenhuma
+  forma dela passou no limiar da CHD. A `nuvem_classe_<k>.png` de uma rodada
+  anterior (k de 1 em diante, sem zero à esquerda, só arquivo) cuja classe
+  ficou sem nuvem é apagada, com aviso da contagem.
 
 O labiia_lex 1.20.1 usa o valor absoluto do qui-quadrado e põe na nuvem da
 classe também as formas de sinal `-`, que a classe evita. Aqui elas ficam
@@ -2491,13 +2493,16 @@ números, sem texto do corpus. Ele lista o que a nuvem recebe: uma forma que
 não cabe na figura pode faltar no desenho. O console mostra os caminhos e o
 número de formas de cada classe, nunca uma forma, e avisa que as nuvens e o
 CSV trazem formas do corpus, que podem trazer nome próprio que escapou da
-anonimização. Sem o `chd/characteristic_terms.csv`, com coluna faltando ou
-célula não numérica nele, sem classe maior que 0 (a CHD não dividiu o
-corpus), sem nenhuma classe com forma que passe, com a mesma forma duas
-vezes numa classe (igual ou depois da NFC), com tamanho não finito ou não
-maior que 0, ou com a pasta `extras` ou o caminho de uma saída ocupado por
-outro tipo de arquivo, a entrada para com "ERRO: ..." e código 2, antes de
-gravar e sem criar a pasta `extras/`. A mensagem não traz forma. `--top 0` e
+anonimização. Sem o `chd/chd_classes.csv` ou o
+`chd/characteristic_terms.csv`, com coluna faltando ou célula não numérica
+num deles, sem classe maior que 0 (a CHD não dividiu o corpus), com classe
+do perfil fora das classes da CHD, sem nenhuma classe com forma que passe,
+com a mesma forma duas vezes numa classe (igual ou depois da NFC), com
+tamanho não finito ou não maior que 0, quando o `wordcloud` não acha espaço
+para desenhar uma nuvem (formas longas demais), ou com a pasta `extras` ou o
+caminho de uma saída ocupado por outro tipo de arquivo, a entrada para com
+"ERRO: ..." e código 2, antes de gravar e sem criar a pasta `extras/`. As
+nuvens são montadas em memória antes de gravar o CSV e as PNG. A mensagem não traz forma. `--top 0` e
 `--tamanho` fora de `qui2` e `frequencia` param no `argparse`. O padrão
 `--top 100` vale só nesta entrada, e `tamanho` só entra no manifesto dela.
 
