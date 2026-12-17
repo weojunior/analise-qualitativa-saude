@@ -357,8 +357,6 @@ tr.marcada td { background: var(--acento-tinta); font-weight: 600; }
     ["intermediacao", "Intermediação"], ["proximidade", "Proximidade"],
     ["autovetor", "Autovetor"]
   ];
-  var ROTULO_METRICA = {};
-  METRICAS.forEach(function (m) { ROTULO_METRICA[m[0]] = m[1]; });
 
   function el(tag, propriedades, filhos) {
     var no = document.createElement(tag);
@@ -445,7 +443,7 @@ tr.marcada td { background: var(--acento-tinta); font-weight: 600; }
   var estado = { escolhida: null, metrica: "frequencia", comunidade: "todas",
                  soVizinhos: false, rotulos: true, busca: "",
                  ordem: "frequencia", decrescente: true, caixa: null, base: null };
-  var nos = [], ligacoes = [], porForma = {}, vizinhos = {}, camadaArestas, camadaNos, camadaRotulos;
+  var nos = [], ligacoes = [], porForma = Object.create(null), vizinhos = Object.create(null), camadaArestas, camadaNos, camadaRotulos;
   function cssVar(nome) { return getComputedStyle(document.documentElement).getPropertyValue(nome).trim(); }
 
   function svgEl(tag, atributos) {
