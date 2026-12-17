@@ -2964,12 +2964,15 @@ nem o R:
 
 Painel cujo arquivo falta (etapa não rodada nesta pasta) fica fora, com
 `>>> AVISO` no console e no topo do HTML. Sem as centralidades, o tamanho do
-nó só segue a frequência, também com aviso. Sem nenhum dos três painéis, a
+nó só segue a frequência, também com aviso. A similitude sem ligações (o
+`simi_edges.csv` sem cabeçalho que o `run_simi.py` grava quando o grafo não
+tem aresta) abre só com os nós. Sem nenhum dos três painéis, a
 etapa para com "ERRO: ..." e código 2. Os embeddings e a janela deslizante
 ainda não entram no explorador.
 
 Botões de exportação: PNG da rede como está na tela, CSV das formas (com a
-posição atual de cada nó), CSV das ligações, CSV da classe escolhida e CSV dos
+posição atual de cada nó), CSV das ligações, CSV da classe escolhida (todas
+as formas características dela, sem os filtros de sinal e de forma) e CSV dos
 tópicos. A posição de um nó arrastado não é salva: ao reabrir o arquivo, a
 rede volta às posições do GEXF.
 
