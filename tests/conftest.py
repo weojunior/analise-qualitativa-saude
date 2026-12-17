@@ -275,3 +275,12 @@ class CodificadorFalso:
 def codificador_falso() -> Callable[..., CodificadorFalso]:
     """Fábrica do codificador falso dos embeddings (recebe a capacidade)."""
     return CodificadorFalso
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Registra a marca ``notebook`` do teste que executa o caderno."""
+    config.addinivalue_line(
+        "markers",
+        "notebook: executa o caderno passo a passo com o nbclient (job do CI "
+        "do caderno)",
+    )

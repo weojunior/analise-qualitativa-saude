@@ -1,0 +1,364 @@
+"""Testes do caderno ``notebooks/analise_passo_a_passo.ipynb``.
+
+Dois grupos. A estrutura é conferida sem Jupyter, lendo o JSON pela
+biblioteca padrão: caderno sem saídas e com ``execution_count`` nulo, ids
+de célula fixos, metadado mínimo, parâmetros no ``corpus_synth``, nenhum
+travessão nem caminho absoluto, e as células obrigatórias cobrindo os
+passos do ``run_all.py`` na ordem dele. Só a validação pelo ``nbformat``
+pede o pacote, e é pulada sem ele.
+
+A execução (marca ``notebook``) roda o caderno inteiro com o ``nbclient``
+no ``corpus_synth`` e compara, arquivo a arquivo, o hash das saídas com as
+de um ``run_all.py`` nas mesmas opções, com o caminho da pasta de saída, as
+datas e o commit normalizados. Pula sem o ``nbclient``, o ``nbformat`` ou o
+``ipykernel``, e falha com ``AQS_EXIGIR_NOTEBOOK=1``, que o job do caderno
+no CI define. O dicionário é o de ``LABIIALEX_DICT`` quando definido, e o
+mini dicionário sintético de ``tests/fixtures/lema`` quando não.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import run_all
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CADERNO = REPO_ROOT / "notebooks" / "analise_passo_a_passo.ipynb"
+FIXTURE_LEMA = REPO_ROOT / "tests" / "fixtures" / "lema"
+GITIGNORE = REPO_ROOT / ".gitignore"
+
+#: Variável que transforma o pulo por falta do Jupyter em falha.
+EXIGIR_NOTEBOOK_ENV = "AQS_EXIGIR_NOTEBOOK"
+PACOTES_JUPYTER = ("nbclient", "nbformat", "ipykernel")
+TRAVESSAO = "—"
+
+#: Ids das células, na ordem do caderno.
+IDS_DAS_CELULAS = [
+    "texto-introducao",
+    "texto-parametros", "parametros",
+    "texto-checagem", "etapa-00-checagem",
+    "texto-preparacao", "etapa-01-preparacao",
+    "texto-chd", "etapa-02-chd",
+    "texto-afc", "etapa-03-afc",
+    "texto-similitude", "etapa-04-similitude",
+    "texto-lda", "etapa-05-lda",
+    "texto-labbe", "etapa-06-labbe",
+    "texto-emocoes", "etapa-07-emocoes",
+    "texto-extras", "etapa-08-extras",
+    "texto-kwic", "etapa-09-kwic",
+    "texto-relatorio", "etapa-10-relatorio",
+    "texto-manifesto", "etapa-11-manifesto",
+    "texto-opcionais",
+    "texto-sentimento", "opcional-sentimento",
+    "texto-saturacao", "opcional-saturacao",
+    "texto-janela", "opcional-janela",
+    "texto-explorador", "opcional-explorador",
+    "texto-embeddings", "opcional-embeddings",
+    "texto-outros-extras", "opcional-outros-extras",
+]
+#: Células que rodam passos do run_all, na ordem dele.
+CELULAS_DE_PASSO = [
+    "etapa-01-preparacao", "etapa-02-chd", "etapa-03-afc",
+    "etapa-04-similitude", "etapa-05-lda", "etapa-06-labbe",
+    "etapa-07-emocoes", "etapa-08-extras", "etapa-09-kwic",
+    "etapa-10-relatorio",
+]
+#: Opções do caderno com os parâmetros padrão (as do portão do synth).
+OPCOES_PADRAO = ["--n-classes", "4", "--k", "4", "--top", "80",
+                 "--kwic", "comida,enjoo"]
+
+RE_EXECUTAR = re.compile(r"\bexecutar\(([^)]*)\)")
+RE_EXECUTAR_PREFIXO = re.compile(r"\bexecutar_prefixo\(([^)]*)\)")
+RE_OPCIONAL_DESLIGADA = re.compile(r"^RODAR_[A-Z_]+ = False$", re.MULTILINE)
+RE_CAMINHO_ABSOLUTO = re.compile(
+    r"(/Users/|/home/|/private/|/tmp/|/var/folders/|[A-Za-z]:\\\\)"
+)
+#: Partes das saídas que mudam entre rodadas iguais (como no portão).
+SUFIXOS_DE_TEXTO = {".json", ".log", ".html", ".csv", ".txt", ".md", ".gexf",
+                    ".tsv"}
+NORMALIZACOES = [
+    (re.compile(rb'"data": "[^"]*"'), b'"data": "<DATA>"'),
+    (re.compile(rb'"commit": "[^"]*"'), b'"commit": "<COMMIT>"'),
+    (re.compile(rb'"commit_sujo": (true|false)'), b'"commit_sujo": <SUJO>'),
+    (re.compile(rb"em \d{2}/\d{2}/\d{4} \d{2}:\d{2}"), b"em <DATA>"),
+]
+
+
+# ------------------------------------------------------------- utilitários
+
+
+def _caderno() -> dict[str, Any]:
+    return json.loads(CADERNO.read_text(encoding="utf-8"))
+
+
+def _celulas() -> dict[str, dict[str, Any]]:
+    return {celula["id"]: celula for celula in _caderno()["cells"]}
+
+
+def _fonte(celula: dict[str, Any]) -> str:
+    fonte = celula["source"]
+    return fonte if isinstance(fonte, str) else "".join(fonte)
+
+
+def _resolver(token: str) -> str:
+    """Lê o argumento de ``executar``: texto entre aspas ou ``run_all.NOME``."""
+    token = token.strip()
+    if token.startswith("run_all."):
+        return getattr(run_all, token.removeprefix("run_all."))
+    return token.strip("\"'")
+
+
+def _passos_da_celula(fonte: str, nomes: list[str]) -> list[str]:
+    """Nomes dos passos que a célula roda, na ordem de ``nomes``."""
+    rodados = [_resolver(t) for t in RE_EXECUTAR.findall(fonte)]
+    for prefixo in (_resolver(t) for t in RE_EXECUTAR_PREFIXO.findall(fonte)):
+        rodados += [nome for nome in nomes if nome.startswith(prefixo)]
+    return rodados
+
+
+def _args_padrao() -> argparse.Namespace:
+    return run_all.criar_parser().parse_args(
+        ["--corpus", "corpus_synth", "--out", "saida", *OPCOES_PADRAO],
+    )
+
+
+# --------------------------------------------------------------- estrutura
+
+
+def test_notebook_is_nbformat_4_5_json() -> None:
+    # Act
+    caderno = _caderno()
+
+    # Assert
+    assert (caderno["nbformat"], caderno["nbformat_minor"]) == (4, 5)
+
+
+def test_notebook_validates_with_nbformat() -> None:
+    # Arrange
+    nbformat = pytest.importorskip("nbformat")
+
+    # Act
+    caderno = nbformat.read(CADERNO, as_version=4)
+
+    # Assert
+    nbformat.validate(caderno)
+
+
+def test_notebook_code_cells_have_no_outputs_and_null_execution_count() -> None:
+    # Act
+    codigo = [c for c in _caderno()["cells"] if c["cell_type"] == "code"]
+
+    # Assert
+    assert codigo
+    for celula in codigo:
+        assert celula["outputs"] == [], celula["id"]
+        assert celula["execution_count"] is None, celula["id"]
+
+
+def test_notebook_cells_have_no_metadata_or_attachments() -> None:
+    # Act
+    celulas = _caderno()["cells"]
+
+    # Assert
+    for celula in celulas:
+        assert celula["metadata"] == {}, celula["id"]
+        assert "attachments" not in celula, celula["id"]
+
+
+def test_notebook_cell_ids_are_the_fixed_ones_in_order() -> None:
+    # Act
+    ids = [celula["id"] for celula in _caderno()["cells"]]
+
+    # Assert
+    assert ids == IDS_DAS_CELULAS
+
+
+def test_notebook_metadata_has_only_kernelspec_and_language_info() -> None:
+    # Act
+    metadado = _caderno()["metadata"]
+
+    # Assert
+    assert set(metadado) == {"kernelspec", "language_info"}
+    assert metadado["kernelspec"]["name"] == "python3"
+    assert metadado["language_info"] == {"name": "python"}
+
+
+def test_notebook_has_no_em_dash() -> None:
+    # Act
+    texto = CADERNO.read_text(encoding="utf-8")
+
+    # Assert
+    assert TRAVESSAO not in texto
+    assert "\\u2014" not in texto
+
+
+def test_notebook_has_no_absolute_path() -> None:
+    # Act
+    texto = CADERNO.read_text(encoding="utf-8")
+
+    # Assert
+    assert RE_CAMINHO_ABSOLUTO.search(texto) is None
+
+
+def test_notebook_parameters_default_to_corpus_synth() -> None:
+    # Act
+    fonte = _fonte(_celulas()["parametros"])
+
+    # Assert
+    assert '"AQS_NB_CORPUS", str(REPO / "corpus_synth")' in fonte
+    assert '"output" / "notebook_exemplo"' in fonte
+    assert '"AQS_NB_KWIC", "comida,enjoo"' in fonte
+    assert "run_all.criar_parser().parse_args(" in fonte
+    assert "run_all.passos_do_estudo(args, args.out)" in fonte
+
+
+def test_notebook_first_cell_warns_to_copy_before_real_corpus() -> None:
+    # Act
+    fonte = _fonte(_celulas()["texto-introducao"])
+
+    # Assert
+    assert "corpus real" in fonte
+    assert "fora do repositório" in fonte
+    assert "ROTEIRO.md" in fonte
+
+
+def test_notebook_mandatory_cells_cover_the_run_all_steps_in_order() -> None:
+    # Arrange
+    nomes = [nome for nome, _, _ in run_all.passos_do_estudo(_args_padrao(), "saida")]
+    celulas = _celulas()
+
+    # Act
+    rodados = [
+        nome
+        for id_celula in CELULAS_DE_PASSO
+        for nome in _passos_da_celula(_fonte(celulas[id_celula]), nomes)
+    ]
+
+    # Assert
+    assert rodados == nomes
+
+
+def test_notebook_steps_run_only_in_step_cells() -> None:
+    # Arrange
+    nomes = [nome for nome, _, _ in run_all.passos_do_estudo(_args_padrao(), "saida")]
+
+    # Act
+    fora = {
+        celula["id"]
+        for celula in _caderno()["cells"]
+        if celula["cell_type"] == "code" and celula["id"] not in CELULAS_DE_PASSO
+        and set(_passos_da_celula(_fonte(celula), nomes)) & set(nomes)
+    }
+
+    # Assert
+    assert fora == set()
+
+
+def test_notebook_optional_cells_are_off_by_default() -> None:
+    # Act
+    opcionais = {
+        id_celula: _fonte(celula) for id_celula, celula in _celulas().items()
+        if id_celula.startswith("opcional-")
+    }
+
+    # Assert
+    assert len(opcionais) == 6
+    for id_celula, fonte in opcionais.items():
+        assert len(RE_OPCIONAL_DESLIGADA.findall(fonte)) == 1, id_celula
+
+
+def test_gitignore_ignores_notebooks_but_the_official_one() -> None:
+    # Act
+    linhas = GITIGNORE.read_text(encoding="utf-8").splitlines()
+
+    # Assert
+    assert "notebooks/*.ipynb" in linhas
+    assert "!notebooks/analise_passo_a_passo.ipynb" in linhas
+    assert ".ipynb_checkpoints/" in linhas
+    assert linhas.index("notebooks/*.ipynb") < linhas.index(
+        "!notebooks/analise_passo_a_passo.ipynb"
+    )
+
+
+# ---------------------------------------------------------------- execução
+
+
+def _hashes(pasta: Path, pai: Path) -> dict[str, str]:
+    """Hash de cada arquivo da saída, com o pai, as datas e o commit trocados."""
+    trocas = [(str(pai).encode(), b"<PAI>"), (str(REPO_ROOT).encode(), b"<REPO>")]
+    hashes = {}
+    for arquivo in sorted(p for p in pasta.rglob("*") if p.is_file()):
+        dados = arquivo.read_bytes()
+        if arquivo.suffix in SUFIXOS_DE_TEXTO:
+            for antes, depois in trocas:
+                dados = dados.replace(antes, depois)
+            for regex, troca in NORMALIZACOES:
+                dados = regex.sub(troca, dados)
+        relativo = arquivo.relative_to(pasta).as_posix()
+        hashes[relativo] = hashlib.sha256(dados).hexdigest()
+    return hashes
+
+
+@pytest.fixture
+def jupyter() -> None:
+    """Pula sem os pacotes do caderno, ou falha com ``AQS_EXIGIR_NOTEBOOK=1``."""
+    faltam = [p for p in PACOTES_JUPYTER if importlib.util.find_spec(p) is None]
+    if faltam:
+        motivo = "sem " + ", ".join(faltam) + " (instale requirements_notebook.txt)"
+        if os.environ.get(EXIGIR_NOTEBOOK_ENV) == "1":
+            pytest.fail(motivo)
+        pytest.skip(motivo)
+
+
+@pytest.mark.notebook
+def test_notebook_execution_matches_run_all_byte_for_byte(
+    jupyter: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O caderno inteiro grava as mesmas saídas que o run_all.py."""
+    import nbformat
+    from nbclient import NotebookClient
+
+    # Arrange: mesmo nome de saída sob pais de mesmo tamanho
+    pasta_run_all, pasta_caderno = tmp_path / "a", tmp_path / "b"
+    pasta_notebooks = REPO_ROOT / "notebooks"
+    if not os.environ.get("LABIIALEX_DICT"):
+        monkeypatch.setenv("LABIIALEX_DICT", str(FIXTURE_LEMA))
+    for nome in ("AQS_NB_REPO", "AQS_NB_CORPUS", "AQS_NB_STOPWORDS",
+                 "AQS_NB_N_CLASSES", "AQS_NB_K", "AQS_NB_TOP", "AQS_NB_KWIC",
+                 "AQS_NB_OPCOES"):
+        monkeypatch.delenv(nome, raising=False)
+    monkeypatch.setenv("AQS_NB_OUT", str(pasta_caderno / "saida"))
+    monkeypatch.setenv("AQS_NB_SEM_CHECAGEM", "1")
+    subprocess.run(
+        [sys.executable, str(REPO_ROOT / "run_all.py"),
+         "--corpus", str(REPO_ROOT / "corpus_synth"),
+         "--out", str(pasta_run_all / "saida"),
+         "--stopwords", str(REPO_ROOT / "config_med" / "stopwords.txt"),
+         *OPCOES_PADRAO, "--sem-checagem"],
+        cwd=pasta_notebooks, capture_output=True, text=True, check=False,
+    )
+    caderno = nbformat.read(CADERNO, as_version=4)
+    cliente = NotebookClient(
+        caderno, timeout=900, kernel_name="python3",
+        resources={"metadata": {"path": str(pasta_notebooks)}},
+    )
+
+    # Act
+    cliente.execute()
+
+    # Assert
+    esperado = _hashes(pasta_run_all / "saida", pasta_run_all)
+    obtido = _hashes(pasta_caderno / "saida", pasta_caderno)
+    assert "manifesto.json" in esperado
+    assert obtido == esperado
