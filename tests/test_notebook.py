@@ -342,12 +342,41 @@ def test_gitignore_ignores_notebooks_but_the_official_one() -> None:
     linhas = GITIGNORE.read_text(encoding="utf-8").splitlines()
 
     # Assert
-    assert "notebooks/*.ipynb" in linhas
+    assert "*.ipynb" in linhas
     assert "!notebooks/analise_passo_a_passo.ipynb" in linhas
     assert ".ipynb_checkpoints/" in linhas
-    assert linhas.index("notebooks/*.ipynb") < linhas.index(
+    assert linhas.index("*.ipynb") < linhas.index(
         "!notebooks/analise_passo_a_passo.ipynb"
     )
+
+
+@pytest.mark.parametrize(
+    ("caminho", "ignorado"),
+    [
+        ("notebooks/analise_passo_a_passo.ipynb", False),
+        ("notebooks/copia.ipynb", True),
+        ("copia.ipynb", True),
+        ("notebooks/sub/copia.ipynb", True),
+        ("output/estudo/caderno.ipynb", True),
+        ("notebooks/.ipynb_checkpoints/x-checkpoint.ipynb", True),
+    ],
+)
+def test_gitignore_covers_copies_anywhere_in_the_clone(
+    caminho: str, ignorado: bool,
+) -> None:
+    """Cópia do caderno em qualquer pasta do clone fica fora do Git (m2)."""
+    # Arrange
+    if not (REPO_ROOT / ".git").exists():
+        pytest.skip("fora de um clone do Git")
+
+    # Act
+    resultado = subprocess.run(
+        ["git", "check-ignore", "-q", "--no-index", caminho],
+        cwd=REPO_ROOT, capture_output=True, check=False,
+    )
+
+    # Assert
+    assert (resultado.returncode == 0) is ignorado
 
 
 def test_requirements_notebook_pins_the_three_direct_packages() -> None:

@@ -48,7 +48,7 @@ embeddings/
 !tests/fixtures/embeddings/
 
 # Cadernos Jupyter: só o oficial, sem saídas, entra no Git (as saídas podem
-# trazer formas do corpus real)
-notebooks/*.ipynb
+# trazer formas do corpus real). Cópia em qualquer pasta do clone fica fora.
+*.ipynb
 !notebooks/analise_passo_a_passo.ipynb
 .ipynb_checkpoints/
