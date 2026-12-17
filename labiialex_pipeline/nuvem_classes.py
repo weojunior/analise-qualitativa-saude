@@ -16,11 +16,13 @@ definição própria do projeto:
 - A ordem é de tamanho decrescente pelo valor exato, com o empate pela forma
   em ordem de ponto de código, e ficam as ``top`` primeiras.
 
-A classe sem forma que passe fica sem nuvem. Sem nenhuma nuvem, ou com a
-mesma forma duas vezes numa classe depois da NFC, a entrada para com
-``ChdError``. As funções daqui não leem arquivo nem desenham: quem lê o perfil
-e grava as figuras é o ``run_extras.py --what nuvem_classes``. As mensagens
-de erro trazem a classe e contagens, nunca uma forma.
+As classes vêm da CHD, e a classe sem linha no perfil (nenhuma forma
+passou no limiar da CHD) ou sem forma que passe fica sem nuvem. Sem nenhuma
+nuvem, ou com a mesma forma duas vezes numa classe depois da NFC, a entrada
+para com ``ChdError``. As funções daqui não leem arquivo nem desenham:
+quem lê o perfil e grava as figuras é o ``run_extras.py --what
+nuvem_classes``. As mensagens de erro trazem a classe e contagens, nunca
+uma forma.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ import csv
 import io
 import math
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from labiialex_pipeline.corpus_colorido import PALETA_DAS_CLASSES
@@ -129,12 +131,11 @@ def selecionar_palavras(
     Raises:
         ChdError: tamanho não finito ou não maior que 0.
     """
-    palavras = [
-        PalavraDaNuvem(unicodedata.normalize(FORMA_NORMAL, t.form),
-                       _tamanho(t, tamanho))
-        for t in termos
-        if t.sign == SINAL_POSITIVO and forma_entra_no_rotulo(t.form)
-    ]
+    palavras = []
+    for termo in termos:
+        forma = unicodedata.normalize(FORMA_NORMAL, termo.form)
+        if termo.sign == SINAL_POSITIVO and forma_entra_no_rotulo(forma):
+            palavras.append(PalavraDaNuvem(forma, _tamanho(termo, tamanho)))
     palavras.sort(key=lambda p: (-p.tamanho, p.forma))
     return palavras[:top]
 
@@ -155,7 +156,7 @@ def _conferir_formas_unicas(
 
 def montar_nuvens(
     termos_por_classe: Mapping[int, Sequence[CharacteristicTerm]],
-    top: int, tamanho: str,
+    top: int, tamanho: str, classes: Iterable[int] | None = None,
 ) -> dict[int, list[PalavraDaNuvem]]:
     """Monta as formas da nuvem de cada classe.
 
@@ -164,6 +165,10 @@ def montar_nuvens(
             ``characteristic_terms.csv``.
         top: formas de cada nuvem.
         tamanho: ``qui2`` ou ``frequencia``.
+        classes: classes da CHD (a coluna ``classe_py`` do
+            ``chd_classes.csv``). A classe sem linha no perfil, porque
+            nenhuma forma passou no limiar da CHD, entra com a nuvem vazia.
+            Sem a lista, valem as classes do perfil.
 
     Returns:
         As formas de cada classe maior que 0, em ordem crescente de classe. A
@@ -172,21 +177,27 @@ def montar_nuvens(
 
     Raises:
         ConfigError: opção inválida.
-        ChdError: perfil sem classe maior que 0, nenhuma classe com forma que
-            passe, forma repetida numa classe ou tamanho inválido.
+        ChdError: CHD sem classe maior que 0, classe do perfil fora das
+            classes da CHD, nenhuma classe com forma que passe, forma
+            repetida numa classe ou tamanho inválido.
     """
     validar_opcoes(top, tamanho)
-    classes = sorted(c for c in termos_por_classe if c > 0)
-    if not classes:
-        raise ChdError("o perfil da CHD não tem classe maior que 0; a CHD "
-                       "não dividiu o corpus")
+    do_perfil = {c for c in termos_por_classe if c > 0}
+    da_chd = do_perfil if classes is None else {c for c in classes if c > 0}
+    if not da_chd:
+        raise ChdError("a CHD não tem classe maior que 0; ela não dividiu o "
+                       "corpus")
+    fora = sorted(do_perfil - da_chd)
+    if fora:
+        raise ChdError(f"o perfil da CHD tem a classe {fora[0]}, que não está "
+                       "nas classes da CHD. O perfil pode ser de outra rodada.")
     nuvens: dict[int, list[PalavraDaNuvem]] = {}
-    for classe in classes:
-        _conferir_formas_unicas(classe, termos_por_classe[classe])
-        nuvens[classe] = selecionar_palavras(
-            termos_por_classe[classe], top, tamanho)
+    for classe in sorted(da_chd):
+        termos = termos_por_classe.get(classe, [])
+        _conferir_formas_unicas(classe, termos)
+        nuvens[classe] = selecionar_palavras(termos, top, tamanho)
     if not any(nuvens.values()):
-        raise ChdError(f"nenhuma das {len(classes)} classes tem forma de sinal "
+        raise ChdError(f"nenhuma das {len(nuvens)} classes tem forma de sinal "
                        "+ que entre na nuvem")
     return nuvens
 

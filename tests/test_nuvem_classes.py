@@ -259,3 +259,51 @@ def test_texto_do_csv_writes_frequency_as_integer_and_quotes_when_needed() -> No
     assert list(csv.reader(io.StringIO(texto), delimiter=";")) == [
         ["classe", "forma", "tamanho"], ["1", 'a;"b"', "12"], ["3", "c", "3"]]
     assert texto.endswith("\n") and "\r" not in texto
+
+
+def test_montar_nuvens_gives_empty_cloud_to_class_without_profile_line() -> None:
+    """RN-38 Classe da CHD sem linha no perfil entra com a nuvem vazia."""
+    # Act
+    nuvens = montar_nuvens({1: [_termo("a", 5.0)], 3: [_termo("c", 4.0)]},
+                           100, "qui2", classes=[0, 3, 2, 1])
+
+    # Assert
+    assert nuvens == {1: [PalavraDaNuvem("a", 5.0)], 2: [],
+                      3: [PalavraDaNuvem("c", 4.0)]}
+
+
+def test_montar_nuvens_with_profile_class_outside_the_chd_raises() -> None:
+    # Act / Assert
+    with pytest.raises(ChdError, match="classe 4"):
+        montar_nuvens({1: [_termo("a", 5.0)], 4: [_termo("b", 4.0)]},
+                      100, "qui2", classes=[1, 2])
+
+
+def test_montar_nuvens_without_chd_class_above_zero_raises() -> None:
+    # Act / Assert
+    with pytest.raises(ChdError, match="não tem classe maior que 0"):
+        montar_nuvens({1: [_termo("a", 5.0)]}, 100, "qui2", classes=[0])
+
+
+def test_selecionar_palavras_filters_the_nfc_form() -> None:
+    """RN-38 O filtro do rótulo recebe a forma já em NFC."""
+    # Arrange: o filtro registra o que recebe
+    from labiialex_pipeline import nuvem_classes
+
+    vistas: list[str] = []
+
+    def _filtro(forma: str) -> bool:
+        vistas.append(forma)
+        return True
+
+    original = nuvem_classes.forma_entra_no_rotulo
+    nuvem_classes.forma_entra_no_rotulo = _filtro
+    try:
+        # Act
+        selecionar_palavras([_termo(unicodedata.normalize("NFD", "ação"), 5.0)],
+                            100, "qui2")
+    finally:
+        nuvem_classes.forma_entra_no_rotulo = original
+
+    # Assert
+    assert vistas == [unicodedata.normalize("NFC", "ação")]
