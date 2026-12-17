@@ -1079,7 +1079,7 @@ do `--top`.
 
 | Opção | Padrão | O que faz |
 | --- | --- | --- |
-| `--top N` | 60 (80 no `run_all.py`) | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate na fronteira do corte, a escolha segue a ordenação do numpy, sem regra fixa (ver abaixo). |
+| `--top N` | 60 (80 no `run_all.py`) | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate de frequência no corte, entra a forma menor em NFC por ponto de código (ver abaixo). |
 | `--grafo {arvore,completo}` | `arvore` | `arvore` liga as formas pela árvore máxima. `completo` liga todo par de índice positivo, como o `max.tree = FALSE` do IRaMuTeQ. |
 | `--comunidades {louvain,edge_betweenness}` | `louvain` | Algoritmo das comunidades. O `edge_betweenness` é o padrão da interface do IRaMuTeQ (`guifunct.py`, linha 398). O Louvain segue como padrão daqui (RN-07). |
 | `--seuil X` | desligado | Limiar de aresta, na escala do índice. Tira as arestas de peso menor ou igual a X e as formas que ficam sem aresta. |
@@ -1093,18 +1093,21 @@ json, as chaves são `grafo`, `comunidades`, `seuil`, `seuil_warning` e
 
 ### Desempate do `--top`
 
-O corte usa o `argsort` padrão do numpy, invertido, que não é estável. Fora do
-empate o resultado é sempre o das N formas mais frequentes. No empate de
-frequência na fronteira do corte, a forma que entra não segue regra fixa: com
-mais de 16 formas empatadas, a escolha muda com o tamanho do vetor, e pode
-mudar entre versões do numpy e entre processadores. Na mesma máquina e com a
-mesma versão, duas rodadas dão a mesma escolha.
+O corte ordena as formas pelo número de UCEs, do maior para o menor. No empate
+de frequência, decide a forma em NFC comparada por ponto de código, a mesma
+regra do mapa de calor do `run_extras.py`. A comparação não usa locale: `ácido`
+vem depois de `zinco`, e `acido` vem antes de `ácido`. Uma forma gravada em NFD
+é comparada depois da NFC. Se duas colunas tiverem a mesma forma depois da NFC,
+fica a coluna anterior. Entram as N primeiras, e a rede segue a ordem das
+colunas da DTM, como antes.
 
-Proposta pendente para o Dr. Wilson: trocar por ordenação estável, em que no
-empate entra a forma de coluna anterior na DTM (ordem alfabética). A troca
-foi feita e desfeita no B3-2, porque mudou a pasta `simi/` do corpus do estudo
-preparado com `config_med/stopwords.txt` e `config_med/synonyms.csv` (o corte
-passou a pegar outras formas). No `corpus_synth` (39 formas) ela não muda nada.
+Até a v1.0.0 o corte usava o `argsort` padrão do numpy, invertido, que não é
+estável. Fora do empate o resultado era o mesmo de agora. No empate na
+fronteira do corte, a forma que entrava não seguia regra fixa e podia mudar com
+o tamanho do vetor, com a versão do numpy e com o processador. A regra nova foi
+decidida pelo Dr. Wilson em 17/12/2026 e muda as formas do `--top` quando há
+empate no corte. O efeito no corpus do estudo está em
+`docs/requisitos/MUDANCAS.md`, entrada v1.38.
 
 ### Grafo completo
 

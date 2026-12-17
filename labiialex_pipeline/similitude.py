@@ -209,14 +209,16 @@ def cooccurrence_matrix(binary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def top_form_indices(
     frequency: np.ndarray, forms: list[str], top: int
 ) -> np.ndarray:
-    """Formas do ``--top``: as mais frequentes, como antes do B3-2.
+    """Formas do ``--top``: as mais frequentes, com desempate pela forma.
 
-    Usa o ``argsort`` padrão do numpy (não estável), invertido, como o
-    ``run_simi.py`` sempre fez. No empate de frequência na fronteira do corte,
-    a forma escolhida depende da ordenação do numpy e não segue regra fixa
-    (pode mudar com o tamanho do vetor). A ordenação estável, com desempate
-    pela coluna anterior, mudou o corpus do estudo e ficou como proposta
-    pendente para o Dr. Wilson.
+    As formas ficam em ordem de frequência (número de UCEs) decrescente. No
+    empate de frequência, decide a forma em NFC comparada por ponto de código
+    (a comparação de ``str`` do Python, sem locale), a mesma regra do mapa de
+    calor (``extras.HEATMAP_SORT_FORM``). Assim "ácido" vem depois de "zinco",
+    e a forma em NFD empata com a mesma forma em NFC. Duas colunas com a mesma
+    forma depois da NFC ficam na ordem das colunas (ordenação estável). Entram
+    as ``top`` primeiras. Antes da v1.38 do catálogo, o corte usava o
+    ``argsort`` não estável do numpy, e o empate na fronteira não tinha regra.
 
     Args:
         frequency: número de UCEs de cada forma, na ordem das colunas.

@@ -2,6 +2,18 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.38, 2026-12-17
+Origem: decisão do Dr. Wilson de 17/12/2026, depois da v1.0.0 (`_estado/ESTADO.md`, item 5): integrar o desempate do `--top` da similitude, proposta pendente do B3-2. Brief v1.0.1, item 1.
+Criados: nenhum. Alterados: RN-19 (o `--top` ordena por frequência decrescente e, no empate, pela forma em NFC por ponto de código, com a coluna anterior para a forma repetida). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_simi.py` passa as formas ao `top_form_indices`, e a ordem das etapas não muda.
+- Estados: nenhum.
+- Telas: nenhum. O console da similitude mostra o mesmo número de formas do `--top`.
+- Dados: as formas do `--top` mudam quando há empate de frequência na fronteira do corte, e com elas toda a pasta `simi/`: os CSV, o PNG, o GEXF, o Pajek, o GraphML, as centralidades, a sensibilidade, a rede da palavra e o `simi_comparison.json`. Fora do empate as formas não mudam. No `corpus_synth` preparado com `config_med/stopwords.txt`, com `--top 80`: [MEDIR]. No corpus do estudo preparado com `config_med/stopwords.txt` e `config_med/synonyms.csv`, com `--top 80`: [MEDIR] formas trocadas no corte e [MEDIR] arestas da árvore mudadas.
+- Testes: `tests/test_similitude.py` fixa a regra no `top_form_indices`: empate na fronteira com formas fora da ordem das colunas, forma acentuada contra forma sem acento e contra `zinco` (ponto de código, sem locale), forma em NFD comparada em NFC, mesma forma em NFC em duas colunas, 300 formas empatadas, corte sem empate igual ao de antes, `top` maior que o número de formas e formas de tamanho diferente das frequências. `tests/test_run_simi.py` cobre o empate no corte pelo `main()`.
+- IA: nenhum.
+- Requisitos vizinhos: RN-20 (a forma da rede de uma palavra precisa estar entre as formas do `--top`, que podem mudar no empate). RN-06 e RN-07 (a árvore e as comunidades seguem as formas escolhidas, sem mudança de regra). RN-17 (o mapa de calor usa a mesma regra, sem mudança). RN-01 (a tokenização já normaliza em NFKC, e a NFC do desempate só pesa em forma gravada fora dessa normalização).
+
 ## v1.37, 2026-12-17
 Origem: pendência do Bloco 3 (relatório B3-2 e revisão 1 do B3-2): a árvore máxima diferia da do R no empate de peso. Item extra da árvore.
 Criados: nenhum. Alterados: RN-06 (a árvore segue o `do.simi` também no empate de peso, e a verificação passa de manual a teste). Substituídos: nenhum.
