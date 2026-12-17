@@ -5736,6 +5736,7 @@ def test_main_wordtree_both_degenerate_case_stops_without_writing(
     assert saida.err.startswith("ERRO: ")
     assert trecho in saida.err
     assert "Traceback" not in saida.err
+    assert consulta not in saida.err
     for palavra in ("azul", "verde", "boa"):
         assert palavra not in saida.out + saida.err
     assert not (preparada / "extras").exists()
