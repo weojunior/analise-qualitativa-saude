@@ -236,6 +236,7 @@ $PY run_simi.py      --prepared output/ESTUDO --top 80 --layout fa2
 $PY run_lda.py       --prepared output/ESTUDO --k 4 --level uce --stability
 $PY run_emotions.py  --prepared output/ESTUDO
 $PY run_kwic.py      --prepared output/ESTUDO --query PALAVRA
+$PY run_kwic.py      --prepared output/ESTUDO --query "PADRÃO.*" --mode regex
 $PY run_extras.py    --prepared output/ESTUDO --what wordcloud
 $PY run_extras.py    --prepared output/ESTUDO --what ngrams --n 2
 $PY run_extras.py    --prepared output/ESTUDO --what wordtree --query PALAVRA
@@ -518,7 +519,12 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   NFC e o modo `lemma` ou `exact`. Uma variável do corpus com o nome de uma
   coluna do KWIC sai como `var_<nome>`. KWIC, árvore de palavras e sentimento
   usam as expressões do estudo como a matriz: "plano de saúde" acha a
-  expressão, e "plano" não conta as ocorrências de dentro dela.
+  expressão, e "plano" não conta as ocorrências de dentro dela. No
+  `--mode regex`, o `--query` é uma expressão regular que casa com a forma
+  inteira (`saúd.*` acha `saúde`, mas não `saudade`), sem diferença de
+  maiúsculas, e o CSV é `kwic/kwic_<stem>_regex_<hash>.csv`. O terminal
+  mostra só as formas casadas e as contagens, e o contexto fica no CSV, que
+  traz texto do corpus e não vai para o Git.
 - Sentimento: `sentiment/`. A negação para na vírgula e nos dois-pontos. No
   `--lexicon`, a polaridade do usuário substitui a da semente (`neu` tira o
   termo do léxico), e com o termo repetido vale a última linha.

@@ -192,6 +192,7 @@ $PY run_simi.py --prepared output/MEU --index cooccurrence --top 80
 # Parte 5. LDA, concordâncias e sentimento
 $PY run_lda.py --prepared output/MEU --k 4 --level uce
 $PY run_kwic.py --prepared output/MEU --query alimentação
+$PY run_kwic.py --prepared output/MEU --query "alimenta.*" --mode regex
 $PY run_sentiment.py --prepared output/MEU --level uci
 
 # Parte 8. Emoções NRC (8 categorias e valência, léxico NRC do syuzhet)
@@ -368,6 +369,43 @@ só no contexto, na posição e nos ramos da árvore. Vírgula, ponto, interroga
 exclamação, dois-pontos, ponto e vírgula e número interrompem a expressão,
 como na segmentação. Consulta
 de duas ou mais palavras que não forma expressão não acha nada, como antes.
+
+O `--mode regex` do KWIC trata o `--query` como uma expressão regular do
+módulo `re` do Python (RN-37). A expressão passa pela mesma normalização do
+texto (NFKC, que já sai em NFC) e perde os espaços das pontas, mas não passa
+para minúsculas: a caixa fica com o `re.IGNORECASE`, e `SAÚDE` acha `saúde`.
+A expressão casa com a forma inteira do token, por `fullmatch`, e não com um
+pedaço dela. `saud` não acha `saúde`, `saúd.*` acha, e `^` e `$` são
+redundantes. A forma é a mesma que o modo `exact` compara, com as expressões
+do estudo já fundidas: `plano.*` acha `plano_de_saúde`, e casar um trecho que
+atravessa tokens não é possível. O ponto casa letra acentuada, e a classe
+`sa[uú]de` acha as duas grafias. Como o texto, a expressão passa pela NFKC:
+sinais de largura total e ligaduras viram o caractere comum (`sa．de` vira
+`sa.de`, e o ponto passa a ser curinga, e `ﬁlho` vira `filho`). Expressão
+inválida para o `re` (inclusive repetição grande demais, como
+`a{99999999999}`, e parênteses aninhados demais), com caractere fora do
+UTF-8 ou que casa com a cadeia vazia (a vazia, `.*`, `a*`, `saúde|`) para
+com "ERRO: ..." e código 2, antes de ler a pasta preparada. Para casar
+qualquer forma, use `.+`.
+
+O CSV do modo regex se chama `kwic_<stem>_regex_<hash>.csv`. O `<stem>` é a
+expressão com cada sequência fora de letra, dígito e sublinhado trocada por
+`_`, cortada em 40 caracteres, e o `<hash>` são os 8 primeiros hexadecimais
+do SHA-256 da expressão normalizada. Assim, `sa.de` e `sa-de` gravam arquivos
+separados, e a expressão digitada em NFD dá o mesmo nome que em NFC. As
+colunas são as dos outros modos. O terminal mostra só a expressão, as
+contagens, as formas casadas com a contagem de cada uma (até `--max`) e o
+caminho, sem nenhuma linha de contexto, com `>>> AVISO` de que o CSV traz
+texto do corpus e de que as formas podem trazer nome próprio. O CSV é dado
+de pesquisa sob a LGPD: fica fora do Git e só sai do computador com o corpus
+anonimizado. O `report.html` lista o CSV com a expressão do manifesto no
+título. O `run_all.py` segue no modo `lemma` e não roda o modo regex.
+
+Uma expressão com quantificador dentro de quantificador, como `(a+)+b` ou
+`(.*)*x`, pode levar muito tempo numa forma longa, porque o módulo `re` não
+tem limite de tempo. O KWIC casa cada forma distinta uma vez, e o custo fica
+preso ao vocabulário do corpus e não ao número de ocorrências. Se o comando
+demorar, interrompa com Ctrl+C e simplifique a expressão.
 
 No sentimento (`run_sentiment.py`), o `--lexicon` é um CSV com as colunas
 `forma` e `polaridade`. O separador (tab, ponto e vírgula ou vírgula) sai da
@@ -2617,7 +2655,7 @@ compartilhe o manifesto.
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
 | `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, `mapa_topicos` e `mapa_tematico`. |
-| `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. |
+| `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. No modo regex, `kwic/manifesto_kwic_<stem>_regex_<hash>.json`, com a expressão no campo `parametros`. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
 manifesto não puder ser gravado ou um arquivo não puder ser lido para o hash, a

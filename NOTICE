@@ -165,5 +165,15 @@ mediana, a ordem e o formato das saídas são próprios, e as frases, os
 documentos e as categorias do 1.20.1 ficam fora. O R base só gera o fixture
 de conferência (r/mapa_tematico_reference.R) e não é chamado pelo pipeline.
 
+KWIC com expressão regular
+O modo regex do labiialex_pipeline/kwic.py reescreve a ideia de
+src/analysis/kwic_engine.py do labiia_lex 1.20.1 (linhas 201 a 296, Prof.
+Rafael Cardoso Sampaio e equipe, GNU GPL v3): a expressão regular testada
+contra o token inteiro, sem diferença de maiúsculas. O código não é copiado:
+o casamento por fullmatch com a forma que o modo exato compara, com as
+expressões do estudo fundidas, a normalização da expressão, a recusa da
+expressão que casa com a cadeia vazia, o casamento uma vez por forma
+distinta, o nome do arquivo com hash e o console sem contexto são próprios.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.
