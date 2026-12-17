@@ -39,3 +39,9 @@ expression_*.txt
 # Chave de anonimização (marcador para nome real)
 chave_*.csv
 chave_*.txt
+
+# Tópicos por embeddings: vetores derivados do texto (dado sensível)
+embeddings/
+*.npy
+# Fixture sintético do k-means dos embeddings (sem dado real)
+!tests/fixtures/embeddings/

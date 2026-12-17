@@ -686,3 +686,14 @@ def test_k_e_obrigatorio(
     with pytest.raises(SystemExit) as info:
         rodar(run_embeddings, "--prepared", str(preparada))
     assert info.value.code == 2
+
+
+def test_gitignore_cobre_a_pasta_embeddings_e_os_npy() -> None:
+    # Arrange
+    linhas = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+    # Assert: o fixture sintético fica de fora da regra
+    assert "embeddings/" in linhas
+    assert "*.npy" in linhas
+    assert "!tests/fixtures/embeddings/" in linhas
+    assert linhas.index("!tests/fixtures/embeddings/") > linhas.index("embeddings/")
