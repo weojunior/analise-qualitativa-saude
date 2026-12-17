@@ -20,6 +20,11 @@ entre um motor Python próprio e o código ou pacote R canônico.
   recursos não são redistribuídos aqui. Ver `SETUP_DICIONARIOS.md`. Há dois
   dicionários de português em uso conhecido, e eles dão resultados diferentes.
   Ver a seção "Dicionários do lexique" abaixo.
+- Opcional, só para os tópicos por embeddings: um segundo ambiente virtual com
+  o `requirements_embeddings.lock.txt` e o modelo baixado uma vez. Ver
+  "Tópicos por embeddings (Parte 9)".
+- Opcional, só para o caderno Jupyter: o `requirements_notebook.lock.txt`,
+  depois do núcleo. Ver "Caderno passo a passo".
 
 Os comandos abaixo assumem que você está na raiz do repositório e usa o Python do
 ambiente. Defina uma vez por sessão:
@@ -273,6 +278,19 @@ $PY run_extras.py --prepared output/MEU --what nuvem_classes
 # palavras dos dois lados (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what wordtree --query criança \
     --direction both --depth 2
+
+# Parte 9 fora do run_all e em ambiente separado: tópicos por embeddings das
+# UCEs, com o modelo baixado antes (ver "Tópicos por embeddings (Parte 9)")
+./.venv-embeddings/bin/python run_embeddings.py --prepared output/MEU --k 4
+
+# Parte 9 fora do run_all: frequência de termos numa janela que anda pelos
+# lemas ativos, por UCI (ver "Janela deslizante de termos (Parte 9)")
+$PY run_janela.py --prepared output/MEU --termos comida,enjoo \
+    --tamanho 50 --passo 10
+
+# Parte 9 fora do run_all: explorador da rede, das classes e dos tópicos num
+# HTML que abre sem internet (ver "Explorador interativo em HTML (Parte 9)")
+$PY run_explorador.py --prepared output/MEU
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -2656,6 +2674,344 @@ TXT, mostram as 25 primeiras linhas da árvore no console e, com a consulta
 ausente, gravam a raiz com contagem 0. Duas rodadas gravam os mesmos bytes. Testes em `tests/test_extras.py` e
 `tests/test_run_extras.py`.
 
+## Tópicos por embeddings (Parte 9)
+
+> Aviso de LGPD: o `embeddings/vetores.npy` traz um vetor por UCE calculado
+> a partir do texto do corpus, e o `embeddings/vetores_ids.csv` traz o
+> `uce_id` de cada linha. Os vetores são dado sensível: ficam só na pasta da
+> rodada, que deve estar fora do Git (`embeddings/` e `*.npy` estão no
+> `.gitignore`). Não versione e não compartilhe os dois arquivos. Para não
+> gravá-los, use `--sem-vetores`. O `run_doctor.py` falha quando a pasta de
+> saída está dentro do repositório e fora do `.gitignore`, e a mensagem cita
+> o `embeddings/vetores.npy`.
+
+O `run_embeddings.py` agrupa as UCEs em K tópicos pela proximidade de
+sentido, medida por um modelo de linguagem, e descreve cada tópico pelas
+formas da matriz. É uma leitura complementar à CHD, que agrupa pelas formas
+em comum. O labiia_lex 1.20.1 tem a mesma ideia em
+`src/analysis/embedding_topics.py`. A ideia é reescrita sem copiar código, e
+a definição abaixo é própria do projeto (RN-41). O `run_all.py` não chama os
+tópicos por embeddings, e a etapa usa um ambiente virtual separado.
+
+### Instalação em ambiente separado
+
+O modelo é o `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`
+(Apache-2.0, revisão `e8f8c211226b894fcb81acc59f3b34ba3efd5f42`, 384
+dimensões, pesos de cerca de 470 MB), de Reimers e Gurevych (ver `NOTICE`). As
+dependências (sentence-transformers, torch, transformers e tokenizers, com o
+numpy, o scipy e o scikit-learn) ficam fora do `requirements.txt` e do CI.
+Instale num ambiente virtual próprio, a partir da raiz do repositório (a
+pasta `.venv-embeddings/` está no `.gitignore`). No macOS arm64 com Python
+3.12, use o lock com hashes:
+
+```bash
+python3.12 -m venv .venv-embeddings
+./.venv-embeddings/bin/pip install --require-hashes --only-binary=:all: \
+    --no-deps -r requirements_embeddings.lock.txt
+```
+
+Em outra plataforma, o `requirements_embeddings.txt` fixa os 7 pacotes
+diretos nas versões do lock, e o pip escolhe as dependências indiretas:
+
+```bash
+./.venv-embeddings/bin/pip install -r requirements_embeddings.txt
+```
+
+Depois, baixe o modelo uma vez. É o único passo com rede:
+
+```bash
+./.venv-embeddings/bin/python baixar_modelo_embeddings.py
+```
+
+O script baixa só os 9 arquivos necessários, com os pesos em safetensors
+(sem `pytorch_model.bin`, `tf_model.h5` ou ONNX), para
+`~/.cache/aqs/modelos/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/`,
+ou para a pasta do `--destino`. Cada arquivo tem tamanho e SHA-256 fixos no
+código. A leitura para quando passa do tamanho esperado. O arquivo baixado
+com outro tamanho ou hash é apagado e o script para com "ERRO: ..." e código
+2, como na queda da conexão. Arquivo já presente e correto não é baixado de
+novo.
+Usa os certificados do sistema pelo `truststore`, para funcionar na rede do
+hospital.
+
+### Comando
+
+```bash
+./.venv-embeddings/bin/python run_embeddings.py --prepared output/MEU --k 4
+```
+
+| Opção | Efeito |
+| --- | --- |
+| `--prepared` | Pasta gravada pelo `run_prepare.py`, com o `uce_texts.csv` e o `dtm.csv`. |
+| `--k` | Número de tópicos, obrigatório, de 2 a min(50, UCEs com texto menos 1). |
+| `--modelo` | Pasta do modelo baixado. Padrão: a pasta do download acima. |
+| `--threads` | Threads do torch, padrão 1, que repete os mesmos bytes na mesma máquina. |
+| `--sem-vetores` | Não grava o `vetores.npy` nem o `vetores_ids.csv` e apaga os de rodada anterior na mesma pasta. |
+
+A etapa roda sem rede: liga o modo offline do Hugging Face antes de importar
+o modelo, confere o tamanho e o SHA-256 de cada arquivo da pasta antes de
+carregar, abre só arquivos locais e não executa código do repositório do
+modelo. Sem as dependências, com o modelo ausente ou com um arquivo dele
+diferente do esperado, a etapa para com "ERRO: ..." e código 2, antes de
+criar a pasta `embeddings/`, e a mensagem diz o que instalar ou baixar.
+
+### Regra
+
+- Entra cada UCE do `uce_texts.csv` cujo texto, em NFC e sem os espaços das
+  pontas, não é vazio. As demais ficam fora e são contadas no JSON.
+- O texto é tokenizado pelo tokenizador do modelo, sem truncar, e dividido
+  em blocos consecutivos de até 126 tokens (o limite de 128 do modelo menos
+  os dois tokens especiais). Cada bloco passa pelo modelo, e o vetor da UCE é
+  a média dos vetores dos blocos ponderada pelo número de tokens de cada um,
+  normalizada para comprimento 1. O 1.20.1 corta o texto no limite do modelo.
+- O agrupamento é o `KMeans` do scikit-learn com o algoritmo de Lloyd, 10
+  inícios, semente 42, até 300 iterações e tolerância 0, em 1 thread. O
+  1.20.1 usa o `MiniBatchKMeans`, que dá partição diferente.
+- Os tópicos são numerados de 1 a K pelo tamanho decrescente e, no empate,
+  pela primeira UCE no corpus.
+- A similaridade de cada UCE é o cosseno com o centro do tópico. As 5
+  representativas de cada tópico são as de maior similaridade, pelo valor
+  exato e, no empate, pelo `uce_id`.
+- Os termos de cada tópico saem do mesmo qui-quadrado das palavras
+  características da CHD (corte 3,84, sinais `+` e `-`) sobre o `dtm.csv`, e
+  o rótulo segue a regra do "Rótulo sugerido das classes (Parte 2)". O
+  1.20.1 usa TF-IDF do texto bruto.
+- Quando há `chd/chd_classes.csv`, o JSON traz o Rand ajustado entre os
+  tópicos e as classes da CHD (UCEs com classe maior que 0), com 4 casas.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `embeddings/topicos_embeddings.csv` | `uce_id;topico;similaridade`, na ordem do `uce_texts.csv`. |
+| `embeddings/topicos_embeddings_termos.csv` | `topico;rank;forma;qui2;sinal;n_topico;n_total`. |
+| `embeddings/topicos_embeddings_rotulos.csv` | `topico;n_uce;rotulo;termos`, com o rótulo sugerido. Revise antes de publicar. |
+| `embeddings/topicos_embeddings_similaridade.csv` | `topico_a;topico_b;cosseno` entre os centros, um par por linha. |
+| `embeddings/topicos_embeddings_representativas.csv` | `topico;rank;uce_id;similaridade`, sem o texto da UCE. |
+| `embeddings/topicos_embeddings.json` | Modelo, revisão, licença, SHA-256 dos pesos, versões das dependências, parâmetros e resultado do k-means, contagens de UCEs e de blocos, tamanhos, Rand ajustado contra a CHD e SHA-256 do `vetores.npy`. |
+| `embeddings/vetores.npy` | Vetores em float32, uma linha por UCE com texto. Dado sensível, fora do Git. |
+| `embeddings/vetores_ids.csv` | `uce_id` de cada linha do `vetores.npy`. Fora do Git. |
+| `embeddings/manifesto_embeddings.json` | Manifesto da etapa, com `k`, `threads` e `sem_vetores` e com as versões de sentence-transformers, tokenizers, torch e transformers. |
+
+Os CSV usam `;`, UTF-8 e LF, com 6 casas nos cossenos e 3 no qui-quadrado.
+O console mostra só contagens, o tempo da codificação e os caminhos, com o
+aviso sobre os vetores, e nunca o texto de uma UCE.
+
+### Reprodução e conferência
+
+Na mesma máquina, com as mesmas versões e `--threads 1`, duas rodadas gravam
+os mesmos bytes em todas as saídas, inclusive o `vetores.npy`, fora a `data`
+do manifesto. Entre máquinas ou versões do torch, os últimos dígitos dos
+vetores mudam, e uma UCE na fronteira entre dois tópicos pode trocar de
+tópico. Registre o JSON e o manifesto da rodada no método do artigo.
+
+A referência independente (RNF-03) cobre o agrupamento e a média dos
+blocos. Com os centros iniciais gravados em `tests/fixtures/embeddings`, o
+agrupamento dá os mesmos rótulos e os mesmos centros que o `stats::kmeans`
+do R 4.4.3, e no caminho de produção a partição tem Rand ajustado 1 com a
+do R. O vetor do modelo não tem referência em R: o teste local
+`tests/test_embeddings_modelo_real.py` compara o vetor do pipeline com o
+`encode` do sentence-transformers e com o `AutoModel` do transformers, a
+1e-4, em 5 frases inventadas de um bloco, e compara a média dos blocos de
+dois textos inventados de 3 e de 5 blocos com a média ponderada feita bloco a
+bloco pelo `AutoModel`, a 1e-6. Esse teste usa o modelo baixado e roda só no
+Mac, com `AQS_MODELO_EMBEDDINGS` apontando a pasta do modelo, e no CI fica
+pulado. No `corpus_synth`, com `--k 3`, os três tópicos repetem os três
+assuntos do corpus (Rand ajustado 1), com 24, 24 e 23 UCEs.
+
+## Janela deslizante de termos (Parte 9)
+
+O `run_janela.py` mostra como a frequência de até 6 termos muda ao longo do
+corpus: uma janela de tamanho fixo anda com passo fixo pela sequência de
+lemas ativos e, em cada posição, conta quantas vezes cada termo aparece. O
+IRaMuTeQ 0.8a7 não tem esta análise. A ideia (Rolling Window) vem do
+`src/analysis/rolling_window.py` do labiia_lex 1.20.1, que a declara
+inspirada no Rolling Window Analysis do Lexos. A ideia é reescrita sem copiar
+código, e a definição abaixo é própria do projeto (RN-42). O `run_all.py` não
+chama a janela, e o `report.html` não a mostra.
+
+```bash
+$PY run_janela.py --prepared output/MEU --termos comida,enjoo \
+    --tamanho 50 --passo 10
+$PY run_janela.py --prepared output/MEU --termos comida,enjoo \
+    --tamanho 50 --passo 10 --modo global
+```
+
+| Opção | Efeito |
+| --- | --- |
+| `--prepared` | Pasta gravada pelo `run_prepare.py`. A etapa relê o dicionário e o corpus de origem, como o KWIC e os conceitos. |
+| `--termos` | De 1 a 6 termos separados por vírgula, obrigatório. |
+| `--tamanho` | Tamanho da janela, em lemas ativos, obrigatório e sem padrão. |
+| `--passo` | Quantos lemas a janela anda de uma posição para a próxima, obrigatório, de 1 até o tamanho. |
+| `--modo` | `por_uci` (padrão): cada UCI tem as suas janelas, e nenhuma atravessa a fronteira entre UCIs. `global`: o corpus concatenado na ordem dos documentos, como no 1.20.1. |
+
+O tamanho e o passo não têm padrão porque são escolha de método do
+pesquisador. Em lemas ativos a janela cobre mais texto que a mesma janela em
+palavras de superfície, porque as palavras vazias e as formas suplementares
+não ocupam posição. Para escolher, olhe o número de lemas de cada UCI no
+`janela_termos.json` de uma primeira rodada.
+
+### Regra
+
+- A sequência de cada UCI é a dos lemas ativos de todas as suas UCEs, na
+  ordem do texto, com o estado do lema da preparação, a mesma que alimenta a
+  matriz. Todo lema ativo ocupa uma posição.
+- Cada termo vira a forma pelo caminho do KWIC: forma de busca (NFKC,
+  minúsculas e expressão fundida), depois lema do dicionário e sinônimo do
+  estudo. Assim `Comidas` cai em `comida`. O casamento com a sequência é pelo
+  lema exato, com acento: `saude` não casa com `saúde`. Termo cuja forma não
+  está entre os lemas ativos do corpus dá `>>> AVISO` e fica fora. Termo que
+  repete a forma de outro entra uma vez, com `>>> AVISO`. Sem nenhum termo
+  entre os lemas ativos, a etapa para com "ERRO: ..." e código 2.
+- Posições e janelas contam a partir de 1. A janela k cobre de
+  `inicio = 1 + (k - 1) x passo` até `fim = inicio + tamanho - 1`, inclusive.
+  Só entram janelas inteiras: a última termina no máximo no último lema. Os
+  lemas depois dela (a cauda) não entram em nenhuma janela, são contados no
+  JSON e dão `>>> AVISO`.
+- Unidade com menos lemas que o tamanho vira uma janela única, de 1 até o
+  número de lemas dela, com `>>> AVISO` e contagem no JSON (como nos
+  conceitos). UCI sem lema ativo não tem janela.
+- `contagem` é o número de posições da janela com o lema do termo,
+  `proporcao` é a contagem dividida pelo número de lemas da janela
+  (`fim - inicio + 1`), e `presenca` é 1 quando a contagem passa de 0. Não há
+  suavização.
+- No modo `global`, o `uci_id` da janela lista as UCIs que ela toca, na
+  ordem do corpus, separadas por `|`, e o console diz quantas janelas
+  atravessam a fronteira. A ordem dos documentos é a da pasta do corpus, não
+  uma ordem no tempo, e a janela que atravessa mistura falas de documentos
+  diferentes. Por isso o padrão é `por_uci` (decisão do Dr. Wilson de
+  16/12/2026), e os resultados de um modo não valem para o outro.
+
+### Diferenças para o labiia_lex 1.20.1
+
+- Fronteira: o 1.20.1 só tem o corpus concatenado. Aqui o padrão é por UCI,
+  e o `--modo global` reproduz o 1.20.1.
+- Unidade: o 1.20.1 conta palavras de superfície, com as palavras vazias.
+  Aqui a unidade é o lema ativo.
+- Acento: o 1.20.1 tira o acento do texto e do termo, e `saúde` e `saude`
+  coincidem. Aqui o casamento é pelo lema do dicionário, com acento, e o
+  termo digitado sem o acento do lema fica fora, com aviso.
+- Tamanho e passo: o 1.20.1 usa 100 e 10 por padrão. Aqui os dois são
+  obrigatórios.
+- Cauda: o 1.20.1 descarta os lemas que não completam uma janela sem
+  avisar. Aqui a cauda é contada e avisada.
+- Janela maior que a unidade: o 1.20.1 reduz a janela ao tamanho do corpus
+  inteiro. Aqui a regra vale por unidade (janela única).
+- Posição: o 1.20.1 guarda o centro da janela. Aqui o par `inicio` e `fim`.
+- Suavização: o diálogo do 1.20.1 suaviza a curva com bordas preenchidas por
+  zero, o que abaixa as pontas. Aqui não há suavização.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `janela/janela_termos.csv` | `uci_id;janela;inicio;fim;termo;contagem;proporcao;presenca`, uma linha por janela e termo, na ordem das UCIs, das janelas e dos termos. O `termo` é a forma (lema) do termo. |
+| `janela/janela_termos.json` | Modo, unidade, tamanho, passo, termos e formas, avisos dos termos, UCIs, UCIs sem lema, lemas, janelas, janelas únicas, janelas que atravessam, lemas cobertos e na cauda, cobertura de cada unidade e posição de cada UCI na sequência concatenada. |
+| `janela/janela_termos.png` | Proporção de cada termo pelo centro da janela, na posição do corpus concatenado, com uma linha vertical no início de cada UCI. No modo por UCI, cada UCI é um trecho separado da curva. |
+| `janela/manifesto_janela.json` | Manifesto da etapa, com `termos`, `tamanho`, `passo` e `modo`. |
+
+O CSV usa `;`, UTF-8 e LF, com a proporção no menor texto que volta ao
+mesmo número. Nenhuma saída traz texto do corpus. O console mostra só
+contagens, caminhos, os termos digitados e os avisos. O termo digitado pode
+ser um nome próprio que escapou da anonimização: confira os termos antes de
+compartilhar o CSV, o JSON e a figura.
+
+### Conferência
+
+A referência independente (RNF-03) é o `r/janela_reference.R`, só com o R
+base: a contagem sai do `stats::filter` (soma móvel) e é conferida dentro do
+script pelo `embed` com `rowSums`. No fixture `tests/fixtures/janela` (87
+lemas inventados em 3 UCIs de 41, 7 e 39 lemas, tamanho 10, passo 3, com
+lemas isca sem acento), as linhas dos dois modos e a cobertura de cada
+unidade são iguais às do R 4.4.3, com a proporção a 1e-12. O README do
+fixture traz 8 janelas contadas à mão. No `corpus_synth`, os testes
+comparam o CSV com um laço por fatia sobre os lemas ativos que o próprio
+pipeline monta, nos dois modos. A conta é com inteiros e não tem sorteio, e
+duas rodadas gravam os mesmos bytes no CSV, no JSON e na figura.
+
+## Explorador interativo em HTML (Parte 9)
+
+> Aviso de LGPD: o `explorador/explorador.html` traz as formas do corpus
+> (lemas da rede de similitude, das classes da CHD e dos tópicos da LDA),
+> inclusive nome próprio que tenha escapado da anonimização. Não traz texto
+> de UCE. Fica na pasta de saída, que deve estar fora do Git (`output/` está
+> no `.gitignore`). Não versione e não compartilhe o arquivo. O
+> `run_doctor.py` falha quando a pasta de saída está dentro do repositório e
+> fora do `.gitignore`, e a mensagem cita este arquivo.
+
+O `run_explorador.py` junta, num arquivo HTML só, a rede de similitude, as
+classes da CHD e os tópicos da LDA de uma rodada, para explorar os resultados
+no navegador. O arquivo abre por duplo clique, sem servidor e sem internet. A
+ideia vem do explorador interativo do labiia_lex 1.20.1
+(`src/interactive_explorer.py`), reescrita sem copiar código e sem a
+biblioteca `vis-network` (RN-43). O `run_all.py` não chama o explorador, e o
+`report.html` não o mostra.
+
+```bash
+$PY run_explorador.py --prepared output/MEU
+```
+
+| Opção | Efeito |
+| --- | --- |
+| `--prepared` | Pasta gravada pelo `run_prepare.py`, com as saídas das etapas já rodadas. |
+
+O explorador lê só o que as etapas gravaram, sem reler o corpus, o dicionário
+nem o R:
+
+| Painel | Arquivos lidos | O que mostra |
+| --- | --- | --- |
+| Similitude | `simi/simi_nodes.csv`, `simi/simi_edges.csv`, `simi/simi_graph.gexf` e, quando existe, `simi/simi_centralidades.csv` | A rede com as posições do `simi_graph.png` (as do GEXF), a cor da comunidade, o tamanho do nó por frequência, grau, força, intermediação, proximidade ou autovetor, a busca de forma, o filtro de comunidade, só a forma escolhida e os vizinhos, zoom, movimento e nós arrastáveis, a ficha da forma e a tabela ordenável das formas. |
+| Classes da CHD | `chd/rotulos_classes.csv` e `chd/characteristic_terms.csv` | Cada classe com o número de UCEs e o rótulo sugerido (RN-26), e as formas características com qui-quadrado, sinal e contagens, com filtro por sinal e por forma. |
+| Tópicos da LDA | `lda/lda_topics_py.csv` | Os termos de cada tópico com posição e peso, e a marcação de uma forma em todos os tópicos. |
+
+Painel cujo arquivo falta (etapa não rodada nesta pasta) fica fora, com
+`>>> AVISO` no console e no topo do HTML. Sem as centralidades, o tamanho do
+nó só segue a frequência, também com aviso. A similitude sem ligações (o
+`simi_edges.csv` sem cabeçalho que o `run_simi.py` grava quando o grafo não
+tem aresta) abre só com os nós. Sem nenhum dos três painéis, a
+etapa para com "ERRO: ..." e código 2. Os embeddings e a janela deslizante
+ainda não entram no explorador.
+
+Botões de exportação: PNG da rede como está na tela, CSV das formas (com a
+posição atual de cada nó), CSV das ligações, CSV da classe escolhida (todas
+as formas características dela, sem os filtros de sinal e de forma) e CSV dos
+tópicos. A posição de um nó arrastado não é salva: ao reabrir o arquivo, a
+rede volta às posições do GEXF.
+
+### Garantias
+
+- Um arquivo, com CSS, JS e dados dentro. Não há endereço `http://` nem
+  `https://`, `fetch`, `XMLHttpRequest` nem `import(`, e a política de
+  conteúdo do HTML bloqueia qualquer acesso à rede.
+- Os números embutidos são os das células dos CSV e do GEXF, sem
+  arredondar. Célula vazia (comunidade sem o igraph, centralidade sem valor,
+  rótulo vazio) vira nulo e aparece como "sem valor".
+- O JSON dos dados vai ordenado e sem data, e duas rodadas sobre as mesmas
+  saídas gravam o mesmo HTML, byte a byte. Ele traz o SHA-256 de cada arquivo
+  lido, que o HTML mostra em "Arquivos de origem e SHA-256".
+- Forma com `<`, `>` ou `&` vai escapada e não quebra o HTML. O JS monta a
+  página só com `textContent`, nunca com HTML vindo dos dados.
+- Acima de 20 MB o HTML é gravado com `>>> AVISO`, porque o navegador pode
+  ficar lento.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `explorador/explorador.html` | O explorador, com as formas do corpus. Fora do Git. |
+| `explorador/manifesto_explorador.json` | Manifesto da etapa, sem texto do corpus. |
+
+### Conferência
+
+Não há método novo, e então não há referência do R. A conferência (RNF-03,
+pela decisão D6 do brief B6-2) tem duas partes. Os testes leem de volta o
+JSON do HTML e o comparam, número a número, com os CSV e o GEXF de origem,
+lidos pela biblioteca padrão fora do núcleo, e conferem a ausência de rede, o
+escape, a repetição byte a byte e que nenhuma sequência de 6 palavras de uma
+UCE do `corpus_synth` aparece no HTML. O comportamento do JS (busca, filtros,
+zoom, exportação) não tem teste automatizado e é conferido à mão no
+navegador.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -2869,6 +3225,118 @@ Cada etapa e o `run_all.py` gravam um manifesto com o que a rodada usou (ver
 
 Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
 
+## Caderno passo a passo
+
+> Aviso de LGPD: o Jupyter grava as saídas das células dentro do `.ipynb`
+> quando o caderno é salvo. Com corpus real, essas saídas trazem formas do
+> corpus (termos dos tópicos, comunidades da similitude). Antes de usar
+> corpus real, copie o caderno para fora do repositório (para a pasta do
+> estudo, fora do Git) e trabalhe na cópia. Rodando de dentro do
+> repositório, a célula de parâmetros para com `PipelineError` se o corpus
+> não for o `corpus_synth`. O `.gitignore` ignora todo `.ipynb` do clone que
+> não seja o oficial, em qualquer pasta, e o `.ipynb_checkpoints/`, e um
+> teste falha se o oficial tiver saída.
+
+O `notebooks/analise_passo_a_passo.ipynb` roda o mesmo estudo do comando
+único, uma etapa por célula, para acompanhar e interpretar cada resultado
+antes de seguir (RN-44). Não há lógica própria no caderno: a lista de passos,
+com os scripts e os argumentos, sai de `run_all.passos_do_estudo`, e cada
+célula chama o `run_step`, a checagem do ambiente e o manifesto da rodada do
+próprio `run_all.py`. Com os mesmos parâmetros, as saídas, os logs e os
+manifestos são os mesmos do `run_all.py`.
+
+| Célula | O que roda |
+| --- | --- |
+| `parametros` | Lê os parâmetros e monta os argumentos pelo parser do `run_all.py`. |
+| `etapa-00-checagem` | Checagem do ambiente (ou o registro de que foi pulada) e a pasta de saída. |
+| `etapa-01-preparacao` a `etapa-10-relatorio` | Preparação, CHD, AFC e especificidades, similitude, LDA, Labbé, emoções, complementares, KWIC e relatório, na ordem do `run_all.py`. |
+| `etapa-11-manifesto` | O `manifesto.json` da rodada e o resumo das etapas. |
+| `opcional-*` | Sentimento, saturação, janela deslizante, explorador, tópicos por embeddings e outras análises do `run_extras.py`, desligadas por padrão. |
+
+A preparação que falha para o caderno, como no `run_all.py`. Etapa que falha
+depois dela fica registrada e as demais seguem. Se o `manifesto.json` da
+rodada não puder ser gravado, a célula do manifesto para com
+`PipelineError` (o `run_all.py` termina com código 1). Os erros do caderno
+são `PipelineError`, fora a pasta do repositório não encontrada
+(`FileNotFoundError`), que acontece antes de o pacote poder ser importado.
+Termo repetido no KWIC roda duas vezes, como no `run_all.py`. As células
+opcionais rodam só com `RODAR_... = True`, gravam o log em `logs/` e o
+manifesto na pasta delas, e não entram no `manifesto.json` da rodada.
+
+As células opcionais rodam o script com o Python do kernel do caderno. Os
+tópicos por embeddings pedem o torch e as demais dependências de
+`requirements_embeddings.txt`: se elas estão no `.venv-embeddings`, abra o
+caderno com o kernel desse ambiente ou rode o `run_embeddings.py` nele pela
+linha de comando. Sem elas no kernel, a etapa para com `ERRO:`.
+
+### Parâmetros
+
+Sem nada definido, o caderno roda o exemplo no `corpus_synth`, com as mesmas
+opções do comando do "Atalho", e grava em `output/notebook_exemplo`. Cada
+parâmetro vem de uma variável de ambiente, lida quando o kernel abre:
+
+| Variável | Padrão | Opção do `run_all.py` |
+| --- | --- | --- |
+| `AQS_NB_REPO` | a primeira pasta acima do caderno com o `run_all.py` | (pasta do repositório) |
+| `AQS_NB_CORPUS` | `corpus_synth` | `--corpus` |
+| `AQS_NB_OUT` | `output/notebook_exemplo` | `--out` |
+| `AQS_NB_STOPWORDS` | `config_med/stopwords.txt` (vazia: sem lista) | `--stopwords` |
+| `AQS_NB_N_CLASSES` | `4` | `--n-classes` |
+| `AQS_NB_K` | `4` | `--k` |
+| `AQS_NB_TOP` | `80` | `--top` |
+| `AQS_NB_KWIC` | `comida,enjoo` | `--kwic` |
+| `AQS_NB_SEM_CHECAGEM` | desligada (`1` liga) | `--sem-checagem` |
+| `AQS_NB_OPCOES` | nenhuma | outras opções, como na linha de comando |
+
+O dicionário vem de `LABIIALEX_DICT`, como no `run_all.py`. Na cópia fora do
+repositório, defina `AQS_NB_REPO` ou edite os padrões da célula
+`parametros`. Caminhos relativos valem a partir da pasta do caderno.
+
+### Instalação e uso
+
+Depois do núcleo, no mesmo ambiente virtual:
+
+```
+./.venv/bin/pip install --require-hashes --only-binary :all: --no-deps \
+    -r requirements_notebook.lock.txt
+```
+
+O lock fixa 34 pacotes com o SHA-256 das rodas para Linux x86_64 e macOS
+arm64 em Python 3.12. A roda do `debugpy` no macOS pede o macOS 15 ou
+superior. Em outra plataforma, use o `requirements_notebook.txt`, que fixa
+só os 3 pacotes diretos (nbclient 0.11.0, nbformat 5.11.1 e ipykernel
+7.4.0). O VS Code abre o caderno só com o `ipykernel`. Para abrir no
+navegador, instale também o JupyterLab, que fica fora do lock.
+
+Ressalva de segurança: o `ipykernel` 7.4.0 depende do `nest-asyncio2`
+1.7.4, continuação do `nest-asyncio` mantida numa conta pessoal
+(`Chaoses-Ib/nest-asyncio2`), projeto de novembro de 2025, sem atestado de
+publicação no PyPI. O hash do lock fixa o arquivo conferido em 17/12/2026.
+Nenhuma das dependências tinha aviso conhecido no OSV nessa data.
+
+Para rodar o caderno inteiro sem abrir o Jupyter, como o teste faz:
+
+```
+AQS_NB_SEM_CHECAGEM=1 $PY -c "import nbformat; from nbclient import NotebookClient; \
+nb = nbformat.read('notebooks/analise_passo_a_passo.ipynb', as_version=4); \
+NotebookClient(nb, resources={'metadata': {'path': 'notebooks'}}).execute()"
+```
+
+### Conferência
+
+Não há método novo. A conferência (RNF-03) é a igualdade com o `run_all.py`:
+o `tests/test_notebook.py` roda o caderno inteiro com o `nbclient` no
+`corpus_synth` e um `run_all.py` com as mesmas opções em outra pasta, e
+compara o SHA-256 de cada arquivo de saída, com o caminho da pasta, a `data`,
+o `commit` e a hora da checagem normalizados, e exige as etapas na ordem do
+`run_all.py`, todas com sucesso (só as emoções podem falhar, quando não há
+`Rscript` no `PATH`), e o código de saída do `run_all.py` coerente com
+isso. O mesmo arquivo confere, sem
+Jupyter, a estrutura do caderno: sem saídas, `execution_count` nulo, ids de
+célula fixos, metadado só com `kernelspec` e `language_info`, sem travessão,
+sem caminho absoluto e as células cobrindo os passos do `run_all.py` na
+ordem.
+
 ## Manifesto da rodada
 
 Cada etapa grava um manifesto em JSON na pasta da sua saída, e o `run_all.py`
@@ -2884,6 +3352,9 @@ compartilhe o manifesto.
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
 | `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC e a direção `right`, `left` ou `both`, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, `mapa_topicos`, `mapa_tematico` e `nuvem_classes`. |
+| `janela/manifesto_janela.json` | Pasta `janela`, só no `run_janela.py`. |
+| `explorador/manifesto_explorador.json` | Pasta `explorador`, só no `run_explorador.py`. Não traz parâmetro, porque a única opção é a pasta. |
+| `embeddings/manifesto_embeddings.json` | Pasta `embeddings`, só no `run_embeddings.py`. Traz também as versões de sentence-transformers, tokenizers, torch e transformers. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. No modo regex, `kwic/manifesto_kwic_<stem>_regex_<hash>.json`, com a expressão no campo `parametros`. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
@@ -3066,12 +3537,16 @@ em `labiialex_pipeline/preflight.py`.
 Dois workflows do GitHub Actions servem para mudanças no código:
 
 - `.github/workflows/testes.yml` roda a suíte em Python 3.12 a cada push na
-  `main` e em cada PR.
+  `main` e em cada PR. Num segundo job, instala o
+  `requirements_notebook.lock.txt` e executa o caderno passo a passo pelo
+  `tests/test_notebook.py`, com o mini dicionário de `tests/fixtures/lema`
+  e `--sem-checagem`.
 - `.github/workflows/referencia-r.yml` refaz as mesmas saídas do R pelo
   `tests/test_r_reference.py` e roda os scripts de `r/` que regeneram um
   fixture a partir de entradas congeladas, pelo `tests/test_r_fixtures.py`
   (associações, expressões, n-gramas, similitude, resumo, conceitos,
-  keyness, PPMI, mapa entre tópicos e mapa temático). Roda sob demanda e em
+  keyness, PPMI, mapa entre tópicos, mapa temático, k-means dos tópicos por
+  embeddings e janela deslizante). Roda sob demanda e em
   PR
   que mexe em qualquer arquivo de `r/`, nos fixtures ou na comparação, com o
   CRAN congelado em 10/09/2026 e com as versões do dia. Se só a versão do dia
@@ -3090,6 +3565,17 @@ precisa também do `igraph`, do `proxy`, do `quanteda` e do
 `quanteda.textstats` do R, e lista no cabeçalho os scripts
 que ficam fora e o motivo. O CHD.R do IRaMuTeQ fica fora do CI, porque os
 Rscripts não são redistribuídos.
+
+O teste de execução do `tests/test_notebook.py` (marca `notebook`) fica
+pulado sem o `nbclient`, o `nbformat` ou o `ipykernel`, e falha com
+`AQS_EXIGIR_NOTEBOOK=1`, que o job do caderno define. Usa o dicionário de
+`LABIIALEX_DICT` quando a variável existe e o mini dicionário sintético
+quando não. Para pular só ele: `python3 -m pytest -m "not notebook"`.
+
+O `tests/test_embeddings_modelo_real.py` usa o modelo dos tópicos por
+embeddings e fica pulado sem a variável `AQS_MODELO_EMBEDDINGS`. Os demais
+testes da etapa usam um codificador falso e rodam sem torch. Ver "Tópicos
+por embeddings (Parte 9)".
 
 Os testes dos leitores de .odt, .xlsx e .pdf precisam do `odfpy`, do
 `openpyxl` e do `pdfminer.six`. O `testes.yml` instala os três, e no Mac eles
