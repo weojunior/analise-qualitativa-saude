@@ -37,6 +37,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CADERNO = REPO_ROOT / "notebooks" / "analise_passo_a_passo.ipynb"
 FIXTURE_LEMA = REPO_ROOT / "tests" / "fixtures" / "lema"
 GITIGNORE = REPO_ROOT / ".gitignore"
+REQUISITOS_NOTEBOOK = REPO_ROOT / "requirements_notebook.txt"
+LOCK_NOTEBOOK = REPO_ROOT / "requirements_notebook.lock.txt"
+WORKFLOW_TESTES = REPO_ROOT / ".github" / "workflows" / "testes.yml"
 
 #: Variável que transforma o pulo por falta do Jupyter em falha.
 EXIGIR_NOTEBOOK_ENV = "AQS_EXIGIR_NOTEBOOK"
@@ -289,6 +292,45 @@ def test_gitignore_ignores_notebooks_but_the_official_one() -> None:
     assert linhas.index("notebooks/*.ipynb") < linhas.index(
         "!notebooks/analise_passo_a_passo.ipynb"
     )
+
+
+def test_requirements_notebook_pins_the_three_direct_packages() -> None:
+    # Act
+    linhas = [
+        linha.strip()
+        for linha in REQUISITOS_NOTEBOOK.read_text(encoding="utf-8").splitlines()
+        if linha.strip() and not linha.lstrip().startswith("#")
+    ]
+
+    # Assert
+    assert linhas == ["nbclient==0.11.0", "nbformat==5.11.1", "ipykernel==7.4.0"]
+
+
+def test_lock_notebook_pins_every_package_with_hash() -> None:
+    # Act
+    requisitos = [
+        linha for linha in LOCK_NOTEBOOK.read_text(encoding="utf-8").splitlines()
+        if linha.strip() and not linha.startswith("#")
+    ]
+
+    # Assert
+    assert len(requisitos) == 34
+    assert all("==" in linha and "--hash=sha256:" in linha for linha in requisitos)
+    for direto in ("nbclient==0.11.0 ", "nbformat==5.11.1 ", "ipykernel==7.4.0 "):
+        assert any(linha.startswith(direto) for linha in requisitos), direto
+
+
+def test_workflow_runs_the_notebook_job_from_the_lock() -> None:
+    # Act
+    texto = WORKFLOW_TESTES.read_text(encoding="utf-8")
+
+    # Assert
+    assert (
+        "--require-hashes --only-binary :all: --no-deps "
+        "-r requirements_notebook.lock.txt"
+    ) in texto
+    assert f"{EXIGIR_NOTEBOOK_ENV}: \"1\"" in texto
+    assert "python -m pytest -ra tests/test_notebook.py" in texto
 
 
 # ---------------------------------------------------------------- execução
