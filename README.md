@@ -263,6 +263,10 @@ $PY run_extras.py --prepared output/MEU --what mapa_topicos --frases 3
 # Parte 9 fora do run_all: mapa temático (diagrama estratégico) das formas
 # pela coocorrência na UCE (ver "Mapa temático (Parte 9)")
 $PY run_extras.py --prepared output/MEU --what mapa_tematico
+
+# Parte 9 fora do run_all: uma nuvem de palavras por classe da CHD, só com
+# as formas de sinal + do perfil (ver "Nuvem por classe (Parte 9)")
+$PY run_extras.py --prepared output/MEU --what nuvem_classes
 ```
 
 O `simi_graph.gexf` traz em cada nó a posição do layout do `simi_graph.png`
@@ -2427,6 +2431,86 @@ e a partição sem depender da ordem de chegada num grafo em que o `networkx`
 sem a ordem dos nós dá outra. Testes em `tests/test_mapa_tematico.py` e
 `tests/test_run_extras.py`.
 
+## Nuvem por classe (Parte 9)
+
+O `run_extras.py --what nuvem_classes` desenha uma nuvem de palavras por
+classe da CHD, a partir do perfil que a CHD já grava
+(`chd/characteristic_terms.csv`). O IRaMuTeQ 0.8a7 tem a nuvem do perfil da
+classe (`ClusterCloud`, no `textwordcloud.py`), com o tamanho pelo
+qui-quadrado ou pela frequência, e o labiia_lex 1.20.1 tem a nuvem por
+classe no `wordcloud.py` (`run_per_class`). A ideia é reescrita sem copiar
+código, e a definição abaixo é própria do projeto. A entrada lê só o perfil
+da CHD, sem o dicionário e sem o corpus. O `run_all.py` não chama esta
+entrada, o `report.html` não a mostra, e a nuvem global (`--what
+wordcloud`) não muda.
+
+```bash
+$PY run_extras.py --prepared output/MEU --what nuvem_classes
+$PY run_extras.py --prepared output/MEU --what nuvem_classes \
+    --top 100 --tamanho frequencia
+```
+
+### Regra
+
+- Por classe maior que 0, entram só as formas de sinal `+` do perfil, as
+  que a classe usa mais do que o esperado. Saem, como no rótulo das classes
+  (RN-26), a forma que começa ou termina com sublinhado (marcador do corpus)
+  e a forma só de dígitos. A forma passa a NFC.
+- O tamanho é o qui-quadrado do perfil (`--tamanho qui2`, o padrão) ou a
+  frequência da forma na classe (`--tamanho frequencia`, a coluna
+  `n_classe`).
+- A ordem é de tamanho decrescente pelo valor exato, com o empate pela forma
+  em ordem de ponto de código, e ficam as `--top` primeiras (padrão 100
+  nesta entrada).
+- A figura usa o `WordCloud` do pacote `wordcloud` com a largura (1100), a
+  altura (750), a fonte padrão do pacote e a semente (0) da nuvem global. O
+  fundo é a cor da classe no corpus colorido (a classe 11 volta à primeira
+  cor) e as formas são pretas, porque as cores da paleta são claras e têm
+  contraste de pelo menos 4,5:1 contra o preto. O `max_words` é o número de
+  formas, para o pacote não cortar em 200.
+- A classe sem forma de sinal `+` que passe fica sem PNG, com aviso no
+  console. A `nuvem_classe_<k>.png` de uma rodada anterior cuja classe ficou
+  sem nuvem é apagada, com aviso da contagem.
+
+O labiia_lex 1.20.1 usa o valor absoluto do qui-quadrado e põe na nuvem da
+classe também as formas de sinal `-`, que a classe evita. Aqui elas ficam
+fora. O 1.20.1 desenha pelo R (`ggwordcloud` ou `wordcloud2`), com forma e
+paleta escolhidas na interface. Aqui o desenho é o do pacote Python
+`wordcloud`, o mesmo da nuvem global.
+
+### Saídas
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `extras/nuvem_classe_<k>.png` | A nuvem da classe k, 1100 x 750 pixels, uma por classe com forma. |
+| `extras/nuvem_classes.csv` | `classe;forma;tamanho`, as formas que alimentam cada nuvem, por classe em ordem crescente e na ordem da seleção. O `qui2` vai com seis casas e a frequência como inteiro. |
+| `extras/manifesto_extras_nuvem_classes.json` | Manifesto da chamada, com `top` e `tamanho`. |
+
+O CSV tem `;`, UTF-8, LF e aspas só quando preciso, e traz só formas e
+números, sem texto do corpus. Ele lista o que a nuvem recebe: uma forma que
+não cabe na figura pode faltar no desenho. O console mostra os caminhos e o
+número de formas de cada classe, nunca uma forma, e avisa que as nuvens e o
+CSV trazem formas do corpus, que podem trazer nome próprio que escapou da
+anonimização. Sem o `chd/characteristic_terms.csv`, com coluna faltando ou
+célula não numérica nele, sem classe maior que 0 (a CHD não dividiu o
+corpus), sem nenhuma classe com forma que passe, com a mesma forma duas
+vezes numa classe (igual ou depois da NFC), com tamanho não finito ou não
+maior que 0, ou com a pasta `extras` ou o caminho de uma saída ocupado por
+outro tipo de arquivo, a entrada para com "ERRO: ..." e código 2, antes de
+gravar e sem criar a pasta `extras/`. A mensagem não traz forma. `--top 0` e
+`--tamanho` fora de `qui2` e `frequencia` param no `argparse`. O padrão
+`--top 100` vale só nesta entrada, e `tamanho` só entra no manifesto dela.
+
+Na mesma instalação, duas rodadas gravam os mesmos bytes, PNG inclusive, e
+a ordem das linhas e a forma Unicode do perfil não mudam as saídas. Os bytes
+da PNG dependem da versão do `wordcloud` (1.9.6 testada), do Pillow e da
+fonte, e por isso os testes conferem o CSV, a existência e a dimensão de
+cada PNG e os parâmetros entregues ao `WordCloud`, sem comparar a imagem
+entre versões. A nuvem é figura de apoio: o tamanho da forma não é medida
+para comparar classes, e a leitura da classe parte do perfil completo no
+`characteristic_terms.csv`. Testes em `tests/test_nuvem_classes.py` e
+`tests/test_run_extras.py`.
+
 ## Distância de Labbé entre grupos
 
 ```bash
@@ -2654,7 +2738,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, `mapa_topicos` e `mapa_tematico`. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, `mapa_topicos`, `mapa_tematico` e `nuvem_classes`. |
 | `kwic/manifesto_kwic_<termo>_<modo>.json` | Um por termo e modo do `run_kwic.py`, com o termo em NFC, como no nome do CSV. No modo regex, `kwic/manifesto_kwic_<stem>_regex_<hash>.json`, com a expressão no campo `parametros`. |
 
 O manifesto de uma etapa só é gravado quando a etapa termina com código 0. Se o
@@ -2688,8 +2772,9 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
   (LDA, n-gramas, árvore de palavras, YAKE, candidatos a expressão, conceitos,
   keyness, KWIC, sentimento e mapa entre tópicos com a LDA por UCE), `fonte`
   é `em uso`. Nas etapas que só leem a matriz da preparação (CHD, AFC,
-  similitude, Labbé, emoções, saturação, nuvem, mapa de calor, PPMI, mapa
-  temático e mapa entre tópicos com a LDA por UCI), o campo copia
+  similitude, Labbé, emoções, saturação, nuvem, nuvem por classe, mapa de
+  calor, PPMI, mapa temático e mapa entre tópicos com a LDA por UCI), o
+  campo copia
   o que o `manifesto_prepare.json` registrou e `fonte` é `preparação`, porque
   essas etapas não usam o dicionário que está no disco agora.
 - `configuracao`: nome, tamanho e SHA-256 dos arquivos de stopwords, sinônimos
