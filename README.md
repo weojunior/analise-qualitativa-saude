@@ -991,8 +991,8 @@ padrão: "NA", "N/A", "n/a", "null", "NULL", "None", "nan", "NaN", "#N/A",
 isso, uma modalidade escrita desse jeito no `metadata.csv`, como "NA" de "não
 se aplica", fica fora das especificidades e da AFC da variável, e o console a
 conta entre as UCEs sem valor. Para manter a modalidade, escreva-a de outro
-jeito no `metadata.csv` (por exemplo `nao_se_aplica`). Mudar essa leitura é
-decisão pendente do Dr. Wilson.
+jeito no `metadata.csv` (por exemplo `nao_se_aplica`). Manter essa leitura foi
+decidido pelo Dr. Wilson em 17/12/2026.
 
 A UCE sem valor fica fora das especificidades e da AFC por variável daquela
 variável, e só delas. Não se cria uma modalidade "sem valor". A tabela forma x
@@ -1010,10 +1010,10 @@ com uma modalidade só é pulada nas especificidades (que pedem 2) e na AFC por
 variável (que pede 3), também com o motivo no json. A frase "A variável fica
 só nas especificidades" sai só quando as especificidades rodaram.
 
-Esta é a versão conservadora da regra (RN-04 e RN-05), marcada para revisão do
-Dr. Wilson. Antes dela, no pandas 3, a etapa parava com `TypeError`. No pandas
-2, a UCE sem valor formava a modalidade "nan", com especificidades e AFC de um
-grupo que não existe no estudo.
+A regra (RN-04 e RN-05) foi decidida pelo Dr. Wilson em 17/12/2026. Antes
+dela, no pandas 3, a etapa parava com `TypeError`. No pandas 2, a UCE sem valor
+formava a modalidade "nan", com especificidades e AFC de um grupo que não
+existe no estudo.
 
 ## Índices de associação da similitude (Parte 4)
 
