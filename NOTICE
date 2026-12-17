@@ -175,5 +175,17 @@ expressões do estudo fundidas, a normalização da expressão, a recusa da
 expressão que casa com a cadeia vazia, o casamento uma vez por forma
 distinta, o nome do arquivo com hash e o console sem contexto são próprios.
 
+Nuvem por classe
+O labiialex_pipeline/nuvem_classes.py e o run_extras.py --what nuvem_classes
+reescrevem a ideia da nuvem de palavras do perfil de cada classe da CHD, do
+ClusterCloud de textwordcloud.py do IRaMuTeQ 0.8a7 (linhas 102 a 132,
+Pierre Ratinaud, GNU GPL), com o tamanho pelo qui-quadrado ou pela
+frequência, e de src/analysis/wordcloud.py do labiia_lex 1.20.1 (linhas 462
+a 575, Prof. Rafael Cardoso Sampaio e equipe, GNU GPL v3), com 100 formas
+por classe. O código não é copiado: só as formas de sinal + (o 1.20.1 usa o
+valor absoluto do qui-quadrado), o filtro do rótulo, a ordem e o empate, o
+desenho pelo pacote Python wordcloud com os parâmetros da nuvem global, o
+fundo na cor da classe e o formato das saídas são próprios.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

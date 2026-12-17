@@ -429,6 +429,22 @@ medianas dos temas do próprio corpus, e o agrupamento muda com a
 interpretar. Revise os rótulos antes de publicar a figura, porque podem
 trazer nome próprio. Detalhes no README, seção "Mapa temático (Parte 9)".
 
+A nuvem por classe também fica fora do comando único. Ela desenha uma nuvem
+de palavras para cada classe da CHD, só com as formas que a classe usa mais
+do que o esperado (sinal `+` no perfil), e lê só as saídas da CHD:
+
+```
+$PY run_extras.py    --prepared output/ESTUDO --what nuvem_classes
+```
+
+Saem uma figura por classe, `extras/nuvem_classe_<k>.png`, no fundo da cor
+da classe, e o `extras/nuvem_classes.csv`, com as formas e o tamanho de cada
+uma. Entram até 100 formas por classe (`--top 100`), com o tamanho pelo
+qui-quadrado. Para o tamanho pela frequência na classe, use `--tamanho
+frequencia`. A nuvem é figura de apoio: interprete a classe pelo perfil
+completo e revise as formas antes de publicar, porque podem trazer nome
+próprio. Detalhes no README, seção "Nuvem por classe (Parte 9)".
+
 ## Passo 4. Escolher o número de classes da CHD
 
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância

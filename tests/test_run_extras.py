@@ -1,5 +1,5 @@
 # Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32, RN-33,
-# RN-34, RN-35, RN-36
+# RN-34, RN-35, RN-36, RN-38
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -4876,3 +4876,599 @@ def test_parametros_do_manifesto_of_other_extras_skip_mapa_tematico_options(
 
     # Assert
     assert not {"max_arestas", "resolucao"} & set(parametros)
+
+
+# ------------------------------------------------------- nuvem por classe
+
+#: Saídas fixas da nuvem por classe, na pasta ``extras``.
+CSV_DA_NUVEM = "nuvem_classes.csv"
+#: Marca que substitui as formas do perfil nos testes de vazamento.
+MARCA_DA_NUVEM = "zzformadanuvem"
+#: Assinatura de todo arquivo PNG.
+ASSINATURA_PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def _caminho_do_perfil(preparada: Path) -> Path:
+    return preparada / "chd" / "characteristic_terms.csv"
+
+
+def _ler_perfil(preparada: Path) -> list[list[str]]:
+    with _caminho_do_perfil(preparada).open(encoding="utf-8", newline="") as f:
+        return list(csv.reader(f, delimiter=";"))
+
+
+def _regravar_perfil(preparada: Path, linhas: list[list[str]]) -> None:
+    with _caminho_do_perfil(preparada).open("w", encoding="utf-8", newline="") as f:
+        csv.writer(f, delimiter=";", lineterminator="\n").writerows(linhas)
+
+
+def _manifesto_da_nuvem(preparada: Path) -> Path:
+    return preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "nuvem_classes")
+
+
+def _esperado_da_nuvem(
+    preparada: Path, top: int = 100, tamanho: str = "qui2",
+) -> tuple[str, dict[int, list[str]]]:
+    """CSV das funções puras sobre o perfil, lido aqui por conta própria."""
+    from labiialex_pipeline import nuvem_classes
+    from labiialex_pipeline.reinert import CharacteristicTerm
+
+    cabecalho, *linhas = _ler_perfil(preparada)
+    col = {nome: k for k, nome in enumerate(cabecalho)}
+    perfis: dict[int, list[CharacteristicTerm]] = {}
+    for linha in linhas:
+        perfis.setdefault(int(linha[col["classe"]]), []).append(CharacteristicTerm(
+            form=linha[col["forma"]], chi2=float(linha[col["qui2"]]),
+            sign=linha[col["sinal"]], n_in_class=int(linha[col["n_classe"]]),
+            n_total=int(linha[col["n_total"]])))
+    nuvens = nuvem_classes.montar_nuvens(perfis, top, tamanho)
+    return (nuvem_classes.texto_do_csv(nuvens, tamanho),
+            {c: [p.forma for p in palavras] for c, palavras in nuvens.items()})
+
+
+def _dimensao_png(caminho: Path) -> tuple[int, int]:
+    """Largura e altura gravadas no cabeçalho IHDR do PNG."""
+    dados = caminho.read_bytes()
+    return (int.from_bytes(dados[16:20], "big"), int.from_bytes(dados[20:24], "big"))
+
+
+def _bytes_da_nuvem(preparada: Path) -> dict[str, bytes]:
+    """Bytes do CSV e das PNG da nuvem por classe."""
+    return {p.name: p.read_bytes()
+            for p in sorted((preparada / "extras").iterdir())
+            if p.name == CSV_DA_NUVEM or p.name.startswith("nuvem_classe_")}
+
+
+def _nada_da_nuvem_gravado(preparada: Path) -> bool:
+    """Sem a pasta ``extras`` e sem saída nem manifesto da nuvem por classe."""
+    return (not (preparada / "extras").exists()
+            and not list(preparada.rglob("*nuvem_classe*")))
+
+
+def test_main_nuvem_classes_writes_csv_of_pure_functions_pngs_and_manifest(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-38 CSV das funções puras e uma PNG por classe, sem reler o dicionário."""
+    # Arrange: reler o corpus ou o dicionário quebra o teste
+    def _nao_carregar(prepared: Path) -> None:
+        raise AssertionError("a nuvem por classe não relê o corpus nem o dicionário")
+
+    monkeypatch.setattr(run_extras, "_load", _nao_carregar)
+    texto, formas = _esperado_da_nuvem(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    extras_dir = preparada / "extras"
+    dados = json.loads(_manifesto_da_nuvem(preparada).read_text(encoding="utf-8"))
+    pngs = [f"nuvem_classe_{c}.png" for c in formas]
+    assert code == 0
+    assert len(formas) == 3 and all(formas.values())
+    assert (extras_dir / CSV_DA_NUVEM).read_text(encoding="utf-8") == texto
+    assert sorted(p.name for p in extras_dir.iterdir()) == sorted([
+        "manifesto_extras_nuvem_classes.json", CSV_DA_NUVEM, *pngs])
+    for nome in pngs:
+        assert (extras_dir / nome).read_bytes().startswith(ASSINATURA_PNG)
+        assert _dimensao_png(extras_dir / nome) == (1100, 750)
+    assert "nuvem_classes" not in run_extras.LEEM_O_DICIONARIO
+    assert (dados["parametros"]["top"], dados["parametros"]["tamanho"]) == (
+        100, "qui2")
+    assert not {"min_freq", "frases", "alpha", "max_arestas"} & set(
+        dados["parametros"])
+    assert dados["dicionario"]["fonte"] == run_extras.manifesto.FONTE_PREPARACAO
+
+
+def test_main_nuvem_classes_applies_top_and_tamanho_frequencia(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-38 O --top e o --tamanho chegam às funções puras e ao manifesto."""
+    # Arrange
+    texto, formas = _esperado_da_nuvem(preparada, 5, "frequencia")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes", "--top", "5", "--tamanho", "frequencia")
+
+    # Assert
+    dados = json.loads(_manifesto_da_nuvem(preparada).read_text(encoding="utf-8"))
+    assert code == 0
+    assert (preparada / "extras" / CSV_DA_NUVEM).read_text(encoding="utf-8") == texto
+    assert texto != _esperado_da_nuvem(preparada, 5, "qui2")[0]
+    assert all(len(lista) == 5 for lista in formas.values())
+    assert (dados["parametros"]["top"], dados["parametros"]["tamanho"]) == (
+        5, "frequencia")
+
+
+def test_main_nuvem_classes_repeats_same_bytes(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-01 Duas rodadas gravam os mesmos bytes, PNG inclusive."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "nuvem_classes")
+    antes = _bytes_da_nuvem(preparada)
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "nuvem_classes")
+
+    # Assert
+    assert len(antes) == 4
+    assert _bytes_da_nuvem(preparada) == antes
+
+
+@pytest.mark.parametrize("mudar", ["embaralhar", "nfd"])
+def test_main_nuvem_classes_row_order_and_nfd_give_the_same_bytes(
+    preparada: Path, rodar: Callable[..., int], mudar: str,
+) -> None:
+    """RNF-01 A ordem das linhas e a forma Unicode do perfil não mudam a saída."""
+    # Arrange
+    rodar(run_extras, "--prepared", str(preparada), "--what", "nuvem_classes")
+    antes = _bytes_da_nuvem(preparada)
+    cabecalho, *linhas = _ler_perfil(preparada)
+    original = [list(linha) for linha in linhas]
+    if mudar == "embaralhar":
+        Random(7).shuffle(linhas)
+    else:
+        linhas = [[unicodedata.normalize("NFD", c) for c in linha]
+                  for linha in linhas]
+    _regravar_perfil(preparada, [cabecalho, *linhas])
+
+    # Act
+    rodar(run_extras, "--prepared", str(preparada), "--what", "nuvem_classes")
+
+    # Assert
+    assert _ler_perfil(preparada)[1:] != original
+    assert _bytes_da_nuvem(preparada) == antes
+
+
+def test_main_nuvem_classes_uses_size_and_seed_of_the_global_cloud(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-38 A nuvem da classe usa o tamanho e a semente do do_wordcloud."""
+    # Arrange: um wordcloud falso que guarda o que recebe
+    from labiialex_pipeline import nuvem_classes
+
+    chamadas: list[dict[str, object]] = []
+    fake = types.ModuleType("wordcloud")
+
+    class WordCloud:
+        def __init__(self, **kwargs: object) -> None:
+            self.registro = dict(kwargs)
+            chamadas.append(self.registro)
+
+        def generate_from_frequencies(self, frequencies: dict) -> WordCloud:
+            self.registro["frequencias"] = list(frequencies.items())
+            return self
+
+        def to_file(self, filename: str) -> None:
+            Path(filename).write_bytes(ASSINATURA_PNG)
+
+    fake.WordCloud = WordCloud
+    monkeypatch.setitem(sys.modules, "wordcloud", fake)
+    (preparada / "extras").mkdir()
+    run_extras.do_wordcloud(preparada, preparada / "extras")
+    _, formas = _esperado_da_nuvem(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    global_, *das_classes = chamadas
+    assert code == 0
+    assert len(das_classes) == len(formas)
+    for classe, registro in zip(formas, das_classes):
+        assert {chave: registro[chave] for chave in
+                ("width", "height", "random_state")} == {
+            chave: global_[chave] for chave in ("width", "height", "random_state")}
+        assert registro["background_color"] == nuvem_classes.cor_da_classe(classe)
+        assert registro["color_func"]("x", 10, (0, 0), None, None) == "#000000"
+        assert registro["max_words"] == len(formas[classe])
+        assert [f for f, _ in registro["frequencias"]] == formas[classe]
+
+
+def _marcar_formas_do_perfil(preparada: Path) -> None:
+    """Troca cada forma do perfil por uma marca, mantendo o resto."""
+    cabecalho, *linhas = _ler_perfil(preparada)
+    k = cabecalho.index("forma")
+    for numero, linha in enumerate(linhas, start=1):
+        linha[k] = f"{MARCA_DA_NUVEM}{numero:04d}"
+    _regravar_perfil(preparada, [cabecalho, *linhas])
+
+
+def test_main_nuvem_classes_console_shows_counts_but_no_form(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-38 O console mostra caminhos e contagens, nunca uma forma."""
+    # Arrange
+    _marcar_formas_do_perfil(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    saida = capsys.readouterr()
+    console = saida.out + saida.err
+    assert code == 0
+    assert MARCA_DA_NUVEM in (preparada / "extras" / CSV_DA_NUVEM).read_text(
+        encoding="utf-8")
+    assert MARCA_DA_NUVEM not in console
+    assert "classe 1: " in console and CSV_DA_NUVEM in console
+    assert any(linha.startswith(">>> AVISO") and "nome próprio" in linha
+               for linha in saida.out.splitlines())
+
+
+def test_main_nuvem_classes_class_without_positive_form_warns_and_drops_old_png(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-38 Classe sem forma + fica sem PNG, e a PNG antiga dela sai."""
+    # Arrange
+    cabecalho, *linhas = _ler_perfil(preparada)
+    col_classe, col_sinal = cabecalho.index("classe"), cabecalho.index("sinal")
+    for linha in linhas:
+        if linha[col_classe] == "2":
+            linha[col_sinal] = "-"
+    _regravar_perfil(preparada, [cabecalho, *linhas])
+    extras_dir = preparada / "extras"
+    extras_dir.mkdir()
+    ficam = ("nuvem_classe_x.png", "nuvem_classe_0.png", "nuvem_classe_007.png",
+             "nuvem_classe_9.png.bak", "minha_nuvem_classe_9.png")
+    for nome in ("nuvem_classe_2.png", "nuvem_classe_9.png", *ficam):
+        (extras_dir / nome).write_bytes(b"antiga")
+    (extras_dir / "nuvem_classe_8.png").mkdir()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    saida = capsys.readouterr().out
+    texto = (extras_dir / CSV_DA_NUVEM).read_text(encoding="utf-8")
+    assert code == 0
+    assert texto == _esperado_da_nuvem(preparada)[0]
+    assert not [linha for linha in texto.splitlines() if linha.startswith("2;")]
+    assert sorted(p.name for p in extras_dir.iterdir()) == sorted([
+        "manifesto_extras_nuvem_classes.json", CSV_DA_NUVEM, "nuvem_classe_1.png",
+        "nuvem_classe_3.png", "nuvem_classe_8.png", *ficam])
+    assert (extras_dir / "nuvem_classe_8.png").is_dir()
+    assert any(linha.startswith(">>> AVISO: classe 2 sem forma")
+               for linha in saida.splitlines())
+    assert any(linha.startswith(">>> AVISO") and "2 nuvens" in linha
+               for linha in saida.splitlines())
+
+
+def _so_cabecalho_no_perfil(preparada: Path) -> None:
+    _regravar_perfil(preparada, _ler_perfil(preparada)[:1])
+
+
+def _so_classe_zero(preparada: Path) -> None:
+    cabecalho, *linhas = _ler_perfil(preparada)
+    k = cabecalho.index("classe")
+    _regravar_perfil(preparada, [cabecalho, *[[*linha[:k], "0", *linha[k + 1:]]
+                                              for linha in linhas]])
+
+
+def _reescrever_classes_da_chd(preparada: Path, classe: str) -> None:
+    caminho = preparada / "chd" / "chd_classes.csv"
+    with caminho.open(encoding="utf-8", newline="") as f:
+        cabecalho, *linhas = list(csv.reader(f, delimiter=";"))
+    k = cabecalho.index("classe_py")
+    for linha in linhas:
+        linha[k] = classe
+    with caminho.open("w", encoding="utf-8", newline="") as f:
+        csv.writer(f, delimiter=";", lineterminator="\n").writerows(
+            [cabecalho, *linhas])
+
+
+def _chd_sem_classe(preparada: Path) -> None:
+    _reescrever_classes_da_chd(preparada, "0")
+
+
+def _classe_do_perfil_fora_da_chd(preparada: Path) -> None:
+    cabecalho, *linhas = _ler_perfil(preparada)
+    linhas[0][cabecalho.index("classe")] = "9"
+    _regravar_perfil(preparada, [cabecalho, *linhas])
+
+
+def _todo_sinal_negativo(preparada: Path) -> None:
+    cabecalho, *linhas = _ler_perfil(preparada)
+    k = cabecalho.index("sinal")
+    _regravar_perfil(preparada, [cabecalho, *[[*linha[:k], "-", *linha[k + 1:]]
+                                              for linha in linhas]])
+
+
+def _trocar_primeira_celula(coluna: str, valor: str) -> Callable[[Path], None]:
+    def _trocar(preparada: Path) -> None:
+        cabecalho, *linhas = _ler_perfil(preparada)
+        k = cabecalho.index(coluna)
+        sinal = cabecalho.index("sinal")
+        alvo = next(linha for linha in linhas if linha[sinal] == "+")
+        alvo[k] = valor
+        _regravar_perfil(preparada, [cabecalho, *linhas])
+    return _trocar
+
+
+def _tirar_coluna_qui2(preparada: Path) -> None:
+    cabecalho, *linhas = _ler_perfil(preparada)
+    k = cabecalho.index("qui2")
+    _regravar_perfil(preparada, [linha[:k] + linha[k + 1:]
+                                 for linha in [cabecalho, *linhas]])
+
+
+def _forma_repetida_na_nfc(preparada: Path) -> None:
+    cabecalho, *linhas = _ler_perfil(preparada)
+    forma = f"{MARCA_DA_NUVEM}ç"
+    k = cabecalho.index("forma")
+    primeira, segunda = [linha for linha in linhas
+                         if linha[cabecalho.index("classe")] == "1"][:2]
+    primeira[k] = forma
+    segunda[k] = unicodedata.normalize("NFD", forma)
+    _regravar_perfil(preparada, [cabecalho, *linhas])
+
+
+@pytest.mark.parametrize(("estragar", "trecho"), [
+    (lambda p: _caminho_do_perfil(p).unlink(), "requer a Parte 2"),
+    (lambda p: shutil.rmtree(p / "chd"), "requer a Parte 2"),
+    (_so_cabecalho_no_perfil, "nenhuma das 3 classes"),
+    (_so_classe_zero, "nenhuma das 3 classes"),
+    (_chd_sem_classe, "não tem classe maior que 0"),
+    (lambda p: (p / "chd" / "chd_classes.csv").unlink(), "requer a Parte 2"),
+    (_classe_do_perfil_fora_da_chd, "classe 9"),
+    (_todo_sinal_negativo, "nenhuma das 3 classes"),
+    (_tirar_coluna_qui2, "falta a coluna qui2"),
+    (_trocar_primeira_celula("qui2", "abc"), "não numérico na coluna qui2"),
+    (_trocar_primeira_celula("qui2", "nan"), "não finito"),
+    (_trocar_primeira_celula("classe", "x"), "não numérico na coluna classe"),
+    (_forma_repetida_na_nfc, "mais de uma linha"),
+], ids=["sem_perfil", "sem_chd", "perfil_vazio", "so_classe_zero",
+        "chd_sem_classe", "sem_chd_classes", "classe_fora_da_chd",
+        "sem_forma_positiva", "sem_coluna", "qui2_texto", "qui2_nan",
+        "classe_texto", "repetida_na_nfc"])
+def test_main_nuvem_classes_degenerate_input_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+    estragar: Callable[[Path], None], trecho: str,
+) -> None:
+    """RNF-08 RN-38 ERRO e código 2, sem traceback, sem forma e sem gravar."""
+    # Arrange
+    _marcar_formas_do_perfil(preparada)
+    estragar(preparada)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert trecho in erro
+    assert "Traceback" not in erro
+    assert MARCA_DA_NUVEM not in unicodedata.normalize("NFC", erro)
+    assert _nada_da_nuvem_gravado(preparada)
+
+
+@pytest.mark.parametrize("opcoes", [
+    ("--top", "0"), ("--top", "-1"), ("--top", "x"), ("--tamanho", "chi2"),
+])
+def test_main_nuvem_classes_invalid_argument_stops_at_argparse(
+    preparada: Path, rodar: Callable[..., int], opcoes: tuple[str, ...],
+) -> None:
+    # Act
+    with pytest.raises(SystemExit) as saida:
+        rodar(run_extras, "--prepared", str(preparada), "--what",
+              "nuvem_classes", *opcoes)
+
+    # Assert
+    assert saida.value.code == 2
+    assert _nada_da_nuvem_gravado(preparada)
+
+
+@pytest.mark.parametrize("ocupado", [CSV_DA_NUVEM, "nuvem_classe_1.png"])
+def test_main_nuvem_classes_output_path_that_is_a_dir_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], ocupado: str,
+) -> None:
+    # Arrange
+    (preparada / "extras" / ocupado).mkdir(parents=True)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert sorted(p.name for p in (preparada / "extras").iterdir()) == [ocupado]
+
+
+def test_main_nuvem_classes_extras_that_is_a_file_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "extras").write_text("", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert (preparada / "extras").is_file()
+
+
+def test_main_wordcloud_keeps_top_30_without_tamanho(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-38 O padrão 100 do --top e o --tamanho valem só na nuvem por classe."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "wordcloud")
+
+    # Assert
+    dados = json.loads((preparada / run_extras.manifesto.caminho_relativo_manifesto(
+        "extras", "wordcloud")).read_text(encoding="utf-8"))
+    assert code == 0
+    assert dados["parametros"]["top"] == 30
+    assert "tamanho" not in dados["parametros"]
+
+
+def test_parametros_do_manifesto_of_nuvem_classes_keep_tamanho() -> None:
+    # Arrange
+    args = _args_de_todas_as_opcoes("nuvem_classes", 100)
+    args.tamanho = "qui2"
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert set(parametros) == {"prepared", "what", "n", "query", "direction",
+                               "depth", "top", "tamanho"}
+
+
+@pytest.mark.parametrize(
+    "what", ["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
+             "corpus_colorido", "associacoes", "resumo", "conceitos",
+             "ngram_net", "expressoes", "keyness", "ppmi", "mapa_topicos",
+             "mapa_tematico"])
+def test_parametros_do_manifesto_of_other_extras_skip_tamanho(what: str) -> None:
+    # Arrange
+    args = _args_de_todas_as_opcoes(what)
+    args.tamanho = "qui2"
+
+    # Act
+    parametros = run_extras._parametros_do_manifesto(args)
+
+    # Assert
+    assert "tamanho" not in parametros
+
+
+def test_main_nuvem_classes_class_without_profile_line_warns_and_drops_old_png(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-38 Classe da CHD sem linha no perfil dá aviso próprio e fica sem PNG."""
+    # Arrange
+    cabecalho, *linhas = _ler_perfil(preparada)
+    k = cabecalho.index("classe")
+    _regravar_perfil(preparada, [cabecalho, *[l for l in linhas if l[k] != "2"]])
+    extras_dir = preparada / "extras"
+    extras_dir.mkdir()
+    (extras_dir / "nuvem_classe_2.png").write_bytes(b"antiga")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert not (extras_dir / "nuvem_classe_2.png").exists()
+    assert (extras_dir / "nuvem_classe_1.png").is_file()
+    assert (extras_dir / "nuvem_classe_3.png").is_file()
+    assert any(linha.startswith(">>> AVISO: classe 2 sem forma")
+               for linha in saida.splitlines())
+
+
+def _wordcloud_sem_espaco(
+    monkeypatch: pytest.MonkeyPatch, classe_que_falha: int,
+) -> None:
+    """WordCloud falso que levanta ValueError na n-ésima nuvem, como o real."""
+    fake = types.ModuleType("wordcloud")
+    contagem = [0]
+
+    class WordCloud:
+        def __init__(self, **kwargs: object) -> None:
+            pass
+
+        def generate_from_frequencies(self, frequencies: dict) -> WordCloud:
+            contagem[0] += 1
+            if contagem[0] == classe_que_falha:
+                raise ValueError(f"Couldn't find space to draw {list(frequencies)}")
+            return self
+
+        def to_file(self, filename: str) -> None:
+            Path(filename).write_bytes(ASSINATURA_PNG)
+
+    fake.WordCloud = WordCloud
+    monkeypatch.setitem(sys.modules, "wordcloud", fake)
+
+
+@pytest.mark.parametrize("classe_que_falha", [1, 3])
+def test_main_nuvem_classes_wordcloud_error_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], classe_que_falha: int,
+) -> None:
+    """RNF-08 RN-38 Erro do WordCloud vira ERRO e código 2, sem gravar nada."""
+    # Arrange
+    _marcar_formas_do_perfil(preparada)
+    _wordcloud_sem_espaco(monkeypatch, classe_que_falha)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert f"classe {classe_que_falha}" in erro
+    assert "Traceback" not in erro and MARCA_DA_NUVEM not in erro
+    assert _nada_da_nuvem_gravado(preparada)
+
+
+def test_main_nuvem_classes_real_wordcloud_without_space_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-38 Formas que não cabem na figura param o wordcloud real sem gravar."""
+    # Arrange: duas formas de 1500 letras na classe 1, como na revisão
+    cabecalho, *linhas = _ler_perfil(preparada)
+    col = {nome: k for k, nome in enumerate(cabecalho)}
+    longas = []
+    for letra in "ab":
+        linha = [""] * len(cabecalho)
+        linha[col["classe"]], linha[col["forma"]] = "1", letra * 1500
+        linha[col["qui2"]], linha[col["sinal"]] = "999.0", "+"
+        linha[col["n_classe"]], linha[col["n_total"]] = "5", "5"
+        longas.append(linha)
+    _regravar_perfil(preparada, [cabecalho, *[l for l in linhas
+                                              if l[col["classe"]] != "1"],
+                                 *longas])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ") and "classe 1" in erro
+    assert "Traceback" not in erro and "a" * 50 not in erro
+    assert _nada_da_nuvem_gravado(preparada)

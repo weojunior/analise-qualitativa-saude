@@ -30,6 +30,8 @@ Uso:
                                                 (requer a Parte 5a, fora do run_all)
     python run_extras.py --prepared OUT_DIR --what mapa_tematico --top 120 \
         --min-cooc 2 --max-arestas 400 --resolucao 0.5   (fora do run_all)
+    python run_extras.py --prepared OUT_DIR --what nuvem_classes --top 100 \
+        --tamanho qui2                          (requer a Parte 2, fora do run_all)
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import sys
 import unicodedata
 from collections import Counter
@@ -67,6 +70,7 @@ from labiialex_pipeline import (  # noqa: E402
     manifesto,
     mapa_tematico,
     ngramas_rede,
+    nuvem_classes,
     ppmi,
     resumo,
 )
@@ -103,6 +107,18 @@ LEEM_O_DICIONARIO = (
 HEATMAP_MIN_COLUMNS = 2
 #: Semente da nuvem: fixa a posição e a cor das palavras, e a imagem se repete.
 WORDCLOUD_RANDOM_STATE = 0
+#: Largura e altura, em pixels, da nuvem de cada classe: as da nuvem global
+#: (``do_wordcloud``), conferidas em teste.
+LARGURA_DA_NUVEM = 1100
+ALTURA_DA_NUVEM = 750
+#: Cor das formas na nuvem de cada classe. O fundo é a cor da classe, que
+#: tem contraste de pelo menos 4,5:1 contra o preto (``corpus_colorido``).
+COR_DAS_FORMAS_DA_NUVEM = "#000000"
+#: Saídas da nuvem por classe, na pasta ``extras``.
+ARQUIVO_DA_NUVEM_POR_CLASSE = "nuvem_classes.csv"
+FIGURA_DA_NUVEM_DA_CLASSE = "nuvem_classe_{classe}.png"
+#: Nome da figura de uma classe, para achar as de uma rodada anterior.
+PADRAO_DA_FIGURA_DA_NUVEM = re.compile(r"nuvem_classe_([1-9][0-9]*)\.png")
 #: Opções que só a rede de n-gramas usa. Ficam fora do manifesto dos outros
 #: subcomandos, para o manifesto do run_all seguir igual ao de antes do B3-5.
 OPCOES_DA_REDE_NGRAMAS = ("indice", "min_freq")
@@ -125,6 +141,8 @@ OPCOES_DO_PPMI = ("alpha", "min_cooc")
 OPCOES_DO_MAPA = ("frases",)
 #: Opções que só o mapa temático usa. O ``min_cooc`` é o mesmo do PPMI.
 OPCOES_DO_MAPA_TEMATICO = ("min_cooc", "max_arestas", "resolucao")
+#: Opções que só a nuvem por classe usa.
+OPCOES_DA_NUVEM_POR_CLASSE = ("tamanho",)
 #: Opções próprias de cada subcomando. As que aparecem aqui ficam fora do
 #: manifesto dos subcomandos que não as listam.
 OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
@@ -137,9 +155,10 @@ OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
     "ppmi": OPCOES_DO_PPMI,
     "mapa_topicos": OPCOES_DO_MAPA,
     "mapa_tematico": OPCOES_DO_MAPA_TEMATICO,
+    "nuvem_classes": OPCOES_DA_NUVEM_POR_CLASSE,
 }
-#: Padrão do ``--top`` em todos os subcomandos menos o keyness, o PPMI e o
-#: mapa temático.
+#: Padrão do ``--top`` em todos os subcomandos menos o keyness, o PPMI, o
+#: mapa temático e a nuvem por classe.
 TOP_PADRAO = 30
 #: Índice padrão da rede de n-gramas: a contagem, que vale para n = 2 e 3.
 INDICE_PADRAO_DA_REDE = "frequencia"
@@ -888,19 +907,51 @@ def _ler_insumos_do_resumo(
         classe = classes.get(linha["uce_id"], 0)
         if classe > 0:
             uces[classe].append((linha["uce_id"], linha["texto"]))
-    caracteristicos: dict[int, list[CharacteristicTerm]] = {}
-    caminho_termos = chd / ARQUIVO_DOS_TERMOS
-    for linha in _ler_tabela(caminho_termos, COLUNAS_DOS_TERMOS):
-        caracteristicos.setdefault(
-            int(_numero(linha, "classe", caminho_termos)), []).append(
-            CharacteristicTerm(
-                form=linha["forma"],
-                chi2=float(_numero(linha, "qui2", caminho_termos, float)),
-                sign=linha["sinal"],
-                n_in_class=int(_numero(linha, "n_classe", caminho_termos)),
-                n_total=int(_numero(linha, "n_total", caminho_termos))))
+    caracteristicos = _ler_perfis_da_chd(chd / ARQUIVO_DOS_TERMOS)
     termos = {c: resumo.termos_do_tema(caracteristicos.get(c, [])) for c in uces}
     return uces, termos
+
+
+def _ler_classes_da_chd(caminho: Path) -> set[int]:
+    """Classes da CHD na coluna ``classe_py`` do ``chd/chd_classes.csv``.
+
+    Args:
+        caminho: o ``chd_classes.csv``.
+
+    Returns:
+        As classes que aparecem, a 0 inclusive.
+
+    Raises:
+        CorpusImportError: coluna faltando ou célula não numérica.
+    """
+    return {int(_numero(linha, COLUNA_DA_CLASSE, caminho))
+            for linha in _ler_tabela(caminho, (COLUNA_DA_CLASSE,))}
+
+
+def _ler_perfis_da_chd(caminho: Path) -> dict[int, list[CharacteristicTerm]]:
+    """Lê o perfil de cada classe do ``chd/characteristic_terms.csv``.
+
+    Args:
+        caminho: o ``characteristic_terms.csv``.
+
+    Returns:
+        As formas características de cada classe, dos dois sinais, na ordem
+        do arquivo.
+
+    Raises:
+        CorpusImportError: coluna faltando ou célula não numérica onde se
+            espera número. A mensagem dá a coluna e o arquivo.
+    """
+    perfis: dict[int, list[CharacteristicTerm]] = {}
+    for linha in _ler_tabela(caminho, COLUNAS_DOS_TERMOS):
+        perfis.setdefault(int(_numero(linha, "classe", caminho)), []).append(
+            CharacteristicTerm(
+                form=linha["forma"],
+                chi2=float(_numero(linha, "qui2", caminho, float)),
+                sign=linha["sinal"],
+                n_in_class=int(_numero(linha, "n_classe", caminho)),
+                n_total=int(_numero(linha, "n_total", caminho))))
+    return perfis
 
 
 def do_resumo(prepared: Path, out_dir: Path, n_frases: int) -> None:
@@ -1865,6 +1916,155 @@ def do_mapa_tematico(
           "de publicar.")
 
 
+def _figuras_da_nuvem(
+    out_dir: Path, nuvens: dict[int, list[nuvem_classes.PalavraDaNuvem]],
+) -> tuple[dict[int, Path], list[Path]]:
+    """Figuras a gravar e figuras de uma rodada anterior a apagar.
+
+    Args:
+        out_dir: pasta ``extras``.
+        nuvens: formas de cada classe.
+
+    Returns:
+        O caminho da PNG de cada classe com forma, e os arquivos
+        ``nuvem_classe_<k>.png`` que já existem e cuja classe ficou sem
+        nuvem ou não existe mais.
+    """
+    gravar = {classe: out_dir / FIGURA_DA_NUVEM_DA_CLASSE.format(classe=classe)
+              for classe, palavras in nuvens.items() if palavras}
+    antigas = []
+    if out_dir.is_dir():
+        for caminho in sorted(out_dir.iterdir()):
+            casou = PADRAO_DA_FIGURA_DA_NUVEM.fullmatch(caminho.name)
+            if casou and caminho.is_file() and int(casou.group(1)) not in gravar:
+                antigas.append(caminho)
+    return gravar, antigas
+
+
+def _conferir_saidas_da_nuvem(out_dir: Path, caminhos: list[Path]) -> None:
+    """Para quando a pasta ``extras`` ou uma saída não pode ser um arquivo.
+
+    Args:
+        out_dir: pasta ``extras``.
+        caminhos: saídas da nuvem por classe.
+
+    Raises:
+        ConfigError: ``extras`` existe e não é pasta, ou o caminho de uma
+            saída existe e não é arquivo.
+    """
+    if out_dir.exists() and not out_dir.is_dir():
+        raise ConfigError(f"{out_dir} existe e não é uma pasta; remova ou "
+                          "renomeie antes de rodar a nuvem por classe")
+    for caminho in caminhos:
+        if caminho.exists() and not caminho.is_file():
+            raise ConfigError(f"{caminho} existe e não é um arquivo; remova ou "
+                              "renomeie antes de rodar a nuvem por classe")
+
+
+def _cor_das_formas_da_nuvem(*_args: object, **_kwargs: object) -> str:
+    """Função de cor do ``wordcloud``: a mesma cor para toda forma."""
+    return COR_DAS_FORMAS_DA_NUVEM
+
+
+def _gerar_nuvem_da_classe(
+    palavras: list[nuvem_classes.PalavraDaNuvem], classe: int,
+):
+    """Monta em memória a nuvem de uma classe, sem gravar.
+
+    Mesma largura, altura e semente da nuvem global. O fundo é a cor da
+    classe e as formas são pretas. O ``max_words`` é o número de formas, para
+    o ``wordcloud`` não cortar em 200 o que o CSV lista.
+
+    Args:
+        palavras: formas da classe, já em ordem.
+        classe: número da classe.
+
+    Returns:
+        O ``WordCloud`` já com as posições, pronto para ``to_file``.
+
+    Raises:
+        ChdError: o ``wordcloud`` não acha espaço para desenhar (o
+            ``ValueError`` dele). A mensagem dá a classe, não a forma.
+    """
+    from wordcloud import WordCloud
+    try:
+        return WordCloud(
+            width=LARGURA_DA_NUVEM, height=ALTURA_DA_NUVEM,
+            background_color=nuvem_classes.cor_da_classe(classe),
+            color_func=_cor_das_formas_da_nuvem, max_words=len(palavras),
+            random_state=WORDCLOUD_RANDOM_STATE,
+        ).generate_from_frequencies(nuvem_classes.frequencias_da_nuvem(palavras))
+    except ValueError as erro:
+        # a mensagem do wordcloud pode trazer forma: não é repassada
+        raise ChdError(f"o wordcloud não conseguiu desenhar a nuvem da classe "
+                       f"{classe} ({len(palavras)} formas); reduza o --top ou "
+                       "revise as formas longas do perfil") from erro
+
+
+def do_nuvem_classes(
+    prepared: Path, out_dir: Path, top: int, tamanho: str,
+) -> None:
+    """Grava a nuvem de palavras de cada classe da CHD e o CSV dos pesos.
+
+    Lê só o ``chd/chd_classes.csv`` (as classes) e o
+    ``chd/characteristic_terms.csv`` (o perfil), sem o dicionário e sem o
+    corpus. Confere as opções, o perfil e as saídas, calcula e monta as
+    nuvens em memória antes de criar a pasta ``extras``: com erro, nada é
+    gravado. As PNG de uma rodada
+    anterior de classe que ficou sem nuvem saem. O console mostra caminhos e
+    contagens, nunca uma forma.
+
+    Args:
+        prepared: pasta preparada, com a CHD feita.
+        out_dir: pasta ``extras``.
+        top: formas de cada nuvem.
+        tamanho: ``qui2`` ou ``frequencia``.
+
+    Raises:
+        ConfigError: opção inválida ou caminho de saída ocupado.
+        ChdError: sem o perfil ou as classes da CHD, sem classe maior que
+            0, com classe do perfil fora da CHD, sem nenhuma forma que entre,
+            com forma repetida, com tamanho inválido ou sem espaço para
+            desenhar uma nuvem.
+        CorpusImportError: coluna faltando ou célula não numérica no perfil.
+    """
+    nuvem_classes.validar_opcoes(top, tamanho)
+    chd = prepared / "chd"
+    for nome in (ARQUIVO_DAS_CLASSES, ARQUIVO_DOS_TERMOS):
+        if not (chd / nome).is_file():
+            raise ChdError(f"a nuvem por classe requer a Parte 2 (run_chd.py): "
+                           f"falta {chd / nome}")
+    nuvens = nuvem_classes.montar_nuvens(
+        _ler_perfis_da_chd(chd / ARQUIVO_DOS_TERMOS), top, tamanho,
+        classes=_ler_classes_da_chd(chd / ARQUIVO_DAS_CLASSES))
+    csv_path = out_dir / ARQUIVO_DA_NUVEM_POR_CLASSE
+    figuras, antigas = _figuras_da_nuvem(out_dir, nuvens)
+    _conferir_saidas_da_nuvem(out_dir, [csv_path, *figuras.values()])
+    desenhos = {classe: _gerar_nuvem_da_classe(nuvens[classe], classe)
+                for classe in figuras}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    csv_path.write_text(nuvem_classes.texto_do_csv(
+        {c: p for c, p in nuvens.items() if p}, tamanho),
+        encoding="utf-8", newline="\n")
+    for classe, caminho in figuras.items():
+        desenhos[classe].to_file(str(caminho))
+    for caminho in antigas:
+        caminho.unlink()
+    print(f"Nuvem por classe -> {csv_path} (tamanho pelo {tamanho}, até {top} "
+          "formas por classe)")
+    for classe, caminho in figuras.items():
+        print(f"  classe {classe}: {len(nuvens[classe])} formas -> {caminho}")
+    for classe, palavras in nuvens.items():
+        if not palavras:
+            print(f">>> AVISO: classe {classe} sem forma de sinal + que entre "
+                  "na nuvem; a classe ficou sem PNG.")
+    if antigas:
+        print(f">>> AVISO: {len(antigas)} nuvens de classe de uma rodada "
+              "anterior, de classe sem nuvem nesta rodada, foram apagadas.")
+    print(">>> AVISO: as nuvens e o CSV trazem formas do corpus e podem trazer "
+          "nome próprio que escapou da anonimização. Revise antes de publicar.")
+
+
 def _variante(args: argparse.Namespace) -> str:
     """Nomeia a chamada do extras, para o manifesto não sobrescrever outro.
 
@@ -1895,7 +2095,8 @@ def main() -> int:
                    choices=["wordcloud", "ngrams", "wordtree", "heatmap", "yake",
                             "ngram_net", "corpus_colorido", "associacoes",
                             "expressoes", "resumo", "conceitos", "keyness",
-                            "ppmi", "mapa_topicos", "mapa_tematico"])
+                            "ppmi", "mapa_topicos", "mapa_tematico",
+                            "nuvem_classes"])
     p.add_argument("--n", type=positive_int, default=2, help="n para n-gramas/YAKE")
     p.add_argument("--query", default="",
                    help="palavra-chave (wordtree); de 1 a 6 termos separados "
@@ -1907,10 +2108,12 @@ def main() -> int:
                         "colocados por foco (associacoes); candidatos de "
                         "cada tamanho (expressoes); formas de cada lado no "
                         "console (keyness); pares gravados (ppmi); formas do "
-                        "grafo (mapa_tematico). Padrão "
+                        "grafo (mapa_tematico); formas de cada nuvem "
+                        "(nuvem_classes). Padrão "
                         f"{TOP_PADRAO}, {keyness.TOP_PADRAO} no keyness, "
-                        f"{ppmi.TOP_PADRAO} no ppmi e "
-                        f"{mapa_tematico.TOP_PADRAO} no mapa_tematico")
+                        f"{ppmi.TOP_PADRAO} no ppmi, "
+                        f"{mapa_tematico.TOP_PADRAO} no mapa_tematico e "
+                        f"{nuvem_classes.TOP_PADRAO} no nuvem_classes")
     p.add_argument("--indice", choices=list(ngramas_rede.INDICES_DA_REDE),
                    default=INDICE_PADRAO_DA_REDE,
                    help="índice da rede de n-gramas (g2 só com --n 2)")
@@ -1960,6 +2163,10 @@ def main() -> int:
                    default=mapa_tematico.RESOLUCAO_PADRAO,
                    help="resolução do Louvain, real maior que 0 "
                         "(mapa_tematico)")
+    p.add_argument("--tamanho", choices=list(nuvem_classes.TAMANHOS),
+                   default=nuvem_classes.TAMANHO_PADRAO,
+                   help="tamanho da forma na nuvem de cada classe: qui2 do "
+                        "perfil ou frequencia na classe (nuvem_classes)")
     args = _resolver_padroes(p.parse_args())
 
     try:
@@ -1976,7 +2183,8 @@ def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
     """Põe o padrão do ``--top`` e do ``--min-freq`` de cada subcomando.
 
     O keyness usa 20 e 3, o PPMI um ``--top`` de 200, como o labiia_lex
-    1.20.1, e o mapa temático um ``--top`` de 120. Os outros subcomandos
+    1.20.1, o mapa temático um ``--top`` de 120 e a nuvem por classe um
+    ``--top`` de 100. Os outros subcomandos
     seguem com 30 e 2, e o manifesto deles fica igual ao de antes. O
     ``--variavel`` e o ``--valor`` passam a NFC, e o manifesto os grava
     assim.
@@ -1997,6 +2205,8 @@ def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
                     else ppmi.TOP_PADRAO if args.what == "ppmi"
                     else mapa_tematico.TOP_PADRAO
                     if args.what == "mapa_tematico"
+                    else nuvem_classes.TOP_PADRAO
+                    if args.what == "nuvem_classes"
                     else TOP_PADRAO)
     if args.min_freq is None:
         args.min_freq = (keyness.MIN_FREQ_PADRAO if do_keyness_
@@ -2117,6 +2327,10 @@ def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
         # lê só a matriz e calcula antes de criar a pasta
         do_mapa_tematico(prepared, out_dir, args.top, args.min_cooc,
                          args.max_arestas, args.resolucao)
+        return 0, [_variante(args)]
+    if args.what == "nuvem_classes":
+        # lê a CHD e monta as nuvens em memória antes de criar a pasta
+        do_nuvem_classes(prepared, out_dir, args.top, args.tamanho)
         return 0, [_variante(args)]
     if args.what == "expressoes":
         # relê o corpus e calcula antes de criar a pasta

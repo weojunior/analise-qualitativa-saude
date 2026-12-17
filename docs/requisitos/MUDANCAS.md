@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.29, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-8: nuvem de palavras por classe da CHD.
+Criados: RN-38 (nuvem por classe). Alterados: RNF-01 (a nuvem de cada classe repete na mesma instalação), RNF-08 (erros da nuvem por classe), RN-33 e RN-34 (o padrão do `--top` passa a citar o 100 da nuvem por classe, correção de texto sem mudança de comportamento). Substituídos: nenhum.
+Impacto: nenhum. O `run_all.py` não chama a entrada nova, o `--what wordcloud` e o manifesto dele não mudam, e as saídas do `corpus_synth` ficam iguais (106 arquivos, manifestos inclusive, fora `data` e `commit`). A entrada nova só grava quando pedida, e o diagrama de arquitetura ganha o `nuvem_classes.py`.
+
 ## v1.28, 2026-12-16
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-7: KWIC com expressão regular.
 Criados: RN-37 (modo `regex` do KWIC). Alterados: RNF-08 (erros do modo `regex`). Substituídos: nenhum.
