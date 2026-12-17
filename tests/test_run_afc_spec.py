@@ -604,3 +604,87 @@ def test_main_with_variable_all_missing_does_not_call_r(
     # Assert
     assert all_missing_prepared == []
     assert not list((tmp_path / "afc_spec").glob("*tema*"))
+
+
+def test_spec_skip_reason_with_one_modality_returns_reason() -> None:
+    """RN-05 com uma modalidade só, as especificidades não rodam."""
+    # Act
+    reason = run_afc_spec.spec_skip_reason(["A", "A"])
+
+    # Assert
+    assert reason is not None
+    assert "1 modalidade" in reason
+    assert "pelo menos 2" in reason
+
+
+def test_spec_skip_reason_with_two_modalities_returns_none() -> None:
+    """RN-05 com duas modalidades, as especificidades rodam."""
+    # Act
+    reason = run_afc_spec.spec_skip_reason(["A", "B"])
+
+    # Assert
+    assert reason is None
+
+
+def test_do_specificities_with_one_modality_left_records_skip(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 variável com uma modalidade depois da exclusão fica pulada com motivo."""
+    # Arrange
+    calls: list[str] = []
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_recording(calls))
+    dtm = np.array(DTM_ROWS, dtype=np.int8)
+    meta = pd.DataFrame({"lote": ["A", "A", "", " "]})
+
+    # Act
+    cmp = run_afc_spec.do_specificities(dtm, FORMS, meta, ["lote"], tmp_path)
+
+    # Assert
+    assert cmp["lote"]["pulada"] is True
+    assert "1 modalidade" in cmp["lote"]["motivo"]
+    assert calls == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def _run_main_with_temas(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, temas: list[str],
+) -> str:
+    """Roda o main() de uma classe com o tema dado e devolve o console."""
+    _write_prepared(tmp_path, classes=[1] * len(temas), temas=temas)
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+    monkeypatch.setattr(sys, "argv",
+                        ["run_afc_spec.py", "--prepared", str(tmp_path)])
+    run_afc_spec.main()
+    return (tmp_path / "afc_spec" / "afc_spec_comparison.json").read_text(
+        encoding="utf-8")
+
+
+def test_main_with_one_modality_left_does_not_claim_specificities(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 o console não diz que a variável fica nas especificidades puladas."""
+    # Act
+    _run_main_with_temas(monkeypatch, tmp_path, ["A", "A", "", ""])
+
+    # Assert
+    out = capsys.readouterr().out
+    assert (">>> Especificidades puladas em tema: a variável tem 1 modalidade, "
+            "e as especificidades precisam de pelo menos 2.") in out
+    assert (">>> AFC por variável pulada em tema: a variável tem 1 modalidade, "
+            "e a AFC por variável precisa de pelo menos 3.\n") in out
+    assert "fica só nas especificidades" not in out
+
+
+def test_main_with_two_modalities_says_variable_stays_in_specificities(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-04 com 2 modalidades, a AFC pulada remete às especificidades."""
+    # Act
+    _run_main_with_temas(monkeypatch, tmp_path, TEMAS)
+
+    # Assert
+    assert ("pulada em tema: a variável tem 2 modalidades, e a AFC por variável "
+            "precisa de pelo menos 3. A variável fica só nas especificidades."
+            ) in capsys.readouterr().out

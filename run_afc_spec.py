@@ -72,6 +72,27 @@ FULL_PLANE_WARNING = (f"o plano explica 100% por construção "
                       f"({FULL_PLANE_MODALITIES} modalidades)")
 #: Motivo de pular a variável em que nenhuma UCE tem valor.
 ALL_MISSING_REASON = "nenhuma UCE tem valor na variável"
+#: As especificidades comparam pelo menos 2 modalidades.
+MIN_MODALITIES_SPEC = 2
+
+
+def spec_skip_reason(labels: list[str]) -> str | None:
+    """Diz por que as especificidades de uma variável não podem rodar.
+
+    Args:
+        labels: modalidade da variável em cada UCE com valor.
+
+    Returns:
+        ``ALL_MISSING_REASON`` sem nenhuma UCE com valor, o motivo quando a
+        variável tem menos de ``MIN_MODALITIES_SPEC`` modalidades, senão None.
+    """
+    if not labels:
+        return ALL_MISSING_REASON
+    n_modalities = len(set(labels))
+    if n_modalities >= MIN_MODALITIES_SPEC:
+        return None
+    return (f"a variável tem {n_modalities} modalidade, e as especificidades "
+            f"precisam de pelo menos {MIN_MODALITIES_SPEC}")
 
 
 def uces_com_valor(column: pd.Series) -> tuple[np.ndarray, list[str]]:
@@ -350,8 +371,9 @@ def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
     """Calcula as especificidades de cada variável e cruza com o textometry.
 
     Só entram as UCEs com valor na variável (``uces_com_valor``), e o R recebe
-    a tabela já filtrada. A variável sem nenhuma UCE com valor é pulada com
-    ``ALL_MISSING_REASON``, e a com uma modalidade só é pulada sem registro.
+    a tabela já filtrada. A variável sem nenhuma UCE com valor ou com uma
+    modalidade só é pulada, com o motivo de ``spec_skip_reason``, sem chamar o
+    R.
 
     Args:
         dtm: matriz UCE x formas.
@@ -367,10 +389,9 @@ def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
     cmp: dict = {}
     for var in variables:
         mask, labels = uces_com_valor(meta[var])
-        if not labels:
-            cmp[var] = {"pulada": True, "motivo": ALL_MISSING_REASON}
-            continue
-        if len(set(labels)) < 2:
+        skip_reason = spec_skip_reason(labels)
+        if skip_reason:
+            cmp[var] = {"pulada": True, "motivo": skip_reason}
             continue
         table, parts = build_form_part_table(dtm[mask].astype(float), labels, forms)
         sp = specificities(table, forms, parts, min_score=2.0)
@@ -403,11 +424,17 @@ def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
     return cmp
 
 
-def _print_afc_by_variable(var_afc_cmp: dict) -> None:
-    """Mostra no console a inércia, o aviso ou o motivo de cada variável."""
+def _print_afc_by_variable(var_afc_cmp: dict, spec_cmp: dict) -> None:
+    """Mostra no console a inércia, o aviso ou o motivo de cada variável.
+
+    Args:
+        var_afc_cmp: resultado do ``do_afc_by_variable``.
+        spec_cmp: resultado do ``do_specificities``, para dizer se a variável
+            pulada na AFC ficou nas especificidades.
+    """
     for var, c in var_afc_cmp.items():
         if c.get("pulada"):
-            rest = ("" if c["motivo"] == ALL_MISSING_REASON
+            rest = ("" if spec_cmp.get(var, {}).get("pulada")
                     else " A variável fica só nas especificidades.")
             print(f">>> AFC por variável pulada em {var}: {c['motivo']}.{rest}")
             continue
@@ -496,7 +523,7 @@ def _executar(args: argparse.Namespace) -> int:
 
     print(f"AFC por variável (formas x modalidades): {var_cols}")
     var_afc_cmp = do_afc_by_variable(dtm_vals, forms, meta, var_cols, out_dir)
-    _print_afc_by_variable(var_afc_cmp)
+    _print_afc_by_variable(var_afc_cmp, spec_cmp)
 
     (out_dir / "afc_spec_comparison.json").write_text(
         json.dumps({"afc": afc_cmp, "specificities": spec_cmp,
