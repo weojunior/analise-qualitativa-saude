@@ -205,7 +205,7 @@ RODADAS_DA_BASE: dict[str, tuple[str, ...]] = {
 CAMPOS_ESTAVEIS_DO_MANIFESTO: tuple[str, ...] = (
     "avisos", "configuracao", "corpus", "dicionario", "etapa", "parametros",
 )
-#: Saída que a matriz de ocorrências (RN-09, v1.20) acrescenta à base: a chave
+#: Saída que a matriz de ocorrências (RN-09, v1.39) acrescenta à base: a chave
 #: do ``outputs`` e o caminho, com a pasta trocada por ``<raiz>``.
 CHAVE_DAS_CONTAGENS: str = "dtm_contagens"
 CAMINHO_DAS_CONTAGENS: str = "<raiz>/saida/dtm_contagens.csv"

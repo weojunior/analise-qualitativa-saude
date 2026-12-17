@@ -3084,7 +3084,7 @@ tabela contava as UCEs com a forma. No `corpus_synth`, com o fluxo acima
 de 396, 395 e 374 para 628, 632 e 619 (alimentacao, familia, sintomas), e as
 distâncias ficaram assim:
 
-| Par | UCEs com a forma (até a v1.19) | Ocorrências |
+| Par | UCEs com a forma (até a v1.38) | Ocorrências |
 |---|---|---|
 | alimentacao x familia | 0,6056 | 0,7046 |
 | alimentacao x sintomas | 0,5894 | 0,6920 |
