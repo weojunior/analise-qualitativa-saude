@@ -1,5 +1,5 @@
 # Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18, RN-19, RN-20, RN-21,
-# RN-22, RN-23, RN-26, RN-30
+# RN-22, RN-23, RN-26, RN-30, RN-37
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import pytest
 
 import report
 from labiialex_pipeline import manifesto, preflight
+from labiialex_pipeline.kwic import kwic_variant
 from labiialex_pipeline.preflight import ParityResult, ParityStatus
 
 HEADER = "uci_id;tema;esquerda;palavra;direita\n"
@@ -119,6 +120,72 @@ def test_build_report_kwic_title_of_an_old_file_name_is_the_query(
 
     # Assert
     assert "<h3>sonda</h3>" in html
+
+
+def _write_kwic_regex(out_dir: Path, query: str, *, with_manifest: bool) -> str:
+    """Grava o CSV do modo regex (e o manifesto) como o run_kwic.py."""
+    variant = kwic_variant(query, "regex")
+    kwic = out_dir / "kwic"
+    kwic.mkdir(parents=True, exist_ok=True)
+    (kwic / f"kwic_{variant}.csv").write_text(
+        HEADER + "ALI01;alimentacao;muitas vezes;comida;fome\n", encoding="utf-8")
+    if with_manifest:
+        (kwic / manifesto.nome_manifesto("kwic", variant)).write_text(
+            json.dumps({"parametros": {"query": query, "mode": "regex"}}),
+            encoding="utf-8")
+    return variant
+
+
+def test_build_report_kwic_regex_title_is_the_expression_of_the_manifest(
+    tmp_path: Path,
+) -> None:
+    """RN-37 O título da concordância regex é a expressão, escapada."""
+    # Arrange
+    _write_kwic_regex(tmp_path, "<com.*>|a&b", with_manifest=True)
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "<h3>&lt;com.*&gt;|a&amp;b (expressão regular)</h3>" in html
+    assert "<td>comida</td>" in html
+
+
+def test_build_report_kwic_regex_without_manifest_uses_the_file_name(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    variant = _write_kwic_regex(tmp_path, "com.*", with_manifest=False)
+    stem, digest = variant.split("_regex_")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert f"<h3>{stem} (expressão regular {digest})</h3>" in html
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["{não é json", json.dumps({"parametros": {"query": "outra.*"}}),
+     json.dumps({"parametros": []}),
+     '{"parametros": {"query": "com\\udcff"}}'],
+    ids=["ilegivel", "outra-expressao", "sem-parametros", "surrogate"],
+)
+def test_build_report_kwic_regex_ignores_a_manifest_that_does_not_fit(
+    tmp_path: Path, content: str,
+) -> None:
+    # Arrange: manifesto ilegível ou de outra expressão cai no nome do arquivo
+    variant = _write_kwic_regex(tmp_path, "com.*", with_manifest=False)
+    (tmp_path / "kwic" / manifesto.nome_manifesto("kwic", variant)).write_text(
+        content, encoding="utf-8")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "(expressão regular " in html
+    assert "outra" not in html
 
 
 SKIP_REASON = "a CHD tem 1 classe, e a AFC precisa de pelo menos 2"

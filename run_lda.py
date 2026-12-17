@@ -6,6 +6,9 @@ então não há concordância exata. O cruzamento mede a sobreposição das pala
 de cada tópico (Jaccard do top-N), validando que ambos recuperam tópicos similares.
 Os tópicos dos dois lados são pareados um a um pelo algoritmo húngaro, e o valor
 gravado é a média dos pares. A estabilidade entre sementes usa o mesmo pareamento.
+O phi (tópico x forma, linhas somando 1) e o theta (documento x tópico) do
+sklearn ficam completos em ``lda_phi.csv`` e ``lda_theta.csv``, com o ``repr`` do
+peso, para o ``run_extras.py --what mapa_topicos``.
 
 Uso:
     python run_lda.py --prepared OUT_DIR --k 3 [--level uci] [--n-terms 10]
@@ -14,6 +17,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import subprocess
 import sys
@@ -36,13 +40,23 @@ from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.argtypes import non_negative_int, positive_int  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
+#: Arquivo da pasta preparada com as formas ativas, colunas da matriz da LDA.
+NOME_FORMS = "forms.csv"
 #: Aviso quando o R falha ou não grava a saída: a etapa segue só com o Python.
 MSG_R_SEM_SAIDA = (
     ">>> AVISO: o R não gravou {saida} ou terminou com erro (código {codigo}). A "
     "comparação com o R fica de fora desta rodada."
 )
+#: phi completo do sklearn (tópico x forma, linhas somando 1), para o mapa.
+NOME_PHI = "lda_phi.csv"
+#: theta completo do sklearn (documento x tópico), para o mapa.
+NOME_THETA = "lda_theta.csv"
+#: Cabeçalhos do phi e do theta, em formato longo.
+COLUNAS_PHI = ("topico", "forma", "peso")
+COLUNAS_THETA = ("doc_id", "topico", "peso")
 
 
 def jaccard(a: set[str], b: set[str]) -> float:
@@ -90,8 +104,35 @@ def parear_topicos(
     return media, pares
 
 
-def load_prepared(prepared: Path) -> dict:
-    return json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
+def _gravar_longo(
+    caminho: Path, colunas: tuple[str, str, str],
+    rotulos: list[str], matriz: np.ndarray,
+) -> None:
+    """Grava uma matriz linha x tópico em formato longo, com ``repr`` do peso.
+
+    Seis casas não bastam para o mapa entre tópicos, então o peso sai com o
+    ``repr`` do ``float``, que a releitura devolve igual bit a bit. O
+    ``csv.writer`` põe entre aspas o rótulo com ``;``, aspas ou quebra de linha.
+
+    Args:
+        caminho: arquivo CSV de saída.
+        colunas: cabeçalho, com o tópico na coluna do meio ou na primeira.
+        rotulos: rótulo de cada linha de ``matriz`` (forma ou ``doc_id``).
+        matriz: no phi, tópico x forma; no theta, documento x tópico.
+    """
+    linhas: list[tuple[object, object, str]] = []
+    if colunas[0] == "topico":
+        for t in range(matriz.shape[0]):
+            linhas.extend((t + 1, rotulo, repr(float(matriz[t, j])))
+                          for j, rotulo in enumerate(rotulos))
+    else:
+        for i, rotulo in enumerate(rotulos):
+            linhas.extend((rotulo, t + 1, repr(float(matriz[i, t])))
+                          for t in range(matriz.shape[1]))
+    with caminho.open("w", encoding="utf-8", newline="") as arquivo:
+        escritor = csv.writer(arquivo, delimiter=";", lineterminator="\n")
+        escritor.writerow(colunas)
+        escritor.writerows(linhas)
 
 
 def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:
@@ -112,6 +153,13 @@ def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:
 
 
 def main() -> int:
+    """Lê os argumentos, roda a LDA e registra a etapa no manifesto.
+
+    Returns:
+        0 com sucesso, ``EXIT_PIPELINE_ERROR`` (2) quando a etapa para numa
+        ``PipelineError``, inclusive pasta preparada inválida, com "ERRO: ..."
+        no stderr e sem traceback, ou o código do manifesto.
+    """
     parser = argparse.ArgumentParser(description="LDA (Python x R topicmodels)")
     parser.add_argument("--prepared", required=True)
     parser.add_argument("--k", type=positive_int, default=3, help="número de tópicos")
@@ -148,16 +196,24 @@ def _executar(args: argparse.Namespace) -> int:
 
     Returns:
         O código de saída da etapa. O manifesto só é gravado com código 0.
+
+    Raises:
+        PastaPreparadaError: pasta inexistente, sem ``prepared.json`` ou sem
+            ``forms.csv``, conferida antes de criar a subpasta ``lda/``.
+        PipelineError: dicionário ou corpus de origem que não podem ser lidos,
+            também antes de criar o ``lda/``.
     """
     prepared = Path(args.prepared)
-    out_dir = prepared / "lda"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    info = load_prepared(prepared)
+    info = ler_pasta_preparada(prepared, exigidos=(NOME_FORMS,))
 
-    forms = pd.read_csv(prepared / "forms.csv", sep=";", encoding="utf-8")["forme"].astype(str).tolist()
+    forms = pd.read_csv(prepared / NOME_FORMS, sep=";", encoding="utf-8")[
+        "forme"].astype(str).tolist()
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
     ucis = import_prepared(info)
+    # só depois de ler o dicionário e o corpus: erro neles não deixa lda/ vazio
+    out_dir = prepared / "lda"
+    out_dir.mkdir(parents=True, exist_ok=True)
     for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
         print(linha)
     # o mesmo estado do lema da preparação, para casar com o forms.csv (RN-11)
@@ -190,6 +246,10 @@ def _executar(args: argparse.Namespace) -> int:
     dominant = doc_topic.argmax(axis=1) + 1
     pd.DataFrame({"doc_id": doc_ids, "topico_dominante": dominant}).to_csv(
         out_dir / "lda_doc_topics.csv", sep=";", index=False, encoding="utf-8")
+    # phi e theta completos, só números e identificadores, para o mapa (B5-5)
+    phi = topic_term / topic_term.sum(axis=1, keepdims=True)
+    _gravar_longo(out_dir / NOME_PHI, COLUNAS_PHI, forms, phi)
+    _gravar_longo(out_dir / NOME_THETA, COLUNAS_THETA, doc_ids, doc_topic)
 
     # ----- R: topicmodels -----
     counts_path = out_dir / "_counts.csv"

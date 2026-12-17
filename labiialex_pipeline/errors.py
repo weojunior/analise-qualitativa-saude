@@ -51,6 +51,10 @@ class ConfigError(PipelineError):
     """Arquivo de configuração ou argumento inválido (ausente, RTF, não UTF-8)."""
 
 
+class PastaPreparadaError(PipelineError):
+    """Pasta do ``--prepared`` inexistente, sem ``prepared.json`` ou ilegível."""
+
+
 #: Código de saída do ``main()`` de cada script quando a execução para numa
 #: ``PipelineError``. A mensagem sai no stderr, com "ERRO: ...", sem traceback.
 EXIT_PIPELINE_ERROR: int = 2

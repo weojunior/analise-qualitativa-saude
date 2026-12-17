@@ -1,4 +1,4 @@
-# Requisitos: RNF-08, RN-26, RN-31
+# Requisitos: RNF-08, RN-26, RN-40
 """Testes do run_chd.py: Rscripts, referência R ausente, CHD sem divisão,
 seleção de classes do IRaMuTeQ, linha de UCEs classificadas, contagem do
 aviso de qui-quadrado frágil e gravação do perfil oficial."""
@@ -770,7 +770,7 @@ def _rodar_dois_blocos(
 def test_main_with_single_class_writes_perfil_oficial_header(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """RN-31 sem divisão da CHD, o perfil oficial sai só com o cabeçalho."""
+    """RN-40 sem divisão da CHD, o perfil oficial sai só com o cabeçalho."""
     # Act
     _run_main(monkeypatch, tmp_path, "--n-classes", "1")
 
@@ -785,7 +785,7 @@ def test_main_writes_perfil_oficial_in_forms_csv_frequency_order(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-31 o empate segue a coluna frequencia do forms.csv, não o n_uce."""
+    """RN-40 o empate segue a coluna frequencia do forms.csv, não o n_uce."""
     # Arrange: ordem oficial 2024 (9), dose (8), enjoo (7), _ctx (6). Pelo
     # n_uce (6 em todas) ou pela presença, o empate iria pela forma
     # decrescente (_ctx antes de 2024, enjoo antes de dose), a ordem inversa.
@@ -808,7 +808,7 @@ def test_main_without_forms_csv_orders_perfil_oficial_by_presence_and_warns(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-31 sem forms.csv, a ordem usa a presença por UCE, com aviso."""
+    """RN-40 sem forms.csv, a ordem usa a presença por UCE, com aviso."""
     # Act: todas as formas em 6 UCEs, e o empate vai pela forma decrescente
     code = _rodar_dois_blocos(monkeypatch, tmp_path, None)
 
@@ -824,7 +824,7 @@ def test_main_with_form_missing_from_forms_csv_stops_with_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-31 forma da matriz sem frequência no forms.csv para a etapa."""
+    """RN-40 forma da matriz sem frequência no forms.csv para a etapa."""
     # Arrange: enjoo fora do forms.csv
     forms_csv = "forme;frequencia;n_uce\n2024;6;6\n_ctx;9;6\ndose;7;6\n"
 
@@ -849,7 +849,7 @@ def test_main_with_malformed_forms_csv_stops_with_error_message(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str], forms_csv: str,
 ) -> None:
-    """RN-31 forms.csv malformado para a etapa com ERRO, sem traceback."""
+    """RN-40 forms.csv malformado para a etapa com ERRO, sem traceback."""
     # Act
     code = _rodar_dois_blocos(monkeypatch, tmp_path, forms_csv)
 

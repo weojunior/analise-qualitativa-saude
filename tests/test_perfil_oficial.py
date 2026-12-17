@@ -1,4 +1,4 @@
-# Requisitos: RN-31
+# Requisitos: RN-40
 """Testes do perfil oficial das classes (labiialex_pipeline.perfil_oficial).
 
 A referência é a ``new.build.prof`` do ``chdfunct.R`` do IRaMuTeQ 0.8a7 com
@@ -68,7 +68,7 @@ def _perfil_do_caso(caso: str) -> list[perfil_oficial.LinhaPerfil]:
 
 @pytest.mark.parametrize("caso", CASOS)
 def test_calcular_perfil_oficial_igual_ao_r_em_linhas_e_ordem(caso: str) -> None:
-    """RN-31 classe, tipo, contagens e forma iguais ao R, linha a linha."""
+    """RN-40 classe, tipo, contagens e forma iguais ao R, linha a linha."""
     # Arrange
     referencia = _referencia_r(caso)
 
@@ -82,7 +82,7 @@ def test_calcular_perfil_oficial_igual_ao_r_em_linhas_e_ordem(caso: str) -> None
 
 @pytest.mark.parametrize("caso", CASOS)
 def test_calcular_perfil_oficial_valores_exatos_a_1e10_do_r(caso: str) -> None:
-    """RN-31 qui2 e percentual sem arredondar a 1e-10, p-valor a 1e-10 relativo."""
+    """RN-40 qui2 e percentual sem arredondar a 1e-10, p-valor a 1e-10 relativo."""
     # Arrange
     referencia = _referencia_r(caso)
 
@@ -102,7 +102,7 @@ def test_calcular_perfil_oficial_valores_exatos_a_1e10_do_r(caso: str) -> None:
 
 @pytest.mark.parametrize("caso", CASOS)
 def test_calcular_perfil_oficial_arredonda_como_o_r(caso: str) -> None:
-    """RN-31 percentual e qui2 arredondados iguais aos do R, sem tolerância."""
+    """RN-40 percentual e qui2 arredondados iguais aos do R, sem tolerância."""
     # Arrange
     referencia = _referencia_r(caso)
 
@@ -119,7 +119,7 @@ def test_calcular_perfil_oficial_arredonda_como_o_r(caso: str) -> None:
 def test_formatar_linhas_grava_o_texto_do_r_nas_colunas_arredondadas(
     caso: str,
 ) -> None:
-    """RN-31 as 7 colunas fora o p-valor saem com o mesmo texto do R."""
+    """RN-40 as 7 colunas fora o p-valor saem com o mesmo texto do R."""
     # Arrange
     referencia = _referencia_r(caso)
     sem_p = [c for c in perfil_oficial.COLUNAS_PERFIL_OFICIAL if c != "p_valor"]
@@ -135,7 +135,7 @@ def test_formatar_linhas_grava_o_texto_do_r_nas_colunas_arredondadas(
 
 @pytest.mark.parametrize("caso", CASOS)
 def test_formatar_linhas_grava_p_valor_que_volta_ao_mesmo_numero(caso: str) -> None:
-    """RN-31 p-valor gravado com repr, que relido dá o mesmo float."""
+    """RN-40 p-valor gravado com repr, que relido dá o mesmo float."""
     # Arrange
     linhas = _perfil_do_caso(caso)
     coluna = perfil_oficial.COLUNAS_PERFIL_OFICIAL.index("p_valor")
@@ -149,7 +149,7 @@ def test_formatar_linhas_grava_p_valor_que_volta_ao_mesmo_numero(caso: str) -> N
 
 
 def test_calcular_perfil_oficial_empate_segue_a_ordem_passada() -> None:
-    """RN-31 no empate do qui2 arredondado vale a ordem das linhas de x."""
+    """RN-40 no empate do qui2 arredondado vale a ordem das linhas de x."""
     # Arrange: dor e dieta empatam nas três classes do pequeno
     matriz, formas, classes, n_classes = _ler_caso("pequeno")
     invertida = list(reversed(formas))
@@ -165,7 +165,7 @@ def test_calcular_perfil_oficial_empate_segue_a_ordem_passada() -> None:
 
 
 def test_calcular_perfil_oficial_aceita_matriz_esparsa() -> None:
-    """RN-31 a matriz esparsa do run_chd dá o mesmo perfil da densa."""
+    """RN-40 a matriz esparsa do run_chd dá o mesmo perfil da densa."""
     # Arrange
     matriz, formas, classes, n_classes = _ler_caso("pequeno")
 
@@ -178,7 +178,7 @@ def test_calcular_perfil_oficial_aceita_matriz_esparsa() -> None:
 
 
 def test_calcular_perfil_oficial_filtra_rs_menor_que_3_antes_da_conta() -> None:
-    """RN-31 a forma em 2 UCEs classificadas fica fora mesmo com qui2 alto."""
+    """RN-40 a forma em 2 UCEs classificadas fica fora mesmo com qui2 alto."""
     # Arrange: 8 UCEs em 2 classes de 4; rara nas 2 primeiras da classe 1,
     # comum em 3 da classe 1, e a UCE de classe 0 não entra no rs
     matriz = np.array([
@@ -197,7 +197,7 @@ def test_calcular_perfil_oficial_filtra_rs_menor_que_3_antes_da_conta() -> None:
 
 
 def test_calcular_perfil_oficial_lista_forma_ausente_no_antiperfil() -> None:
-    """RN-31 a forma ausente da classe sai no antiperfil com n_classe 0."""
+    """RN-40 a forma ausente da classe sai no antiperfil com n_classe 0."""
     # Arrange: comum só na classe 1 (3 de 4), ausente da classe 2
     matriz = np.array([[1], [1], [1], [0], [0], [0], [0], [0]])
     classes = np.array([1, 1, 1, 1, 2, 2, 2, 2])
@@ -215,7 +215,7 @@ def test_calcular_perfil_oficial_lista_forma_ausente_no_antiperfil() -> None:
 
 
 def test_calcular_perfil_oficial_forma_em_todas_as_uces_fica_fora() -> None:
-    """RN-31 forma em toda UCE classificada dá 0/0, que vira qui2 0."""
+    """RN-40 forma em toda UCE classificada dá 0/0, que vira qui2 0."""
     # Arrange
     matriz = np.array([[1, 1], [1, 1], [1, 1], [1, 0], [1, 0], [1, 0]])
     classes = np.array([1, 1, 1, 2, 2, 2])
@@ -230,7 +230,7 @@ def test_calcular_perfil_oficial_forma_em_todas_as_uces_fica_fora() -> None:
 
 @pytest.mark.parametrize("n_classes", [0, 1])
 def test_calcular_perfil_oficial_sem_divisao_devolve_vazio(n_classes: int) -> None:
-    """RN-31 sem divisão da CHD não há perfil."""
+    """RN-40 sem divisão da CHD não há perfil."""
     # Arrange
     matriz = np.ones((4, 1), dtype=int)
     classes = np.full(4, n_classes)
@@ -247,7 +247,7 @@ def test_calcular_perfil_oficial_sem_divisao_devolve_vazio(n_classes: int) -> No
 def test_calcular_perfil_oficial_ordem_que_nao_e_permutacao_levanta_erro(
     ordem: list[str],
 ) -> None:
-    """RN-31 a ordem precisa trazer cada forma da matriz uma vez."""
+    """RN-40 a ordem precisa trazer cada forma da matriz uma vez."""
     # Arrange
     matriz = np.ones((4, 2), dtype=int)
     classes = np.array([1, 1, 2, 2])
@@ -259,7 +259,7 @@ def test_calcular_perfil_oficial_ordem_que_nao_e_permutacao_levanta_erro(
 
 
 def test_ordenar_formas_oficial_por_frequencia_e_forma_decrescentes() -> None:
-    """RN-31 ordem do corpus.py: frequência decrescente, empate pela forma."""
+    """RN-40 ordem do corpus.py: frequência decrescente, empate pela forma."""
     # Arrange: álcool e zinco empatam, e "á" vem depois de "z" no ponto de código
     frequencias = {"dor": 5, "dieta": 5, "saúde": 9, "acolhimento": 2,
                    "zinco": 4, "álcool": 4}
@@ -272,7 +272,7 @@ def test_ordenar_formas_oficial_por_frequencia_e_forma_decrescentes() -> None:
 
 
 def test_ordem_oficial_decide_o_empate_do_perfil_pela_frequencia() -> None:
-    """RN-31 com a ordem oficial, a forma mais frequente vem primeiro no empate."""
+    """RN-40 com a ordem oficial, a forma mais frequente vem primeiro no empate."""
     # Arrange: dor e dieta empatam no qui2 das três classes; dieta com mais
     # ocorrências que dor
     matriz, formas, classes, n_classes = _ler_caso("pequeno")
@@ -308,7 +308,7 @@ def test_ordem_oficial_decide_o_empate_do_perfil_pela_frequencia() -> None:
 def test_arredondar_como_r_igual_ao_round_do_r_4(
     valor: float, casas: int, esperado: float,
 ) -> None:
-    """RN-31 mesmo resultado do round do R 4.4.3, inclusive nos quase empates."""
+    """RN-40 mesmo resultado do round do R 4.4.3, inclusive nos quase empates."""
     # Act
     resultado = perfil_oficial.arredondar_como_r(valor, casas)
 
@@ -317,7 +317,7 @@ def test_arredondar_como_r_igual_ao_round_do_r_4(
 
 
 def test_calcular_perfil_oficial_quase_empate_de_39_uces_igual_ao_r() -> None:
-    """RN-31 qui2 exato 4,7775 sai 4,778, como a new.build.prof devolve."""
+    """RN-40 qui2 exato 4,7775 sai 4,778, como a new.build.prof devolve."""
     # Arrange: classe 1 com 7 UCEs, todas com a forma; classe 2 com 32 UCEs,
     # 18 com a forma. A new.build.prof do chdfunct.R (R 4.4.3) devolve
     # 7;25;28;4.778 na classe 1 e 18;25;72;-4.778 na classe 2.
@@ -349,7 +349,7 @@ def test_calcular_perfil_oficial_quase_empate_de_39_uces_igual_ao_r() -> None:
 def test_p_valor_qui2_segue_o_pchisq_do_r_ate_o_subnormal(
     qui2: float, esperado: float,
 ) -> None:
-    """RN-31 p-valor igual ao pchisq do R, sem zerar antes dele."""
+    """RN-40 p-valor igual ao pchisq do R, sem zerar antes dele."""
     # Act
     p_valor = perfil_oficial.p_valor_qui2(qui2)
 
@@ -360,7 +360,7 @@ def test_p_valor_qui2_segue_o_pchisq_do_r_ate_o_subnormal(
 
 
 def test_calcular_perfil_oficial_p_valor_nao_zera_no_qui2_1430() -> None:
-    """RN-31 qui2 1430 (forma só na classe 1 de 1430 UCEs) tem p-valor > 0."""
+    """RN-40 qui2 1430 (forma só na classe 1 de 1430 UCEs) tem p-valor > 0."""
     # Arrange: tabela perfeita, qui2 = nst = 1430
     classes = np.array([1] * 715 + [2] * 715)
     matriz = (classes == 1).astype(int).reshape(-1, 1)
