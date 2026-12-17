@@ -496,8 +496,9 @@ O sentimento grava em `sentiment/`, para o nível rodado (`uci` ou `uce`):
 
 O `<trecho>` é o nome da variável em NFC com cada caractere fora de
 `[A-Za-z0-9_-]` trocado por `_` ("faixa/etária" vira `faixa_et_ria`). Quando
-duas variáveis dão o mesmo trecho, a seguinte na ordem do corpus recebe `_2`,
-`_3` e assim por diante, e o CSV guarda o nome original na coluna `variavel`.
+duas variáveis dão o mesmo trecho, sem diferenciar maiúscula e minúscula (o
+sistema de arquivos do macOS não diferencia, então `Sexo` e `sexo` colidem), a
+seguinte na ordem do corpus recebe `_2`, `_3` e assim por diante, e o CSV guarda o nome original na coluna `variavel`.
 Os CSV de apoio trazem só o que alimenta o gráfico (rótulo da classe, nome e
 valor da variável, contagem e proporção), com `;`, UTF-8 e LF, e nenhum texto
 do corpus. Os valores passam a NFC e saem em ordem de ponto de código: "10"
@@ -506,8 +507,10 @@ acento ("ação" antes de "Água"). O documento sem a variável conta como "(sem
 valor)", no fim. O título de cada figura traz a ressalva "baseline lexical,
 não validado clinicamente". Ficam sem gráfico e sem CSV, com `>>> AVISO` no
 terminal que não cita valor: a variável `source` que o import cria com o nome
-de cada documento quando ele não está no `metadata.csv`, a variável de um
-valor só e a variável em que cada valor tem um documento só, como um código de
+de cada documento quando ele não está no `metadata.csv`, a variável com o
+nome de uma coluna calculada do sentimento (`doc_id`, `uci_id`, `score`,
+`n_pos`, `n_neg` e `rotulo`, que o quadro substitui pelo valor calculado), a
+variável de um valor só e a variável em que cada valor tem um documento só, como um código de
 participante (o documento sem valor não entra nessa conta). Sem nenhuma
 variável que sobre, sai só o gráfico geral.
 
