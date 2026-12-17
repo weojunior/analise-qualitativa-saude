@@ -33,6 +33,7 @@ from typing import Any
 import pytest
 
 import run_all
+from labiialex_pipeline.errors import PipelineError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CADERNO = REPO_ROOT / "notebooks" / "analise_passo_a_passo.ipynb"
@@ -334,6 +335,66 @@ def test_workflow_runs_the_notebook_job_from_the_lock() -> None:
     ) in texto
     assert f"{EXIGIR_NOTEBOOK_ENV}: \"1\"" in texto
     assert "python -m pytest -ra tests/test_notebook.py" in texto
+
+
+# ------------------------------------------- trava do corpus real (revisão 1)
+
+
+def _rodar_parametros(
+    monkeypatch: pytest.MonkeyPatch, pasta: Path, **ambiente: str,
+) -> dict[str, Any]:
+    """Roda a célula ``parametros`` sem Jupyter, com a pasta e o ambiente dados."""
+    for nome in ("AQS_NB_REPO", "AQS_NB_CORPUS", "AQS_NB_OUT", "AQS_NB_OPCOES"):
+        monkeypatch.delenv(nome, raising=False)
+    for nome, valor in ambiente.items():
+        monkeypatch.setenv(nome, valor)
+    monkeypatch.chdir(pasta)
+    escopo: dict[str, Any] = {"__name__": "caderno"}
+    exec(compile(_fonte(_celulas()["parametros"]), "parametros", "exec"), escopo)
+    return escopo
+
+
+def test_parameters_cell_blocks_other_corpus_inside_the_repository(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-44 Corpus que não é o synth, com o caderno no clone, para."""
+    # Arrange
+    corpus = tmp_path / "corpus_real"
+    corpus.mkdir()
+
+    # Act / Assert
+    with pytest.raises(PipelineError, match="fora do repositório"):
+        _rodar_parametros(
+            monkeypatch, REPO_ROOT / "notebooks", AQS_NB_CORPUS=str(corpus),
+        )
+
+
+def test_parameters_cell_accepts_corpus_synth_inside_the_repository(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Act
+    escopo = _rodar_parametros(monkeypatch, REPO_ROOT / "notebooks")
+
+    # Assert
+    assert Path(escopo["args"].corpus) == REPO_ROOT / "corpus_synth"
+    assert escopo["REPO"] == REPO_ROOT
+
+
+def test_parameters_cell_accepts_other_corpus_outside_the_repository(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    corpus = tmp_path / "corpus_real"
+    corpus.mkdir()
+
+    # Act
+    escopo = _rodar_parametros(
+        monkeypatch, tmp_path, AQS_NB_REPO=str(REPO_ROOT),
+        AQS_NB_CORPUS=str(corpus),
+    )
+
+    # Assert
+    assert escopo["args"].corpus == str(corpus)
 
 
 # ---------------------------------------------------------------- execução
