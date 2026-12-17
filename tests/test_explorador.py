@@ -1,3 +1,4 @@
+# Requisitos: RN-43, RNF-08
 """Testes do núcleo do explorador: leitura das saídas, JSON e HTML.
 
 As pastas são montadas à mão em ``tmp_path``, com poucas linhas, no formato
@@ -65,6 +66,7 @@ def _pasta_completa(tmp_path: Path) -> Path:
 
 
 def test_montar_dados_le_os_tres_paineis(tmp_path: Path) -> None:
+    """RN-43 Lê similitude, CHD e LDA com os números das células."""
     # Arrange
     pasta = _pasta_completa(tmp_path)
 
@@ -150,6 +152,7 @@ def test_montar_dados_sem_centralidades_segue_com_aviso(tmp_path: Path) -> None:
 def test_montar_dados_etapa_ausente_omite_o_painel_com_aviso(
     tmp_path: Path, ausente: str, painel: str,
 ) -> None:
+    """RN-43 Etapa sem arquivo vira painel omitido com aviso."""
     # Arrange
     pasta = _pasta_completa(tmp_path)
     (pasta / ausente).unlink()
@@ -165,6 +168,7 @@ def test_montar_dados_etapa_ausente_omite_o_painel_com_aviso(
 
 
 def test_montar_dados_sem_nenhuma_etapa_para_com_erro(tmp_path: Path) -> None:
+    """RNF-08 Sem nenhuma etapa gravada, ExploradorError."""
     # Act / Assert
     with pytest.raises(ExploradorError, match="nenhuma etapa"):
         explorador.montar_dados(tmp_path)
@@ -211,6 +215,7 @@ def test_explorador_error_e_erro_do_pipeline() -> None:
 def test_montar_dados_csv_invalido_para_com_erro(
     tmp_path: Path, arquivo: str, conteudo: str, trecho: str,
 ) -> None:
+    """RNF-08 CSV inválido para com ExploradorError."""
     # Arrange
     pasta = _pasta_completa(tmp_path)
     _gravar(pasta, arquivo, conteudo)
@@ -246,6 +251,7 @@ def test_montar_dados_csv_fora_do_utf8_para_com_erro(tmp_path: Path) -> None:
 def test_montar_dados_gexf_invalido_para_com_erro(
     tmp_path: Path, conteudo: str, trecho: str,
 ) -> None:
+    """RNF-08 GEXF inválido para com ExploradorError."""
     # Arrange
     pasta = _pasta_completa(tmp_path)
     _gravar(pasta, "simi/simi_graph.gexf", conteudo)
@@ -270,6 +276,7 @@ def test_mensagem_de_erro_nao_traz_a_forma(tmp_path: Path) -> None:
 
 
 def test_serializar_dados_escapa_os_caracteres_do_html() -> None:
+    """RN-43 O JSON escapa <, > e & e volta igual."""
     # Arrange
     dados = {"b": "a</script><b>&c ", "a": [1, 2.5]}
 
@@ -288,6 +295,7 @@ def test_serializar_dados_recusa_numero_nao_finito() -> None:
 
 
 def test_montar_html_embute_o_json_e_nao_busca_nada_fora(tmp_path: Path) -> None:
+    """RN-43 O HTML embute o JSON e não busca nada fora."""
     # Arrange
     dados = explorador.montar_dados(_pasta_completa(tmp_path))
 
@@ -305,6 +313,7 @@ def test_montar_html_embute_o_json_e_nao_busca_nada_fora(tmp_path: Path) -> None
 
 
 def test_montar_html_forma_com_script_nao_fecha_a_tag(tmp_path: Path) -> None:
+    """RN-43 Forma com </script> não fecha a tag dos dados."""
     # Arrange
     pasta = _pasta_completa(tmp_path)
     estranha = "a</script><img src=x>&b"
@@ -331,6 +340,7 @@ def test_montar_html_forma_com_script_nao_fecha_a_tag(tmp_path: Path) -> None:
 
 
 def test_montar_html_e_deterministico(tmp_path: Path) -> None:
+    """RN-43 Os mesmos dados dão o mesmo HTML."""
     # Arrange
     dados = explorador.montar_dados(_pasta_completa(tmp_path))
 

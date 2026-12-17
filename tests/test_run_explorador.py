@@ -1,3 +1,4 @@
+# Requisitos: RN-43, RNF-08
 """Testes do ``run_explorador.py`` sobre as saídas do ``corpus_synth``.
 
 A pasta é a preparada do ``conftest.py`` com a CHD feita, mais a similitude
@@ -99,7 +100,7 @@ def _conferir_linhas(
 def test_main_grava_html_e_manifesto(
     pasta: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """O explorador grava o HTML e o manifesto na pasta explorador."""
+    """RN-43 O explorador grava o HTML e o manifesto na pasta explorador."""
     # Act
     codigo = rodar(run_explorador, "--prepared", str(pasta))
 
@@ -114,7 +115,7 @@ def test_main_grava_html_e_manifesto(
 def test_main_dados_iguais_numero_a_numero_aos_csv_e_ao_gexf(
     pasta: Path, rodar: Callable[..., int],
 ) -> None:
-    """O JSON embutido é igual, número a número, aos CSV e ao GEXF."""
+    """RN-43 O JSON embutido é igual, número a número, aos CSV e ao GEXF."""
     # Act
     rodar(run_explorador, "--prepared", str(pasta))
     dados = explorador.ler_dados_do_html(_html(pasta))
@@ -148,7 +149,7 @@ def test_main_dados_iguais_numero_a_numero_aos_csv_e_ao_gexf(
 def test_main_html_sem_rede_nem_busca_externa(
     pasta: Path, rodar: Callable[..., int],
 ) -> None:
-    """O HTML não traz URL externa, fetch, XMLHttpRequest nem import(."""
+    """RN-43 O HTML não traz URL externa, fetch, XMLHttpRequest nem import(."""
     # Act
     rodar(run_explorador, "--prepared", str(pasta))
 
@@ -160,7 +161,7 @@ def test_main_html_sem_rede_nem_busca_externa(
 
 
 def test_main_html_sem_texto_de_uce(pasta: Path, rodar: Callable[..., int]) -> None:
-    """Nenhuma sequência de 6 palavras de uma UCE aparece no HTML."""
+    """RN-43 Nenhuma sequência de 6 palavras de uma UCE aparece no HTML."""
     # Arrange
     textos = [linha["texto"] for linha in _ler_csv(pasta / "uce_texts.csv")]
 
@@ -179,7 +180,7 @@ def test_main_html_sem_texto_de_uce(pasta: Path, rodar: Callable[..., int]) -> N
 def test_main_duas_rodadas_dao_os_mesmos_bytes(
     pasta: Path, rodar: Callable[..., int],
 ) -> None:
-    """Duas rodadas gravam o mesmo HTML, byte a byte."""
+    """RN-43 Duas rodadas gravam o mesmo HTML, byte a byte."""
     # Act
     rodar(run_explorador, "--prepared", str(pasta))
     primeira = (pasta / "explorador" / "explorador.html").read_bytes()
@@ -192,7 +193,7 @@ def test_main_duas_rodadas_dao_os_mesmos_bytes(
 def test_main_etapa_ausente_omite_o_painel_com_aviso(
     pasta: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Etapa sem os arquivos vira painel omitido, com aviso."""
+    """RN-43 Etapa sem os arquivos vira painel omitido, com aviso."""
     # Arrange
     shutil.rmtree(pasta / "lda")
 
@@ -306,7 +307,7 @@ def test_main_html_acima_do_teto_avisa(
     pasta: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """O HTML acima do teto de tamanho é gravado com aviso."""
+    """RN-43 O HTML acima do teto de tamanho é gravado com aviso."""
     # Arrange
     monkeypatch.setattr(run_explorador, "TETO_DO_HTML", 1000)
 
@@ -331,7 +332,7 @@ def test_main_abaixo_do_teto_nao_avisa(
 def test_main_console_sem_texto_do_corpus(
     pasta: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """O console não mostra forma do corpus."""
+    """RN-43 O console não mostra forma do corpus."""
     # Arrange
     formas = {linha["forma"].lower()
               for linha in _ler_csv(pasta / "simi/simi_nodes.csv")}
@@ -352,7 +353,7 @@ def test_main_console_sem_texto_do_corpus(
 def test_main_manifesto_so_com_as_opcoes_do_script(
     pasta: Path, rodar: Callable[..., int],
 ) -> None:
-    """O manifesto traz a etapa e nenhum parâmetro além do caminho."""
+    """RN-43 O manifesto traz a etapa e nenhum parâmetro além do caminho."""
     # Act
     rodar(run_explorador, "--prepared", str(pasta))
 
@@ -364,7 +365,7 @@ def test_main_manifesto_so_com_as_opcoes_do_script(
 
 
 def test_run_all_nao_chama_o_explorador() -> None:
-    """O run_all.py não chama o explorador."""
+    """RN-43 O run_all.py não chama o explorador."""
     texto = (REPO_ROOT / "run_all.py").read_text(encoding="utf-8")
     assert "explorador" not in texto
 

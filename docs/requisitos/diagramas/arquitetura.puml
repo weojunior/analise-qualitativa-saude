@@ -29,6 +29,7 @@ package "Etapas run_*.py" {
   [run_embeddings.py\nRN-41, RIA-01\nfora do run_all, sem rede] as emb
   [baixar_modelo_embeddings.py\nRIA-01\núnico passo com rede] as baixar
   [run_janela.py\nRN-42\nfora do run_all] as jan
+  [run_explorador.py\nRN-43\nfora do run_all, sem rede] as expl
 }
 
 package "labiialex_pipeline/ (Python 3.12, P-01)" {
@@ -68,6 +69,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [embeddings.py\nRN-41\nfora do run_all] as embpy
   [modelo_embeddings.py\nRN-41, RIA-01] as modelopy
   [janela.py\nRN-42\nfora do run_all] as janpy
+  [explorador.py\nexplorador_modelo.html\nRN-43, SVG e JS próprios] as explpy
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
@@ -173,6 +175,8 @@ modeloemb ..> modelopy
 jan --> janpy
 jan --> corp
 janpy ..> rjanela
+expl --> explpy
+explpy ..> saidas : lê CSV e GEXF
 outras --> remo
 emo --> tok
 
@@ -186,6 +190,7 @@ outras --> saidas
 sat --> saidas
 emb --> saidas
 jan --> saidas
+expl --> saidas
 saidas --> relatorio
 
 runall --> manif
@@ -199,6 +204,7 @@ outras --> manif
 sat --> manif
 emb --> manif
 jan --> manif
+expl --> manif
 manif --> manifestos
 checagem --> manif
 manifestos --> relatorio
