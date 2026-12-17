@@ -1,4 +1,4 @@
-# Requisitos: RNF-06, RN-10, RN-11, RNF-07, RNF-08, RN-30
+# Requisitos: RNF-06, RN-10, RN-11, RNF-07, RNF-08, RN-30, RN-45
 """Testes do run_prepare.py: as saídas, o prepared.json e o manifesto.
 
 Usa o dicionário e o corpus sintéticos de ``tests/fixtures/lema``, copiados
@@ -854,3 +854,162 @@ def test_etapas_que_releem_o_corpus_avisam_quando_ele_mudou(
               if ">>> AVISO" in linha and arquivo.name in linha]
     assert codigo == 0
     assert len(avisos) == 1
+
+
+# ------------------------------------------------ pseudonimização (RN-45)
+
+#: Nomes base dos documentos do corpus_synth.
+STEMS_DO_SYNTH: tuple[str, ...] = tuple(
+    sorted(p.stem for p in CORPUS_SYNTH.glob("*.txt"))
+)
+
+
+def _chave(tmp_path: Path) -> Path:
+    """Caminho da chave fora da saída, do corpus e de qualquer repositório."""
+    return tmp_path / "guarda" / "chave_do_estudo.csv"
+
+
+def test_run_prepare_pseudonimizado_grava_a_chave_e_troca_os_nomes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-45 Com a opção, nenhum arquivo da saída traz o nome de um documento."""
+    # Arrange
+    chave = _chave(tmp_path)
+
+    # Act
+    saida = _rodar(tmp_path, monkeypatch, "--pseudonimizar", "--chave", str(chave))
+
+    # Assert
+    console = capsys.readouterr().out
+    texto_da_chave = chave.read_text(encoding="utf-8")
+    assert texto_da_chave.startswith("# >>> AVISO: dado sensível.")
+    assert "E01;ALI01.txt;\n" in texto_da_chave
+    assert "O01;metadata.csv;\n" in texto_da_chave
+    assert any(">>> AVISO" in linha and str(chave) in linha
+               for linha in console.splitlines())
+    info = _json(saida / "prepared.json")
+    assert info["pseudonimizar"] is True
+    assert sorted(info["corpus_sha256"]) == [
+        *(f"E{i:02d}" for i in range(1, 13)), "O01",
+    ]
+    for arquivo in saida.rglob("*"):
+        if arquivo.is_file():
+            conteudo = arquivo.read_bytes().decode("utf-8", errors="replace")
+            assert not [s for s in STEMS_DO_SYNTH if s in conteudo], arquivo.name
+            assert "chave_do_estudo" not in conteudo, arquivo.name
+
+
+def test_run_prepare_pseudonimizado_e_reprodutivel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-45 Duas rodadas com a opção gravam a mesma matriz e a mesma chave."""
+    # Arrange
+    chave = _chave(tmp_path)
+    primeira = _rodar(tmp_path, monkeypatch, "--pseudonimizar", "--chave", str(chave))
+    dtm = (primeira / "dtm.csv").read_bytes()
+    shutil.rmtree(primeira)
+
+    # Act: a chave já existe com o mesmo conteúdo e a rodada segue
+    segunda = _rodar(tmp_path, monkeypatch, "--pseudonimizar", "--chave", str(chave))
+
+    # Assert
+    assert (segunda / "dtm.csv").read_bytes() == dtm
+
+
+@pytest.mark.parametrize(
+    "extras",
+    [
+        ["--pseudonimizar"],
+        ["--chave", "{raiz}/guarda/chave.csv"],
+        ["--pseudonimizar", "--chave", "{raiz}/saida/chave.csv"],
+        ["--pseudonimizar", "--chave", "{raiz}/corpus/chave.csv"],
+        ["--pseudonimizar", "--chave", "{raiz}/repo/chave.csv"],
+    ],
+    ids=["sem-chave", "chave-sem-opcao", "na-saida", "no-corpus", "no-git"],
+)
+def test_run_prepare_recusa_a_chave_antes_de_gravar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], extras: list[str],
+) -> None:
+    """RN-45 RNF-08 Chave ausente ou em lugar proibido para com ERRO e código 2."""
+    # Arrange
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    argumentos = [a.format(raiz=tmp_path) for a in extras]
+
+    # Act
+    saida = _rodar(tmp_path, monkeypatch, *argumentos, codigo_esperado=2)
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert erro.startswith("ERRO: ")
+    assert "--chave" in erro
+    assert not saida.exists()
+    assert not list(tmp_path.rglob("chave.csv"))
+
+
+def test_run_prepare_nao_sobrescreve_a_chave_de_outro_estudo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-45 Chave existente com outro conteúdo para a rodada antes das saídas."""
+    # Arrange
+    chave = _chave(tmp_path)
+    chave.parent.mkdir(parents=True)
+    chave.write_text("chave de outro estudo\n", encoding="utf-8")
+
+    # Act
+    saida = _rodar(
+        tmp_path, monkeypatch, "--pseudonimizar", "--chave", str(chave),
+        codigo_esperado=2,
+    )
+
+    # Assert
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert chave.read_text(encoding="utf-8") == "chave de outro estudo\n"
+    assert not (saida / "prepared.json").exists()
+    assert not (saida / "corpus_iramuteq.txt").exists()
+
+
+def test_etapa_que_rele_o_corpus_pseudonimizado_recebe_os_codigos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-45 O sentimento relê o corpus e grava os códigos, sem os nomes."""
+    # Arrange
+    chave = _chave(tmp_path)
+    saida = _rodar(tmp_path, monkeypatch, "--pseudonimizar", "--chave", str(chave))
+    monkeypatch.setattr(sys, "argv", ["run_sentiment.py", "--prepared", str(saida)])
+
+    # Act
+    codigo = run_sentiment.main()
+
+    # Assert
+    assert codigo == 0
+    textos = [a.read_text(encoding="utf-8") for a in (saida / "sentiment").rglob("*")
+              if a.is_file() and a.suffix in (".csv", ".json")]
+    assert any("E01" in texto for texto in textos)
+    assert not [s for texto in textos for s in STEMS_DO_SYNTH if s in texto]
+
+
+def test_etapa_pseudonimizada_avisa_o_corpus_mudado_pelo_codigo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-45 RNF-07 O aviso de corpus mudado continua, citando o código."""
+    # Arrange
+    chave = _chave(tmp_path)
+    saida = _rodar(tmp_path, monkeypatch, "--pseudonimizar", "--chave", str(chave))
+    (tmp_path / "corpus" / "ALI01.txt").write_text("outra coisa\n", encoding="utf-8")
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", ["run_sentiment.py", "--prepared", str(saida)])
+
+    # Act
+    codigo = run_sentiment.main()
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if ">>> AVISO" in linha and "corpus mudou" in linha]
+    assert codigo == 0
+    assert len(avisos) == 1
+    assert "alterados: E01" in avisos[0]
+    assert "ALI01" not in avisos[0]

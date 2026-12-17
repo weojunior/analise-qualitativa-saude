@@ -10,6 +10,9 @@ Saídas em OUT_DIR:
     forms.csv       formas ativas retidas (frequência, n_uce)
     uce_meta.csv    metadados por UCE (UCI de origem, variáveis, contagens)
     prepared.json   resumo da preparação
+    Com --pseudonimizar, o nome de cada arquivo do corpus vira um código (E01,
+    E02...) nas saídas, e a tabela de reidentificação vai para --chave, fora da
+    saída (RN-45). O texto do corpus não muda.
     auditoria_preparo.json   tokens por motivo de ficar fora da matriz,
                     sinônimos e expressões (só contagens e formas isoladas)
     manifesto_prepare.json   o que a preparação usou (parâmetros, versões,
@@ -34,12 +37,14 @@ from labiialex_pipeline import (
     export_iramuteq_corpus,
     import_directory,
     manifesto,
+    pseudonimos,
     segment_uces,
 )
 from labiialex_pipeline.corpus import (
     DEFAULT_UCE_SIZE,
     PREPARED_TEXT_COLUMN,
     UCE_SIZE_SLACK,
+    import_directory_pseudonimizado,
 )
 from labiialex_pipeline.argtypes import non_negative_int, positive_int
 from labiialex_pipeline.auditoria_preparo import (
@@ -114,6 +119,13 @@ def main() -> int:
                              "(padrão: moderador,palestrante, etc.)")
     parser.add_argument("--keep-all-speakers", action="store_true",
                         help="não filtra turnos por falante")
+    parser.add_argument("--pseudonimizar", action="store_true",
+                        help="troca o nome de cada arquivo do corpus por um código "
+                             "(E01, E02...) nas saídas. O texto não muda. Exige "
+                             "--chave")
+    parser.add_argument("--chave", default=None,
+                        help="arquivo da tabela código e nome real, fora da saída, "
+                             "do corpus e de repositório Git (dado sensível)")
     args = parser.parse_args()
 
     try:
@@ -142,6 +154,11 @@ def _executar(args: argparse.Namespace) -> int:
     else:
         drop_speakers = list(DEFAULT_DROP_SPEAKERS)
 
+    # a chave é conferida antes de criar a saída (RN-45)
+    chave = pseudonimos.conferir_caminho_da_chave(
+        args.chave, pseudonimizar=args.pseudonimizar,
+        saida=args.out, corpus=args.corpus,
+    )
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -162,9 +179,18 @@ def _executar(args: argparse.Namespace) -> int:
     print(f"[2/4] Importando corpus de {args.corpus} ...")
     if drop_speakers:
         print(f"      filtro de turnos ativo (removendo: {', '.join(drop_speakers)})")
-    ucis = import_directory(args.corpus, text_column=args.text_column,
-                            drop_speakers=drop_speakers)
+    if chave is None:
+        ucis = import_directory(args.corpus, text_column=args.text_column,
+                                drop_speakers=drop_speakers)
+    else:
+        ucis, linhas_da_chave = import_directory_pseudonimizado(
+            args.corpus, text_column=args.text_column, drop_speakers=drop_speakers,
+        )
     print(f"      {len(ucis)} UCIs (documentos).")
+    if chave is not None:
+        # gravada antes das saídas: chave de outro estudo para a rodada aqui
+        pseudonimos.gravar_chave(chave, linhas_da_chave)
+        print(pseudonimos.MSG_CHAVE_GRAVADA.format(caminho=chave))
     corpus_export = export_iramuteq_corpus(ucis, out_dir / "corpus_iramuteq.txt")
     print(f"      corpus limpo exportado p/ IRaMuTeQ: {corpus_export}")
 
@@ -225,6 +251,8 @@ def _executar(args: argparse.Namespace) -> int:
         PREPARED_TEXT_COLUMN: args.text_column,
         "dictionaries": str(Path(args.dictionaries).resolve()),
         "turn_filter": drop_speakers,
+        # só com a opção, para a rodada sem ela gravar o mesmo arquivo de antes
+        **({pseudonimos.CHAVE_PSEUDONIMIZAR: True} if args.pseudonimizar else {}),
         "preprocess": {
             "stopwords": str(Path(args.stopwords).resolve()) if args.stopwords else None,
             "synonyms": str(Path(args.synonyms).resolve()) if args.synonyms else None,
@@ -236,7 +264,9 @@ def _executar(args: argparse.Namespace) -> int:
         },
         "outputs": {k: str(v) for k, v in {**paths, "uce_meta": meta_path}.items()},
         # o hash de cada arquivo deixa as etapas avisarem se o corpus mudar
-        manifesto.CHAVE_HASHES_CORPUS: manifesto.hashes_do_corpus(args.corpus),
+        manifesto.CHAVE_HASHES_CORPUS: manifesto.hashes_do_corpus(
+            args.corpus, args.pseudonimizar,
+        ),
     }
     (out_dir / "prepared.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
