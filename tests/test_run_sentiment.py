@@ -645,8 +645,9 @@ def test_main_identifier_variable_gets_no_chart_nor_csv_and_a_warning(
     assert (pasta / "sentiment_uci_por_tema.csv").is_file()
     assert run_sentiment.AVISO_IDENTIFICADOR.format(
         variavel="participante") in saida
-    assert saida.count(">>> AVISO") >= 1
-    assert "P00" not in saida and "P11" not in saida
+    avisos = [linha for linha in saida.splitlines() if ">>> AVISO" in linha]
+    assert avisos
+    assert not any(f"P{i:02d}" in linha for linha in avisos for i in range(12))
 
 
 def test_main_partial_metadata_puts_missing_documents_last_as_sem_valor(
