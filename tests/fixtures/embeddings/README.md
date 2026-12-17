@@ -80,3 +80,22 @@ Script descartável fora do repositório. `KMeans(n_clusters=4, init=centros, n_
 Com `KMeans(n_clusters=4, n_init=10, random_state=42, algorithm="lloyd")`, sem centros dados (o que o pacote usa em produção), a partição é a mesma a menos da numeração (Rand ajustado 1; sementes 0 a 299, todas Rand ajustado 1) e os centroides casados por distância diferem por 1,2e-16. Com `n_init=1` e semente variável, 88 de 200 sementes caem em ótimo local pior (Rand ajustado menor que 1), o que justifica `n_init=10`.
 
 Os testes de produção devem comparar com o Rand ajustado (invariante à numeração), não com os rótulos.
+
+## Referência do modelo real (teste local)
+
+`frases.csv` traz 5 frases inventadas para este fixture (`frase;texto`), sem relação com corpus de estudo. `vetores_referencia.csv` (`frase;via;d001;...;d384`, 6 casas, sem normalizar) traz o vetor de cada frase por duas vias que não passam pelo código do pipeline: `st` (`SentenceTransformer.encode`) e `auto` (`AutoModel` do transformers com a média dos tokens pela máscara de atenção, como pede o `1_Pooling/config.json` do modelo). O script `gerar_vetores_referencia.py` gera o arquivo e para se as vias diferem em mais de 1e-5.
+
+Gerado em 17/12/2026 no macOS arm64, Python 3.12.13, sentence-transformers 6.3.0, transformers 5.27.0, tokenizers 0.23.3, torch 2.15.0, com o modelo `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` na revisão `e8f8c211226b894fcb81acc59f3b34ba3efd5f42` (SHA-256 dos pesos `eaa086f0ffee582aeb45b36e34cdd1fe2d6de2bef61f8a559a1bbc9bd955917b`). A diferença máxima entre as duas vias foi 0. Duas gerações deram o mesmo arquivo.
+
+| Arquivo | SHA-256 |
+| --- | --- |
+| `frases.csv` | `9a04333c1f433442c6ce84405bd1495be77b3a8b425e5c7bdad4557f5b8a0028` |
+| `vetores_referencia.csv` | `b3d86a453715381fc82df9d1f2e92b66aad0f9e6792ab66dbe3357007ef1481b` |
+
+Como regenerar, no ambiente com `requirements_embeddings.txt` e o modelo baixado:
+
+```
+python tests/fixtures/embeddings/gerar_vetores_referencia.py ~/.cache/aqs/modelos/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/e8f8c211226b894fcb81acc59f3b34ba3efd5f42
+```
+
+O teste `tests/test_embeddings_modelo_real.py` compara o vetor do pipeline, normalizado em L2, com as duas vias normalizadas, a 1e-4 por componente. Ele só roda com `AQS_MODELO_EMBEDDINGS=<pasta do modelo>` e fica fora do CI. Não se compara hash de vetor entre máquinas: os últimos bits mudam com a plataforma.
