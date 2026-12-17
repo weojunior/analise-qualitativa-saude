@@ -1,4 +1,4 @@
-# Requisitos: RNF-08
+# Requisitos: RNF-08, RN-37
 """Testes do run_kwic.py: CSV de termo com e sem ocorrências."""
 
 from __future__ import annotations
@@ -322,6 +322,7 @@ def _regex_csv(out: Path) -> Path:
 def test_main_regex_writes_the_csv_named_with_stem_and_hash(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
+    """RN-37 O CSV e o manifesto se chamam kwic_<stem>_regex_<hash>."""
     # Arrange
     out = _make_study(monkeypatch, tmp_path, TEXTO_REGEX)
     digest = hashlib.sha256("comida.*".encode("utf-8")).hexdigest()[:8]
@@ -391,6 +392,7 @@ def test_main_regex_console_has_counts_forms_and_path_but_no_context(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RN-37 O console mostra contagens e formas, sem linha de contexto."""
     # Arrange
     out = _make_study(monkeypatch, tmp_path, TEXTO_REGEX)
 
@@ -441,7 +443,7 @@ def test_main_regex_invalid_stops_with_code_2_before_writing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str], pattern: str, trecho: str,
 ) -> None:
-    """RNF-08 Regex inválida ou que casa com vazio para sem gravar."""
+    """RNF-08 RN-37 Regex inválida ou que casa com vazio para sem gravar."""
     # Arrange
     out = _make_study(monkeypatch, tmp_path, TEXTO_REGEX)
 

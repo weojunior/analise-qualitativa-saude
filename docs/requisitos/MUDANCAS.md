@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.28, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-7: KWIC com expressão regular.
+Criados: RN-37 (modo `regex` do KWIC). Alterados: RNF-08 (erros do modo `regex`). Substituídos: nenhum.
+Impacto: nenhum. O `run_all.py` segue no modo `lemma`, os modos `lemma` e `exact` não mudam de nome nem de conteúdo, e as saídas do `corpus_synth` ficam iguais (manifestos inclusive, fora `data` e `commit`). O modo novo só grava quando pedido, e o aviso do doctor sobre a pasta de saída dentro do repositório passa a citar o `kwic/kwic_*.csv`.
+
 ## v1.27, 2026-12-16
 Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-6: mapa temático (diagrama estratégico), conferido contra o laço explícito do R.
 Criados: RN-36 (mapa temático). Alterados: RNF-01 (o Louvain do mapa temático repete e não depende da ordem), RNF-08 (erros do mapa temático), RN-34 (o `min_cooc` entra também no manifesto do mapa temático, que usa `--top 120`), RN-33 (o padrão do `--top` fora do keyness passa a ser dito por subcomando: 200 no PPMI, 120 no mapa temático e 30 nos outros, correção de texto sem mudança de comportamento). Substituídos: nenhum.

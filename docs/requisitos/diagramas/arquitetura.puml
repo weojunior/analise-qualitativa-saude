@@ -47,7 +47,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [manifesto.py\nRNF-06, RNF-07] as manif
   [emotions.py\nRN-12\nvariantes_acordo1990.csv] as emo
   [sentiment.py\nRN-14] as senti
-  [kwic.py e extras.py\nRN-15, RN-17] as consultas
+  [kwic.py e extras.py\nRN-15, RN-17, RN-37] as consultas
   [ngramas_rede.py\nRN-25\nfora do run_all] as ngramas
   [corpus_colorido.py\nRN-27\nfora do run_all] as colorido
   [associacoes.py\nRN-28\nfora do run_all] as associacoes

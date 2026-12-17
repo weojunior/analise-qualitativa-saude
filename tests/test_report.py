@@ -1,5 +1,5 @@
 # Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18, RN-19, RN-20, RN-21,
-# RN-22, RN-23, RN-26, RN-30
+# RN-22, RN-23, RN-26, RN-30, RN-37
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -139,6 +139,7 @@ def _write_kwic_regex(out_dir: Path, query: str, *, with_manifest: bool) -> str:
 def test_build_report_kwic_regex_title_is_the_expression_of_the_manifest(
     tmp_path: Path,
 ) -> None:
+    """RN-37 O título da concordância regex é a expressão, escapada."""
     # Arrange
     _write_kwic_regex(tmp_path, "<com.*>|a&b", with_manifest=True)
 

@@ -1,4 +1,4 @@
-# Requisitos: RN-15
+# Requisitos: RN-15, RN-37
 """Testes das concordâncias KWIC (labiialex_pipeline/kwic.py)."""
 
 from __future__ import annotations
@@ -352,6 +352,7 @@ def test_concordance_regex_fullmatches_the_token_form(
     ucis_regex: list[Uci], processor_expressao: Preprocessor, pattern: str,
     expected: list[str],
 ) -> None:
+    """RN-37 A expressão casa por fullmatch a forma inteira, sem caixa."""
     # Act
     lines = concordance(ucis_regex, processor_expressao, pattern, mode="regex")
 
@@ -362,6 +363,7 @@ def test_concordance_regex_fullmatches_the_token_form(
 def test_concordance_regex_in_nfd_matches_the_text_in_nfc(
     ucis_regex: list[Uci], processor_expressao: Preprocessor,
 ) -> None:
+    """RN-37 A expressão em NFD casa o texto em NFC."""
     # Arrange
     pattern = unicodedata.normalize("NFD", "saúd.*|sa[ú]dade")
 
@@ -417,6 +419,7 @@ def test_concordance_regex_without_occurrence_returns_an_empty_list(
 def test_concordance_invalid_regex_raises_config_error(
     ucis_regex: list[Uci], processor_expressao: Preprocessor, pattern: str,
 ) -> None:
+    """RN-37 Expressão inválida para o re para com ConfigError."""
     # Act
     with pytest.raises(ConfigError, match="expressão regular inválida") as erro:
         concordance(ucis_regex, processor_expressao, pattern, mode="regex")
@@ -433,6 +436,7 @@ def test_concordance_invalid_regex_raises_config_error(
 def test_concordance_regex_matching_the_empty_string_raises_config_error(
     ucis_regex: list[Uci], processor_expressao: Preprocessor, pattern: str,
 ) -> None:
+    """RN-37 Expressão que casa com a cadeia vazia para com ConfigError."""
     # Act / Assert
     with pytest.raises(ConfigError, match="cadeia vazia"):
         concordance(ucis_regex, processor_expressao, pattern, mode="regex")
@@ -451,6 +455,7 @@ def test_concordance_regex_error_message_does_not_repeat_the_expression(
 
 
 def test_concordance_regex_equals_a_manual_fullmatch_over_corpus_synth() -> None:
+    """RN-37 Os tokens casados são os de um laço com re.fullmatch."""
     # Arrange: o corpus sintético do repositório, sem dicionário
     processor = Preprocessor(Lexique({}, {}, {}))
     ucis = [Uci(p.stem, {}, p.read_text(encoding="utf-8"))
@@ -475,6 +480,7 @@ def test_concordance_regex_equals_a_manual_fullmatch_over_corpus_synth() -> None
 def test_concordance_regex_matches_each_distinct_form_once(
     monkeypatch: pytest.MonkeyPatch, processor: Preprocessor,
 ) -> None:
+    """RN-37 Cada forma distinta é casada uma vez."""
     # Arrange: o casamento por forma distinta limita o custo ao vocabulário
     ucis = [Uci("ENT01", {}, "filho filho filho remédio filho")]
     calls: list[str] = []
@@ -512,6 +518,7 @@ def test_kwic_file_name_of_regex_has_the_stem_and_the_hash() -> None:
 
 
 def test_kwic_file_name_of_two_regex_with_the_same_stem_differs() -> None:
+    """RN-37 O hash separa duas expressões com o mesmo stem."""
     # Arrange: as duas dão o stem "sa_de"
     first, second = "sa.de", "sa-de"
 
