@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 import math
 import xml.etree.ElementTree as ET
@@ -366,7 +367,8 @@ def _ler_csv(
         raise ExploradorError(f"{caminho} não está em UTF-8") from erro
     fontes[relativo] = hashlib.sha256(bruto).hexdigest()
     try:
-        registros = list(csv.reader(texto.splitlines(), delimiter=SEPARADOR))
+        registros = list(csv.reader(io.StringIO(texto, newline=""),
+                                    delimiter=SEPARADOR))
     except csv.Error as erro:
         raise ExploradorError(f"{caminho} não é um CSV legível") from erro
     if not any(registros):

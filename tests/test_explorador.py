@@ -143,6 +143,25 @@ def test_montar_dados_similitude_sem_ligacoes_tem_zero_arestas(
     assert dados["chd"] is not None
 
 
+def test_montar_dados_celula_com_separador_unicode_fica_inteira(
+    tmp_path: Path,
+) -> None:
+    """RN-43 U+2028, U+0085 e \\x1c dentro da célula não quebram a linha,
+    como no pandas."""
+    # Arrange
+    pasta = _pasta_completa(tmp_path)
+    rotulo = "a\u2028b\x85c\x1cd"
+    _gravar(pasta, "chd/rotulos_classes.csv",
+            f"classe;n_uce;rotulo;termos\n1;10;{rotulo};x\n")
+
+    # Act
+    dados = explorador.montar_dados(pasta)
+
+    # Assert
+    assert dados["chd"]["classes"] == [
+        {"classe": 1, "n_uce": 10, "rotulo": rotulo}]
+
+
 def test_montar_dados_sem_centralidades_segue_com_aviso(tmp_path: Path) -> None:
     # Arrange
     pasta = _pasta_completa(tmp_path)
