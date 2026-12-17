@@ -15,6 +15,11 @@ Ver `SETUP_DICIONARIOS.md` para obter os dicionários e os Rscripts do IRaMuTeQ.
 Os Rscripts servem à referência R da CHD. A distância de Labbé roda em Python,
 sem os Rscripts.
 
+Para reproduzir a v1.0.0 com as versões em que os números foram medidos, crie
+o ambiente com `python3.12 -m venv .venv` e instale pelo
+`requirements.lock.txt` (README, seção "Instalação"). O `docs/RUNBOOK.md` reúne
+em uma página como rodar, publicar e o que fazer quando algo falha.
+
 ## Visão geral do fluxo
 
 1. Montar o corpus numa pasta.
@@ -55,6 +60,13 @@ ou parênteses): por exemplo `anonmae`, `anonpai`, `anoncrianca`, `anonmedico`,
 iniciado por `anon` que não seja palavra do dicionário. Por isso "anonimato"
 continua na análise e não serve de marcador. Guarde a chave (marcador para
 nome real) em arquivo separado e seguro, fora da pasta do corpus.
+
+Anonimize também os nomes dos arquivos: renomeie cada um para um código que não
+identifique ninguém (`E01`, `E02`, ...). O nome de cada arquivo entra no
+`manifesto.json` e nos manifestos das etapas, e o texto aparece no KWIC, na
+árvore de palavras, no corpus colorido e nas auditorias. Uma opção automática de
+anonimização fica para uma versão futura, e esta versão não anonimiza nada
+sozinha.
 
 ## Passo 1. Montar o corpus
 
@@ -469,8 +481,9 @@ comando único (sentimento, saturação, janela deslizante, explorador, tópicos
 por embeddings e as demais do `run_extras.py`) ficam no fim, desligadas.
 
 Com corpus real, copie antes o caderno para fora do repositório, porque o
-Jupyter grava as saídas das células no arquivo. Instalação, parâmetros e
-ressalvas no README, seção "Caderno passo a passo".
+Jupyter grava as saídas das células no arquivo. As dependências do caderno
+entram pelo `requirements_notebook.lock.txt`, depois do núcleo. Instalação,
+parâmetros e ressalvas no README, seção "Caderno passo a passo".
 
 ## Passo 4. Escolher o número de classes da CHD
 
