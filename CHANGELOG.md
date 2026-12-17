@@ -24,6 +24,10 @@ Mudanças decididas pelo Dr. Wilson em 17/12/2026, depois da v1.0.0. Os números
 
 - Limiar do RIA-01 (catálogo v1.40): passa de `PENDENTE: Dr. Wilson` a "não se aplica", pela decisão do Dr. Wilson: agrupamento exploratório, sem decisão sobre participante; a validação é a leitura do pesquisador e a comparação com a CHD. Nenhuma saída muda.
 
+### Alterado sem mudar números
+
+- `CITATION.cff` com a afiliação do autor e as referências de Camargo e Justo (2013) e Reinert (1990), com DOI.
+
 ## [1.0.0] - 2026-12-17
 
 Primeira versão numerada. Reúne os Blocos 0 a 6 da especificação (`docs/SPEC_v1.0.0.md`) e os PRs fora de bloco #70, #71, #73, #74 e #78. A seção "Mudanças de resultado" lista o que altera números ou arquivos que já existiam. A seção "Acrescentado" lista o que é novo e não altera nenhuma saída existente. Os números citados são do `corpus_synth` e do corpus do estudo da CSP, e nenhum texto de corpus consta neste arquivo.
