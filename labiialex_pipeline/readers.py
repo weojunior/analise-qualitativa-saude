@@ -350,6 +350,27 @@ def read_spreadsheet(
     path: Path, text_column: str | None = None
 ) -> list[tuple[str, dict[str, str], str]]:
     """Lê uma planilha: cada linha vira (doc_id, variáveis, texto)."""
+    rows, _ = read_spreadsheet_with_ids(path, text_column)
+    return rows
+
+
+def read_spreadsheet_with_ids(
+    path: Path, text_column: str | None = None
+) -> tuple[list[tuple[str, dict[str, str], str]], bool]:
+    """Lê uma planilha e diz se o id das linhas veio de uma coluna.
+
+    Args:
+        path: Arquivo da planilha.
+        text_column: Coluna de texto, ou None para a escolha automática.
+
+    Returns:
+        As linhas, como em ``read_spreadsheet``, e True quando a planilha tem
+        coluna ``id``, ``file``, ``doc_id`` ou ``documento``. Sem ela, o id é
+        ``<nome base>_linNNNN``.
+
+    Raises:
+        CorpusImportError: planilha ilegível, vazia ou sem a coluna de texto.
+    """
     import pandas as pd
 
     suffix = path.suffix.lower()
@@ -379,7 +400,7 @@ def read_spreadsheet(
         doc_id = str(row[id_col]) if id_col else f"{path.stem}_lin{i + 1:04d}"
         variables = {c: str(row[c]) for c in var_cols}
         out.append((doc_id, variables, str(row[text_col])))
-    return out
+    return out, id_col is not None
 
 
 def _is_ignored_member(relative: Path) -> bool:
