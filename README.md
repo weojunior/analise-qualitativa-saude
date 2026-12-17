@@ -12,6 +12,19 @@ entre um motor Python próprio e o código ou pacote R canônico.
   python3 -m venv .venv
   ./.venv/bin/pip install -r requirements.txt
   ```
+- Alternativa para reproduzir a v1.0.0 com as mesmas versões do CI: o
+  `requirements.lock.txt`, com hashes, só rodas, para Linux x86_64 e macOS arm64
+  em Python 3.12. Ele traz o núcleo, o `igraph` 1.0.0, o `pytest` e os leitores de
+  `.xlsx` e `.pdf`. O `odfpy` fica fora, porque só existe como código-fonte no
+  PyPI, e sem ele os testes de leitura de `.odt` são pulados. Num ambiente novo:
+  ```
+  python3 -m venv .venv
+  ./.venv/bin/pip install --require-hashes --only-binary=:all: --no-deps \
+      -r requirements.lock.txt
+  ./.venv/bin/pip check
+  ```
+  O lock substitui o `requirements.txt` e não se instala em cima dele. O job
+  `lock` do CI instala por ele e roda a suíte.
 - R 4.4 ou superior, com os 7 pacotes CRAN que os scripts de `r/` carregam:
   ca, textometry, igraph, topicmodels, slam, ldatuning e syuzhet. A referência
   R da CHD usa só o R base. A distância de Labbé roda em Python e não usa o R.
@@ -3739,6 +3752,8 @@ análise anterior, rode o commit em que ela foi feita.
 ## Documentação
 
 A especificação da versão 1.0.0 está em `docs/SPEC_v1.0.0.md`.
+
+O `CHANGELOG.md` registra o que mudou em cada versão e o `docs/RUNBOOK.md` resume, em uma página, como rodar, publicar e o que fazer diante das falhas conhecidas.
 
 O catálogo de requisitos (versão reduzida), o registro de mudanças e o diagrama de arquitetura estão em `docs/requisitos/`.
 

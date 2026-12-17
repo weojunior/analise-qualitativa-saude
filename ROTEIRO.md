@@ -15,6 +15,10 @@ Ver `SETUP_DICIONARIOS.md` para obter os dicionários e os Rscripts do IRaMuTeQ.
 Os Rscripts servem à referência R da CHD. A distância de Labbé roda em Python,
 sem os Rscripts.
 
+Para reproduzir a v1.0.0 com as versões exatas do CI, instale o ambiente pelo
+`requirements.lock.txt` (README, seção "Instalação"). O `docs/RUNBOOK.md` reúne
+em uma página como rodar, publicar e o que fazer quando algo falha.
+
 ## Visão geral do fluxo
 
 1. Montar o corpus numa pasta.
@@ -469,8 +473,9 @@ comando único (sentimento, saturação, janela deslizante, explorador, tópicos
 por embeddings e as demais do `run_extras.py`) ficam no fim, desligadas.
 
 Com corpus real, copie antes o caderno para fora do repositório, porque o
-Jupyter grava as saídas das células no arquivo. Instalação, parâmetros e
-ressalvas no README, seção "Caderno passo a passo".
+Jupyter grava as saídas das células no arquivo. As dependências do caderno
+entram pelo `requirements_notebook.lock.txt`, depois do núcleo. Instalação,
+parâmetros e ressalvas no README, seção "Caderno passo a passo".
 
 ## Passo 4. Escolher o número de classes da CHD
 
