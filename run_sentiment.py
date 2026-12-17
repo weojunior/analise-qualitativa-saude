@@ -14,10 +14,13 @@ desconhecida para com erro e o número da linha.
 Saídas em OUT_DIR/sentiment/: sentiment_<level>.csv (uma linha por documento
 ou UCE), a proporção de positivo, neutro e negativo no corpus
 (sentiment_<level>_geral.csv e .png) e por valor de cada variável do
-metadata.csv (sentiment_<level>_por_<variavel>.csv e .png). Os valores da
-variável saem em ordem alfabética, e o documento sem a variável entra como
-"(sem valor)", no fim. Sem metadata.csv, ou com variável de um valor só, sai só
-o gráfico geral, com aviso.
+metadata.csv (sentiment_<level>_por_<trecho>.csv e .png, com o nome da
+variável trocado por um trecho seguro para arquivo). Os valores da variável
+saem em ordem de ponto de código depois da NFC, e o documento sem a variável
+entra como "(sem valor)", no fim. Ficam sem gráfico, com aviso: a variável
+source que o import cria sem o metadata.csv, a variável de um valor só e a
+variável em que cada valor tem um documento só (identificador). Sem nenhuma
+variável que sobre, sai só o gráfico geral.
 """
 
 from __future__ import annotations
@@ -25,7 +28,9 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import sys
+import unicodedata
 from pathlib import Path
 
 import pandas as pd
@@ -81,10 +86,15 @@ CORES: dict[str, str] = {
 #: Colunas do sentimento que não são variável do corpus.
 COLUNAS_FIXAS: frozenset[str] = frozenset(
     {"doc_id", "uci_id", "score", "n_pos", "n_neg", "rotulo"})
-#: Colunas dos CSV de apoio, depois da coluna da variável.
+#: Colunas dos CSV de apoio. O por variável começa por variável e valor, com
+#: nomes fixos, para que nenhuma variável colida com outra coluna.
+COL_VARIAVEL = "variavel"
+COL_VALOR = "valor"
 COL_ROTULO = "rotulo"
 COL_N = "n"
 COL_PROPORCAO = "proporcao"
+#: O que vira ``_`` no trecho do nome de arquivo tirado do nome da variável.
+PADRAO_FORA_DO_NOME = re.compile(r"[^A-Za-z0-9_-]")
 #: Valor do documento sem a variável, sempre no fim da ordem.
 SEM_VALOR = "(sem valor)"
 #: Variável que o import cria quando o corpus não tem metadata.csv.
@@ -98,14 +108,19 @@ DPI_FIGURA = 130
 #: Formato dos CSV de apoio, como os demais CSV do pacote.
 SEPARADOR_CSV = ";"
 FIM_DE_LINHA = "\n"
-#: Avisos da escolha das variáveis.
+#: Avisos da escolha das variáveis. Nenhum cita valor de variável.
 AVISO_SEM_VARIAVEL = (
-    "Aviso: o corpus não tem variável do metadata.csv; sai só o gráfico "
-    "geral do sentimento."
+    ">>> AVISO: nenhuma variável para os gráficos por valor (sem "
+    "metadata.csv, a variável 'source' com o nome de cada documento fica de "
+    "fora); sai só o gráfico geral do sentimento."
 )
 AVISO_VALOR_UNICO = (
-    "Aviso: a variável '{variavel}' tem um valor só; sem gráfico por "
+    ">>> AVISO: a variável '{variavel}' tem um valor só; sem gráfico por "
     "'{variavel}'."
+)
+AVISO_IDENTIFICADOR = (
+    ">>> AVISO: a variável '{variavel}' tem um documento por valor, como um "
+    "identificador; sem gráfico e sem CSV por '{variavel}'."
 )
 
 
@@ -239,8 +254,7 @@ def _executar(args: argparse.Namespace) -> int:
 
     print(f"\nDistribuição geral: "
           f"{dict(frame['rotulo'].value_counts())}")
-    var_cols = [c for c in frame.columns
-                if c not in {"doc_id", "uci_id", "score", "n_pos", "n_neg", "rotulo"}]
+    var_cols = [c for c in frame.columns if c not in COLUNAS_FIXAS]
     for var in var_cols:
         if frame[var].nunique() > 1:
             print(f"\nScore médio por '{var}':")
@@ -275,40 +289,48 @@ def proporcao_geral(frame: pd.DataFrame) -> pd.DataFrame:
 def proporcao_por_variavel(frame: pd.DataFrame, variavel: str) -> pd.DataFrame:
     """Conta as classes do sentimento por valor de uma variável.
 
-    O documento sem a variável (vazio ou ausente) entra como ``SEM_VALOR``.
-    Os valores saem em ordem alfabética (ordenação de texto do Python), com
-    ``SEM_VALOR`` no fim, e as classes na ordem de ``ROTULOS``.
+    O valor passa a NFC, sem espaço nas pontas, e o documento sem a variável
+    (vazio ou ausente) entra como ``SEM_VALOR``. Os valores saem em ordem de
+    ponto de código, com ``SEM_VALOR`` no fim, e as classes na ordem de
+    ``ROTULOS``.
 
     Args:
         frame: quadro do sentimento, com a coluna ``rotulo`` e a da variável.
         variavel: nome da coluna da variável.
 
     Returns:
-        Uma linha por valor e classe: a variável, ``rotulo``, ``n`` e
-        ``proporcao`` (n sobre o total do valor, que soma 1 por valor).
+        Uma linha por valor e classe, com as colunas fixas ``variavel`` (o
+        nome original), ``valor``, ``rotulo``, ``n`` e ``proporcao`` (n sobre
+        o total do valor, que soma 1 por valor).
     """
     valores = _valores_da_variavel(frame, variavel)
     partes = []
     for valor in _ordenar_valores(valores):
         tabela = proporcao_geral(frame[valores == valor])
-        tabela.insert(0, variavel, valor)
-        partes.append(tabela)
+        partes.append(pd.DataFrame({
+            COL_VARIAVEL: variavel, COL_VALOR: valor,
+            COL_ROTULO: tabela[COL_ROTULO], COL_N: tabela[COL_N],
+            COL_PROPORCAO: tabela[COL_PROPORCAO],
+        }))
     return pd.concat(partes, ignore_index=True)
 
 
 def escolher_variaveis(ucis: list[Uci]) -> tuple[list[str], list[str]]:
     """Escolhe as variáveis que ganham gráfico por valor.
 
-    Fica de fora a variável ``source`` que o import cria quando o documento
-    não está no metadata.csv (o valor é o próprio nome do documento) e a
-    variável de um valor só. Os documentos sem a variável contam como um
-    valor, ``SEM_VALOR``.
+    Ficam de fora, com aviso: a variável ``source`` que o import cria quando
+    o documento não está no metadata.csv (o valor é o próprio nome do
+    documento), a variável de um valor só e a variável em que cada valor
+    presente tem um documento só, como um identificador de participante. Os
+    documentos sem a variável contam como um valor, ``SEM_VALOR``, que não
+    entra na conta do identificador.
 
     Args:
         ucis: documentos do corpus, com as variáveis.
 
     Returns:
-        As variáveis na ordem em que aparecem no corpus, e os avisos.
+        As variáveis na ordem em que aparecem no corpus, e os avisos, que não
+        citam nenhum valor.
     """
     nomes: list[str] = []
     for uci in ucis:
@@ -321,12 +343,49 @@ def escolher_variaveis(ucis: list[Uci]) -> tuple[list[str], list[str]]:
     escolhidas: list[str] = []
     avisos: list[str] = []
     for nome in nomes:
-        valores = {_limpar_valor(uci.variables.get(nome)) for uci in ucis}
-        if len(valores) > 1:
-            escolhidas.append(nome)
-        else:
+        valores = [_limpar_valor(uci.variables.get(nome)) for uci in ucis]
+        presentes = [v for v in valores if v != SEM_VALOR]
+        if len(set(valores)) < 2:
             avisos.append(AVISO_VALOR_UNICO.format(variavel=nome))
+        elif len(set(presentes)) == len(presentes):
+            avisos.append(AVISO_IDENTIFICADOR.format(variavel=nome))
+        else:
+            escolhidas.append(nome)
     return escolhidas, avisos
+
+
+def nomes_de_arquivo(variaveis: list[str]) -> dict[str, str]:
+    """Dá a cada variável um trecho seguro para o nome do arquivo.
+
+    O nome passa a NFC, e cada caractere fora de ``[A-Za-z0-9_-]`` vira
+    ``_``. Quando dois nomes dão o mesmo trecho, ou o trecho já é de outra
+    variável, o seguinte na ordem recebe o sufixo ``_2``, ``_3`` e assim por
+    diante, o primeiro livre. Os trechos que não precisam de sufixo são
+    reservados antes, para que o sufixo não tome o nome de outra variável.
+
+    Args:
+        variaveis: nomes das variáveis, na ordem dos gráficos.
+
+    Returns:
+        O trecho de cada variável, sem repetição.
+    """
+    base = {v: _trecho_seguro(v) for v in variaveis}
+    usados: set[str] = set()
+    trechos: dict[str, str] = {}
+    pendentes: list[str] = []
+    for variavel in variaveis:
+        if base[variavel] in usados:
+            pendentes.append(variavel)
+        else:
+            trechos[variavel] = base[variavel]
+            usados.add(base[variavel])
+    for variavel in pendentes:
+        sufixo = 2
+        while f"{base[variavel]}_{sufixo}" in usados:
+            sufixo += 1
+        trechos[variavel] = f"{base[variavel]}_{sufixo}"
+        usados.add(trechos[variavel])
+    return {v: trechos[v] for v in variaveis}
 
 
 def figura_geral(tabela: pd.DataFrame, nivel: str) -> Figure:
@@ -355,6 +414,8 @@ def figura_geral(tabela: pd.DataFrame, nivel: str) -> Figure:
 def figura_por_variavel(tabela: pd.DataFrame, variavel: str, nivel: str) -> Figure:
     """Desenha a proporção de cada classe por valor da variável, empilhada.
 
+    O rótulo de cada valor traz o número de documentos (ou UCEs) dele.
+
     Args:
         tabela: saída de ``proporcao_por_variavel``.
         variavel: nome da variável.
@@ -363,9 +424,12 @@ def figura_por_variavel(tabela: pd.DataFrame, variavel: str, nivel: str) -> Figu
     Returns:
         A figura, que o chamador grava e fecha.
     """
-    largura = tabela.pivot(index=variavel, columns=COL_ROTULO,
+    ordem = list(dict.fromkeys(tabela[COL_VALOR]))
+    largura = tabela.pivot(index=COL_VALOR, columns=COL_ROTULO,
                            values=COL_PROPORCAO)
-    largura = largura.loc[list(dict.fromkeys(tabela[variavel])), list(ROTULOS)]
+    largura = largura.loc[ordem, list(ROTULOS)]
+    totais = tabela.groupby(COL_VALOR, sort=False)[COL_N].sum()
+    largura.index = [f"{valor} (n={int(totais[valor])})" for valor in ordem]
     figura, ax = plt.subplots(figsize=TAMANHO_POR_VARIAVEL)
     largura.plot(kind="bar", stacked=True, ax=ax,
                  color=[CORES[r] for r in ROTULOS])
@@ -401,9 +465,10 @@ def gravar_graficos(
     linhas.append(f"\nProporção geral -> {prefixo}_geral.csv / .png")
     variaveis, avisos = escolher_variaveis(ucis)
     linhas.extend(avisos)
+    trechos = nomes_de_arquivo(variaveis)
     for variavel in variaveis:
         tabela = proporcao_por_variavel(frame, variavel)
-        nome = f"{prefixo}_por_{variavel}"
+        nome = f"{prefixo}_por_{trechos[variavel]}"
         _gravar_csv(tabela, out_dir / f"{nome}.csv")
         _gravar_figura(figura_por_variavel(tabela, variavel, nivel),
                        out_dir / f"{nome}.png")
@@ -411,28 +476,73 @@ def gravar_graficos(
     return linhas
 
 
+def _trecho_seguro(variavel: str) -> str:
+    """Troca por ``_`` o que não cabe no nome de arquivo.
+
+    Args:
+        variavel: nome da variável.
+
+    Returns:
+        O nome em NFC, com cada caractere fora de ``[A-Za-z0-9_-]`` trocado
+        por ``_``.
+    """
+    return PADRAO_FORA_DO_NOME.sub("_", unicodedata.normalize("NFC", variavel))
+
+
 def _unidade(nivel: str) -> str:
-    """Nome da unidade contada no eixo: documentos (UCI) ou UCEs."""
+    """Dá o nome da unidade contada no eixo.
+
+    Args:
+        nivel: nível do sentimento (``uci`` ou ``uce``).
+
+    Returns:
+        ``documentos`` no nível ``uci`` e ``UCEs`` no nível ``uce``.
+    """
     return "documentos" if nivel == "uci" else "UCEs"
 
 
 def _limpar_valor(valor: object) -> str:
-    """Valor da variável como texto, com ``SEM_VALOR`` para vazio ou ausente."""
+    """Normaliza o valor de uma variável para contar e ordenar.
+
+    Args:
+        valor: valor lido do quadro ou da UCI, que pode faltar.
+
+    Returns:
+        O valor como texto em NFC, sem espaço nas pontas, ou ``SEM_VALOR``
+        quando é vazio ou ausente.
+    """
     if valor is None or pd.isna(valor):
         return SEM_VALOR
-    texto = str(valor).strip()
+    texto = unicodedata.normalize("NFC", str(valor)).strip()
     return texto or SEM_VALOR
 
 
 def _valores_da_variavel(frame: pd.DataFrame, variavel: str) -> pd.Series:
-    """Coluna da variável com os valores limpos por ``_limpar_valor``."""
+    """Lê a coluna da variável com os valores normalizados.
+
+    Args:
+        frame: quadro do sentimento.
+        variavel: nome da coluna da variável.
+
+    Returns:
+        Os valores por ``_limpar_valor``, com ``SEM_VALOR`` em todas as linhas
+        quando a coluna não existe.
+    """
     if variavel not in frame.columns:
         return pd.Series(SEM_VALOR, index=frame.index)
     return frame[variavel].map(_limpar_valor)
 
 
 def _ordenar_valores(valores: pd.Series) -> list[str]:
-    """Valores distintos em ordem alfabética, com ``SEM_VALOR`` no fim."""
+    """Ordena os valores distintos de uma variável.
+
+    Args:
+        valores: valores já normalizados por ``_limpar_valor``.
+
+    Returns:
+        Os valores distintos em ordem de ponto de código, com ``SEM_VALOR``
+        no fim.
+    """
     distintos = set(valores)
     ordem = sorted(distintos - {SEM_VALOR})
     if SEM_VALOR in distintos:
@@ -443,8 +553,13 @@ def _ordenar_valores(valores: pd.Series) -> list[str]:
 def _e_variavel_do_import(nome: str, ucis: list[Uci]) -> bool:
     """Diz se a variável é a ``source`` que o import cria sem o metadata.csv.
 
-    É quando o nome é ``source`` e, em todo documento que a tem, o valor é o
-    próprio id do documento.
+    Args:
+        nome: nome da variável.
+        ucis: documentos do corpus.
+
+    Returns:
+        True quando o nome é ``source`` e, em todo documento que a tem, o
+        valor é o próprio id do documento.
     """
     if nome != VARIAVEL_DO_IMPORT:
         return False
@@ -453,13 +568,23 @@ def _e_variavel_do_import(nome: str, ucis: list[Uci]) -> bool:
 
 
 def _gravar_csv(tabela: pd.DataFrame, destino: Path) -> None:
-    """Grava um CSV de apoio com ``;``, UTF-8 e LF."""
+    """Grava um CSV de apoio com ``;``, UTF-8 e LF.
+
+    Args:
+        tabela: quadro a gravar, sem índice.
+        destino: caminho do CSV.
+    """
     tabela.to_csv(destino, sep=SEPARADOR_CSV, index=False, encoding="utf-8",
                   lineterminator=FIM_DE_LINHA)
 
 
 def _gravar_figura(figura: Figure, destino: Path) -> None:
-    """Grava a figura em PNG e a fecha."""
+    """Grava a figura em PNG e a fecha.
+
+    Args:
+        figura: figura desenhada.
+        destino: caminho do PNG.
+    """
     figura.savefig(destino, dpi=DPI_FIGURA)
     plt.close(figura)
 
