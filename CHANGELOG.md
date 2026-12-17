@@ -18,7 +18,7 @@ Bloco 2
 
 - Emoções NRC (#49, decisão de 14/12/2026): contagem própria em Python, sobre o léxico do syuzhet 1.0.7 exportado pelo R, com casamento exato após NFC (palavras com acento e cedilha passam a contar) e contagem por ocorrência. Todos os números mudam. Média por documento no `corpus_synth`, antes e depois: antecipação 0,67 e 23,25, nojo 0,67 e 7,67, medo 3,00 e 17,83, alegria 1,00 e 26,83, tristeza 4,67 e 24,92, surpresa 0 e 3,00, confiança 2,00 e 28,00, negativo 3,67 e 20,83, positivo 2,58 e 40,67, raiva 0 e 0. Pontos por categoria no corpus do estudo, antes e depois: raiva 96 e 209, antecipação 77 e 336, nojo 101 e 240, medo 147 e 429, alegria 70 e 332, tristeza 172 e 477, surpresa 53 e 160, confiança 125 e 396, negativo 318 e 677, positivo 226 e 745 (1.564 de 18.738 tokens casados). As colunas `negative` e `positive` passam a `negativo` e `positivo`, e o `_docs.csv` sai.
 - Variantes do Acordo Ortográfico de 1990 no léxico NRC (#53): 24 variantes versionadas, conferidas no VOLP da ABL em 15/12/2026. As 19 grafias brasileiras anteriores ao Acordo ganham a variante vigente e mantêm a original. As 5 lusitanas saem do casamento. O léxico de casamento passa de 5.228 para 5.246 palavras. No corpus do estudo, os tokens casados passam de 1.564 para 1.574 (raiva 209 para 210, nojo 240 para 244, medo 429 para 430, negativo 677 para 683). O `corpus_synth` fica igual.
-- Tratamento de entradas e erros (#50): nomes e formatos mudam, e nenhum número muda no `corpus_synth` nem no corpus do estudo. O CSV e o manifesto do KWIC passam a `kwic_<consulta NFC>_<modo>`. As marcas do eixo do dendrograma passam a ter 1 na raiz. O `prepared.json` ganha `text_column` e o SHA-256 do corpus, com aviso quando o corpus muda depois da preparação. A preparação recusa RTF e bytes fora do UTF-8. Erros esperados saem como "ERRO: ..." com código 2. Variável do corpus com nome de coluna do KWIC ganha o prefixo `var_`. Tipo gramatical fora do `key.cfg` recebe a chave 0 do IRaMuTeQ 0.8a7 (fora da matriz), decisão de 14/12/2026: no dicionário atual, 35 formas `adj ` deixam de ser ativas e 18 (`conj`, `pro_int`) deixam de ser suplementares, sem efeito no `corpus_synth` e no corpus do estudo.
+- Tratamento de entradas e erros (#50): nomes e formatos mudam, e nenhum número muda no `corpus_synth` nem no corpus do estudo. O CSV e o manifesto do KWIC passam a `kwic_<consulta NFC>_<modo>`. As marcas do eixo do dendrograma passam a ter 1 na raiz. O `prepared.json` ganha `text_column` e o SHA-256 do corpus, com aviso quando o corpus muda depois da preparação. A preparação recusa RTF e bytes fora do UTF-8. Erros esperados saem como "ERRO: ..." com código 2. O `run_doctor.py` passa a conferir as stopwords, os sinônimos e as expressões do estudo. Variável do corpus com nome de coluna do KWIC ganha o prefixo `var_`. Tipo gramatical fora do `key.cfg` recebe a chave 0 do IRaMuTeQ 0.8a7 (fora da matriz), decisão de 14/12/2026: no dicionário atual, 35 formas `adj ` deixam de ser ativas e 18 (`conj`, `pro_int`) deixam de ser suplementares, sem efeito no `corpus_synth` e no corpus do estudo.
 - Saturação lexical (#51): ordem natural dos grupos pelos números do rótulo, `--ordem` explícita, `--thematic-k` sem padrão, `--variavel` (padrão `grupo`) e categorias temáticas só por `--categorias` (as sementes do estudo de oncologia saem do código e vão de exemplo ao ROTEIRO). No JSON, `saturacao_lexical_cronologica` sai e entram `saturacao_estrutural`, `saturacao_combinada` e `ordem_dos_grupos`. Os números ficam iguais: no `corpus_synth` (12 grupos) e no corpus do estudo (7 grupos) a ordem natural coincide com a alfabética.
 - LDA (#52): Jaccard entre Python e R e estabilidade entre sementes pelo pareamento um a um (algoritmo húngaro), com tópico sem par contando 0. No `corpus_synth` (`--k 4 --level uce --stability`), o Jaccard passa de 0,75 para 0,6667 e a estabilidade de 0,829 para 0,796. No corpus do estudo, de 0,3638 para 0,3454 e de 0,4655 para 0,4401.
 - Sentimento e KWIC (#52): o `--lexicon` do usuário substitui a polaridade da semente, a negação para em vírgula, ponto e vírgula e dois-pontos, e as expressões do estudo valem por frase, no KWIC e na árvore de palavras. O `corpus_synth` fica igual. No corpus do estudo, a soma do sentimento passa de -75 para -77 e 1 de 555 UCEs muda de rótulo.
@@ -83,13 +83,13 @@ PR fora de bloco
 
 Ambiente e publicação (Bloco 7)
 
-- `requirements.lock.txt`: núcleo, `igraph` 1.0.0, `pytest` e leitores de `.xlsx` e `.pdf`, com versões exatas e hashes para Linux x86_64 e macOS arm64, Python 3.12, só rodas. O job `lock` do CI instala por ele e roda a suíte.
+- `requirements.lock.txt`: núcleo, `igraph` 1.0.0, `pytest` e leitores de `.xlsx` e `.pdf`, com as versões do ambiente em que os números da v1.0.0 foram medidos (`cryptography` e `pillow` em versões mais novas, por aviso no OSV), hashes para Linux x86_64 e macOS arm64, Python 3.12, só rodas. O job `lock` do CI instala por ele e roda a suíte.
 - `docs/RUNBOOK.md`, de uma página: como rodar, publicar e agir diante das falhas conhecidas.
 - `CITATION.cff` com versão e data de lançamento.
 
 ### Alterado sem mudar números
 
-- Integração contínua: os fixtures do R rodam também quando mudam os scripts de `r/` (#71) e o job `pytest` instala o `igraph` 1.0.0 (#73).
+- Integração contínua: os fixtures do R rodam também quando mudam os scripts de `r/` (#71), o job `pytest` instala o `igraph` 1.0.0 (#73) e o `referencia-r.yml` instala `quanteda` e `quanteda.textstats` do CRAN congelado de 10/09/2026 (#77).
 - `run_lda.py --prepared` com pasta inválida sai com "ERRO: ..." e código 2, antes de gravar (#78, RNF-08).
 - Bloco 6: o `run_all` fica igual à `main` no `corpus_synth` e no corpus do estudo, com e sem `config_med`, em todos os quatro PRs.
 
@@ -106,5 +106,7 @@ Decisões que continuam com o Dr. Wilson:
 - Qual dicionário é o padrão (o `lexique_pt` do 0.8a7 segue como padrão desta versão).
 - Limiar do RIA-01, o critério mínimo de qualidade do agrupamento por embeddings, marcado `PENDENTE: Dr. Wilson` no catálogo.
 - Tamanho e passo da janela deslizante no estudo real.
+- Desempate estável do `--top` da similitude (B3-2), que muda a similitude do corpus do estudo com `config_med`.
+- Explorador em HTML (D6): o RNF-03 fica sem referência externa e é cumprido por igualdade com os CSV e o GEXF de origem.
 
 Esta versão não está depositada no Zenodo e não traz DOI.

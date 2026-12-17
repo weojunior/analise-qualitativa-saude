@@ -15,7 +15,8 @@ Ver `SETUP_DICIONARIOS.md` para obter os dicionários e os Rscripts do IRaMuTeQ.
 Os Rscripts servem à referência R da CHD. A distância de Labbé roda em Python,
 sem os Rscripts.
 
-Para reproduzir a v1.0.0 com as versões exatas do CI, instale o ambiente pelo
+Para reproduzir a v1.0.0 com as versões em que os números foram medidos, crie
+o ambiente com `python3.12 -m venv .venv` e instale pelo
 `requirements.lock.txt` (README, seção "Instalação"). O `docs/RUNBOOK.md` reúne
 em uma página como rodar, publicar e o que fazer quando algo falha.
 

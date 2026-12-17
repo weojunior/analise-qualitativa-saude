@@ -12,19 +12,25 @@ entre um motor Python próprio e o código ou pacote R canônico.
   python3 -m venv .venv
   ./.venv/bin/pip install -r requirements.txt
   ```
-- Alternativa para reproduzir a v1.0.0 com as mesmas versões do CI: o
-  `requirements.lock.txt`, com hashes, só rodas, para Linux x86_64 e macOS arm64
-  em Python 3.12. Ele traz o núcleo, o `igraph` 1.0.0, o `pytest` e os leitores de
-  `.xlsx` e `.pdf`. O `odfpy` fica fora, porque só existe como código-fonte no
-  PyPI, e sem ele os testes de leitura de `.odt` são pulados. Num ambiente novo:
+- Alternativa para reproduzir a v1.0.0: o `requirements.lock.txt`, com hashes,
+  só rodas, para Linux x86_64 e macOS arm64 em Python 3.12. Ele reproduz o
+  ambiente em que os números da v1.0.0 foram medidos (por exemplo scikit-learn
+  1.9.0, networkx 3.6.1 e numpy 2.4.6), com o `igraph` 1.0.0, o `pytest` e os
+  leitores de `.xlsx` e `.pdf`. `cryptography` e `pillow` entram em versões mais
+  novas que as do ambiente de origem, porque as de lá têm aviso no OSV. O
+  `odfpy` fica fora, porque só existe como código-fonte no PyPI, e sem ele os
+  testes de leitura de `.odt` são pulados. O job `pytest` do CI usa as faixas do
+  `requirements.txt`, com versões mais novas, e o job `lock` instala pelo lock e
+  roda a suíte. Num ambiente novo, use o `python3.12` (com outro Python, como um
+  `python3` mais novo que o 3.12, o pip escolhe outras rodas e o
+  hash falha):
   ```
-  python3 -m venv .venv
+  python3.12 -m venv .venv
   ./.venv/bin/pip install --require-hashes --only-binary=:all: --no-deps \
       -r requirements.lock.txt
   ./.venv/bin/pip check
   ```
-  O lock substitui o `requirements.txt` e não se instala em cima dele. O job
-  `lock` do CI instala por ele e roda a suíte.
+  O lock substitui o `requirements.txt` e não se instala em cima dele.
 - R 4.4 ou superior, com os 7 pacotes CRAN que os scripts de `r/` carregam:
   ca, textometry, igraph, topicmodels, slam, ldatuning e syuzhet. A referência
   R da CHD usa só o R base. A distância de Labbé roda em Python e não usa o R.
