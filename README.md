@@ -379,10 +379,14 @@ pedaço dela. `saud` não acha `saúde`, `saúd.*` acha, e `^` e `$` são
 redundantes. A forma é a mesma que o modo `exact` compara, com as expressões
 do estudo já fundidas: `plano.*` acha `plano_de_saúde`, e casar um trecho que
 atravessa tokens não é possível. O ponto casa letra acentuada, e a classe
-`sa[uú]de` acha as duas grafias. Expressão inválida para o `re` ou que casa
-com a cadeia vazia (a vazia, `.*`, `a*`, `saúde|`) para com "ERRO: ..." e
-código 2, antes de ler a pasta preparada. Para casar qualquer forma, use
-`.+`.
+`sa[uú]de` acha as duas grafias. Como o texto, a expressão passa pela NFKC:
+sinais de largura total e ligaduras viram o caractere comum (`sa．de` vira
+`sa.de`, e o ponto passa a ser curinga, e `ﬁlho` vira `filho`). Expressão
+inválida para o `re` (inclusive repetição grande demais, como
+`a{99999999999}`, e parênteses aninhados demais), com caractere fora do
+UTF-8 ou que casa com a cadeia vazia (a vazia, `.*`, `a*`, `saúde|`) para
+com "ERRO: ..." e código 2, antes de ler a pasta preparada. Para casar
+qualquer forma, use `.+`.
 
 O CSV do modo regex se chama `kwic_<stem>_regex_<hash>.csv`. O `<stem>` é a
 expressão com cada sequência fora de letra, dígito e sublinhado trocada por
