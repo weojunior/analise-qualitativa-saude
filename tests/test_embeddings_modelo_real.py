@@ -28,6 +28,8 @@ import pytest
 VARIAVEL_DO_MODELO = "AQS_MODELO_EMBEDDINGS"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "embeddings"
 TOLERANCIA = 1e-4
+#: Tolerância da média dos blocos contra a via do AutoModel.
+TOLERANCIA_BLOCOS = 1e-6
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get(VARIAVEL_DO_MODELO),
@@ -86,6 +88,56 @@ def test_codificador_real_divide_texto_longo_sem_truncar(codificador: object) ->
     assert n_tokens > 2 * 126
     assert n_blocos == [-(-n_tokens // 126)]
     assert float(np.linalg.norm(vetores[0])) == pytest.approx(1, abs=1e-6)
+
+
+def _media_dos_blocos_pelo_automodel(
+    textos: list[str], capacidade: int,
+) -> np.ndarray:
+    """Via independente: AutoModel por bloco e média ponderada pelos tokens."""
+    import torch
+    from transformers import AutoModel, AutoTokenizer
+
+    pasta = os.environ[VARIAVEL_DO_MODELO]
+    tokenizador = AutoTokenizer.from_pretrained(pasta, local_files_only=True)
+    modelo = AutoModel.from_pretrained(pasta, local_files_only=True,
+                                       use_safetensors=True).eval()
+    saida = []
+    for texto in textos:
+        ids = tokenizador(texto, add_special_tokens=False)["input_ids"]
+        vetores, pesos = [], []
+        for inicio in range(0, len(ids), capacidade):
+            bloco = ids[inicio:inicio + capacidade]
+            entrada = torch.tensor([[tokenizador.cls_token_id, *bloco,
+                                     tokenizador.sep_token_id]])
+            with torch.inference_mode():
+                estados = modelo(input_ids=entrada,
+                                 attention_mask=torch.ones_like(entrada))
+            vetores.append(estados.last_hidden_state[0].mean(0).numpy()
+                           .astype(np.float64))
+            pesos.append(len(bloco))
+        media = np.average(np.vstack(vetores), axis=0, weights=pesos)
+        saida.append(media / np.linalg.norm(media))
+    return np.vstack(saida)
+
+
+def test_codificador_real_faz_a_media_dos_blocos_como_o_automodel(
+    codificador: object,
+) -> None:
+    """RN-41 Texto de 3 e de 5 blocos contra a média feita pelo AutoModel."""
+    # Arrange: só as frases inventadas do fixture, repetidas
+    pytest.importorskip("transformers")
+    from labiialex_pipeline.embeddings import codificar_uces
+
+    frases = [f["texto"] for f in _ler("frases.csv")]
+    textos = [" ".join(frases * 4), " ".join(frases * 7), frases[0]]
+    esperado = _media_dos_blocos_pelo_automodel(textos, codificador.capacidade)
+
+    # Act
+    vetores, n_blocos = codificar_uces(textos, codificador)
+
+    # Assert
+    assert n_blocos == [3, 5, 1]
+    np.testing.assert_allclose(vetores, esperado, rtol=0, atol=TOLERANCIA_BLOCOS)
 
 
 def test_run_embeddings_real_separa_os_tres_assuntos_do_synth_e_repete(
