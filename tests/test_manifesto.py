@@ -1,4 +1,4 @@
-# Requisitos: RNF-06, RNF-07
+# Requisitos: RNF-06, RNF-07, RN-41
 """Testes do manifesto da rodada (labiialex_pipeline/manifesto.py).
 
 O manifesto registra, sem caminho absoluto e sem texto do corpus, o que a
@@ -645,6 +645,7 @@ def test_registrar_etapa_repetida_grava_o_mesmo_arquivo(tmp_path: Path) -> None:
         ("prepare", None, "manifesto_prepare.json"),
         ("extras", "wordcloud", "extras/manifesto_extras_wordcloud.json"),
         ("kwic", "comida", "kwic/manifesto_kwic_comida.json"),
+        ("embeddings", None, "embeddings/manifesto_embeddings.json"),
     ],
 )
 def test_registrar_etapa_usa_o_nome_e_a_pasta_de_cada_etapa(
@@ -656,6 +657,57 @@ def test_registrar_etapa_usa_o_nome_e_a_pasta_de_cada_etapa(
 
     assert caminho == preparada / relativo
     assert manifesto.caminho_relativo_manifesto(etapa, variante) == relativo
+
+
+def test_registrar_etapa_com_pacotes_extras_junta_as_versoes_em_ordem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-41 As versões do modelo entram só no manifesto da etapa."""
+    # Arrange
+    preparada = _preparar(tmp_path)
+    instaladas = {"numpy": "2.0.0", "torch": "2.15.0"}
+
+    def falso(nome: str) -> str:
+        if nome in instaladas:
+            return instaladas[nome]
+        raise importlib.metadata.PackageNotFoundError(nome)
+
+    monkeypatch.setattr(importlib.metadata, "version", falso)
+
+    # Act
+    caminho, _ = _registrar(preparada, "embeddings", comparar=False,
+                            pacotes_extras=("torch", "transformers"))
+
+    # Assert
+    pacotes = json.loads(caminho.read_text(encoding="utf-8"))["pacotes"]
+    assert pacotes["torch"] == "2.15.0"
+    assert pacotes["transformers"] is None
+    assert pacotes["numpy"] == "2.0.0"
+    assert list(pacotes) == sorted(pacotes)
+
+
+def test_registrar_etapa_sem_pacotes_extras_nao_muda_a_lista(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    preparada = _preparar(tmp_path)
+
+    # Act
+    caminho, _ = _registrar(preparada, "chd", comparar=False)
+
+    # Assert
+    pacotes = json.loads(caminho.read_text(encoding="utf-8"))["pacotes"]
+    assert list(pacotes) == sorted(manifesto.PACOTES_PYTHON)
+    assert "torch" not in manifesto.PACOTES_PYTHON
+
+
+def test_parametros_efetivos_tira_a_pasta_do_modelo() -> None:
+    # Act
+    efetivos = manifesto.parametros_efetivos(
+        {"modelo": "/Users/fulano/.cache/modelo", "k": 3})
+
+    # Assert
+    assert efetivos == {"k": 3}
 
 
 def test_caminho_relativo_manifesto_de_etapa_desconhecida_levanta_erro() -> None:

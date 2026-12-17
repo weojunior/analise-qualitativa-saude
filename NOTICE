@@ -198,5 +198,44 @@ consulta, a ordem das arestas pela do TXT, o TXT com as duas árvores e o
 console sem ramo são próprios, e o desenho em colunas, a poda por frequência
 e o limite de ramos do 1.20.1 ficam fora.
 
+Tópicos por embeddings
+O run_embeddings.py, o labiialex_pipeline/embeddings.py e o
+labiialex_pipeline/modelo_embeddings.py reescrevem a ideia de
+src/analysis/embedding_topics.py do labiia_lex 1.20.1 (Prof. Rafael Cardoso
+Sampaio e equipe, GNU GPL v3): vetores de frase de um modelo multilíngue
+agrupados por k-means, com termos por tópico. O código não é copiado: os
+blocos sem truncar e a média ponderada, o KMeans completo com semente fixa,
+a numeração dos tópicos, os termos pelo qui-quadrado da CHD, as
+representativas, o Rand ajustado contra a CHD, a conferência do modelo por
+SHA-256 e a execução sem rede são próprios, e o MiniBatchKMeans, o TF-IDF do
+texto bruto e o cache de vetores do 1.20.1 ficam fora.
+
+Modelo de linguagem dos tópicos por embeddings
+sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2, revisão
+e8f8c211226b894fcb81acc59f3b34ba3efd5f42, publicado pela organização
+sentence-transformers no Hugging Face e distribuído sob a Apache License 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). O modelo não é redistribuído
+aqui: o baixar_modelo_embeddings.py baixa os arquivos do Hugging Face para a
+máquina do usuário, que fica sujeito à licença do modelo. Ao usar os tópicos
+por embeddings, cite:
+
+Reimers N, Gurevych I. Sentence-BERT: Sentence Embeddings using Siamese
+BERT-Networks. In: Proceedings of the 2019 Conference on Empirical Methods in
+Natural Language Processing and the 9th International Joint Conference on
+Natural Language Processing (EMNLP-IJCNLP). 2019. p. 3980-3990.
+https://doi.org/10.18653/v1/D19-1410
+
+Reimers N, Gurevych I. Making Monolingual Sentence Embeddings Multilingual
+using Knowledge Distillation. In: Proceedings of the 2020 Conference on
+Empirical Methods in Natural Language Processing (EMNLP). 2020. p. 4512-4525.
+https://doi.org/10.18653/v1/2020.emnlp-main.365
+
+As bibliotecas sentence-transformers, transformers, tokenizers e
+huggingface-hub (Apache License 2.0), torch (Apache-2.0, BSD-3-Clause e
+outras licenças livres, pela expressão do metadado do pacote 2.15.0),
+safetensors (Apache License 2.0) e truststore (MIT) são instaladas pelo
+usuário a partir do requirements_embeddings.txt e não são redistribuídas
+aqui.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.

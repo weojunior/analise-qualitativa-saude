@@ -1,4 +1,4 @@
-# Requisitos: RNF-05
+# Requisitos: RNF-05, RN-41
 """Testes que refazem, com o R, os fixtures gerados pelos scripts de ``r/``.
 
 Cada caso roda um script de referência no padrão
@@ -123,6 +123,8 @@ CASOS = (
                 r"(mapa_topicos|distancias)_r\.csv"),
     CasoFixture("mapa_tematico_reference.R", "mapa_tematico",
                 r"(arestas|comunidades|nos|medianas)_r\.csv"),
+    CasoFixture("embeddings_kmeans_reference.R", "embeddings",
+                r"kmeans_r_(particao|centroides|resumo)\.csv"),
 )
 
 #: Scripts de ``r/`` que ficam fora da regeneração, com o motivo.

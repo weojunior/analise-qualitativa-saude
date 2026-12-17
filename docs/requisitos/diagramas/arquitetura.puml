@@ -9,6 +9,7 @@ package "Entradas (fora do Git, exceto o corpus sintético)" {
   [config_med/\nsinônimos, expressões, stopwords] as config
   [Dicionários do IRaMuTeQ\nLABIIALEX_DICT (P-03)] as dicts
   [Rscripts do IRaMuTeQ 0.8a7\nLABIIALEX_RSCRIPTS (P-03)] as rscripts
+  [Modelo de embeddings\n~/.cache/aqs/modelos (RIA-01)] as modeloemb
 }
 
 package "Orquestração" {
@@ -25,6 +26,8 @@ package "Etapas run_*.py" {
   [run_lda.py\nRN-16, RN-35] as lda
   [run_emotions.py\nrun_extras.py\nrun_kwic.py\nrun_sentiment.py] as outras
   [run_saturation.py\nRN-13\nfora do run_all] as sat
+  [run_embeddings.py\nRN-41, RIA-01\nfora do run_all, sem rede] as emb
+  [baixar_modelo_embeddings.py\nRIA-01\núnico passo com rede] as baixar
 }
 
 package "labiialex_pipeline/ (Python 3.12, P-01)" {
@@ -61,6 +64,8 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [lda_mapa.py\nRN-35\nfora do run_all] as ldamapa
   [mapa_tematico.py\nRN-36\nfora do run_all] as tematico
   [nuvem_classes.py\nRN-38\nfora do run_all] as nuvem
+  [embeddings.py\nRN-41\nfora do run_all] as embpy
+  [modelo_embeddings.py\nRN-41, RIA-01] as modelopy
   [Demais módulos\nreaders, lexique, preprocess,\nmatrix] as demais
 }
 
@@ -71,6 +76,7 @@ package "Referência R (r/, P-02). CI: R 4.4.3 (fixada) e R release (atual)" {
   [simi_reference.R] as rsimi
   [lda_reference.R\nlda_ktuning.R] as rlda
   [emotions_reference.R\nsyuzhet 1.0.7 (P-02)\nexporta o léxico NRC] as remo
+  [embeddings_kmeans_reference.R\nR base, RN-41, RNF-03] as rkmeans
 }
 
 package "Saídas (--out, fora do Git, RN-10)" {
@@ -153,6 +159,14 @@ outras --> layout
 senti --> corp
 consultas --> corp
 sat --> reinert
+emb --> embpy
+emb --> modelopy
+emb --> rotulos
+embpy --> reinert
+embpy ..> rkmeans
+baixar --> modelopy
+baixar ..> modeloemb
+modeloemb ..> modelopy
 outras --> remo
 emo --> tok
 
@@ -164,6 +178,7 @@ labbe --> saidas
 lda --> saidas
 outras --> saidas
 sat --> saidas
+emb --> saidas
 saidas --> relatorio
 
 runall --> manif
@@ -175,6 +190,7 @@ labbe --> manif
 lda --> manif
 outras --> manif
 sat --> manif
+emb --> manif
 manif --> manifestos
 checagem --> manif
 manifestos --> relatorio
