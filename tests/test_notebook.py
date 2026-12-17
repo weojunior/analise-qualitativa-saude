@@ -449,6 +449,32 @@ def test_parameters_cell_accepts_other_corpus_outside_the_repository(
     assert escopo["args"].corpus == str(corpus)
 
 
+
+def test_parameters_cell_runs_repeated_kwic_terms_like_run_all(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Termo de KWIC repetido roda duas vezes, como no run_all (revisão 1, m5)."""
+    # Arrange
+    chamadas: list[str] = []
+
+    def passo(nome: str, script: str, argv: list[str], logs: Path) -> bool:
+        chamadas.append(nome)
+        return True
+
+    escopo = _rodar_parametros(
+        monkeypatch, REPO_ROOT / "notebooks", AQS_NB_KWIC="comida,comida",
+    )
+    monkeypatch.setattr(run_all, "run_step", passo)
+    escopo["LOGS"] = tmp_path
+
+    # Act
+    escopo["executar_prefixo"](run_all.PREFIXO_KWIC)
+    escopo["executar"]("chd")
+
+    # Assert
+    assert chamadas == ["kwic_comida", "kwic_comida", "chd"]
+
+
 # ---------------------------------------------------------------- execução
 
 
