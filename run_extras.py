@@ -888,19 +888,35 @@ def _ler_insumos_do_resumo(
         classe = classes.get(linha["uce_id"], 0)
         if classe > 0:
             uces[classe].append((linha["uce_id"], linha["texto"]))
-    caracteristicos: dict[int, list[CharacteristicTerm]] = {}
-    caminho_termos = chd / ARQUIVO_DOS_TERMOS
-    for linha in _ler_tabela(caminho_termos, COLUNAS_DOS_TERMOS):
-        caracteristicos.setdefault(
-            int(_numero(linha, "classe", caminho_termos)), []).append(
-            CharacteristicTerm(
-                form=linha["forma"],
-                chi2=float(_numero(linha, "qui2", caminho_termos, float)),
-                sign=linha["sinal"],
-                n_in_class=int(_numero(linha, "n_classe", caminho_termos)),
-                n_total=int(_numero(linha, "n_total", caminho_termos))))
+    caracteristicos = _ler_perfis_da_chd(chd / ARQUIVO_DOS_TERMOS)
     termos = {c: resumo.termos_do_tema(caracteristicos.get(c, [])) for c in uces}
     return uces, termos
+
+
+def _ler_perfis_da_chd(caminho: Path) -> dict[int, list[CharacteristicTerm]]:
+    """Lê o perfil de cada classe do ``chd/characteristic_terms.csv``.
+
+    Args:
+        caminho: o ``characteristic_terms.csv``.
+
+    Returns:
+        As formas características de cada classe, dos dois sinais, na ordem
+        do arquivo.
+
+    Raises:
+        CorpusImportError: coluna faltando ou célula não numérica onde se
+            espera número. A mensagem dá a coluna e o arquivo.
+    """
+    perfis: dict[int, list[CharacteristicTerm]] = {}
+    for linha in _ler_tabela(caminho, COLUNAS_DOS_TERMOS):
+        perfis.setdefault(int(_numero(linha, "classe", caminho)), []).append(
+            CharacteristicTerm(
+                form=linha["forma"],
+                chi2=float(_numero(linha, "qui2", caminho, float)),
+                sign=linha["sinal"],
+                n_in_class=int(_numero(linha, "n_classe", caminho)),
+                n_total=int(_numero(linha, "n_total", caminho))))
+    return perfis
 
 
 def do_resumo(prepared: Path, out_dir: Path, n_frases: int) -> None:
