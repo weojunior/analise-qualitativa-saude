@@ -2,7 +2,7 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
-## v1.21, 2026-12-16
+## v1.33, 2026-12-17
 Origem: pendência do Bloco 3 (relatório B3-2 e revisão 1 do B3-2): a árvore máxima diferia da do R no empate de peso. Item extra da árvore.
 Criados: nenhum. Alterados: RN-06 (a árvore segue o `do.simi` também no empate de peso, e a verificação passa de manual a teste). Substituídos: nenhum.
 Impacto:
@@ -13,6 +13,130 @@ Impacto:
 - Testes: `tests/test_similitude_arvore.py` cobre RN-06 contra o fixture do R (`arv_*` em `tests/fixtures/similitude`, gerado por `r/simi_arvore_reference.R`): arestas na ordem do R e peso desfeito bit a bit em 66 matrizes, ordem e peso da saída e um ciclo com todos os pesos iguais.
 - IA: nenhum.
 - Requisitos vizinhos: RN-18 (só par de valor positivo entra na árvore, sem mudança). RN-19 (limiar com o peso desfeito e ordem das arestas do edge betweenness, sem mudança, agora sobre a árvore do R). RN-07 (o Louvain recebe a árvore do R). RNF-03 (a referência é o igraph do R, externa ao código do pipeline).
+
+## v1.32, 2026-12-16
+Origem: brief extra 2, perfil das classes igual ao IRaMuTeQ oficial, aprovado pelo Dr. Wilson em 15/12/2026, com a decisão do orquestrador sobre a ordem das formas (item 6). Relatório do conferente do R do extra 2.
+Criados: RN-40 (perfil oficial das classes, `chd/perfil_oficial.csv`). Alterados: nenhum. Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_chd.py` lê a coluna `frequencia` do `forms.csv` da Parte 1 logo depois da matriz e grava o `chd/perfil_oficial.csv` depois do `characteristic_terms.csv`. O `run_all.py` não muda.
+- Estados: nenhum.
+- Telas: o console do `run_chd.py` ganha um `[aviso]` só quando falta o `forms.csv` na pasta da Parte 1, o que não ocorre no `run_all.py`. O `report.html` não muda.
+- Dados: arquivo novo `chd/perfil_oficial.csv`. No `corpus_synth` com as opções do `portoes.sh`, 131 linhas (44 de perfil e 87 de antiperfil; C1: 13 e 19, C2: 12 e 19, C3: 9 e 24, C4: 10 e 25), 83 de antiperfil com `n_classe` 0 e 34 grupos de empate no qui2 arredondado (103 linhas). Com a ordem das colunas da matriz no lugar da ordem oficial, 71 das 131 linhas mudariam de posição. Os demais arquivos da rodada ficam com os mesmos bytes da branch do PR #70 (`hash_saidas.py`), inclusive o `characteristic_terms.csv`, o `comparison.json` e o `report.html`.
+- Testes: `tests/test_perfil_oficial.py` cobre RN-40 contra o fixture do R `tests/fixtures/chd_perfil_oficial` (569 linhas em três casos, um deles com empate que só o `round` do R produz: linhas, ordem e colunas arredondadas iguais, texto das colunas arredondadas igual ao do R, qui2 e percentual sem arredondar a 1e-10, p-valor a 1e-10 relativo), o `arredondar_como_r` contra o `round` do R 4.4.3 nos quase empates (13 de 4000, qui2 4,7775 de 39 UCEs), o p-valor contra o `pchisq` do R até o subnormal (qui2 1000 a 1500), o empate pela ordem passada e pela frequência, o filtro das 3 UCEs antes da conta, a forma ausente no antiperfil, a forma em todas as UCEs, a matriz esparsa, a CHD sem divisão e a ordem inválida. `tests/test_run_chd.py` cobre a gravação pelo `run_chd.py` (cabeçalho sem divisão, ordem pelo `forms.csv`, aviso sem ele, erro com forma sem frequência e com `forms.csv` vazio, sem coluna ou com frequência que não é inteira).
+- IA: nenhum.
+- Requisitos vizinhos: RN-26 (o `characteristic_terms.csv` segue com corte 3,84 e ordem das colunas, sem mudança). RN-03 (a partição da CHD não muda).
+Diagramas refeitos: arquitetura (`perfil_oficial.py` com RN-40, chamado pelo `run_chd.py`).
+
+## v1.31, 2026-12-16
+Origem: brief extra 1, antiperfil com as formas ausentes da classe, aprovado pelo Dr. Wilson em 15/12/2026. Relatório do conferente do B4-1, itens 3 e 4.
+Criados: nenhum. Alterados: RN-26 (o `characteristic_terms.csv` passa a trazer o antiperfil inteiro, inclusive as formas ausentes da classe, e a tabela do relatório mostra as linhas `+` primeiro). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda.
+- Estados: nenhum.
+- Telas: a tabela "Palavras características" do `report.html` mostra todas as linhas `+` na ordem do CSV e depois as `-`, com o teto de 60 linhas contado depois da ordem nova. O aviso de χ² frágil do console, do `comparison.json` e do `report.html` não muda: conta só as formas presentes na classe (19 no `corpus_synth` com as opções do `portoes.sh`, C2:2, C3:8, C4:9). Com as formas ausentes da classe seriam 63. Incluí-las é decisão pendente do Dr. Wilson.
+- Dados: o `chd/characteristic_terms.csv` ganha as linhas de sinal `-` com `n_classe` 0 e qui-quadrado a partir de 3,84. No `corpus_synth`, vai de 46 linhas (43 `+`, 3 `-`) para 126 (43 `+`, 83 `-`), com 80 linhas novas de `n_classe` 0 (C1:19, C2:19, C3:22, C4:20). As linhas `+` e as `-` que já existiam ficam iguais e na mesma ordem relativa. O `rotulos_classes.csv`, o `typical_segments.csv`, o `chd_classes.csv` e o `dendrogram.png` ficam com os mesmos bytes.
+- Testes: `tests/test_reinert.py` cobre RN-26 contra o fixture do R `tests/fixtures/chd_perfil` (toda linha acima de 3,84 presente a 1e-10 com o mesmo sinal, o mesmo conjunto de formas, as 11 linhas de `n_classe` 0 com sinal `-`, as linhas `+` da main `c0c863c` na mesma ordem), a lista completa acima do corte contra o `scipy` no `corpus_synth`, o sinal pelo esperado e a contagem das linhas `+` congelada, e a forma ausente da classe numa matriz de 6 UCEs. `tests/test_report.py` cobre a ordem `+` primeiro e o teto de 60 linhas depois dela. `tests/test_run_chd.py` cobre a contagem do aviso de χ² frágil sem as formas de `n_classe` 0.
+- IA: nenhum.
+- Requisitos vizinhos: RN-03 (a partição da CHD não muda, só o perfil depois dela). RN-13 (o Jaccard da saturação usa só as formas `+`, sem mudança).
+Diagramas refeitos: nenhum.
+
+## v1.30, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-9: árvore de palavras dos dois lados.
+Criados: RN-39 (`--direction both` da árvore de palavras). Alterados: RNF-08 (erros da árvore dos dois lados). Substituídos: nenhum.
+Impacto: nenhum. O `run_all.py` não chama a árvore de palavras, as direções `right` e `left` gravam o mesmo TXT e mostram o mesmo console, e as saídas do `corpus_synth` ficam iguais (106 arquivos, manifestos inclusive, fora `data` e `commit`). A direção nova só grava quando pedida, o aviso do doctor sobre a pasta de saída dentro do repositório passa a citar o `extras/wordtree_*`, e o diagrama de arquitetura cita o RN-39 no `extras.py`. Na revisão 1, a consulta ausente e o lado sem ramo passam a gravar com aviso e código 0, e o `pai` do CSV passa a começar pela forma de busca da consulta.
+
+## v1.29, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-8: nuvem de palavras por classe da CHD.
+Criados: RN-38 (nuvem por classe). Alterados: RNF-01 (a nuvem de cada classe repete na mesma instalação), RNF-08 (erros da nuvem por classe), RN-33 e RN-34 (o padrão do `--top` passa a citar o 100 da nuvem por classe, correção de texto sem mudança de comportamento). Substituídos: nenhum.
+Impacto: nenhum. O `run_all.py` não chama a entrada nova, o `--what wordcloud` e o manifesto dele não mudam, e as saídas do `corpus_synth` ficam iguais (106 arquivos, manifestos inclusive, fora `data` e `commit`). A entrada nova só grava quando pedida, e o diagrama de arquitetura ganha o `nuvem_classes.py`.
+
+## v1.28, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-7: KWIC com expressão regular.
+Criados: RN-37 (modo `regex` do KWIC). Alterados: RNF-08 (erros do modo `regex`). Substituídos: nenhum.
+Impacto: nenhum. O `run_all.py` segue no modo `lemma`, os modos `lemma` e `exact` não mudam de nome nem de conteúdo, e as saídas do `corpus_synth` ficam iguais (manifestos inclusive, fora `data` e `commit`). O modo novo só grava quando pedido, e o aviso do doctor sobre a pasta de saída dentro do repositório passa a citar o `kwic/kwic_*.csv`.
+
+## v1.27, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-6: mapa temático (diagrama estratégico), conferido contra o laço explícito do R.
+Criados: RN-36 (mapa temático). Alterados: RNF-01 (o Louvain do mapa temático repete e não depende da ordem), RNF-08 (erros do mapa temático), RN-34 (o `min_cooc` entra também no manifesto do mapa temático, que usa `--top 120`), RN-33 (o padrão do `--top` fora do keyness passa a ser dito por subcomando: 200 no PPMI, 120 no mapa temático e 30 nos outros, correção de texto sem mudança de comportamento). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what mapa_tematico` e as opções `--max-arestas` e `--resolucao`, e o `--min-cooc` passa a valer também para ele. O `--top` passa a ter padrão 120 no mapa temático (200 no PPMI, 20 no keyness e 30 nos outros, como antes). O console mostra caminhos, contagens, medianas e as medidas e o quadrante de cada comunidade do diagrama, com `>>> AVISO` de nome próprio nas formas, e nunca uma forma. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `mapa_tematico_comunidades.csv`, o `mapa_tematico_nos.csv`, o `mapa_tematico_arestas.csv`, o `mapa_tematico.png` e o manifesto `manifesto_extras_mapa_tematico.json`, só com formas e números. Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais (manifestos inclusive, fora `data` e `commit`).
+- Testes: `tests/test_mapa_tematico.py` cobre RN-36 contra o fixture do R `tests/fixtures/mapa_tematico` (nós, ordem das arestas e E a 1e-10, centralidade, densidade, medianas, quadrantes e rótulos dada a partição), o caso feito à mão da comunidade 4, o empate exato de E com coocorrência diferente, a ordem pelo valor exato de E contra o arredondado, os cortes do `--min-cooc`, do `--max-arestas` e do `--top` dentro de empate, a mediana ímpar e par, o empate na mediana, a igualdade como acima nos quatro quadrantes, a comunidade de 1 forma com e sem aresta, o Louvain do `networkx` contra a partição do fixture e repetido, a partição sem depender da ordem de chegada num grafo em que o `networkx` sem a ordenação dá outra, a numeração das comunidades pelo tamanho e pela menor forma, a permutação de linhas e colunas e a NFD, os casos degenerados, as opções e o formato dos CSV. `tests/test_run_extras.py` cobre a entrada sobre o `corpus_synth` (CSV iguais aos das funções puras, figura, manifesto com as opções, sem reler o corpus nem o dicionário, opções aplicadas, mesmos bytes, linhas e colunas permutadas, NFD, console sem forma, casos degenerados sem gravar e sem forma na mensagem, opção inválida no `argparse`, caminho de saída ocupado e opções fora dos outros manifestos). `tests/test_r_fixtures.py` refaz o fixture com o R.
+- IA: nenhum.
+- Requisitos vizinhos: RN-07 (a similitude segue com o Louvain do `igraph`, e a partição do mapa temático pode ser outra). RN-34 (o PPMI lê o mesmo `dtm.csv` e segue igual). RN-10 (as saídas não trazem texto do corpus). RNF-01 (semente fixa e ordem de inserção fixa, os bytes se repetem).
+Diagramas refeitos: arquitetura (`mapa_tematico.py` com RN-36, fora do `run_all`).
+
+## v1.26, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-5: mapa entre os tópicos da LDA com frases representativas.
+Criados: RN-35 (phi e theta da LDA e mapa entre tópicos). Alterados: RNF-08 (erros do mapa entre tópicos), RN-31 (o `--frases` entra também no manifesto do mapa entre tópicos). Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_lda.py`, que o `run_all.py` chama, passa a gravar o `lda/lda_phi.csv` e o `lda/lda_theta.csv`. O `run_all.py` não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what mapa_topicos`, e o `--frases` passa a valer também para ele (frases por tópico, padrão 3). O console mostra caminhos, contagens e números de cada tópico, com `>>> AVISO` do nível da UCI sem frases, das frases de uma rodada anterior apagadas, de tópico sem frase candidata, de nome próprio nos rótulos e de texto do corpus no arquivo das frases. O console do `run_lda.py` e o `report.html` não mudam.
+- Dados: as saídas do `run_all.py` ganham o `lda/lda_phi.csv` e o `lda/lda_theta.csv` (só números, formas da matriz e identificadores de UCE). O manifesto da LDA não lista arquivos e não muda. No `corpus_synth`, todo outro arquivo fica igual (manifestos inclusive, fora `data` e `commit`). Com a entrada nova, a pasta `extras/` ganha o `mapa_topicos.csv`, o `mapa_topicos_distancias.csv`, o `mapa_topicos.png`, no nível da UCE o `mapa_topicos_frases.csv`, que traz texto do corpus, e o manifesto `manifesto_extras_mapa_topicos.json`.
+- Testes: `tests/test_lda_mapa.py` cobre RN-35 contra o fixture do R `tests/fixtures/mapa_topicos` (JS dos 10 pares a 1e-13, coordenadas e proporção a 1e-10, rótulos exatos), os tópicos idênticos com JS zero exato, o `EPS` contra a convenção 0 ln 0 = 0, a regra do sinal com o eixo negado e pelo valor exato, K = 1, K = 2, o autovalor dos dois lados do limiar de 1e-12, a PCoA de pontos euclidianos, o autovalor negativo de módulo maior que o segundo positivo e a centralização de D ao quadrado, a proporção à mão, os desempates do rótulo e do tópico dominante pelo valor exato, a NFC, a permutação das linhas e as entradas degeneradas. `tests/test_run_lda.py` confere que o phi e o theta relidos são os do ajuste bit a bit, que o rótulo com `;` e aspas volta inteiro, que o `lda_topics_py.csv` segue com o peso sem normalizar e que só os dois arquivos entram. `tests/test_run_extras.py` cobre a entrada sobre o `corpus_synth` (CSV das funções puras, rótulo contra o `lda_topics_py.csv`, frases das funções do resumo e do tópico do `lda_doc_topics.csv`, `--frases`, console sem frase nem rótulo, mesmos bytes, manifesto com o `--frases` e o dicionário, nível da UCI sem frase nem dicionário, K = 1 e K = 2, phi em NFD, tópico sem candidata, aviso das frases apagadas, leitura única do `lda_comparison.json`, só o K ou só o número de documentos de outra rodada, caminho das frases que é pasta e os erros sem gravar). `tests/test_r_fixtures.py` refaz o fixture com o R, e `tests/test_doctor.py` confere o aviso com o arquivo das frases.
+- IA: nenhum.
+- Requisitos vizinhos: RN-16 (o pareamento e o `lda_comparison.json` não mudam). RN-31 (as frases usam as funções do resumo sem mudá-las). RN-10 (o arquivo das frases fica fora do Git). RNF-01 (sem sorteio além da semente da LDA e sem data, os bytes se repetem). RNF-06 (o manifesto da LDA não muda).
+Diagramas refeitos: arquitetura (`lda_mapa.py` com RN-35, fora do `run_all`, e o `run_lda.py` com RN-35).
+
+## v1.25, 2026-12-16
+Origem: integração da `main` (PRs #71, #73 e #78, de CI e da LDA) na branch do Bloco 5, com os scripts `resumo_reference.R`, `conceitos_reference.R`, `keyness_reference.R` e `ppmi_reference.R` classificados em `tests/test_r_fixtures.py`. As versões 1.20 a 1.23 do bloco passaram a 1.21 a 1.24, porque a `main` usou a 1.20 (#78).
+Criados: nenhum. Alterados: P-02 (os fixtures do keyness e do PPMI passam a ser refeitos no `referencia-r.yml`, com quanteda e quanteda.textstats do CRAN congelado). Substituídos: nenhum.
+Impacto: nenhum. Nenhum resultado de análise muda, e os fixtures e os scripts de `r/` ficam como estavam.
+
+## v1.24, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-4: PPMI dos pares de formas, conferido contra a fcm do quanteda.
+Criados: RN-34 (PPMI dos pares de formas). Alterados: RNF-08 (erros do PPMI), P-02 (quanteda 4.4 e Matrix 1.7.2 do fixture do PPMI). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what ppmi` e as opções `--alpha` e `--min-cooc`. O `--top` passa a ter padrão 200 no PPMI (30 nos outros, como antes). O console mostra caminho, contagens e os 10 primeiros pares, com `>>> AVISO` de forma sem coocorrência, de matriz sem par e de nome próprio. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `ppmi_pares.csv` e o manifesto `manifesto_extras_ppmi_pares.json`, só com formas e números. O `_ler_matriz` do `run_extras.py`, que as associações também usam, passa a recusar com "ERRO: ..." em vez de traceback o `dtm.csv` vazio ou ilegível e a célula que não é inteiro, e passa a recusar a mesma forma em duas colunas, que o pandas renomeava em silêncio (`a.1`). Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais (manifestos inclusive, fora `data` e `commit`).
+- Testes: `tests/test_ppmi.py` cobre RN-34 contra o fixture do R `tests/fixtures/ppmi` (coocorrência, `pmi` e `ppmi` dos 66 pares nos dois alphas, -Inf sem coocorrência), a ordem contra uma ordenação da referência, os três desempates, a ordem e o corte pelo valor exato, as fronteiras do `min_cooc` e do `top`, o par com PMI exatamente 0, a permutação de linhas e colunas, a NFD dos nomes, a forma sem coocorrência, a matriz sem par, a matriz inválida, as opções e o formato do CSV. `tests/test_run_extras.py` cobre a entrada sobre o `corpus_synth` (CSV igual ao da função pura e manifesto com o mesmo nome, sem reler o corpus, opções aplicadas, borda do `--min-cooc`, `dtm.csv` permutado e em NFD, mesmos bytes, console sem identificador de UCE, matriz sem par, com uma forma e sem forma, erros sem gravar, `dtm.csv` vazio, ilegível e com coluna repetida, `argparse`, `--alpha` conferido antes da leitura, forma sem coocorrência, padrão do `--top` dos outros subcomandos e opções só no manifesto do PPMI). `tests/test_doctor.py` trata o `r/ppmi_reference.R` como script só de fixture.
+- IA: nenhum.
+- Requisitos vizinhos: RN-25 (o PMI da rede de n-gramas não muda e é outra medida). RN-28 (as associações leem o mesmo `dtm.csv` e seguem iguais). RN-10 (as saídas não trazem texto do corpus). RNF-01 (sem sorteio e sem data, os bytes se repetem). P-02 (versões do R que geraram o fixture).
+Diagramas refeitos: arquitetura (`ppmi.py` com RN-34, fora do `run_all`).
+
+## v1.23, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-3: keyness de dois grupos, conferido contra o quanteda.
+Criados: RN-33 (keyness de dois grupos). Alterados: RNF-08 (erros do keyness), P-02 (quanteda 4.4 e quanteda.textstats 0.97.2 do fixture do keyness). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what keyness` e as opções `--classe`, `--variavel`, `--valor`, `--medida` e `--correcao`. O `--top` e o `--min-freq` passam a ter padrão por subcomando (20 e 3 no keyness, 30 e 2 nos outros, como antes). O console mostra caminho, contagens e formas de cada lado, com `>>> AVISO` de UCEs sem valor ou sem classe, de alvo diferente regravado no mesmo arquivo e de nome próprio. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `keyness_<alvo>.csv` e o manifesto `manifesto_extras_keyness_<alvo>.json`, só com formas e números. Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais (manifestos inclusive, fora `data` e `commit`).
+- Testes: `tests/test_keyness.py` cobre RN-33 contra o fixture do R `tests/fixtures/keyness` (estatística, `p_valor`, contagens e ordem nas oito combinações, margens depois do corte, `default` igual a `yates`), o `chi2` contra o `chi2_contingency` do scipy com e sem correção, o G2 a menos de 1e-6 do `g2_tabela`, o empate por ponto de código, o a = E negativo, a permutação e a NFD da entrada, o corte, o lado, as taxas, as partes vazias, as opções, o Yates condicional, o fator de Williams, o p-valor do pacote acima de 50 e o limiar 70,14 em que ele vira zero, as duas fronteiras do Yates, a forma única depois do corte e o formato do CSV. `tests/test_run_extras.py` cobre a entrada sobre o `corpus_synth` (CSV e manifesto com o mesmo nome, contagens por classe com a classe 0 na referência e por tema com valores vazios fora contra um laço, recontagem contra o `forms.csv`, valor e células do `uce_meta.csv` em NFD, manifesto em NFC, alvos com o mesmo nome de arquivo, UCE sem linha na CHD, UCE fora da resegmentação, forma única depois do corte, tabelas permutadas, mesmos bytes, console sem texto do corpus, erros sem gravar, `--classe 0` no `argparse`, padrões dos outros subcomandos e opções só no manifesto do keyness) e, com o fixture do lema, o lema contado no lugar da forma e a forma inativa fora.
+- IA: nenhum.
+- Requisitos vizinhos: RN-05 (as especificidades de Lafon não mudam e seguem como o método do IRaMuTeQ). RN-11 (o estado ativo de cada lema é o da preparação). RN-28 e RN-25 (o `g2_tabela` não muda e serve só de conferência). RN-10 (as saídas não trazem texto do corpus). RNF-01 (sem sorteio e sem data, os bytes se repetem). P-02 (versões do R que geraram o fixture).
+Diagramas refeitos: arquitetura (`keyness.py` com RN-33, fora do `run_all`).
+
+## v1.22, 2026-12-16
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-2: análise de conceitos com dicionário manual.
+Criados: RN-32 (conceitos com dicionário manual). Alterados: RNF-08 (erros dos conceitos). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what conceitos` e as opções `--conceitos` e `--janela`. O console mostra os caminhos, as contagens e `>>> AVISO` com números de linha do dicionário para termo fora da matriz, conceito sem termo e rede sem par. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `conceitos_frequencia.csv`, o `conceitos_arestas.csv`, o `conceitos.gexf` e o manifesto `manifesto_extras_conceitos.json`, só com nomes de conceito e números. O `manifesto.py` passa a tratar `conceitos` como caminho, e o dicionário entra em `configuracao.conceitos`. O `similitude_exportacao.py` ganha o `texto_gexf`, e o `simi_graph.gexf` da similitude não muda. Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais.
+- Testes: `tests/test_conceitos.py` cobre RN-32 contra o fixture do R `tests/fixtures/conceitos` (frequências, arestas em ordem, janelas por UCE e totais, nas janelas de 10 e de 3, contagem à mão da UCE 0007), a ordem de ponto de código, a permutação de UCEs e do dicionário, o conceito em NFD, a regra da janela (UCE vazia, de um lema só, menor que a janela, lema sem conceito, conceito repetido, par em todas as janelas, janela que não atravessa UCE), a leitura do dicionário (separadores, BOM, NFD, células vazias no fim, cabeçalho, linha sem o par, conceito com `;` ou caractere de controle, arquivo ausente e RTF, mensagens só com o número da linha) e a resolução (forma em dois conceitos, termo fora da matriz, nenhum termo). `tests/test_similitude_exportacao.py` cobre o GEXF reaberto pelo networkx. `tests/test_run_extras.py` cobre a entrada sobre o `corpus_synth` (arquivos e manifesto com o SHA-256 do dicionário, frequências contra o `forms.csv`, arestas contra um laço por predicado nas janelas de 10 e de 3, GEXF reaberto, NFD, sinônimo e maiúsculas, dicionário permutado, mesmos bytes, rede sem par, erros sem gravar, `--janela` no `argparse`, `--janela` e `--conceitos` só no manifesto dos conceitos) e, com o fixture do lema, a forma inativa que não ocupa posição, a UCE de um lema só, o termo que vira o lema, os avisos com número de linha e termos e texto fora do console e das saídas.
+- IA: nenhum.
+- Requisitos vizinhos: RN-28 (o termo é resolvido como o `--query` das associações). RN-15 (expressão e sinônimo na consulta). RN-11 (o estado ativo de cada lema é o da preparação). RN-24 (o GEXF reaproveita o grafo exportado da similitude, sem mudar o Pajek, o GraphML nem o `simi_graph.gexf`). RN-10 (as saídas não trazem texto do corpus). RNF-01 (sem sorteio e sem data, os bytes se repetem).
+Diagramas refeitos: arquitetura (`conceitos.py` com RN-32, fora do `run_all`).
+
+## v1.21, 2026-12-15
+Origem: especificação 1.0.0, seção 4, Bloco 5, item B5-1: resumo extrativo por classe.
+Criados: RN-31 (resumo extrativo por classe). Alterados: RNF-08 (erros do resumo). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_all.py` não muda e não chama a entrada nova.
+- Estados: nenhum.
+- Telas: o `run_extras.py` ganha `--what resumo` e a opção `--frases`. O console mostra o caminho, as contagens por classe, `>>> AVISO` para classe sem termo do tema ou sem frase candidata e o aviso de que o arquivo traz texto do corpus. O aviso do `run_doctor.py` para a pasta de saída dentro do repositório e fora do `.gitignore` passa a citar também o `extras/resumo_classes.csv`. O `report.html` não muda.
+- Dados: com a entrada nova, a pasta `extras/` ganha o `resumo_classes.csv`, que traz frases do corpus e fica fora do Git (RN-10), e o manifesto `manifesto_extras_resumo.json`. Nenhum arquivo que já existia muda, e as saídas do `run_all.py` no `corpus_synth` ficam iguais.
+- Testes: `tests/test_resumo.py` cobre RN-31 contra o fixture do R `tests/fixtures/resumo` (igualdade a 1e-10 em todas as frases, lemas, termos casados e ordem exatos, empates bit a bit, desempate pela ordem do arquivo e não pelo `uce_id`, contas à mão do README do fixture, linha de soma zero, PageRank igual ao de um laço em Python puro num tema de 40 frases), as frases candidatas (corte, posição, frase sem lema, frase repetida, lemas da própria frase), os termos do tema (corte em 12, filtro do rótulo, NFC) e o CSV (aspas, seis casas, só cabeçalho). `tests/test_run_extras.py` cobre a entrada sobre a preparação do `corpus_synth` (CSV igual ao das funções puras, `--frases` 1, 2 e 4, frase da classe certa, console sem marca de frase nem trecho de 3 palavras de frase ou de UCE, erros sem a CHD ou o `uce_texts.csv` sem reler o dicionário, célula não numérica, classe sem candidata e sem termo, mesmos bytes, manifesto com `frases` só no resumo) e, com as formas do fixture do lema, o lema do dicionário só das formas ativas, a classe 0 fora e a ordem do `uce_texts.csv` contra o `chd_classes.csv` invertido. `tests/test_resumo.py` também fixa o filtro do rótulo antes do corte em 12. `tests/test_doctor.py` cobre a mensagem.
+- IA: nenhum.
+- Requisitos vizinhos: RN-26 (os termos do tema usam o mesmo filtro e a mesma regra de ordem do rótulo, sobre o qui-quadrado de três casas do CSV, e o filtro vem antes do corte em 12, sem mudar o rótulo). RN-03 (o `characteristic_terms.csv` e os segmentos típicos não mudam). RN-11 (o estado ativo de cada lema é o da preparação). RN-01 (corte em frases pelo tokenizador). RN-10 (o CSV traz texto do corpus e fica fora do Git). RNF-01 (sem sorteio e sem data, os bytes se repetem).
+Diagramas refeitos: arquitetura (`resumo.py` com RN-31, fora do `run_all`).
 
 ## v1.20, 2026-12-16
 Origem: pendência do Bloco 2 (`_estado/relatorios/bloco2.md`): `run_lda.py --prepared` com pasta inválida saía com traceback e criava a pasta e o `lda/`.

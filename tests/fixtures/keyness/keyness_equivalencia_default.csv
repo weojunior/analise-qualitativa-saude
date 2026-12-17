@@ -1,0 +1,7 @@
+medida;correcao_explicita;default_identico_bit_a_bit;formas_diferentes;diferenca_maxima
+lr;none;nao;4;3.8258679692625535
+lr;yates;sim;0;0
+lr;williams;nao;10;3.8258679692625535
+chi2;none;nao;4;1.777761627906977
+chi2;yates;sim;0;0
+chi2;williams;nao;9;1.777761627906977

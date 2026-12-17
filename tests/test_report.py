@@ -1,5 +1,5 @@
 # Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18, RN-19, RN-20, RN-21,
-# RN-22, RN-23, RN-26, RN-30
+# RN-22, RN-23, RN-26, RN-30, RN-37
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import pytest
 
 import report
 from labiialex_pipeline import manifesto, preflight
+from labiialex_pipeline.kwic import kwic_variant
 from labiialex_pipeline.preflight import ParityResult, ParityStatus
 
 HEADER = "uci_id;tema;esquerda;palavra;direita\n"
@@ -119,6 +120,72 @@ def test_build_report_kwic_title_of_an_old_file_name_is_the_query(
 
     # Assert
     assert "<h3>sonda</h3>" in html
+
+
+def _write_kwic_regex(out_dir: Path, query: str, *, with_manifest: bool) -> str:
+    """Grava o CSV do modo regex (e o manifesto) como o run_kwic.py."""
+    variant = kwic_variant(query, "regex")
+    kwic = out_dir / "kwic"
+    kwic.mkdir(parents=True, exist_ok=True)
+    (kwic / f"kwic_{variant}.csv").write_text(
+        HEADER + "ALI01;alimentacao;muitas vezes;comida;fome\n", encoding="utf-8")
+    if with_manifest:
+        (kwic / manifesto.nome_manifesto("kwic", variant)).write_text(
+            json.dumps({"parametros": {"query": query, "mode": "regex"}}),
+            encoding="utf-8")
+    return variant
+
+
+def test_build_report_kwic_regex_title_is_the_expression_of_the_manifest(
+    tmp_path: Path,
+) -> None:
+    """RN-37 O título da concordância regex é a expressão, escapada."""
+    # Arrange
+    _write_kwic_regex(tmp_path, "<com.*>|a&b", with_manifest=True)
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "<h3>&lt;com.*&gt;|a&amp;b (expressão regular)</h3>" in html
+    assert "<td>comida</td>" in html
+
+
+def test_build_report_kwic_regex_without_manifest_uses_the_file_name(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    variant = _write_kwic_regex(tmp_path, "com.*", with_manifest=False)
+    stem, digest = variant.split("_regex_")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert f"<h3>{stem} (expressão regular {digest})</h3>" in html
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["{não é json", json.dumps({"parametros": {"query": "outra.*"}}),
+     json.dumps({"parametros": []}),
+     '{"parametros": {"query": "com\\udcff"}}'],
+    ids=["ilegivel", "outra-expressao", "sem-parametros", "surrogate"],
+)
+def test_build_report_kwic_regex_ignores_a_manifest_that_does_not_fit(
+    tmp_path: Path, content: str,
+) -> None:
+    # Arrange: manifesto ilegível ou de outra expressão cai no nome do arquivo
+    variant = _write_kwic_regex(tmp_path, "com.*", with_manifest=False)
+    (tmp_path / "kwic" / manifesto.nome_manifesto("kwic", variant)).write_text(
+        content, encoding="utf-8")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "(expressão regular " in html
+    assert "outra" not in html
 
 
 SKIP_REASON = "a CHD tem 1 classe, e a AFC precisa de pelo menos 2"
@@ -998,6 +1065,54 @@ def test_build_report_shows_class_labels_before_characteristic_terms(
     assert report.CLASS_LABELS_NOTE in section
     assert section.index(ROTULOS_TITULO) < section.index(
         "<h3>Palavras características</h3>")
+
+
+#: Cabeçalho do CSV das formas características.
+TERMS_HEADER = "classe;forma;qui2;sinal;n_classe;n_total\n"
+#: Cabeçalho da tabela das formas características na seção da CHD.
+TERMS_TITULO = "<h3>Palavras características</h3>"
+
+
+def _terms_table_rows(section: str) -> list[tuple[str, str, str]]:
+    """Classe, forma e sinal de cada linha da tabela de palavras características."""
+    table = section.split(TERMS_TITULO, 1)[1].split("<h3>", 1)[0]
+    rows = re.findall(r"<tr>\s*(.*?)</tr>", table, flags=re.S)
+    cells = [re.findall(r"<td>(.*?)</td>", row) for row in rows]
+    return [(c[0], c[1], c[3]) for c in cells if c]
+
+
+def test_build_report_lists_positive_terms_before_negative_in_csv_order(
+    tmp_path: Path,
+) -> None:
+    # Arrange: + e - alternados entre as classes, como no CSV do run_chd
+    terms = (TERMS_HEADER
+             + "1;dose;12.0;+;6;6\n1;sono;9.0;-;0;5\n1;enjoo;7.0;+;5;6\n"
+             + "2;mãe;11.0;+;6;6\n2;dose;8.0;-;0;6\n2;amor;5.0;+;4;5\n")
+
+    # Act
+    section = _chd_section_with_files(tmp_path, {"characteristic_terms.csv": terms})
+
+    # Assert
+    assert _terms_table_rows(section) == [
+        ("1", "dose", "+"), ("1", "enjoo", "+"), ("2", "mãe", "+"),
+        ("2", "amor", "+"), ("1", "sono", "-"), ("2", "dose", "-"),
+    ]
+
+
+def test_build_report_caps_characteristic_terms_after_positive_first(
+    tmp_path: Path,
+) -> None:
+    # Arrange: uma linha - no topo do CSV e 60 linhas + depois dela
+    positives = "".join(f"1;f{i:02d};{100 - i}.0;+;5;5\n" for i in range(60))
+    terms = TERMS_HEADER + "1;sono;101.0;-;0;9\n" + positives
+
+    # Act
+    section = _chd_section_with_files(tmp_path, {"characteristic_terms.csv": terms})
+
+    # Assert: o teto de 60 linhas corta a linha -
+    rows = _terms_table_rows(section)
+    assert len(rows) == report.CHARACTERISTIC_TERMS_MAXROWS
+    assert {sign for _, _, sign in rows} == {"+"}
 
 
 def test_build_report_without_class_labels_file_omits_table(tmp_path: Path) -> None:

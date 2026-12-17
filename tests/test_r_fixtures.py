@@ -115,6 +115,16 @@ CASOS = (
     CasoFixture("simi_janela_reference.R", "similitude", r"janela_n.+\.csv"),
     CasoFixture("simi_arvore_reference.R", "similitude", r"arv_.+_arestas\.csv",
                 pacotes=("igraph",)),
+    CasoFixture("resumo_reference.R", "resumo", r"resumo_r\.csv"),
+    CasoFixture("conceitos_reference.R", "conceitos", r"conceitos_r_j\d+\.csv"),
+    CasoFixture("keyness_reference.R", "keyness", r"keyness_.+\.csv",
+                pacotes=("quanteda", "quanteda.textstats")),
+    CasoFixture("ppmi_reference.R", "ppmi", r"ppmi_r_a.+\.csv",
+                pacotes=("quanteda",)),
+    CasoFixture("mapa_topicos_reference.R", "mapa_topicos",
+                r"(mapa_topicos|distancias)_r\.csv"),
+    CasoFixture("mapa_tematico_reference.R", "mapa_tematico",
+                r"(arestas|comunidades|nos|medianas)_r\.csv"),
 )
 
 #: Scripts de ``r/`` que ficam fora da regeneração, com o motivo.
@@ -122,6 +132,11 @@ SCRIPTS_FORA = {
     "chd_reference.R": "depende dos Rscripts do IRaMuTeQ, não redistribuídos",
     "chd_perfil_reference.R": (
         "depende do chdfunct.R do IRaMuTeQ, não redistribuído"),
+    "chd_perfil_oficial_reference.R": (
+        "depende do chdfunct.R do IRaMuTeQ, não redistribuído"),
+    "chd_perfil_oficial_gerar_entradas.R": (
+        "gera as entradas congeladas do fixture do perfil oficial; a saída "
+        "de referência depende do chdfunct.R, não redistribuído"),
     "labbe_reference.R": (
         "depende do distance-labbe.R do IRaMuTeQ, não redistribuído"),
     "afc_reference.R": "conferido pelo tests/test_r_reference.py",
