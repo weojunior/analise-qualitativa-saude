@@ -25,6 +25,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -523,6 +524,17 @@ def _hashes(pasta: Path, pai: Path) -> dict[str, str]:
     return hashes
 
 
+def _falhas_permitidas() -> set[str]:
+    """Etapas que podem falhar no ambiente: as emoções, sem o Rscript no PATH."""
+    return set() if shutil.which("Rscript") else {"emocoes"}
+
+
+def _etapas_da_rodada(saida: Path) -> list[tuple[str, bool]]:
+    """Nome e resultado de cada etapa do manifesto.json da rodada."""
+    dados = json.loads((saida / "manifesto.json").read_text(encoding="utf-8"))
+    return [(etapa["etapa"], etapa["ok"]) for etapa in dados["etapas"]]
+
+
 @pytest.fixture
 def jupyter() -> None:
     """Pula sem os pacotes do caderno, ou falha com ``AQS_EXIGIR_NOTEBOOK=1``."""
@@ -553,7 +565,7 @@ def test_notebook_execution_matches_run_all_byte_for_byte(
         monkeypatch.delenv(nome, raising=False)
     monkeypatch.setenv("AQS_NB_OUT", str(pasta_caderno / "saida"))
     monkeypatch.setenv("AQS_NB_SEM_CHECAGEM", "1")
-    subprocess.run(
+    referencia = subprocess.run(
         [sys.executable, str(REPO_ROOT / "run_all.py"),
          "--corpus", str(REPO_ROOT / "corpus_synth"),
          "--out", str(pasta_run_all / "saida"),
@@ -575,3 +587,11 @@ def test_notebook_execution_matches_run_all_byte_for_byte(
     obtido = _hashes(pasta_caderno / "saida", pasta_caderno)
     assert "manifesto.json" in esperado
     assert obtido == esperado
+    nomes = [nome for nome, _, _ in run_all.passos_do_estudo(_args_padrao(), "saida")]
+    permitidas = _falhas_permitidas()
+    for pasta in (pasta_run_all, pasta_caderno):
+        etapas = _etapas_da_rodada(pasta / "saida")
+        falhas = {nome for nome, ok in etapas if not ok}
+        assert [nome for nome, _ in etapas] == nomes
+        assert falhas <= permitidas, falhas
+    assert referencia.returncode == (1 if falhas else 0), referencia.stderr[-500:]
