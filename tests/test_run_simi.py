@@ -523,15 +523,29 @@ DTM_TIE_AT_CUT = (
     "2;1;1;1;0\n"
     "3;1;0;0;1\n"
 )
+#: O mesmo empate com febre na coluna anterior: a coluna e a forma divergem.
+DTM_TIE_AT_CUT_FORM_AFTER = (
+    "uce;sonda;febre;comida;dieta\n"
+    "1;1;1;0;1\n"
+    "2;1;0;1;1\n"
+    "3;1;1;0;0\n"
+)
 
 
 @pytest.mark.usefixtures("without_igraph")
+@pytest.mark.parametrize("dtm", [DTM_TIE_AT_CUT, DTM_TIE_AT_CUT_FORM_AFTER],
+                         ids=["forma_e_coluna_antes", "forma_antes_coluna_depois"])
 def test_main_top_breaks_tie_at_cut_by_form(
     run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    dtm: str,
 ) -> None:
-    """RN-19 O --top 2 fica com sonda e dieta: dieta empata com febre e vem antes."""
+    """RN-19 O --top 2 fica com sonda e dieta: dieta empata com febre e vem antes.
+
+    No segundo caso febre vem antes na coluna, e o desempate pela coluna
+    ficaria com febre. O primeiro caso derruba o ``argsort`` antigo.
+    """
     # Arrange
-    (tmp_path / "dtm.csv").write_text(DTM_TIE_AT_CUT, encoding="utf-8")
+    (tmp_path / "dtm.csv").write_text(dtm, encoding="utf-8")
     monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
     monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path),
                                       "--top", "2"])
