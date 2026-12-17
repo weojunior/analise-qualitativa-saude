@@ -516,6 +516,35 @@ def test_main_top_keeps_most_frequent_forms(
     assert nodes["forma"].tolist() == ["comida", "sonda"]
 
 
+#: dieta e febre empatam com 2 UCEs; dieta vem antes na coluna e na forma.
+DTM_TIE_AT_CUT = (
+    "uce;sonda;dieta;comida;febre\n"
+    "1;1;1;0;1\n"
+    "2;1;1;1;0\n"
+    "3;1;0;0;1\n"
+)
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_top_breaks_tie_at_cut_by_form(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-19 O --top 2 fica com sonda e dieta: dieta empata com febre e vem antes."""
+    # Arrange
+    (tmp_path / "dtm.csv").write_text(DTM_TIE_AT_CUT, encoding="utf-8")
+    monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path),
+                                      "--top", "2"])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    nodes = pd.read_csv(tmp_path / "simi" / "simi_nodes.csv", sep=";")
+    assert code == 0
+    assert nodes["forma"].tolist() == ["sonda", "dieta"]
+
+
 #: Chaves das opções de seleção no simi_comparison.json (só fora do padrão).
 OPTION_KEYS = {"grafo", "comunidades", "seuil", "seuil_warning",
                "seuil_removed_forms"}

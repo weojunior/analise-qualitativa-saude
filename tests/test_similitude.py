@@ -13,6 +13,7 @@ from __future__ import annotations
 import random
 import sys
 import types
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -596,30 +597,62 @@ def test_top_form_indices_keeps_most_frequent_without_tie_at_cut(
     frequency: list[int], top: int, expected: list[int],
 ) -> None:
     """RN-19 Sem empate no corte, o --top fica com as N mais frequentes."""
+    # Arrange: formas em ordem alfabética inversa à das colunas
+    forms = [f"forma{9 - k}" for k in range(len(frequency))]
+
     # Act
-    selected = similitude.top_form_indices(np.array(frequency), top)
+    selected = similitude.top_form_indices(np.array(frequency), forms, top)
 
     # Assert: índices em ordem crescente, a ordem das colunas da DTM
     assert selected.tolist() == expected
 
 
-def test_top_form_indices_tie_at_cut_follows_numpy_sort_without_fixed_rule() -> None:
-    """RN-19 No empate do corte, a escolha segue o argsort do numpy, sem regra.
+@pytest.mark.parametrize(("frequency", "forms", "top", "expected"), [
+    ([2, 1, 1, 1], ["xarope", "cateter", "agulha", "bolsa"], 2, [0, 2]),
+    ([1, 1], ["zinco", "ácido"], 1, [0]),
+    ([1, 1], ["acido", "ácido"], 1, [0]),
+    ([1, 1], ["zona", unicodedata.normalize("NFD", "ábaco")], 1, [0]),
+    ([1, 1], [unicodedata.normalize("NFD", "é"), "é"], 1, [0]),
+], ids=["empate_fora_da_ordem_das_colunas", "acento_depois_do_z",
+        "sem_acento_antes_do_acento", "nfd_comparada_em_nfc",
+        "mesma_forma_em_nfc_fica_a_coluna_anterior"])
+def test_top_form_indices_breaks_tie_at_cut_by_nfc_code_point(
+    frequency: list[int], forms: list[str], top: int, expected: list[int],
+) -> None:
+    """RN-19 No empate do corte, entra a forma menor em NFC por ponto de código.
 
-    O teste não fixa quais formas empatadas entram, só que as mais frequentes
-    entram todas e que o total é o do --top. A regra estável é proposta
-    pendente (README, seção Opções de seleção da similitude).
+    A comparação é a da ``str`` do Python, sem locale: "ácido" vem depois de
+    "zinco". Duas colunas com a mesma forma em NFC ficam na ordem das colunas.
+    """
+    # Act
+    selected = similitude.top_form_indices(np.array(frequency), forms, top)
+
+    # Assert
+    assert selected.tolist() == expected
+
+
+def test_top_form_indices_tie_at_cut_in_long_vector_follows_the_form() -> None:
+    """RN-19 Com 300 formas empatadas, entram as 7 primeiras pela forma.
+
+    As formas empatadas estão em ordem alfabética inversa à das colunas, então
+    entram as 7 últimas colunas, e não a escolha do ``argsort`` do numpy.
     """
     # Arrange: 3 formas com 2 UCEs e 300 empatadas com 1
     frequency = np.array([2, 2, 2] + [1] * 300)
+    forms = ["a", "b", "c"] + [f"w{299 - k:03d}" for k in range(300)]
 
     # Act
-    selected = similitude.top_form_indices(frequency, 10)
+    selected = similitude.top_form_indices(frequency, forms, 10)
 
     # Assert
-    assert len(selected) == 10
-    assert {0, 1, 2} <= set(selected.tolist())
-    assert selected.tolist() == sorted(selected.tolist())
+    assert selected.tolist() == [0, 1, 2] + list(range(296, 303))
+
+
+def test_top_form_indices_with_forms_of_other_length_raises() -> None:
+    """RN-19 Formas e frequências de tamanhos diferentes param com erro."""
+    # Act / Assert
+    with pytest.raises(SimilitudeError, match="formas"):
+        similitude.top_form_indices(np.array([2, 1]), ["dieta"], 1)
 
 
 #: Casos do fixture que partem de uma matriz de índice, sem limiar.
