@@ -5,7 +5,7 @@ Com ``--pseudonimizar``, cada documento que o importador lê recebe um código
 da pasta (``metadata*`` e sufixo não lido) recebem ``O01``, ``O02``... Membro de
 .zip vira ``<código do zip>_<NN>`` e linha de planilha vira
 ``<código>_lin<NNNN>``. A tabela é função pura dos nomes: a preparação e as
-etapas que relêem o corpus chegam aos mesmos códigos sem ler a chave.
+etapas que releem o corpus chegam aos mesmos códigos sem ler a chave.
 
 A opção troca só os nomes. O texto do corpus não muda.
 
