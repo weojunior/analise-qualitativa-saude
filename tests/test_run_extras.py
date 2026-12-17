@@ -5136,8 +5136,11 @@ def test_main_nuvem_classes_class_without_positive_form_warns_and_drops_old_png(
     _regravar_perfil(preparada, [cabecalho, *linhas])
     extras_dir = preparada / "extras"
     extras_dir.mkdir()
-    for nome in ("nuvem_classe_2.png", "nuvem_classe_9.png", "nuvem_classe_x.png"):
+    ficam = ("nuvem_classe_x.png", "nuvem_classe_0.png", "nuvem_classe_007.png",
+             "nuvem_classe_9.png.bak", "minha_nuvem_classe_9.png")
+    for nome in ("nuvem_classe_2.png", "nuvem_classe_9.png", *ficam):
         (extras_dir / nome).write_bytes(b"antiga")
+    (extras_dir / "nuvem_classe_8.png").mkdir()
 
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what",
@@ -5151,7 +5154,8 @@ def test_main_nuvem_classes_class_without_positive_form_warns_and_drops_old_png(
     assert not [linha for linha in texto.splitlines() if linha.startswith("2;")]
     assert sorted(p.name for p in extras_dir.iterdir()) == sorted([
         "manifesto_extras_nuvem_classes.json", CSV_DA_NUVEM, "nuvem_classe_1.png",
-        "nuvem_classe_3.png", "nuvem_classe_x.png"])
+        "nuvem_classe_3.png", "nuvem_classe_8.png", *ficam])
+    assert (extras_dir / "nuvem_classe_8.png").is_dir()
     assert any(linha.startswith(">>> AVISO: classe 2 sem forma")
                for linha in saida.splitlines())
     assert any(linha.startswith(">>> AVISO") and "2 nuvens" in linha
@@ -5167,6 +5171,28 @@ def _so_classe_zero(preparada: Path) -> None:
     k = cabecalho.index("classe")
     _regravar_perfil(preparada, [cabecalho, *[[*linha[:k], "0", *linha[k + 1:]]
                                               for linha in linhas]])
+
+
+def _reescrever_classes_da_chd(preparada: Path, classe: str) -> None:
+    caminho = preparada / "chd" / "chd_classes.csv"
+    with caminho.open(encoding="utf-8", newline="") as f:
+        cabecalho, *linhas = list(csv.reader(f, delimiter=";"))
+    k = cabecalho.index("classe_py")
+    for linha in linhas:
+        linha[k] = classe
+    with caminho.open("w", encoding="utf-8", newline="") as f:
+        csv.writer(f, delimiter=";", lineterminator="\n").writerows(
+            [cabecalho, *linhas])
+
+
+def _chd_sem_classe(preparada: Path) -> None:
+    _reescrever_classes_da_chd(preparada, "0")
+
+
+def _classe_do_perfil_fora_da_chd(preparada: Path) -> None:
+    cabecalho, *linhas = _ler_perfil(preparada)
+    linhas[0][cabecalho.index("classe")] = "9"
+    _regravar_perfil(preparada, [cabecalho, *linhas])
 
 
 def _todo_sinal_negativo(preparada: Path) -> None:
@@ -5208,8 +5234,11 @@ def _forma_repetida_na_nfc(preparada: Path) -> None:
 @pytest.mark.parametrize(("estragar", "trecho"), [
     (lambda p: _caminho_do_perfil(p).unlink(), "requer a Parte 2"),
     (lambda p: shutil.rmtree(p / "chd"), "requer a Parte 2"),
-    (_so_cabecalho_no_perfil, "não tem classe maior que 0"),
-    (_so_classe_zero, "não tem classe maior que 0"),
+    (_so_cabecalho_no_perfil, "nenhuma das 3 classes"),
+    (_so_classe_zero, "nenhuma das 3 classes"),
+    (_chd_sem_classe, "não tem classe maior que 0"),
+    (lambda p: (p / "chd" / "chd_classes.csv").unlink(), "requer a Parte 2"),
+    (_classe_do_perfil_fora_da_chd, "classe 9"),
     (_todo_sinal_negativo, "nenhuma das 3 classes"),
     (_tirar_coluna_qui2, "falta a coluna qui2"),
     (_trocar_primeira_celula("qui2", "abc"), "não numérico na coluna qui2"),
@@ -5217,6 +5246,7 @@ def _forma_repetida_na_nfc(preparada: Path) -> None:
     (_trocar_primeira_celula("classe", "x"), "não numérico na coluna classe"),
     (_forma_repetida_na_nfc, "mais de uma linha"),
 ], ids=["sem_perfil", "sem_chd", "perfil_vazio", "so_classe_zero",
+        "chd_sem_classe", "sem_chd_classes", "classe_fora_da_chd",
         "sem_forma_positiva", "sem_coluna", "qui2_texto", "qui2_nan",
         "classe_texto", "repetida_na_nfc"])
 def test_main_nuvem_classes_degenerate_input_returns_2_and_writes_nothing(
@@ -5337,3 +5367,108 @@ def test_parametros_do_manifesto_of_other_extras_skip_tamanho(what: str) -> None
 
     # Assert
     assert "tamanho" not in parametros
+
+
+def test_main_nuvem_classes_class_without_profile_line_warns_and_drops_old_png(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-38 Classe da CHD sem linha no perfil dá aviso próprio e fica sem PNG."""
+    # Arrange
+    cabecalho, *linhas = _ler_perfil(preparada)
+    k = cabecalho.index("classe")
+    _regravar_perfil(preparada, [cabecalho, *[l for l in linhas if l[k] != "2"]])
+    extras_dir = preparada / "extras"
+    extras_dir.mkdir()
+    (extras_dir / "nuvem_classe_2.png").write_bytes(b"antiga")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert not (extras_dir / "nuvem_classe_2.png").exists()
+    assert (extras_dir / "nuvem_classe_1.png").is_file()
+    assert (extras_dir / "nuvem_classe_3.png").is_file()
+    assert any(linha.startswith(">>> AVISO: classe 2 sem forma")
+               for linha in saida.splitlines())
+
+
+def _wordcloud_sem_espaco(
+    monkeypatch: pytest.MonkeyPatch, classe_que_falha: int,
+) -> None:
+    """WordCloud falso que levanta ValueError na n-ésima nuvem, como o real."""
+    fake = types.ModuleType("wordcloud")
+    contagem = [0]
+
+    class WordCloud:
+        def __init__(self, **kwargs: object) -> None:
+            pass
+
+        def generate_from_frequencies(self, frequencies: dict) -> WordCloud:
+            contagem[0] += 1
+            if contagem[0] == classe_que_falha:
+                raise ValueError(f"Couldn't find space to draw {list(frequencies)}")
+            return self
+
+        def to_file(self, filename: str) -> None:
+            Path(filename).write_bytes(ASSINATURA_PNG)
+
+    fake.WordCloud = WordCloud
+    monkeypatch.setitem(sys.modules, "wordcloud", fake)
+
+
+@pytest.mark.parametrize("classe_que_falha", [1, 3])
+def test_main_nuvem_classes_wordcloud_error_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], classe_que_falha: int,
+) -> None:
+    """RNF-08 RN-38 Erro do WordCloud vira ERRO e código 2, sem gravar nada."""
+    # Arrange
+    _marcar_formas_do_perfil(preparada)
+    _wordcloud_sem_espaco(monkeypatch, classe_que_falha)
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert f"classe {classe_que_falha}" in erro
+    assert "Traceback" not in erro and MARCA_DA_NUVEM not in erro
+    assert _nada_da_nuvem_gravado(preparada)
+
+
+def test_main_nuvem_classes_real_wordcloud_without_space_returns_2(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-38 Formas que não cabem na figura param o wordcloud real sem gravar."""
+    # Arrange: duas formas de 1500 letras na classe 1, como na revisão
+    cabecalho, *linhas = _ler_perfil(preparada)
+    col = {nome: k for k, nome in enumerate(cabecalho)}
+    longas = []
+    for letra in "ab":
+        linha = [""] * len(cabecalho)
+        linha[col["classe"]], linha[col["forma"]] = "1", letra * 1500
+        linha[col["qui2"]], linha[col["sinal"]] = "999.0", "+"
+        linha[col["n_classe"]], linha[col["n_total"]] = "5", "5"
+        longas.append(linha)
+    _regravar_perfil(preparada, [cabecalho, *[l for l in linhas
+                                              if l[col["classe"]] != "1"],
+                                 *longas])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what",
+                 "nuvem_classes")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ") and "classe 1" in erro
+    assert "Traceback" not in erro and "a" * 50 not in erro
+    assert _nada_da_nuvem_gravado(preparada)

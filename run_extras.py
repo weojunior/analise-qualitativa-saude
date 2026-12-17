@@ -118,7 +118,7 @@ COR_DAS_FORMAS_DA_NUVEM = "#000000"
 ARQUIVO_DA_NUVEM_POR_CLASSE = "nuvem_classes.csv"
 FIGURA_DA_NUVEM_DA_CLASSE = "nuvem_classe_{classe}.png"
 #: Nome da figura de uma classe, para achar as de uma rodada anterior.
-PADRAO_DA_FIGURA_DA_NUVEM = re.compile(r"nuvem_classe_([0-9]+)\.png")
+PADRAO_DA_FIGURA_DA_NUVEM = re.compile(r"nuvem_classe_([1-9][0-9]*)\.png")
 #: Opções que só a rede de n-gramas usa. Ficam fora do manifesto dos outros
 #: subcomandos, para o manifesto do run_all seguir igual ao de antes do B3-5.
 OPCOES_DA_REDE_NGRAMAS = ("indice", "min_freq")
@@ -910,6 +910,22 @@ def _ler_insumos_do_resumo(
     caracteristicos = _ler_perfis_da_chd(chd / ARQUIVO_DOS_TERMOS)
     termos = {c: resumo.termos_do_tema(caracteristicos.get(c, [])) for c in uces}
     return uces, termos
+
+
+def _ler_classes_da_chd(caminho: Path) -> set[int]:
+    """Classes da CHD na coluna ``classe_py`` do ``chd/chd_classes.csv``.
+
+    Args:
+        caminho: o ``chd_classes.csv``.
+
+    Returns:
+        As classes que aparecem, a 0 inclusive.
+
+    Raises:
+        CorpusImportError: coluna faltando ou célula não numérica.
+    """
+    return {int(_numero(linha, COLUNA_DA_CLASSE, caminho))
+            for linha in _ler_tabela(caminho, (COLUNA_DA_CLASSE,))}
 
 
 def _ler_perfis_da_chd(caminho: Path) -> dict[int, list[CharacteristicTerm]]:
@@ -1950,10 +1966,10 @@ def _cor_das_formas_da_nuvem(*_args: object, **_kwargs: object) -> str:
     return COR_DAS_FORMAS_DA_NUVEM
 
 
-def _desenhar_nuvem_da_classe(
-    palavras: list[nuvem_classes.PalavraDaNuvem], classe: int, caminho: Path,
-) -> None:
-    """Grava a PNG da nuvem de uma classe.
+def _gerar_nuvem_da_classe(
+    palavras: list[nuvem_classes.PalavraDaNuvem], classe: int,
+):
+    """Monta em memória a nuvem de uma classe, sem gravar.
 
     Mesma largura, altura e semente da nuvem global. O fundo é a cor da
     classe e as formas são pretas. O ``max_words`` é o número de formas, para
@@ -1962,16 +1978,27 @@ def _desenhar_nuvem_da_classe(
     Args:
         palavras: formas da classe, já em ordem.
         classe: número da classe.
-        caminho: arquivo PNG.
+
+    Returns:
+        O ``WordCloud`` já com as posições, pronto para ``to_file``.
+
+    Raises:
+        ChdError: o ``wordcloud`` não acha espaço para desenhar (o
+            ``ValueError`` dele). A mensagem dá a classe, não a forma.
     """
     from wordcloud import WordCloud
-    nuvem = WordCloud(
-        width=LARGURA_DA_NUVEM, height=ALTURA_DA_NUVEM,
-        background_color=nuvem_classes.cor_da_classe(classe),
-        color_func=_cor_das_formas_da_nuvem, max_words=len(palavras),
-        random_state=WORDCLOUD_RANDOM_STATE,
-    ).generate_from_frequencies(nuvem_classes.frequencias_da_nuvem(palavras))
-    nuvem.to_file(str(caminho))
+    try:
+        return WordCloud(
+            width=LARGURA_DA_NUVEM, height=ALTURA_DA_NUVEM,
+            background_color=nuvem_classes.cor_da_classe(classe),
+            color_func=_cor_das_formas_da_nuvem, max_words=len(palavras),
+            random_state=WORDCLOUD_RANDOM_STATE,
+        ).generate_from_frequencies(nuvem_classes.frequencias_da_nuvem(palavras))
+    except ValueError as erro:
+        # a mensagem do wordcloud pode trazer forma: não é repassada
+        raise ChdError(f"o wordcloud não conseguiu desenhar a nuvem da classe "
+                       f"{classe} ({len(palavras)} formas); reduza o --top ou "
+                       "revise as formas longas do perfil") from erro
 
 
 def do_nuvem_classes(
@@ -1979,9 +2006,11 @@ def do_nuvem_classes(
 ) -> None:
     """Grava a nuvem de palavras de cada classe da CHD e o CSV dos pesos.
 
-    Lê só o ``chd/characteristic_terms.csv``, sem o dicionário e sem o
-    corpus. Confere as opções, o perfil e as saídas e calcula antes de criar
-    a pasta ``extras``: com erro, nada é gravado. As PNG de uma rodada
+    Lê só o ``chd/chd_classes.csv`` (as classes) e o
+    ``chd/characteristic_terms.csv`` (o perfil), sem o dicionário e sem o
+    corpus. Confere as opções, o perfil e as saídas, calcula e monta as
+    nuvens em memória antes de criar a pasta ``extras``: com erro, nada é
+    gravado. As PNG de uma rodada
     anterior de classe que ficou sem nuvem saem. O console mostra caminhos e
     contagens, nunca uma forma.
 
@@ -1993,25 +2022,32 @@ def do_nuvem_classes(
 
     Raises:
         ConfigError: opção inválida ou caminho de saída ocupado.
-        ChdError: sem o perfil da CHD, sem classe maior que 0, sem nenhuma
-            forma que entre, com forma repetida ou com tamanho inválido.
+        ChdError: sem o perfil ou as classes da CHD, sem classe maior que
+            0, com classe do perfil fora da CHD, sem nenhuma forma que entre,
+            com forma repetida, com tamanho inválido ou sem espaço para
+            desenhar uma nuvem.
         CorpusImportError: coluna faltando ou célula não numérica no perfil.
     """
     nuvem_classes.validar_opcoes(top, tamanho)
-    perfil = prepared / "chd" / ARQUIVO_DOS_TERMOS
-    if not perfil.is_file():
-        raise ChdError(f"a nuvem por classe requer a Parte 2 (run_chd.py): "
-                       f"falta {perfil}")
-    nuvens = nuvem_classes.montar_nuvens(_ler_perfis_da_chd(perfil), top, tamanho)
+    chd = prepared / "chd"
+    for nome in (ARQUIVO_DAS_CLASSES, ARQUIVO_DOS_TERMOS):
+        if not (chd / nome).is_file():
+            raise ChdError(f"a nuvem por classe requer a Parte 2 (run_chd.py): "
+                           f"falta {chd / nome}")
+    nuvens = nuvem_classes.montar_nuvens(
+        _ler_perfis_da_chd(chd / ARQUIVO_DOS_TERMOS), top, tamanho,
+        classes=_ler_classes_da_chd(chd / ARQUIVO_DAS_CLASSES))
     csv_path = out_dir / ARQUIVO_DA_NUVEM_POR_CLASSE
     figuras, antigas = _figuras_da_nuvem(out_dir, nuvens)
     _conferir_saidas_da_nuvem(out_dir, [csv_path, *figuras.values()])
+    desenhos = {classe: _gerar_nuvem_da_classe(nuvens[classe], classe)
+                for classe in figuras}
     out_dir.mkdir(parents=True, exist_ok=True)
     csv_path.write_text(nuvem_classes.texto_do_csv(
         {c: p for c, p in nuvens.items() if p}, tamanho),
         encoding="utf-8", newline="\n")
     for classe, caminho in figuras.items():
-        _desenhar_nuvem_da_classe(nuvens[classe], classe, caminho)
+        desenhos[classe].to_file(str(caminho))
     for caminho in antigas:
         caminho.unlink()
     print(f"Nuvem por classe -> {csv_path} (tamanho pelo {tamanho}, até {top} "
@@ -2024,7 +2060,7 @@ def do_nuvem_classes(
                   "na nuvem; a classe ficou sem PNG.")
     if antigas:
         print(f">>> AVISO: {len(antigas)} nuvens de classe de uma rodada "
-              "anterior, sem classe correspondente agora, foram apagadas.")
+              "anterior, de classe sem nuvem nesta rodada, foram apagadas.")
     print(">>> AVISO: as nuvens e o CSV trazem formas do corpus e podem trazer "
           "nome próprio que escapou da anonimização. Revise antes de publicar.")
 
@@ -2293,7 +2329,7 @@ def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
                          args.max_arestas, args.resolucao)
         return 0, [_variante(args)]
     if args.what == "nuvem_classes":
-        # lê só o perfil da CHD e calcula antes de criar a pasta
+        # lê a CHD e monta as nuvens em memória antes de criar a pasta
         do_nuvem_classes(prepared, out_dir, args.top, args.tamanho)
         return 0, [_variante(args)]
     if args.what == "expressoes":
