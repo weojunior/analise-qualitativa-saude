@@ -42,8 +42,23 @@ def ngram_counts(uces: list[Uce], n: int = 2) -> Counter:
 
 
 # ------------------------------------------------------------- árvore de palavras
-#: Direções aceitas pela árvore de palavras.
-WORD_TREE_DIRECTIONS: tuple[str, ...] = ("right", "left")
+#: Direções de uma árvore só, as que o ``word_tree`` calcula.
+WORD_TREE_SIDES: tuple[str, ...] = ("right", "left")
+#: Direção que monta as duas árvores da mesma consulta (``word_tree_both``).
+WORD_TREE_BOTH: str = "both"
+#: Direções aceitas pela árvore de palavras na linha de comando.
+WORD_TREE_DIRECTIONS: tuple[str, ...] = WORD_TREE_SIDES + (WORD_TREE_BOTH,)
+#: Lado de cada árvore do ``both`` e a direção dela, na ordem do TXT e do CSV.
+WORD_TREE_BOTH_SIDES: tuple[tuple[str, str], ...] = (
+    ("esquerda", "left"), ("direita", "right"),
+)
+#: Cabeçalho de cada lado no TXT do ``both``.
+WORD_TREE_BOTH_HEADERS: dict[str, str] = {
+    "esquerda": "== esquerda: o que precede a consulta, do mais perto ao mais longe ==",
+    "direita": "== direita: o que segue a consulta, do mais perto ao mais longe ==",
+}
+#: Forma normal da consulta na raiz das árvores do ``both``.
+WORD_TREE_QUERY_FORM: str = "NFC"
 
 
 @dataclass
@@ -75,11 +90,13 @@ def word_tree(
         A raiz da árvore, com a contagem de cada ramo.
 
     Raises:
-        ValueError: se a direção não é ``right`` nem ``left``.
+        ValueError: se a direção não é ``right`` nem ``left`` (o ``both`` é do
+            ``word_tree_both``).
     """
-    if direction not in WORD_TREE_DIRECTIONS:
+    if direction not in WORD_TREE_SIDES:
         raise ValueError(
-            f"direção desconhecida {direction!r}; use uma de {WORD_TREE_DIRECTIONS}"
+            f"direção desconhecida {direction!r}; use uma de {WORD_TREE_SIDES} "
+            f"(o {WORD_TREE_BOTH!r} é do word_tree_both)"
         )
     pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
     target = pre.lemma(pre.query_form(query))
@@ -105,15 +122,100 @@ def word_tree(
     return root
 
 
+def _children_in_order(node: WordTreeNode) -> list[WordTreeNode]:
+    """Filhos do nó na ordem do TXT e do CSV.
+
+    Contagem decrescente. No empate, vale a ordem de inserção, a da primeira
+    ocorrência do ramo no corpus (ordem estável do ``sorted``).
+    """
+    return sorted(node.children.values(), key=lambda c: c.count, reverse=True)
+
+
 def render_word_tree(node: WordTreeNode, indent: int = 0) -> list[str]:
     """Serializa a árvore em linhas de texto indentadas."""
     lines = []
     prefix = "  " * indent
     label = f"{node.word} ({node.count})" if indent else f"[{node.word}] ({node.count})"
     lines.append(prefix + label)
-    for child in sorted(node.children.values(), key=lambda c: c.count, reverse=True):
+    for child in _children_in_order(node):
         lines.extend(render_word_tree(child, indent + 1))
     return lines
+
+
+def word_tree_both(
+    ucis, processor: "Preprocessor | Lexique", query: str, depth: int = 2,
+) -> dict[str, WordTreeNode]:
+    """As árvores da esquerda e da direita da mesma consulta.
+
+    Cada uma sai do ``word_tree`` sem mudança no cálculo, com a consulta em
+    NFC na raiz.
+
+    Args:
+        ucis: Documentos do corpus.
+        processor: Léxico ou pré-processador que dá o lema de cada token.
+        query: Palavra-chave ou expressão, como no ``word_tree``.
+        depth: Quantos tokens cada árvore desce a partir da palavra-chave.
+
+    Returns:
+        A raiz de cada lado, com as chaves ``esquerda`` e ``direita``, nessa
+        ordem.
+    """
+    consulta = unicodedata.normalize(WORD_TREE_QUERY_FORM, query)
+    return {
+        lado: word_tree(ucis, processor, consulta, direction=direcao, depth=depth)
+        for lado, direcao in WORD_TREE_BOTH_SIDES
+    }
+
+
+def render_word_tree_both(trees: dict[str, WordTreeNode]) -> list[str]:
+    """Linhas do TXT do ``both``: cada lado com o cabeçalho e a árvore.
+
+    Args:
+        trees: Saída do ``word_tree_both``.
+
+    Returns:
+        O cabeçalho e as linhas do ``render_word_tree`` da esquerda, uma linha
+        vazia e o mesmo da direita.
+    """
+    lines: list[str] = []
+    for lado, _direcao in WORD_TREE_BOTH_SIDES:
+        if lines:
+            lines.append("")
+        lines.append(WORD_TREE_BOTH_HEADERS[lado])
+        lines.extend(render_word_tree(trees[lado]))
+    return lines
+
+
+def _edges_below(
+    node: WordTreeNode, path: list[str],
+) -> list[tuple[int, str, str, int]]:
+    """Arestas abaixo do nó, em pré-ordem, na ordem do ``render_word_tree``."""
+    edges: list[tuple[int, str, str, int]] = []
+    for child in _children_in_order(node):
+        edges.append((len(path), " ".join(path), child.word, child.count))
+        edges.extend(_edges_below(child, [*path, child.word]))
+    return edges
+
+
+def word_tree_both_edges(
+    trees: dict[str, WordTreeNode],
+) -> list[tuple[str, int, str, str, int]]:
+    """Arestas das duas árvores, na ordem das linhas do TXT.
+
+    Args:
+        trees: Saída do ``word_tree_both``.
+
+    Returns:
+        Uma tupla ``(lado, profundidade, pai, filho, contagem)`` por ramo,
+        primeiro os da esquerda. O pai é o caminho da raiz até ele, unido por
+        espaço e a partir da consulta; os tokens do caminho não têm espaço,
+        porque a expressão fundida usa sublinhado.
+    """
+    return [
+        (lado, *edge)
+        for lado, _direcao in WORD_TREE_BOTH_SIDES
+        for edge in _edges_below(trees[lado], [trees[lado].word])
+    ]
 
 
 # ----------------------------------------------------------------- heatmap

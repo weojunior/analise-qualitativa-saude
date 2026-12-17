@@ -10,10 +10,16 @@ import pytest
 
 from labiialex_pipeline.corpus import Uce, Uci
 from labiialex_pipeline.extras import (
+    WORD_TREE_BOTH_HEADERS,
+    WORD_TREE_DIRECTIONS,
+    WORD_TREE_SIDES,
     form_class_proportions,
     ngram_counts,
     render_word_tree,
+    render_word_tree_both,
     word_tree,
+    word_tree_both,
+    word_tree_both_edges,
     yake_keyphrases,
 )
 from labiialex_pipeline.lexique import Lexique
@@ -318,3 +324,182 @@ def test_form_class_proportions_compares_the_tied_forms_in_nfc() -> None:
 
     # Assert
     assert rows == ["f"]
+
+
+# --------------------------------------- B5-9: árvore dos dois lados (both)
+
+
+def test_word_tree_directions_add_both_to_the_two_sides() -> None:
+    # Assert
+    assert WORD_TREE_SIDES == ("right", "left")
+    assert WORD_TREE_DIRECTIONS == ("right", "left", "both")
+
+
+def test_word_tree_with_direction_both_raises_value_error(
+    ucis: list[Uci], processor: Preprocessor,
+) -> None:
+    """O word_tree monta um lado só; o both é do word_tree_both."""
+    # Act
+    with pytest.raises(ValueError, match="both"):
+        word_tree(ucis, processor, "filho", direction="both")
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_word_tree_both_gives_the_left_and_the_right_trees(
+    ucis: list[Uci], processor: Preprocessor, depth: int,
+) -> None:
+    # Act
+    trees = word_tree_both(ucis, processor, "filho", depth=depth)
+
+    # Assert
+    assert list(trees) == ["esquerda", "direita"]
+    assert render_word_tree(trees["esquerda"]) == render_word_tree(
+        word_tree(ucis, processor, "filho", direction="left", depth=depth))
+    assert render_word_tree(trees["direita"]) == render_word_tree(
+        word_tree(ucis, processor, "filho", direction="right", depth=depth))
+
+
+def test_word_tree_both_puts_the_query_in_nfc_at_the_root(
+    ucis: list[Uci], processor: Preprocessor,
+) -> None:
+    # Arrange
+    query = unicodedata.normalize("NFD", "remédio")
+
+    # Act
+    trees = word_tree_both(ucis, processor, query, depth=1)
+
+    # Assert
+    for tree in trees.values():
+        assert tree.word == unicodedata.normalize("NFC", "remédio")
+        assert tree.count == 2
+
+
+def test_render_word_tree_both_writes_left_then_right_with_a_header_each(
+    ucis: list[Uci], processor: Preprocessor,
+) -> None:
+    # Arrange
+    trees = word_tree_both(ucis, processor, "filho", depth=2)
+
+    # Act
+    lines = render_word_tree_both(trees)
+
+    # Assert
+    assert lines == [
+        WORD_TREE_BOTH_HEADERS["esquerda"],
+        "[filho] (2)", "  o (2)", "    e (1)",
+        "",
+        WORD_TREE_BOTH_HEADERS["direita"],
+        "[filho] (2)", "  tomou (2)", "    o (1)", "    os (1)",
+    ]
+
+
+def test_word_tree_both_edges_list_side_depth_parent_path_child_and_count(
+    ucis: list[Uci], processor: Preprocessor,
+) -> None:
+    # Arrange
+    trees = word_tree_both(ucis, processor, "filho", depth=2)
+
+    # Act
+    edges = word_tree_both_edges(trees)
+
+    # Assert
+    assert edges == [
+        ("esquerda", 1, "filho", "o", 2),
+        ("esquerda", 2, "filho o", "e", 1),
+        ("direita", 1, "filho", "tomou", 2),
+        ("direita", 2, "filho tomou", "o", 1),
+        ("direita", 2, "filho tomou", "os", 1),
+    ]
+
+
+def test_tied_branches_keep_the_order_of_first_occurrence_in_txt_and_edges() -> None:
+    """Empate de contagem: vale a primeira ocorrência, nos dois arquivos."""
+    # Arrange: à direita, verde e azul têm 1 cada e verde aparece antes, fora
+    # da ordem alfabética, e zebra (2) vem antes das duas; à esquerda, as três
+    # têm 1 e saem na ordem do texto
+    uci = Uci("ENT01", {}, "sonda verde sonda azul sonda zebra sonda zebra")
+    pre = Preprocessor(Lexique({}, {}, {}))
+    trees = word_tree_both([uci], pre, "sonda", depth=1)
+
+    # Act
+    lines = render_word_tree_both(trees)
+    edges = word_tree_both_edges(trees)
+
+    # Assert
+    direita = lines[lines.index(WORD_TREE_BOTH_HEADERS["direita"]) + 1:]
+    assert direita == ["[sonda] (4)", "  zebra (2)", "  verde (1)", "  azul (1)"]
+    assert [e[3] for e in edges if e[0] == "direita"] == ["zebra", "verde", "azul"]
+    assert [e[3] for e in edges if e[0] == "esquerda"] == ["verde", "azul", "zebra"]
+
+
+def test_word_tree_both_edges_follow_the_txt_line_by_line() -> None:
+    """A ordem do CSV é a do TXT, ramo a ramo, nos dois lados."""
+    # Arrange
+    ucis = [Uci("ENT01", {}, "a b x c d. e b x c f. a g x h d. b x c d")]
+    pre = Preprocessor(Lexique({}, {}, {}))
+    trees = word_tree_both(ucis, pre, "x", depth=2)
+
+    # Act
+    lines = render_word_tree_both(trees)
+    edges = word_tree_both_edges(trees)
+
+    # Assert: cada linha da árvore, fora a raiz, é uma aresta, na mesma ordem
+    ramos = [linha.strip() for linha in lines
+             if linha.startswith("  ")]
+    assert ramos == [f"{e[3]} ({e[4]})" for e in edges]
+    assert [e[1] for e in edges] == [
+        (len(linha) - len(linha.lstrip(" "))) // 2 for linha in lines
+        if linha.startswith("  ")]
+
+
+def test_word_tree_both_does_not_cross_the_border_of_the_document() -> None:
+    """O contexto para no começo e no fim da UCI, sem passar para a vizinha."""
+    # Arrange
+    ucis = [Uci("A", {}, "sonda azul"), Uci("B", {}, "verde sonda")]
+    pre = Preprocessor(Lexique({}, {}, {}))
+
+    # Act
+    edges = word_tree_both_edges(word_tree_both(ucis, pre, "sonda", depth=2))
+
+    # Assert
+    assert edges == [
+        ("esquerda", 1, "sonda", "verde", 1),
+        ("direita", 1, "sonda", "azul", 1),
+    ]
+
+
+def test_word_tree_both_keeps_the_merged_expression_as_one_token() -> None:
+    """RN-15 A expressão é um token no ramo e na raiz dos dois lados."""
+    # Arrange
+    config = PreprocessConfig(
+        user_expressions={("plano", "de", "saúde"): "plano_de_saúde"},
+    )
+    processor = Preprocessor(Lexique(dict(FORMS), dict(KEYS), {}), config)
+    ucis = [Uci("ENT01", {}, "o plano de saúde cobre o remédio")]
+
+    # Act
+    raiz = word_tree_both_edges(
+        word_tree_both(ucis, processor, "plano de saúde", depth=2))
+    ramo = word_tree_both_edges(word_tree_both(ucis, processor, "cobre", depth=2))
+
+    # Assert
+    assert raiz == [
+        ("esquerda", 1, "plano de saúde", "o", 1),
+        ("direita", 1, "plano de saúde", "cobre", 1),
+        ("direita", 2, "plano de saúde cobre", "o", 1),
+    ]
+    assert ramo[:2] == [
+        ("esquerda", 1, "cobre", "plano_de_saúde", 1),
+        ("esquerda", 2, "cobre plano_de_saúde", "o", 1),
+    ]
+
+
+def test_word_tree_both_without_occurrence_gives_two_empty_trees(
+    ucis: list[Uci], processor: Preprocessor,
+) -> None:
+    # Act
+    trees = word_tree_both(ucis, processor, "sonda", depth=2)
+
+    # Assert
+    assert [(t.count, t.children) for t in trees.values()] == [(0, {}), (0, {})]
+    assert word_tree_both_edges(trees) == []
