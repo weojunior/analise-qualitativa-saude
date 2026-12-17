@@ -823,8 +823,11 @@ def test_passos_do_estudo_without_pseudonymization_keeps_the_preparation() -> No
     "extra",
     [["--pseudonimizar"], ["--pseudonimizar", "--chave", "{out}/chave.csv"],
      ["--pseudonimizar", "--chave", "{corpus}/chave.csv"],
-     ["--chave", "{raiz}/chave.csv"]],
-    ids=["sem-chave", "na-saida", "no-corpus", "chave-sem-opcao"],
+     ["--chave", "{raiz}/chave.csv"],
+     ["--pseudonimizar", "--chave", "{raiz}/uma_pasta"],
+     ["--pseudonimizar", "--chave", "{raiz}/repo/chave.csv"]],
+    ids=["sem-chave", "na-saida", "no-corpus", "chave-sem-opcao", "pasta",
+         "no-git"],
 )
 def test_main_refuses_the_key_before_the_check_and_the_output(
     monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], tmp_path: Path,
@@ -834,6 +837,8 @@ def test_main_refuses_the_key_before_the_check_and_the_output(
     # Arrange
     calls: list[str] = []
     checks: list[bool] = []
+    (tmp_path / "uma_pasta").mkdir()
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
     monkeypatch.setattr(
         run_all, "checar_ambiente", lambda args: checks.append(True) or (True, {}),
     )
@@ -914,11 +919,15 @@ def test_run_all_pseudonimizado_nao_grava_nome_de_arquivo_do_corpus(
     proibidos = [*proibidos, str(chave), chave.name]
     achados = []
     arquivos = [a for a in saida.rglob("*") if a.is_file()]
+    # sem diferenciar caixa: o preprocessador baixa a caixa do texto
+    procurados = [nome.casefold() for nome in proibidos]
     for arquivo in arquivos:
-        conteudo = arquivo.read_bytes().decode("utf-8", errors="replace")
+        conteudo = arquivo.read_bytes().decode("utf-8", errors="replace").casefold()
+        nome_do_arquivo = arquivo.name.casefold()
         achados += [(arquivo.relative_to(saida).as_posix(), nome)
-                    for nome in proibidos if nome in conteudo]
-        achados += [(arquivo.name, nome) for nome in proibidos if nome in arquivo.name]
+                    for nome in procurados if nome in conteudo]
+        achados += [(arquivo.name, nome) for nome in procurados
+                    if nome in nome_do_arquivo]
     assert achados == []
     assert (saida / "logs" / "preparacao.log").is_file()
     # ALI E01-E04, FAM E05-E08, Lote E09, Respostas E10, SIN E11-E14

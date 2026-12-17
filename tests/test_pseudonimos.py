@@ -296,7 +296,7 @@ def _sem_diferenca_de_caixa(pasta: Path) -> bool:
 def test_conferir_chave_recusa_a_pasta_com_a_caixa_trocada(
     tmp_path: Path, alvo: str,
 ) -> None:
-    """RN-45 Em sistema sem diferença de caixa, Corpus/ e corpus/ são a mesma pasta."""
+    """RN-45 Sem diferença de caixa, Corpus/ e corpus/ são a mesma pasta."""
     # Arrange
     if not _sem_diferenca_de_caixa(tmp_path):
         pytest.skip("o sistema de arquivos do tmp_path diferencia caixa")
