@@ -22,6 +22,7 @@ Mudanças decididas pelo Dr. Wilson em 17/12/2026, depois da v1.0.0. Os números
 
 ### Alterado sem mudar números
 
+- Limiar do RIA-01 (catálogo v1.40): passa de `PENDENTE: Dr. Wilson` a "não se aplica", pela decisão do Dr. Wilson: agrupamento exploratório, sem decisão sobre participante; a validação é a leitura do pesquisador e a comparação com a CHD. Nenhuma saída muda.
 - `CITATION.cff` com a afiliação do autor e as referências de Camargo e Justo (2013) e Reinert (1990), com DOI.
 
 ## [1.0.0] - 2026-12-17

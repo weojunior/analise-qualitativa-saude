@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.40, 2026-12-17
+Origem: decisão do Dr. Wilson de 17/12/2026, depois da v1.0.0 (`_estado/ESTADO.md`, itens 2 e 5): o limiar do RIA-01 deixa de ser pendente e passa a "não se aplica", porque o agrupamento é exploratório, sem decisão sobre participante, e a validação é a leitura do pesquisador e a comparação com a CHD. Brief v1.0.1, item 4.
+Criados: nenhum. Alterados: RIA-01 (limiar). Substituídos: nenhum.
+Impacto: nenhum.
+
 ## v1.39, 2026-12-17
 Origem: conferência do Labbé com o método publicado, 15/12/2026 (Labbé e Labbé 2003, https://doi.org/10.4000/corpus.31, e `make_lexitable` do `corpus.py` do IRaMuTeQ 0.8a7). Proposta como v1.20 em 15/12/2026 e renumerada para v1.39 no merge com a main, depois da v1.38. Integração decidida pelo Dr. Wilson em 17/12/2026, depois da v1.0.0 (`_estado/ESTADO.md`, item 5). Brief v1.0.1, item 2.
 Criados: nenhum. Alterados: RN-09. Substituídos: nenhum.
