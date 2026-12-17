@@ -853,7 +853,9 @@ tr.marcada td { background: var(--acento-tinta); font-weight: 600; }
     document.getElementById("sinal").addEventListener("change", function (e) { estadoChd.sinal = e.target.value; preencherChd(); });
     document.getElementById("filtro-chd").addEventListener("input", function (e) { estadoChd.filtro = e.target.value.trim().toLowerCase(); preencherChd(); });
     document.getElementById("csv-chd").addEventListener("click", function () {
-      baixarCsv("chd_classe_" + estadoChd.classe + ".csv", ["classe", "forma", "qui2", "sinal", "n_classe", "n_total"], linhasChd());
+      /* a classe inteira, sem o filtro de sinal nem o de forma */
+      baixarCsv("chd_classe_" + estadoChd.classe + ".csv", ["classe", "forma", "qui2", "sinal", "n_classe", "n_total"],
+        chd.termos.filter(function (t) { return t.classe === estadoChd.classe; }));
     });
     if (botoes.length) { botoes[0].click(); } else { preencherChd(); }
   }
