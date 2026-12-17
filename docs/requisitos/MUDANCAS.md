@@ -3,7 +3,7 @@
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
 ## v1.43, 2026-12-17
-Origem: decisão do Dr. Wilson de 17/12/2026 ("Concordo com as 2 decisoes") sobre a versão conservadora da v1.42: (1) a UCE sem valor fica fora das especificidades e da AFC da variável, sem modalidade "sem valor"; (2) o texto que o pandas lê como NA conta como sem valor, sem mudar a leitura do `run_chd.py`. Brief v1.0.1, item 6.
+Origem: decisão do Dr. Wilson de 17/12/2026 ("Concordo com as 2 decisoes") sobre a versão conservadora da v1.42: (1) a UCE sem valor fica fora das especificidades e da AFC da variável, sem modalidade "sem valor". (2) O texto que o pandas lê como NA conta como sem valor, sem mudar a leitura do `run_chd.py`. Brief v1.0.1, item 6.
 Criados: nenhum. Alterados: RN-05 (a marca de versão conservadora dá lugar à decisão). Substituídos: nenhum.
 Impacto: nenhum.
 
