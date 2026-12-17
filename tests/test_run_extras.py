@@ -5707,39 +5707,79 @@ def test_main_wordtree_both_repeats_the_same_bytes(
 
 
 @pytest.mark.parametrize(
-    ("textos", "consulta", "trecho"),
+    ("textos", "ocorrencias", "ramos", "avisos"),
     [
-        (["muita comida boa"], "sonda", "não ocorre"),
-        (["sonda azul", "sonda verde"], "sonda", "à esquerda"),
-        (["azul sonda", "verde sonda"], "sonda", "à direita"),
-        (["sonda"], "sonda", "à esquerda"),
-        (["sonda azul. verde", "sonda"], "sonda", "à esquerda"),
+        (["muita comida boa"], 0, {"esquerda": 0, "direita": 0}, ["não ocorre"]),
+        (["sonda azul", "sonda verde"], 2, {"esquerda": 0, "direita": 2},
+         ["à esquerda"]),
+        (["azul sonda", "verde sonda"], 2, {"esquerda": 2, "direita": 0},
+         ["à direita"]),
+        (["sonda"], 1, {"esquerda": 0, "direita": 0},
+         ["à esquerda", "à direita"]),
+        (["sonda azul. verde", "sonda"], 2, {"esquerda": 0, "direita": 2},
+         ["à esquerda"]),
     ],
     ids=["consulta-ausente", "sempre-no-inicio", "sempre-no-fim",
          "documento-de-uma-palavra", "inicio-em-todos-os-documentos"],
 )
-def test_main_wordtree_both_degenerate_case_stops_without_writing(
+def test_main_wordtree_both_empty_side_writes_the_files_and_warns(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str], textos: list[str], consulta: str,
-    trecho: str,
+    capsys: pytest.CaptureFixture[str], textos: list[str], ocorrencias: int,
+    ramos: dict[str, int], avisos: list[str],
 ) -> None:
-    """RN-39 RNF-08 Caso degenerado para com ERRO e código 2, sem criar o extras."""
+    """RN-39 Consulta ausente ou lado sem ramo gravam, com 0 ramos e aviso."""
     # Arrange
     _trocar_documentos(monkeypatch, textos)
 
     # Act
-    code = _rodar_arvore(rodar, preparada, consulta, "both")
+    code = _rodar_arvore(rodar, preparada, "sonda", "both")
 
     # Assert
     saida = capsys.readouterr()
-    assert code == 2
-    assert saida.err.startswith("ERRO: ")
-    assert trecho in saida.err
-    assert "Traceback" not in saida.err
-    assert consulta not in saida.err
-    for palavra in ("azul", "verde", "boa"):
-        assert palavra not in saida.out + saida.err
-    assert not (preparada / "extras").exists()
+    extras_dir = preparada / "extras"
+    linhas = _ler_tabela(extras_dir / "wordtree_sonda_both.csv")
+    txt = (extras_dir / "wordtree_sonda_both.txt").read_text(
+        encoding="utf-8").split("\n")
+    cabecalhos = run_extras.extras.WORD_TREE_BOTH_HEADERS
+    assert code == 0
+    assert saida.err == ""
+    assert (extras_dir / "wordtree_sonda_both.csv").read_text(
+        encoding="utf-8").startswith(";".join(COLUNAS_DA_ARVORE) + "\n")
+    assert {lado: sum(linha["lado"] == lado for linha in linhas)
+            for lado in ramos} == ramos
+    assert txt.count(f"[sonda] ({ocorrencias})") == 2
+    assert txt[0] == cabecalhos["esquerda"]
+    assert cabecalhos["direita"] in txt
+    assert f"{ocorrencias} ocorrências" in saida.out
+    for lado, n in ramos.items():
+        assert f"{lado}: {n} ramos" in saida.out
+    linhas_de_aviso = [linha for linha in saida.out.splitlines()
+                       if linha.startswith(">>> AVISO")]
+    for trecho in avisos:
+        assert any(trecho in linha for linha in linhas_de_aviso)
+    assert not any("sonda" in linha for linha in linhas_de_aviso
+                   if "trechos do corpus" not in linha)
+    for palavra in ("azul", "verde", "boa", "comida"):
+        assert palavra not in saida.out
+    assert (extras_dir / "manifesto_extras_wordtree_sonda_both.json").exists()
+
+
+def test_main_wordtree_both_with_branches_on_both_sides_has_no_empty_warning(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-39 Com ramo dos dois lados, só o aviso dos trechos do corpus."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["azul sonda verde"])
+
+    # Act
+    _rodar_arvore(rodar, preparada, "sonda", "both")
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO")]
+    assert len(avisos) == 1
+    assert "trechos do corpus" in avisos[0]
 
 
 def test_main_wordtree_both_without_query_stops_before_reading_the_corpus(

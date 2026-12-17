@@ -125,8 +125,6 @@ PADRAO_DA_FIGURA_DA_NUVEM = re.compile(r"nuvem_classe_([1-9][0-9]*)\.png")
 #: Cabeçalho do CSV das arestas da árvore de palavras dos dois lados.
 COLUNAS_DA_ARVORE_DOS_DOIS_LADOS = ("lado", "profundidade", "pai", "filho",
                                     "contagem")
-#: Direção de uma árvore que dá o contexto que falta a cada lado do ``both``.
-DIRECAO_DO_OUTRO_LADO = {"esquerda": "right", "direita": "left"}
 #: Opções que só a rede de n-gramas usa. Ficam fora do manifesto dos outros
 #: subcomandos, para o manifesto do run_all seguir igual ao de antes do B3-5.
 OPCOES_DA_REDE_NGRAMAS = ("indice", "min_freq")
@@ -450,29 +448,27 @@ def _conferir_saidas_da_arvore(out_dir: Path, caminhos: tuple[Path, ...]) -> Non
                               "renomeie antes de rodar a árvore de palavras")
 
 
-def _conferir_arvores_dos_dois_lados(
-    trees: dict[str, extras.WordTreeNode],
-) -> None:
-    """Para quando a consulta não ocorre ou um lado fica sem nenhum ramo.
-
-    A mensagem não repete a consulta nem palavra do corpus.
+def _avisos_das_arvores(trees: dict[str, extras.WordTreeNode]) -> list[str]:
+    """Avisos da consulta ausente e do lado sem ramo, sem a consulta.
 
     Args:
         trees: saída do ``extras.word_tree_both``.
 
-    Raises:
-        ConfigError: a consulta não ocorre no corpus, ou fica na borda do
-            documento (começo ou fim da UCI) em todas as ocorrências.
+    Returns:
+        Um aviso quando a consulta não ocorre no corpus, ou um por lado sem
+        ramo (a consulta na borda do documento em todas as ocorrências), e
+        nenhum quando os dois lados têm ramo. Os arquivos são gravados assim
+        mesmo.
     """
     if all(tree.count == 0 for tree in trees.values()):
-        raise ConfigError("a consulta não ocorre no corpus; confira a grafia "
-                          "e o lema")
-    for lado, _direcao in extras.WORD_TREE_BOTH_SIDES:
-        if not trees[lado].children:
-            raise ConfigError(
-                f"a consulta não tem contexto à {lado} em nenhuma ocorrência "
-                f"(fica na borda do documento em todas); use --direction "
-                f"{DIRECAO_DO_OUTRO_LADO[lado]}")
+        return ["a consulta não ocorre no corpus; o TXT traz só as raízes, "
+                "com contagem 0, e o CSV só o cabeçalho. Confira a grafia e "
+                "o lema"]
+    return [f"a consulta não tem contexto à {lado} em nenhuma ocorrência (fica "
+            f"na borda do documento em todas); o lado {lado} traz só a raiz e "
+            "nenhuma linha no CSV"
+            for lado, _direcao in extras.WORD_TREE_BOTH_SIDES
+            if not trees[lado].children]
 
 
 def _texto_das_arestas(
@@ -498,8 +494,10 @@ def do_wordtree_both(prepared: Path, out_dir: Path, query: str, depth: int) -> N
     """Grava a árvore da esquerda e a da direita da mesma consulta.
 
     Confere a consulta e os caminhos, lê o corpus e monta as duas árvores
-    antes de criar a pasta: com erro, nada é gravado. O console mostra só as
-    ocorrências da raiz, o número de ramos de cada lado e os caminhos.
+    antes de criar a pasta: com erro, nada é gravado. A consulta ausente e o
+    lado sem ramo gravam os dois arquivos, com ``>>> AVISO``. O console
+    mostra só as ocorrências da raiz, o número de ramos de cada lado e os
+    caminhos.
 
     Args:
         prepared: pasta preparada.
@@ -508,9 +506,8 @@ def do_wordtree_both(prepared: Path, out_dir: Path, query: str, depth: int) -> N
         depth: quantos tokens cada árvore desce a partir da consulta.
 
     Raises:
-        ConfigError: sem ``--query``, com a pasta ``extras`` ou uma saída
-            ocupada por outro tipo de arquivo, com a consulta ausente do
-            corpus ou com um lado sem ramo.
+        ConfigError: sem ``--query`` ou com a pasta ``extras`` ou uma saída
+            ocupada por outro tipo de arquivo.
     """
     if not query:
         raise ConfigError("informe --query para a árvore de palavras")
@@ -519,7 +516,6 @@ def do_wordtree_both(prepared: Path, out_dir: Path, query: str, depth: int) -> N
     _conferir_saidas_da_arvore(out_dir, (txt, csv_))
     _info, processor, ucis = _load(prepared)
     trees = extras.word_tree_both(ucis, processor, query, depth=depth)
-    _conferir_arvores_dos_dois_lados(trees)
     arestas = extras.word_tree_both_edges(
         trees, extras.word_tree_query_form(processor, query))
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -537,6 +533,8 @@ def do_wordtree_both(prepared: Path, out_dir: Path, query: str, depth: int) -> N
     print(f">>> AVISO: o {txt.name} e o {csv_.name} trazem trechos do corpus "
           f"(até {depth} palavras de cada lado da consulta). Não os versione "
           "nem os compartilhe.")
+    for aviso in _avisos_das_arvores(trees):
+        print(f">>> AVISO: {aviso}")
 
 
 def do_heatmap(prepared, out_dir, top):
