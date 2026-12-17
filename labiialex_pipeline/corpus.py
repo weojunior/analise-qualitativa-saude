@@ -23,6 +23,12 @@ from typing import Any, NamedTuple
 
 from .errors import CorpusImportError
 from .lexique import Lexique
+from .pseudonimos import (
+    CHAVE_PSEUDONIMIZAR,
+    codigo_da_linha,
+    mapear_arquivos,
+    mapear_membros,
+)
 from .preprocess import Preprocessor, lemma_state_from_form
 from .readers import (
     ARCHIVE_SUFFIXES,
@@ -35,7 +41,7 @@ from .readers import (
     is_metadata_file,
     is_system_file,
     read_single_document,
-    read_spreadsheet,
+    read_spreadsheet_with_ids,
 )
 from .tokenize import normalize_text, tokenize
 
@@ -187,10 +193,15 @@ def _check_document_ids(ids_and_sources: list[tuple[str, str]]) -> None:
         )
 
 
+#: Linha da chave de pseudônimos: código, arquivo (rótulo) e id original.
+LinhaDaChave = tuple[str, str, str]
+
+
 def import_directory(
     corpus_dir: str | Path,
     text_column: str | None = None,
     drop_speakers: list[str] | tuple[str, ...] | None = None,
+    pseudonimizar: bool = False,
 ) -> list[Uci]:
     """Importa um diretório de corpus em múltiplos formatos e retorna as UCIs.
 
@@ -204,52 +215,123 @@ def import_directory(
     ``drop_speakers``: se informado, remove dos documentos de texto os turnos
     cujo falante casa com esses padrões (ex.: moderador, palestrante).
 
+    ``pseudonimizar``: troca o id e a variável ``source`` padrão pelo código do
+    arquivo (RN-45, ver ``pseudonimos.py``), depois de casar o ``metadata.csv``
+    pelo nome real. O texto não muda.
+
     Levanta ``CorpusImportError`` quando dois documentos têm o mesmo id (nome
     base do arquivo ou id da linha da planilha) ou quando o id tem ``;`` ou
-    quebra de linha.
+    quebra de linha. Com ``pseudonimizar``, a conferência vale para os ids
+    originais, para a opção não mudar o corpus aceito.
     """
+    ucis, _ = _importar(corpus_dir, text_column, drop_speakers, pseudonimizar)
+    return ucis
+
+
+def import_directory_pseudonimizado(
+    corpus_dir: str | Path,
+    text_column: str | None = None,
+    drop_speakers: list[str] | tuple[str, ...] | None = None,
+) -> tuple[list[Uci], list[LinhaDaChave]]:
+    """Importa o corpus com os códigos e devolve também as linhas da chave.
+
+    Args:
+        corpus_dir: pasta do corpus.
+        text_column: coluna de texto das planilhas, ou None.
+        drop_speakers: falantes a remover dos documentos de texto, ou None.
+
+    Returns:
+        As UCIs, como ``import_directory(..., pseudonimizar=True)``, e uma
+        linha ``(código, arquivo, id original)`` por arquivo do topo, membro de
+        .zip e linha de planilha, em ordem de código. O arquivo é o rótulo das
+        mensagens de erro (``lote.zip/membro`` no .zip), e o id original é o
+        valor da coluna de id da planilha, ou vazio.
+
+    Raises:
+        CorpusImportError: como em ``import_directory``.
+    """
+    return _importar(corpus_dir, text_column, drop_speakers, True)
+
+
+def _listar_o_topo(corpus_dir: Path) -> list[Path]:
+    """Arquivos do topo da pasta, fora os do sistema, em ordem de caminho."""
+    return sorted(
+        p for p in corpus_dir.iterdir() if p.is_file() and not is_system_file(p.name)
+    )
+
+
+def _importar(
+    corpus_dir: str | Path,
+    text_column: str | None,
+    drop_speakers: list[str] | tuple[str, ...] | None,
+    pseudonimizar: bool,
+) -> tuple[list[Uci], list[LinhaDaChave]]:
+    """Lê o corpus (ver ``import_directory``) e monta as linhas da chave."""
     corpus_dir = Path(corpus_dir)
     if not corpus_dir.is_dir():
         raise CorpusImportError(f"Diretório de corpus inexistente: {corpus_dir}")
 
     metadata = _load_metadata(corpus_dir)
-    top_files = sorted(
-        p for p in corpus_dir.iterdir()
-        if p.is_file() and not is_metadata_file(p.name) and not is_system_file(p.name)
-    )
+    visible = _listar_o_topo(corpus_dir)
+    top_files = [p for p in visible if not is_metadata_file(p.name)]
+    # o código é função pura dos nomes, igual na preparação e nas etapas
+    codes = mapear_arquivos(p.name for p in visible) if pseudonimizar else {}
+    key_rows: list[LinhaDaChave] = [
+        (code, name, "") for name, code in codes.items()
+    ]
 
-    # cada arquivo com o rótulo que aparece nas mensagens de erro
-    worklist: list[tuple[Path, str]] = []
+    # cada arquivo com o rótulo que aparece nas mensagens de erro e o código
+    worklist: list[tuple[Path, str, str | None]] = []
     tmp_dirs: list[Path] = []
     for path in top_files:
         if path.suffix.lower() in ARCHIVE_SUFFIXES:
             tmp = Path(tempfile.mkdtemp(prefix="labiialex_zip_"))
             tmp_dirs.append(tmp)
-            worklist.extend(
-                (member, f"{path.name}/{member.relative_to(tmp).as_posix()}")
+            members = [
+                (member, member.relative_to(tmp).as_posix())
                 for member in expand_archive(path, tmp)
+            ]
+            member_codes = (
+                mapear_membros(codes[path.name], [rel for _, rel in members])
+                if pseudonimizar else {}
             )
+            for member, rel in members:
+                label = f"{path.name}/{rel}"
+                worklist.append((member, label, member_codes.get(rel)))
+                if pseudonimizar:
+                    key_rows.append((member_codes[rel], label, ""))
         else:
-            worklist.append((path, path.name))
+            worklist.append((path, path.name, codes.get(path.name)))
 
     ucis: list[Uci] = []
+    original_ids: list[str] = []
     sources: list[str] = []
     try:
-        for path, source in worklist:
+        for path, source, code in worklist:
             suffix = path.suffix.lower()
             if suffix in SPREADSHEET_SUFFIXES:
-                for doc_id, variables, text in read_spreadsheet(path, text_column):
-                    ucis.append(Uci(uci_id=doc_id,
-                                    variables=variables or {"source": doc_id},
+                rows, from_column = read_spreadsheet_with_ids(path, text_column)
+                for line, (doc_id, variables, text) in enumerate(rows, start=1):
+                    uci_id = doc_id
+                    if code is not None:
+                        uci_id = codigo_da_linha(code, line)
+                        key_rows.append(
+                            (uci_id, source, doc_id if from_column else "")
+                        )
+                    ucis.append(Uci(uci_id=uci_id,
+                                    variables=variables or {"source": uci_id},
                                     text=text))
+                    original_ids.append(doc_id)
                     sources.append(source)
             elif suffix in SINGLE_DOC_SUFFIXES:
                 text = read_single_document(path)
                 if drop_speakers:
                     text, _ = filter_speaker_turns(text, drop_speakers)
                 text = clean_transcription_artifacts(text)
-                variables = dict(metadata.get(path.name, {})) or {"source": path.stem}
-                ucis.append(Uci(uci_id=path.stem, variables=variables, text=text))
+                uci_id = code if code is not None else path.stem
+                variables = dict(metadata.get(path.name, {})) or {"source": uci_id}
+                ucis.append(Uci(uci_id=uci_id, variables=variables, text=text))
+                original_ids.append(path.stem)
                 sources.append(source)
     finally:
         for tmp in tmp_dirs:
@@ -260,16 +342,17 @@ def import_directory(
             f"Nenhum documento suportado em {corpus_dir} "
             "(.txt/.md/.pdf/.docx/.odt/.csv/.xlsx/.zip)."
         )
-    _check_document_ids([(uci.uci_id, src) for uci, src in zip(ucis, sources)])
-    return ucis
+    _check_document_ids(list(zip(original_ids, sources)))
+    return ucis, sorted(key_rows)
 
 
 def import_prepared(info: Mapping[str, Any]) -> list[Uci]:
     """Relê o corpus de uma pasta preparada como a preparação o leu.
 
-    Usa a pasta, a coluna de texto das planilhas e o filtro de turnos que o
-    ``prepared.json`` registra. Pasta preparada por versão anterior, sem a
-    coluna, volta à escolha automática da coluna.
+    Usa a pasta, a coluna de texto das planilhas, o filtro de turnos e a
+    pseudonimização que o ``prepared.json`` registra. Pasta preparada por
+    versão anterior, sem a coluna, volta à escolha automática da coluna, e sem
+    a chave ``pseudonimizar`` lê sem códigos.
 
     Args:
         info: conteúdo do ``prepared.json``.
@@ -284,6 +367,7 @@ def import_prepared(info: Mapping[str, Any]) -> list[Uci]:
         info["corpus_dir"],
         text_column=info.get(PREPARED_TEXT_COLUMN),
         drop_speakers=info.get("turn_filter"),
+        pseudonimizar=bool(info.get(CHAVE_PSEUDONIMIZAR, False)),
     )
 
 
