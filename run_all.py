@@ -27,6 +27,11 @@ Exemplo:
 
 Com --selecao iramuteq, a CHD usa a seleção de classes do modo padrão do
 IRaMuTeQ no lugar das classes de --n-classes.
+
+Com --pseudonimizar --chave CAMINHO, o nome de cada arquivo do corpus vira um
+código (E01, E02...) em todas as saídas, e a tabela de reidentificação vai para
+o arquivo da chave, fora da saída, do corpus e de repositório Git (RN-45). A
+chave é conferida antes da checagem do ambiente. O texto do corpus não muda.
 """
 
 from __future__ import annotations
@@ -44,9 +49,13 @@ from types import ModuleType
 from typing import Any
 
 import run_doctor
-from labiialex_pipeline import manifesto
+from labiialex_pipeline import manifesto, pseudonimos
 from labiialex_pipeline.argtypes import positive_int
-from labiialex_pipeline.errors import ManifestoError
+from labiialex_pipeline.errors import (
+    EXIT_PIPELINE_ERROR,
+    ManifestoError,
+    PseudonimizacaoError,
+)
 from labiialex_pipeline.kwic import DEFAULT_KWIC_MODE, kwic_variant
 
 HERE = Path(__file__).resolve().parent
@@ -265,6 +274,12 @@ def criar_parser() -> argparse.ArgumentParser:
     p.add_argument("--sem-checagem", action="store_true",
                    help="pula a checagem do ambiente (diagnóstico e paridade com o "
                         "R). O registro diz que ela foi pulada")
+    p.add_argument("--pseudonimizar", action="store_true",
+                   help="troca o nome de cada arquivo do corpus por um código "
+                        "(E01, E02...) nas saídas. O texto não muda. Exige --chave")
+    p.add_argument("--chave", default=None,
+                   help="arquivo da tabela código e nome real, fora da saída, do "
+                        "corpus e de repositório Git (dado sensível)")
     return p
 
 
@@ -292,6 +307,11 @@ def passos_do_estudo(
                       ("--drop-speakers", args.drop_speakers)):
         if val:
             prep_args += [flag, val]
+    # só a preparação recebe a opção, as etapas leem do prepared.json (RN-45)
+    if args.pseudonimizar:
+        prep_args.append("--pseudonimizar")
+    if args.chave:
+        prep_args += ["--chave", args.chave]
 
     passos: list[tuple[str, str, list[str]]] = [
         (PASSO_PREPARACAO, "run_prepare.py", prep_args),
@@ -365,6 +385,15 @@ def preparar_saida(args: argparse.Namespace, record: dict[str, Any]) -> Path:
 
 def main() -> int:
     args = criar_parser().parse_args()
+    try:
+        # antes da checagem e da pasta de saída (RN-45)
+        pseudonimos.conferir_caminho_da_chave(
+            args.chave, pseudonimizar=args.pseudonimizar,
+            saida=args.out, corpus=args.corpus,
+        )
+    except PseudonimizacaoError as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
 
     ok, record = checar_ambiente(args)
     if not ok:

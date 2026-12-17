@@ -1,4 +1,4 @@
-# Requisitos: RN-44, RNF-03
+# Requisitos: RN-44, RNF-03, RN-45
 """Testes do caderno ``notebooks/analise_passo_a_passo.ipynb``.
 
 Dois grupos. A estrutura é conferida sem Jupyter, lendo o JSON pela
@@ -426,7 +426,8 @@ def _rodar_parametros(
     monkeypatch: pytest.MonkeyPatch, pasta: Path, **ambiente: str,
 ) -> dict[str, Any]:
     """Roda a célula ``parametros`` sem Jupyter, com a pasta e o ambiente dados."""
-    for nome in ("AQS_NB_REPO", "AQS_NB_CORPUS", "AQS_NB_OUT", "AQS_NB_OPCOES"):
+    for nome in ("AQS_NB_REPO", "AQS_NB_CORPUS", "AQS_NB_OUT", "AQS_NB_OPCOES",
+                 "AQS_NB_PSEUDONIMIZAR", "AQS_NB_CHAVE"):
         monkeypatch.delenv(nome, raising=False)
     for nome, valor in ambiente.items():
         monkeypatch.setenv(nome, valor)
@@ -503,6 +504,49 @@ def test_parameters_cell_runs_repeated_kwic_terms_like_run_all(
 
     # Assert
     assert chamadas == ["kwic_comida", "kwic_comida", "chd"]
+
+
+def test_parameters_cell_leaves_pseudonymization_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-45 O caderno, como o run_all, não troca nomes sem a opção."""
+    # Act
+    escopo = _rodar_parametros(monkeypatch, REPO_ROOT / "notebooks")
+
+    # Assert
+    assert escopo["args"].pseudonimizar is False
+    assert escopo["args"].chave is None
+
+
+def test_parameters_cell_passes_pseudonymization_to_the_preparation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-45 AQS_NB_PSEUDONIMIZAR=1 e AQS_NB_CHAVE chegam à preparação."""
+    # Arrange
+    chave = tmp_path / "guarda" / "chave.csv"
+
+    # Act
+    escopo = _rodar_parametros(
+        monkeypatch, REPO_ROOT / "notebooks", AQS_NB_PSEUDONIMIZAR="1",
+        AQS_NB_CHAVE=str(chave), AQS_NB_OUT=str(tmp_path / "saida"),
+    )
+
+    # Assert
+    prep = escopo["PASSOS"][0][2]
+    assert prep[-3:] == ["--pseudonimizar", "--chave", str(chave)]
+
+
+def test_parameters_cell_refuses_the_key_before_any_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-45 Sem --chave, a célula de parâmetros para antes de gravar."""
+    # Act / Assert
+    with pytest.raises(PipelineError, match="--chave"):
+        _rodar_parametros(
+            monkeypatch, REPO_ROOT / "notebooks", AQS_NB_PSEUDONIMIZAR="1",
+            AQS_NB_OUT=str(tmp_path / "saida"),
+        )
+    assert not (tmp_path / "saida").exists()
 
 
 # ---------------------------------------------------------------- execução

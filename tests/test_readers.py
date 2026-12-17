@@ -597,6 +597,26 @@ def test_read_spreadsheet_without_id_numbers_rows(tmp_path: Path) -> None:
     assert [row[0] for row in rows] == ["resp_lin0001", "resp_lin0002"]
 
 
+@pytest.mark.parametrize(
+    ("content", "has_id"),
+    [("id;fala\nr1;oi\n", True), ("grupo;fala\nA;oi\n", False)],
+    ids=["com-id", "sem-id"],
+)
+def test_read_spreadsheet_with_ids_tells_if_the_id_came_from_a_column(
+    tmp_path: Path, content: str, has_id: bool,
+) -> None:
+    """RN-45 A pseudonimização sabe se o id da linha veio da planilha."""
+    # Arrange
+    path = _write(tmp_path / "resp.csv", content)
+
+    # Act
+    rows, from_column = readers.read_spreadsheet_with_ids(path)
+
+    # Assert
+    assert from_column is has_id
+    assert rows == readers.read_spreadsheet(path)
+
+
 def test_read_spreadsheet_guesses_longest_column(tmp_path: Path) -> None:
     # Arrange: nenhuma coluna tem nome de texto
     content = "cod;relato\nA;comeu bem hoje\nB;não comeu nada\n"

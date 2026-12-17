@@ -162,11 +162,13 @@ O `run_all.py` faz as duas conferências sozinho antes de cada estudo (ver
 > nomes dos arquivos precisam estar anonimizados. O nome de cada arquivo entra
 > no `manifesto.json` e nos manifestos das etapas, e o texto aparece no KWIC,
 > na árvore de palavras, no corpus colorido e nas auditorias. Renomeie os
-> arquivos para códigos que não identifiquem ninguém (`E01`, `E02`, ...) e
-> substitua os nomes próprios do texto pelos marcadores `anon...` (ver o passo 0
-> do `ROTEIRO.md`). Guarde a chave entre código e nome real fora da pasta do
-> corpus e fora do Git. Uma opção automática de anonimização fica para uma
-> versão futura. Esta versão não anonimiza nada sozinha.
+> arquivos para códigos que não identifiquem ninguém (`E01`, `E02`, ...), ou
+> use a opção `--pseudonimizar` (ver "Pseudonimização dos nomes de arquivo",
+> abaixo), e substitua os nomes próprios do texto pelos marcadores `anon...`
+> (ver o passo 0 do `ROTEIRO.md`). Guarde a chave entre código e nome real fora
+> da pasta do corpus e fora do Git. A opção `--pseudonimizar` troca só os nomes
+> de arquivo nas saídas. Ela não muda o texto, então os nomes próprios dentro
+> das entrevistas continuam aparecendo se não forem trocados antes.
 
 Coloque seus documentos numa pasta. Formatos aceitos:
 **.txt, .md, .pdf, .docx, .odt** (um arquivo = um documento), **.csv, .xlsx, .tsv**
@@ -202,6 +204,88 @@ entra na ordem do documento (ver "Limitações conhecidas").
 O repositório traz o corpus sintético `corpus_synth` (três classes plantadas) para
 teste. A preparação também exporta o corpus limpo em `corpus_iramuteq.txt`, no
 formato de texto do IRaMuTeQ (linhas `**** *variavel_modalidade`).
+
+### Pseudonimização dos nomes de arquivo
+
+A opção `--pseudonimizar`, no `run_prepare.py` e no `run_all.py`, troca o nome
+de cada arquivo do corpus por um código em todas as saídas (RN-45). Ela vem
+desligada. Sem ela, nada muda.
+
+```
+$PY run_all.py --corpus ~/estudo/corpus --out ~/estudo/saida \
+    --pseudonimizar --chave ~/estudo/chave/chave_codigos.csv
+```
+
+Os códigos seguem estas regras:
+
+- Cada documento lido (texto, PDF, Word, planilha e .zip) recebe `E01`, `E02`...
+  pela ordem natural do nome, em que os números contam como número
+  (`entrevista2` vem antes de `entrevista10`). Os demais arquivos da pasta
+  (`metadata.csv` e formatos que o pipeline não lê) recebem `O01`, `O02`...
+  Com 100 documentos ou mais, o número ganha um dígito (`E001`).
+- Documento de dentro de um .zip vira `<código do zip>_01`, `_02`..., pela
+  ordem natural do caminho dentro do .zip.
+- Cada linha de planilha vira `<código>_lin0001`, `_lin0002`..., pelo número da
+  linha. O valor da coluna `id`, `file`, `doc_id` ou `documento`, quando existe,
+  vai só para a chave. Se a planilha tem mais de uma dessas colunas, só a
+  primeira, da esquerda para a direita, sai das saídas. As outras continuam
+  como variável, com o valor escrito (o nome do áudio na coluna `file`, por
+  exemplo, aparece nas saídas).
+- A ordem de leitura do corpus não muda, só a numeração.
+
+O `metadata.csv` continua casando pelo nome real do arquivo, e as variáveis
+dele e as colunas da planilha ficam como você as escreveu. A variável `source`,
+criada quando não há variável, passa a trazer o código. Nas opções que recebem
+um documento ou um grupo (`--ordem` da saturação, `--variavel` e `--valor` do
+keyness, por exemplo), use o código.
+
+`--chave CAMINHO` é obrigatória com a opção. É o arquivo da tabela que liga
+cada código ao nome real, e ele é dado sensível. O pipeline para com "ERRO" e
+código 2, antes de criar a pasta de saída, quando o caminho é uma pasta ou fica
+dentro da pasta de saída, da pasta do corpus ou de um repositório Git. A
+comparação das pastas é feita pelo sistema de arquivos, então `Corpus` e
+`corpus` contam como a mesma pasta no macOS. Se já
+existe uma chave com outro conteúdo no mesmo caminho, de outro estudo, por
+exemplo, a preparação para sem sobrescrevê-la. A chave é um CSV em UTF-8, com
+`;`, que começa por uma linha de aviso e tem as colunas `codigo`, `arquivo` e
+`id_original`. O console mostra um `>>> AVISO` de dado sensível sem o caminho
+da chave, porque o `run_all.py` grava o console da preparação em `logs/`,
+dentro da saída. Quando a chave de outro estudo para a preparação, nenhum
+resultado da análise é gravado.
+
+O `prepared.json` registra `"pseudonimizar": true`, e as etapas que releem o
+corpus (KWIC, sentimento, emoções, complementares, LDA, similitude e janela
+deslizante) refazem a mesma troca sem ler a chave. Os manifestos listam o
+corpus pelo código, com tamanho e SHA-256, e nunca o caminho da chave.
+
+Os códigos seguem a ordem dos nomes. Por isso, se o corpus ganha ou perde um
+arquivo depois da preparação, os códigos dos seguintes mudam, e a chave e a
+matriz da preparação deixam de valer para o corpus relido. Nesse caso a etapa
+que relê o corpus para com "ERRO" e código 2, antes de gravar resultado, e pede
+para refazer a preparação com uma chave nova. Arquivo só editado mantém o
+código do arquivo e gera apenas o aviso de corpus mudado, que cita o código.
+Mas, dentro de um .zip, membro novo ou removido desloca os códigos dos membros
+(`_01`, `_02`...), e numa planilha linha inserida ou removida desloca os
+códigos das linhas (`_lin0001`...). Nesses casos a etapa não para, porque o
+arquivo de topo só aparece como alterado, e a chave deixa de valer para esses
+códigos internos. Refaça a preparação. A troca de um
+arquivo por outro na mesma posição da ordem não muda nenhum código e não é
+distinguível de uma edição, então só gera o aviso. Refaça a preparação sempre
+que esse aviso aparecer numa rodada pseudonimizada.
+
+Três cuidados continuam com você:
+
+- O texto não muda. Nomes próprios dentro das entrevistas precisam dos
+  marcadores `anon...` antes da análise.
+- Os erros de leitura de arquivo e de id repetido citam o nome real no
+  terminal, para você achar o arquivo. No `run_all.py`, o terminal da etapa vai
+  para `logs/`, então a pasta `logs/` de uma rodada que falhou pode trazer esse
+  nome. Apague-a antes de compartilhar a saída.
+- O caminho da pasta do corpus entra no `prepared.json`, nos logs e no
+  `checagem_ambiente.json`. Não dê à pasta um nome que identifique alguém.
+
+No caderno passo a passo, `AQS_NB_PSEUDONIMIZAR=1` e `AQS_NB_CHAVE` fazem o
+mesmo.
 
 ## Fluxo (5 etapas)
 
@@ -3445,6 +3529,8 @@ parâmetro vem de uma variável de ambiente, lida quando o kernel abre:
 | `AQS_NB_TOP` | `80` | `--top` |
 | `AQS_NB_KWIC` | `comida,enjoo` | `--kwic` |
 | `AQS_NB_SEM_CHECAGEM` | desligada (`1` liga) | `--sem-checagem` |
+| `AQS_NB_PSEUDONIMIZAR` | desligada (`1` liga) | `--pseudonimizar` |
+| `AQS_NB_CHAVE` | nenhuma | `--chave` |
 | `AQS_NB_OPCOES` | nenhuma | outras opções, como na linha de comando |
 
 O dicionário vem de `LABIIALEX_DICT`, como no `run_all.py`. Na cópia fora do

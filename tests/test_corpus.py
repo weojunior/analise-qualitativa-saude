@@ -1,4 +1,4 @@
-# Requisitos: RN-02, RN-11, RNF-07, RN-14, RN-15
+# Requisitos: RN-02, RN-11, RNF-07, RN-14, RN-15, RN-45
 """Testes de caracterização da importação e da segmentação do corpus (corpus.py).
 
 Os corpora são sintéticos e ficam em ``tmp_path``. O léxico é montado em
@@ -28,6 +28,7 @@ from labiialex_pipeline.corpus import (
     build_lemma_states,
     export_iramuteq_corpus,
     import_directory,
+    import_directory_pseudonimizado,
     import_prepared,
     segment_uces,
     text_tokens,
@@ -938,6 +939,164 @@ def test_import_prepared_without_the_text_column_picks_it_automatically(
 
     # Assert
     assert ucis[0].text.startswith("barulho")
+
+
+# ------------------------------------------------ pseudonimização (RN-45)
+
+
+def test_import_directory_pseudonimizado_troca_o_nome_pelo_codigo(
+    tmp_path: Path,
+) -> None:
+    """RN-45 Documento vira E01, E02... pela ordem natural do nome."""
+    # Arrange
+    files = {"entrevista10.txt": "Dez.", "entrevista2.txt": "Dois."}
+    folder = _corpus(tmp_path / "c", files)
+
+    # Act
+    ucis = import_directory(folder, pseudonimizar=True)
+
+    # Assert: a ordem de leitura continua a do nome, só a numeração é natural
+    assert _summary(ucis) == [
+        ("E02", {"source": "E02"}, "Dez."),
+        ("E01", {"source": "E01"}, "Dois."),
+    ]
+
+
+def test_import_directory_pseudonimizado_casa_o_metadata_pelo_nome_real(
+    tmp_path: Path,
+) -> None:
+    """RN-45 metadata.csv continua casando pelo nome, e as variáveis ficam."""
+    # Arrange
+    files = {"Maria.txt": "Um.", "Joao.txt": "Dois.",
+             "metadata.csv": "file;grupo\nMaria.txt;G1\n"}
+    folder = _corpus(tmp_path / "c", files)
+
+    # Act
+    ucis = import_directory(folder, pseudonimizar=True)
+
+    # Assert
+    assert _summary(ucis) == [
+        ("E01", {"source": "E01"}, "Dois."),
+        ("E02", {"grupo": "G1"}, "Um."),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("sheet", "ids_originais"),
+    [("id;grupo;texto\nAna;A;oi\nBia;B;tchau\n", ["Ana", "Bia"]),
+     ("grupo;texto\nA;oi\nB;tchau\n", ["", ""])],
+    ids=["com-coluna-id", "sem-coluna-id"],
+)
+def test_import_directory_pseudonimizado_numera_as_linhas_da_planilha(
+    tmp_path: Path, sheet: str, ids_originais: list[str],
+) -> None:
+    """RN-45 Cada linha vira <código>_linNNNN, e o id da coluna vai à chave."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"respostas.csv": sheet})
+
+    # Act
+    ucis, linhas = import_directory_pseudonimizado(folder)
+
+    # Assert: as variáveis da planilha ficam como o usuário escreveu
+    assert _summary(ucis) == [
+        ("E01_lin0001", {"grupo": "A"}, "oi"),
+        ("E01_lin0002", {"grupo": "B"}, "tchau"),
+    ]
+    assert linhas == [
+        ("E01", "respostas.csv", ""),
+        ("E01_lin0001", "respostas.csv", ids_originais[0]),
+        ("E01_lin0002", "respostas.csv", ids_originais[1]),
+    ]
+
+
+def test_import_directory_pseudonimizado_planilha_so_com_id_usa_o_codigo(
+    tmp_path: Path,
+) -> None:
+    """RN-45 Sem outra variável, source é o código da linha, não o id."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"r.csv": "id,texto\nAna,oi\n"})
+
+    # Act
+    ucis = import_directory(folder, pseudonimizar=True)
+
+    # Assert
+    assert _summary(ucis) == [("E01_lin0001", {"source": "E01_lin0001"}, "oi")]
+
+
+def test_import_directory_pseudonimizado_numera_os_membros_do_zip(
+    tmp_path: Path,
+) -> None:
+    """RN-45 Membro vira <código do zip>_NN, e planilha no zip ganha _linNNNN."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"a.txt": "Um.", "notas.rtf": "-",
+                                     "metadata.csv": "file;g\n"})
+    _zip(folder / "lote.zip", {"x10.txt": "Dez.", "x2.txt": "Dois.",
+                               "sub/r.csv": "id;texto\nAna;oi\n"})
+
+    # Act
+    ucis, linhas = import_directory_pseudonimizado(folder)
+
+    # Assert: a leitura segue o caminho (sub/ antes de x10 antes de x2)
+    assert _summary(ucis) == [
+        ("E01", {"source": "E01"}, "Um."),
+        ("E02_01_lin0001", {"source": "E02_01_lin0001"}, "oi"),
+        ("E02_03", {"source": "E02_03"}, "Dez."),
+        ("E02_02", {"source": "E02_02"}, "Dois."),
+    ]
+    assert linhas == [
+        ("E01", "a.txt", ""),
+        ("E02", "lote.zip", ""),
+        ("E02_01", "lote.zip/sub/r.csv", ""),
+        ("E02_01_lin0001", "lote.zip/sub/r.csv", "Ana"),
+        ("E02_02", "lote.zip/x2.txt", ""),
+        ("E02_03", "lote.zip/x10.txt", ""),
+        ("O01", "metadata.csv", ""),
+        ("O02", "notas.rtf", ""),
+    ]
+
+
+def test_import_directory_pseudonimizado_mantem_a_recusa_de_id_repetido(
+    tmp_path: Path,
+) -> None:
+    """RN-45 A opção não muda o corpus aceito, e o erro cita o nome real."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"r.csv": "id;texto\nAna;oi\nAna;tchau\n"})
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="r.csv"):
+        import_directory(folder, pseudonimizar=True)
+
+
+def test_import_directory_sem_a_opcao_nao_muda(tmp_path: Path) -> None:
+    """RN-45 Sem a opção, os ids continuam os nomes."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"Maria.txt": "Um."})
+
+    # Act
+    ucis = import_directory(folder)
+
+    # Assert
+    assert _summary(ucis) == [("Maria", {"source": "Maria"}, "Um.")]
+
+
+@pytest.mark.parametrize(
+    ("registro", "esperado"),
+    [({"pseudonimizar": True}, "E01"), ({}, "Maria")],
+    ids=["pseudonimizada", "sem-a-chave"],
+)
+def test_import_prepared_refaz_a_troca_registrada_no_prepared(
+    tmp_path: Path, registro: dict[str, bool], esperado: str,
+) -> None:
+    """RN-45 A etapa que relê o corpus recebe os mesmos códigos."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"Maria.txt": "Um."})
+    info = {"corpus_dir": str(folder), **registro}
+
+    # Act
+    ucis = import_prepared(info)
+
+    # Assert
+    assert [uci.uci_id for uci in ucis] == [esperado]
 
 
 # --------------------------------- D23: tipo fora do key.cfg (chave 0)

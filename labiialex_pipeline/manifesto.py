@@ -32,7 +32,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .errors import ManifestoError
+from .errors import ManifestoError, PseudonimizacaoError
+from .pseudonimos import CHAVE_PSEUDONIMIZAR, mapear_arquivos
 
 #: Bytes lidos por vez no cálculo do hash de arquivo.
 BLOCO_BYTES = 1 << 20
@@ -78,7 +79,12 @@ MODELO_EXPRESSAO = "expression_{lang}.txt"
 PARAMETROS_DE_CAMINHO = frozenset({
     "corpus", "out", "prepared", "dictionaries", "stopwords", "synonyms",
     "expressions", "rscripts", "lexicon", "categorias", "conceitos", "modelo",
+    "chave",
 })
+
+#: Opções que entram nos parâmetros só quando ligadas, para a rodada sem elas
+#: gravar o mesmo manifesto de antes (RN-45).
+PARAMETROS_SO_LIGADOS = frozenset({CHAVE_PSEUDONIMIZAR})
 
 #: Parâmetros que listam rótulos de falante ou de grupo (``--ordem`` da
 #: saturação, que pode trazer nome de documento ou de participante). Podem ser
@@ -153,6 +159,12 @@ MSG_CORPUS_MUDOU = (
     "O corpus mudou depois da preparação ({arquivos}). A etapa relê o corpus "
     "de agora, e as etapas que só leem a matriz seguem com o da preparação. "
     "Refaça a preparação para todas partirem do mesmo corpus."
+)
+MSG_CODIGOS_DESLOCADOS = (
+    "O corpus ganhou, perdeu ou trocou arquivos depois da preparação "
+    "pseudonimizada ({arquivos}). Os códigos seguem a ordem dos nomes, então "
+    "deixariam de apontar para os arquivos da chave e da matriz da preparação. "
+    "Refaça a preparação com --pseudonimizar e uma chave nova."
 )
 #: Chave do ``prepared.json`` com o SHA-256 de cada arquivo do corpus.
 CHAVE_HASHES_CORPUS = "corpus_sha256"
@@ -349,7 +361,7 @@ def _agregar(arquivos: Sequence[Mapping[str, Any]]) -> str:
     return hashlib.sha256(texto.encode(CODIFICACAO)).hexdigest()
 
 
-def descrever_pasta(pasta: str | Path) -> dict[str, Any]:
+def descrever_pasta(pasta: str | Path, pseudonimizar: bool = False) -> dict[str, Any]:
     """Descreve o corpus por arquivo e por um hash agregado.
 
     Entram os arquivos do primeiro nível da pasta, como no importador do
@@ -357,8 +369,14 @@ def descrever_pasta(pasta: str | Path) -> dict[str, Any]:
     SHA-256 das linhas ``<sha256>  <nome>`` em ordem de nome (ver ``_agregar``),
     de modo que renomear um arquivo também muda o agregado.
 
+    Com ``pseudonimizar`` (RN-45), o nome de cada arquivo vira o código da
+    importação (``E01``, ``O01``, ver ``pseudonimos.mapear_arquivos``), a
+    lista e o agregado seguem a ordem do código, e a descrição ganha
+    ``"pseudonimizar": True``.
+
     Args:
         pasta: pasta do corpus.
+        pseudonimizar: se o nome dos arquivos vira código.
 
     Returns:
         ``{"n_arquivos", "arquivos", "sha256_agregado"}``, com cada arquivo em
@@ -379,11 +397,20 @@ def descrever_pasta(pasta: str | Path) -> dict[str, Any]:
     except OSError as erro:
         raise ManifestoError(f"Não foi possível listar o corpus: {erro}") from erro
     arquivos = [_descrever(caminho) for caminho in caminhos]
-    return {
+    if pseudonimizar:
+        codigos = mapear_arquivos(arquivo["nome"] for arquivo in arquivos)
+        arquivos = sorted(
+            ({**arquivo, "nome": codigos[arquivo["nome"]]} for arquivo in arquivos),
+            key=lambda arquivo: arquivo["nome"],
+        )
+    descricao: dict[str, Any] = {
         "n_arquivos": len(arquivos),
         "arquivos": arquivos,
         "sha256_agregado": _agregar(arquivos),
     }
+    if pseudonimizar:
+        descricao[CHAVE_PSEUDONIMIZAR] = True
+    return descricao
 
 
 def sha256_pasta(pasta: str | Path) -> str:
@@ -404,11 +431,12 @@ def sha256_pasta(pasta: str | Path) -> str:
     return descricao["sha256_agregado"]
 
 
-def hashes_do_corpus(pasta: str | Path) -> dict[str, str]:
+def hashes_do_corpus(pasta: str | Path, pseudonimizar: bool = False) -> dict[str, str]:
     """SHA-256 de cada arquivo do corpus, pelo nome, para o ``prepared.json``.
 
     Args:
         pasta: pasta do corpus.
+        pseudonimizar: se o nome vira o código (ver ``descrever_pasta``).
 
     Returns:
         Nome e SHA-256 de cada arquivo que o importador lê (ver
@@ -419,7 +447,7 @@ def hashes_do_corpus(pasta: str | Path) -> dict[str, str]:
     """
     return {
         arquivo["nome"]: arquivo["sha256"]
-        for arquivo in descrever_pasta(pasta)["arquivos"]
+        for arquivo in descrever_pasta(pasta, pseudonimizar)["arquivos"]
     }
 
 
@@ -427,7 +455,10 @@ def avisos_corpus(info: Mapping[str, Any]) -> list[str]:
     """Confere se o corpus mudou depois da preparação.
 
     Compara o SHA-256 de cada arquivo da pasta do corpus com o que a
-    preparação gravou no ``prepared.json``. O aviso não para a etapa.
+    preparação gravou no ``prepared.json``. O aviso não para a etapa. Na
+    preparação pseudonimizada, a comparação e o aviso usam os códigos, e um
+    arquivo novo no meio da ordem desloca os códigos seguintes, que aparecem
+    como alterados.
 
     Args:
         info: conteúdo do ``prepared.json``.
@@ -443,7 +474,9 @@ def avisos_corpus(info: Mapping[str, Any]) -> list[str]:
     anteriores = info.get(CHAVE_HASHES_CORPUS)
     if not isinstance(anteriores, Mapping):
         return []
-    atuais = hashes_do_corpus(info["corpus_dir"])
+    atuais = hashes_do_corpus(
+        info["corpus_dir"], bool(info.get(CHAVE_PSEUDONIMIZAR, False)),
+    )
     partes = [
         f"{rotulo}: {', '.join(nomes)}"
         for rotulo, nomes in (
@@ -459,6 +492,53 @@ def avisos_corpus(info: Mapping[str, Any]) -> list[str]:
     if not partes:
         return []
     return [MSG_CORPUS_MUDOU.format(arquivos="; ".join(partes))]
+
+
+def conferir_codigos_do_corpus(info: Mapping[str, Any]) -> None:
+    """Para a etapa quando os códigos da preparação pseudonimizada se deslocam.
+
+    Com ``"pseudonimizar": true`` no ``prepared.json`` (RN-45), um arquivo novo
+    ou removido muda a numeração dos seguintes, e a chave e a matriz da
+    preparação deixam de bater com o corpus relido. Também conta como troca o
+    código cujo conteúdo de agora é o de outro código na preparação, sinal de
+    arquivo novo e removido no mesmo grupo. Arquivo só alterado mantém os
+    códigos e fica com o aviso de ``avisos_corpus``. Sem a opção, sem os
+    hashes ou sem a pasta do corpus, nada é conferido aqui.
+
+    Args:
+        info: conteúdo do ``prepared.json``.
+
+    Raises:
+        PseudonimizacaoError: com os códigos novos, removidos e trocados.
+        ManifestoError: se um arquivo da pasta não pode ser lido.
+    """
+    anteriores = info.get(CHAVE_HASHES_CORPUS)
+    if (
+        not info.get(CHAVE_PSEUDONIMIZAR)
+        or not isinstance(anteriores, Mapping)
+        or not Path(info["corpus_dir"]).is_dir()
+    ):
+        return
+    atuais = hashes_do_corpus(info["corpus_dir"], True)
+    conteudos_anteriores = set(anteriores.values())
+    trocados = sorted(
+        codigo for codigo in atuais.keys() & anteriores.keys()
+        if atuais[codigo] != anteriores[codigo]
+        and atuais[codigo] in conteudos_anteriores
+    )
+    partes = [
+        f"{rotulo}: {', '.join(codigos)}"
+        for rotulo, codigos in (
+            ("novos", sorted(atuais.keys() - anteriores.keys())),
+            ("removidos", sorted(anteriores.keys() - atuais.keys())),
+            ("trocados", trocados),
+        )
+        if codigos
+    ]
+    if partes:
+        raise PseudonimizacaoError(
+            MSG_CODIGOS_DESLOCADOS.format(arquivos="; ".join(partes))
+        )
 
 
 # --------------------------------------------------------------------- versões
@@ -593,7 +673,7 @@ def parametros_efetivos(
     Returns:
         Os parâmetros fora de ``PARAMETROS_DE_CAMINHO``, em ordem de chave. Os
         de ``PARAMETROS_DE_ROTULOS`` saem como quantidade e hash, sem os
-        rótulos.
+        rótulos. Os de ``PARAMETROS_SO_LIGADOS`` saem quando desligados.
     """
     dados = argumentos if isinstance(argumentos, Mapping) else vars(argumentos)
     efetivos: dict[str, Any] = {}
@@ -601,6 +681,8 @@ def parametros_efetivos(
         if chave in PARAMETROS_DE_CAMINHO:
             continue
         valor = dados[chave]
+        if chave in PARAMETROS_SO_LIGADOS and not valor:
+            continue
         if chave in PARAMETROS_DE_ROTULOS:
             valor = resumir_lista(_itens_da_lista(valor))
         efetivos[chave] = valor
@@ -916,7 +998,9 @@ def registrar_etapa(
                 "fonte": FONTE_EM_USO,
             }
         if "corpus_dir" in info:
-            corpus = descrever_pasta(info["corpus_dir"])
+            corpus = descrever_pasta(
+                info["corpus_dir"], bool(info.get(CHAVE_PSEUDONIMIZAR, False)),
+            )
         if comparar and le_dicionario:
             avisos.extend(avisos_dicionario(pasta, dicionario))
     if not le_dicionario:
@@ -1013,7 +1097,10 @@ def registrar_rodada(
         r=versoes_r_do_registro(registro),
         commit=commit,
         commit_sujo=sujo,
-        corpus=descrever_pasta(dados_args["corpus"]),
+        corpus=descrever_pasta(
+            dados_args["corpus"],
+            bool(dados_args.get(CHAVE_PSEUDONIMIZAR, False)),
+        ),
         dicionario=dicionario,
         configuracao=configuracao,
         avisos=avisos,

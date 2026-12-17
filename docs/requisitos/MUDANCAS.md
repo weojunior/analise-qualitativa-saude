@@ -2,6 +2,12 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.44, 2026-12-17
+Origem: pedido do Dr. Wilson de 17/12/2026, depois da v1.0.0: pseudonimização dos nomes de arquivo do corpus. Brief extra de pseudonimização, decisões 1 a 4 e adendo do orquestrador.
+Criados: RN-45 (`--pseudonimizar` e `--chave`, código no lugar do nome de arquivo). Alterados: RN-10 (no corpus real, os nomes de arquivo saem pela `--pseudonimizar`), RNF-08 (erros da `--chave`), RNF-07 (aviso e parada com códigos na rodada pseudonimizada), RN-44 (a célula de parâmetros do caderno ganha a opção e confere a chave). Substituídos: nenhum.
+Impacto: nenhum. A opção vem desligada, e sem ela as saídas do `corpus_synth` ficam iguais às da base `2db4ac3` (manifestos inclusive, fora `data` e `commit`). Com ela, os números das análises não mudam, só os rótulos dos documentos. O `errors.py` ganha o `PseudonimizacaoError`, o `readers.py` ganha o `read_spreadsheet_with_ids`, e o diagrama de arquitetura ganha o `pseudonimos.py`. O RN-10, de compliance, passa a citar a opção.
+Aprovado por Wilson em 2026-12-17 (resposta "Sim, alterar a RN-10" na sessão local_386b5d0c, à pergunta "Aprova alterar a RN-10 (LGPD) para citar a opção --pseudonimizar?")
+
 ## v1.43, 2026-12-17
 Origem: decisão do Dr. Wilson de 17/12/2026 ("Concordo com as 2 decisoes") sobre a versão conservadora da v1.42: (1) a UCE sem valor fica fora das especificidades e da AFC da variável, sem modalidade "sem valor". (2) O texto que o pandas lê como NA conta como sem valor, sem mudar a leitura do `run_chd.py`. Brief v1.0.1, item 6.
 Criados: nenhum. Alterados: RN-05 (a marca de versão conservadora dá lugar à decisão). Substituídos: nenhum.

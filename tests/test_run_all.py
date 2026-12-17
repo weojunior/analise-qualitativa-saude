@@ -1,16 +1,21 @@
-# Requisitos: RNF-05, RNF-06, RNF-07, RN-44
+# Requisitos: RNF-05, RNF-06, RNF-07, RN-44, RN-45
 """Testes do orquestrador (run_all.py): código de saída e checagem do ambiente."""
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
+import os
+import shutil
 import sys
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import _r_com_syuzhet
 
 import run_all
 import run_doctor
@@ -766,3 +771,223 @@ def test_preparar_saida_writes_the_record_and_returns_the_logs(
     assert logs.is_dir()
     registro = json.loads((out_dir / preflight.RECORD_NAME).read_text(encoding="utf-8"))
     assert registro == CHECKED_RECORD
+
+
+# ------------------------------------------------ pseudonimização (RN-45)
+
+#: Corpus sintético do repositório e dicionário sintético dos testes.
+CORPUS_SYNTH = Path(__file__).resolve().parents[1] / "corpus_synth"
+FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
+#: Ids da planilha do teste de aceite, que só podem ir para a chave.
+IDS_DA_PLANILHA = ("PARTICIPANTE_ZETA", "PARTICIPANTE_OMEGA")
+#: Arquivos acrescentados ao corpus_synth no teste de aceite.
+PLANILHA = "Respostas_Joana.csv"
+LOTE = "Lote_Carlos.zip"
+MEMBROS_DO_LOTE = ("Entrevista_Pedro.txt", "sub/Grupo_Lucia.txt")
+
+
+def test_criar_parser_leaves_pseudonymization_off() -> None:
+    # Act
+    args = _args()
+
+    # Assert
+    assert args.pseudonimizar is False
+    assert args.chave is None
+
+
+def test_passos_do_estudo_passes_pseudonymization_only_to_the_preparation() -> None:
+    """RN-45 A opção e a chave vão só à preparação."""
+    # Arrange
+    args = _args("--pseudonimizar", "--chave", "/guarda/chave.csv")
+
+    # Act
+    passos = run_all.passos_do_estudo(args, "o")
+
+    # Assert
+    prep = passos[0][2]
+    assert prep[-3:] == ["--pseudonimizar", "--chave", "/guarda/chave.csv"]
+    for _, _, argumentos in passos[1:]:
+        assert "--pseudonimizar" not in argumentos
+        assert "/guarda/chave.csv" not in argumentos
+
+
+def test_passos_do_estudo_without_pseudonymization_keeps_the_preparation() -> None:
+    """RN-45 Sem a opção, os argumentos da preparação ficam como antes."""
+    # Act
+    prep = run_all.passos_do_estudo(_args(), "o")[0][2]
+
+    # Assert
+    assert "--pseudonimizar" not in prep
+    assert "--chave" not in prep
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [["--pseudonimizar"], ["--pseudonimizar", "--chave", "{out}/chave.csv"],
+     ["--pseudonimizar", "--chave", "{corpus}/chave.csv"],
+     ["--chave", "{raiz}/chave.csv"],
+     ["--pseudonimizar", "--chave", "{raiz}/uma_pasta"],
+     ["--pseudonimizar", "--chave", "{raiz}/repo/chave.csv"]],
+    ids=["sem-chave", "na-saida", "no-corpus", "chave-sem-opcao", "pasta",
+         "no-git"],
+)
+def test_main_refuses_the_key_before_the_check_and_the_output(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], tmp_path: Path,
+    out_dir: Path, capsys: pytest.CaptureFixture[str], extra: list[str],
+) -> None:
+    """RN-45 RNF-08 Chave inválida para com ERRO e código 2, sem criar a saída."""
+    # Arrange
+    calls: list[str] = []
+    checks: list[bool] = []
+    (tmp_path / "uma_pasta").mkdir()
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    monkeypatch.setattr(
+        run_all, "checar_ambiente", lambda args: checks.append(True) or (True, {}),
+    )
+    monkeypatch.setattr(run_all, "run_step", _fake_run_step(None, calls))
+    extra = [a.format(out=out_dir, corpus=tmp_path / "corpus", raiz=tmp_path)
+             for a in extra]
+    monkeypatch.setattr(sys, "argv", [*run_all_args, *extra])
+
+    # Act
+    code = run_all.main()
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert checks == [] and calls == []
+    assert not out_dir.exists()
+
+
+def _corpus_de_aceite(pasta: Path) -> list[str]:
+    """Copia o corpus_synth e acrescenta uma planilha com id e um .zip.
+
+    Todo documento ganha a variável ``tema``, do metadata.csv ou da planilha,
+    porque a AFC não aceita variável que falta em parte das UCIs.
+
+    Returns:
+        Os nomes, nomes base e ids que não podem aparecer na saída.
+    """
+    shutil.copytree(CORPUS_SYNTH, pasta)
+    textos = [p.read_text(encoding="utf-8") for p in sorted(pasta.glob("*.txt"))]
+    with (pasta / PLANILHA).open("w", encoding="utf-8", newline="") as arquivo:
+        escritor = csv.writer(arquivo, delimiter=";")
+        escritor.writerow(["id", "tema", "texto"])
+        for ident, texto in zip(IDS_DA_PLANILHA, textos):
+            escritor.writerow([ident, "familia", " ".join(texto.split())])
+    with zipfile.ZipFile(pasta / LOTE, "w") as lote:
+        for membro, texto in zip(MEMBROS_DO_LOTE, textos[2:]):
+            lote.writestr(membro, texto)
+    with (pasta / "metadata.csv").open("a", encoding="utf-8") as metadata:
+        for membro in MEMBROS_DO_LOTE:
+            metadata.write(f"{Path(membro).name},sintomas\n")
+    nomes = [p.name for p in pasta.iterdir()] + [m for m in MEMBROS_DO_LOTE]
+    proibidos = {*nomes, *(Path(n).stem for n in nomes), *IDS_DA_PLANILHA}
+    # "metadata" é palavra comum do relatório; o nome do arquivo inteiro vale
+    proibidos.discard("metadata")
+    return sorted(proibidos)
+
+
+def test_run_all_pseudonimizado_nao_grava_nome_de_arquivo_do_corpus(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-45 Teste de aceite: nenhum arquivo da saída, logs inclusive, traz nome
+    de arquivo, nome base ou id de planilha do corpus.
+
+    Sem o R e o syuzhet (job ``pytest`` do CI), só a etapa das emoções falha, e
+    a varredura vale para as demais saídas.
+    """
+    # Arrange
+    corpus = tmp_path / "corpus"
+    proibidos = _corpus_de_aceite(corpus)
+    dicionario = tmp_path / "dicionario"
+    dicionario.mkdir()
+    for nome in ("lexique_pt.txt", "key.cfg"):
+        shutil.copy(FIXTURE_LEMA / nome, dicionario / nome)
+    monkeypatch.setenv("LABIIALEX_DICT", str(dicionario))
+    saida = tmp_path / "saida"
+    chave = tmp_path / "guarda" / "chave.csv"
+    monkeypatch.setattr(sys, "argv", [
+        "run_all.py", "--corpus", str(corpus), "--out", str(saida),
+        "--min-freq", "1", "--kwic", "comida", "--sem-checagem",
+        "--pseudonimizar", "--chave", str(chave),
+    ])
+
+    # Act
+    code = run_all.main()
+
+    # Assert
+    texto_da_chave = chave.read_text(encoding="utf-8")
+    for ident in IDS_DA_PLANILHA:
+        assert f";{PLANILHA};{ident}\n" in texto_da_chave
+    assert f";{LOTE}/{MEMBROS_DO_LOTE[1]};\n" in texto_da_chave
+    # o caminho da chave também não pode ir para a saída (logs inclusive)
+    proibidos = [*proibidos, str(chave), chave.name]
+    achados = []
+    arquivos = [a for a in saida.rglob("*") if a.is_file()]
+    # sem diferenciar caixa: o preprocessador baixa a caixa do texto
+    procurados = [nome.casefold() for nome in proibidos]
+    for arquivo in arquivos:
+        conteudo = arquivo.read_bytes().decode("utf-8", errors="replace").casefold()
+        nome_do_arquivo = arquivo.name.casefold()
+        achados += [(arquivo.relative_to(saida).as_posix(), nome)
+                    for nome in procurados if nome in conteudo]
+        achados += [(arquivo.name, nome) for nome in procurados
+                    if nome in nome_do_arquivo]
+    assert achados == []
+    assert (saida / "logs" / "preparacao.log").is_file()
+    # ALI E01-E04, FAM E05-E08, Lote E09, Respostas E10, SIN E11-E14
+    meta = (saida / "uce_meta.csv").read_text(encoding="utf-8")
+    assert "E10_lin0002" in meta and "E09_02" in meta
+    falhas = [linha for linha in capsys.readouterr().out.splitlines()
+              if "[FALHOU]" in linha]
+    if _r_com_syuzhet():
+        assert code == 0, falhas
+    else:
+        assert code == 1
+        assert len(falhas) == 1 and falhas[0].endswith("emocoes.log"), falhas
+
+
+def test_run_all_with_unwritable_key_stops_without_the_key_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-45 RNF-08 Chave que não pode ser gravada: ERRO e código 2 na
+    preparação, sem traceback e sem o caminho da chave no console nem em logs/."""
+    # Arrange
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("como root, a permissão da pasta não impede a gravação")
+    corpus = tmp_path / "corpus"
+    shutil.copytree(CORPUS_SYNTH, corpus)
+    dicionario = tmp_path / "dicionario"
+    dicionario.mkdir()
+    for nome in ("lexique_pt.txt", "key.cfg"):
+        shutil.copy(FIXTURE_LEMA / nome, dicionario / nome)
+    monkeypatch.setenv("LABIIALEX_DICT", str(dicionario))
+    trancada = tmp_path / "trancada"
+    trancada.mkdir()
+    trancada.chmod(0o555)
+    chave = trancada / "segredo_chave.csv"
+    saida = tmp_path / "saida"
+    monkeypatch.setattr(sys, "argv", [
+        "run_all.py", "--corpus", str(corpus), "--out", str(saida),
+        "--sem-checagem", "--pseudonimizar", "--chave", str(chave),
+    ])
+
+    # Act
+    try:
+        code = run_all.main()
+    finally:
+        trancada.chmod(0o755)
+
+    # Assert
+    console = capsys.readouterr()
+    log = (saida / "logs" / "preparacao.log").read_text(encoding="utf-8")
+    assert code == 1
+    assert "ERRO: " in log
+    assert "Traceback" not in log
+    for texto in (log, console.out, console.err):
+        assert "segredo_chave" not in texto
+        assert "trancada" not in texto
+    assert not chave.exists()

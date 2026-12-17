@@ -1,4 +1,4 @@
-# Requisitos: RNF-06, RNF-07, RN-41, RN-42
+# Requisitos: RNF-06, RNF-07, RN-41, RN-42, RN-45
 """Testes do manifesto da rodada (labiialex_pipeline/manifesto.py).
 
 O manifesto registra, sem caminho absoluto e sem texto do corpus, o que a
@@ -23,7 +23,11 @@ from pathlib import Path
 import pytest
 
 from labiialex_pipeline import manifesto
-from labiialex_pipeline.errors import ManifestoError, PipelineError
+from labiialex_pipeline.errors import (
+    ManifestoError,
+    PipelineError,
+    PseudonimizacaoError,
+)
 
 FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
 #: shasum -a 256 de tests/fixtures/lema/lexique_pt.txt e do key.cfg.
@@ -1026,3 +1030,239 @@ def test_avisos_corpus_da_preparacao_antiga_sem_hashes_nao_avisa(
     """RNF-07 pasta preparada sem os hashes não gera aviso."""
     # Act / Assert
     assert manifesto.avisos_corpus({"corpus_dir": str(tmp_path)}) == []
+
+
+# ---------------------------------------------- pseudonimização (RN-45)
+
+
+def _corpus_com_nomes(pasta: Path) -> Path:
+    """Corpus com nomes de pessoa, um .zip, metadata e um sufixo não lido."""
+    pasta.mkdir(parents=True, exist_ok=True)
+    for nome, conteudo in (
+        ("Maria10.txt", "dez"), ("Maria2.txt", "dois"), ("lote.zip", "zip"),
+        ("metadata.csv", "file;g\n"), ("notas.rtf", "rtf"),
+    ):
+        (pasta / nome).write_text(conteudo, encoding="utf-8")
+    return pasta
+
+
+def test_descrever_pasta_pseudonimizada_troca_o_nome_pelo_codigo(
+    tmp_path: Path,
+) -> None:
+    """RN-45 O manifesto lista o corpus por código, com tamanho e hash."""
+    # Arrange
+    corpus = _corpus_com_nomes(tmp_path / "corpus")
+
+    # Act
+    descricao = manifesto.descrever_pasta(corpus, pseudonimizar=True)
+
+    # Assert
+    nomes = [arquivo["nome"] for arquivo in descricao["arquivos"]]
+    assert nomes == ["E01", "E02", "E03", "O01", "O02"]
+    # "lote" vem antes de "Maria", e Maria2 antes de Maria10
+    assert descricao["arquivos"][1]["sha256"] == _sha256(b"dois")
+    linhas = "".join(
+        f"{a['sha256']}  {a['nome']}\n" for a in descricao["arquivos"]
+    )
+    assert descricao["sha256_agregado"] == _sha256(linhas.encode("utf-8"))
+    assert descricao["pseudonimizar"] is True
+    assert "Maria" not in json.dumps(descricao)
+
+
+def test_descrever_pasta_sem_a_opcao_nao_ganha_a_chave(tmp_path: Path) -> None:
+    """RN-45 Sem a opção, a descrição fica como antes."""
+    # Arrange
+    corpus = _corpus_com_nomes(tmp_path / "corpus")
+
+    # Act
+    descricao = manifesto.descrever_pasta(corpus)
+
+    # Assert
+    assert "pseudonimizar" not in descricao
+    assert descricao["arquivos"][0]["nome"] == "Maria10.txt"
+
+
+def test_hashes_do_corpus_pseudonimizado_usa_o_codigo(tmp_path: Path) -> None:
+    """RN-45 O prepared.json guarda o hash de cada arquivo pelo código."""
+    # Arrange
+    corpus = _corpus_com_nomes(tmp_path / "corpus")
+
+    # Act
+    hashes = manifesto.hashes_do_corpus(corpus, pseudonimizar=True)
+
+    # Assert
+    assert set(hashes) == {"E01", "E02", "E03", "O01", "O02"}
+    assert hashes["E03"] == _sha256(b"dez")
+
+
+def test_avisos_corpus_pseudonimizado_cita_codigos(tmp_path: Path) -> None:
+    """RN-45 O aviso de corpus mudado compara e cita pelo código."""
+    # Arrange
+    corpus = _corpus_com_nomes(tmp_path / "corpus")
+    info = {
+        "corpus_dir": str(corpus),
+        "pseudonimizar": True,
+        manifesto.CHAVE_HASHES_CORPUS: manifesto.hashes_do_corpus(
+            corpus, pseudonimizar=True,
+        ),
+    }
+    (corpus / "Maria2.txt").write_text("mudou", encoding="utf-8")
+
+    # Act
+    avisos = manifesto.avisos_corpus(info)
+
+    # Assert
+    assert len(avisos) == 1
+    assert "alterados: E02" in avisos[0]
+    assert "Maria" not in avisos[0]
+
+
+def test_avisos_corpus_pseudonimizado_com_arquivo_novo_no_meio_avisa(
+    tmp_path: Path,
+) -> None:
+    """RN-45 Arquivo novo desloca os códigos e o aviso diz que mudou."""
+    # Arrange
+    corpus = _corpus_com_nomes(tmp_path / "corpus")
+    info = {
+        "corpus_dir": str(corpus),
+        "pseudonimizar": True,
+        manifesto.CHAVE_HASHES_CORPUS: manifesto.hashes_do_corpus(
+            corpus, pseudonimizar=True,
+        ),
+    }
+    (corpus / "Maria5.txt").write_text("cinco", encoding="utf-8")
+
+    # Act
+    avisos = manifesto.avisos_corpus(info)
+
+    # Assert
+    assert len(avisos) == 1
+    # Maria5 entra entre Maria2 (E02) e Maria10, que passa de E03 a E04
+    assert "alterados: E03; novos: E04" in avisos[0]
+
+
+def test_parametros_efetivos_tira_a_chave_e_a_opcao_desligada() -> None:
+    """RN-45 A opção desligada não muda os parâmetros, e a chave nunca entra."""
+    # Act
+    desligada = manifesto.parametros_efetivos(
+        {"k": 4, "pseudonimizar": False, "chave": None},
+    )
+    ligada = manifesto.parametros_efetivos(
+        {"k": 4, "pseudonimizar": True, "chave": "/guarda/chave.csv"},
+    )
+
+    # Assert
+    assert desligada == {"k": 4}
+    assert ligada == {"k": 4, "pseudonimizar": True}
+
+
+def test_registrar_etapa_pseudonimizada_lista_o_corpus_por_codigo(
+    tmp_path: Path,
+) -> None:
+    """RN-45 O manifesto da etapa segue o prepared.json da preparação."""
+    # Arrange
+    preparada = _preparar(tmp_path)
+    info = json.loads((preparada / "prepared.json").read_text(encoding="utf-8"))
+    info["pseudonimizar"] = True
+    (preparada / "prepared.json").write_text(json.dumps(info), encoding="utf-8")
+
+    # Act
+    caminho, _ = _registrar(preparada, "chd", comparar=False)
+
+    # Assert
+    texto = caminho.read_text(encoding="utf-8")
+    assert json.loads(texto)["corpus"]["arquivos"][0]["nome"] == "E01"
+    assert "corpus_ordem_a" not in texto
+
+
+def test_registrar_rodada_pseudonimizada_lista_o_corpus_por_codigo(
+    tmp_path: Path,
+) -> None:
+    """RN-45 O manifesto da raiz segue a opção do run_all, sem o caminho da chave."""
+    # Arrange
+    corpus = _corpus_com_nomes(tmp_path / "corpus")
+    saida = tmp_path / "saida"
+    saida.mkdir()
+    argumentos = {
+        "corpus": str(corpus), "out": str(saida), "pseudonimizar": True,
+        "chave": str(tmp_path / "guarda" / "chave_secreta.csv"),
+    }
+
+    # Act
+    caminho = manifesto.registrar_rodada(argumentos, saida, [], agora=AGORA)
+
+    # Assert
+    texto = caminho.read_text(encoding="utf-8")
+    dados = json.loads(texto)
+    assert dados["parametros"] == {"pseudonimizar": True}
+    assert dados["corpus"]["arquivos"][0]["nome"] == "E01"
+    assert "Maria" not in texto
+    assert "chave_secreta" not in texto
+
+
+def _info_pseudonimizada(corpus: Path) -> dict[str, object]:
+    return {
+        "corpus_dir": str(corpus),
+        "pseudonimizar": True,
+        manifesto.CHAVE_HASHES_CORPUS: manifesto.hashes_do_corpus(
+            corpus, pseudonimizar=True,
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    "mudanca", ["novo", "removido", "trocado"],
+)
+def test_conferir_codigos_para_quando_os_codigos_se_deslocam(
+    tmp_path: Path, mudanca: str,
+) -> None:
+    """RN-45 RNF-08 Arquivo novo, removido ou trocado desloca os códigos e para."""
+    # Arrange
+    corpus = _corpus_com_nomes(tmp_path / "corpus")
+    info = _info_pseudonimizada(corpus)
+    # trocado: Maria1 entra antes de Maria2, que passa de E02 a E03, e Maria10
+    # sai, então o número de códigos não muda
+    if mudanca in ("novo", "trocado"):
+        (corpus / "Maria1.txt").write_text("um", encoding="utf-8")
+    if mudanca in ("removido", "trocado"):
+        (corpus / "Maria10.txt").unlink()
+
+    # Act / Assert
+    with pytest.raises(PseudonimizacaoError, match="Refaça a preparação") as erro:
+        manifesto.conferir_codigos_do_corpus(info)
+    assert "Maria" not in str(erro.value)
+
+
+def test_conferir_codigos_aceita_arquivo_so_alterado(tmp_path: Path) -> None:
+    """RN-45 Mesmo conjunto de arquivos mantém os códigos e só avisa."""
+    # Arrange
+    corpus = _corpus_com_nomes(tmp_path / "corpus")
+    info = _info_pseudonimizada(corpus)
+    (corpus / "Maria2.txt").write_text("mudou", encoding="utf-8")
+
+    # Act
+    manifesto.conferir_codigos_do_corpus(info)
+
+    # Assert
+    assert len(manifesto.avisos_corpus(info)) == 1
+
+
+@pytest.mark.parametrize(
+    "registro",
+    [{"pseudonimizar": False}, {}],
+    ids=["desligada", "sem-a-chave"],
+)
+def test_conferir_codigos_sem_a_opcao_nao_para(
+    tmp_path: Path, registro: dict[str, bool],
+) -> None:
+    """RN-45 Sem a opção, arquivo novo continua só com o aviso."""
+    # Arrange
+    corpus = _corpus_com_nomes(tmp_path / "corpus")
+    info = {
+        "corpus_dir": str(corpus), **registro,
+        manifesto.CHAVE_HASHES_CORPUS: manifesto.hashes_do_corpus(corpus),
+    }
+    (corpus / "Maria5.txt").write_text("cinco", encoding="utf-8")
+
+    # Act / Assert
+    manifesto.conferir_codigos_do_corpus(info)
