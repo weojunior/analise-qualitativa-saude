@@ -558,3 +558,22 @@ def test_main_exact_console_still_prints_the_context_lines(
     console = capsys.readouterr().out
     assert "zzesquerda a [ comida ] chegou zzdireita" in console
     assert "formas distintas" not in console
+
+
+def test_main_regex_console_orders_forms_by_count_then_code_point(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-37 As formas saem por contagem decrescente e depois por ponto de código."""
+    # Arrange: "comidas" vem depois de "comida" na ordem alfabética
+    out = _make_study(monkeypatch, tmp_path,
+                      "as comidas e comidas e a comida e o comidaz")
+
+    # Act
+    _run_args(monkeypatch, out, "--query", "comida.?", "--mode", "regex")
+
+    # Assert
+    console = capsys.readouterr().out
+    linhas = [linha.strip() for linha in console.splitlines()
+              if linha.startswith("  comida")]
+    assert linhas == ["comidas: 2", "comida: 1", "comidaz: 1"]
