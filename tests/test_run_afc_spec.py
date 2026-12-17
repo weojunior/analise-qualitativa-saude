@@ -1,4 +1,4 @@
-# Requisitos: RNF-08
+# Requisitos: RN-04, RN-05, RNF-08
 """Testes do run_afc_spec.py: especificidades, AFC das classes e AFC por variável.
 
 A AFC das classes é pulada quando a CHD fica com uma classe. A AFC por
@@ -406,3 +406,201 @@ def test_main_with_invalid_number_stops_at_argparse(
     assert stop.value.code == 2
     assert opcao in err
     assert "Traceback" not in err
+
+
+#: Estudo em que a variável tema falta em parte das UCEs (documento sem a
+#: variável no metadata.csv ou planilha sem a coluna): o CSV da CHD traz o
+#: campo vazio, e uma UCE traz só espaço.
+MISSING_FORMS = ["comida", "enjoo", "sonda", "familia"]
+MISSING_DTM_ROWS = [
+    [1, 0, 1, 0], [1, 0, 0, 0], [0, 1, 0, 0], [0, 1, 1, 0],
+    [0, 0, 0, 1], [1, 0, 0, 1], [1, 1, 1, 1], [0, 0, 1, 1],
+]
+MISSING_TEMAS = ["alimentacao", "alimentacao", "sintomas", "sintomas",
+                 "familia", "familia", "", " "]
+#: UCEs com valor em tema, na ordem das linhas do estudo acima.
+WITH_VALUE_ROWS = 6
+
+
+def _fake_run_r_recording(calls: list[str]):
+    """Imita o R como o ``_fake_run_r_ca_two_axes`` e anota os scripts chamados."""
+    def fake(script: str, *script_args: str) -> subprocess.CompletedProcess:
+        calls.append(script)
+        return _fake_run_r_ca_two_axes(script, *script_args)
+    return fake
+
+
+@pytest.fixture
+def missing_value_prepared(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> Path:
+    """Estudo de uma classe com tema vazio em duas das oito UCEs, R imitado."""
+    _write_prepared(tmp_path, classes=[1] * len(MISSING_DTM_ROWS),
+                    forms=MISSING_FORMS, rows=MISSING_DTM_ROWS,
+                    temas=MISSING_TEMAS)
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+    monkeypatch.setattr(sys, "argv",
+                        ["run_afc_spec.py", "--prepared", str(tmp_path)])
+    return tmp_path
+
+
+def test_main_with_variable_missing_in_some_uces_finishes(
+    missing_value_prepared: Path,
+) -> None:
+    """RN-05 variável que falta em parte das UCEs não derruba a etapa."""
+    # Act
+    code = run_afc_spec.main()
+
+    # Assert
+    assert code == 0
+
+
+@pytest.mark.parametrize(
+    "missing", ["", "   ", None, float("nan")],
+    ids=["vazio", "so_espaco", "none", "nan"],
+)
+def test_uces_com_valor_treats_empty_and_nan_as_missing(missing: object) -> None:
+    """RN-05 vazio, só espaço e NaN contam como UCE sem valor."""
+    # Arrange
+    column = pd.Series(["A", missing, "B"], dtype=object)
+
+    # Act
+    mask, labels = run_afc_spec.uces_com_valor(column)
+
+    # Assert
+    assert mask.tolist() == [True, False, True]
+    assert labels == ["A", "B"]
+
+
+def test_uces_com_valor_keeps_value_with_spaces_unchanged() -> None:
+    """RN-05 valor com espaço em volta conta como valor, sem ser aparado."""
+    # Act
+    mask, labels = run_afc_spec.uces_com_valor(pd.Series([" A ", "B"]))
+
+    # Assert
+    assert mask.tolist() == [True, True]
+    assert labels == [" A ", "B"]
+
+
+def test_do_specificities_with_missing_value_counts_only_uces_with_value(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 a tabela forma x parte das especificidades usa só UCE com valor."""
+    # Arrange
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r)
+    dtm = np.array(MISSING_DTM_ROWS, dtype=np.int8)
+    meta = pd.DataFrame({"tema": MISSING_TEMAS})
+
+    # Act
+    run_afc_spec.do_specificities(dtm, MISSING_FORMS, meta, ["tema"], tmp_path)
+
+    # Assert
+    table = pd.read_csv(tmp_path / "_spec_table_tema.csv", sep=";", index_col=0)
+    expected, _ = run_afc_spec.build_form_part_table(
+        dtm[:WITH_VALUE_ROWS].astype(float), MISSING_TEMAS[:WITH_VALUE_ROWS],
+        MISSING_FORMS)
+    assert list(table.columns) == ["alimentacao", "familia", "sintomas"]
+    assert table.to_numpy().tolist() == expected.tolist()
+
+
+def test_do_afc_by_variable_with_missing_value_uses_only_uces_with_value(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 a AFC por variável usa só as UCEs com valor na variável."""
+    # Arrange
+    dtm = np.array(MISSING_DTM_ROWS, dtype=np.int8)
+    meta = pd.DataFrame({"tema": MISSING_TEMAS})
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+
+    # Act
+    cmp = run_afc_spec.do_afc_by_variable(
+        dtm, MISSING_FORMS, meta, ["tema"], tmp_path)
+
+    # Assert
+    table = pd.read_csv(tmp_path / "_afc_var_tema_table.csv", sep=";", index_col=0)
+    expected, _ = run_afc_spec.build_form_part_table(
+        dtm[:WITH_VALUE_ROWS].astype(float), MISSING_TEMAS[:WITH_VALUE_ROWS],
+        MISSING_FORMS)
+    assert list(table.columns) == ["alimentacao", "familia", "sintomas"]
+    assert table.to_numpy().tolist() == expected.tolist()
+    assert cmp["tema"]["n_modalidades"] == 3
+
+
+def test_main_with_missing_value_records_excluded_count(
+    missing_value_prepared: Path,
+) -> None:
+    """RN-05 o JSON registra as UCEs sem valor de cada variável."""
+    # Act
+    run_afc_spec.main()
+
+    # Assert
+    out_dir = missing_value_prepared / "afc_spec"
+    cmp = json.loads((out_dir / "afc_spec_comparison.json").read_text(encoding="utf-8"))
+    assert cmp["uces_sem_valor"] == {"tema": 2}
+
+
+def test_main_with_missing_value_prints_excluded_count(
+    missing_value_prepared: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 o console avisa quantas UCEs sem valor ficaram fora."""
+    # Act
+    run_afc_spec.main()
+
+    # Assert
+    assert ">>> AVISO: 2 de 8 UCEs sem valor em tema" in capsys.readouterr().out
+
+
+def test_main_without_missing_value_records_zero_and_prints_nothing(
+    one_class_three_modalities: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 sem UCE sem valor, o JSON registra 0 e o console não avisa."""
+    # Act
+    run_afc_spec.main()
+
+    # Assert
+    out_dir = one_class_three_modalities / "afc_spec"
+    cmp = json.loads((out_dir / "afc_spec_comparison.json").read_text(encoding="utf-8"))
+    assert cmp["uces_sem_valor"] == {"tema": 0}
+    assert "sem valor" not in capsys.readouterr().out
+
+
+@pytest.fixture
+def all_missing_prepared(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> list[str]:
+    """Estudo com tema vazio em todas as UCEs, com as chamadas ao R anotadas."""
+    _write_prepared(tmp_path, classes=[1, 1, 1, 1], temas=["", "", " ", ""])
+    calls: list[str] = []
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_recording(calls))
+    monkeypatch.setattr(sys, "argv",
+                        ["run_afc_spec.py", "--prepared", str(tmp_path)])
+    return calls
+
+
+def test_main_with_variable_all_missing_skips_with_reason(
+    all_missing_prepared: list[str], tmp_path: Path,
+) -> None:
+    """RN-05 variável sem nenhuma UCE com valor é pulada com motivo."""
+    # Act
+    code = run_afc_spec.main()
+
+    # Assert
+    out_dir = tmp_path / "afc_spec"
+    cmp = json.loads((out_dir / "afc_spec_comparison.json").read_text(encoding="utf-8"))
+    assert code == 0
+    assert cmp["uces_sem_valor"] == {"tema": 4}
+    for analysis in ("specificities", "afc_por_variavel"):
+        assert cmp[analysis]["tema"]["pulada"] is True
+        assert "nenhuma UCE tem valor" in cmp[analysis]["tema"]["motivo"]
+
+
+def test_main_with_variable_all_missing_does_not_call_r(
+    all_missing_prepared: list[str], tmp_path: Path,
+) -> None:
+    """RN-05 variável sem nenhuma UCE com valor não chama o R nem grava CSV."""
+    # Act
+    run_afc_spec.main()
+
+    # Assert
+    assert all_missing_prepared == []
+    assert not list((tmp_path / "afc_spec").glob("*tema*"))

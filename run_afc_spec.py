@@ -23,6 +23,12 @@ as mesmas variáveis das especificidades, roda qualquer que seja o número de
 classes e pula a variável com menos de 3 modalidades. Com exatamente 3, o
 plano dos eixos 1 e 2 explica 100% da inércia por construção, e o aviso sai no
 console e no json.
+
+A UCE sem valor numa variável (documento sem a variável, campo vazio ou só com
+espaço) fica fora das especificidades e da AFC dessa variável, e só delas. A
+contagem dessas UCEs por variável vai para o json (``uces_sem_valor``) e, quando
+passa de zero, para o console. A variável sem nenhuma UCE com valor é pulada
+com motivo, sem chamar o R.
 """
 
 from __future__ import annotations
@@ -64,6 +70,46 @@ MIN_MODALITIES_AFC_VAR = 3
 FULL_PLANE_MODALITIES = 3
 FULL_PLANE_WARNING = (f"o plano explica 100% por construção "
                       f"({FULL_PLANE_MODALITIES} modalidades)")
+#: Motivo de pular a variável em que nenhuma UCE tem valor.
+ALL_MISSING_REASON = "nenhuma UCE tem valor na variável"
+
+
+def uces_com_valor(column: pd.Series) -> tuple[np.ndarray, list[str]]:
+    """Separa as UCEs com valor numa variável das UCEs sem valor.
+
+    Conta como sem valor o NaN (documento sem a variável), o texto vazio e o
+    texto só com espaço. O valor que fica não é aparado.
+
+    Args:
+        column: valor da variável em cada UCE, na ordem das linhas da ``dtm``.
+
+    Returns:
+        A máscara das UCEs com valor e o valor de cada uma delas, como texto.
+    """
+    values = column.tolist()
+    mask = np.array([not _sem_valor(v) for v in values], dtype=bool)
+    labels = [str(v) for v, keep in zip(values, mask) if keep]
+    return mask, labels
+
+
+def _sem_valor(value: object) -> bool:
+    """Diz se o valor de uma UCE conta como ausente."""
+    if isinstance(value, str):
+        return value.strip() == ""
+    return bool(pd.isna(value))
+
+
+def contar_uces_sem_valor(meta: pd.DataFrame, variables: list[str]) -> dict[str, int]:
+    """Conta, por variável, as UCEs que ficam fora por não ter valor.
+
+    Args:
+        meta: uma coluna por variável, com as UCEs na ordem das linhas da ``dtm``.
+        variables: variáveis a analisar.
+
+    Returns:
+        O número de UCEs sem valor de cada variável, zero incluído.
+    """
+    return {var: int((~uces_com_valor(meta[var])[0]).sum()) for var in variables}
 
 
 def afc_skip_reason(assignments: np.ndarray) -> str | None:
@@ -150,8 +196,10 @@ def do_afc_by_variable(
 ) -> dict:
     """Roda a AFC formas x modalidades de cada variável.
 
-    A variável com menos de ``MIN_MODALITIES_AFC_VAR`` modalidades é pulada e
-    fica só nas especificidades.
+    Só entram as UCEs com valor na variável (``uces_com_valor``). A variável
+    sem nenhuma UCE com valor é pulada com ``ALL_MISSING_REASON``, e a com
+    menos de ``MIN_MODALITIES_AFC_VAR`` modalidades é pulada e fica só nas
+    especificidades.
 
     Args:
         dtm: matriz UCE x formas.
@@ -166,12 +214,12 @@ def do_afc_by_variable(
     """
     cmp: dict = {}
     for var in variables:
-        labels = meta[var].astype(str).tolist()
-        skip_reason = afc_var_skip_reason(labels)
+        mask, labels = uces_com_valor(meta[var])
+        skip_reason = afc_var_skip_reason(labels) if labels else ALL_MISSING_REASON
         if skip_reason:
             cmp[var] = {"pulada": True, "motivo": skip_reason}
             continue
-        table, parts = build_form_part_table(dtm.astype(float), labels, forms)
+        table, parts = build_form_part_table(dtm[mask].astype(float), labels, forms)
         var_cmp = _run_afc(table, forms, parts, out_dir, prefix=f"afc_var_{var}",
                            col_kind="modalidades",
                            title=f"AFC por variável: {var} (formas + modalidades)")
@@ -299,12 +347,32 @@ def _plot_plane(res, path: Path, title: str) -> None:
 
 
 def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
+    """Calcula as especificidades de cada variável e cruza com o textometry.
+
+    Só entram as UCEs com valor na variável (``uces_com_valor``), e o R recebe
+    a tabela já filtrada. A variável sem nenhuma UCE com valor é pulada com
+    ``ALL_MISSING_REASON``, e a com uma modalidade só é pulada sem registro.
+
+    Args:
+        dtm: matriz UCE x formas.
+        forms: formas, na ordem das colunas da ``dtm``.
+        meta: uma coluna por variável, com as UCEs na ordem das linhas da ``dtm``.
+        variables: variáveis a analisar.
+        out_dir: pasta de saída.
+
+    Returns:
+        Por variável, a concordância Python x R, ou o motivo de a variável ter
+        sido pulada.
+    """
     cmp: dict = {}
     for var in variables:
-        labels = meta[var].astype(str).tolist()
+        mask, labels = uces_com_valor(meta[var])
+        if not labels:
+            cmp[var] = {"pulada": True, "motivo": ALL_MISSING_REASON}
+            continue
         if len(set(labels)) < 2:
             continue
-        table, parts = build_form_part_table(dtm.astype(float), labels, forms)
+        table, parts = build_form_part_table(dtm[mask].astype(float), labels, forms)
         sp = specificities(table, forms, parts, min_score=2.0)
         # Colunas do Specificity: sem forma acima do corte, o CSV mantém o cabeçalho.
         spec_columns = [f.name for f in fields(Specificity)]
@@ -339,8 +407,9 @@ def _print_afc_by_variable(var_afc_cmp: dict) -> None:
     """Mostra no console a inércia, o aviso ou o motivo de cada variável."""
     for var, c in var_afc_cmp.items():
         if c.get("pulada"):
-            print(f">>> AFC por variável pulada em {var}: {c['motivo']}. "
-                  f"A variável fica só nas especificidades.")
+            rest = ("" if c["motivo"] == ALL_MISSING_REASON
+                    else " A variável fica só nas especificidades.")
+            print(f">>> AFC por variável pulada em {var}: {c['motivo']}.{rest}")
             continue
         print(f"  {var}: {c['n_modalidades']} modalidades, "
               f"inércia % Python {c['inertia_pct_py']}")
@@ -412,8 +481,16 @@ def _executar(args: argparse.Namespace) -> int:
     if args.variables:
         var_cols = [v.strip() for v in args.variables.split(",") if v.strip()]
     print(f"Especificidades por variável: {var_cols}")
+    uces_sem_valor = contar_uces_sem_valor(meta, var_cols)
+    for var, n_missing in uces_sem_valor.items():
+        if n_missing:
+            print(f">>> AVISO: {n_missing} de {len(meta)} UCEs sem valor em {var} "
+                  f"ficam fora das especificidades e da AFC dessa variável.")
     spec_cmp = do_specificities(dtm_vals, forms, meta, var_cols, out_dir)
     for var, c in spec_cmp.items():
+        if c.get("pulada"):
+            print(f">>> Especificidades puladas em {var}: {c['motivo']}.")
+            continue
         print(f"  {var}: correlação Py x R = {c['pearson_py_vs_r']}, "
               f"concordância de sinal = {c['sign_agreement']} (n={c['n_compared']})")
 
@@ -423,7 +500,8 @@ def _executar(args: argparse.Namespace) -> int:
 
     (out_dir / "afc_spec_comparison.json").write_text(
         json.dumps({"afc": afc_cmp, "specificities": spec_cmp,
-                    "afc_por_variavel": var_afc_cmp}, ensure_ascii=False, indent=2),
+                    "afc_por_variavel": var_afc_cmp,
+                    "uces_sem_valor": uces_sem_valor}, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     print(f"\nResultados em {out_dir}/")
