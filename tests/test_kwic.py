@@ -3,11 +3,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
 import unicodedata
+from pathlib import Path
 
 import pytest
 
-from labiialex_pipeline.corpus import Uci
+from labiialex_pipeline import kwic as kwic_module
+from labiialex_pipeline.corpus import Uci, text_tokens
+from labiialex_pipeline.errors import ConfigError
 from labiialex_pipeline.kwic import (
     DEFAULT_WINDOW,
     concordance,
@@ -17,6 +22,8 @@ from labiialex_pipeline.kwic import (
 from labiialex_pipeline.lexique import Lexique
 from labiialex_pipeline.preprocess import PreprocessConfig, Preprocessor
 
+#: Corpus sintético do repositório (12 documentos).
+CORPUS_SYNTH = Path(__file__).resolve().parent.parent / "corpus_synth"
 #: Forma, lema e tipo gramatical, como no lexique_pt.
 FORMS: dict[str, tuple[str, str]] = {
     "o": ("o", "art_def"),
@@ -290,3 +297,257 @@ def test_query_file_stem_is_the_query_in_nfc_with_safe_characters(
 def test_kwic_file_name_has_the_query_and_the_mode() -> None:
     # Act / Assert
     assert kwic_file_name("comida", "exact") == "kwic_comida_exact.csv"
+
+
+# ------------------------------------------------- modo regex (B5-7)
+
+
+@pytest.fixture
+def ucis_regex() -> list[Uci]:
+    """Documentos com saúde, saudade e a expressão plano_de_saúde."""
+    return [
+        Uci("ENT01", {}, "a saúde do filho e a saudade da casa"),
+        Uci("ENT02", {}, "o plano de saúde cobre o remédio"),
+    ]
+
+
+@pytest.fixture
+def processor_expressao() -> Preprocessor:
+    """Pré-processador com a expressão do usuário plano_de_saúde."""
+    config = PreprocessConfig(
+        user_expressions={("plano", "de", "saúde"): "plano_de_saúde"},
+    )
+    return Preprocessor(Lexique(dict(FORMS), dict(KEYS), {}), config)
+
+
+def _keywords(lines: list) -> list[str]:
+    return [line.keyword for line in lines]
+
+
+@pytest.mark.parametrize(
+    ("pattern", "expected"),
+    [
+        ("saud", []),
+        ("saúd", []),
+        ("saúd.*", ["saúde"]),
+        ("sa.d.*", ["saúde", "saudade"]),
+        ("saúde|remédio", ["saúde", "remédio"]),
+        ("sa[uú]de", ["saúde"]),
+        ("SAÚDE", ["saúde"]),
+        ("Sa[ÚU]d.*", ["saúde", "saudade"]),
+        ("^saúde$", ["saúde"]),
+        (r"\bsaúde\b", ["saúde"]),
+        ("(sa)(ú)(de)", ["saúde"]),
+        ("plano.*", ["plano_de_saúde"]),
+        ("plano_de_sa.de", ["plano_de_saúde"]),
+        ("  saúde ", ["saúde"]),
+    ],
+    ids=["ancora-implicita-sem-acento", "ancora-implicita-prefixo",
+         "prefixo-com-ponto-estrela", "ponto-casa-acento", "alternancia",
+         "classe-com-acento", "maiusculas", "classe-maiuscula",
+         "ancoras-redundantes", "fronteira-redundante", "grupos",
+         "expressao-fundida", "expressao-com-sublinhado", "espacos-nas-pontas"],
+)
+def test_concordance_regex_fullmatches_the_token_form(
+    ucis_regex: list[Uci], processor_expressao: Preprocessor, pattern: str,
+    expected: list[str],
+) -> None:
+    # Act
+    lines = concordance(ucis_regex, processor_expressao, pattern, mode="regex")
+
+    # Assert
+    assert _keywords(lines) == expected
+
+
+def test_concordance_regex_in_nfd_matches_the_text_in_nfc(
+    ucis_regex: list[Uci], processor_expressao: Preprocessor,
+) -> None:
+    # Arrange
+    pattern = unicodedata.normalize("NFD", "saúd.*|sa[ú]dade")
+
+    # Act
+    lines = concordance(ucis_regex, processor_expressao, pattern, mode="regex")
+
+    # Assert
+    assert _keywords(lines) == ["saúde"]
+
+
+def test_concordance_regex_text_in_nfd_is_matched_in_nfc(
+    processor: Preprocessor,
+) -> None:
+    # Arrange
+    ucis = [Uci("ENT01", {}, unicodedata.normalize("NFD", "a saúde"))]
+
+    # Act
+    lines = concordance(ucis, processor, "saúde", mode="regex")
+
+    # Assert
+    assert _keywords(lines) == ["saúde"]
+
+
+def test_concordance_regex_keeps_context_and_position_like_exact(
+    ucis_regex: list[Uci], processor_expressao: Preprocessor,
+) -> None:
+    # Act
+    regex = concordance(ucis_regex, processor_expressao, "saúde", mode="regex",
+                        window=2)
+    exact = concordance(ucis_regex, processor_expressao, "saúde", mode="exact",
+                        window=2)
+
+    # Assert
+    assert regex == exact
+    assert [(kl.left, kl.right, kl.position) for kl in regex] == [
+        ("a", "do filho", 1),
+    ]
+
+
+def test_concordance_regex_without_occurrence_returns_an_empty_list(
+    ucis_regex: list[Uci], processor_expressao: Preprocessor,
+) -> None:
+    # Act / Assert
+    assert concordance(ucis_regex, processor_expressao, "xyz.*",
+                       mode="regex") == []
+
+
+@pytest.mark.parametrize(
+    "pattern", ["(saúde", "[a-", "*saúde", "saúde)", "(?P<x>a)(?P<x>b)"],
+    ids=["parentese-aberto", "classe-aberta", "quantificador-sem-alvo",
+         "parentese-fechado", "grupo-repetido"],
+)
+def test_concordance_invalid_regex_raises_config_error(
+    ucis_regex: list[Uci], processor_expressao: Preprocessor, pattern: str,
+) -> None:
+    # Act
+    with pytest.raises(ConfigError, match="expressão regular inválida") as erro:
+        concordance(ucis_regex, processor_expressao, pattern, mode="regex")
+
+    # Assert
+    assert isinstance(erro.value.__cause__, re.error)
+
+
+@pytest.mark.parametrize(
+    "pattern", ["", "   ", ".*", "a*", "saúde|", "(?:)", "x?", "^$"],
+    ids=["vazia", "so-espacos", "ponto-estrela", "estrela", "alternativa-vazia",
+         "grupo-vazio", "opcional", "ancoras-sozinhas"],
+)
+def test_concordance_regex_matching_the_empty_string_raises_config_error(
+    ucis_regex: list[Uci], processor_expressao: Preprocessor, pattern: str,
+) -> None:
+    # Act / Assert
+    with pytest.raises(ConfigError, match="cadeia vazia"):
+        concordance(ucis_regex, processor_expressao, pattern, mode="regex")
+
+
+def test_concordance_regex_error_message_does_not_repeat_the_expression(
+    ucis_regex: list[Uci], processor_expressao: Preprocessor,
+) -> None:
+    # Act
+    with pytest.raises(ConfigError) as erro:
+        concordance(ucis_regex, processor_expressao, "(zzsegredo",
+                    mode="regex")
+
+    # Assert
+    assert "zzsegredo" not in str(erro.value)
+
+
+def test_concordance_regex_equals_a_manual_fullmatch_over_corpus_synth() -> None:
+    # Arrange: o corpus sintético do repositório, sem dicionário
+    processor = Preprocessor(Lexique({}, {}, {}))
+    ucis = [Uci(p.stem, {}, p.read_text(encoding="utf-8"))
+            for p in sorted(CORPUS_SYNTH.glob("*.txt"))]
+    pattern = "com.*|enj[oô].*|[a-z]+ção"
+    compiled = re.compile(pattern, re.IGNORECASE)
+    expected = [
+        (uci.uci_id, pos, token)
+        for uci in ucis
+        for pos, token in enumerate(text_tokens(uci.text, processor))
+        if compiled.fullmatch(token)
+    ]
+
+    # Act
+    lines = concordance(ucis, processor, pattern, mode="regex")
+
+    # Assert
+    assert len(expected) > 10
+    assert [(kl.uci_id, kl.position, kl.keyword) for kl in lines] == expected
+
+
+def test_concordance_regex_matches_each_distinct_form_once(
+    monkeypatch: pytest.MonkeyPatch, processor: Preprocessor,
+) -> None:
+    # Arrange: o casamento por forma distinta limita o custo ao vocabulário
+    ucis = [Uci("ENT01", {}, "filho filho filho remédio filho")]
+    calls: list[str] = []
+    original = kwic_module._compilar_regex
+
+    def _spy(query: str) -> re.Pattern[str]:
+        compiled = original(query)
+
+        class _Contador:
+            def fullmatch(self, token: str) -> re.Match[str] | None:
+                calls.append(token)
+                return compiled.fullmatch(token)
+
+        return _Contador()  # type: ignore[return-value]
+
+    monkeypatch.setattr(kwic_module, "_compilar_regex", _spy)
+
+    # Act
+    lines = concordance(ucis, processor, "filho", mode="regex")
+
+    # Assert
+    assert len(lines) == 4
+    assert sorted(calls) == ["filho", "remédio"]
+
+
+# ---------------------------------------- modo regex: nome do arquivo (B5-7)
+
+
+def test_kwic_file_name_of_regex_has_the_stem_and_the_hash() -> None:
+    # Arrange
+    digest = hashlib.sha256("saúd.*".encode("utf-8")).hexdigest()[:8]
+
+    # Act / Assert
+    assert kwic_file_name("saúd.*", "regex") == f"kwic_saúd__regex_{digest}.csv"
+
+
+def test_kwic_file_name_of_two_regex_with_the_same_stem_differs() -> None:
+    # Arrange: as duas dão o stem "sa_de"
+    first, second = "sa.de", "sa-de"
+
+    # Act / Assert
+    assert query_file_stem(first) == query_file_stem(second)
+    assert kwic_file_name(first, "regex") != kwic_file_name(second, "regex")
+
+
+@pytest.mark.parametrize(
+    "variant",
+    [unicodedata.normalize("NFD", "saúd.*"), " saúd.* ", "saúd.*\n"],
+    ids=["nfd", "espacos", "quebra-de-linha"],
+)
+def test_kwic_file_name_of_regex_uses_the_normalized_expression(
+    variant: str,
+) -> None:
+    # Act / Assert
+    assert kwic_file_name(variant, "regex") == kwic_file_name("saúd.*", "regex")
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ["../../etc/x", r"a\b/c", "[a-z]{1,3}?", "a" * 300, "ﬁlho|<x>|\"y\""],
+    ids=["caminho", "barras", "chaves", "longa", "ligadura-e-sinais"],
+)
+def test_kwic_file_name_of_regex_is_a_safe_single_file_name(pattern: str) -> None:
+    # Act
+    name = kwic_file_name(pattern, "regex")
+
+    # Assert
+    assert re.fullmatch(r"kwic_\w+_regex_[0-9a-f]{8}\.csv", name)
+    assert len(name.encode("utf-8")) <= 255
+
+
+def test_kwic_file_name_of_lemma_and_exact_does_not_change() -> None:
+    # Act / Assert
+    assert kwic_file_name("saúde", "lemma") == "kwic_saúde_lemma.csv"
+    assert kwic_file_name("plano de saúde", "exact") == (
+        "kwic_plano_de_saúde_exact.csv")

@@ -11,13 +11,17 @@ conta as ocorrências de dentro dela.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .corpus import Uci, text_tokens
+from .errors import ConfigError
 from .lexique import Lexique
 from .preprocess import Preprocessor
+from .tokenize import normalize_text
 
 #: Prefixo do nome do CSV da concordância.
 KWIC_FILE_PREFIX: str = "kwic_"
@@ -25,8 +29,11 @@ KWIC_FILE_PREFIX: str = "kwic_"
 #: Janela de contexto (tokens à esquerda/direita) padrão.
 DEFAULT_WINDOW: int = 6
 
+#: Modo em que a consulta é uma expressão regular casada com a forma inteira.
+MODO_REGEX: str = "regex"
+
 #: Modos de casamento aceitos pela concordância.
-KWIC_MODES: tuple[str, ...] = ("lemma", "exact")
+KWIC_MODES: tuple[str, ...] = ("lemma", "exact", MODO_REGEX)
 
 #: Modo de casamento padrão do ``run_kwic.py`` e do ``run_all.py``.
 DEFAULT_KWIC_MODE: str = "lemma"
@@ -37,6 +44,24 @@ QUERY_FILE_FORM: str = "NFC"
 
 #: O que não é letra, dígito ou sublinhado no nome do arquivo vira ``_``.
 _OUTSIDE_FILE_NAME = re.compile(r"[^\w]+")
+
+#: Caracteres da expressão regular que entram no nome do arquivo. O resto da
+#: expressão fica representado só pelo hash, e o nome não passa do limite de
+#: 255 bytes dos sistemas de arquivos.
+REGEX_STEM_MAX: int = 40
+
+#: Hexadecimais do SHA-256 da expressão regular no nome do arquivo.
+REGEX_HASH_CHARS: int = 8
+
+MSG_REGEX_INVALIDA = (
+    "expressão regular inválida no --query ({erro}). Confira parênteses, "
+    "colchetes e quantificadores."
+)
+MSG_REGEX_CASA_VAZIO = (
+    "a expressão regular do --query casa com a cadeia vazia (por exemplo "
+    "'.*', 'a*' ou uma alternativa vazia). Ela casaria qualquer forma: use "
+    "'.+' ou um padrão com pelo menos um caractere obrigatório."
+)
 
 
 def query_file_stem(query: str) -> str:
@@ -68,14 +93,83 @@ def kwic_file_name(query: str, mode: str) -> str:
 def kwic_variant(query: str, mode: str) -> str:
     """Parte variável do nome do CSV e do manifesto: ``<consulta NFC>_<modo>``.
 
+    No modo ``regex`` a parte variável é ``<stem>_regex_<hash>``: o stem é o
+    ``query_file_stem`` da expressão normalizada (``forma_regex``), cortado em
+    ``REGEX_STEM_MAX`` caracteres, e o hash são os ``REGEX_HASH_CHARS``
+    primeiros hexadecimais do SHA-256 da expressão normalizada em UTF-8. Duas
+    expressões com o mesmo stem ("sa.de" e "sa-de") não dividem o arquivo.
+
     Args:
         query: Consulta como veio da linha de comando.
         mode: Modo de casamento, um de ``KWIC_MODES``.
 
     Returns:
-        A consulta em NFC, como em ``query_file_stem``, seguida do modo.
+        A consulta em NFC, como em ``query_file_stem``, seguida do modo, e no
+        modo ``regex`` também do hash.
     """
-    return f"{query_file_stem(query)}_{mode}"
+    if mode != MODO_REGEX:
+        return f"{query_file_stem(query)}_{mode}"
+    pattern = forma_regex(query)
+    stem = query_file_stem(pattern)[:REGEX_STEM_MAX]
+    digest = hashlib.sha256(pattern.encode("utf-8")).hexdigest()
+    return f"{stem}_{MODO_REGEX}_{digest[:REGEX_HASH_CHARS]}"
+
+
+def forma_regex(query: str) -> str:
+    """Normaliza a expressão regular do modo ``regex`` como o texto.
+
+    A expressão passa pela NFKC (``normalize_text``, a mesma do texto e da
+    consulta dos outros modos), cuja saída já está em NFC, e perde os espaços
+    das pontas. Não passa para minúsculas, porque isso mudaria classes como
+    ``\\D`` e ``\\W``: a caixa fica com o ``re.IGNORECASE``.
+
+    Args:
+        query: Expressão como veio da linha de comando.
+
+    Returns:
+        A expressão que é compilada e que dá o nome do arquivo.
+    """
+    return normalize_text(query).strip()
+
+
+def _compilar_regex(query: str) -> re.Pattern[str]:
+    """Compila a expressão do modo ``regex`` e recusa a que casa com vazio.
+
+    Args:
+        query: Expressão como veio da linha de comando.
+
+    Returns:
+        A expressão compilada com ``re.IGNORECASE``, para casar por
+        ``fullmatch`` com a forma inteira do token.
+
+    Raises:
+        ConfigError: se a expressão é inválida para o módulo ``re`` ou casa
+            com a cadeia vazia (inclusive a expressão vazia).
+    """
+    try:
+        compiled = re.compile(forma_regex(query), re.IGNORECASE)
+    except re.error as erro:
+        raise ConfigError(MSG_REGEX_INVALIDA.format(erro=erro)) from erro
+    if compiled.fullmatch("") is not None:
+        raise ConfigError(MSG_REGEX_CASA_VAZIO)
+    return compiled
+
+
+def validar_consulta(query: str, mode: str) -> None:
+    """Confere a consulta antes de ler o corpus e de gravar.
+
+    Só o modo ``regex`` tem o que conferir. Os modos ``lemma`` e ``exact``
+    aceitam qualquer consulta.
+
+    Args:
+        query: Consulta como veio da linha de comando.
+        mode: Modo de casamento, um de ``KWIC_MODES``.
+
+    Raises:
+        ConfigError: no modo ``regex``, como em ``_compilar_regex``.
+    """
+    if mode == MODO_REGEX:
+        _compilar_regex(query)
 
 
 @dataclass
@@ -99,6 +193,11 @@ def concordance(
 
     mode='lemma'  -> casa pelo lema (recomendado; agrupa flexões e sinônimos).
     mode='exact'  -> casa a forma exata (minúscula, com acento).
+    mode='regex'  -> a consulta é uma expressão regular do módulo ``re``,
+                     normalizada por ``forma_regex``, com ``re.IGNORECASE``,
+                     casada por ``fullmatch`` com a forma inteira do token,
+                     a mesma que o modo exato compara (com as expressões do
+                     estudo fundidas). Cada forma distinta é casada uma vez.
 
     O texto e a consulta passam pelas expressões do estudo, como na matriz
     (``corpus.text_tokens`` e ``Preprocessor.query_form``). A expressão conta
@@ -116,19 +215,27 @@ def concordance(
 
     Raises:
         ValueError: se o modo não é um de ``KWIC_MODES``.
+        ConfigError: no modo ``regex``, se a expressão é inválida ou casa com
+            a cadeia vazia.
     """
     if mode not in KWIC_MODES:
         raise ValueError(f"modo desconhecido {mode!r}; use um de {KWIC_MODES}")
     pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
-    query_norm = pre.query_form(query)
-    target = pre.lemma(query_norm) if mode == "lemma" else query_norm
+    if mode == MODO_REGEX:
+        casa = _casador_regex(_compilar_regex(query))
+    else:
+        query_norm = pre.query_form(query)
+        target = pre.lemma(query_norm) if mode == "lemma" else query_norm
+
+        def casa(token: str) -> bool:
+            key = pre.lemma(token) if mode == "lemma" else token
+            return key == target
 
     lines: list[KwicLine] = []
     for uci in ucis:
         tokens = text_tokens(uci.text, pre)
         for pos, token in enumerate(tokens):
-            key = pre.lemma(token) if mode == "lemma" else token
-            if key != target:
+            if not casa(token):
                 continue
             left = " ".join(tokens[max(0, pos - window): pos])
             right = " ".join(tokens[pos + 1: pos + 1 + window])
@@ -139,3 +246,26 @@ def concordance(
                 )
             )
     return lines
+
+
+def _casador_regex(compiled: re.Pattern[str]) -> Callable[[str], bool]:
+    """Casa a forma inteira com a expressão, uma vez por forma distinta.
+
+    A memória por forma limita o número de casamentos ao vocabulário do
+    corpus, e não ao número de ocorrências, o que reduz o custo de uma
+    expressão lenta num corpus grande.
+
+    Args:
+        compiled: Expressão compilada por ``_compilar_regex``.
+
+    Returns:
+        Função que diz se o token casa por ``fullmatch``.
+    """
+    memoria: dict[str, bool] = {}
+
+    def casa(token: str) -> bool:
+        if token not in memoria:
+            memoria[token] = compiled.fullmatch(token) is not None
+        return memoria[token]
+
+    return casa
