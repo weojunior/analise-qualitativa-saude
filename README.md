@@ -900,6 +900,16 @@ Uma variável pode faltar em parte do corpus: o documento fora do
 desse documento chega à Parte 3 sem valor na variável. Conta como sem valor o
 campo vazio e o campo só com espaço.
 
+Conta também como sem valor o texto que o `read_csv` do pandas lê como NA por
+padrão: "NA", "N/A", "n/a", "null", "NULL", "None", "nan", "NaN", "#N/A",
+"<NA>" e os demais da lista do pandas. A CHD (`run_chd.py`) já lê o
+`uce_meta.csv` assim e grava esses textos vazios no `chd_classes.csv`. Por
+isso, uma modalidade escrita desse jeito no `metadata.csv`, como "NA" de "não
+se aplica", fica fora das especificidades e da AFC da variável, e o console a
+conta entre as UCEs sem valor. Para manter a modalidade, escreva-a de outro
+jeito no `metadata.csv` (por exemplo `nao_se_aplica`). Mudar essa leitura é
+decisão pendente do Dr. Wilson.
+
 A UCE sem valor fica fora das especificidades e da AFC por variável daquela
 variável, e só delas. Não se cria uma modalidade "sem valor". A tabela forma x
 modalidade soma só as UCEs com valor, e o R recebe essa mesma tabela, de modo
@@ -910,8 +920,11 @@ O `afc_spec_comparison.json` registra em `uces_sem_valor` quantas UCEs
 ficaram fora em cada variável, zero incluído. Quando o número passa de zero, o
 console (e o `logs/afc_especificidades.log` do `run_all`) traz uma linha
 `>>> AVISO` com a contagem, sem valor de variável. A variável em que nenhuma
-UCE tem valor é pulada nas duas análises, com o motivo no json, sem chamar o
-R.
+UCE tem valor é pulada nas duas análises, com o motivo no json e uma linha
+`>>> ... pulada` por análise no console, sem chamar o R. A variável que fica
+com uma modalidade só é pulada nas especificidades (que pedem 2) e na AFC por
+variável (que pede 3), também com o motivo no json. A frase "A variável fica
+só nas especificidades" sai só quando as especificidades rodaram.
 
 Esta é a versão conservadora da regra (RN-04 e RN-05), marcada para revisão do
 Dr. Wilson. Antes dela, no pandas 3, a etapa parava com `TypeError`. No pandas
