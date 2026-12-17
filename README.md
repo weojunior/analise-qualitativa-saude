@@ -23,6 +23,8 @@ entre um motor Python próprio e o código ou pacote R canônico.
 - Opcional, só para os tópicos por embeddings: um segundo ambiente virtual com
   o `requirements_embeddings.lock.txt` e o modelo baixado uma vez. Ver
   "Tópicos por embeddings (Parte 9)".
+- Opcional, só para o caderno Jupyter: o `requirements_notebook.lock.txt`,
+  depois do núcleo. Ver "Caderno passo a passo".
 
 Os comandos abaixo assumem que você está na raiz do repositório e usa o Python do
 ambiente. Defina uma vez por sessão:
@@ -3223,6 +3225,102 @@ Cada etapa e o `run_all.py` gravam um manifesto com o que a rodada usou (ver
 
 Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
 
+## Caderno passo a passo
+
+> Aviso de LGPD: o Jupyter grava as saídas das células dentro do `.ipynb`
+> quando o caderno é salvo. Com corpus real, essas saídas trazem formas do
+> corpus (termos dos tópicos, comunidades da similitude). Antes de usar
+> corpus real, copie o caderno para fora do repositório (para a pasta do
+> estudo, fora do Git) e trabalhe na cópia. O `.gitignore` ignora todo
+> `notebooks/*.ipynb` que não seja o oficial e o `.ipynb_checkpoints/`, e um
+> teste falha se o oficial tiver saída.
+
+O `notebooks/analise_passo_a_passo.ipynb` roda o mesmo estudo do comando
+único, uma etapa por célula, para acompanhar e interpretar cada resultado
+antes de seguir (RN-44). Não há lógica própria no caderno: a lista de passos,
+com os scripts e os argumentos, sai de `run_all.passos_do_estudo`, e cada
+célula chama o `run_step`, a checagem do ambiente e o manifesto da rodada do
+próprio `run_all.py`. Com os mesmos parâmetros, as saídas, os logs e os
+manifestos são os mesmos do `run_all.py`.
+
+| Célula | O que roda |
+| --- | --- |
+| `parametros` | Lê os parâmetros e monta os argumentos pelo parser do `run_all.py`. |
+| `etapa-00-checagem` | Checagem do ambiente (ou o registro de que foi pulada) e a pasta de saída. |
+| `etapa-01-preparacao` a `etapa-10-relatorio` | Preparação, CHD, AFC e especificidades, similitude, LDA, Labbé, emoções, complementares, KWIC e relatório, na ordem do `run_all.py`. |
+| `etapa-11-manifesto` | O `manifesto.json` da rodada e o resumo das etapas. |
+| `opcional-*` | Sentimento, saturação, janela deslizante, explorador, tópicos por embeddings e outras análises do `run_extras.py`, desligadas por padrão. |
+
+A preparação que falha para o caderno, como no `run_all.py`. Etapa que falha
+depois dela fica registrada e as demais seguem. As células opcionais rodam
+só com `RODAR_... = True`, gravam o log em `logs/` e o manifesto na pasta
+delas, e não entram no `manifesto.json` da rodada.
+
+### Parâmetros
+
+Sem nada definido, o caderno roda o exemplo no `corpus_synth`, com as mesmas
+opções do comando do "Atalho", e grava em `output/notebook_exemplo`. Cada
+parâmetro vem de uma variável de ambiente, lida quando o kernel abre:
+
+| Variável | Padrão | Opção do `run_all.py` |
+| --- | --- | --- |
+| `AQS_NB_REPO` | a primeira pasta acima do caderno com o `run_all.py` | (pasta do repositório) |
+| `AQS_NB_CORPUS` | `corpus_synth` | `--corpus` |
+| `AQS_NB_OUT` | `output/notebook_exemplo` | `--out` |
+| `AQS_NB_STOPWORDS` | `config_med/stopwords.txt` (vazia: sem lista) | `--stopwords` |
+| `AQS_NB_N_CLASSES` | `4` | `--n-classes` |
+| `AQS_NB_K` | `4` | `--k` |
+| `AQS_NB_TOP` | `80` | `--top` |
+| `AQS_NB_KWIC` | `comida,enjoo` | `--kwic` |
+| `AQS_NB_SEM_CHECAGEM` | desligada (`1` liga) | `--sem-checagem` |
+| `AQS_NB_OPCOES` | nenhuma | outras opções, como na linha de comando |
+
+O dicionário vem de `LABIIALEX_DICT`, como no `run_all.py`. Na cópia fora do
+repositório, defina `AQS_NB_REPO` ou edite os padrões da célula
+`parametros`. Caminhos relativos valem a partir da pasta do caderno.
+
+### Instalação e uso
+
+Depois do núcleo, no mesmo ambiente virtual:
+
+```
+./.venv/bin/pip install --require-hashes --only-binary :all: --no-deps \
+    -r requirements_notebook.lock.txt
+```
+
+O lock fixa 34 pacotes com o SHA-256 das rodas para Linux x86_64 e macOS
+arm64 em Python 3.12. A roda do `debugpy` no macOS pede o macOS 15 ou
+superior. Em outra plataforma, use o `requirements_notebook.txt`, que fixa
+só os 3 pacotes diretos (nbclient 0.11.0, nbformat 5.11.1 e ipykernel
+7.4.0). O VS Code abre o caderno só com o `ipykernel`. Para abrir no
+navegador, instale também o JupyterLab, que fica fora do lock.
+
+Ressalva de segurança: o `ipykernel` 7.4.0 depende do `nest-asyncio2`
+1.7.4, continuação do `nest-asyncio` mantida numa conta pessoal
+(`Chaoses-Ib/nest-asyncio2`), projeto de novembro de 2025, sem atestado de
+publicação no PyPI. O hash do lock fixa o arquivo conferido em 17/12/2026.
+Nenhuma das dependências tinha aviso conhecido no OSV nessa data.
+
+Para rodar o caderno inteiro sem abrir o Jupyter, como o teste faz:
+
+```
+AQS_NB_SEM_CHECAGEM=1 $PY -c "import nbformat; from nbclient import NotebookClient; \
+nb = nbformat.read('notebooks/analise_passo_a_passo.ipynb', as_version=4); \
+NotebookClient(nb, resources={'metadata': {'path': 'notebooks'}}).execute()"
+```
+
+### Conferência
+
+Não há método novo. A conferência (RNF-03) é a igualdade com o `run_all.py`:
+o `tests/test_notebook.py` roda o caderno inteiro com o `nbclient` no
+`corpus_synth` e um `run_all.py` com as mesmas opções em outra pasta, e
+compara o SHA-256 de cada arquivo de saída, com o caminho da pasta, a `data`,
+o `commit` e a hora da checagem normalizados. O mesmo arquivo confere, sem
+Jupyter, a estrutura do caderno: sem saídas, `execution_count` nulo, ids de
+célula fixos, metadado só com `kernelspec` e `language_info`, sem travessão,
+sem caminho absoluto e as células cobrindo os passos do `run_all.py` na
+ordem.
+
 ## Manifesto da rodada
 
 Cada etapa grava um manifesto em JSON na pasta da sua saída, e o `run_all.py`
@@ -3423,7 +3521,10 @@ em `labiialex_pipeline/preflight.py`.
 Dois workflows do GitHub Actions servem para mudanças no código:
 
 - `.github/workflows/testes.yml` roda a suíte em Python 3.12 a cada push na
-  `main` e em cada PR.
+  `main` e em cada PR. Num segundo job, instala o
+  `requirements_notebook.lock.txt` e executa o caderno passo a passo pelo
+  `tests/test_notebook.py`, com o mini dicionário de `tests/fixtures/lema`
+  e `--sem-checagem`.
 - `.github/workflows/referencia-r.yml` refaz as mesmas saídas do R pelo
   `tests/test_r_reference.py` e roda os scripts de `r/` que regeneram um
   fixture a partir de entradas congeladas, pelo `tests/test_r_fixtures.py`
@@ -3448,6 +3549,12 @@ precisa também do `igraph`, do `proxy`, do `quanteda` e do
 `quanteda.textstats` do R, e lista no cabeçalho os scripts
 que ficam fora e o motivo. O CHD.R do IRaMuTeQ fica fora do CI, porque os
 Rscripts não são redistribuídos.
+
+O teste de execução do `tests/test_notebook.py` (marca `notebook`) fica
+pulado sem o `nbclient`, o `nbformat` ou o `ipykernel`, e falha com
+`AQS_EXIGIR_NOTEBOOK=1`, que o job do caderno define. Usa o dicionário de
+`LABIIALEX_DICT` quando a variável existe e o mini dicionário sintético
+quando não. Para pular só ele: `python3 -m pytest -m "not notebook"`.
 
 O `tests/test_embeddings_modelo_real.py` usa o modelo dos tópicos por
 embeddings e fica pulado sem a variável `AQS_MODELO_EMBEDDINGS`. Os demais

@@ -260,5 +260,12 @@ com escape. O código não é copiado: o SVG, o CSS e o JS são próprios, sem a
 biblioteca vis-network que o 1.20.1 embute, sem a janela do pywebview e sem
 os textos das unidades, e as posições vêm do GEXF da similitude.
 
+Caderno passo a passo
+O notebooks/analise_passo_a_passo.ipynb é próprio deste projeto: o labiia_lex
+1.20.1 e o IRaMuTeQ 0.8 alpha 7 não têm caderno Jupyter. As bibliotecas
+nbclient, nbformat e ipykernel (Projeto Jupyter e IPython, BSD-3-Clause) e as
+dependências do requirements_notebook.lock.txt (licenças BSD, MIT,
+Apache-2.0 e ISC) são instaladas pelo usuário e não são redistribuídas aqui.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.
