@@ -313,23 +313,28 @@ def _ler_classes_da_chd(caminho: Path) -> dict[str, int] | None:
         A ``classe_py`` de cada ``uce_id`` (em NFC), ou None sem o arquivo.
 
     Raises:
-        EmbeddingError: o arquivo existe e falta coluna, ou a classe não é
-            inteiro.
+        EmbeddingError: o arquivo existe e não é UTF-8 legível, falta
+            coluna, ou a classe não é inteiro.
     """
     if not caminho.is_file():
         return None
-    with caminho.open(encoding="utf-8", newline="") as arquivo:
-        leitor = csv.DictReader(arquivo, delimiter=SEPARADOR)
-        faltam = [c for c in (COLUNA_ID, COLUNA_CLASSE)
-                  if c not in (leitor.fieldnames or [])]
-        if faltam:
-            raise EmbeddingError(f"falta a coluna {', '.join(faltam)} em {caminho}")
-        try:
-            return {unicodedata.normalize(FORMA_NORMAL, linha[COLUNA_ID]):
-                    int(linha[COLUNA_CLASSE]) for linha in leitor}
-        except (TypeError, ValueError) as erro:
-            raise EmbeddingError(
-                f"{caminho} tem classe que não é número inteiro") from erro
+    try:
+        with caminho.open(encoding="utf-8", newline="") as arquivo:
+            leitor = csv.DictReader(arquivo, delimiter=SEPARADOR)
+            faltam = [c for c in (COLUNA_ID, COLUNA_CLASSE)
+                      if c not in (leitor.fieldnames or [])]
+            if faltam:
+                raise EmbeddingError(
+                    f"falta a coluna {', '.join(faltam)} em {caminho}")
+            linhas = [(linha[COLUNA_ID], linha[COLUNA_CLASSE]) for linha in leitor]
+    except (UnicodeDecodeError, csv.Error) as erro:
+        raise EmbeddingError(f"{caminho} não é um CSV UTF-8 legível") from erro
+    try:
+        return {unicodedata.normalize(FORMA_NORMAL, uce): int(classe)
+                for uce, classe in linhas}
+    except (TypeError, ValueError) as erro:
+        raise EmbeddingError(
+            f"{caminho} tem classe que não é número inteiro") from erro
 
 
 def _conferir_saidas(out_dir: Path) -> None:

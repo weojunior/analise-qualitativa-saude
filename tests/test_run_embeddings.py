@@ -550,6 +550,24 @@ def test_sem_dtm_para_sem_criar_a_pasta(
     assert "dtm.csv" in erro
 
 
+def test_chd_classes_fora_do_utf8_para(
+    preparada: Path, falso: CodificadorFalso, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], chamadas: list[tuple[Path, int]],
+) -> None:
+    """RNF-08 O chd_classes.csv em Latin-1 para com ERRO e código 2."""
+    # Arrange
+    (preparada / "chd" / "chd_classes.csv").write_bytes(
+        "uce_id;classe_py\nação;1\n".encode("latin-1"))
+
+    # Act
+    erro = _rodar_com_erro(rodar, capsys, preparada, "--k", "3")
+
+    # Assert
+    assert "chd_classes.csv" in erro
+    assert "UTF-8" in erro
+    assert chamadas == []
+
+
 def test_pasta_preparada_inexistente_para(
     tmp_path: Path, falso: CodificadorFalso, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
