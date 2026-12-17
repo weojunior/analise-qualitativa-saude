@@ -250,5 +250,15 @@ a janela única da unidade menor que a janela, a cauda contada e avisada, o
 par inicio e fim no lugar do centro e o formato das saídas são próprios, e a
 suavização do diálogo do 1.20.1 fica fora.
 
+Explorador interativo em HTML
+O run_explorador.py, o labiialex_pipeline/explorador.py e o
+labiialex_pipeline/explorador_modelo.html reescrevem a ideia do explorador
+interativo de src/interactive_explorer.py e src/analysis/interactive_explorer.py
+do labiia_lex 1.20.1 (Prof. Rafael Cardoso Sampaio e equipe, GNU GPL v3): um
+HTML independente com a rede, as classes e os tópicos e os dados embutidos
+com escape. O código não é copiado: o SVG, o CSS e o JS são próprios, sem a
+biblioteca vis-network que o 1.20.1 embute, sem a janela do pywebview e sem
+os textos das unidades, e as posições vêm do GEXF da similitude.
+
 Este projeto não redistribui os dicionários do IRaMuTeQ nem dados de pesquisa.
 As transcrições e os corpora reais dos estudos não fazem parte deste repositório.
