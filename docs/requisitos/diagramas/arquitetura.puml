@@ -52,6 +52,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [labbe.py\nRN-09] as labbepy
   [preflight.py e doctor.py\nRNF-05] as preflight
   [manifesto.py\nRNF-06, RNF-07] as manif
+  [pseudonimos.py\nRN-45\ncódigo no lugar do nome de arquivo] as pseudo
   [emotions.py\nRN-12\nvariantes_acordo1990.csv] as emo
   [sentiment.py\nRN-14] as senti
   [kwic.py e extras.py\nRN-15, RN-17, RN-37, RN-39] as consultas
@@ -114,6 +115,7 @@ prep --> corp
 prep --> demais
 prep --> auditoria
 auditoria --> corp
+corp --> pseudo
 chd --> reinert
 chd --> rotulos
 chd --> perfiloficial
@@ -203,6 +205,7 @@ simi --> manif
 labbe --> manif
 lda --> manif
 outras --> manif
+manif --> pseudo
 sat --> manif
 emb --> manif
 jan --> manif

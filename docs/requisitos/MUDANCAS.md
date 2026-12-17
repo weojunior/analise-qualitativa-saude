@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.37, 2026-12-17
+Origem: pedido do Dr. Wilson de 17/12/2026, depois da v1.0.0: pseudonimização dos nomes de arquivo do corpus. Brief extra de pseudonimização, decisões 1 a 4 e adendo do orquestrador.
+Criados: RN-45 (`--pseudonimizar` e `--chave`, código no lugar do nome de arquivo). Alterados: RNF-08 (erros da `--chave`), RN-44 (a célula de parâmetros do caderno ganha a opção e confere a chave). Substituídos: nenhum.
+Impacto: nenhum. A opção vem desligada, e sem ela as saídas do `corpus_synth` ficam iguais às da base `2db4ac3` (manifestos inclusive, fora `data` e `commit`). Com ela, os números das análises não mudam, só os rótulos dos documentos. O `errors.py` ganha o `PseudonimizacaoError`, o `readers.py` ganha o `read_spreadsheet_with_ids`, e o diagrama de arquitetura ganha o `pseudonimos.py`. O RN-10, de compliance, fica sem alteração até a aprovação nominal do Dr. Wilson.
+
 ## v1.36, 2026-12-17
 Origem: especificação 1.0.0, seção 4, Bloco 6: caderno Jupyter passo a passo, pedido do Dr. Wilson de 15/12/2026. Brief B6-4, decisões D1 a D8.
 Criados: RN-44 (caderno `notebooks/analise_passo_a_passo.ipynb` com os passos do `run_all.py`). Alterados: nenhum. Substituídos: nenhum.
