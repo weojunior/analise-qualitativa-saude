@@ -456,6 +456,25 @@ def test_kwic_file_name_of_regex_with_surrogate_raises_config_error() -> None:
 
 
 @pytest.mark.parametrize(
+    ("pattern", "expected"),
+    [("sa．de", ["saúde"]), ("ﬁlho", ["filho"])],
+    ids=["ponto-de-largura-total", "ligadura"],
+)
+def test_concordance_regex_is_normalized_by_nfkc(
+    ucis_regex: list[Uci], processor_expressao: Preprocessor, pattern: str,
+    expected: list[str],
+) -> None:
+    """RN-37 A expressão passa pela NFKC, como o texto, e não só pela NFC."""
+    # Act
+    lines = concordance(ucis_regex, processor_expressao, pattern, mode="regex")
+
+    # Assert
+    assert _keywords(lines) == expected
+    assert kwic_file_name(pattern, "regex") == kwic_file_name(
+        unicodedata.normalize("NFKC", pattern), "regex")
+
+
+@pytest.mark.parametrize(
     "pattern", ["", "   ", ".*", "a*", "saúde|", "(?:)", "x?", "^$"],
     ids=["vazia", "so-espacos", "ponto-estrela", "estrela", "alternativa-vazia",
          "grupo-vazio", "opcional", "ancoras-sozinhas"],

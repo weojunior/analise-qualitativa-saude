@@ -407,6 +407,8 @@ def test_main_regex_console_has_counts_forms_and_path_but_no_context(
     assert "  comidas: 1" in console
     assert str(_regex_csv(out)) in console
     assert ">>> AVISO" in console and "texto do corpus" in console
+    assert run_kwic.AVISO_FORMAS in console
+    assert "nome próprio" in run_kwic.AVISO_FORMAS
     for palavra in ("zzesquerda", "zzdireita", "zzantes", "zzdepois", "zzoutra",
                     "zzfim", "chegou", "frias", "[ comida ]", "..."):
         assert palavra not in console
