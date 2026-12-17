@@ -33,9 +33,14 @@ RSCRIPT = "/usr/local/bin/Rscript"
 SUBPROCESS_TIMEOUT_S = 120
 #: Scripts R que só regeneram fixture e nenhuma etapa do pipeline roda. O
 #: pacote que o dos índices carrega (proxy) não é dependência do run_all.py. O
-#: do edge betweenness carrega só o igraph, que a similitude já usa.
+#: do edge betweenness carrega só o igraph, que a similitude já usa. O do
+#: keyness carrega o quanteda e o quanteda.textstats, que o pipeline não chama
+#: (o keyness é reescrito em Python e conferido contra o fixture). O do PPMI
+#: carrega o quanteda só para a coocorrência por documento (``fcm``).
 FIXTURE_ONLY_R_SCRIPTS = frozenset({"simi_indices_reference.R",
-                                    "simi_edge_betweenness_reference.R"})
+                                    "simi_edge_betweenness_reference.R",
+                                    "keyness_reference.R",
+                                    "ppmi_reference.R"})
 
 
 def _all_r_packages(version: str | None = "1.0") -> dict[str, str | None]:
@@ -632,6 +637,10 @@ def test_check_output_inside_repo_without_ignore_cites_files_with_corpus_text(
     # Assert
     assert "chd/typical_segments.csv" in falha.message
     assert "extras/corpus_colorido.html" in falha.message
+    assert "extras/resumo_classes.csv" in falha.message
+    assert "extras/mapa_topicos_frases.csv" in falha.message
+    assert "extras/wordtree_*" in falha.message
+    assert "kwic/kwic_*.csv" in falha.message
 
 
 def test_check_output_existing_folder_with_content_warns(tmp_path: Path) -> None:

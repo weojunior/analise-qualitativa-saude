@@ -19,6 +19,7 @@ import argparse
 import base64
 import html
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -54,7 +55,10 @@ from labiialex_pipeline.preflight import (  # noqa: E402
     describe_record,
     record_is_clean,
 )
-from labiialex_pipeline.kwic import KWIC_FILE_PREFIX  # noqa: E402
+from labiialex_pipeline.errors import ConfigError  # noqa: E402
+from labiialex_pipeline.kwic import (  # noqa: E402
+    KWIC_FILE_PREFIX, MODO_REGEX, forma_regex, kwic_variant,
+)
 from labiialex_pipeline.similitude import (  # noqa: E402
     COMMUNITY_ALGORITHM,
     EDGE_BETWEENNESS_ALGORITHM,
@@ -134,6 +138,12 @@ AUDIT_NOTE = ("Tokens fora da matriz por motivo, na ordem dos filtros: cada toke
               "fora do dicionário, que só têm contagem.")
 #: O que o modo do KWIC acrescenta ao título da seção (o lema é o padrão).
 KWIC_MODE_LABELS = {"lemma": "", "exact": " (forma exata)"}
+#: Nome do CSV do modo regex do KWIC: ``kwic_<stem>_regex_<hash>``.
+KWIC_REGEX_STEM = re.compile(rf"_{MODO_REGEX}_([0-9a-f]{{8}})$")
+#: Título da seção do modo regex, com a expressão ou, sem o manifesto, o stem
+#: e o hash do nome do arquivo.
+KWIC_REGEX_LABEL = "{consulta} (expressão regular)"
+KWIC_REGEX_LABEL_SEM_MANIFESTO = "{stem} (expressão regular {hash})"
 
 
 def _read_json(path: Path):
@@ -698,7 +708,7 @@ def build_report(out_dir: Path) -> Path:
         if kfiles:
             parts.append("<h2>9. Concordâncias (KWIC)</h2>")
             for kf in kfiles:
-                parts.append(f"<h3>{_kwic_title(kf.stem)}</h3>")
+                parts.append(f"<h3>{_kwic_title(kf.stem, kwic)}</h3>")
                 parts.append(_table(kf, maxrows=20, empty_msg=EMPTY_KWIC_MSG))
 
     parts.append("<p class='muted'>Gerado pelo pipeline análise-qualitativa-saúde. "
@@ -710,25 +720,68 @@ def build_report(out_dir: Path) -> Path:
     return report
 
 
-def _kwic_title(stem: str) -> str:
+def _kwic_title(stem: str, pasta: Path | None = None) -> str:
     """Título da seção de um CSV do KWIC, tirado do nome do arquivo.
 
     O nome é ``kwic_<consulta>_<modo>.csv``. O modo lema, o padrão, sai do
     título, e o modo exato vira "(forma exata)", para as duas concordâncias da
     mesma consulta não terem o mesmo título. Nome sem modo, de versão anterior,
-    dá só a consulta.
+    dá só a consulta. O modo regex (``kwic_<stem>_regex_<hash>.csv``) tem o
+    título feito da expressão, lida do manifesto do mesmo nome, ou do stem e
+    do hash quando o manifesto falta ou é de outra expressão.
 
     Args:
         stem: nome do arquivo sem a extensão.
+        pasta: pasta ``kwic`` onde está o manifesto do modo regex.
 
     Returns:
-        O título da seção.
+        O título da seção, com o HTML escapado.
     """
     query = stem.removeprefix(KWIC_FILE_PREFIX)
+    regex = KWIC_REGEX_STEM.search(query)
+    if regex is not None:
+        return _kwic_regex_title(query, regex.group(1), pasta)
     for mode, label in KWIC_MODE_LABELS.items():
         if query.endswith(f"_{mode}"):
             return f"{query.removesuffix(f'_{mode}')}{label}"
     return query
+
+
+def _kwic_regex_title(variante: str, digest: str, pasta: Path | None) -> str:
+    """Título da seção de um CSV do modo regex do KWIC.
+
+    Args:
+        variante: nome do arquivo sem o prefixo e a extensão.
+        digest: hash do nome do arquivo.
+        pasta: pasta ``kwic``, ou None para não ler o manifesto.
+
+    Returns:
+        A expressão do manifesto, escapada, quando ela dá a mesma variante, e
+        senão o stem e o hash.
+    """
+    if pasta is not None:
+        dados = manifesto.ler_json(pasta / manifesto.nome_manifesto("kwic", variante))
+        parametros = (dados or {}).get("parametros")
+        consulta = parametros.get("query") if isinstance(parametros, dict) else None
+        if isinstance(consulta, str) and _variante_regex(consulta) == variante:
+            return KWIC_REGEX_LABEL.format(consulta=html.escape(forma_regex(consulta)))
+    stem = variante.removesuffix(f"_{MODO_REGEX}_{digest}")
+    return KWIC_REGEX_LABEL_SEM_MANIFESTO.format(stem=html.escape(stem), hash=digest)
+
+
+def _variante_regex(consulta: str) -> str | None:
+    """Variante do nome do arquivo da expressão, ou None se ela não serve.
+
+    Args:
+        consulta: expressão lida do manifesto.
+
+    Returns:
+        A variante, ou None quando a expressão tem caractere fora do UTF-8.
+    """
+    try:
+        return kwic_variant(consulta, MODO_REGEX)
+    except ConfigError:
+        return None
 
 
 def main() -> int:
