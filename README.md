@@ -350,6 +350,9 @@ Na CHD (`run_chd.py`):
   saiu da classificação.
 - Grava `rotulos_classes.csv`, com um rótulo sugerido para cada classe pelas
   formas de maior qui-quadrado (ver "Rótulo sugerido das classes (Parte 2)").
+- Grava `perfil_oficial.csv`, com o perfil e o antiperfil de cada classe como o
+  IRaMuTeQ 0.8a7 os calcula, com corte 2 (ver "Perfil oficial das classes
+  (Parte 2)").
 - Gera `typical_segments.csv` (trechos reais mais representativos de cada classe) e
   **avisos** (classes pequenas, qui-quadrado com célula esperada <5, classe que não
   pôde ser dividida, UCEs que saíram da classificação).
@@ -762,6 +765,54 @@ dendrograma, os segmentos típicos e o Jaccard da saturação usam só as de sin
 `+`. O aviso de χ² frágil, que sai no console, no `comparison.json` e no
 `report.html`, conta as formas de sinal `+` e `-` presentes na classe, e
 deixa fora as de `n_classe` 0.
+
+## Perfil oficial das classes (Parte 2)
+
+O `run_chd.py` grava `chd/perfil_oficial.csv`, igual ao `new.build.prof` do
+`Rscripts/chdfunct.R` do IRaMuTeQ 0.8a7 com `lim = 2`, depois do filtro do
+`make_and_write_profile` do `corpus.py`. O cálculo fica em
+`labiialex_pipeline/perfil_oficial.py`:
+
+1. A população são as UCEs classificadas (classe diferente de 0). Para cada
+   forma e classe, conta as UCEs da classe com a forma (`n_classe`) e, somando
+   as classes, as UCEs classificadas com a forma (`n_total`).
+2. Só entra a forma com `n_total` de pelo menos 3. O filtro vem antes da conta.
+3. O qui-quadrado soma os quatro termos de Pearson da tabela 2x2, sem Yates. A
+   conta 0/0 (forma em todas as UCEs classificadas) dá qui-quadrado 0. O sinal
+   é `+` só quando `n_classe` passa da contagem esperada.
+4. Perfil: qui-quadrado assinado acima de 2. Antiperfil: abaixo de -2, inclusive
+   a forma ausente da classe, com `n_classe` 0.
+5. O perfil vai por qui-quadrado decrescente e o antiperfil por qui-quadrado
+   crescente, os dois sobre o valor já arredondado em 3 casas. No empate, vale
+   a ordem das formas ativas do IRaMuTeQ: frequência de ocorrência decrescente
+   (coluna `frequencia` do `forms.csv` da Parte 1) e, no empate dela, a forma
+   em ordem decrescente de ponto de código.
+
+O arquivo usa `;`, ponto decimal e UTF-8, com as colunas
+`classe;tipo;n_classe;n_total;percentual;qui2;forma;p_valor`. O `tipo` é
+`perfil` ou `antiperfil`. As classes vêm em ordem crescente e, em cada uma, as
+linhas de perfil antes das de antiperfil. O `percentual` é `n_classe / n_total
+x 100` arredondado em 2 casas, o `qui2` é assinado e arredondado em 3 casas, os
+dois pelo algoritmo do `round` do R 4.x e gravados como o R os escreve
+(`74.07`, `100`, `-28.06`). O `round` do Python daria outro valor quando o
+número fica a menos de um ulp da meia unidade (o qui2 `4.7774999999999999`
+sai 4,778 no R e sairia 4,777 no Python). O `p_valor` é o
+do qui-quadrado com 1 grau de liberdade, sem arredondar, e acompanha o
+`pchisq` do R até o menor subnormal (qui2 perto de 1482), onde o `chi2.sf`
+do scipy sozinho zeraria a partir de cerca de 1425. Sem divisão da CHD, o
+arquivo sai só com o cabeçalho. Sem o `forms.csv` na pasta da Parte 1, o
+empate usa o número de UCEs com a forma, e o console avisa. Forma da matriz
+sem frequência no `forms.csv`, `forms.csv` ilegível, sem as colunas `forme` e
+`frequencia` ou com frequência que não é inteira param a etapa com
+"ERRO: ...", sem traceback.
+
+Os valores são iguais aos do R, com tolerância de 1e-10 no qui-quadrado e no
+percentual sem arredondar e no p-valor (relativa), e iguais sem tolerância nas
+colunas arredondadas, na ordem das linhas e no conjunto de formas, em três
+fixtures (`tests/fixtures/chd_perfil_oficial`, R 4.4.3), um deles com um
+empate que só o `round` do R produz. O
+`characteristic_terms.csv`, com corte 3,84, o rótulo e o `report.html` não
+mudam.
 
 ## Índices de associação da similitude (Parte 4)
 
@@ -2962,6 +3013,10 @@ também um `*comparison.json`, que registra a concordância Python x R quando o
   `new.build.prof` do IRaMuTeQ 0.8a7, com tolerância de 1e-10, em todas as
   formas acima de 3,84, inclusive as do antiperfil ausentes da classe
   (`tests/fixtures/chd_perfil`).
+- Perfil oficial das classes (`chd/perfil_oficial.csv`, corte 2): linhas, ordem,
+  colunas arredondadas e conjunto de formas iguais aos do `new.build.prof` do
+  IRaMuTeQ 0.8a7, e qui-quadrado, percentual e p-valor sem arredondar a 1e-10,
+  em 569 linhas de três fixtures (`tests/fixtures/chd_perfil_oficial`).
 - AFC: % de inércia idêntico ao pacote `ca` (0,0 pp de diferença).
 - Especificidades: correlação Python x `textometry` = 1,0; sinal = 1,0.
 - Similitude: árvore máxima com peso total idêntico ao `igraph`.

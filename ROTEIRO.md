@@ -499,6 +499,8 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   `chd/rotulos_classes.csv` sugere um rótulo por classe com as 3 formas de
   maior qui-quadrado, sem marcadores nem números. É sugestão automática: leia
   as palavras e os segmentos típicos e dê à classe o nome que eles sustentam.
+  `chd/perfil_oficial.csv` traz o perfil e o antiperfil como o IRaMuTeQ 0.8a7
+  os mostra (corte 2, com percentual e p-valor), para conferir com o oficial.
 - AFC: `afc_spec/afc_plane.png` (oposições entre classes e palavras).
 - Especificidades: `afc_spec/specificities_<variavel>.csv` (o que distingue cada
   grupo ou modalidade).
