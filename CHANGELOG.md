@@ -6,7 +6,7 @@ Todas as mudanças da versão estão neste arquivo. O formato segue o Keep a Cha
 
 ### Acrescentado
 
-- Pseudonimização dos nomes de arquivo (RN-45, pedido do Dr. Wilson de 17/12/2026): `--pseudonimizar` e `--chave CAMINHO` no `run_prepare.py`, no `run_all.py` e no caderno (`AQS_NB_PSEUDONIMIZAR` e `AQS_NB_CHAVE`). Com a opção, cada documento vira `E01`, `E02`... pela ordem natural do nome, membro de .zip vira `<código>_01` e linha de planilha vira `<código>_lin0001` em todas as saídas, inclusive nos manifestos e no `prepared.json`. A tabela de reidentificação vai para a chave, recusada dentro da saída, do corpus ou de repositório Git. A opção não muda o texto do corpus. Sem ela, as saídas ficam com os mesmos bytes, e com ela os números das análises não mudam.
+- Pseudonimização dos nomes de arquivo (RN-45, pedido do Dr. Wilson de 17/12/2026): `--pseudonimizar` e `--chave CAMINHO` no `run_prepare.py`, no `run_all.py` e no caderno (`AQS_NB_PSEUDONIMIZAR` e `AQS_NB_CHAVE`). Com a opção, cada documento vira `E01`, `E02`... pela ordem natural do nome, membro de .zip vira `<código>_01` e linha de planilha vira `<código>_lin0001` em todas as saídas, inclusive nos manifestos e no `prepared.json`. A tabela de reidentificação vai para a chave, recusada dentro da saída, do corpus ou de repositório Git. Se o corpus ganha, perde ou troca arquivos depois da preparação, as etapas que releem o corpus param com ERRO e pedem nova preparação, porque os códigos mudariam. A opção não muda o texto do corpus. Sem ela, as saídas ficam com os mesmos bytes, e com ela os números das análises não mudam.
 
 ## [1.0.0] - 2026-12-17
 
