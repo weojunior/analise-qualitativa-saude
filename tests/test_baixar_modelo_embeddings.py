@@ -152,6 +152,25 @@ class _RespostaQueCai(io.BytesIO):
         raise http.client.IncompleteRead(b"meio")
 
 
+class _RespostaSemFim:
+    """Resposta que nunca termina e conta os bytes entregues."""
+
+    def __init__(self) -> None:
+        self.entregues = 0
+
+    def __enter__(self) -> _RespostaSemFim:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def read(self, tamanho: int) -> bytes:
+        self.entregues += tamanho
+        if self.entregues > 50 * tamanho:
+            raise AssertionError("o download não parou no tamanho esperado")
+        return b"x" * tamanho
+
+
 def test_baixar_arquivo_com_conexao_cortada_para_sem_deixar_parcial(
     tmp_path: Path,
 ) -> None:
@@ -183,6 +202,21 @@ def test_baixar_arquivo_que_nao_renomeia_para_sem_deixar_parcial(
         baixar.baixar_arquivo(arquivo, tmp_path,
                               _abridor({"1_Pooling/config.json": CONFIG}, []))
     assert list(tmp_path.rglob("*")) == []
+
+
+def test_baixar_arquivo_para_de_ler_quando_passa_do_tamanho_esperado(
+    tmp_path: Path,
+) -> None:
+    """RIA-01 O download não lê além do tamanho fixo do arquivo."""
+    # Arrange
+    arquivo = _arquivo("config.json", CONFIG)
+    resposta = _RespostaSemFim()
+
+    # Act / Assert
+    with pytest.raises(EmbeddingError, match="apagado"):
+        baixar.baixar_arquivo(arquivo, tmp_path, lambda url, timeout: resposta)
+    assert resposta.entregues <= len(CONFIG) + modelo_embeddings.PEDACO_DE_LEITURA
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_main_com_conexao_cortada_sai_com_codigo_2(

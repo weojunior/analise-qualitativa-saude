@@ -91,7 +91,8 @@ def baixar_arquivo(
 
     Raises:
         EmbeddingError: erro de rede ou de disco, ou o arquivo baixado tem
-            tamanho ou SHA-256 diferente do esperado. O arquivo parcial é
+            tamanho ou SHA-256 diferente do esperado. A leitura para assim
+            que passa do tamanho esperado. O arquivo parcial é
             apagado, e a mensagem diz isso.
     """
     final = destino / arquivo.caminho
@@ -109,6 +110,8 @@ def baixar_arquivo(
             for pedaco in iter(lambda: resposta.read(PEDACO_DE_LEITURA), b""):
                 resumo.update(pedaco)
                 tamanho += len(pedaco)
+                if tamanho > arquivo.tamanho:
+                    break
                 saida.write(pedaco)
     except (urllib.error.URLError, http.client.HTTPException, OSError) as erro:
         _apagar(parcial, final.parent, destino)
