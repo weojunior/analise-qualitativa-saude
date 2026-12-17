@@ -20,6 +20,10 @@ Mudanças decididas pelo Dr. Wilson em 17/12/2026, depois da v1.0.0. Os números
   - Corpus do estudo (7 grupos, 21 pares): sem `config_med`, as 21 distâncias mudam de +0,0033 a +0,0264, e o par mais próximo não muda (0,3293 para 0,3380). Com `config_med`, mudam de -0,0099 a +0,0285, e o par mais próximo também não muda (0,4231 para 0,4298).
   - O estudo7 publicado do nutriqual-peds no Zenodo foi calculado pela versão anterior, com a soma da `dtm.csv` binária. Com ocorrências, as 21 distâncias do estudo7 mudariam de -0,0085 a +0,0302, e o par mais próximo passaria de 4-7 para 2-4.
 
+### Alterado sem mudar números
+
+- `CITATION.cff` com a afiliação do autor e as referências de Camargo e Justo (2013) e Reinert (1990), com DOI.
+
 ## [1.0.0] - 2026-12-17
 
 Primeira versão numerada. Reúne os Blocos 0 a 6 da especificação (`docs/SPEC_v1.0.0.md`) e os PRs fora de bloco #70, #71, #73, #74 e #78. A seção "Mudanças de resultado" lista o que altera números ou arquivos que já existiam. A seção "Acrescentado" lista o que é novo e não altera nenhuma saída existente. Os números citados são do `corpus_synth` e do corpus do estudo da CSP, e nenhum texto de corpus consta neste arquivo.

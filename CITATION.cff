@@ -10,6 +10,11 @@ authors:
   - given-names: Wilson Elias
     family-names: de Oliveira Junior
     orcid: https://orcid.org/0000-0001-9812-6282
+    affiliation: >-
+      "Innovation in Healthcare" Post-graduation Program, Barretos Cancer
+      Hospital, Fundação Pio XII, São Paulo, Brazil; Department of Pediatric
+      Surgery, Children's Cancer Hospital, Barretos Cancer Hospital, Fundação
+      Pio XII, São Paulo, Brazil
 license: GPL-3.0
 version: 1.0.0
 date-released: 2026-12-17
@@ -34,3 +39,34 @@ references:
       - given-names: Pierre
         family-names: Ratinaud
     license: GPL-2.0
+  - type: article
+    authors:
+      - given-names: Brígido V.
+        family-names: Camargo
+      - given-names: Ana M.
+        family-names: Justo
+    title: 'IRAMUTEQ: Um software gratuito para análise de dados textuais'
+    journal: Temas em Psicologia
+    volume: 21
+    issue: 2
+    start: 513
+    end: 518
+    year: 2013
+    doi: 10.9788/tp2013.2-16
+    issn: 2175-3652
+  - type: article
+    authors:
+      - given-names: Max
+        family-names: Reinert
+    title: >-
+      Alceste une méthodologie d'analyse des données textuelles et une
+      application: Aurelia De Gerard De Nerval
+    journal: Bulletin de Méthodologie Sociologique
+    volume: 26
+    issue: 1
+    start: 24
+    end: 54
+    year: 1990
+    month: 3
+    doi: 10.1177/075910639002600103
+    issn: 0759-1063
