@@ -1097,13 +1097,14 @@ O corte ordena as formas pelo número de UCEs, do maior para o menor. No empate
 de frequência, decide a forma em NFC comparada por ponto de código, a mesma
 regra do mapa de calor do `run_extras.py`. A comparação não usa locale: `ácido`
 vem depois de `zinco`, e `acido` vem antes de `ácido`. Uma forma gravada em NFD
-é comparada depois da NFC. Se duas colunas tiverem a mesma forma depois da NFC,
-fica a coluna anterior. Entram as N primeiras, e a rede segue a ordem das
-colunas da DTM, como antes.
+passa à NFC antes da comparação. A normalização é NFC e não NFKC, então a
+ligadura `ﬁ` continua uma letra só. Se duas colunas tiverem a mesma forma
+depois da NFC, fica a coluna anterior. Entram as N primeiras, e a rede segue a
+ordem das colunas da DTM, como antes.
 
-Até a v1.0.0 o corte usava o `argsort` padrão do numpy, invertido, que não é
-estável. Fora do empate o resultado era o mesmo de agora. No empate na
-fronteira do corte, a forma que entrava não seguia regra fixa e podia mudar com
+Antes da v1.38 do catálogo de requisitos, o corte usava o `argsort` padrão do
+numpy, invertido, que não é estável. Fora do empate o resultado era o mesmo de
+agora. No empate na fronteira do corte, a forma que entrava não seguia regra fixa e podia mudar com
 o tamanho do vetor, com a versão do numpy e com o processador. A regra nova foi
 decidida pelo Dr. Wilson em 17/12/2026 e muda as formas do `--top` quando há
 empate no corte. O efeito no corpus do estudo está em
