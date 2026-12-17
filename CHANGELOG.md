@@ -4,6 +4,18 @@ Todas as mudanças da versão estão neste arquivo. O formato segue o Keep a Cha
 
 ## [Não lançado]
 
+Mudanças decididas pelo Dr. Wilson em 17/12/2026, depois da v1.0.0. Os números citados são do `corpus_synth` e do corpus do estudo da CSP, e nenhum texto de corpus consta neste arquivo.
+
+### Mudanças de resultado
+
+- Árvore máxima da similitude (#68, RN-06, catálogo v1.37): a árvore sai como no `do.simi` do IRaMuTeQ 0.8a7, pelo Prim do igraph com o desempate do heap dele, e passa a ser igual à do igraph do R também no empate de peso. O peso total não muda.
+- Desempate do `--top` da similitude (#68, RN-19, catálogo v1.38, proposta do B3-2): no corte do `--top`, as formas empatadas na frequência entram pela forma em NFC, em ordem de ponto de código, a mesma regra do mapa de calor. Antes o empate seguia o `argsort` do numpy, sem regra documentável.
+- Efeito combinado dos dois na pasta `simi/`, contra a v1.0.0 (o resto do `run_all` fica igual por hash):
+  - `corpus_synth` (`--top 80`, `config_med/stopwords.txt`): nenhuma forma troca no corte, 31 das 38 arestas ficam, as comunidades passam de 6 para 7 e o Jaccard da árvore Python contra a do R vai de 0,6889 para 1,0. O desempate sozinho não muda nada, porque as 39 formas cabem no corte.
+  - Corpus do estudo sem `config_med` (`--top 60`): nenhuma forma troca no corte, 56 das 59 arestas ficam, as comunidades passam de 6 para 5 e o Jaccard vai de 0,9032 para 1,0. O desempate sozinho não muda nada.
+  - Corpus do estudo com `config_med` (`--top 60`): 1 das 60 formas troca no corte, 53 das 59 arestas ficam, as comunidades passam de 7 para 9 e o Jaccard vai de 0,8154 para 1,0. Só a árvore daria 53 arestas e 8 comunidades. O desempate troca a forma e mais 4 arestas.
+  - O peso total da árvore fica igual nos três casos (629, 1451 e 662).
+
 ### Acrescentado
 
 - Pseudonimização dos nomes de arquivo (RN-45, pedido do Dr. Wilson de 17/12/2026): `--pseudonimizar` e `--chave CAMINHO` no `run_prepare.py`, no `run_all.py` e no caderno (`AQS_NB_PSEUDONIMIZAR` e `AQS_NB_CHAVE`). Com a opção, cada documento vira `E01`, `E02`... pela ordem natural do nome, membro de .zip vira `<código>_01` e linha de planilha vira `<código>_lin0001` em todas as saídas, inclusive nos manifestos e no `prepared.json`. A tabela de reidentificação vai para a chave, recusada dentro da saída, do corpus ou de repositório Git. Se o corpus ganha, perde ou troca arquivos depois da preparação, as etapas que releem o corpus param com ERRO e pedem nova preparação, porque os códigos mudariam. A opção não muda o texto do corpus. Sem ela, as saídas ficam com os mesmos bytes, e com ela os números das análises não mudam.

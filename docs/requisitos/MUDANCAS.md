@@ -2,10 +2,34 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
-## v1.37, 2026-12-17
+## v1.39, 2026-12-17
 Origem: pedido do Dr. Wilson de 17/12/2026, depois da v1.0.0: pseudonimização dos nomes de arquivo do corpus. Brief extra de pseudonimização, decisões 1 a 4 e adendo do orquestrador.
 Criados: RN-45 (`--pseudonimizar` e `--chave`, código no lugar do nome de arquivo). Alterados: RNF-08 (erros da `--chave`), RNF-07 (aviso e parada com códigos na rodada pseudonimizada), RN-44 (a célula de parâmetros do caderno ganha a opção e confere a chave). Substituídos: nenhum.
 Impacto: nenhum. A opção vem desligada, e sem ela as saídas do `corpus_synth` ficam iguais às da base `2db4ac3` (manifestos inclusive, fora `data` e `commit`). Com ela, os números das análises não mudam, só os rótulos dos documentos. O `errors.py` ganha o `PseudonimizacaoError`, o `readers.py` ganha o `read_spreadsheet_with_ids`, e o diagrama de arquitetura ganha o `pseudonimos.py`. O RN-10, de compliance, fica sem alteração até a aprovação nominal do Dr. Wilson. Na revisão 1, a etapa que relê o corpus pseudonimizado para com ERRO quando arquivo novo, removido ou trocado desloca os códigos (RN-45 e RNF-08), o console da preparação deixa de mostrar o caminho da chave, a recusa da chave na saída ou no corpus passa a comparar pastas pelo sistema de arquivos, e o RN-45 cita a planilha com mais de uma coluna de id. Na revisão 2, a falha do sistema ao gravar a chave sai com ERRO e código 2, sem o caminho (RNF-08), o RN-45 diz que membro de `.zip` e linha de planilha deslocam os códigos internos sem parada, e o RNF-07 cita a rodada pseudonimizada.
+
+## v1.38, 2026-12-17
+Origem: decisão do Dr. Wilson de 17/12/2026, depois da v1.0.0 (`_estado/ESTADO.md`, item 5): integrar o desempate do `--top` da similitude, proposta pendente do B3-2. Brief v1.0.1, item 1.
+Criados: nenhum. Alterados: RN-19 (o `--top` ordena por frequência decrescente e, no empate, pela forma em NFC por ponto de código, com a coluna anterior para a forma repetida). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum. O `run_simi.py` passa as formas ao `top_form_indices`, e a ordem das etapas não muda.
+- Estados: nenhum.
+- Telas: nenhum. O console da similitude mostra o mesmo número de formas do `--top`.
+- Dados: as formas do `--top` mudam quando há empate de frequência na fronteira do corte, e com elas toda a pasta `simi/`: os CSV, o PNG, o GEXF, o Pajek, o GraphML, as centralidades, a sensibilidade, a rede da palavra e o `simi_comparison.json`. Fora do empate as formas não mudam. No `corpus_synth` preparado com `config_med/stopwords.txt`, com `--top 80`, nada muda, porque as 39 formas cabem no corte. No corpus do estudo com o `--top` padrão 60, nada muda sem `config_med`. Com `config_med/stopwords.txt` e `config_med/synonyms.csv`, 1 das 60 formas troca no corte, 55 das 59 arestas da árvore ficam, as comunidades passam de 8 para 9 e o peso total (662) não muda (efeito medido sobre a árvore da v1.37).
+- Testes: `tests/test_similitude.py` fixa a regra no `top_form_indices`: empate na fronteira com formas fora da ordem das colunas, forma acentuada contra forma sem acento e contra `zinco` (ponto de código, sem locale), forma em NFD comparada em NFC, mesma forma em NFC em duas colunas, 300 formas empatadas, corte sem empate igual ao de antes, `top` maior que o número de formas e formas de tamanho diferente das frequências. Os casos `ﬁbra` contra `fibra` (NFC e não NFKC) e a mesma forma com a NFD na coluna posterior fixam a normalização, e dois testes conferem que o `--top` e o mapa de calor usam a mesma forma de normalização e escolhem as mesmas formas no empate. `tests/test_run_simi.py` cobre pelo `main()` um empate em que a ordem das colunas e a ordem das formas dão respostas diferentes.
+- IA: nenhum.
+- Requisitos vizinhos: RN-20 (a forma da rede de uma palavra precisa estar entre as formas do `--top`, que podem mudar no empate). RN-06 e RN-07 (a árvore e as comunidades seguem as formas escolhidas, sem mudança de regra). RN-17 (o mapa de calor usa a mesma regra, sem mudança). RN-01 (a tokenização já normaliza em NFKC, e a NFC do desempate só pesa em forma gravada fora dessa normalização).
+
+## v1.37, 2026-12-17
+Origem: pendência do Bloco 3 (relatório B3-2 e revisão 1 do B3-2): a árvore máxima diferia da do R no empate de peso. Item extra da árvore.
+Criados: nenhum. Alterados: RN-06 (a árvore segue o `do.simi` também no empate de peso, e a verificação passa de manual a teste). Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum.
+- Estados: nenhum.
+- Telas: nenhum. O console da similitude mostra a mesma linha da árvore, agora com as arestas do R.
+- Dados: a árvore máxima muda quando há empate de peso, e com ela as comunidades, o layout, os CSV, o PNG, o GEXF, o Pajek, o GraphML, as centralidades, a sensibilidade e a rede da palavra no grafo `arvore`. O peso total não muda. No `corpus_synth` preparado com `config_med/stopwords.txt` e o dicionário do labiia_lex 1.20.1 (o padrão 1.0.9 não estava na máquina), com `--top 80`, 31 das 38 arestas da árvore ficam e 7 trocam, e o `mst_edge_jaccard_py_vs_r` do `simi_comparison.json` vai a 1,0 (era 31 / 45, cerca de 0,69). No grafo `completo` só a árvore inteira de referência muda. A ordem das arestas nas saídas segue i < j em ordem de (i, j), como antes.
+- Testes: `tests/test_similitude_arvore.py` cobre RN-06 contra o fixture do R (`arv_*` em `tests/fixtures/similitude`, gerado por `r/simi_arvore_reference.R`): arestas na ordem do R e peso desfeito bit a bit em 66 matrizes, ordem e peso da saída e um ciclo com todos os pesos iguais.
+- IA: nenhum.
+- Requisitos vizinhos: RN-18 (só par de valor positivo entra na árvore, sem mudança). RN-19 (limiar com o peso desfeito e ordem das arestas do edge betweenness, sem mudança, agora sobre a árvore do R). RN-07 (o Louvain recebe a árvore do R). RNF-03 (a referência é o igraph do R, externa ao código do pipeline).
 
 ## v1.36, 2026-12-17
 Origem: especificação 1.0.0, seção 4, Bloco 6: caderno Jupyter passo a passo, pedido do Dr. Wilson de 15/12/2026. Brief B6-4, decisões D1 a D8.

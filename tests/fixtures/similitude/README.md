@@ -134,7 +134,7 @@ O python-igraph 1.0.0 lê o peso de outro jeito no `community_edge_betweenness` 
 
 Os arquivos `mat_*` e `ds_*` conferem o grafo inteiro como o `do.simi` monta, e não só o laço do edge betweenness. O script lê `ds_casos.csv` (`caso;matriz;metodo;grafo;seuil`, com `seuil` `NA` quando desligado) e, para cada caso, a matriz `mat_<matriz>.csv` (forma x forma, separador `;`, valores com 17 algarismos). Monta o grafo com `graph_from_adjacency_matrix(mat, mode = "lower", weighted = TRUE)`, tira a árvore máxima pela árvore mínima sobre `1 / w` (método `cooc`) ou `1 - w` (método `outro`) e desfaz o peso, aplica o limiar como o `simi.R` (linhas 159 a 170) e chama o `cluster_edge_betweenness`. Grava `ds_<caso>_arestas.csv` (`forma_i;forma_j;peso`, as arestas do `g.toplot` na ordem do R, peso com 17 algarismos) e `ds_<caso>_particao.csv` (`forma;comunidade`, só as formas que ficam).
 
-As matrizes `cooc*` (coocorrência) e `jacc*` (Jaccard) saíram do `labiialex_pipeline` sobre DTMs sintéticas de 40 UCEs e 10 formas fictícias (`f00` a `f09`), sorteadas com `numpy.random.default_rng(7)`. Entre 60 candidatas, ficaram as sete em que a árvore máxima do Python e a do R têm as mesmas arestas, porque a árvore difere da do R nos empates de peso (pendência de antes do B3-2, fora deste fixture). Em `cooc00_completo`, `jacc04_completo`, `jacc20_arvore`, `jacc26_arvore` e `jacc28_completo`, dar as arestas ao edge betweenness em outra ordem que a do R muda a partição.
+As matrizes `cooc*` (coocorrência) e `jacc*` (Jaccard) saíram do `labiialex_pipeline` sobre DTMs sintéticas de 40 UCEs e 10 formas fictícias (`f00` a `f09`), sorteadas com `numpy.random.default_rng(7)`. Entre 60 candidatas, ficaram as sete em que a árvore máxima do Python e a do R têm as mesmas arestas, porque a árvore difere da do R nos empates de peso (pendência de antes do B3-2, fora deste fixture). A pendência foi resolvida depois, na seção Árvore máxima no empate de peso, e as sete matrizes continuam como estão. Em `cooc00_completo`, `jacc04_completo`, `jacc20_arvore`, `jacc26_arvore` e `jacc28_completo`, dar as arestas ao edge betweenness em outra ordem que a do R muda a partição.
 
 As matrizes `limcooc` e `limjacc` têm 4 formas (`a` a `d`) e servem ao limiar. Na árvore, o R compara o limiar com o peso transformado e desfeito: `1 / (1 / 49)` vale 49,000000000000007 e fica acima do limiar 49, `1 - (1 - 0,3)` vale 0,30000000000000004 e fica acima de 0,3, e `1 - (1 - 0,1)` vale 0,09999999999999998 e sai com 0,1. No grafo completo o peso não passa por essa volta, e a aresta de 49 sai com o limiar 49.
 
@@ -310,3 +310,62 @@ O que o `igraph::read_graph` do R 4.4.3 faz com os arquivos, observado em arquiv
 6. **GraphML.** O `id` do nó vira o atributo `id` (texto). Cada `<key attr.name="X">` vira o atributo `X`, numérico para `double`, `long`, `int` e `float`, texto para `string`. Dado ausente fica `NaN` (número) ou vazio (texto). A aresta com `attr.name="weight"` vira o atributo `weight`. Com outro nome (`peso`), o atributo mantém esse nome e o R precisa lê-lo por ele. A ordem dos vértices é a dos elementos `<node>`. Grafo sem arestas lê com zero arestas e sem o atributo de aresta. Caracteres especiais escapados pelo XML (`&amp;`) voltam como o caractere.
 
 O script `r/simi_exportacao_reference.R` usa como nome da forma o primeiro atributo existente entre `forma`, `label`, `name` e `id`, e como peso `weight` ou, na falta, `peso`.
+
+## Árvore máxima no empate de peso (extra do Bloco 3)
+
+Os arquivos `arv_*` congelam a árvore máxima que o `do.simi` do IRaMuTeQ 0.8a7 tira de uma matriz de índice, refeita no igraph 2.3.1 do R. Servem de referência ao `tests/test_similitude_arvore.py`, que confere as arestas uma a uma, na ordem do R, e o peso desfeito bit a bit, sem R e sem o python-igraph. Antes, o teste do RN-06 conferia só o peso total.
+
+### Versões
+
+Gerado em 15/12/2026 sobre a base c0c863c da `main`, com R 4.4.3 (x86_64-apple-darwin20), `igraph` 2.3.1 (o script imprime `R.version.string` e `packageVersion` no fim) e locale `en_US.UTF-8`. O trecho reproduzido é o `Rscripts/simi.R` do IRaMuTeQ 0.8a7, linhas 136 a 157 (SHA-256 `83b700b4f4a8f8c3fd8381910d5f3bb59d2f357e5d20e2e4a16cb5987ccb5ace`), de Pierre Ratinaud, GPL. Duas execuções seguidas dão os 66 arquivos de saída idênticos (conferido com `cmp`). Nenhum arquivo de seções anteriores mudou.
+
+### Como regenerar
+
+A partir da raiz do repositório:
+
+```
+LC_ALL=en_US.UTF-8 /usr/local/bin/Rscript r/simi_arvore_reference.R
+```
+
+As entradas saem do gerador versionado, que precisa do `labiialex_pipeline` e refaz os 67 arquivos de entrada byte a byte (conferido com `cmp`):
+
+```
+python3 tests/fixtures/similitude/gerar_arv_entradas.py
+```
+
+O script R lê `arv_casos.csv` e os `arv_<caso>_matriz.csv`, que ficam congelados como entrada, e reescreve os `arv_<caso>_arestas.csv`. Nenhum pacote além do `igraph` é necessário. Antes de montar o grafo, ele confere que cada valor lido, escrito de novo com 17 algarismos, dá o mesmo texto do arquivo, e para com erro se não der. Assim o R e o Python partem do mesmo `double`.
+
+### Chamada
+
+Como o `do.simi`: `graph_from_adjacency_matrix(m, mode = "lower", weighted = TRUE)`, peso trocado por `1 / w` (método `cooc`) ou `1 - w` (método `outro`), `mst(g1)` e troca desfeita. O `graph.adjacency` e o `minimum.spanning.tree` do oficial são os nomes antigos dessas duas funções no igraph 2.3.1. Com o atributo `weight`, o `mst` escolhe o algoritmo de Prim (conferido no corpo da função com `body(mst)`, que chama `minimum_spanning_tree_prim_impl`).
+
+### Arquivos
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `gerar_arv_entradas.py` | Gerador das entradas (`arv_casos.csv` e `arv_<caso>_matriz.csv`), semente 20261215. |
+| `arv_casos.csv` | `caso;metodo`, com `metodo` `cooc` ou `outro`. 66 casos. Entrada congelada. |
+| `arv_<caso>_matriz.csv` | Matriz forma x forma (`forma;f00;f01;...`), simétrica, diagonal 0, 17 algarismos (`%.17g`). Formas fictícias `f00` em diante. Entrada congelada. |
+| `arv_<caso>_arestas.csv` | Saída: `aresta;forma_i;forma_j;peso`, uma linha por aresta da árvore, na ordem em que o R as guarda. `aresta` é o índice da aresta no grafo montado, a partir de 0. `forma_i` é a de menor índice. `peso` é o peso desfeito do `g.max` (`1 / (1 / w)` ou `1 - (1 - w)`), com 17 algarismos. |
+
+### Casos
+
+- **`cooc_empates`:** 12 formas, todo par com coocorrência 1, 2 ou 3, sem zero. Quase toda aresta da árvore empata com outras.
+- **`jacc_empates`:** Jaccard de uma DTM sorteada de 12 UCEs e 12 formas (presença com probabilidade 0,35). Frações pequenas e repetidas.
+- **`jacc_arredondamento`:** 6 formas, cada par sorteado entre 0,3, 0,1 + 0,2, 0,15, o `double` seguinte a 0,15 e 0,5. A matriz que saiu tem 0,14999999999999999 (o 0,15), 0,15000000000000002, 0,30000000000000004 e 0,5, sem nenhum 0,3. O empate que ela exercita é o dos dois valores perto de 0,15, que são diferentes mas dão o mesmo `1 - w`. Foi sorteada até que a árvore com a chave `1 - w` diferisse da árvore com a chave `w`. Prova que o empate se decide sobre o peso trocado.
+- **`cooc_arredondamento`:** o mesmo para `1 / w`, com 3,0000000000000004, o `double` seguinte a ele (mesmo `1 / w`) e 2.
+- **`cooc_floresta` e `jacc_floresta`:** 10 formas em dois blocos sem ligação ({0, 2, 5, 7} e {1, 3, 6, 8, 9}) e a forma `f04` isolada. A árvore é uma floresta de 7 arestas. O Jaccard é a coocorrência dividida por 4.
+- **`cooc_aleat00` a `cooc_aleat29` e `jacc_aleat00` a `jacc_aleat29`:** para cada k, uma DTM binária sorteada (de 15 a 40 UCEs, de 8 a 16 formas, presença com probabilidade entre 0,10 e 0,35), e dela a coocorrência e o Jaccard calculados pelo `labiialex_pipeline` (`association_matrix`). Forma sem nenhuma UCE fica isolada, e algumas árvores são florestas.
+
+Todas as matrizes saíram de `numpy.random.default_rng(20261215)`, sorteadas nessa ordem dos casos, por `gerar_arv_entradas.py`. Ele usa o Prim do pipeline (`_prim_like_igraph`) só para escolher os dois casos de arredondamento. O script R não depende dele.
+
+### Regra do igraph que o pipeline reproduz
+
+O `mst` com peso do igraph 2.3.1 roda o Prim (`igraph_i_minimum_spanning_tree_prim` do código C). A regra abaixo foi reconstruída pelo comportamento no R e depois conferida, na revisão 1, no código C do igraph 0.10.16 (tag do GitHub): `src/misc/spanning_trees.c`, linhas 293 a 341, e `src/core/indheap.c`, linhas 679 a 713. O igraph 2.3.1 do R traz o núcleo C 0.10.17 ou posterior (`NEWS.md` do pacote), e a versão exata embutida não foi lida.
+
+1. As arestas são numeradas na ordem do `mode = "lower"`: pela forma de maior índice e, dentro dela, pela de menor índice.
+2. Para cada forma ainda fora da árvore, na ordem dos índices, o Prim a marca e põe num heap binário de máximo as arestas dela para formas de fora, na ordem do vizinho, com chave igual a menos o peso trocado.
+3. Tira o topo do heap. Se a aresta leva a uma forma nova, ela entra na árvore, a forma é marcada e as arestas dela para formas de fora vão ao heap. Repete até o heap esvaziar, e passa à próxima forma de fora (floresta).
+4. O empate se decide pelo heap: ao subir, o elemento novo passa o pai de mesmo valor (só para quando é estritamente menor), e ao descer, no empate entre os dois filhos, vai para o da esquerda.
+
+A árvore guarda as arestas na ordem da numeração do passo 1. Com essa regra, as 66 árvores do fixture dão as mesmas arestas do R. As conferências em matrizes de rascunho, fora do repositório, estão nos relatórios do item e não entram aqui porque não podem ser refeitas a partir do repositório. No fixture, a árvore de antes tinha as mesmas arestas do R em 0 de 30 matrizes de coocorrência, 16 de 30 de Jaccard e 0 dos 6 casos feitos à mão.
