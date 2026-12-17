@@ -57,6 +57,15 @@ MSG_REGEX_INVALIDA = (
     "expressão regular inválida no --query ({erro}). Confira parênteses, "
     "colchetes e quantificadores."
 )
+MSG_REGEX_FORA_UTF8 = (
+    "expressão regular inválida no --query (caractere que não se codifica em "
+    "UTF-8). Digite a expressão de novo ou cole-a de um texto em UTF-8."
+)
+#: Exceções com que o ``re`` recusa uma expressão além do ``re.error``:
+#: repetição grande demais (``a{99999999999}``) e aninhamento fundo demais.
+_RECUSAS_DO_RE: tuple[type[Exception], ...] = (
+    re.error, OverflowError, RecursionError,
+)
 MSG_REGEX_CASA_VAZIO = (
     "a expressão regular do --query casa com a cadeia vazia (por exemplo "
     "'.*', 'a*' ou uma alternativa vazia). Ela casaria qualquer forma: use "
@@ -111,7 +120,7 @@ def kwic_variant(query: str, mode: str) -> str:
         return f"{query_file_stem(query)}_{mode}"
     pattern = forma_regex(query)
     stem = query_file_stem(pattern)[:REGEX_STEM_MAX]
-    digest = hashlib.sha256(pattern.encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(_utf8_regex(pattern)).hexdigest()
     return f"{stem}_{MODO_REGEX}_{digest[:REGEX_HASH_CHARS]}"
 
 
@@ -132,6 +141,25 @@ def forma_regex(query: str) -> str:
     return normalize_text(query).strip()
 
 
+def _utf8_regex(pattern: str) -> bytes:
+    """Codifica a expressão em UTF-8 para o hash do nome do arquivo.
+
+    Args:
+        pattern: Expressão já normalizada por ``forma_regex``.
+
+    Returns:
+        Os bytes da expressão em UTF-8.
+
+    Raises:
+        ConfigError: se a expressão tem caractere fora do UTF-8 (surrogate
+            vindo de um argumento com bytes inválidos).
+    """
+    try:
+        return pattern.encode("utf-8")
+    except UnicodeEncodeError as erro:
+        raise ConfigError(MSG_REGEX_FORA_UTF8) from erro
+
+
 def _compilar_regex(query: str) -> re.Pattern[str]:
     """Compila a expressão do modo ``regex`` e recusa a que casa com vazio.
 
@@ -143,12 +171,16 @@ def _compilar_regex(query: str) -> re.Pattern[str]:
         ``fullmatch`` com a forma inteira do token.
 
     Raises:
-        ConfigError: se a expressão é inválida para o módulo ``re`` ou casa
-            com a cadeia vazia (inclusive a expressão vazia).
+        ConfigError: se a expressão tem caractere fora do UTF-8, é recusada
+            pelo módulo ``re`` (``re.error``, ``OverflowError`` ou
+            ``RecursionError``) ou casa com a cadeia vazia (inclusive a
+            expressão vazia).
     """
+    pattern = forma_regex(query)
+    _utf8_regex(pattern)
     try:
-        compiled = re.compile(forma_regex(query), re.IGNORECASE)
-    except re.error as erro:
+        compiled = re.compile(pattern, re.IGNORECASE)
+    except _RECUSAS_DO_RE as erro:
         raise ConfigError(MSG_REGEX_INVALIDA.format(erro=erro)) from erro
     if compiled.fullmatch("") is not None:
         raise ConfigError(MSG_REGEX_CASA_VAZIO)

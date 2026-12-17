@@ -436,8 +436,12 @@ def test_main_regex_console_lists_at_most_max_forms(
      ("[a-", "expressão regular inválida"),
      ("", "cadeia vazia"),
      (".*", "cadeia vazia"),
-     ("comida|", "cadeia vazia")],
-    ids=["parentese", "classe", "vazia", "ponto-estrela", "alternativa-vazia"],
+     ("comida|", "cadeia vazia"),
+     ("a{99999999999}", "expressão regular inválida"),
+     ("(" * 2000 + "a" + ")" * 2000, "expressão regular inválida"),
+     ("comida\udcff", "expressão regular inválida")],
+    ids=["parentese", "classe", "vazia", "ponto-estrela", "alternativa-vazia",
+         "repeticao-grande-demais", "parenteses-aninhados", "surrogate"],
 )
 def test_main_regex_invalid_stops_with_code_2_before_writing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,

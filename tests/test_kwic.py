@@ -429,6 +429,33 @@ def test_concordance_invalid_regex_raises_config_error(
 
 
 @pytest.mark.parametrize(
+    ("pattern", "causa"),
+    [("a{99999999999}", OverflowError),
+     ("(" * 2000 + "a" + ")" * 2000, RecursionError),
+     ("sa\udcffde", UnicodeEncodeError)],
+    ids=["repeticao-grande-demais", "parenteses-aninhados", "surrogate"],
+)
+def test_concordance_regex_refused_outside_re_error_raises_config_error(
+    ucis_regex: list[Uci], processor_expressao: Preprocessor, pattern: str,
+    causa: type[Exception],
+) -> None:
+    """RN-37 Expressão que o re recusa com outra exceção para com ConfigError."""
+    # Act
+    with pytest.raises(ConfigError, match="expressão regular inválida") as erro:
+        concordance(ucis_regex, processor_expressao, pattern, mode="regex")
+
+    # Assert
+    assert isinstance(erro.value.__cause__, causa)
+
+
+def test_kwic_file_name_of_regex_with_surrogate_raises_config_error() -> None:
+    """RN-37 O nome do arquivo não quebra com argumento fora do UTF-8."""
+    # Act / Assert
+    with pytest.raises(ConfigError, match="expressão regular inválida"):
+        kwic_file_name("sa\udcffde", "regex")
+
+
+@pytest.mark.parametrize(
     "pattern", ["", "   ", ".*", "a*", "saúde|", "(?:)", "x?", "^$"],
     ids=["vazia", "so-espacos", "ponto-estrela", "estrela", "alternativa-vazia",
          "grupo-vazio", "opcional", "ancoras-sozinhas"],

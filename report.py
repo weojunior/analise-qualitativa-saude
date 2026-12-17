@@ -55,6 +55,7 @@ from labiialex_pipeline.preflight import (  # noqa: E402
     describe_record,
     record_is_clean,
 )
+from labiialex_pipeline.errors import ConfigError  # noqa: E402
 from labiialex_pipeline.kwic import (  # noqa: E402
     KWIC_FILE_PREFIX, MODO_REGEX, forma_regex, kwic_variant,
 )
@@ -762,10 +763,25 @@ def _kwic_regex_title(variante: str, digest: str, pasta: Path | None) -> str:
         dados = manifesto.ler_json(pasta / manifesto.nome_manifesto("kwic", variante))
         parametros = (dados or {}).get("parametros")
         consulta = parametros.get("query") if isinstance(parametros, dict) else None
-        if isinstance(consulta, str) and kwic_variant(consulta, MODO_REGEX) == variante:
+        if isinstance(consulta, str) and _variante_regex(consulta) == variante:
             return KWIC_REGEX_LABEL.format(consulta=html.escape(forma_regex(consulta)))
     stem = variante.removesuffix(f"_{MODO_REGEX}_{digest}")
     return KWIC_REGEX_LABEL_SEM_MANIFESTO.format(stem=html.escape(stem), hash=digest)
+
+
+def _variante_regex(consulta: str) -> str | None:
+    """Variante do nome do arquivo da expressão, ou None se ela não serve.
+
+    Args:
+        consulta: expressão lida do manifesto.
+
+    Returns:
+        A variante, ou None quando a expressão tem caractere fora do UTF-8.
+    """
+    try:
+        return kwic_variant(consulta, MODO_REGEX)
+    except ConfigError:
+        return None
 
 
 def main() -> int:

@@ -168,8 +168,9 @@ def test_build_report_kwic_regex_without_manifest_uses_the_file_name(
 @pytest.mark.parametrize(
     "content",
     ["{não é json", json.dumps({"parametros": {"query": "outra.*"}}),
-     json.dumps({"parametros": []})],
-    ids=["ilegivel", "outra-expressao", "sem-parametros"],
+     json.dumps({"parametros": []}),
+     '{"parametros": {"query": "com\\udcff"}}'],
+    ids=["ilegivel", "outra-expressao", "sem-parametros", "surrogate"],
 )
 def test_build_report_kwic_regex_ignores_a_manifest_that_does_not_fit(
     tmp_path: Path, content: str,
