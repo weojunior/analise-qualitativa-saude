@@ -492,17 +492,24 @@ O sentimento grava em `sentiment/`, para o nível rodado (`uci` ou `uce`):
 |---|---|
 | `sentiment_<nivel>.csv` | Uma linha por documento (ou UCE): `doc_id`, `uci_id` no nível `uce`, as variáveis, `score`, `n_pos`, `n_neg` e `rotulo` (positivo, neutro ou negativo). |
 | `sentiment_<nivel>_geral.csv` e `.png` | Proporção de positivo, neutro e negativo no corpus: `rotulo`, `n` e `proporcao` (n sobre o total), nessa ordem de classes, com zero na classe ausente. |
-| `sentiment_<nivel>_por_<variável>.csv` e `.png` | A mesma proporção por valor da variável, em barras empilhadas: a variável, `rotulo`, `n` e `proporcao`, que soma 1 em cada valor. |
+| `sentiment_<nivel>_por_<trecho>.csv` e `.png` | A mesma proporção por valor da variável, em barras empilhadas, com o n de cada valor no rótulo. Colunas fixas `variavel` (o nome original), `valor`, `rotulo`, `n` e `proporcao`, que soma 1 em cada valor. |
 
+O `<trecho>` é o nome da variável em NFC com cada caractere fora de
+`[A-Za-z0-9_-]` trocado por `_` ("faixa/etária" vira `faixa_et_ria`). Quando
+duas variáveis dão o mesmo trecho, a seguinte na ordem do corpus recebe `_2`,
+`_3` e assim por diante, e o CSV guarda o nome original na coluna `variavel`.
 Os CSV de apoio trazem só o que alimenta o gráfico (rótulo da classe, nome e
 valor da variável, contagem e proporção), com `;`, UTF-8 e LF, e nenhum texto
-do corpus. Os valores da variável saem em ordem alfabética (ordenação de texto
-do Python, então "10" vem antes de "2"), e o documento sem a variável conta
-como "(sem valor)", no fim. O título de cada figura traz a ressalva "baseline
-lexical, não validado clinicamente". Sem `metadata.csv`, a variável `source`
-que o import cria com o nome de cada documento não ganha gráfico, e sai só o
-geral, com aviso no terminal. A variável de um valor só também fica sem
-gráfico, com aviso.
+do corpus. Os valores passam a NFC e saem em ordem de ponto de código: "10"
+vem antes de "2", e maiúscula e letra acentuada vêm depois da minúscula sem
+acento ("ação" antes de "Água"). O documento sem a variável conta como "(sem
+valor)", no fim. O título de cada figura traz a ressalva "baseline lexical,
+não validado clinicamente". Ficam sem gráfico e sem CSV, com `>>> AVISO` no
+terminal que não cita valor: a variável `source` que o import cria com o nome
+de cada documento quando ele não está no `metadata.csv`, a variável de um
+valor só e a variável em que cada valor tem um documento só, como um código de
+participante (o documento sem valor não entra nessa conta). Sem nenhuma
+variável que sobre, sai só o gráfico geral.
 
 Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre sementes.
 Os tópicos do Python e do R, e os de cada semente nova e os da referência, são

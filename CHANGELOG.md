@@ -27,7 +27,7 @@ Mudanças decididas pelo Dr. Wilson em 17/12/2026, depois da v1.0.0. Os números
 
 ### Acrescentado
 
-- Gráficos do sentimento (RN-14, catálogo v1.41): o `run_sentiment.py` grava em `sentiment/` a proporção de positivo, neutro e negativo no corpus (`sentiment_<nivel>_geral.png`) e por variável do `metadata.csv` (`sentiment_<nivel>_por_<variável>.png`), cada uma com o CSV que a alimenta. O `sentiment_<nivel>.csv` não muda.
+- Gráficos do sentimento (RN-14, catálogo v1.41): o `run_sentiment.py` grava em `sentiment/` a proporção de positivo, neutro e negativo no corpus (`sentiment_<nivel>_geral.png`) e por variável do `metadata.csv` (`sentiment_<nivel>_por_<trecho>.png`, com o nome da variável seguro para arquivo), cada uma com o CSV que a alimenta. A variável de um valor só ou com um documento por valor fica sem gráfico, com aviso. O `sentiment_<nivel>.csv` não muda.
 
 ## [1.0.0] - 2026-12-17
 

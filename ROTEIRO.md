@@ -589,9 +589,11 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   termo do léxico), e com o termo repetido vale a última linha. Além do
   `sentiment_<nivel>.csv`, a etapa desenha a proporção de positivo, neutro e
   negativo no corpus (`sentiment_<nivel>_geral.png`) e por valor de cada
-  variável do `metadata.csv` (`sentiment_<nivel>_por_<variável>.png`), cada
-  figura com o CSV que a alimenta. Sem `metadata.csv` sai só o geral, com
-  aviso.
+  variável do `metadata.csv` (`sentiment_<nivel>_por_<trecho>.png`, com o
+  nome da variável trocado por um trecho seguro para arquivo), cada figura com
+  o CSV que a alimenta. Variável de um valor só ou com um documento por valor
+  (identificador) fica sem gráfico, com aviso. Sem `metadata.csv` sai só o
+  geral, com aviso.
 - Emoções: `emotions/`. O R só exporta o léxico NRC em português do syuzhet
   1.0.7, e a contagem é do Python, por ocorrência: cada token que casa soma 1
   em cada emoção da entrada, e a palavra repetida conta de novo. O casamento é
