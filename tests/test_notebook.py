@@ -1,3 +1,4 @@
+# Requisitos: RN-44, RNF-03
 """Testes do caderno ``notebooks/analise_passo_a_passo.ipynb``.
 
 Dois grupos. A estrutura é conferida sem Jupyter, lendo o JSON pela
@@ -159,6 +160,7 @@ def test_notebook_validates_with_nbformat() -> None:
 
 
 def test_notebook_code_cells_have_no_outputs_and_null_execution_count() -> None:
+    """RN-44 O caderno versionado não tem saídas."""
     # Act
     codigo = [c for c in _caderno()["cells"] if c["cell_type"] == "code"]
 
@@ -237,6 +239,7 @@ def test_notebook_first_cell_warns_to_copy_before_real_corpus() -> None:
 
 
 def test_notebook_mandatory_cells_cover_the_run_all_steps_in_order() -> None:
+    """RN-44 As células obrigatórias rodam os passos do run_all, na ordem."""
     # Arrange
     nomes = [nome for nome, _, _ in run_all.passos_do_estudo(_args_padrao(), "saida")]
     celulas = _celulas()
@@ -367,7 +370,7 @@ def jupyter() -> None:
 def test_notebook_execution_matches_run_all_byte_for_byte(
     jupyter: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """O caderno inteiro grava as mesmas saídas que o run_all.py."""
+    """RN-44 O caderno inteiro grava as mesmas saídas que o run_all.py."""
     import nbformat
     from nbclient import NotebookClient
 

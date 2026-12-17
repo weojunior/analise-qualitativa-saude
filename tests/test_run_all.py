@@ -1,4 +1,4 @@
-# Requisitos: RNF-05, RNF-06, RNF-07
+# Requisitos: RNF-05, RNF-06, RNF-07, RN-44
 """Testes do orquestrador (run_all.py): código de saída e checagem do ambiente."""
 
 from __future__ import annotations
@@ -641,6 +641,7 @@ def test_criar_parser_keeps_the_run_all_defaults() -> None:
 
 
 def test_passos_do_estudo_lists_the_steps_in_the_run_all_order() -> None:
+    """RN-44 A lista de passos que o caderno usa é a do run_all."""
     # Arrange
     args = _args("--kwic", "comida, enjoo,")
 
