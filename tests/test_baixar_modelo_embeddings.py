@@ -8,6 +8,7 @@ modelo por arquivos pequenos com os hashes deles.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import sys
 import urllib.error
@@ -142,6 +143,71 @@ def test_baixar_arquivo_com_erro_de_rede_para_sem_deixar_parcial(
     with pytest.raises(EmbeddingError, match="CERTIFICATE_VERIFY_FAILED"):
         baixar.baixar_arquivo(arquivo, tmp_path, _falha)
     assert list(tmp_path.rglob("*")) == []
+
+
+class _RespostaQueCai(io.BytesIO):
+    """Resposta que corta a conexão no meio da leitura."""
+
+    def read(self, tamanho: int | None = -1) -> bytes:
+        raise http.client.IncompleteRead(b"meio")
+
+
+def test_baixar_arquivo_com_conexao_cortada_para_sem_deixar_parcial(
+    tmp_path: Path,
+) -> None:
+    """RNF-08 IncompleteRead vira EmbeddingError, sem arquivo no disco."""
+    # Arrange
+    arquivo = _arquivo("1_Pooling/config.json", CONFIG)
+
+    # Act / Assert
+    with pytest.raises(EmbeddingError, match="falha ao baixar"):
+        baixar.baixar_arquivo(arquivo, tmp_path,
+                              lambda url, timeout: _RespostaQueCai())
+    assert list(tmp_path.rglob("*")) == []
+
+
+def test_baixar_arquivo_que_nao_renomeia_para_sem_deixar_parcial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-08 Falha ao trocar o .parcial pelo nome final vira EmbeddingError."""
+    # Arrange
+    arquivo = _arquivo("1_Pooling/config.json", CONFIG)
+
+    def _falha(origem: object, alvo: object) -> None:
+        raise PermissionError("sem permissão")
+
+    monkeypatch.setattr(baixar.os, "replace", _falha)
+
+    # Act / Assert
+    with pytest.raises(EmbeddingError, match="sem permissão"):
+        baixar.baixar_arquivo(arquivo, tmp_path,
+                              _abridor({"1_Pooling/config.json": CONFIG}, []))
+    assert list(tmp_path.rglob("*")) == []
+
+
+def test_main_com_conexao_cortada_sai_com_codigo_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], lista_pequena: tuple[ArquivoDoModelo, ...],
+) -> None:
+    """RNF-08 Conexão cortada termina com ERRO e código 2, sem traceback."""
+    # Arrange
+    class _Truststore:
+        @staticmethod
+        def inject_into_ssl() -> None:
+            return None
+
+    monkeypatch.setitem(sys.modules, "truststore", _Truststore)
+    monkeypatch.setattr(baixar, "ABRIR_URL",
+                        lambda url, timeout: _RespostaQueCai())
+
+    # Act
+    codigo = rodar(baixar, "--destino", str(tmp_path / "m"))
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert codigo == 2
+    assert erro.startswith("ERRO: ")
+    assert "Traceback" not in erro
 
 
 def test_baixar_modelo_baixa_todos_da_lista(

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import os
 import sys
 import urllib.error
@@ -109,7 +110,7 @@ def baixar_arquivo(
                 resumo.update(pedaco)
                 tamanho += len(pedaco)
                 saida.write(pedaco)
-    except (urllib.error.URLError, OSError) as erro:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as erro:
         _apagar(parcial, final.parent, destino)
         raise EmbeddingError(f"falha ao baixar {arquivo.caminho}: {erro}; "
                              "nada foi gravado com o nome final") from erro
@@ -118,7 +119,12 @@ def baixar_arquivo(
         raise EmbeddingError(
             f"{arquivo.caminho} veio com tamanho ou SHA-256 diferente do esperado "
             f"({tamanho} bytes); o arquivo foi apagado")
-    os.replace(parcial, final)
+    try:
+        os.replace(parcial, final)
+    except OSError as erro:
+        _apagar(parcial, final.parent, destino)
+        raise EmbeddingError(f"falha ao gravar {arquivo.caminho}: {erro}; "
+                             "nada foi gravado com o nome final") from erro
     return True
 
 
