@@ -1,4 +1,4 @@
-# Requisitos: RNF-06, RNF-07, RN-41
+# Requisitos: RNF-06, RNF-07, RN-41, RN-42
 """Testes do manifesto da rodada (labiialex_pipeline/manifesto.py).
 
 O manifesto registra, sem caminho absoluto e sem texto do corpus, o que a

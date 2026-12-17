@@ -1,3 +1,4 @@
+# Requisitos: RN-42, RNF-03
 """Testes do núcleo da janela deslizante (labiialex_pipeline/janela.py).
 
 As contagens são conferidas contra o R base em ``tests/fixtures/janela``
@@ -67,6 +68,7 @@ def _comparar(obtido: list[tuple], esperado: list[dict[str, str]]) -> None:
     [(MODO_POR_UCI, "janela_r_por_uci.csv"), (MODO_GLOBAL, "janela_r_global.csv")],
 )
 def test_calcular_janelas_igual_ao_r_nos_dois_modos(modo: str, arquivo: str) -> None:
+    """RN-42 As linhas dos dois modos são iguais às do R, proporção a 1e-12."""
     # Act
     resultado = calcular_janelas(_unidades(), TERMOS, TAMANHO, PASSO, modo)
 
@@ -75,6 +77,7 @@ def test_calcular_janelas_igual_ao_r_nos_dois_modos(modo: str, arquivo: str) -> 
 
 
 def test_calcular_janelas_cobertura_igual_a_do_r() -> None:
+    """RN-42 A cobertura de cada unidade é igual à do R."""
     # Arrange
     esperado = _ler("cobertura_r.csv")
 
@@ -97,6 +100,7 @@ def test_calcular_janelas_cobertura_igual_a_do_r() -> None:
 
 
 def test_calcular_janelas_iscas_sem_acento_nao_contam() -> None:
+    """RN-42 O casamento é pelo lema exato, sem dobrar acento."""
     # Arrange: só as iscas do fixture, nenhuma igual aos termos
     unidades = [("A", ["bornia", "bórnio", "calvio", "demula"])]
 
@@ -128,6 +132,7 @@ def test_calcular_janelas_por_uci_nao_atravessa_e_tem_as_fronteiras() -> None:
 
 
 def test_calcular_janelas_uci_sem_lema_fica_sem_janela() -> None:
+    """RN-42 UCI sem lema ativo não tem janela, e a menor vira janela única."""
     # Arrange
     unidades = [("A", ["x", "bórnia"]), ("B", []), ("C", ["bórnia"])]
 

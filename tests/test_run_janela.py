@@ -1,3 +1,4 @@
+# Requisitos: RN-42, RNF-08
 """Testes do ``run_janela.py`` sobre a pasta preparada do ``corpus_synth``.
 
 A pasta é a da fixture ``preparada`` do ``conftest.py``. As contagens são
@@ -83,6 +84,7 @@ def test_main_grava_csv_json_png_e_manifesto(
 def test_main_contagens_iguais_ao_laco_por_fatia(
     preparada: Path, rodar: Callable[..., int], modo: str,
 ) -> None:
+    """RN-42 Contagem igual à fatia dos lemas ativos, nos dois modos."""
     # Arrange
     sequencias = _sequencias(preparada)
     if modo == "por_uci":
@@ -176,6 +178,7 @@ def test_main_avisa_termo_fora_repetido_e_cauda(
 def test_main_acento_diferente_nao_casa(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
+    """RN-42 Termo sem o acento do lema fica fora, com aviso."""
     # Act: "família" é lema do synth, "familia" não
     _rodar_janela(rodar, preparada, termos="família,familia")
 
@@ -216,6 +219,7 @@ def test_main_global_avisa_que_atravessa(
 def test_main_console_sem_texto_do_corpus(
     preparada: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RN-42 O console não mostra lema do corpus além dos termos pedidos."""
     # Arrange: os lemas ativos do corpus, fora os termos pedidos
     vocabulario = {lema for _, lemas in _sequencias(preparada) for lema in lemas}
     outros = vocabulario - {"comida", "enjoo"}
@@ -271,6 +275,7 @@ def test_main_entrada_invalida_para_com_erro_sem_criar_a_pasta(
     preparada: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
     termos: str, tamanho: str, passo: str, trecho: str,
 ) -> None:
+    """RNF-08 Entrada inválida dá ERRO e código 2, sem criar a pasta."""
     # Act
     codigo = _rodar_janela(rodar, preparada, termos=termos, tamanho=tamanho,
                            passo=passo)
