@@ -215,7 +215,9 @@ def _montar_similitude(
     """
     nos = _ler_csv(pasta, SIMI_NOS, COLUNAS_NOS, fontes)
     formas = _formas_unicas(nos, "forma", SIMI_NOS)
-    arestas = _ler_csv(pasta, SIMI_ARESTAS, COLUNAS_ARESTAS, fontes)
+    # grafo sem arestas: o run_simi.py grava o CSV sem cabeçalho
+    arestas = _ler_csv(pasta, SIMI_ARESTAS, COLUNAS_ARESTAS, fontes,
+                       vazio_sem_linhas=True)
     conhecidas = set(formas)
     for numero, aresta in enumerate(arestas, start=2):
         if aresta["forma_i"] not in conhecidas or aresta["forma_j"] not in conhecidas:
@@ -330,7 +332,7 @@ def _formas_unicas(
 
 def _ler_csv(
     pasta: Path, relativo: str, colunas: Sequence[_Coluna],
-    fontes: dict[str, str],
+    fontes: dict[str, str], *, vazio_sem_linhas: bool = False,
 ) -> list[dict[str, Any]]:
     """Lê um CSV do pipeline e converte as colunas pedidas.
 
@@ -342,6 +344,9 @@ def _ler_csv(
         relativo: arquivo, relativo à pasta.
         colunas: colunas lidas, na ordem da saída.
         fontes: recebe o SHA-256 do arquivo.
+        vazio_sem_linhas: se o arquivo sem cabeçalho e sem linhas (o que o
+            pandas grava de uma tabela vazia, só a quebra de linha) vale como
+            zero linhas, em vez de erro.
 
     Returns:
         Uma linha por registro, com as colunas convertidas.
@@ -364,7 +369,9 @@ def _ler_csv(
         registros = list(csv.reader(texto.splitlines(), delimiter=SEPARADOR))
     except csv.Error as erro:
         raise ExploradorError(f"{caminho} não é um CSV legível") from erro
-    if not registros:
+    if not any(registros):
+        if vazio_sem_linhas:
+            return []
         raise ExploradorError(f"{caminho} está vazio, sem cabeçalho")
     cabecalho = registros[0]
     faltando = [c.nome for c in colunas if c.nome not in cabecalho]

@@ -125,6 +125,24 @@ def test_montar_dados_sem_comunidade_grava_nulo(tmp_path: Path) -> None:
     assert [n["comunidade"] for n in dados["similitude"]["nos"]] == [None] * 3
 
 
+def test_montar_dados_similitude_sem_ligacoes_tem_zero_arestas(
+    tmp_path: Path,
+) -> None:
+    """RN-43 O simi_edges.csv do grafo sem arestas (só a quebra de linha que
+    o pandas grava) vira zero ligações, e o painel sai."""
+    # Arrange
+    pasta = _pasta_completa(tmp_path)
+    _gravar(pasta, "simi/simi_edges.csv", "\n")
+
+    # Act
+    dados = explorador.montar_dados(pasta)
+
+    # Assert
+    assert dados["similitude"]["arestas"] == []
+    assert len(dados["similitude"]["nos"]) == 3
+    assert dados["chd"] is not None
+
+
 def test_montar_dados_sem_centralidades_segue_com_aviso(tmp_path: Path) -> None:
     # Arrange
     pasta = _pasta_completa(tmp_path)
