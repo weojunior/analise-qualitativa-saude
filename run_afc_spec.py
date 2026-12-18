@@ -29,6 +29,11 @@ espaço) fica fora das especificidades e da AFC dessa variável, e só delas. A
 contagem dessas UCEs por variável vai para o json (``uces_sem_valor``) e, quando
 passa de zero, para o console. A variável sem nenhuma UCE com valor é pulada
 com motivo, sem chamar o R.
+
+Quando uma variável é pulada, os arquivos dela de uma rodada anterior na mesma
+pasta (especificidades ou AFC por variável) são apagados, com um aviso no
+console. Só saem os nomes exatos que a etapa gravaria para aquela variável, e
+nunca um nome que é saída de uma variável do estudo que não foi pulada.
 """
 
 from __future__ import annotations
@@ -37,6 +42,7 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
 
@@ -62,7 +68,11 @@ from labiialex_pipeline.specificities import (  # noqa: E402
     specificities,
 )
 from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
-from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    AfcError,
+    PipelineError,
+)
 
 R_DIR = Path(__file__).resolve().parent / "r"
 META_NON_VARS = {"uce_id", "uci_id", "n_tokens", "n_active", "classe_py", "classe_r"}
@@ -78,6 +88,13 @@ FULL_PLANE_WARNING = (f"o plano explica 100% por construção "
 ALL_MISSING_REASON = "nenhuma UCE tem valor na variável"
 #: As especificidades comparam pelo menos 2 modalidades.
 MIN_MODALITIES_SPEC = 2
+#: Aviso da limpeza dos arquivos de rodada anterior de uma variável pulada.
+REMOVED_WARNING = (">>> AVISO: {n} {noun} {analysis} de {var} de uma rodada "
+                   "anterior foram apagados, porque a variável foi pulada nesta "
+                   "rodada.")
+#: Nome de cada análise por variável no aviso da limpeza.
+SPEC_ANALYSIS = "das especificidades"
+AFC_VAR_ANALYSIS = "da AFC por variável"
 
 
 def spec_skip_reason(labels: list[str]) -> str | None:
@@ -148,6 +165,126 @@ def afc_var_warning(n_modalities: int) -> str | None:
     if n_modalities == FULL_PLANE_MODALITIES:
         return FULL_PLANE_WARNING
     return None
+
+
+def spec_output_names(var: str) -> list[str]:
+    """Diz os nomes dos arquivos que as especificidades gravam para a variável.
+
+    Args:
+        var: nome da variável.
+
+    Returns:
+        Os nomes, na pasta ``afc_spec``, que o ``do_specificities`` grava.
+    """
+    return [f"specificities_{var}.csv", f"_spec_table_{var}.csv",
+            f"specificities_{var}_r.csv"]
+
+
+def afc_output_names(prefix: str, col_kind: str) -> list[str]:
+    """Diz os nomes dos arquivos que o ``_run_afc`` grava com o prefixo dado.
+
+    Args:
+        prefix: início do nome dos arquivos (ex.: ``afc_var_tema``).
+        col_kind: nome das colunas no arquivo de coordenadas.
+
+    Returns:
+        Os nomes, na pasta ``afc_spec``, das coordenadas, da tabela enviada
+        ao R, da inércia do R e do Python e do plano.
+    """
+    return [f"{prefix}_coords_forms.csv", f"{prefix}_coords_{col_kind}.csv",
+            f"_{prefix}_table.csv", f"{prefix}_inertia_r.csv",
+            f"{prefix}_inertia.csv", f"{prefix}_plane.png"]
+
+
+def afc_var_output_names(var: str) -> list[str]:
+    """Diz os nomes dos arquivos que a AFC por variável grava para a variável.
+
+    Args:
+        var: nome da variável.
+
+    Returns:
+        Os nomes, na pasta ``afc_spec``, que o ``do_afc_by_variable`` grava.
+    """
+    return afc_output_names(f"afc_var_{var}", "modalidades")
+
+
+def remove_previous_outputs(
+    out_dir: Path,
+    skipped: list[str],
+    study_variables: list[str],
+    output_names: Callable[[str], list[str]],
+) -> dict[str, list[str]]:
+    """Apaga os arquivos de rodada anterior das variáveis puladas.
+
+    Só apaga os nomes exatos de ``output_names`` das variáveis puladas. Fica o
+    nome que ``output_names`` também dá a uma variável do estudo que não foi
+    pulada, mesmo fora desta rodada (ex.: com ``--variables tema``, o
+    ``specificities_tema_r.csv`` é das especificidades de ``tema_r``). O nome
+    de duas variáveis puladas é contado na que o tem mais cedo na lista dos
+    seus nomes (a saída principal antes da do R), e no empate na primeira.
+
+    Args:
+        out_dir: pasta de saída da etapa.
+        skipped: variáveis puladas nesta rodada, na ordem da rodada.
+        study_variables: todas as variáveis do estudo (do ``chd_classes.csv``).
+        output_names: função que dá os nomes dos arquivos de uma variável.
+
+    Returns:
+        Por variável pulada que tinha arquivo antigo, os nomes apagados, na
+        ordem de ``output_names``.
+
+    Raises:
+        AfcError: quando um arquivo antigo não pôde ser apagado.
+    """
+    skipped_set = set(skipped)
+    protected = {name for var in study_variables if var not in skipped_set
+                 for name in output_names(var)}
+    owner: dict[str, tuple[int, int, str]] = {}
+    for order, var in enumerate(skipped):
+        for position, name in enumerate(output_names(var)):
+            candidate = (position, order, var)
+            if name not in owner or candidate < owner[name]:
+                owner[name] = candidate
+    removed: dict[str, list[str]] = {}
+    for var in skipped:
+        for name in output_names(var):
+            if owner[name][2] != var or name in protected:
+                continue
+            path = out_dir / name
+            if not path.is_file():
+                continue
+            try:
+                path.unlink()
+            except OSError as erro:
+                raise AfcError(f"não deu para apagar {path}, de uma rodada "
+                               f"anterior: {erro}") from erro
+            removed.setdefault(var, []).append(name)
+    return removed
+
+
+def _print_removed(removed: dict[str, list[str]], analysis: str) -> None:
+    """Mostra uma linha de aviso por variável com arquivo antigo apagado.
+
+    Args:
+        removed: resultado do ``remove_previous_outputs``.
+        analysis: nome da análise no aviso (ex.: ``SPEC_ANALYSIS``).
+    """
+    for var, names in removed.items():
+        noun = "arquivo" if len(names) == 1 else "arquivos"
+        print(REMOVED_WARNING.format(n=len(names), noun=noun,
+                                     analysis=analysis, var=var))
+
+
+def _skipped(cmp: dict[str, dict]) -> list[str]:
+    """Diz as variáveis puladas num resultado por variável.
+
+    Args:
+        cmp: resultado do ``do_specificities`` ou do ``do_afc_by_variable``.
+
+    Returns:
+        As variáveis com ``pulada``, na ordem do resultado.
+    """
+    return [var for var, c in cmp.items() if c.get("pulada")]
 
 
 def load_dtm(path: Path):
@@ -471,6 +608,7 @@ def _executar(args: argparse.Namespace) -> int:
               f"(maior diferença {afc_cmp['max_abs_diff_inertia_pct']} pp)")
 
     var_cols = [c for c in meta.columns if c not in META_NON_VARS]
+    study_vars = list(dict.fromkeys(var_cols))
     if args.variables:
         var_cols = [v.strip() for v in args.variables.split(",") if v.strip()]
     print(f"Especificidades por variável: {var_cols}")
@@ -486,10 +624,16 @@ def _executar(args: argparse.Namespace) -> int:
             continue
         print(f"  {var}: correlação Py x R = {c['pearson_py_vs_r']}, "
               f"concordância de sinal = {c['sign_agreement']} (n={c['n_compared']})")
+    study_vars = list(dict.fromkeys([*study_vars, *var_cols]))
+    _print_removed(remove_previous_outputs(out_dir, _skipped(spec_cmp), study_vars,
+                                           spec_output_names), SPEC_ANALYSIS)
 
     print(f"AFC por variável (formas x modalidades): {var_cols}")
     var_afc_cmp = do_afc_by_variable(dtm_vals, forms, meta, var_cols, out_dir)
     _print_afc_by_variable(var_afc_cmp, spec_cmp)
+    _print_removed(remove_previous_outputs(out_dir, _skipped(var_afc_cmp),
+                                           study_vars, afc_var_output_names),
+                   AFC_VAR_ANALYSIS)
 
     (out_dir / "afc_spec_comparison.json").write_text(
         json.dumps({"afc": afc_cmp, "specificities": spec_cmp,

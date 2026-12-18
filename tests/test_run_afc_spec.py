@@ -836,3 +836,296 @@ def test_missing_value_python_matches_r(
     assert spec_cmp["tema"]["pearson_py_vs_r"] == pytest.approx(1.0, abs=1e-3)
     assert spec_cmp["tema"]["sign_agreement"] == 1.0
     assert afc_cmp["tema"]["max_abs_diff_inertia_pct"] <= 0.01
+
+
+# Saídas de rodada anterior de uma variável que passa a ser pulada.
+
+#: Arquivos que as especificidades gravam em afc_spec/ para a variável tema,
+#: com o R imitado pelo ``_fake_run_r_spec_and_ca``.
+SPEC_FILES = {
+    "specificities_tema.csv", "_spec_table_tema.csv", "specificities_tema_r.csv",
+}
+#: Saída mínima do textometry: três pares forma x parte, para o cruzamento.
+R_SPEC_OUT = ("forma;parte;score\ncomida;alimentacao;2.5\nenjoo;sintomas;2.1\n"
+              "familia;familia;3.0\n")
+#: Tema com uma modalidade só, para a segunda rodada.
+ONE_MODALITY_TEMAS = ["alimentacao"] * len(VAR_DTM_ROWS)
+#: Tema com duas modalidades: as especificidades rodam e a AFC por variável não.
+TWO_MODALITY_TEMAS = ["alimentacao", "alimentacao", "alimentacao",
+                      "sintomas", "sintomas", "sintomas"]
+#: Tema sem valor em nenhuma UCE.
+ALL_MISSING_TEMAS = ["", " ", "", "", " ", ""]
+
+
+def _fake_run_r_spec_and_ca(
+    script: str, *script_args: str,
+) -> subprocess.CompletedProcess:
+    """Imita o R: grava dois eixos do ca e a saída do textometry."""
+    if script == "specif_reference.R":
+        Path(script_args[1]).write_text(R_SPEC_OUT, encoding="utf-8")
+        return subprocess.CompletedProcess([script], 0, "SPECIF_OK", "")
+    return _fake_run_r_ca_two_axes(script, *script_args)
+
+
+def _write_prepared_vars(prepared: Path, variables: dict[str, list[str]]) -> None:
+    """Grava (ou regrava) o estudo de seis UCEs com as variáveis dadas."""
+    uce_ids = [f"G{i:02d}__uce0000" for i in range(len(VAR_DTM_ROWS))]
+    lines = [";".join(["uce_id", *VAR_FORMS])]
+    lines += [";".join([u, *map(str, row)]) for u, row in zip(uce_ids, VAR_DTM_ROWS)]
+    (prepared / "dtm.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    chd = prepared / "chd"
+    chd.mkdir(exist_ok=True)
+    names = list(variables)
+    meta = [";".join(["uce_id", "uci_id", *names, "n_tokens", "n_active",
+                      "classe_py", "classe_r"])]
+    for i, u in enumerate(uce_ids):
+        values = [variables[n][i] for n in names]
+        meta.append(";".join([u, u[:3], *values, "10", "5", "1", "1"]))
+    (chd / "chd_classes.csv").write_text("\n".join(meta) + "\n", encoding="utf-8")
+
+
+def _run_twice(
+    monkeypatch: pytest.MonkeyPatch, prepared: Path,
+    first: dict[str, list[str]], second: dict[str, list[str]],
+    second_args: list[str] | None = None,
+) -> None:
+    """Roda o main() duas vezes na mesma pasta, com as variáveis de cada rodada.
+
+    Args:
+        monkeypatch: fixture do pytest.
+        prepared: pasta preparada.
+        first: variáveis da primeira rodada.
+        second: variáveis da segunda rodada.
+        second_args: argumentos a mais na segunda rodada (ex.: ``--variables``).
+    """
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_spec_and_ca)
+    argv = ["run_afc_spec.py", "--prepared", str(prepared)]
+    monkeypatch.setattr(sys, "argv", argv)
+    _write_prepared_vars(prepared, first)
+    assert run_afc_spec.main() == 0
+    _write_prepared_vars(prepared, second)
+    monkeypatch.setattr(sys, "argv", [*argv, *(second_args or [])])
+    assert run_afc_spec.main() == 0
+
+
+def _names(out_dir: Path) -> set[str]:
+    """Nomes dos arquivos da pasta."""
+    return {p.name for p in out_dir.iterdir()}
+
+
+def test_first_run_writes_all_spec_and_afc_var_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 a rodada com 3 modalidades grava os arquivos que a limpeza conhece."""
+    # Arrange
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_spec_and_ca)
+    monkeypatch.setattr(sys, "argv",
+                        ["run_afc_spec.py", "--prepared", str(tmp_path)])
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+
+    # Act
+    run_afc_spec.main()
+
+    # Assert
+    names = {n for n in _names(tmp_path / "afc_spec") if "tema" in n}
+    assert names == SPEC_FILES | VAR_AFC_FILES
+
+
+@pytest.mark.parametrize("temas", [ALL_MISSING_TEMAS, ONE_MODALITY_TEMAS])
+def test_main_with_variable_now_skipped_removes_previous_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, temas: list[str],
+) -> None:
+    """RN-05 variável pulada nesta rodada não deixa arquivo da rodada anterior."""
+    # Act
+    _run_twice(monkeypatch, tmp_path, {"tema": VAR_TEMAS}, {"tema": temas})
+
+    # Assert
+    assert not {n for n in _names(tmp_path / "afc_spec") if "tema" in n}
+
+
+def test_main_with_two_modalities_now_removes_only_afc_var_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 com 2 modalidades, sai só a AFC da rodada anterior."""
+    # Act
+    _run_twice(monkeypatch, tmp_path, {"tema": VAR_TEMAS},
+               {"tema": TWO_MODALITY_TEMAS})
+
+    # Assert
+    names = {n for n in _names(tmp_path / "afc_spec") if "tema" in n}
+    assert names == SPEC_FILES
+
+
+def test_main_with_variable_now_skipped_prints_one_warning_per_analysis(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 a limpeza avisa no console, sem modalidade da variável."""
+    # Arrange
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_spec_and_ca)
+    monkeypatch.setattr(sys, "argv",
+                        ["run_afc_spec.py", "--prepared", str(tmp_path)])
+    run_afc_spec.main()
+    capsys.readouterr()
+    _write_prepared_vars(tmp_path, {"tema": ALL_MISSING_TEMAS})
+
+    # Act
+    run_afc_spec.main()
+
+    # Assert
+    lines = [line for line in capsys.readouterr().out.splitlines()
+             if "rodada anterior" in line]
+    assert lines == [
+        ">>> AVISO: 3 arquivos das especificidades de tema de uma rodada "
+        "anterior foram apagados, porque a variável foi pulada nesta rodada.",
+        ">>> AVISO: 6 arquivos da AFC por variável de tema de uma rodada "
+        "anterior foram apagados, porque a variável foi pulada nesta rodada.",
+    ]
+    assert not any(m in line for line in lines
+                   for m in ("alimentacao", "sintomas", "familia"))
+
+
+def test_main_single_run_prints_no_removal_warning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 sem arquivo de rodada anterior, a limpeza não avisa nada."""
+    # Arrange
+    _write_prepared_vars(tmp_path, {"tema": ALL_MISSING_TEMAS})
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_spec_and_ca)
+    monkeypatch.setattr(sys, "argv",
+                        ["run_afc_spec.py", "--prepared", str(tmp_path)])
+
+    # Act
+    run_afc_spec.main()
+
+    # Assert
+    assert "rodada anterior" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("skipped", "kept"), [("tema", "tema_2"),
+                                                ("tema_2", "tema")])
+def test_main_skipped_variable_removes_only_exact_names_not_same_prefix(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, skipped: str, kept: str,
+) -> None:
+    """RN-05 apagar tema não apaga tema_2, nem o contrário (nome exato, sem glob)."""
+    # Act
+    _run_twice(monkeypatch, tmp_path,
+               {"tema": VAR_TEMAS, "tema_2": VAR_TEMAS},
+               {skipped: ALL_MISSING_TEMAS, kept: VAR_TEMAS})
+
+    # Assert
+    names = _names(tmp_path / "afc_spec")
+    expected = {n.replace("tema", kept) for n in SPEC_FILES | VAR_AFC_FILES}
+    gone = {n.replace("tema", skipped) for n in SPEC_FILES | VAR_AFC_FILES}
+    assert expected <= names
+    assert not gone & names
+
+
+def test_main_skipped_variable_keeps_output_of_variable_named_with_r_suffix(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 o specificities_tema_r.csv da variável tema_r fica na pasta."""
+    # Arrange: tema pulada desde a 1a rodada, tema_r com 3 modalidades
+    variables = {"tema_r": VAR_TEMAS, "tema": ALL_MISSING_TEMAS}
+
+    # Act
+    _run_twice(monkeypatch, tmp_path, variables, variables)
+
+    # Assert
+    spec = pd.read_csv(tmp_path / "afc_spec" / "specificities_tema_r.csv",
+                       sep=";")
+    assert list(spec.columns) == ["form", "part", "score", "sign", "observed",
+                                  "expected"]
+
+
+def test_afc_output_names_match_files_of_class_afc() -> None:
+    """RN-05 os nomes que a limpeza conhece batem com os que a AFC grava."""
+    # Act
+    names = run_afc_spec.afc_output_names("afc", "classes")
+
+    # Assert
+    assert set(names) == CLASS_AFC_FILES
+
+
+def test_afc_var_output_names_match_files_of_afc_by_variable() -> None:
+    """RN-05 os nomes da AFC por variável batem com os do do_afc_by_variable."""
+    # Act
+    names = run_afc_spec.afc_var_output_names("tema")
+
+    # Assert
+    assert set(names) == VAR_AFC_FILES
+
+
+def test_main_with_variables_option_keeps_output_of_variable_out_of_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 com --variables tema, o specificities_tema_r.csv de tema_r fica."""
+    # Arrange: tema_r roda só na 1a rodada, e tema é pulada na 2a
+    out_dir = tmp_path / "afc_spec"
+
+    # Act
+    _run_twice(monkeypatch, tmp_path,
+               {"tema": ALL_MISSING_TEMAS, "tema_r": VAR_TEMAS},
+               {"tema": ALL_MISSING_TEMAS, "tema_r": VAR_TEMAS},
+               second_args=["--variables", "tema"])
+
+    # Assert
+    spec = pd.read_csv(out_dir / "specificities_tema_r.csv", sep=";")
+    assert list(spec.columns) == ["form", "part", "score", "sign", "observed",
+                                  "expected"]
+
+
+def test_main_with_both_colliding_variables_skipped_removes_all(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 tema e tema_r puladas juntas: nada delas sobra, aviso pelo dono."""
+    # Act
+    _run_twice(monkeypatch, tmp_path,
+               {"tema": VAR_TEMAS, "tema_r": VAR_TEMAS},
+               {"tema": ALL_MISSING_TEMAS, "tema_r": ALL_MISSING_TEMAS})
+
+    # Assert
+    assert not {n for n in _names(tmp_path / "afc_spec") if "tema" in n}
+    lines = [line for line in capsys.readouterr().out.splitlines()
+             if "rodada anterior" in line and "especificidades" in line]
+    assert lines == [
+        ">>> AVISO: 2 arquivos das especificidades de tema de uma rodada "
+        "anterior foram apagados, porque a variável foi pulada nesta rodada.",
+        ">>> AVISO: 3 arquivos das especificidades de tema_r de uma rodada "
+        "anterior foram apagados, porque a variável foi pulada nesta rodada.",
+    ]
+
+
+def test_main_when_previous_file_cannot_be_removed_stops_with_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 arquivo antigo que não sai para a etapa com ERRO: e código 2."""
+    # Arrange
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_spec_and_ca)
+    monkeypatch.setattr(sys, "argv",
+                        ["run_afc_spec.py", "--prepared", str(tmp_path)])
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    run_afc_spec.main()
+    _write_prepared_vars(tmp_path, {"tema": ALL_MISSING_TEMAS})
+    capsys.readouterr()
+    json_path = tmp_path / "afc_spec" / "afc_spec_comparison.json"
+    previous_json = json_path.read_bytes()
+
+    def fail(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError("sem permissão")
+
+    monkeypatch.setattr(Path, "unlink", fail)
+
+    # Act
+    code = run_afc_spec.main()
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "specificities_tema.csv" in err
+    assert json_path.read_bytes() == previous_json
