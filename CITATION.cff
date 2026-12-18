@@ -10,14 +10,15 @@ authors:
   - given-names: Wilson Elias
     family-names: de Oliveira Junior
     orcid: https://orcid.org/0000-0001-9812-6282
+    email: woliveirajr.cipe@gmail.com
     affiliation: >-
       "Innovation in Healthcare" Post-graduation Program, Barretos Cancer
       Hospital, Fundação Pio XII, São Paulo, Brazil; Department of Pediatric
       Surgery, Children's Cancer Hospital, Barretos Cancer Hospital, Fundação
       Pio XII, São Paulo, Brazil
 license: GPL-3.0
-version: 1.0.1
-date-released: 2026-12-17
+version: 1.0.2
+date-released: 2026-12-18
 repository-code: https://github.com/weojunior/analise-qualitativa-saude
 keywords:
   - análise textual

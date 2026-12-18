@@ -1,12 +1,12 @@
-# Runbook: análise qualitativa em saúde (pipeline Reinert/IRaMuTeQ), v1.0.1
+# Runbook: análise qualitativa em saúde (pipeline Reinert/IRaMuTeQ), v1.0.2
 
 ## O que é e quem usa
 
-Pipeline em Python e R que reimplementa o método Reinert do IRaMuTeQ (CHD, AFC, similitude, Labbé, emoções, LDA e complementares) para pesquisa qualitativa em saúde. Roda no macOS do pesquisador, sem servidor. Quem usa: o Dr. Wilson e os pesquisadores que ele autorizar. Repositório privado `weojunior/analise-qualitativa-saude`.
+Pipeline em Python e R que reimplementa o método Reinert do IRaMuTeQ (CHD, AFC, similitude, Labbé, emoções, LDA e complementares) para pesquisa qualitativa em saúde. Roda no macOS do pesquisador, sem servidor. Quem usa: o Dr. Wilson e os pesquisadores que ele autorizar. Repositório público `weojunior/analise-qualitativa-saude` desde 18/12/2026, ligado ao Zenodo.
 
 ## Como rodar localmente
 
-1. Ambiente (Python 3.12): `python3.12 -m venv .venv && ./.venv/bin/pip install --require-hashes --only-binary=:all: --no-deps -r requirements.lock.txt && ./.venv/bin/pip check`. O lock não mudou na v1.0.1. O CI (`pytest`) usa o `requirements.txt`.
+1. Ambiente (Python 3.12): `python3.12 -m venv .venv && ./.venv/bin/pip install --require-hashes --only-binary=:all: --no-deps -r requirements.lock.txt && ./.venv/bin/pip check`. O lock não mudou na v1.0.1 nem na v1.0.2. O CI (`pytest`) usa o `requirements.txt`.
 2. R 4.4 ou superior com `ca`, `textometry`, `igraph`, `topicmodels`, `slam`, `ldatuning` e `syuzhet`.
 3. Dicionário do IRaMuTeQ (`SETUP_DICIONARIOS.md`): `export LABIIALEX_DICT=/caminho/dictionaries` e `export LABIIALEX_RSCRIPTS=/caminho/Rscripts`.
 4. Conferir: `PY=./.venv/bin/python; $PY run_doctor.py --corpus corpus_synth --out output/teste`. Resolver as linhas FALHA.
@@ -26,8 +26,8 @@ Tudo que publica para fora é decisão do Dr. Wilson, com autorização para cad
 
 1. PR na `main` com CI verde (`pytest`, `caderno`, `lock`, e `referencia-r` se muda `r/`) e merge commit.
 2. Conferir `CHANGELOG.md`, `version` e `date-released` do `CITATION.cff` e o lock. Renovar o lock só com pacote de 7 dias ou mais e sem aviso no OSV.
-3. Depois do merge: `git tag -a vX.Y.Z -m "..."`, push da tag e `gh release create vX.Y.Z`. Antes, `gh api repos/weojunior/analise-qualitativa-saude/hooks` não pode listar webhook do Zenodo.
-4. Sem Zenodo, `.zenodo.json` nem DOI nesta versão, e o repositório segue privado.
+3. Depois do merge: `git tag -a vX.Y.Z -m "..."`, push da tag e `gh release create vX.Y.Z`. Antes, o repositório precisa estar ligado em zenodo.org/account/settings/github, porque o Zenodo só deposita o release publicado depois de ligado.
+4. O Zenodo lê o `.zenodo.json` (não o `CITATION.cff`) e gera um DOI por versão e um DOI conceito, que aponta sempre para a última. Conferir no registro o autor, a licença e o zip do release. Depois, levar o DOI ao `CITATION.cff` e ao `README.md` no PR seguinte.
 
 ## Quem chamar
 

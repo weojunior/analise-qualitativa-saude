@@ -1,0 +1,45 @@
+{
+  "title": "análise-qualitativa-saúde: pipeline Reinert/IRaMuTeQ para pesquisa qualitativa em saúde no macOS",
+  "upload_type": "software",
+  "description": "<p>Pipeline de análise textual qualitativa pelo método de Reinert, para pesquisa em saúde, no macOS. Cada análise (classificação hierárquica descendente, análise fatorial de correspondência, especificidades, similitude, distância de Labbé, LDA e saturação) roda num motor Python próprio e é conferida contra o código ou o pacote R canônico.</p><p>É uma reimplementação do método do labiia_lex (Rafael Cardoso Sampaio, UFPR), derivado do IRaMuTeQ (Pierre Ratinaud). O repositório não traz dicionários do IRaMuTeQ nem dados de pesquisa. A lista de mudanças de cada versão está no CHANGELOG.md.</p>",
+  "creators": [
+    {
+      "name": "de Oliveira Junior, Wilson Elias",
+      "orcid": "0000-0001-9812-6282",
+      "affiliation": "\"Innovation in Healthcare\" Post-graduation Program, Barretos Cancer Hospital, Fundação Pio XII, São Paulo, Brazil; Department of Pediatric Surgery, Children's Cancer Hospital, Barretos Cancer Hospital, Fundação Pio XII, São Paulo, Brazil"
+    }
+  ],
+  "access_right": "open",
+  "license": "gpl-3.0-only",
+  "language": "por",
+  "keywords": [
+    "análise textual",
+    "método Reinert",
+    "IRaMuTeQ",
+    "pesquisa qualitativa",
+    "saúde"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/cardososampaio/labiia_lex",
+      "relation": "isDerivedFrom",
+      "resource_type": "software"
+    },
+    {
+      "identifier": "10.9788/tp2013.2-16",
+      "relation": "references",
+      "resource_type": "publication-article"
+    },
+    {
+      "identifier": "10.1177/075910639002600103",
+      "relation": "references",
+      "resource_type": "publication-article"
+    }
+  ],
+  "references": [
+    "Sampaio RC. labiia_lex. GNU GPL v3. https://github.com/cardososampaio/labiia_lex",
+    "Ratinaud P. IRaMuTeQ: Interface de R pour les Analyses Multidimensionnelles de Textes et de Questionnaires. GNU GPL v2.",
+    "Camargo BV, Justo AM. IRAMUTEQ: um software gratuito para análise de dados textuais. Temas em Psicologia. 2013;21(2):513-518. https://doi.org/10.9788/tp2013.2-16",
+    "Reinert M. Alceste une méthodologie d'analyse des données textuelles et une application: Aurelia De Gerard De Nerval. Bulletin de Méthodologie Sociologique. 1990;26(1):24-54. https://doi.org/10.1177/075910639002600103"
+  ]
+}
