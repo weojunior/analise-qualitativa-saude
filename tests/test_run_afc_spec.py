@@ -887,14 +887,24 @@ def _write_prepared_vars(prepared: Path, variables: dict[str, list[str]]) -> Non
 def _run_twice(
     monkeypatch: pytest.MonkeyPatch, prepared: Path,
     first: dict[str, list[str]], second: dict[str, list[str]],
+    second_args: list[str] | None = None,
 ) -> None:
-    """Roda o main() duas vezes na mesma pasta, com as variáveis de cada rodada."""
+    """Roda o main() duas vezes na mesma pasta, com as variáveis de cada rodada.
+
+    Args:
+        monkeypatch: fixture do pytest.
+        prepared: pasta preparada.
+        first: variáveis da primeira rodada.
+        second: variáveis da segunda rodada.
+        second_args: argumentos a mais na segunda rodada (ex.: ``--variables``).
+    """
     monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_spec_and_ca)
-    monkeypatch.setattr(sys, "argv",
-                        ["run_afc_spec.py", "--prepared", str(prepared)])
+    argv = ["run_afc_spec.py", "--prepared", str(prepared)]
+    monkeypatch.setattr(sys, "argv", argv)
     _write_prepared_vars(prepared, first)
     assert run_afc_spec.main() == 0
     _write_prepared_vars(prepared, second)
+    monkeypatch.setattr(sys, "argv", [*argv, *(second_args or [])])
     assert run_afc_spec.main() == 0
 
 
@@ -996,10 +1006,10 @@ def test_main_single_run_prints_no_removal_warning(
 
 @pytest.mark.parametrize(("skipped", "kept"), [("tema", "tema_2"),
                                                 ("tema_2", "tema")])
-def test_main_skipped_variable_keeps_files_of_variable_with_same_prefix(
+def test_main_skipped_variable_removes_only_exact_names_not_same_prefix(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, skipped: str, kept: str,
 ) -> None:
-    """RN-05 apagar tema não apaga tema_2, nem o contrário."""
+    """RN-05 apagar tema não apaga tema_2, nem o contrário (nome exato, sem glob)."""
     # Act
     _run_twice(monkeypatch, tmp_path,
                {"tema": VAR_TEMAS, "tema_2": VAR_TEMAS},
@@ -1046,3 +1056,76 @@ def test_afc_var_output_names_match_files_of_afc_by_variable() -> None:
 
     # Assert
     assert set(names) == VAR_AFC_FILES
+
+
+def test_main_with_variables_option_keeps_output_of_variable_out_of_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 com --variables tema, o specificities_tema_r.csv de tema_r fica."""
+    # Arrange: tema_r roda só na 1a rodada, e tema é pulada na 2a
+    out_dir = tmp_path / "afc_spec"
+
+    # Act
+    _run_twice(monkeypatch, tmp_path,
+               {"tema": ALL_MISSING_TEMAS, "tema_r": VAR_TEMAS},
+               {"tema": ALL_MISSING_TEMAS, "tema_r": VAR_TEMAS},
+               second_args=["--variables", "tema"])
+
+    # Assert
+    spec = pd.read_csv(out_dir / "specificities_tema_r.csv", sep=";")
+    assert list(spec.columns) == ["form", "part", "score", "sign", "observed",
+                                  "expected"]
+
+
+def test_main_with_both_colliding_variables_skipped_removes_all(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 tema e tema_r puladas juntas: nada delas sobra, aviso pelo dono."""
+    # Act
+    _run_twice(monkeypatch, tmp_path,
+               {"tema": VAR_TEMAS, "tema_r": VAR_TEMAS},
+               {"tema": ALL_MISSING_TEMAS, "tema_r": ALL_MISSING_TEMAS})
+
+    # Assert
+    assert not {n for n in _names(tmp_path / "afc_spec") if "tema" in n}
+    lines = [line for line in capsys.readouterr().out.splitlines()
+             if "rodada anterior" in line and "especificidades" in line]
+    assert lines == [
+        ">>> AVISO: 2 arquivos das especificidades de tema de uma rodada "
+        "anterior foram apagados, porque a variável foi pulada nesta rodada.",
+        ">>> AVISO: 3 arquivos das especificidades de tema_r de uma rodada "
+        "anterior foram apagados, porque a variável foi pulada nesta rodada.",
+    ]
+
+
+def test_main_when_previous_file_cannot_be_removed_stops_with_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 arquivo antigo que não sai para a etapa com ERRO: e código 2."""
+    # Arrange
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_spec_and_ca)
+    monkeypatch.setattr(sys, "argv",
+                        ["run_afc_spec.py", "--prepared", str(tmp_path)])
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    run_afc_spec.main()
+    _write_prepared_vars(tmp_path, {"tema": ALL_MISSING_TEMAS})
+    capsys.readouterr()
+    json_path = tmp_path / "afc_spec" / "afc_spec_comparison.json"
+    previous_json = json_path.read_bytes()
+
+    def fail(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError("sem permissão")
+
+    monkeypatch.setattr(Path, "unlink", fail)
+
+    # Act
+    code = run_afc_spec.main()
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "specificities_tema.csv" in err
+    assert json_path.read_bytes() == previous_json

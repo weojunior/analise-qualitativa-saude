@@ -33,7 +33,7 @@ com motivo, sem chamar o R.
 Quando uma variável é pulada, os arquivos dela de uma rodada anterior na mesma
 pasta (especificidades ou AFC por variável) são apagados, com um aviso no
 console. Só saem os nomes exatos que a etapa gravaria para aquela variável, e
-nunca um nome que esta rodada grava para outra variável.
+nunca um nome que é saída de uma variável do estudo que não foi pulada.
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
 
@@ -67,7 +68,11 @@ from labiialex_pipeline.specificities import (  # noqa: E402
     specificities,
 )
 from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
-from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    AfcError,
+    PipelineError,
+)
 
 R_DIR = Path(__file__).resolve().parent / "r"
 META_NON_VARS = {"uce_id", "uci_id", "n_tokens", "n_active", "classe_py", "classe_r"}
@@ -206,34 +211,54 @@ def afc_var_output_names(var: str) -> list[str]:
 def remove_previous_outputs(
     out_dir: Path,
     skipped: list[str],
-    variables: list[str],
-    output_names,
+    study_variables: list[str],
+    output_names: Callable[[str], list[str]],
 ) -> dict[str, list[str]]:
     """Apaga os arquivos de rodada anterior das variáveis puladas.
 
-    Só apaga os nomes exatos de ``output_names`` para a variável pulada, e
-    nunca um nome que ``output_names`` dá para outra variável desta rodada
-    (ex.: ``specificities_tema_r.csv`` é das especificidades de ``tema_r``).
+    Só apaga os nomes exatos de ``output_names`` das variáveis puladas. Fica o
+    nome que ``output_names`` também dá a uma variável do estudo que não foi
+    pulada, mesmo fora desta rodada (ex.: com ``--variables tema``, o
+    ``specificities_tema_r.csv`` é das especificidades de ``tema_r``). O nome
+    de duas variáveis puladas é contado na que o tem mais cedo na lista dos
+    seus nomes (a saída principal antes da do R), e no empate na primeira.
 
     Args:
         out_dir: pasta de saída da etapa.
-        skipped: variáveis puladas nesta rodada.
-        variables: todas as variáveis desta rodada.
+        skipped: variáveis puladas nesta rodada, na ordem da rodada.
+        study_variables: todas as variáveis do estudo (do ``chd_classes.csv``).
         output_names: função que dá os nomes dos arquivos de uma variável.
 
     Returns:
-        Por variável pulada que tinha arquivo antigo, os nomes apagados.
+        Por variável pulada que tinha arquivo antigo, os nomes apagados, na
+        ordem de ``output_names``.
+
+    Raises:
+        AfcError: quando um arquivo antigo não pôde ser apagado.
     """
+    skipped_set = set(skipped)
+    protected = {name for var in study_variables if var not in skipped_set
+                 for name in output_names(var)}
+    owner: dict[str, tuple[int, int, str]] = {}
+    for order, var in enumerate(skipped):
+        for position, name in enumerate(output_names(var)):
+            candidate = (position, order, var)
+            if name not in owner or candidate < owner[name]:
+                owner[name] = candidate
     removed: dict[str, list[str]] = {}
     for var in skipped:
-        protected = {name for other in variables if other != var
-                     for name in output_names(other)}
-        names = [name for name in output_names(var)
-                 if name not in protected and (out_dir / name).is_file()]
-        for name in names:
-            (out_dir / name).unlink()
-        if names:
-            removed[var] = names
+        for name in output_names(var):
+            if owner[name][2] != var or name in protected:
+                continue
+            path = out_dir / name
+            if not path.is_file():
+                continue
+            try:
+                path.unlink()
+            except OSError as erro:
+                raise AfcError(f"não deu para apagar {path}, de uma rodada "
+                               f"anterior: {erro}") from erro
+            removed.setdefault(var, []).append(name)
     return removed
 
 
@@ -250,8 +275,15 @@ def _print_removed(removed: dict[str, list[str]], analysis: str) -> None:
                                      analysis=analysis, var=var))
 
 
-def _skipped(cmp: dict) -> list[str]:
-    """Diz as variáveis puladas num resultado por variável."""
+def _skipped(cmp: dict[str, dict]) -> list[str]:
+    """Diz as variáveis puladas num resultado por variável.
+
+    Args:
+        cmp: resultado do ``do_specificities`` ou do ``do_afc_by_variable``.
+
+    Returns:
+        As variáveis com ``pulada``, na ordem do resultado.
+    """
     return [var for var, c in cmp.items() if c.get("pulada")]
 
 
@@ -576,6 +608,7 @@ def _executar(args: argparse.Namespace) -> int:
               f"(maior diferença {afc_cmp['max_abs_diff_inertia_pct']} pp)")
 
     var_cols = [c for c in meta.columns if c not in META_NON_VARS]
+    study_vars = list(dict.fromkeys(var_cols))
     if args.variables:
         var_cols = [v.strip() for v in args.variables.split(",") if v.strip()]
     print(f"Especificidades por variável: {var_cols}")
@@ -591,14 +624,16 @@ def _executar(args: argparse.Namespace) -> int:
             continue
         print(f"  {var}: correlação Py x R = {c['pearson_py_vs_r']}, "
               f"concordância de sinal = {c['sign_agreement']} (n={c['n_compared']})")
-    _print_removed(remove_previous_outputs(out_dir, _skipped(spec_cmp), var_cols,
+    study_vars = list(dict.fromkeys([*study_vars, *var_cols]))
+    _print_removed(remove_previous_outputs(out_dir, _skipped(spec_cmp), study_vars,
                                            spec_output_names), SPEC_ANALYSIS)
 
     print(f"AFC por variável (formas x modalidades): {var_cols}")
     var_afc_cmp = do_afc_by_variable(dtm_vals, forms, meta, var_cols, out_dir)
     _print_afc_by_variable(var_afc_cmp, spec_cmp)
-    _print_removed(remove_previous_outputs(out_dir, _skipped(var_afc_cmp), var_cols,
-                                           afc_var_output_names), AFC_VAR_ANALYSIS)
+    _print_removed(remove_previous_outputs(out_dir, _skipped(var_afc_cmp),
+                                           study_vars, afc_var_output_names),
+                   AFC_VAR_ANALYSIS)
 
     (out_dir / "afc_spec_comparison.json").write_text(
         json.dumps({"afc": afc_cmp, "specificities": spec_cmp,

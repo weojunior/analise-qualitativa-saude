@@ -71,6 +71,10 @@ class PseudonimizacaoError(PipelineError):
     """Opção de pseudônimos inválida (``--chave`` ausente, em lugar proibido)."""
 
 
+class AfcError(PipelineError):
+    """Falha na Parte 3 (arquivo de rodada anterior que não pôde ser apagado)."""
+
+
 #: Código de saída do ``main()`` de cada script quando a execução para numa
 #: ``PipelineError``. A mensagem sai no stderr, com "ERRO: ...", sem traceback.
 EXIT_PIPELINE_ERROR: int = 2
