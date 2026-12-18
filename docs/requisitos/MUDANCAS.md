@@ -5,7 +5,7 @@ Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.m
 ## v1.49, 2026-12-18
 Origem: pendência do `relatorios/v1.0.1.md`, item 7 (para depois): o `report.html` lia o `afc_spec_comparison.json` e não mostrava a contagem `uces_sem_valor`. Brief v1.0.2, item 12, versão conservadora.
 Criados: nenhum. Alterados: RN-05 (com contagem acima de zero, a seção 3 do `report.html` traz um aviso por variável, com o número e o nome da variável, sem valor). Substituídos: nenhum.
-Impacto: nenhum. Nenhum resultado de análise muda. Sem UCE sem valor, ou com o JSON anterior à chave, o `report.html` sai com os mesmos bytes (no `corpus_synth` e no corpus do estudo, ver relatório do item 12). O `report.py` não lê o `saturation_summary.json`, e a contagem da saturação (RN-13) segue fora do relatório.
+Impacto: nenhum. Nenhum resultado de análise muda. Sem UCE sem valor, ou com o JSON anterior à chave, o `report.html` sai com os mesmos bytes, fora a data e a hora da checagem do ambiente (no `corpus_synth` e no corpus do estudo, ver relatório do item 12). O `report.py` não lê o `saturation_summary.json`, e a contagem da saturação (RN-13) segue fora do relatório.
 
 ## v1.48, 2026-12-18
 Origem: pendência do `relatorios/v1.0.1.md`, item 7 (para depois): a variável pulada na Parte 3 não gravava os arquivos dela, mas deixava na pasta os de uma rodada anterior. Brief v1.0.2, item 11, com o padrão de apagar o arquivo de rodada anterior já usado no pacote (relatório do Bloco 5, B5-5 item 31 e B5-8 item 46), mantido pelo Dr. Wilson em 18/12/2026.
