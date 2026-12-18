@@ -2,7 +2,7 @@
 
 Estes arquivos congelam o que um script R com laço explícito calcula para o mapa temático (B5-6): arestas pelo índice de equivalência, e, dada uma partição fixada à mão, centralidade, densidade, medianas e quadrantes por comunidade. Servem de referência para os testes de igualdade a 1e-10 em Python, que rodam sem R. A entrada é sintética, com formas fictícias inventadas para este fixture. Nenhum texto nem identificador de corpus real entra nesta pasta.
 
-A definição é própria do projeto e está escrita por fórmula abaixo. A ideia (rede de coocorrência por índice de equivalência, comunidades, centralidade e densidade de Callon, quadrantes) vem do `thematic_map_analysis.py` do labiia_lex 1.20.1, reescrita sem copiar código. O IRaMuTeQ 0.8a7 não tem mapa temático.
+A definição é própria do projeto e está escrita por fórmula abaixo. A rede de coocorrência por índice de equivalência, as comunidades e as fórmulas da centralidade e da densidade, com os fatores 10 e 100, vêm do `thematic_map_analysis.py` do labiia_lex 1.20.1, reescrito sem copiar código. O diagrama estratégico, com os quadrantes, e a ideia das duas medidas vêm de Callon, Courtial e Laville (1991, https://doi.org/10.1007/BF02019280), cujo artigo não traz esses fatores. O IRaMuTeQ 0.8a7 não tem mapa temático.
 
 ## Versões
 

@@ -2584,10 +2584,11 @@ O `run_extras.py --what mapa_tematico` agrupa as formas mais frequentes em
 temas pela coocorrência na UCE e põe cada tema num diagrama estratégico: o
 eixo x mede o quanto o tema se liga aos outros (centralidade) e o eixo y o
 quanto as formas do tema se ligam entre si (densidade). O IRaMuTeQ 0.8a7 não
-tem mapa temático. A ideia (rede de coocorrência pelo índice de equivalência,
-comunidades e as medidas de Callon com os quatro quadrantes) vem do
-`thematic_map_analysis.py` do labiia_lex 1.20.1, reescrita sem copiar código,
-e o diagrama estratégico segue Callon, Courtial e Laville (1991,
+tem mapa temático. A rede de coocorrência pelo índice de equivalência, as
+comunidades e as fórmulas das duas medidas vêm do `thematic_map_analysis.py`
+do labiia_lex 1.20.1, reescrito sem copiar código. O diagrama estratégico, com
+os quatro quadrantes, e a ideia de centralidade e densidade vêm de Callon,
+Courtial e Laville (1991,
 [doi:10.1007/BF02019280](https://doi.org/10.1007/BF02019280)). A definição
 abaixo é própria do projeto. A entrada lê só o `dtm.csv` da preparação, sem o
 dicionário e sem o corpus. O `run_all.py` não chama esta entrada, e o
@@ -2631,10 +2632,23 @@ c_ij é o número de UCEs com as duas.
   comunidade / o número de formas da comunidade.
 - Rótulo: as 2 formas de maior c_i da comunidade, com o empate pela forma.
 
-Os nomes das duas medidas vêm do diagrama estratégico de Callon, Courtial e
-Laville. Os fatores 10 e 100 e a divisão pelo número de formas seguem o
-`thematic_map_analysis.py` do labiia_lex 1.20.1. Não foi conferido se o
-artigo de 1991 traz esses fatores.
+Os nomes das duas medidas e o diagrama vêm de Callon, Courtial e Laville
+(1991, páginas 163 e 164). Lá a centralidade é a média dos seis primeiros elos
+externos do tema (ou a soma dos quadrados de todos), a densidade é a média dos
+elos internos, e o diagrama usa a ordem das duas medidas, sem fatores. As
+fórmulas usadas aqui, com os fatores 10 e 100 e a divisão pelo número de
+formas, vêm do `thematic_map_analysis.py` do labiia_lex 1.20.1, que as chama
+de medidas de Callon, embora o artigo de 1991 não traga esses fatores. O
+1.20.1 atribui ao `thematicMap` do bibliometrix (Aria e Cuccurullo, 2017,
+[doi:10.1016/j.joi.2017.08.007](https://doi.org/10.1016/j.joi.2017.08.007))
+outras escolhas: o rótulo por frequência e PageRank, a frequência mínima do
+termo (`min_theme_freq`) e os quadrantes pelos ranks. Aqui o rótulo e o
+quadrante são outros (ver "Diferenças para o labiia_lex 1.20.1"). Os fatores
+10 e 100 são constantes e não mudam o quadrante. A soma dos elos externos no
+lugar da média dos seis primeiros, e a divisão pelo número de formas no lugar
+do número de elos internos, mudam os valores e podem mudar o quadrante em
+relação ao artigo de 1991. O Dr. Wilson decidiu em 18/12/2026 manter as
+fórmulas do 1.20.1.
 
 ### Quadrantes pela mediana
 
@@ -3313,7 +3327,7 @@ O cabeçalho do `distance-labbe.R` traz o aviso `NEED TEST` do autor: o próprio
 autor marcou o script como não testado. Os limiares do numerador e do
 denominador são diferentes. Uma forma comum com valor reescalado entre 0 e 1
 entra no numerador e fica fora do denominador. O port mantém esses limiares
-como no script oficial, sem ajuste, à espera da decisão do Dr. Wilson.
+como no script oficial, sem ajuste, por decisão do Dr. Wilson de 14/12/2026.
 
 A versão 1.0.9 do IRaMuTeQ, de onde vinham os Rscripts usados até aqui, difere
 da 0.8a7 na linha 32 do script: usa `>1` no lugar de `>=1` na soma do
@@ -3330,6 +3344,41 @@ O `tests/test_labbe.py` compara o port com a saída do script oficial gravada em
 UCEs com a forma, em relação ao `labbe_distance.csv` das versões que ainda
 usavam o R, gravado com 15 algarismos significativos, a maior diferença era
 4,4e-16.
+
+### Conferência com o método publicado
+
+A conferência foi feita em 15/12/2026, no PR #67, que foi fechado sem merge, e
+o resultado que continua válido fica registrado aqui. A definição seguida é a
+fórmula (3) de Labbé e Labbé (2003, parágrafos 11 a 18 e 24,
+https://doi.org/10.4000/corpus.31). O texto menor A tem N_a ocorrências, o
+maior B tem N_b, U = N_a / N_b e a frequência esperada em A de um vocábulo de
+B é E = F_b x U. O cálculo cobre o vocabulário de A e os vocábulos de B com
+E >= 1. A distância é a soma de |F_a - E| nesse conjunto, dividida pela soma
+de N_a com os E >= 1.
+
+O `distance-labbe.R` 0.8a7 e o port implementam essa fórmula sem desvio: os
+três grupos de formas do numerador, o piso E >= 1 só nas formas ausentes do
+texto menor e o denominador. Os limiares diferentes no numerador e no
+denominador estão no texto publicado. O `>=1` da 0.8a7 é o do texto publicado,
+e a 1.0.9, com `>1`, diverge dele.
+
+Continuam duas divergências com o método publicado:
+
+1. Corte de 0,5. Os autores eliminam os resultados abaixo de 0,5 (2003,
+   parágrafo 24), e o IRaMuTeQ e o pipeline não aplicam esse corte. O PR #67
+   mediu no `corpus_synth` um efeito de no máximo 0,002, sobre a tabela de
+   UCEs com a forma usada até a versão 1.38 do catálogo. O efeito sobre a
+   tabela de ocorrências não foi medido de novo.
+2. Tamanho do texto. Na fórmula, N_a e N_b são as ocorrências de todo o
+   texto. No pipeline, são os totais das colunas da tabela forma x grupo,
+   que soma só as formas ativas que passam o `--min-freq` da preparação. Por
+   isso N_a e N_b ficam menores que a extensão de cada texto.
+
+As condições de tamanho do mesmo parágrafo 24 (texto menor com mais de 1.000
+palavras e razão de tamanhos de até 10) não tinham aviso na data da
+conferência. A v1.0.1 (catálogo v1.39) trouxe o `>>> AVISO` descrito acima,
+que mede o tamanho em palavras do texto, e corrigiu a contagem de UCEs no
+lugar de ocorrências, outra divergência registrada no PR #67.
 
 ## Emoções (léxico NRC)
 
@@ -3963,7 +4012,9 @@ análise anterior, rode o commit em que ela foi feita.
 - A **distância de Labbé** reproduz o `distance-labbe.R` da 0.8a7, que o autor
   marcou como `NEED TEST`, com os limiares diferentes no numerador e no
   denominador (ver "Distância de Labbé entre grupos"). O Dr. Wilson decidiu em
-  14/12/2026 manter esses limiares como no script oficial.
+  14/12/2026 manter esses limiares como no script oficial. Os limiares são os
+  da fórmula (3) publicada por Labbé e Labbé em 2003, e o corte de 0,5 dos
+  autores não é aplicado (ver "Conferência com o método publicado").
 
 - A CHD replica o `CHD.R`, inclusive a fase de **realocação** de UCEs. No empate
   entre duas classes do mesmo tamanho, a escolha depende do sinal do eixo que o SVD
