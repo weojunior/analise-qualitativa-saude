@@ -597,9 +597,9 @@ nome de uma coluna calculada do sentimento (`doc_id`, `uci_id`, `score`,
 variável de um valor só e a variável em que cada valor tem um documento só, como um código de
 participante (o documento sem valor não entra nessa conta). Sem nenhuma
 variável que sobre, sai só o gráfico geral. O score médio por variável no
-terminal segue a mesma escolha: a `source` do import fica sem médias, e o
-identificador fica sem médias, com um `>>> AVISO` que não cita valor. As
-demais variáveis com mais de um valor mantêm o bloco de médias.
+terminal segue a mesma escolha: só a variável que ganha gráfico ganha o bloco
+de médias, e o identificador fica sem médias, com um `>>> AVISO` que não cita
+valor.
 
 Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre sementes.
 Os tópicos do Python e do R, e os de cada semente nova e os da referência, são

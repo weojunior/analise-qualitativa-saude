@@ -6,7 +6,7 @@ Todas as mudanças da versão estão neste arquivo. O formato segue o Keep a Cha
 
 ### Corrigido
 
-- Terminal do sentimento com código de participante (RN-14, catálogo v1.45, decisão A4 do Dr. Wilson de 18/12/2026): o `run_sentiment.py` deixa de imprimir o score médio por valor da variável em que cada valor tem um documento só, como um código de participante, e da `source` do import, que traz o nome de cada documento. A variável identificadora ganha um `>>> AVISO` sem valor. A regra vem da mesma classificação dos gráficos. O `sentiment_<nivel>.csv`, as figuras e os CSV de apoio não mudam.
+- Terminal do sentimento com código de participante (RN-14, catálogo v1.45, decisão A4 do Dr. Wilson de 18/12/2026): o `run_sentiment.py` deixa de imprimir o score médio por valor da variável em que cada valor tem um documento só, como um código de participante, e da `source` do import, que traz o nome de cada documento. A variável identificadora ganha um `>>> AVISO` sem valor. A escolha vem só da classificação dos gráficos, o que muda o terminal em dois casos de borda: o mesmo valor em NFC e em NFD deixa de dar duas linhas de médias, e a variável com um valor e documentos fora do `metadata.csv` passa a ter o bloco. O `sentiment_<nivel>.csv`, as figuras e os CSV de apoio não mudam.
 
 ## [1.0.1] - 2026-12-17
 
