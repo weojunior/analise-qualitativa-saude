@@ -29,6 +29,11 @@ espaço) fica fora das especificidades e da AFC dessa variável, e só delas. A
 contagem dessas UCEs por variável vai para o json (``uces_sem_valor``) e, quando
 passa de zero, para o console. A variável sem nenhuma UCE com valor é pulada
 com motivo, sem chamar o R.
+
+Quando uma variável é pulada, os arquivos dela de uma rodada anterior na mesma
+pasta (especificidades ou AFC por variável) são apagados, com um aviso no
+console. Só saem os nomes exatos que a etapa gravaria para aquela variável, e
+nunca um nome que esta rodada grava para outra variável.
 """
 
 from __future__ import annotations
@@ -78,6 +83,13 @@ FULL_PLANE_WARNING = (f"o plano explica 100% por construção "
 ALL_MISSING_REASON = "nenhuma UCE tem valor na variável"
 #: As especificidades comparam pelo menos 2 modalidades.
 MIN_MODALITIES_SPEC = 2
+#: Aviso da limpeza dos arquivos de rodada anterior de uma variável pulada.
+REMOVED_WARNING = (">>> AVISO: {n} {noun} {analysis} de {var} de uma rodada "
+                   "anterior foram apagados, porque a variável foi pulada nesta "
+                   "rodada.")
+#: Nome de cada análise por variável no aviso da limpeza.
+SPEC_ANALYSIS = "das especificidades"
+AFC_VAR_ANALYSIS = "da AFC por variável"
 
 
 def spec_skip_reason(labels: list[str]) -> str | None:
@@ -148,6 +160,99 @@ def afc_var_warning(n_modalities: int) -> str | None:
     if n_modalities == FULL_PLANE_MODALITIES:
         return FULL_PLANE_WARNING
     return None
+
+
+def spec_output_names(var: str) -> list[str]:
+    """Diz os nomes dos arquivos que as especificidades gravam para a variável.
+
+    Args:
+        var: nome da variável.
+
+    Returns:
+        Os nomes, na pasta ``afc_spec``, que o ``do_specificities`` grava.
+    """
+    return [f"specificities_{var}.csv", f"_spec_table_{var}.csv",
+            f"specificities_{var}_r.csv"]
+
+
+def afc_output_names(prefix: str, col_kind: str) -> list[str]:
+    """Diz os nomes dos arquivos que o ``_run_afc`` grava com o prefixo dado.
+
+    Args:
+        prefix: início do nome dos arquivos (ex.: ``afc_var_tema``).
+        col_kind: nome das colunas no arquivo de coordenadas.
+
+    Returns:
+        Os nomes, na pasta ``afc_spec``, das coordenadas, da tabela enviada
+        ao R, da inércia do R e do Python e do plano.
+    """
+    return [f"{prefix}_coords_forms.csv", f"{prefix}_coords_{col_kind}.csv",
+            f"_{prefix}_table.csv", f"{prefix}_inertia_r.csv",
+            f"{prefix}_inertia.csv", f"{prefix}_plane.png"]
+
+
+def afc_var_output_names(var: str) -> list[str]:
+    """Diz os nomes dos arquivos que a AFC por variável grava para a variável.
+
+    Args:
+        var: nome da variável.
+
+    Returns:
+        Os nomes, na pasta ``afc_spec``, que o ``do_afc_by_variable`` grava.
+    """
+    return afc_output_names(f"afc_var_{var}", "modalidades")
+
+
+def remove_previous_outputs(
+    out_dir: Path,
+    skipped: list[str],
+    variables: list[str],
+    output_names,
+) -> dict[str, list[str]]:
+    """Apaga os arquivos de rodada anterior das variáveis puladas.
+
+    Só apaga os nomes exatos de ``output_names`` para a variável pulada, e
+    nunca um nome que ``output_names`` dá para outra variável desta rodada
+    (ex.: ``specificities_tema_r.csv`` é das especificidades de ``tema_r``).
+
+    Args:
+        out_dir: pasta de saída da etapa.
+        skipped: variáveis puladas nesta rodada.
+        variables: todas as variáveis desta rodada.
+        output_names: função que dá os nomes dos arquivos de uma variável.
+
+    Returns:
+        Por variável pulada que tinha arquivo antigo, os nomes apagados.
+    """
+    removed: dict[str, list[str]] = {}
+    for var in skipped:
+        protected = {name for other in variables if other != var
+                     for name in output_names(other)}
+        names = [name for name in output_names(var)
+                 if name not in protected and (out_dir / name).is_file()]
+        for name in names:
+            (out_dir / name).unlink()
+        if names:
+            removed[var] = names
+    return removed
+
+
+def _print_removed(removed: dict[str, list[str]], analysis: str) -> None:
+    """Mostra uma linha de aviso por variável com arquivo antigo apagado.
+
+    Args:
+        removed: resultado do ``remove_previous_outputs``.
+        analysis: nome da análise no aviso (ex.: ``SPEC_ANALYSIS``).
+    """
+    for var, names in removed.items():
+        noun = "arquivo" if len(names) == 1 else "arquivos"
+        print(REMOVED_WARNING.format(n=len(names), noun=noun,
+                                     analysis=analysis, var=var))
+
+
+def _skipped(cmp: dict) -> list[str]:
+    """Diz as variáveis puladas num resultado por variável."""
+    return [var for var, c in cmp.items() if c.get("pulada")]
 
 
 def load_dtm(path: Path):
@@ -486,10 +591,14 @@ def _executar(args: argparse.Namespace) -> int:
             continue
         print(f"  {var}: correlação Py x R = {c['pearson_py_vs_r']}, "
               f"concordância de sinal = {c['sign_agreement']} (n={c['n_compared']})")
+    _print_removed(remove_previous_outputs(out_dir, _skipped(spec_cmp), var_cols,
+                                           spec_output_names), SPEC_ANALYSIS)
 
     print(f"AFC por variável (formas x modalidades): {var_cols}")
     var_afc_cmp = do_afc_by_variable(dtm_vals, forms, meta, var_cols, out_dir)
     _print_afc_by_variable(var_afc_cmp, spec_cmp)
+    _print_removed(remove_previous_outputs(out_dir, _skipped(var_afc_cmp), var_cols,
+                                           afc_var_output_names), AFC_VAR_ANALYSIS)
 
     (out_dir / "afc_spec_comparison.json").write_text(
         json.dumps({"afc": afc_cmp, "specificities": spec_cmp,
