@@ -404,27 +404,24 @@ def classificar_variaveis(ucis: list[Uci]) -> dict[str, str]:
 def linhas_score_medio(frame: pd.DataFrame, ucis: list[Uci]) -> list[str]:
     """Monta o score médio por variável para o terminal.
 
-    Cada variável do quadro com mais de um valor ganha o bloco de médias,
-    como antes, menos a ``source`` do import, que fica de fora sem aviso, e
-    o identificador, que ganha um aviso sem valor no lugar do bloco. A regra
-    vem de ``classificar_variaveis``.
+    A escolha vem só de ``classificar_variaveis``, a mesma regra dos
+    gráficos: a variável que ganha gráfico ganha o bloco de médias, o
+    identificador ganha um aviso sem valor no lugar do bloco, e as demais
+    (``source`` do import, coluna calculada, valor único) ficam sem bloco e
+    sem linha aqui, porque os avisos delas já saem com os gráficos.
 
     Args:
         frame: quadro do sentimento do nível.
         ucis: documentos do corpus, para classificar as variáveis.
 
     Returns:
-        As linhas para o terminal, na ordem das colunas do quadro.
+        As linhas para o terminal, na ordem das variáveis no corpus.
     """
-    motivos = classificar_variaveis(ucis)
     linhas: list[str] = []
-    for var in (c for c in frame.columns if c not in COLUNAS_FIXAS):
-        motivo = motivos.get(var)
-        if motivo == MOTIVO_IMPORT:
-            continue
+    for var, motivo in classificar_variaveis(ucis).items():
         if motivo == MOTIVO_IDENTIFICADOR:
             linhas.append(AVISO_MEDIA_IDENTIFICADOR.format(variavel=var))
-        elif frame[var].nunique() > 1:
+        elif motivo == MOTIVO_GRAFICO:
             linhas.append(f"\nScore médio por '{var}':")
             linhas.append(
                 frame.groupby(var)["score"].mean().round(2).to_string())
