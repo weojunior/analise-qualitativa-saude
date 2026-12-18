@@ -411,11 +411,12 @@ def _inteiro(value: int) -> str:
 
 
 def _missing_values_lines(contagem: object) -> str:
-    """Escreve um aviso por variável com UCEs sem valor (RN-05).
+    """Monta um aviso por variável com UCEs sem valor (RN-05).
 
     Só a variável com contagem acima de zero ganha linha. Contagem vazia, zero
     em todas as variáveis ou ausente (JSON anterior à chave ``uces_sem_valor``)
-    não acrescenta nada ao relatório.
+    não acrescenta nada ao relatório. Valor que não é inteiro positivo, bool
+    incluído, também fica de fora.
 
     Args:
         contagem: valor de ``uces_sem_valor`` no ``afc_spec_comparison.json``,
@@ -428,7 +429,7 @@ def _missing_values_lines(contagem: object) -> str:
         return ""
     lines = []
     for var, n in contagem.items():
-        if not isinstance(n, int) or n <= 0:
+        if isinstance(n, bool) or not isinstance(n, int) or n <= 0:
             continue
         template = MISSING_VALUE_WARNING if n == 1 else MISSING_VALUES_WARNING
         text = template.format(n=_inteiro(n),

@@ -353,7 +353,7 @@ def test_build_report_with_missing_values_shows_count_per_variable(
     html = report.build_report(tmp_path).read_text(encoding="utf-8")
 
     # Assert
-    section = html.split("<h2>3. Análise Fatorial", 1)[1]
+    section = html.split("<h2>3. Análise Fatorial", 1)[1].split("<h2>", 1)[0]
     assert ("<p class='warn'>Aviso: 3 UCEs sem valor em tema ficaram fora das "
             "especificidades e da AFC dessa variável.</p>") in section
 
@@ -398,6 +398,21 @@ def test_build_report_escapes_variable_name_of_missing_values(
 
     # Assert
     assert "sem valor em a&lt;b ficaram" in html
+
+
+@pytest.mark.parametrize("valor", [True, False, 3.0, "3", None, -1])
+def test_build_report_with_unexpected_count_type_shows_no_missing_line(
+    tmp_path: Path, valor: object,
+) -> None:
+    """RN-05 Contagem que não é inteiro positivo, bool incluído, não gera linha."""
+    # Arrange
+    _write_missing_counts(tmp_path, {"tema": valor})
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert SEM_VALOR not in html
 
 
 @pytest.mark.parametrize("contagem", [{"tema": 0}, {}])
