@@ -1022,6 +1022,16 @@ com uma modalidade só é pulada nas especificidades (que pedem 2) e na AFC por
 variável (que pede 3), também com o motivo no json. A frase "A variável fica
 só nas especificidades" sai só quando as especificidades rodaram.
 
+Quando uma variável é pulada, os arquivos dela de uma rodada anterior na mesma
+pasta saem: `specificities_<var>.csv`, `specificities_<var>_r.csv` e a tabela
+enviada ao R, nas especificidades, e os `afc_var_<var>_*` e a tabela enviada ao
+R, na AFC por variável. Assim, a pasta não mostra resultado que não é desta
+rodada. Só saem os nomes exatos daquela variável (a variável `tema` não apaga
+os arquivos de `tema_2`), e nunca um nome que esta rodada grava para outra
+variável. Cada análise que apagou arquivo escreve no console uma linha
+`>>> AVISO` por variável, com o número de arquivos apagados e o nome da
+variável, sem valor de variável.
+
 A regra (RN-04 e RN-05) foi decidida pelo Dr. Wilson em 17/12/2026. Antes
 dela, no pandas 3, a etapa parava com `TypeError`. No pandas 2, a UCE sem valor
 formava a modalidade "nan", com especificidades e AFC de um grupo que não

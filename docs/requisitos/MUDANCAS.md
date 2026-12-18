@@ -2,6 +2,18 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.48, 2026-12-18
+Origem: pendência do `relatorios/v1.0.1.md`, item 7 (para depois): a variável pulada na Parte 3 não gravava os arquivos dela, mas deixava na pasta os de uma rodada anterior. Brief v1.0.2, item 11, com o padrão de apagar o arquivo de rodada anterior já usado no pacote (relatório do Bloco 5, B5-5 item 31 e B5-8 item 46), mantido pelo Dr. Wilson em 18/12/2026.
+Criados: nenhum. Alterados: RN-05 (a variável pulada nas especificidades perde os arquivos de rodada anterior, com `>>> AVISO`) e RN-04 (o mesmo na AFC por variável). Substituídos: nenhum.
+Impacto:
+- Fluxos: depois de cada análise por variável, o `run_afc_spec.py` apaga, das variáveis puladas, os nomes exatos que gravaria para elas (`spec_output_names` e `afc_var_output_names`), menos os que dá para outra variável da rodada. O método da AFC e das especificidades não muda. O `run_all.py` chama a etapa como antes.
+- Estados: nenhum.
+- Telas: quando algum arquivo sai, o console ganha uma linha `>>> AVISO` por variável e por análise, com o número de arquivos e o nome da variável, sem valor de variável. Sem arquivo antigo, o console não muda.
+- Dados: só a pasta `afc_spec/` muda, e só quando há arquivo de rodada anterior de variável pulada. Os CSV, as figuras e o `afc_spec_comparison.json` ficam com os mesmos bytes. Numa rodada única, no `corpus_synth` e no corpus do estudo, as saídas são iguais às da base por SHA-256 (ver relatório do item 11).
+- Testes: `tests/test_run_afc_spec.py` cobre pelo `main()` duas rodadas na mesma pasta com a variável depois toda ausente, com uma modalidade só e com duas (só a AFC sai), o aviso por análise sem modalidade, a rodada única sem aviso, `tema` e `tema_2` sem se apagar, o `specificities_tema_r.csv` da variável `tema_r` mantido e os nomes conhecidos iguais aos gravados.
+- IA: nenhum.
+- Requisitos vizinhos: RN-10 (o aviso não traz valor de variável).
+
 ## v1.47, 2026-12-18
 Origem: pendência do `relatorios/v1.0.1.md`, item 7 (para depois): na saturação, a UCE sem valor na variável de grupo não seguia a regra da AFC. Decisão do Dr. Wilson de 17/12/2026 para a AFC (RN-05, "Concordo com as 2 decisoes"), estendida à saturação pelo brief v1.0.2, item 10.
 Criados: nenhum. Alterados: RN-13 (a UCE sem valor na variável de grupo sai da curva pela regra e pela função do RN-05, com `>>> AVISO` e `uces_sem_valor` no JSON, zero incluído) e RN-05 (a regra passa a morar em `labiialex_pipeline/variaveis.py`, sem mudar o comportamento da AFC). Substituídos: nenhum.
