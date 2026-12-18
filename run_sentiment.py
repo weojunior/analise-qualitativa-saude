@@ -87,12 +87,18 @@ CORES: dict[str, str] = {
 ORDEM_COLUNAS_FIXAS: tuple[str, ...] = (
     "doc_id", "uci_id", "score", "n_pos", "n_neg", "rotulo")
 COLUNAS_FIXAS: frozenset[str] = frozenset(ORDEM_COLUNAS_FIXAS)
-#: Erro da variável com o nome de uma coluna calculada. Cita só nomes.
+#: Colunas que o quadro de cada nível tem de fato. No nível ``uci`` não há
+#: ``uci_id``, e a variável com esse nome vira coluna comum do quadro.
+COLUNAS_DO_QUADRO: dict[str, tuple[str, ...]] = {
+    "uci": tuple(c for c in ORDEM_COLUNAS_FIXAS if c != "uci_id"),
+    "uce": ORDEM_COLUNAS_FIXAS,
+}
+#: Erro da variável com o nome de uma coluna do quadro. Cita só nomes.
 ERRO_COLUNA_CALCULADA = (
-    "variável do corpus com o nome de uma coluna calculada pelo sentimento "
-    "({colunas}): {variaveis}. O valor calculado sobrescreveria a variável no "
-    "quadro. Renomeie a coluna no metadata.csv (ou na planilha do corpus) e "
-    "rode de novo."
+    "variável do corpus com o nome de uma coluna do quadro do sentimento no "
+    "nível {nivel} ({colunas}): {variaveis}. O valor calculado sobrescreveria "
+    "a variável. Renomeie a coluna no metadata.csv (ou na planilha do corpus) "
+    "e rode de novo."
 )
 #: Colunas dos CSV de apoio. O por variável começa por variável e valor, com
 #: nomes fixos, para que nenhuma variável colida com outra coluna.
@@ -244,7 +250,7 @@ def _executar(args: argparse.Namespace) -> int:
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
     ucis = import_prepared(info)
-    _conferir_colunas_calculadas(ucis)
+    _conferir_colunas_calculadas(ucis, args.level)
     for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
         print(linha)
 
@@ -342,10 +348,11 @@ def escolher_variaveis(ucis: list[Uci]) -> tuple[list[str], list[str]]:
     Ficam de fora, com aviso: a variável ``source`` que o import cria quando
     o documento não está no metadata.csv (o valor é o próprio nome do
     documento), a variável com o nome de uma coluna calculada
-    (``COLUNAS_FIXAS``), que o quadro substitui pelo valor calculado (o
-    ``main()`` já para antes, em ``_conferir_colunas_calculadas``), a
-    variável de um valor só e a variável em que cada valor
-    presente tem um documento só, como um identificador de participante. Os
+    (``COLUNAS_FIXAS``; pelo ``main()`` só chega aqui a ``uci_id`` no nível
+    ``uci``, porque as que colidem com o quadro do nível param antes, em
+    ``_conferir_colunas_calculadas``), a variável de um valor só e a
+    variável em que cada valor presente tem um documento só, como um
+    identificador de participante. Os
     documentos sem a variável contam como um valor, ``SEM_VALOR``, que não
     entra na conta do identificador.
 
@@ -417,7 +424,8 @@ def linhas_score_medio(frame: pd.DataFrame, ucis: list[Uci]) -> list[str]:
     A escolha vem só de ``classificar_variaveis``, a mesma regra dos
     gráficos: a variável que ganha gráfico ganha o bloco de médias, o
     identificador ganha um aviso sem valor no lugar do bloco, e as demais
-    (``source`` do import, coluna calculada, valor único) ficam sem bloco e
+    (``source`` do import, coluna calculada, que pelo ``main()`` só pode ser
+    a ``uci_id`` no nível ``uci``, valor único) ficam sem bloco e
     sem linha aqui, porque os avisos delas já saem com os gráficos.
 
     Args:
@@ -636,29 +644,35 @@ def _ordenar_valores(valores: pd.Series) -> list[str]:
     return ordem
 
 
-def _conferir_colunas_calculadas(ucis: list[Uci]) -> None:
-    """Para a etapa se uma variável tem o nome de uma coluna calculada.
+def _conferir_colunas_calculadas(ucis: list[Uci], nivel: str) -> None:
+    """Para a etapa se uma variável tem o nome de uma coluna do quadro do nível.
 
-    O nome é o da chave que o import gravou (cabeçalho sem os espaços das
-    pontas), comparado sem mudar a caixa, porque é essa chave que o quadro
-    do sentimento usa e que o valor calculado sobrescreveria.
+    O nome é a chave que o import gravou em ``uci.variables`` (no
+    metadata.csv, o cabeçalho sem os espaços das pontas; na planilha, o nome
+    da coluna como está), comparado sem mudar a caixa, porque é essa chave
+    que o quadro do sentimento usa e que o valor calculado sobrescreveria.
+    A variável ``uci_id`` no nível ``uci`` não colide e segue para a
+    classificação, que a deixa sem gráfico, com aviso.
 
     Args:
         ucis: documentos do corpus, com as variáveis.
+        nivel: ``uci`` ou ``uce``, o nível do quadro.
 
     Raises:
         ConfigError: alguma variável se chama como uma coluna de
-            ``COLUNAS_FIXAS``. A mensagem cita só os nomes, na ordem do
-            corpus, e nenhum valor.
+            ``COLUNAS_DO_QUADRO[nivel]``. A mensagem cita só os nomes, na
+            ordem do corpus, e nenhum valor.
     """
+    colunas = COLUNAS_DO_QUADRO[nivel]
     conflitos: list[str] = []
     for uci in ucis:
         for nome in uci.variables:
-            if nome in COLUNAS_FIXAS and nome not in conflitos:
+            if nome in colunas and nome not in conflitos:
                 conflitos.append(nome)
     if conflitos:
         raise ConfigError(ERRO_COLUNA_CALCULADA.format(
-            colunas=", ".join(ORDEM_COLUNAS_FIXAS),
+            nivel=nivel,
+            colunas=", ".join(colunas),
             variaveis=", ".join(f"'{nome}'" for nome in conflitos),
         ))
 

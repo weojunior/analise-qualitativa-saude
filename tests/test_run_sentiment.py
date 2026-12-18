@@ -634,19 +634,27 @@ def _arquivos(pasta: Path) -> dict[str, str]:
             for p in sorted(pasta.rglob("*")) if p.is_file()}
 
 
-@pytest.mark.parametrize("nivel", ["uci", "uce"])
-@pytest.mark.parametrize(
-    "variavel", ["score", "rotulo", "doc_id", "uci_id", "n_pos", "n_neg"])
-def test_main_variable_named_like_a_computed_column_stops_before_writing(
+#: Variável e nível em que a variável colide com uma coluna do quadro. No
+#: nível ``uci`` o quadro não tem ``uci_id``, e a variável não colide.
+COLISOES: list[tuple[str, str]] = [
+    (variavel, nivel)
+    for nivel in ("uci", "uce")
+    for variavel in ("score", "rotulo", "doc_id", "uci_id", "n_pos", "n_neg")
+    if (variavel, nivel) != ("uci_id", "uci")
+]
+
+
+@pytest.mark.parametrize(("variavel", "nivel"), COLISOES)
+def test_main_variable_named_like_a_column_of_the_level_stops_before_writing(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path,
     capsys: pytest.CaptureFixture[str], variavel: str, nivel: str,
 ) -> None:
-    """N2 variável com nome de coluna calculada para a etapa com código 2.
+    """N2 variável com nome de coluna do quadro do nível para com código 2.
 
     Antes, o valor calculado sobrescrevia a variável em silêncio no
-    ``sentiment_<nivel>.csv`` (e o ``doc_id`` do usuário trocava o
-    identificador). Agora a etapa para antes de calcular, sem gravar nada,
-    e a mensagem cita só o nome da coluna, nunca um valor.
+    ``sentiment_<nivel>.csv`` (e o ``doc_id``, ou o ``uci_id`` no nível
+    ``uce``, trocava o identificador). Agora a etapa para antes de calcular,
+    sem gravar nada, e a mensagem cita só o nome da coluna, nunca um valor.
     """
     # Arrange: a variável do usuário e uma variável comum
     _apontar_corpus(preparada, tmp_path, metadata=_metadata({
@@ -660,7 +668,7 @@ def test_main_variable_named_like_a_computed_column_stops_before_writing(
 
     # Assert
     captura = capsys.readouterr()
-    assert code == errors.EXIT_PIPELINE_ERROR == 2
+    assert code == errors.EXIT_PIPELINE_ERROR
     assert captura.err.startswith("ERRO: ")
     assert f"'{variavel}'" in captura.err
     assert "metadata.csv" in captura.err
@@ -688,7 +696,7 @@ def test_main_lists_every_colliding_variable_in_corpus_order(
 
     # Assert
     erro = capsys.readouterr().err
-    assert code == 2
+    assert code == errors.EXIT_PIPELINE_ERROR
     assert "'rotulo', 'score'" in erro
     assert "'tema'" not in erro
 
@@ -707,8 +715,71 @@ def test_main_colliding_name_is_compared_after_the_import_strip(
     code = rodar(run_sentiment, "--prepared", str(preparada))
 
     # Assert
-    assert code == 2
+    assert code == errors.EXIT_PIPELINE_ERROR
     assert "'score'" in capsys.readouterr().err
+    assert not (preparada / "sentiment").exists()
+
+
+def test_main_uci_id_variable_at_the_uci_level_keeps_the_warning(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No nível ``uci`` o quadro não tem ``uci_id``: a etapa segue, como na main.
+
+    A variável fica como coluna do ``sentiment_uci.csv``, com o valor do
+    usuário, e sem gráfico, com o aviso de coluna calculada.
+    """
+    # Arrange
+    _apontar_corpus(preparada, tmp_path, metadata=_metadata({
+        "uci_id": lambda i, nome: f"g{i % 2}",
+        "tema": lambda i, nome: nome[:3],
+    }))
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada), "--level", "uci")
+
+    # Assert
+    pasta = preparada / "sentiment"
+    saida = capsys.readouterr().out
+    frame = pd.read_csv(pasta / "sentiment_uci.csv", sep=";", dtype=str)
+    assert code == 0
+    assert list(frame.columns) == [
+        "doc_id", "uci_id", "tema", "score", "n_pos", "n_neg", "rotulo"]
+    assert set(frame["uci_id"]) == {"g0", "g1"}
+    assert not list(pasta.glob("sentiment_uci_por_uci_id*"))
+    assert (pasta / "sentiment_uci_por_tema.csv").is_file()
+    assert run_sentiment.AVISO_COLUNA_CALCULADA.format(variavel="uci_id") in saida
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+@pytest.mark.parametrize("variavel", ["score", "rotulo"])
+def test_main_spreadsheet_corpus_with_a_colliding_column_stops(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], variavel: str, nivel: str,
+) -> None:
+    """A coluna da planilha do corpus vira variável e colide do mesmo jeito."""
+    # Arrange: planilha sintética com id, texto e a coluna em conflito
+    corpus = tmp_path / "corpus_planilha"
+    corpus.mkdir()
+    linhas = ["id;texto;" + variavel] + [
+        f"p{i};O filho tomou o remédio e a dor ficou forte {i}.;valor{i % 2}"
+        for i in range(4)]
+    (corpus / "planilha.csv").write_text("\n".join(linhas) + "\n",
+                                         encoding="utf-8")
+    info_path = preparada / "prepared.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    info["corpus_dir"] = str(corpus)
+    info["text_column"] = "texto"
+    info_path.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
+
+    # Assert
+    captura = capsys.readouterr()
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert f"'{variavel}'" in captura.err
+    assert "valor0" not in captura.err + captura.out
     assert not (preparada / "sentiment").exists()
 
 
