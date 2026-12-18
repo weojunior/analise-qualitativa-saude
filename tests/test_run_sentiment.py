@@ -767,3 +767,94 @@ def test_figura_por_variavel_shows_the_n_of_each_value() -> None:
     rotulos = [t.get_text() for t in figura.axes[0].get_xticklabels()]
     plt.close(figura)
     assert rotulos == ["x (n=2)", "y (n=1)"]
+
+
+# ---------------------------------------- console: score médio por variável
+
+
+#: Prefixo do código sintético de participante, raro o bastante para não
+#: aparecer por acaso em outra linha do terminal.
+CODIGO_PARTICIPANTE = "PQX"
+
+
+def _bloco_de_medias(frame: pd.DataFrame, variavel: str) -> str:
+    """Monta o bloco de score médio que o console imprime por variável.
+
+    Args:
+        frame: quadro do ``sentiment_<nivel>.csv``.
+        variavel: nome da variável.
+
+    Returns:
+        O título e a tabela de médias, como o console da v1.0.1.
+    """
+    medias = frame.groupby(variavel)["score"].mean().round(2).to_string()
+    return f"Score médio por '{variavel}':\n{medias}"
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+def test_main_identifier_variable_gets_no_mean_score_in_the_console(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], nivel: str,
+) -> None:
+    """A variável com um documento por valor não sai com valores no console."""
+    # Arrange: participante identifica cada documento, tema agrupa
+    _apontar_corpus(preparada, tmp_path, metadata=_metadata({
+        "participante": lambda i, nome: f"{CODIGO_PARTICIPANTE}{i:02d}",
+        "tema": lambda i, nome: nome[:3],
+    }))
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert "Score médio por 'participante'" not in saida
+    assert CODIGO_PARTICIPANTE not in saida
+    assert run_sentiment.AVISO_MEDIA_IDENTIFICADOR.format(
+        variavel="participante") in saida
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+def test_main_non_identifier_variable_keeps_the_mean_score_block(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], nivel: str,
+) -> None:
+    """A variável que agrupa documentos mantém o bloco de médias de antes."""
+    # Arrange
+    _apontar_corpus(preparada, tmp_path, metadata=_metadata({
+        "participante": lambda i, nome: f"{CODIGO_PARTICIPANTE}{i:02d}",
+        "tema": lambda i, nome: nome[:3],
+    }))
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
+
+    # Assert
+    saida = capsys.readouterr().out
+    frame = pd.read_csv(preparada / "sentiment" / f"sentiment_{nivel}.csv",
+                        sep=";")
+    assert code == 0
+    assert _bloco_de_medias(frame, "tema") in saida
+    assert saida.count("Score médio por ") == 1
+
+
+def test_main_import_source_variable_gets_no_mean_score_in_the_console(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A source do import (nome do documento) não sai no bloco de médias."""
+    # Arrange: só metade dos documentos no metadata.csv
+    linhas = [f"{nome},{nome[:3]}" for nome in DOCUMENTOS[::2]]
+    _apontar_corpus(preparada, tmp_path,
+                    metadata="file,tema\n" + "\n".join(linhas) + "\n")
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada))
+
+    # Assert
+    saida = capsys.readouterr().out
+    frame = pd.read_csv(preparada / "sentiment" / "sentiment_uci.csv", sep=";")
+    assert code == 0
+    assert "Score médio por 'source'" not in saida
+    assert _bloco_de_medias(frame, "tema") in saida

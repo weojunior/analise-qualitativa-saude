@@ -127,6 +127,16 @@ AVISO_IDENTIFICADOR = (
     ">>> AVISO: a variável '{variavel}' tem um documento por valor, como um "
     "identificador; sem gráfico e sem CSV por '{variavel}'."
 )
+AVISO_MEDIA_IDENTIFICADOR = (
+    ">>> AVISO: a variável '{variavel}' tem um documento por valor, como um "
+    "identificador; sem score médio por '{variavel}' no terminal."
+)
+#: Motivo de cada variável na escolha dos gráficos e do score médio.
+MOTIVO_GRAFICO = "grafico"
+MOTIVO_IMPORT = "import"
+MOTIVO_COLUNA_CALCULADA = "coluna_calculada"
+MOTIVO_VALOR_UNICO = "valor_unico"
+MOTIVO_IDENTIFICADOR = "identificador"
 
 
 def load_extra_lexicon(
@@ -259,11 +269,8 @@ def _executar(args: argparse.Namespace) -> int:
 
     print(f"\nDistribuição geral: "
           f"{dict(frame['rotulo'].value_counts())}")
-    var_cols = [c for c in frame.columns if c not in COLUNAS_FIXAS]
-    for var in var_cols:
-        if frame[var].nunique() > 1:
-            print(f"\nScore médio por '{var}':")
-            print(frame.groupby(var)["score"].mean().round(2).to_string())
+    for linha in linhas_score_medio(frame, ucis):
+        print(linha)
     for linha in gravar_graficos(frame, ucis, out_dir, args.level):
         print(linha)
     print(f"\nResultados em {out_path}")
@@ -339,28 +346,89 @@ def escolher_variaveis(ucis: list[Uci]) -> tuple[list[str], list[str]]:
         As variáveis na ordem em que aparecem no corpus, e os avisos, que não
         citam nenhum valor.
     """
+    motivos = classificar_variaveis(ucis)
+    if all(m == MOTIVO_IMPORT for m in motivos.values()):
+        return [], [AVISO_SEM_VARIAVEL]
+    escolhidas: list[str] = []
+    avisos: list[str] = []
+    for nome, motivo in motivos.items():
+        if motivo == MOTIVO_COLUNA_CALCULADA:
+            avisos.append(AVISO_COLUNA_CALCULADA.format(variavel=nome))
+        elif motivo == MOTIVO_VALOR_UNICO:
+            avisos.append(AVISO_VALOR_UNICO.format(variavel=nome))
+        elif motivo == MOTIVO_IDENTIFICADOR:
+            avisos.append(AVISO_IDENTIFICADOR.format(variavel=nome))
+        elif motivo == MOTIVO_GRAFICO:
+            escolhidas.append(nome)
+    return escolhidas, avisos
+
+
+def classificar_variaveis(ucis: list[Uci]) -> dict[str, str]:
+    """Dá o motivo de cada variável do corpus, a regra única da escolha.
+
+    Os gráficos (``escolher_variaveis``) e o score médio do terminal
+    (``linhas_score_medio``) partem desta classificação, para que a regra do
+    identificador não se repita.
+
+    Args:
+        ucis: documentos do corpus, com as variáveis.
+
+    Returns:
+        Cada variável, na ordem em que aparece no corpus, com o motivo:
+        ``MOTIVO_IMPORT`` (a ``source`` do import), ``MOTIVO_COLUNA_CALCULADA``,
+        ``MOTIVO_VALOR_UNICO``, ``MOTIVO_IDENTIFICADOR`` (cada valor presente
+        com um documento só) ou ``MOTIVO_GRAFICO``.
+    """
     nomes: list[str] = []
     for uci in ucis:
         for nome in uci.variables:
             if nome not in nomes:
                 nomes.append(nome)
-    nomes = [n for n in nomes if not _e_variavel_do_import(n, ucis)]
-    if not nomes:
-        return [], [AVISO_SEM_VARIAVEL]
-    escolhidas: list[str] = []
-    avisos: list[str] = []
+    motivos: dict[str, str] = {}
     for nome in nomes:
         valores = [_limpar_valor(uci.variables.get(nome)) for uci in ucis]
         presentes = [v for v in valores if v != SEM_VALOR]
-        if nome in COLUNAS_FIXAS:
-            avisos.append(AVISO_COLUNA_CALCULADA.format(variavel=nome))
+        if _e_variavel_do_import(nome, ucis):
+            motivos[nome] = MOTIVO_IMPORT
+        elif nome in COLUNAS_FIXAS:
+            motivos[nome] = MOTIVO_COLUNA_CALCULADA
         elif len(set(valores)) < 2:
-            avisos.append(AVISO_VALOR_UNICO.format(variavel=nome))
+            motivos[nome] = MOTIVO_VALOR_UNICO
         elif len(set(presentes)) == len(presentes):
-            avisos.append(AVISO_IDENTIFICADOR.format(variavel=nome))
+            motivos[nome] = MOTIVO_IDENTIFICADOR
         else:
-            escolhidas.append(nome)
-    return escolhidas, avisos
+            motivos[nome] = MOTIVO_GRAFICO
+    return motivos
+
+
+def linhas_score_medio(frame: pd.DataFrame, ucis: list[Uci]) -> list[str]:
+    """Monta o score médio por variável para o terminal.
+
+    Cada variável do quadro com mais de um valor ganha o bloco de médias,
+    como antes, menos a ``source`` do import, que fica de fora sem aviso, e
+    o identificador, que ganha um aviso sem valor no lugar do bloco. A regra
+    vem de ``classificar_variaveis``.
+
+    Args:
+        frame: quadro do sentimento do nível.
+        ucis: documentos do corpus, para classificar as variáveis.
+
+    Returns:
+        As linhas para o terminal, na ordem das colunas do quadro.
+    """
+    motivos = classificar_variaveis(ucis)
+    linhas: list[str] = []
+    for var in (c for c in frame.columns if c not in COLUNAS_FIXAS):
+        motivo = motivos.get(var)
+        if motivo == MOTIVO_IMPORT:
+            continue
+        if motivo == MOTIVO_IDENTIFICADOR:
+            linhas.append(AVISO_MEDIA_IDENTIFICADOR.format(variavel=var))
+        elif frame[var].nunique() > 1:
+            linhas.append(f"\nScore médio por '{var}':")
+            linhas.append(
+                frame.groupby(var)["score"].mean().round(2).to_string())
+    return linhas
 
 
 def nomes_de_arquivo(variaveis: list[str]) -> dict[str, str]:
