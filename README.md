@@ -2637,13 +2637,18 @@ Os nomes das duas medidas e o diagrama vêm de Callon, Courtial e Laville
 externos do tema (ou a soma dos quadrados de todos), a densidade é a média dos
 elos internos, e o diagrama usa a ordem das duas medidas, sem fatores. As
 fórmulas usadas aqui, com os fatores 10 e 100 e a divisão pelo número de
-formas, vêm do `thematic_map_analysis.py` do labiia_lex 1.20.1, que segue o
-`thematicMap` do bibliometrix (Aria e Cuccurullo, 2017,
-[doi:10.1016/j.joi.2017.08.007](https://doi.org/10.1016/j.joi.2017.08.007)).
-Os fatores 10 e 100 são constantes, multiplicam a medida de todas as
-comunidades e não mudam o quadrante. A soma no lugar da média muda os valores
-e pode mudar o quadrante em relação ao artigo de 1991. O Dr. Wilson decidiu
-em 18/12/2026 manter as fórmulas do 1.20.1.
+formas, vêm do `thematic_map_analysis.py` do labiia_lex 1.20.1, que as chama
+de medidas de Callon, embora o artigo de 1991 não traga esses fatores. O
+1.20.1 atribui ao `thematicMap` do bibliometrix (Aria e Cuccurullo, 2017,
+[doi:10.1016/j.joi.2017.08.007](https://doi.org/10.1016/j.joi.2017.08.007))
+outras escolhas: o rótulo por frequência e PageRank, a frequência mínima do
+termo (`min_theme_freq`) e os quadrantes pelos ranks. Aqui o rótulo e o
+quadrante são outros (ver "Diferenças para o labiia_lex 1.20.1"). Os fatores
+10 e 100 são constantes e não mudam o quadrante. A soma dos elos externos no
+lugar da média dos seis primeiros, e a divisão pelo número de formas no lugar
+do número de elos internos, mudam os valores e podem mudar o quadrante em
+relação ao artigo de 1991. O Dr. Wilson decidiu em 18/12/2026 manter as
+fórmulas do 1.20.1.
 
 ### Quadrantes pela mediana
 
@@ -3347,9 +3352,9 @@ o resultado que continua válido fica registrado aqui. A definição seguida é 
 fórmula (3) de Labbé e Labbé (2003, parágrafos 11 a 18 e 24,
 https://doi.org/10.4000/corpus.31). O texto menor A tem N_a ocorrências, o
 maior B tem N_b, U = N_a / N_b e a frequência esperada em A de um vocábulo de
-B é E = F_b × U. O cálculo cobre o vocabulário de A e os vocábulos de B com
-E >= 1. A distância é a soma de |F_a − E| nesse conjunto, dividida por N_a
-mais a soma dos E >= 1.
+B é E = F_b x U. O cálculo cobre o vocabulário de A e os vocábulos de B com
+E >= 1. A distância é a soma de |F_a - E| nesse conjunto, dividida pela soma
+de N_a com os E >= 1.
 
 O `distance-labbe.R` 0.8a7 e o port implementam essa fórmula sem desvio: os
 três grupos de formas do numerador, o piso E >= 1 só nas formas ausentes do
@@ -3357,18 +3362,23 @@ texto menor e o denominador. Os limiares diferentes no numerador e no
 denominador estão no texto publicado. O `>=1` da 0.8a7 é o do texto publicado,
 e a 1.0.9, com `>1`, diverge dele.
 
-Uma divergência com o método publicado continua. Os autores eliminam os
-resultados abaixo de 0,5 (2003, parágrafo 24), e o IRaMuTeQ e o pipeline não
-aplicam esse corte. O PR #67 mediu no `corpus_synth` um efeito de no máximo
-0,002, sobre a tabela de UCEs com a forma usada até a versão 1.38 do catálogo.
-O efeito sobre a tabela de ocorrências não foi medido de novo.
+Continuam duas divergências com o método publicado:
+
+1. Corte de 0,5. Os autores eliminam os resultados abaixo de 0,5 (2003,
+   parágrafo 24), e o IRaMuTeQ e o pipeline não aplicam esse corte. O PR #67
+   mediu no `corpus_synth` um efeito de no máximo 0,002, sobre a tabela de
+   UCEs com a forma usada até a versão 1.38 do catálogo. O efeito sobre a
+   tabela de ocorrências não foi medido de novo.
+2. Tamanho do texto. Na fórmula, N_a e N_b são as ocorrências de todo o
+   texto. No pipeline, são os totais das colunas da tabela forma x grupo,
+   que soma só as formas ativas que passam o `--min-freq` da preparação. Por
+   isso N_a e N_b ficam menores que a extensão de cada texto.
 
 As condições de tamanho do mesmo parágrafo 24 (texto menor com mais de 1.000
 palavras e razão de tamanhos de até 10) não tinham aviso na data da
-conferência. Desde a versão 1.39 do catálogo, a etapa imprime `>>> AVISO`
-quando um grupo fica fora delas, como descrito acima. A contagem de UCEs no
-lugar de ocorrências, outra divergência registrada no PR #67, foi corrigida na
-mesma versão.
+conferência. A v1.0.1 (catálogo v1.39) trouxe o `>>> AVISO` descrito acima,
+que mede o tamanho em palavras do texto, e corrigiu a contagem de UCEs no
+lugar de ocorrências, outra divergência registrada no PR #67.
 
 ## Emoções (léxico NRC)
 
