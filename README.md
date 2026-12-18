@@ -1017,9 +1017,10 @@ ficaram fora em cada variável, zero incluído. Quando o número passa de zero, 
 console (e o `logs/afc_especificidades.log` do `run_all`) traz uma linha
 `>>> AVISO` com a contagem, sem valor de variável, e a seção 3 do
 `report.html` traz um aviso por variável com o número de UCEs e o nome da
-variável. Com zero em todas as variáveis, o relatório não muda. A variável em
-que nenhuma UCE tem valor é pulada nas duas análises, com o motivo no json e uma linha
-`>>> ... pulada` por análise no console, sem chamar o R. A variável que fica
+variável, antes das especificidades. Com zero em todas as variáveis, o
+relatório não muda. A variável em que nenhuma UCE tem valor é pulada nas
+duas análises, com o motivo no json e uma linha `>>> ... pulada` por análise
+no console, sem chamar o R. A variável que fica
 com uma modalidade só é pulada nas especificidades (que pedem 2) e na AFC por
 variável (que pede 3), também com o motivo no json. A frase "A variável fica
 só nas especificidades" sai só quando as especificidades rodaram.
