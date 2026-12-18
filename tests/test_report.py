@@ -1,5 +1,5 @@
-# Requisitos: RNF-05, RNF-06, RN-12, RN-10, RN-18, RN-19, RN-20, RN-21,
-# RN-22, RN-23, RN-26, RN-30, RN-37
+# Requisitos: RNF-05, RNF-06, RN-05, RN-12, RN-10, RN-18, RN-19, RN-20,
+# RN-21, RN-22, RN-23, RN-26, RN-30, RN-37
 """Testes do report.py: diagnóstico, seção KWIC sem ocorrências e AFC pulada."""
 
 from __future__ import annotations
@@ -322,6 +322,117 @@ def test_build_report_with_afc_by_variable_names_modality_column(
     section = html.split("<h3>AFC por variável: tema</h3>", 1)[1]
     assert "<th>modalidade</th>" in section
     assert "Unnamed" not in section
+
+
+SEM_VALOR = "sem valor em"
+
+
+def _write_missing_counts(out_dir: Path, contagem: dict | None) -> None:
+    """Grava a pasta afc_spec com especificidades e, se houver, ``uces_sem_valor``.
+
+    Args:
+        out_dir: pasta de saída da rodada.
+        contagem: contagem por variável, ou ``None`` para o JSON sem a chave.
+    """
+    _write_skipped_afc(out_dir)
+    path = out_dir / "afc_spec" / "afc_spec_comparison.json"
+    cmp = json.loads(path.read_text(encoding="utf-8"))
+    if contagem is not None:
+        cmp["uces_sem_valor"] = contagem
+    path.write_text(json.dumps(cmp), encoding="utf-8")
+
+
+def test_build_report_with_missing_values_shows_count_per_variable(
+    tmp_path: Path,
+) -> None:
+    """RN-05 A AFC mostra a contagem de UCEs sem valor da variável acima de zero."""
+    # Arrange
+    _write_missing_counts(tmp_path, {"tema": 3})
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    section = html.split("<h2>3. Análise Fatorial", 1)[1]
+    assert ("<p class='warn'>Aviso: 3 UCEs sem valor em tema ficaram fora das "
+            "especificidades e da AFC dessa variável.</p>") in section
+
+
+def test_build_report_with_one_missing_value_uses_singular(tmp_path: Path) -> None:
+    """RN-05 Uma UCE sem valor sai no singular."""
+    # Arrange
+    _write_missing_counts(tmp_path, {"tema": 1})
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert ("<p class='warn'>Aviso: 1 UCE sem valor em tema ficou fora das "
+            "especificidades e da AFC dessa variável.</p>") in html
+
+
+def test_build_report_with_missing_values_omits_variables_with_zero(
+    tmp_path: Path,
+) -> None:
+    """RN-05 Só a variável com contagem acima de zero ganha linha."""
+    # Arrange
+    _write_missing_counts(tmp_path, {"lote": 0, "tema": 2})
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert html.count(SEM_VALOR) == 1
+    assert "sem valor em lote" not in html
+
+
+def test_build_report_escapes_variable_name_of_missing_values(
+    tmp_path: Path,
+) -> None:
+    """RN-05 O nome da variável entra escapado no HTML."""
+    # Arrange
+    _write_missing_counts(tmp_path, {"a<b": 2})
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "sem valor em a&lt;b ficaram" in html
+
+
+@pytest.mark.parametrize("contagem", [{"tema": 0}, {}])
+def test_build_report_without_missing_values_keeps_report_unchanged(
+    tmp_path: Path, contagem: dict,
+) -> None:
+    """RN-05 Contagem zero ou vazia deixa o relatório igual ao do JSON sem a chave."""
+    # Arrange
+    sem_chave = tmp_path / "sem_chave"
+    com_chave = tmp_path / "com_chave"
+    _write_missing_counts(sem_chave, None)
+    _write_missing_counts(com_chave, contagem)
+
+    # Act
+    html_sem = report.build_report(sem_chave).read_text(encoding="utf-8")
+    html_com = report.build_report(com_chave).read_text(encoding="utf-8")
+
+    # Assert
+    assert html_com == html_sem
+    assert SEM_VALOR not in html_com
+
+
+def test_build_report_with_old_json_without_key_shows_no_missing_line(
+    tmp_path: Path,
+) -> None:
+    """RN-05 O JSON antigo, sem ``uces_sem_valor``, não dá erro nem linha nova."""
+    # Arrange
+    _write_missing_counts(tmp_path, None)
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    assert "Especificidades: tema" in html
+    assert SEM_VALOR not in html
 
 
 CLASSES_HEADING = "<h3>Classes no plano"

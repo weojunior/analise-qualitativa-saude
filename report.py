@@ -141,6 +141,12 @@ AUDIT_NOTE = ("Tokens fora da matriz por motivo, na ordem dos filtros: cada toke
               "motivo estão no " + NOME_ARQUIVO_AUDITORIA + ", menos as do marcador "
               "de anonimização, as das formas desconhecidas e as formas curtas "
               "fora do dicionário, que só têm contagem.")
+#: Aviso da AFC por variável com UCEs sem valor (RN-05), no plural e no
+#: singular, com o número e o nome da variável, nunca o valor.
+MISSING_VALUES_WARNING = ("Aviso: {n} UCEs sem valor em {var} ficaram fora "
+                          "das especificidades e da AFC dessa variável.")
+MISSING_VALUE_WARNING = ("Aviso: {n} UCE sem valor em {var} ficou fora "
+                         "das especificidades e da AFC dessa variável.")
 #: O que o modo do KWIC acrescenta ao título da seção (o lema é o padrão).
 KWIC_MODE_LABELS = {"lemma": "", "exact": " (forma exata)"}
 #: Nome do CSV do modo regex do KWIC: ``kwic_<stem>_regex_<hash>``.
@@ -404,6 +410,33 @@ def _inteiro(value: int) -> str:
     return f"{value:,}".replace(",", ".")
 
 
+def _missing_values_lines(contagem: object) -> str:
+    """Escreve um aviso por variável com UCEs sem valor (RN-05).
+
+    Só a variável com contagem acima de zero ganha linha. Contagem vazia, zero
+    em todas as variáveis ou ausente (JSON anterior à chave ``uces_sem_valor``)
+    não acrescenta nada ao relatório.
+
+    Args:
+        contagem: valor de ``uces_sem_valor`` no ``afc_spec_comparison.json``,
+            nome da variável para número de UCEs, ou ``None``.
+
+    Returns:
+        Os parágrafos de aviso em HTML, ou texto vazio.
+    """
+    if not isinstance(contagem, dict):
+        return ""
+    lines = []
+    for var, n in contagem.items():
+        if not isinstance(n, int) or n <= 0:
+            continue
+        template = MISSING_VALUE_WARNING if n == 1 else MISSING_VALUES_WARNING
+        text = template.format(n=_inteiro(n),
+                               var=html.escape(str(var), quote=False))
+        lines.append(f"<p class='warn'>{text}</p>")
+    return "".join(lines)
+
+
 def _emotions_line(info: dict) -> str:
     """Descreve o método das emoções a partir do ``emotions.json``.
 
@@ -603,6 +636,7 @@ def build_report(out_dir: Path) -> Path:
         parts.append("<h2>3. Análise Fatorial de Correspondência e especificidades</h2>")
         if afc_skip:
             parts.append(f"<p class='warn'>AFC não calculada: {afc_skip}.</p>")
+        parts.append(_missing_values_lines(afc_cmp.get("uces_sem_valor")))
         parts.append(_table(afc / "afc_inertia.csv"))
         parts.append(_img(afc / "afc_plane.png", "plano fatorial"))
         if (afc / "afc_coords_classes.csv").exists():
