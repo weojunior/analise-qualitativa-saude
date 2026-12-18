@@ -2,6 +2,12 @@
 
 Todas as mudanças da versão estão neste arquivo. O formato segue o Keep a Changelog, em português, e as versões seguem o versionamento semântico. O detalhe de cada requisito, com origem e impacto, está em `docs/requisitos/MUDANCAS.md`.
 
+## [Não lançado]
+
+### Corrigido
+
+- Terminal do sentimento com código de participante (RN-14, catálogo v1.45, decisão A4 do Dr. Wilson de 18/12/2026): o `run_sentiment.py` deixa de imprimir o score médio por valor da variável em que cada valor tem um documento só, como um código de participante, e da `source` do import, que traz o nome de cada documento. A variável identificadora ganha um `>>> AVISO` sem valor. A regra vem da mesma classificação dos gráficos. O `sentiment_<nivel>.csv`, as figuras e os CSV de apoio não mudam.
+
 ## [1.0.1] - 2026-12-17
 
 Mudanças decididas pelo Dr. Wilson em 17/12/2026, depois da v1.0.0, nos PRs #68, #69, #93, #94, #95, #96, #97 e #98 (catálogo de requisitos v1.37 a v1.44). Os números citados são do `corpus_synth` e do corpus do estudo da CSP, e nenhum texto de corpus consta neste arquivo.
