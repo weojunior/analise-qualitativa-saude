@@ -628,30 +628,180 @@ def test_main_variable_named_like_a_support_column_runs(
         lambda n: n.astype(int).sum()).tolist() == [4, 4, 4]
 
 
-@pytest.mark.parametrize("nivel", ["uci", "uce"])
-@pytest.mark.parametrize(
-    "variavel", ["rotulo", "score", "n_pos", "n_neg", "doc_id", "uci_id"])
-def test_main_variable_named_like_a_computed_column_gets_no_chart(
+def _arquivos(pasta: Path) -> dict[str, str]:
+    """Dá o SHA-256 de cada arquivo da pasta, pelo caminho relativo."""
+    return {str(p.relative_to(pasta)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(pasta.rglob("*")) if p.is_file()}
+
+
+#: Variável e nível em que a variável colide com uma coluna do quadro. No
+#: nível ``uci`` o quadro não tem ``uci_id``, e a variável não colide.
+COLISOES: list[tuple[str, str]] = [
+    (variavel, nivel)
+    for nivel in ("uci", "uce")
+    for variavel in ("score", "rotulo", "doc_id", "uci_id", "n_pos", "n_neg")
+    if (variavel, nivel) != ("uci_id", "uci")
+]
+
+
+@pytest.mark.parametrize(("variavel", "nivel"), COLISOES)
+def test_main_variable_named_like_a_column_of_the_level_stops_before_writing(
     preparada: Path, rodar: Callable[..., int], tmp_path: Path,
     capsys: pytest.CaptureFixture[str], variavel: str, nivel: str,
 ) -> None:
-    """N2 variável com nome de coluna calculada fica sem gráfico, com aviso."""
+    """N2 variável com nome de coluna do quadro do nível para com código 2.
+
+    Antes, o valor calculado sobrescrevia a variável em silêncio no
+    ``sentiment_<nivel>.csv`` (e o ``doc_id``, ou o ``uci_id`` no nível
+    ``uce``, trocava o identificador). Agora a etapa para antes de calcular,
+    sem gravar nada, e a mensagem cita só o nome da coluna, nunca um valor.
+    """
     # Arrange: a variável do usuário e uma variável comum
     _apontar_corpus(preparada, tmp_path, metadata=_metadata({
-        variavel: lambda i, nome: f"g{i % 2}",
+        variavel: lambda i, nome: f"valor{i % 2}",
         "tema": lambda i, nome: nome[:3],
     }))
+    antes = _arquivos(preparada)
 
     # Act
     code = rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
 
     # Assert
+    captura = capsys.readouterr()
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert captura.err.startswith("ERRO: ")
+    assert f"'{variavel}'" in captura.err
+    assert "metadata.csv" in captura.err
+    assert "valor0" not in captura.err + captura.out
+    assert "valor1" not in captura.err + captura.out
+    assert "Traceback" not in captura.err
+    assert not (preparada / "sentiment").exists()
+    assert _arquivos(preparada) == antes
+
+
+def test_main_lists_every_colliding_variable_in_corpus_order(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Com duas variáveis em conflito, a mensagem cita as duas, na ordem."""
+    # Arrange
+    _apontar_corpus(preparada, tmp_path, metadata=_metadata({
+        "rotulo": lambda i, nome: f"r{i % 2}",
+        "tema": lambda i, nome: nome[:3],
+        "score": lambda i, nome: f"s{i % 3}",
+    }))
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada))
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert "'rotulo', 'score'" in erro
+    assert "'tema'" not in erro
+
+
+def test_main_colliding_name_is_compared_after_the_import_strip(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """O import tira os espaços das pontas do cabeçalho, e o conflito também."""
+    # Arrange
+    _apontar_corpus(preparada, tmp_path, metadata=_metadata({
+        " score ": lambda i, nome: f"g{i % 2}",
+    }))
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada))
+
+    # Assert
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert "'score'" in capsys.readouterr().err
+    assert not (preparada / "sentiment").exists()
+
+
+def test_main_uci_id_variable_at_the_uci_level_keeps_the_warning(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No nível ``uci`` o quadro não tem ``uci_id``: a etapa segue, como na main.
+
+    A variável fica como coluna do ``sentiment_uci.csv``, com o valor do
+    usuário, e sem gráfico, com o aviso de coluna calculada.
+    """
+    # Arrange
+    _apontar_corpus(preparada, tmp_path, metadata=_metadata({
+        "uci_id": lambda i, nome: f"g{i % 2}",
+        "tema": lambda i, nome: nome[:3],
+    }))
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada), "--level", "uci")
+
+    # Assert
     pasta = preparada / "sentiment"
     saida = capsys.readouterr().out
+    frame = pd.read_csv(pasta / "sentiment_uci.csv", sep=";", dtype=str)
     assert code == 0
-    assert not list(pasta.glob(f"sentiment_{nivel}_por_{variavel}*"))
-    assert (pasta / f"sentiment_{nivel}_por_tema.csv").is_file()
-    assert run_sentiment.AVISO_COLUNA_CALCULADA.format(variavel=variavel) in saida
+    assert list(frame.columns) == [
+        "doc_id", "uci_id", "tema", "score", "n_pos", "n_neg", "rotulo"]
+    assert set(frame["uci_id"]) == {"g0", "g1"}
+    assert not list(pasta.glob("sentiment_uci_por_uci_id*"))
+    assert (pasta / "sentiment_uci_por_tema.csv").is_file()
+    assert run_sentiment.AVISO_COLUNA_CALCULADA.format(variavel="uci_id") in saida
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+@pytest.mark.parametrize("variavel", ["score", "rotulo"])
+def test_main_spreadsheet_corpus_with_a_colliding_column_stops(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], variavel: str, nivel: str,
+) -> None:
+    """A coluna da planilha do corpus vira variável e colide do mesmo jeito."""
+    # Arrange: planilha sintética com id, texto e a coluna em conflito
+    corpus = tmp_path / "corpus_planilha"
+    corpus.mkdir()
+    linhas = ["id;texto;" + variavel] + [
+        f"p{i};O filho tomou o remédio e a dor ficou forte {i}.;valor{i % 2}"
+        for i in range(4)]
+    (corpus / "planilha.csv").write_text("\n".join(linhas) + "\n",
+                                         encoding="utf-8")
+    info_path = preparada / "prepared.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    info["corpus_dir"] = str(corpus)
+    info["text_column"] = "texto"
+    info_path.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
+
+    # Assert
+    captura = capsys.readouterr()
+    assert code == errors.EXIT_PIPELINE_ERROR
+    assert f"'{variavel}'" in captura.err
+    assert "valor0" not in captura.err + captura.out
+    assert not (preparada / "sentiment").exists()
+
+
+def test_main_name_differing_only_in_case_is_not_a_collision(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+) -> None:
+    """``Score`` não sobrescreve ``score`` no quadro e a etapa segue."""
+    # Arrange
+    _apontar_corpus(preparada, tmp_path, metadata=_metadata({
+        "Score": lambda i, nome: f"g{i % 2}",
+    }))
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada))
+
+    # Assert
+    frame = pd.read_csv(preparada / "sentiment" / "sentiment_uci.csv", sep=";",
+                        dtype=str)
+    assert code == 0
+    assert list(frame.columns) == [
+        "doc_id", "Score", "score", "n_pos", "n_neg", "rotulo"]
+    assert set(frame["Score"]) == {"g0", "g1"}
 
 
 def test_nomes_de_arquivo_treats_names_differing_only_in_case_as_a_collision(
