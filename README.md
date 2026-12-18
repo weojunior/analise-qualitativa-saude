@@ -281,8 +281,8 @@ Três cuidados continuam com você:
   terminal, para você achar o arquivo. No `run_all.py`, o terminal da etapa vai
   para `logs/`, então a pasta `logs/` de uma rodada que falhou pode trazer esse
   nome. Apague-a antes de compartilhar a saída.
-- O caminho da pasta do corpus entra no `prepared.json`, nos logs e no
-  `checagem_ambiente.json`. Não dê à pasta um nome que identifique alguém.
+- O caminho da pasta do corpus entra no `prepared.json` e nos logs. Não dê à
+  pasta um nome que identifique alguém.
 
 No caderno passo a passo, `AQS_NB_PSEUDONIMIZAR=1` e `AQS_NB_CHAVE` fazem o
 mesmo.
