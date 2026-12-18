@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.50, 2026-12-18
+Origem: decisão do Dr. Wilson de 18/12/2026 (lote 2, "Aceito as recomendacoes do lote 2"): manter o cálculo do mapa temático e corrigir o texto sobre a origem das medidas, depois da leitura das páginas 163 e 164 de Callon, Courtial e Laville (1991). Brief v1.0.2 de documentação, PR B.
+Criados: nenhum. Alterados: RN-36 (o texto separa o diagrama e a ideia das medidas, de Callon, Courtial e Laville 1991, das fórmulas e dos fatores, do 1.20.1, que segue o `thematicMap` do bibliometrix, e diz que os fatores constantes não mudam o quadrante). Substituídos: nenhum.
+Impacto: nenhum
+
 ## v1.49, 2026-12-18
 Origem: pendência da v1.0.1, item 7 (para depois): o `report.html` lia o `afc_spec_comparison.json` e não mostrava a contagem `uces_sem_valor`. Brief v1.0.2, item 12, versão conservadora. Nenhum resultado de análise muda, e sem UCE sem valor, ou com o JSON anterior à chave, o `report.html` não muda. O `report.py` não lê o `saturation_summary.json`, e a contagem da saturação (RN-13) segue fora do relatório.
 Criados: nenhum. Alterados: RN-05 (com contagem acima de zero, a seção 3 do `report.html` traz um aviso por variável, antes das especificidades, com o número e o nome da variável, sem valor). Substituídos: nenhum.
