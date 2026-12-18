@@ -4,6 +4,10 @@ Todas as mudanças da versão estão neste arquivo. O formato segue o Keep a Cha
 
 ## [Não lançado]
 
+### Corrigido
+
+- UCE sem valor na variável de grupo da saturação (RN-13, catálogo v1.47, decisão do Dr. Wilson de 17/12/2026 para a AFC, RN-05): o `run_saturation.py` passa a separar a UCE sem valor pela mesma regra e pela mesma função da AFC, que sai do `run_afc_spec.py` para `labiialex_pipeline/variaveis.py` sem mudar a AFC. A UCE sem valor sai da curva, sem grupo "sem valor", com uma linha `>>> AVISO` com a contagem, e o `saturation_summary.json` ganha `uces_sem_valor` em toda rodada, zero incluído, como a AFC. Mudança de comportamento da saturação, consequência da regra de 17/12/2026 (só os NA padrão do pandas contam como sem valor): toda grafia de "none" ou "nan" fora da lista de NA do pandas ("none", "NAN", "Nan" e outras) saía da curva e passa a ser grupo. Antes, o rótulo só com espaço virava grupo, e a variável vazia em todas as UCEs parava com `AttributeError` no pandas 3, que agora dá `ERRO:` e código 2. Sem UCE sem valor, o JSON muda só pela chave nova, e a tabela, a figura e o console não mudam.
+
 ## [1.0.2] - 2026-12-18
 
 Mudanças decididas pelo Dr. Wilson em 18/12/2026, depois da v1.0.1, nos PRs #100 e #101 (catálogo de requisitos v1.45 e v1.46) e no PR de lançamento, que liga o repositório ao Zenodo. As duas rodadas do estudo da CSP, feitas no commit 6ff4b43, foram refeitas no commit 8f5cd40, base desta versão, com os CSV de resultado e as figuras iguais por SHA-256. Nenhum texto de corpus consta neste arquivo.

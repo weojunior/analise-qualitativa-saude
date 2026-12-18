@@ -52,6 +52,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.afc import class_form_table, correspondence_analysis  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.variaveis import (  # noqa: E402
+    contar_uces_sem_valor,
+    uces_com_valor,
+)
 from labiialex_pipeline.specificities import (  # noqa: E402
     Specificity,
     build_form_part_table,
@@ -93,44 +97,6 @@ def spec_skip_reason(labels: list[str]) -> str | None:
         return None
     return (f"a variável tem {n_modalities} modalidade, e as especificidades "
             f"precisam de pelo menos {MIN_MODALITIES_SPEC}")
-
-
-def uces_com_valor(column: pd.Series) -> tuple[np.ndarray, list[str]]:
-    """Separa as UCEs com valor numa variável das UCEs sem valor.
-
-    Conta como sem valor o NaN (documento sem a variável), o texto vazio e o
-    texto só com espaço. O valor que fica não é aparado.
-
-    Args:
-        column: valor da variável em cada UCE, na ordem das linhas da ``dtm``.
-
-    Returns:
-        A máscara das UCEs com valor e o valor de cada uma delas, como texto.
-    """
-    values = column.tolist()
-    mask = np.array([not _sem_valor(v) for v in values], dtype=bool)
-    labels = [str(v) for v, keep in zip(values, mask) if keep]
-    return mask, labels
-
-
-def _sem_valor(value: object) -> bool:
-    """Diz se o valor de uma UCE conta como ausente."""
-    if isinstance(value, str):
-        return value.strip() == ""
-    return bool(pd.isna(value))
-
-
-def contar_uces_sem_valor(meta: pd.DataFrame, variables: list[str]) -> dict[str, int]:
-    """Conta, por variável, as UCEs que ficam fora por não ter valor.
-
-    Args:
-        meta: uma coluna por variável, com as UCEs na ordem das linhas da ``dtm``.
-        variables: variáveis a analisar.
-
-    Returns:
-        O número de UCEs sem valor de cada variável, zero incluído.
-    """
-    return {var: int((~uces_com_valor(meta[var])[0]).sum()) for var in variables}
 
 
 def afc_skip_reason(assignments: np.ndarray) -> str | None:

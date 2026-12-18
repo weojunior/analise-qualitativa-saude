@@ -24,6 +24,12 @@ Uso:
 
 Sem ``--thematic-k`` não há saturação temática declarada: a figura não traz a
 linha, o JSON grava ``null`` e o console não cita a temática.
+
+A UCE sem valor na variável (NaN, vazio, só espaço ou texto que o pandas lê
+como NA), pela regra da AFC (RN-05, ``labiialex_pipeline.variaveis``), fica
+fora da curva. A contagem sai numa linha ``>>> AVISO`` quando passa de zero e
+no JSON em ``uces_sem_valor``, zero incluído. A UCE fora do ``uce_meta.csv``
+(rótulo ``?``) também fica fora, sem o aviso.
 """
 
 from __future__ import annotations
@@ -32,6 +38,7 @@ import argparse
 import json
 import random
 import re
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -55,6 +62,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
 )
 from labiialex_pipeline.preprocess import ler_pares_de_config  # noqa: E402
 from labiialex_pipeline.reinert import run_chd  # noqa: E402
+from labiialex_pipeline.variaveis import uces_com_valor  # noqa: E402
 
 #: Variável do ``uce_meta.csv`` que define o grupo, quando ``--variavel`` não vem.
 VARIAVEL_PADRAO = "grupo"
@@ -71,8 +79,13 @@ THR_ARI = 0.80
 THR_JACCARD = 0.80
 # Menor número de UCEs comuns para o Rand da CHD entre dois passos
 MIN_COMMON_UCES = 5
-#: Rótulos de grupo que não são grupo (célula vazia, NaN do pandas, "?").
-ROTULOS_INVALIDOS = frozenset({"", "nan", "none", "?"})
+#: Grupo da UCE que não está no ``uce_meta.csv``.
+ROTULO_FORA_DO_META = "?"
+#: Grupo da UCE sem valor na variável, pela regra da AFC (RN-05): NaN, texto
+#: vazio ou só com espaço, inclusive o texto que o pandas lê como NA.
+ROTULO_SEM_VALOR = ""
+#: Rótulos que não são grupo e ficam fora da curva.
+ROTULOS_INVALIDOS = frozenset({ROTULO_SEM_VALOR, ROTULO_FORA_DO_META})
 #: Separador dos rótulos em ``--ordem``.
 SEPARADOR_ORDEM = ","
 #: Falhas esperadas da CHD num passo: nenhuma classe possível (``ChdError``) e
@@ -89,6 +102,11 @@ def load(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]:
     """Lê a matriz e o grupo de cada UCE da pasta preparada.
 
+    A UCE sem valor na variável, pela regra da AFC (``uces_com_valor`` de
+    ``labiialex_pipeline.variaveis``), fica com ``ROTULO_SEM_VALOR``, e a UCE
+    que não está no ``uce_meta.csv`` fica com ``ROTULO_FORA_DO_META``. O valor
+    que fica não é aparado.
+
     Args:
         prepared: pasta preparada, com ``dtm.csv`` e ``uce_meta.csv``.
         variavel: coluna do ``uce_meta.csv`` que define o grupo.
@@ -103,8 +121,11 @@ def load(
     matrix = frame.iloc[:, 1:].to_numpy(dtype=np.int8)
     meta = pd.read_csv(prepared / "uce_meta.csv", sep=";", dtype=str, encoding="utf-8")
     gcol = variavel if variavel in meta.columns else COLUNA_UCI
-    gmap = dict(zip(meta["uce_id"].astype(str), meta[gcol].astype(str)))
-    groups = np.array([gmap.get(u, "?") for u in uce_ids])
+    com_valor, _ = uces_com_valor(meta[gcol])
+    valores = [str(v) if ok else ROTULO_SEM_VALOR
+               for v, ok in zip(meta[gcol].tolist(), com_valor)]
+    gmap = dict(zip(meta["uce_id"].astype(str), valores))
+    groups = np.array([gmap.get(u, ROTULO_FORA_DO_META) for u in uce_ids])
     return matrix, np.array(forms), np.array(uce_ids), groups, gcol
 
 
@@ -587,19 +608,24 @@ def _executar(args: argparse.Namespace) -> int:
     if gcol != args.variavel:
         print(f">>> AVISO: a variável '{args.variavel}' não está no uce_meta.csv; "
               f"o grupo passa a ser o {COLUNA_UCI}, e cada documento vira um grupo.")
-    # ignora UCEs sem rótulo de grupo válido (nan/vazio/?)
-    validos = {g for g in groups.tolist() if g.lower() not in ROTULOS_INVALIDOS}
+    # ignora as UCEs sem valor na variável e as de fora do uce_meta.csv
+    por_rotulo = Counter(groups.tolist())
+    validos = {g for g in por_rotulo if g not in ROTULOS_INVALIDOS}
     if not validos:
         raise ConfigError(
             f"nenhum grupo válido na variável '{gcol}' do uce_meta.csv (todas as "
-            "UCEs têm o rótulo vazio, nan ou ?)"
+            "UCEs estão sem valor ou com o rótulo ?)"
         )
     uniq = ordenar_grupos(sorted(validos), args.ordem)
-    n_sem_grupo = int(sum(1 for g in groups if g.lower() in ROTULOS_INVALIDOS))
+    n_sem_grupo = sum(por_rotulo[g] for g in ROTULOS_INVALIDOS)
+    n_sem_valor = por_rotulo[ROTULO_SEM_VALOR]
     origem = "--ordem" if args.ordem.strip() else "natural pelos números do rótulo"
     print(f"{len(uniq)} grupos ({origem}): {uniq} | {matrix.shape[0]} UCEs"
           f"{f' ({n_sem_grupo} sem grupo, ignoradas)' if n_sem_grupo else ''}"
           f", {matrix.shape[1]} formas")
+    if n_sem_valor:
+        print(f">>> AVISO: {n_sem_valor} de {matrix.shape[0]} UCEs sem valor em "
+              f"{gcol} ficam fora da curva de saturação.")
 
     if categorias:
         _avisar_sementes_ausentes(categorias, matrix, forms, groups, uniq,
@@ -682,6 +708,7 @@ def _executar(args: argparse.Namespace) -> int:
         "limiares": {"new_ratio": THR_NEW_RATIO, "chd_ari": THR_ARI, "char_jaccard": THR_JACCARD},
         "cobertura_categorias_no_corpus_completo": cobertura,
         "categoria_totalmente_coberta_no_grupo": cobertura_em,
+        "uces_sem_valor": n_sem_valor,
     }
     (out / "saturation_summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")

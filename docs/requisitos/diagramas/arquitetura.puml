@@ -41,6 +41,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [perfil_oficial.py\nRN-40] as perfiloficial
   [afc.py\nRN-04] as afc
   [specificities.py\nRN-05] as spec
+  [variaveis.py\nRN-05, RN-13\nUCE sem valor] as variaveis
   [similitude.py\nRN-06, RN-07, RN-19, RNF-01] as simil
   [similitude_indices.py\nRN-18] as indices
   [similitude_palavra.py\nRN-20] as palavra
@@ -126,6 +127,7 @@ afcspec --> afc
 afcspec --> spec
 afcspec --> rafc
 afcspec --> rspec
+afcspec --> variaveis
 simi --> simil
 simil --> indices
 simi --> palavra
@@ -168,6 +170,7 @@ outras --> layout
 senti --> corp
 consultas --> corp
 sat --> reinert
+sat --> variaveis
 emb --> embpy
 emb --> modelopy
 emb --> rotulos
