@@ -3387,8 +3387,18 @@ a combinada junta os três critérios. O `run_all.py` não roda esta etapa.
 
 - Grupo: a coluna `--variavel` do `uce_meta.csv` (padrão `grupo`). Sem ela, o
   script avisa com `>>> AVISO` e usa o `uci_id`, e cada documento vira um grupo.
-  Variável sem nenhum rótulo válido (todos vazios, `nan` ou `?`) para com
-  "ERRO: ..." e código 2.
+- UCE sem valor na variável: conta como sem valor o campo vazio, o só com
+  espaço e o texto que o `read_csv` do pandas lê como NA ("NA", "null", "None",
+  "nan" e os demais), pela mesma regra da AFC (RN-05, seção Variável sem valor
+  em parte das UCEs). A UCE sem valor fica fora da curva, sem grupo "sem
+  valor", e uma linha `>>> AVISO` traz a contagem e o nome da variável, sem
+  valor. O `saturation_summary.json` ganha `uces_sem_valor` só quando a
+  contagem passa de zero. Um rótulo como "none" ou "NAN", que o pandas não lê
+  como NA, é grupo, e o valor não é aparado. A UCE que não está no
+  `uce_meta.csv` (e o rótulo `?`) segue fora da curva, sem o aviso. Variável
+  sem nenhum rótulo válido para com "ERRO: ..." e código 2. Antes, o rótulo
+  só com espaço virava grupo, "none" e "NAN" saíam da curva sem aviso, e a
+  variável vazia em todas as UCEs parava com `AttributeError` no pandas 3.
 - Ordem: natural pelos números do rótulo (1, 2, ..., 10; G2 antes de G10). O
   texto fora dos números compara com caixa, como na ordem de texto: "Grupo 10"
   vem antes de "grupo 3". O `--ordem 3,1,2` dá a ordem explícita. Rótulo vazio, repetido, que não é grupo
@@ -3413,7 +3423,7 @@ Grava em `saturation/`:
 | Arquivo | Conteúdo |
 |---|---|
 | `saturation_chronological.csv` | Uma linha por passo, na ordem dos grupos: `k`, `grupos`, `vocab`, `novas`, `new_ratio`, `chd_ari`, `char_jaccard`, `chd_erro` e, com `--categorias`, uma coluna `cat_<categoria>` por categoria. |
-| `saturation_summary.json` | `ordem_dos_grupos`, `saturacao_estrutural`, `saturacao_combinada`, `saturacao_por_criterio`, `saturacao_tematica_declarada`, a saturação estrutural em `--runs` ordens aleatórias, os limiares e a cobertura das categorias (vazia sem `--categorias`). |
+| `saturation_summary.json` | `ordem_dos_grupos`, `saturacao_estrutural`, `saturacao_combinada`, `saturacao_por_criterio`, `saturacao_tematica_declarada`, a saturação estrutural em `--runs` ordens aleatórias, os limiares, a cobertura das categorias (vazia sem `--categorias`) e, quando há UCE sem valor na variável, `uces_sem_valor`. |
 | `saturation_curve.png` | As três métricas por passo, com a linha da saturação estrutural (ou da combinada, quando só ela foi atingida) e, com `--thematic-k`, a da temática. |
 
 O console descreve cada critério como "após k grupos acumulados (último:

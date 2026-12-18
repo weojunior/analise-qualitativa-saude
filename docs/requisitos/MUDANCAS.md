@@ -2,6 +2,18 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.47, 2026-12-18
+Origem: pendência do `relatorios/v1.0.1.md`, item 7 (para depois): na saturação, a UCE sem valor na variável de grupo não seguia a regra da AFC. Decisão do Dr. Wilson de 17/12/2026 para a AFC (RN-05, "Concordo com as 2 decisoes"), estendida à saturação pelo brief v1.0.2, item 10.
+Criados: nenhum. Alterados: RN-13 (a UCE sem valor na variável de grupo sai da curva pela regra e pela função do RN-05, com `>>> AVISO` e `uces_sem_valor` no JSON). Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_saturation.py` separa as UCEs sem valor com o `uces_com_valor` do `run_afc_spec.py`. A variável vazia em todas as UCEs, que parava com `AttributeError` e código 1 no pandas 3, para com `ERRO:` e código 2, com a mensagem de antes para a variável sem rótulo válido. O `run_all.py` não chama a saturação e não muda.
+- Estados: nenhum.
+- Telas: com UCE sem valor, o console ganha uma linha `>>> AVISO` com a contagem, o total de UCEs e o nome da variável, sem valor. A linha dos grupos segue com "(n sem grupo, ignoradas)", que soma as UCEs sem valor e as de fora do `uce_meta.csv`. Sem UCE sem valor, o console não muda.
+- Dados: o rótulo só com espaço deixa de virar grupo da curva, e os rótulos "none", "NONE", "Nan" e "NAN", que o pandas não lê como NA e a AFC trata como modalidade, passam a ser grupos (antes saíam da curva). O "NA", o "null", o "None", o "nan" e o vazio já saíam da curva e seguem fora. O `saturation_summary.json` ganha `uces_sem_valor` só quando a contagem passa de zero. Sem UCE sem valor e sem esses rótulos, as saídas da saturação ficam com os mesmos bytes no `corpus_synth`. No corpus do estudo, as saídas ficam iguais por hash (ver relatório do item 10).
+- Testes: `tests/test_run_saturation.py` cobre pelo `main()` o vazio, o só espaço e os NA do pandas fora da curva, o aviso com a contagem e sem valor, a contagem no JSON e a ausência dela sem UCE sem valor, os rótulos que o pandas não lê como NA mantidos, o valor com espaço em volta mantido, a UCE fora do `uce_meta.csv` sem o aviso e a variável sem nenhum valor parada com código 2.
+- IA: nenhum.
+- Requisitos vizinhos: RN-05 (a regra e a função são as da AFC, sem mudança). RN-10 (o aviso não traz valor de variável).
+
 ## v1.46, 2026-12-18
 Origem: pendência do `relatorios/v1.0.1.md`, item 5 (fora do escopo): variável do `metadata.csv` com o nome de uma coluna do quadro do sentimento era sobrescrita em silêncio. Brief v1.0.2, item 9, e revisão 1 do item 9. Versão conservadora, marcada para revisão do Dr. Wilson.
 Criados: nenhum. Alterados: RN-14 (a variável com o nome de uma coluna do quadro do nível para a etapa com `ERRO:` e código 2, antes de gravar) e RNF-08 (o erro entra na lista). Substituídos: nenhum.
