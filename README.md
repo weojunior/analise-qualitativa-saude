@@ -591,15 +591,19 @@ acento ("ação" antes de "Água"). O documento sem a variável conta como "(sem
 valor)", no fim. O título de cada figura traz a ressalva "baseline lexical,
 não validado clinicamente". Ficam sem gráfico e sem CSV, com `>>> AVISO` no
 terminal que não cita valor: a variável `source` que o import cria com o nome
-de cada documento quando ele não está no `metadata.csv`, a variável com o
-nome de uma coluna calculada do sentimento (`doc_id`, `uci_id`, `score`,
-`n_pos`, `n_neg` e `rotulo`, que o quadro substitui pelo valor calculado), a
+de cada documento quando ele não está no `metadata.csv`, a
 variável de um valor só e a variável em que cada valor tem um documento só, como um código de
 participante (o documento sem valor não entra nessa conta). Sem nenhuma
 variável que sobre, sai só o gráfico geral. O score médio por variável no
 terminal segue a mesma escolha: só a variável que ganha gráfico ganha o bloco
 de médias, e o identificador fica sem médias, com um `>>> AVISO` que não cita
 valor.
+Uma variável com o nome de uma coluna calculada do sentimento (`doc_id`,
+`uci_id`, `score`, `n_pos`, `n_neg` ou `rotulo`, conferido depois de o import
+tirar os espaços das pontas do cabeçalho, sem mudar a caixa) seria sobrescrita
+pelo valor calculado. Nesse caso a etapa para antes de gravar qualquer arquivo,
+com `ERRO:` e código 2, e cita só o nome da coluna: renomeie a coluna no
+`metadata.csv` e rode de novo.
 
 Na LDA (`run_lda.py`): `--stability` mede a reprodutibilidade dos tópicos entre sementes.
 Os tópicos do Python e do R, e os de cada semente nova e os da referência, são

@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.46, 2026-12-18
+Origem: pendência do `relatorios/v1.0.1.md`, item 5 (fora do escopo): variável do `metadata.csv` com o nome de uma coluna calculada do sentimento era sobrescrita em silêncio. Brief v1.0.2, item 9. Versão conservadora, marcada para revisão do Dr. Wilson.
+Criados: nenhum. Alterados: RN-14 (a variável com o nome de `doc_id`, `uci_id`, `score`, `n_pos`, `n_neg` ou `rotulo` para a etapa com `ERRO:` e código 2, antes de gravar, no lugar do aviso e do quadro sobrescrito) e RNF-08 (o erro entra na lista). Substituídos: nenhum.
+Impacto: nenhum. Sem variável em conflito, as saídas do sentimento no `corpus_synth` ficam com os mesmos bytes. Com conflito, o `sentiment_<nivel>.csv`, que saía com a variável trocada pelo valor calculado (ou com o `doc_id` do usuário no lugar do identificador), deixa de ser gravado.
+
 ## v1.45, 2026-12-18
 Origem: decisão A4 do Dr. Wilson de 18/12/2026 (variável com um documento por valor fica sem gráfico e sem CSV, com aviso), estendida ao terminal do sentimento. Pendência do `relatorios/v1.0.1.md`, item 5. Brief v1.0.2, item 8, e revisão 1 do item 8.
 Criados: nenhum. Alterados: RN-14 (o score médio por variável no terminal segue a classificação dos gráficos: o identificador ganha `>>> AVISO` sem valor no lugar das médias, e a `source` do import, a coluna calculada e a variável de valor único ficam sem médias; a A4 deixa de constar como decisão a revisar). Substituídos: nenhum.
