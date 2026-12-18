@@ -3313,7 +3313,7 @@ O cabeçalho do `distance-labbe.R` traz o aviso `NEED TEST` do autor: o próprio
 autor marcou o script como não testado. Os limiares do numerador e do
 denominador são diferentes. Uma forma comum com valor reescalado entre 0 e 1
 entra no numerador e fica fora do denominador. O port mantém esses limiares
-como no script oficial, sem ajuste, à espera da decisão do Dr. Wilson.
+como no script oficial, sem ajuste, por decisão do Dr. Wilson de 14/12/2026.
 
 A versão 1.0.9 do IRaMuTeQ, de onde vinham os Rscripts usados até aqui, difere
 da 0.8a7 na linha 32 do script: usa `>1` no lugar de `>=1` na soma do
@@ -3330,6 +3330,36 @@ O `tests/test_labbe.py` compara o port com a saída do script oficial gravada em
 UCEs com a forma, em relação ao `labbe_distance.csv` das versões que ainda
 usavam o R, gravado com 15 algarismos significativos, a maior diferença era
 4,4e-16.
+
+### Conferência com o método publicado
+
+A conferência foi feita em 15/12/2026, no PR #67, que foi fechado sem merge, e
+o resultado que continua válido fica registrado aqui. A definição seguida é a
+fórmula (3) de Labbé e Labbé (2003, parágrafos 11 a 18 e 24,
+https://doi.org/10.4000/corpus.31). O texto menor A tem N_a ocorrências, o
+maior B tem N_b, U = N_a / N_b e a frequência esperada em A de um vocábulo de
+B é E = F_b × U. O cálculo cobre o vocabulário de A e os vocábulos de B com
+E >= 1. A distância é a soma de |F_a − E| nesse conjunto, dividida por N_a
+mais a soma dos E >= 1.
+
+O `distance-labbe.R` 0.8a7 e o port implementam essa fórmula sem desvio: os
+três grupos de formas do numerador, o piso E >= 1 só nas formas ausentes do
+texto menor e o denominador. Os limiares diferentes no numerador e no
+denominador estão no texto publicado. O `>=1` da 0.8a7 é o do texto publicado,
+e a 1.0.9, com `>1`, diverge dele.
+
+Uma divergência com o método publicado continua. Os autores eliminam os
+resultados abaixo de 0,5 (2003, parágrafo 24), e o IRaMuTeQ e o pipeline não
+aplicam esse corte. O PR #67 mediu no `corpus_synth` um efeito de no máximo
+0,002, sobre a tabela de UCEs com a forma usada até a versão 1.38 do catálogo.
+O efeito sobre a tabela de ocorrências não foi medido de novo.
+
+As condições de tamanho do mesmo parágrafo 24 (texto menor com mais de 1.000
+palavras e razão de tamanhos de até 10) não tinham aviso na data da
+conferência. Desde a versão 1.39 do catálogo, a etapa imprime `>>> AVISO`
+quando um grupo fica fora delas, como descrito acima. A contagem de UCEs no
+lugar de ocorrências, outra divergência registrada no PR #67, foi corrigida na
+mesma versão.
 
 ## Emoções (léxico NRC)
 
@@ -3963,7 +3993,9 @@ análise anterior, rode o commit em que ela foi feita.
 - A **distância de Labbé** reproduz o `distance-labbe.R` da 0.8a7, que o autor
   marcou como `NEED TEST`, com os limiares diferentes no numerador e no
   denominador (ver "Distância de Labbé entre grupos"). O Dr. Wilson decidiu em
-  14/12/2026 manter esses limiares como no script oficial.
+  14/12/2026 manter esses limiares como no script oficial. Os limiares são os
+  da fórmula (3) publicada por Labbé e Labbé em 2003, e o corte de 0,5 dos
+  autores não é aplicado (ver "Conferência com o método publicado").
 
 - A CHD replica o `CHD.R`, inclusive a fase de **realocação** de UCEs. No empate
   entre duas classes do mesmo tamanho, a escolha depende do sinal do eixo que o SVD
