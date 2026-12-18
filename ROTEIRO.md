@@ -61,12 +61,25 @@ iniciado por `anon` que não seja palavra do dicionário. Por isso "anonimato"
 continua na análise e não serve de marcador. Guarde a chave (marcador para
 nome real) em arquivo separado e seguro, fora da pasta do corpus.
 
-Anonimize também os nomes dos arquivos: renomeie cada um para um código que não
-identifique ninguém (`E01`, `E02`, ...). O nome de cada arquivo entra no
+Anonimize também os nomes dos arquivos. O nome de cada arquivo entra no
 `manifesto.json` e nos manifestos das etapas, e o texto aparece no KWIC, na
-árvore de palavras, no corpus colorido e nas auditorias. Uma opção automática de
-anonimização fica para uma versão futura, e esta versão não anonimiza nada
-sozinha.
+árvore de palavras, no corpus colorido e nas auditorias. Há dois caminhos. O
+primeiro é renomear cada arquivo para um código que não identifique ninguém
+(`E01`, `E02`, ...). O segundo é rodar a preparação com
+`--pseudonimizar --chave CAMINHO`, no `run_prepare.py` ou no `run_all.py`. A
+opção troca o nome de cada arquivo por um código (`E01`, `E02`, ...) em todas
+as saídas e grava em `CAMINHO` a chave que liga cada código ao nome real. A
+chave é dado sensível. O pipeline para, antes de criar a pasta de saída, quando
+o caminho da chave é uma pasta ou fica dentro da pasta de saída, da pasta do
+corpus ou de um repositório Git. Detalhes no README, seção "Pseudonimização dos
+nomes de arquivo".
+
+A opção não anonimiza o texto. Os nomes de pessoas dentro das entrevistas
+continuam no corpus e aparecem nas saídas, então a troca pelos marcadores
+`anon...`, descrita acima, continua manual e vem antes da análise. Os erros de
+leitura de arquivo e de id repetido citam o nome real no terminal. No
+`run_all.py`, esse terminal vai para `logs/`, então apague a `logs/` de uma
+rodada que falhou antes de compartilhar a saída.
 
 ## Passo 1. Montar o corpus
 
