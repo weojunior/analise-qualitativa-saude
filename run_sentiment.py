@@ -83,9 +83,17 @@ ROTULOS: tuple[str, ...] = ("positivo", "neutro", "negativo")
 CORES: dict[str, str] = {
     "positivo": "#4C72B0", "neutro": "#B0B0B0", "negativo": "#DD8452",
 }
-#: Colunas do sentimento que não são variável do corpus.
-COLUNAS_FIXAS: frozenset[str] = frozenset(
-    {"doc_id", "uci_id", "score", "n_pos", "n_neg", "rotulo"})
+#: Colunas do sentimento que não são variável do corpus, na ordem da mensagem.
+ORDEM_COLUNAS_FIXAS: tuple[str, ...] = (
+    "doc_id", "uci_id", "score", "n_pos", "n_neg", "rotulo")
+COLUNAS_FIXAS: frozenset[str] = frozenset(ORDEM_COLUNAS_FIXAS)
+#: Erro da variável com o nome de uma coluna calculada. Cita só nomes.
+ERRO_COLUNA_CALCULADA = (
+    "variável do corpus com o nome de uma coluna calculada pelo sentimento "
+    "({colunas}): {variaveis}. O valor calculado sobrescreveria a variável no "
+    "quadro. Renomeie a coluna no metadata.csv (ou na planilha do corpus) e "
+    "rode de novo."
+)
 #: Colunas dos CSV de apoio. O por variável começa por variável e valor, com
 #: nomes fixos, para que nenhuma variável colida com outra coluna.
 COL_VARIAVEL = "variavel"
@@ -236,6 +244,7 @@ def _executar(args: argparse.Namespace) -> int:
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
     ucis = import_prepared(info)
+    _conferir_colunas_calculadas(ucis)
     for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
         print(linha)
 
@@ -333,7 +342,8 @@ def escolher_variaveis(ucis: list[Uci]) -> tuple[list[str], list[str]]:
     Ficam de fora, com aviso: a variável ``source`` que o import cria quando
     o documento não está no metadata.csv (o valor é o próprio nome do
     documento), a variável com o nome de uma coluna calculada
-    (``COLUNAS_FIXAS``), que o quadro substitui pelo valor calculado, a
+    (``COLUNAS_FIXAS``), que o quadro substitui pelo valor calculado (o
+    ``main()`` já para antes, em ``_conferir_colunas_calculadas``), a
     variável de um valor só e a variável em que cada valor
     presente tem um documento só, como um identificador de participante. Os
     documentos sem a variável contam como um valor, ``SEM_VALOR``, que não
@@ -624,6 +634,33 @@ def _ordenar_valores(valores: pd.Series) -> list[str]:
     if SEM_VALOR in distintos:
         ordem.append(SEM_VALOR)
     return ordem
+
+
+def _conferir_colunas_calculadas(ucis: list[Uci]) -> None:
+    """Para a etapa se uma variável tem o nome de uma coluna calculada.
+
+    O nome é o da chave que o import gravou (cabeçalho sem os espaços das
+    pontas), comparado sem mudar a caixa, porque é essa chave que o quadro
+    do sentimento usa e que o valor calculado sobrescreveria.
+
+    Args:
+        ucis: documentos do corpus, com as variáveis.
+
+    Raises:
+        ConfigError: alguma variável se chama como uma coluna de
+            ``COLUNAS_FIXAS``. A mensagem cita só os nomes, na ordem do
+            corpus, e nenhum valor.
+    """
+    conflitos: list[str] = []
+    for uci in ucis:
+        for nome in uci.variables:
+            if nome in COLUNAS_FIXAS and nome not in conflitos:
+                conflitos.append(nome)
+    if conflitos:
+        raise ConfigError(ERRO_COLUNA_CALCULADA.format(
+            colunas=", ".join(ORDEM_COLUNAS_FIXAS),
+            variaveis=", ".join(f"'{nome}'" for nome in conflitos),
+        ))
 
 
 def _e_variavel_do_import(nome: str, ucis: list[Uci]) -> bool:
