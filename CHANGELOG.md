@@ -4,6 +4,19 @@ Todas as mudanças da versão estão neste arquivo. O formato segue o Keep a Cha
 
 ## [Não lançado]
 
+## [1.0.2] - 2026-12-18
+
+Mudanças decididas pelo Dr. Wilson em 18/12/2026, depois da v1.0.1, nos PRs #100 e #101 (catálogo de requisitos v1.45 e v1.46) e no PR de lançamento, que liga o repositório ao Zenodo. As duas rodadas do estudo da CSP, feitas no commit 6ff4b43, foram refeitas no commit 8f5cd40, base desta versão, com os CSV de resultado e as figuras iguais por SHA-256. Nenhum texto de corpus consta neste arquivo.
+
+### Alterado sem mudar números
+
+- `CITATION.cff` com o e-mail do autor (decisão C15 do Dr. Wilson, de 18/12/2026), `version: 1.0.2` e `date-released`.
+- `docs/RUNBOOK.md` atualizado para a v1.0.2: repositório público e publicação de cada versão pelo Zenodo.
+
+### Acrescentado
+
+- `.zenodo.json` com os metadados do depósito no Zenodo: autor com ORCID e afiliação, licença `gpl-3.0-only`, idioma, palavras-chave, o labiia_lex como origem (`isDerivedFrom`) e as referências do `CITATION.cff`. A partir desta versão, cada release do GitHub recebe um DOI do Zenodo.
+
 ### Corrigido
 
 - Terminal do sentimento com código de participante (RN-14, catálogo v1.45, decisão A4 do Dr. Wilson de 18/12/2026): o `run_sentiment.py` deixa de imprimir o score médio por valor da variável em que cada valor tem um documento só, como um código de participante, e da `source` do import, que traz o nome de cada documento. A variável identificadora ganha um `>>> AVISO` sem valor. A escolha vem só da classificação dos gráficos, o que muda o terminal em dois casos de borda: o mesmo valor em NFC e em NFD deixa de dar duas linhas de médias, e a variável com um valor e documentos fora do `metadata.csv` passa a ter o bloco. O `sentiment_<nivel>.csv`, as figuras e os CSV de apoio não mudam.
