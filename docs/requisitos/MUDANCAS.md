@@ -4,7 +4,7 @@ Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.m
 
 ## v1.50, 2026-12-18
 Origem: decisão do Dr. Wilson de 18/12/2026 (lote 2, "Aceito as recomendacoes do lote 2"): manter o cálculo do mapa temático e corrigir o texto sobre a origem das medidas, depois da leitura das páginas 163 e 164 de Callon, Courtial e Laville (1991). Brief v1.0.2 de documentação, PR B.
-Criados: nenhum. Alterados: RN-36 (o texto separa o diagrama e a ideia das medidas, de Callon, Courtial e Laville 1991, das fórmulas e dos fatores, do 1.20.1, que segue o `thematicMap` do bibliometrix, e diz que os fatores constantes não mudam o quadrante). Substituídos: nenhum.
+Criados: nenhum. Alterados: RN-36 (o texto separa o diagrama e a ideia das medidas, de Callon, Courtial e Laville 1991, das fórmulas e dos fatores, do 1.20.1, diz que os fatores constantes não mudam o quadrante, mas a soma e o divisor podem mudá-lo, e cita o `thematicMap` do bibliometrix só para o que o 1.20.1 atribui a ele). Substituídos: nenhum.
 Impacto: nenhum
 
 ## v1.49, 2026-12-18
