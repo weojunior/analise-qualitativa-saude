@@ -1111,6 +1111,7 @@ def _trocar_valor(
 
 
 def _avisos_sem_valor(out: str) -> list[str]:
+    """Linhas ``>>> AVISO`` do console que falam de UCE sem valor."""
     return [line for line in out.splitlines()
             if line.startswith(">>> AVISO") and "sem valor" in line]
 
@@ -1163,6 +1164,7 @@ def test_main_warns_with_the_count_of_uces_without_value(
 def test_main_records_the_count_of_uces_without_value_in_the_summary(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
+    """RN-13 O JSON grava a contagem em uces_sem_valor, como a AFC (RN-05)."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prep", LABELS)
     _trocar_valor(prepared, ["g02", "g05"], "")
@@ -1174,11 +1176,11 @@ def test_main_records_the_count_of_uces_without_value_in_the_summary(
     assert _summary(prepared)["uces_sem_valor"] == 8
 
 
-def test_main_without_uces_without_value_has_no_warning_and_no_count(
+def test_main_without_uces_without_value_has_no_warning_and_records_zero(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-13 Sem UCE sem valor, o console e o JSON ficam como antes."""
+    """RN-13 Sem UCE sem valor, não há aviso e o JSON grava zero, como a AFC."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prep", LABELS)
 
@@ -1187,10 +1189,10 @@ def test_main_without_uces_without_value_has_no_warning_and_no_count(
 
     # Assert
     assert _avisos_sem_valor(capsys.readouterr().out) == []
-    assert "uces_sem_valor" not in _summary(prepared)
+    assert _summary(prepared)["uces_sem_valor"] == 0
 
 
-@pytest.mark.parametrize("valor", ["none", "NONE", "Nan", "NAN"])
+@pytest.mark.parametrize("valor", ["none", "NONE", "Nan", "NAN", "nOnE"])
 def test_main_keeps_a_label_that_pandas_does_not_read_as_na(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     valor: str,
@@ -1205,12 +1207,13 @@ def test_main_keeps_a_label_that_pandas_does_not_read_as_na(
 
     # Assert
     assert valor in _summary(prepared)["ordem_dos_grupos"]
-    assert "uces_sem_valor" not in _summary(prepared)
+    assert _summary(prepared)["uces_sem_valor"] == 0
 
 
 def test_main_keeps_the_spaces_around_a_label(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
 ) -> None:
+    """RN-13 O rótulo com espaço em volta é grupo e não é aparado."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prep", LABELS)
     _trocar_valor(prepared, ["g06"], " g06 ")
@@ -1250,6 +1253,7 @@ def test_main_variable_without_any_value_stops_with_config_error(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
     capsys: pytest.CaptureFixture[str], valor: str,
 ) -> None:
+    """RN-13 Sem nenhum valor, a etapa para com código 2 e sem traceback."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prep", LABELS)
     _trocar_valor(prepared, LABELS, valor)
@@ -1261,5 +1265,47 @@ def test_main_variable_without_any_value_stops_with_config_error(
     err = capsys.readouterr().err
     assert code == errors.EXIT_PIPELINE_ERROR
     assert "nenhum grupo válido na variável 'grupo'" in err
+    assert "(todas as UCEs estão sem valor ou com o rótulo ?)" in err
     assert "Traceback" not in err
     assert not (prepared / "saturation" / "saturation_summary.json").exists()
+
+
+def test_main_literal_question_mark_stays_out_without_the_warning(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-13 O rótulo ? do uce_meta.csv segue fora da curva, sem o aviso."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    _trocar_valor(prepared, ["g06"], "?")
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    out = capsys.readouterr().out
+    assert "(4 sem grupo, ignoradas)" in out
+    assert _avisos_sem_valor(out) == []
+    assert _summary(prepared)["ordem_dos_grupos"] == LABELS[:5]
+    assert _summary(prepared)["uces_sem_valor"] == 0
+
+
+def test_main_fallback_to_the_uci_id_counts_no_uce_without_value(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-13 No uci_id, a variável pedida sem valor não tira UCE da curva."""
+    # Arrange: a coluna tema existe vazia, e a variável pedida não existe
+    prepared = _write_prepared(
+        tmp_path / "prep", LABELS, group_column=None,
+        extra={"tema": [""] * len(LABELS)})
+
+    # Act
+    code = _saturar(rodar, prepared, "--variavel", "turma")
+
+    # Assert
+    out = capsys.readouterr().out
+    assert code == 0
+    assert _avisos_sem_valor(out) == []
+    assert _summary(prepared)["ordem_dos_grupos"] == LABELS
+    assert _summary(prepared)["uces_sem_valor"] == 0

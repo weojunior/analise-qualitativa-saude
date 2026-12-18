@@ -24,6 +24,12 @@ Uso:
 
 Sem ``--thematic-k`` não há saturação temática declarada: a figura não traz a
 linha, o JSON grava ``null`` e o console não cita a temática.
+
+A UCE sem valor na variável (NaN, vazio, só espaço ou texto que o pandas lê
+como NA), pela regra da AFC (RN-05, ``labiialex_pipeline.variaveis``), fica
+fora da curva. A contagem sai numa linha ``>>> AVISO`` quando passa de zero e
+no JSON em ``uces_sem_valor``, zero incluído. A UCE fora do ``uce_meta.csv``
+(rótulo ``?``) também fica fora, sem o aviso.
 """
 
 from __future__ import annotations
@@ -32,6 +38,7 @@ import argparse
 import json
 import random
 import re
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -602,15 +609,16 @@ def _executar(args: argparse.Namespace) -> int:
         print(f">>> AVISO: a variável '{args.variavel}' não está no uce_meta.csv; "
               f"o grupo passa a ser o {COLUNA_UCI}, e cada documento vira um grupo.")
     # ignora as UCEs sem valor na variável e as de fora do uce_meta.csv
-    validos = {g for g in groups.tolist() if g not in ROTULOS_INVALIDOS}
+    por_rotulo = Counter(groups.tolist())
+    validos = {g for g in por_rotulo if g not in ROTULOS_INVALIDOS}
     if not validos:
         raise ConfigError(
             f"nenhum grupo válido na variável '{gcol}' do uce_meta.csv (todas as "
-            "UCEs têm o rótulo vazio, nan ou ?)"
+            "UCEs estão sem valor ou com o rótulo ?)"
         )
     uniq = ordenar_grupos(sorted(validos), args.ordem)
-    n_sem_grupo = int(sum(1 for g in groups.tolist() if g in ROTULOS_INVALIDOS))
-    n_sem_valor = int(sum(1 for g in groups.tolist() if g == ROTULO_SEM_VALOR))
+    n_sem_grupo = sum(por_rotulo[g] for g in ROTULOS_INVALIDOS)
+    n_sem_valor = por_rotulo[ROTULO_SEM_VALOR]
     origem = "--ordem" if args.ordem.strip() else "natural pelos números do rótulo"
     print(f"{len(uniq)} grupos ({origem}): {uniq} | {matrix.shape[0]} UCEs"
           f"{f' ({n_sem_grupo} sem grupo, ignoradas)' if n_sem_grupo else ''}"
@@ -700,9 +708,8 @@ def _executar(args: argparse.Namespace) -> int:
         "limiares": {"new_ratio": THR_NEW_RATIO, "chd_ari": THR_ARI, "char_jaccard": THR_JACCARD},
         "cobertura_categorias_no_corpus_completo": cobertura,
         "categoria_totalmente_coberta_no_grupo": cobertura_em,
+        "uces_sem_valor": n_sem_valor,
     }
-    if n_sem_valor:
-        summary["uces_sem_valor"] = n_sem_valor
     (out / "saturation_summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nResultados em {out}/")
