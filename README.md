@@ -2584,10 +2584,11 @@ O `run_extras.py --what mapa_tematico` agrupa as formas mais frequentes em
 temas pela coocorrência na UCE e põe cada tema num diagrama estratégico: o
 eixo x mede o quanto o tema se liga aos outros (centralidade) e o eixo y o
 quanto as formas do tema se ligam entre si (densidade). O IRaMuTeQ 0.8a7 não
-tem mapa temático. A ideia (rede de coocorrência pelo índice de equivalência,
-comunidades e as medidas de Callon com os quatro quadrantes) vem do
-`thematic_map_analysis.py` do labiia_lex 1.20.1, reescrita sem copiar código,
-e o diagrama estratégico segue Callon, Courtial e Laville (1991,
+tem mapa temático. A rede de coocorrência pelo índice de equivalência, as
+comunidades e as fórmulas das duas medidas vêm do `thematic_map_analysis.py`
+do labiia_lex 1.20.1, reescrito sem copiar código. O diagrama estratégico, com
+os quatro quadrantes, e a ideia de centralidade e densidade vêm de Callon,
+Courtial e Laville (1991,
 [doi:10.1007/BF02019280](https://doi.org/10.1007/BF02019280)). A definição
 abaixo é própria do projeto. A entrada lê só o `dtm.csv` da preparação, sem o
 dicionário e sem o corpus. O `run_all.py` não chama esta entrada, e o
@@ -2631,10 +2632,18 @@ c_ij é o número de UCEs com as duas.
   comunidade / o número de formas da comunidade.
 - Rótulo: as 2 formas de maior c_i da comunidade, com o empate pela forma.
 
-Os nomes das duas medidas vêm do diagrama estratégico de Callon, Courtial e
-Laville. Os fatores 10 e 100 e a divisão pelo número de formas seguem o
-`thematic_map_analysis.py` do labiia_lex 1.20.1. Não foi conferido se o
-artigo de 1991 traz esses fatores.
+Os nomes das duas medidas e o diagrama vêm de Callon, Courtial e Laville
+(1991, páginas 163 e 164). Lá a centralidade é a média dos seis primeiros elos
+externos do tema (ou a soma dos quadrados de todos), a densidade é a média dos
+elos internos, e o diagrama usa a ordem das duas medidas, sem fatores. As
+fórmulas usadas aqui, com os fatores 10 e 100 e a divisão pelo número de
+formas, vêm do `thematic_map_analysis.py` do labiia_lex 1.20.1, que segue o
+`thematicMap` do bibliometrix (Aria e Cuccurullo, 2017,
+[doi:10.1016/j.joi.2017.08.007](https://doi.org/10.1016/j.joi.2017.08.007)).
+Os fatores 10 e 100 são constantes, multiplicam a medida de todas as
+comunidades e não mudam o quadrante. A soma no lugar da média muda os valores
+e pode mudar o quadrante em relação ao artigo de 1991. O Dr. Wilson decidiu
+em 18/12/2026 manter as fórmulas do 1.20.1.
 
 ### Quadrantes pela mediana
 
