@@ -155,15 +155,19 @@ Cardoso Sampaio e equipe, GNU GPL v3): rede de coocorrência pelo índice de
 equivalência, com coocorrência mínima 2 e as 400 arestas de maior índice,
 comunidades pelo Louvain do networkx com resolução 0,5 e semente 42, e as
 fórmulas da centralidade (10 x a soma das arestas externas) e da
-densidade (100 x a soma das arestas internas / formas). Nessas fórmulas, o
-1.20.1 segue o thematicMap do bibliometrix (Aria e Cuccurullo, 2017,
-https://doi.org/10.1016/j.joi.2017.08.007). O diagrama estratégico, com os
-quatro quadrantes, e a ideia de centralidade e densidade vêm de Callon,
-Courtial e Laville (1991, https://doi.org/10.1007/BF02019280). Lá a
-centralidade é a média dos seis primeiros elos externos (ou a soma dos
-quadrados de todos), a densidade é a média dos elos internos, e o diagrama
-usa a ordem das duas medidas, sem fatores. Os fatores 10 e 100 são
-constantes e não mudam o quadrante. O código não é copiado: a escolha das
+densidade (100 x a soma das arestas internas / formas), com os fatores e
+a divisão do 1.20.1, que as chama de medidas de Callon. O diagrama
+estratégico, com os quatro quadrantes, e a ideia de centralidade e
+densidade vêm de Callon, Courtial e Laville (1991,
+https://doi.org/10.1007/BF02019280). Lá a centralidade é a média dos seis
+primeiros elos externos (ou a soma dos quadrados de todos), a densidade é a
+média dos elos internos, e o diagrama usa a ordem das duas medidas, sem
+fatores. Os fatores 10 e 100 não mudam o quadrante, mas a soma e o divisor
+diferem do artigo e podem mudá-lo (ver README, seção Mapa temático). O
+1.20.1 atribui ao thematicMap do bibliometrix (Aria e Cuccurullo, 2017,
+https://doi.org/10.1016/j.joi.2017.08.007) o rótulo por frequência e
+PageRank, a frequência mínima do termo e os quadrantes pelos ranks, que
+aqui não são usados. O código não é copiado: a escolha das
 formas, a ordem de inserção no grafo, a numeração das comunidades, a
 comunidade de 1 forma fora do diagrama, o quadrante pela mediana, a ordem
 e o formato das saídas são próprios, e as frases, os documentos e as
