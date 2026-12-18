@@ -3,9 +3,16 @@
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
 ## v1.46, 2026-12-18
-Origem: pendência do `relatorios/v1.0.1.md`, item 5 (fora do escopo): variável do `metadata.csv` com o nome de uma coluna calculada do sentimento era sobrescrita em silêncio. Brief v1.0.2, item 9. Versão conservadora, marcada para revisão do Dr. Wilson.
-Criados: nenhum. Alterados: RN-14 (a variável com o nome de `doc_id`, `uci_id`, `score`, `n_pos`, `n_neg` ou `rotulo` para a etapa com `ERRO:` e código 2, antes de gravar, no lugar do aviso e do quadro sobrescrito) e RNF-08 (o erro entra na lista). Substituídos: nenhum.
-Impacto: nenhum. Sem variável em conflito, as saídas do sentimento no `corpus_synth` ficam com os mesmos bytes. Com conflito, o `sentiment_<nivel>.csv`, que saía com a variável trocada pelo valor calculado (ou com o `doc_id` do usuário no lugar do identificador), deixa de ser gravado.
+Origem: pendência do `relatorios/v1.0.1.md`, item 5 (fora do escopo): variável do `metadata.csv` com o nome de uma coluna do quadro do sentimento era sobrescrita em silêncio. Brief v1.0.2, item 9, e revisão 1 do item 9. Versão conservadora, marcada para revisão do Dr. Wilson.
+Criados: nenhum. Alterados: RN-14 (a variável com o nome de uma coluna do quadro do nível para a etapa com `ERRO:` e código 2, antes de gravar) e RNF-08 (o erro entra na lista). Substituídos: nenhum.
+Impacto:
+- Fluxos: o `run_sentiment.py` confere os nomes das variáveis logo depois de reler o corpus e para com código 2 quando um deles é coluna do quadro do nível (`doc_id`, `score`, `n_pos`, `n_neg` e `rotulo` nos dois níveis, `uci_id` no nível `uce`). Antes, a etapa terminava com código 0. O `run_all.py` não chama o sentimento e não muda.
+- Estados: nenhum.
+- Telas: no conflito, o console traz só a linha `ERRO:` no stderr, com o nível e os nomes das colunas, sem valor, no lugar do `>>> AVISO` de coluna calculada e das demais linhas da etapa. A variável `uci_id` no nível `uci`, que não colide, segue com o aviso de antes.
+- Dados: no conflito, nenhum arquivo é gravado em `sentiment/`, nem o manifesto. Antes, o `sentiment_<nivel>.csv` saía com o valor calculado no lugar de `score`, `n_pos`, `n_neg` ou `rotulo` do usuário, e com o `doc_id` do usuário (ou o `uci_id`, no nível `uce`) no lugar do identificador. Sem conflito, as saídas do sentimento no `corpus_synth` ficam com os mesmos bytes. O cabeçalho do `metadata.csv` do corpus do estudo não tem nome em conflito.
+- Testes: `tests/test_run_sentiment.py` cobre cada coluna do quadro em cada nível, duas variáveis em conflito na ordem do corpus, o cabeçalho com espaços nas pontas, a caixa diferente (`Score`), a `uci_id` no nível `uci` com o aviso e a colisão num corpus em planilha.
+- IA: nenhum.
+- Requisitos vizinhos: RN-10 (a mensagem não traz valor de variável).
 
 ## v1.45, 2026-12-18
 Origem: decisão A4 do Dr. Wilson de 18/12/2026 (variável com um documento por valor fica sem gráfico e sem CSV, com aviso), estendida ao terminal do sentimento. Pendência do `relatorios/v1.0.1.md`, item 5. Brief v1.0.2, item 8, e revisão 1 do item 8.
