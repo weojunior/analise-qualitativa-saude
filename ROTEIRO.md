@@ -61,25 +61,34 @@ iniciado por `anon` que não seja palavra do dicionário. Por isso "anonimato"
 continua na análise e não serve de marcador. Guarde a chave (marcador para
 nome real) em arquivo separado e seguro, fora da pasta do corpus.
 
-Anonimize também os nomes dos arquivos. O nome de cada arquivo entra no
-`manifesto.json` e nos manifestos das etapas, e o texto aparece no KWIC, na
-árvore de palavras, no corpus colorido e nas auditorias. Há dois caminhos. O
-primeiro é renomear cada arquivo para um código que não identifique ninguém
-(`E01`, `E02`, ...). O segundo é rodar a preparação com
-`--pseudonimizar --chave CAMINHO`, no `run_prepare.py` ou no `run_all.py`. A
-opção troca o nome de cada arquivo por um código (`E01`, `E02`, ...) em todas
-as saídas e grava em `CAMINHO` a chave que liga cada código ao nome real. A
-chave é dado sensível. O pipeline para, antes de criar a pasta de saída, quando
-o caminho da chave é uma pasta ou fica dentro da pasta de saída, da pasta do
-corpus ou de um repositório Git. Detalhes no README, seção "Pseudonimização dos
-nomes de arquivo".
+Os nomes dos arquivos também precisam sair das saídas. O nome de cada
+arquivo entra no `manifesto.json` e nos manifestos das etapas, e o texto
+aparece no KWIC, na árvore de palavras, no corpus colorido e nas auditorias.
+Há dois caminhos. O primeiro é renomear cada arquivo para um código que não
+identifique ninguém (`E01`, `E02`, ...). O segundo é pseudonimizar os nomes com
+`--pseudonimizar --chave CAMINHO`, no `run_prepare.py` ou no `run_all.py`. No
+caderno passo a passo, `AQS_NB_PSEUDONIMIZAR=1` e `AQS_NB_CHAVE` fazem o mesmo.
+A opção troca o nome de cada arquivo por um código em todas as saídas, pelas
+regras do README, seção "Pseudonimização dos nomes de arquivo", e grava em
+`CAMINHO` a chave que liga cada código ao nome real. A `--chave` é obrigatória
+com a opção. A chave é dado sensível, porque permite voltar ao nome real. O
+pipeline para, antes de criar a pasta de saída, quando o caminho da chave é
+uma pasta ou fica dentro da pasta de saída, da pasta do corpus ou de um
+repositório Git. Se já existe no caminho uma chave com outro conteúdo, a
+preparação para sem sobrescrevê-la.
 
-A opção não anonimiza o texto. Os nomes de pessoas dentro das entrevistas
-continuam no corpus e aparecem nas saídas, então a troca pelos marcadores
-`anon...`, descrita acima, continua manual e vem antes da análise. Os erros de
-leitura de arquivo e de id repetido citam o nome real no terminal. No
-`run_all.py`, esse terminal vai para `logs/`, então apague a `logs/` de uma
-rodada que falhou antes de compartilhar a saída.
+A opção não resolve tudo:
+
+- Ela não muda o texto. Os nomes de pessoas dentro das entrevistas continuam
+  no corpus e aparecem nas saídas, então a troca pelos marcadores `anon...`,
+  descrita acima, continua manual e vem antes da análise.
+- Numa planilha, só a primeira coluna de id vira código. As outras colunas de
+  id continuam nas saídas como variável, com o valor escrito.
+- O caminho da pasta do corpus entra no `prepared.json` e nos logs. Não dê à
+  pasta um nome que identifique alguém.
+- Os erros de leitura de arquivo e de id repetido citam o nome real no
+  terminal. No `run_all.py`, esse terminal vai para `logs/`, então apague a
+  `logs/` de uma rodada que falhou antes de compartilhar a saída.
 
 ## Passo 1. Montar o corpus
 
