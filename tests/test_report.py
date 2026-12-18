@@ -415,6 +415,28 @@ def test_build_report_with_unexpected_count_type_shows_no_missing_line(
     assert SEM_VALOR not in html
 
 
+def test_build_report_shows_missing_values_before_specificities(
+    tmp_path: Path,
+) -> None:
+    """RN-05 O aviso vem depois da AFC das classes e antes das especificidades."""
+    # Arrange
+    _write_class_afc(tmp_path)
+    afc = tmp_path / "afc_spec"
+    (afc / "specificities_tema.csv").write_text(
+        "form;part;score;sign;observed;expected\n"
+        "sonda;alimentacao;3.2;+;9;4.1\n", encoding="utf-8")
+    (afc / "afc_spec_comparison.json").write_text(
+        json.dumps({"uces_sem_valor": {"tema": 2}}), encoding="utf-8")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    aviso = html.index(SEM_VALOR)
+    assert html.index(CLASSES_HEADING) < aviso
+    assert aviso < html.index("<h3>Especificidades: tema</h3>")
+
+
 @pytest.mark.parametrize("contagem", [{"tema": 0}, {}])
 def test_build_report_without_missing_values_keeps_report_unchanged(
     tmp_path: Path, contagem: dict,

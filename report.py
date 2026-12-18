@@ -637,7 +637,6 @@ def build_report(out_dir: Path) -> Path:
         parts.append("<h2>3. Análise Fatorial de Correspondência e especificidades</h2>")
         if afc_skip:
             parts.append(f"<p class='warn'>AFC não calculada: {afc_skip}.</p>")
-        parts.append(_missing_values_lines(afc_cmp.get("uces_sem_valor")))
         parts.append(_table(afc / "afc_inertia.csv"))
         parts.append(_img(afc / "afc_plane.png", "plano fatorial"))
         if (afc / "afc_coords_classes.csv").exists():
@@ -645,6 +644,8 @@ def build_report(out_dir: Path) -> Path:
             parts.append(_table(
                 afc / "afc_coords_classes.csv", maxrows=20,
                 query=lambda df: df.rename(columns={df.columns[0]: "classe"})))
+        # antes das análises por variável, longe da AFC das classes
+        parts.append(_missing_values_lines(afc_cmp.get("uces_sem_valor")))
         for spec in specs:
             parts.append(f"<h3>Especificidades: {spec.stem.replace('specificities_','')}</h3>")
             parts.append(_table(spec, maxrows=40))
