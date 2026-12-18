@@ -2,6 +2,12 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.45, 2026-12-18
+Origem: decisão A4 do Dr. Wilson de 18/12/2026 (variável com um documento por valor fica sem gráfico e sem CSV, com aviso), estendida ao terminal do sentimento. Pendência do `relatorios/v1.0.1.md`, item 5. Brief v1.0.2, item 8, e revisão 1 do item 8.
+Criados: nenhum. Alterados: RN-14 (o score médio por variável no terminal segue a classificação dos gráficos: o identificador ganha `>>> AVISO` sem valor no lugar das médias, e a `source` do import, a coluna calculada e a variável de valor único ficam sem médias; a A4 deixa de constar como decisão a revisar). Substituídos: nenhum.
+Impacto: nenhum
+Aprovado por Wilson em 2026-12-18 (decisão A4, registrada no brief v1.0.2, item 8).
+
 ## v1.44, 2026-12-17
 Origem: pedido do Dr. Wilson de 17/12/2026, depois da v1.0.0: pseudonimização dos nomes de arquivo do corpus. Brief extra de pseudonimização, decisões 1 a 4 e adendo do orquestrador.
 Criados: RN-45 (`--pseudonimizar` e `--chave`, código no lugar do nome de arquivo). Alterados: RN-10 (no corpus real, os nomes de arquivo saem pela `--pseudonimizar`), RNF-08 (erros da `--chave`), RNF-07 (aviso e parada com códigos na rodada pseudonimizada), RN-44 (a célula de parâmetros do caderno ganha a opção e confere a chave). Substituídos: nenhum.

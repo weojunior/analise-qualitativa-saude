@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
@@ -16,6 +17,7 @@ import pytest
 import run_sentiment
 from conftest import CORPUS_SYNTH
 from labiialex_pipeline import errors
+from labiialex_pipeline.corpus import Uci
 from labiialex_pipeline.errors import PipelineError
 from labiialex_pipeline.lexique import Lexique
 from labiialex_pipeline.preprocess import Preprocessor
@@ -767,3 +769,206 @@ def test_figura_por_variavel_shows_the_n_of_each_value() -> None:
     rotulos = [t.get_text() for t in figura.axes[0].get_xticklabels()]
     plt.close(figura)
     assert rotulos == ["x (n=2)", "y (n=1)"]
+
+
+# ---------------------------------------- console: score médio por variável
+
+
+#: Prefixo do código sintético de participante, raro o bastante para não
+#: aparecer por acaso em outra linha do terminal.
+CODIGO_PARTICIPANTE = "PQX"
+#: Bloco de score médio por ``tema`` que o console da ``main`` 5fe24a4
+#: imprime no corpus sintético do fixture, copiado da saída dela.
+BLOCO_TEMA_MAIN: dict[str, str] = {
+    "uci": ("Score médio por 'tema':\n"
+            "tema\n"
+            "alimentacao     0.0\n"
+            "familia        55.5\n"
+            "sintomas      -43.5\n"),
+    "uce": ("Score médio por 'tema':\n"
+            "tema\n"
+            "alimentacao    0.00\n"
+            "familia        9.25\n"
+            "sintomas      -7.57\n"),
+}
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+def test_main_grouping_variable_keeps_the_mean_score_block_of_the_base(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], nivel: str,
+) -> None:
+    """O bloco de uma variável que agrupa documentos sai igual ao da main."""
+    # Act: corpus sintético com o metadata.csv dele, só a variável tema
+    code = rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert BLOCO_TEMA_MAIN[nivel] in saida
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+def test_main_identifier_variable_gets_no_mean_score_in_the_console(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], nivel: str,
+) -> None:
+    """A variável com um documento por valor não sai com valores no console."""
+    # Arrange: participante identifica cada documento, tema agrupa
+    _apontar_corpus(preparada, tmp_path, metadata=_metadata({
+        "participante": lambda i, nome: f"{CODIGO_PARTICIPANTE}{i:02d}",
+        "tema": lambda i, nome: nome[:3],
+    }))
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert "Score médio por 'participante'" not in saida
+    assert CODIGO_PARTICIPANTE not in saida
+    assert run_sentiment.AVISO_MEDIA_IDENTIFICADOR.format(
+        variavel="participante") in saida
+    assert saida.count("Score médio por ") == 1
+
+
+@pytest.mark.parametrize("presentes", [6, 1])
+def test_main_identifier_with_missing_documents_gets_no_mean_score(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], presentes: int,
+) -> None:
+    """O identificador com documento sem valor também fica sem médias.
+
+    Com um valor presente só, a main não imprimia nada (``nunique`` 1) e
+    agora sai o aviso, pela regra única de ``classificar_variaveis``.
+    """
+    # Arrange: código só nos primeiros documentos, campo vazio nos demais
+    _apontar_corpus(preparada, tmp_path, metadata=_metadata({
+        "participante": lambda i, nome: (
+            f"{CODIGO_PARTICIPANTE}{i:02d}" if i < presentes else ""),
+        "tema": lambda i, nome: nome[:3],
+    }))
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada))
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert "Score médio por 'participante'" not in saida
+    assert CODIGO_PARTICIPANTE not in saida
+    assert run_sentiment.AVISO_MEDIA_IDENTIFICADOR.format(
+        variavel="participante") in saida
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+def test_main_import_source_variable_gets_no_mean_score_in_the_console(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], nivel: str,
+) -> None:
+    """A source do import (nome do documento) não sai no bloco de médias."""
+    # Arrange: só metade dos documentos no metadata.csv
+    linhas = [f"{nome},{nome[:3]}" for nome in DOCUMENTOS[::2]]
+    _apontar_corpus(preparada, tmp_path,
+                    metadata="file,tema\n" + "\n".join(linhas) + "\n")
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert "Score médio por 'source'" not in saida
+    assert "Score médio por 'tema':" in saida
+
+
+def test_main_value_differing_only_in_nfc_and_nfd_counts_as_a_single_value(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Mudança da regra única: o mesmo valor em NFC e NFD é um valor só.
+
+    A main imprimia duas linhas de médias (``nunique`` sobre o valor cru) e
+    não desenhava gráfico. Agora o console segue os gráficos e fica sem o
+    bloco, com o aviso de valor único.
+    """
+    # Arrange
+    nfc = unicodedata.normalize("NFC", "ação")
+    nfd = unicodedata.normalize("NFD", "ação")
+    _apontar_corpus(preparada, tmp_path, metadata=_metadata({
+        "grupo": lambda i, nome: nfc if i % 2 else nfd,
+    }))
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada))
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert "Score médio por 'grupo'" not in saida
+    assert run_sentiment.AVISO_VALOR_UNICO.format(variavel="grupo") in saida
+
+
+def test_main_single_value_with_documents_outside_metadata_gets_the_block(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Mudança da regra única: um valor e documentos fora do metadata.csv.
+
+    A regra dos gráficos conta "(sem valor)" como valor, e a variável ganha
+    gráfico. A main não imprimia médias (``nunique`` 1, sem os ausentes), e
+    agora sai o bloco com o único valor presente.
+    """
+    # Arrange: metade dos documentos no metadata.csv, todos com o mesmo tema
+    linhas = [f"{nome},geral" for nome in DOCUMENTOS[::2]]
+    _apontar_corpus(preparada, tmp_path,
+                    metadata="file,tema\n" + "\n".join(linhas) + "\n")
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada))
+
+    # Assert
+    saida = capsys.readouterr().out
+    frame = pd.read_csv(preparada / "sentiment" / "sentiment_uci.csv", sep=";")
+    media = frame.groupby("tema")["score"].mean().round(2).to_string()
+    assert code == 0
+    assert f"Score médio por 'tema':\n{media}\n" in saida
+    assert (preparada / "sentiment" / "sentiment_uci_por_tema.csv").is_file()
+
+
+def _uci(nome: str, **variaveis: str) -> Uci:
+    """Monta um documento sintético só com as variáveis."""
+    return Uci(uci_id=nome, variables=dict(variaveis), text="")
+
+
+def test_classificar_variaveis_gives_one_reason_per_variable_in_corpus_order(
+) -> None:
+    """Cada variável recebe o motivo da regra única, na ordem do corpus."""
+    # Arrange
+    ucis = [
+        _uci("d1", source="d1", tema="x", unico="u", codigo="c1", score="9"),
+        _uci("d2", source="d2", tema="x", unico="u", codigo="c2", score="9"),
+        _uci("d3", source="d3", tema="y", unico="u ", codigo="", score="9"),
+    ]
+
+    # Act
+    motivos = run_sentiment.classificar_variaveis(ucis)
+
+    # Assert
+    assert motivos == {
+        "source": run_sentiment.MOTIVO_IMPORT,
+        "tema": run_sentiment.MOTIVO_GRAFICO,
+        "unico": run_sentiment.MOTIVO_VALOR_UNICO,
+        "codigo": run_sentiment.MOTIVO_IDENTIFICADOR,
+        "score": run_sentiment.MOTIVO_COLUNA_CALCULADA,
+    }
+
+
+def test_classificar_variaveis_without_variables_is_empty() -> None:
+    """Sem variável no corpus, a classificação fica vazia."""
+    # Act
+    motivos = run_sentiment.classificar_variaveis([_uci("d1"), _uci("d2")])
+
+    # Assert
+    assert motivos == {}
