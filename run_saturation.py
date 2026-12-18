@@ -55,7 +55,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
 )
 from labiialex_pipeline.preprocess import ler_pares_de_config  # noqa: E402
 from labiialex_pipeline.reinert import run_chd  # noqa: E402
-from run_afc_spec import uces_com_valor  # noqa: E402
+from labiialex_pipeline.variaveis import uces_com_valor  # noqa: E402
 
 #: Variável do ``uce_meta.csv`` que define o grupo, quando ``--variavel`` não vem.
 VARIAVEL_PADRAO = "grupo"
@@ -95,10 +95,10 @@ def load(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]:
     """Lê a matriz e o grupo de cada UCE da pasta preparada.
 
-    A UCE sem valor na variável, pela regra da AFC (``uces_com_valor`` do
-    ``run_afc_spec.py``), fica com ``ROTULO_SEM_VALOR``, e a UCE que não está
-    no ``uce_meta.csv`` fica com ``ROTULO_FORA_DO_META``. O valor que fica não
-    é aparado.
+    A UCE sem valor na variável, pela regra da AFC (``uces_com_valor`` de
+    ``labiialex_pipeline.variaveis``), fica com ``ROTULO_SEM_VALOR``, e a UCE
+    que não está no ``uce_meta.csv`` fica com ``ROTULO_FORA_DO_META``. O valor
+    que fica não é aparado.
 
     Args:
         prepared: pasta preparada, com ``dtm.csv`` e ``uce_meta.csv``.
