@@ -6,7 +6,7 @@ Todas as mudanças da versão estão neste arquivo. O formato segue o Keep a Cha
 
 ### Alterado sem mudar números
 
-- Passo 0 do `ROTEIRO.md` corrigido: o texto dizia que a anonimização automática ficava para uma versão futura, mas a opção `--pseudonimizar` com `--chave` existe desde a v1.0.1 (#94, RN-45). O passo passa a descrever o que a opção faz (código no lugar do nome de cada arquivo nas saídas, chave fora da saída, do corpus e de repositório Git) e o que ela não faz (não muda o texto, e a troca dos nomes de pessoas pelos marcadores `anon...` continua manual, antes da análise). O README, o `docs/RUNBOOK.md` e o caderno já descreviam a opção e não mudam.
+- Passo 0 do `ROTEIRO.md` corrigido: o texto dizia que a anonimização automática ficava para uma versão futura, mas a opção `--pseudonimizar` com `--chave` existe desde a v1.0.1 (#94, RN-45). O passo passa a descrever o que a opção faz (código no lugar do nome de cada arquivo nas saídas, `--chave` obrigatória, chave fora da saída, do corpus e de repositório Git, parada com chave diferente no mesmo caminho, e o equivalente no caderno) e o que ela não faz (não muda o texto, e a troca dos nomes de pessoas pelos marcadores `anon...` continua manual, antes da análise, só a primeira coluna de id da planilha vira código, e o caminho da pasta do corpus entra no `prepared.json` e nos logs), com as regras dos códigos no README. O README, o `docs/RUNBOOK.md` e o caderno já descreviam a opção e não mudam.
 
 ### Corrigido
 
