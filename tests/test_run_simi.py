@@ -123,14 +123,21 @@ def run_simi(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 
 
 def _fake_run_rscript(*args: object) -> subprocess.CompletedProcess:
-    """Substitui o Rscript; não grava o simi_edges_r.csv."""
+    """Substitui o Rscript; grava o simi_edges_r.csv só com o cabeçalho."""
+    Path(str(args[2])).write_text("forma_i;forma_j;peso\n", encoding="utf-8")
     return subprocess.CompletedProcess(args=list(args), returncode=0,
                                        stdout="", stderr="")
+
+
+def _write_prepared_json(folder: Path) -> None:
+    """Grava o prepared.json mínimo que a conferência da pasta exige."""
+    (folder / "prepared.json").write_text("{}", encoding="utf-8")
 
 
 def _run(run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch,
          tmp_path: Path, *extra_args: str) -> Path:
     """Roda o run_simi.py sobre uma DTM de 5 UCEs e 4 formas."""
+    _write_prepared_json(tmp_path)
     (tmp_path / "dtm.csv").write_text(DTM, encoding="utf-8")
     monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
     monkeypatch.setattr(sys, "argv",
@@ -413,6 +420,7 @@ def test_main_with_invalid_number_stops_at_argparse(
 def _run_with_index(run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch,
                     tmp_path: Path, index: str) -> int:
     """Roda o run_simi.py com o --index dado e devolve o código de saída."""
+    _write_prepared_json(tmp_path)
     (tmp_path / "dtm.csv").write_text(DTM, encoding="utf-8")
     monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
     monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared",
@@ -545,6 +553,7 @@ def test_main_top_breaks_tie_at_cut_by_form(
     ficaria com febre. O primeiro caso derruba o ``argsort`` antigo.
     """
     # Arrange
+    _write_prepared_json(tmp_path)
     (tmp_path / "dtm.csv").write_text(dtm, encoding="utf-8")
     monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
     monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path),
@@ -638,6 +647,7 @@ def test_main_with_threshold_leaving_no_form_stops_with_error_code_2(
 ) -> None:
     """RN-19 RNF-08 Limiar sem forma no grafo sai com ERRO: e código 2."""
     # Arrange: nenhuma forma coocorre com outra
+    _write_prepared_json(tmp_path)
     (tmp_path / "dtm.csv").write_text(
         "uce;comida;sonda\n1;1;0\n2;0;1\n", encoding="utf-8")
     monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
@@ -907,6 +917,7 @@ def test_main_with_word_without_association_warns_without_graph_files(
 ) -> None:
     """RN-20 Forma sem associação: aviso, json com 0 vizinhos e código 0."""
     # Arrange: agua aparece, mas nunca junto de outra forma
+    _write_prepared_json(tmp_path)
     (tmp_path / "dtm.csv").write_text(
         "uce;comida;sonda;agua\n1;1;1;0\n2;0;0;1\n3;1;1;0\n", encoding="utf-8")
     monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
@@ -976,6 +987,7 @@ def test_main_with_word_without_association_removes_old_graph_files(
 ) -> None:
     """RN-20 A rede vazia apaga os arquivos de grafo de uma rodada anterior."""
     # Arrange: agua nunca aparece junto de outra forma
+    _write_prepared_json(tmp_path)
     (tmp_path / "dtm.csv").write_text(
         "uce;comida;sonda;agua\n1;1;1;0\n2;0;0;1\n3;1;1;0\n", encoding="utf-8")
     simi = tmp_path / "simi"
@@ -1001,6 +1013,7 @@ def test_main_with_word_in_nfd_finds_the_nfc_form(
 ) -> None:
     """RN-20 A forma colada em NFD (nome de arquivo do macOS) vale como NFC."""
     # Arrange
+    _write_prepared_json(tmp_path)
     (tmp_path / "dtm.csv").write_text(
         "uce;ação;sonda\n1;1;1\n2;1;1\n", encoding="utf-8")
     monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
@@ -1025,6 +1038,7 @@ def test_main_with_unselected_word_stops_with_error_code_2(
 ) -> None:
     """RN-20 RNF-08 Forma ausente ou fora do --top sai com ERRO: e código 2."""
     # Arrange
+    _write_prepared_json(tmp_path)
     (tmp_path / "dtm.csv").write_text(DTM, encoding="utf-8")
     monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
     monkeypatch.setattr(sys, "argv",
@@ -1120,6 +1134,7 @@ def test_main_with_window_and_other_index_stops_with_error_code_2(
 ) -> None:
     """RN-22 RNF-08 --janela com outro índice sai com ERRO: e código 2."""
     # Arrange
+    _write_prepared_json(tmp_path)
     (tmp_path / "dtm.csv").write_text(DTM, encoding="utf-8")
     monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
     monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path),
@@ -1517,3 +1532,135 @@ def test_main_with_window_counts_pairs_from_prepared_text(
                zip(edges["forma_i"], edges["forma_j"], edges["peso"])}
     assert code == 0
     assert weights == WINDOW_TEXT_WEIGHTS
+
+
+# ------------------------------------------- formas "nan", "null" e "na"
+
+
+@pytest.mark.usefixtures("with_communities")
+def test_main_with_forms_that_pandas_reads_as_missing_keeps_them_as_text(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-07 "nan", "null" e "na" saem no console e batem com a árvore do R."""
+    # Arrange: o R falso devolve a árvore do Python
+    _write_prepared_json(tmp_path)
+    (tmp_path / "dtm.csv").write_text(
+        DTM.replace("comida;sonda;dieta;febre", "nan;null;na;febre"),
+        encoding="utf-8")
+    monkeypatch.setattr(run_simi, "run_rscript", _r_equal_to_python)
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path)])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "Comunidade 0: nan, null" in out
+    assert "Comunidade 1: na, febre" in out
+    assert _read_comparison(tmp_path / "simi")["mst_edge_jaccard_py_vs_r"] == 1.0
+
+
+# ------------------------------------------- saída do R de rodada anterior
+
+
+def _r_equal_to_python(*args: object) -> subprocess.CompletedProcess:
+    """R falso: grava as arestas que o Python acabou de gravar."""
+    out = Path(str(args[2]))
+    shutil.copy(out.parent / "simi_edges.csv", out)
+    return subprocess.CompletedProcess(list(args), 0, "ok", "")
+
+
+@pytest.mark.usefixtures("without_igraph")
+@pytest.mark.parametrize("code_r", [127, 1])
+def test_main_does_not_compare_with_the_r_output_of_a_previous_run(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], code_r: int,
+) -> None:
+    """RN-07 Sem o R, a árvore antiga dele não entra na comparação."""
+    # Arrange: a 1ª rodada tem o R, e na 2ª ele falha
+    _write_prepared_json(tmp_path)
+    (tmp_path / "dtm.csv").write_text(DTM, encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path)])
+    monkeypatch.setattr(run_simi, "run_rscript", _r_equal_to_python)
+    run_simi.main()
+    assert "mst_edge_jaccard_py_vs_r" in _read_comparison(tmp_path / "simi")
+    capsys.readouterr()
+    monkeypatch.setattr(run_simi, "run_rscript", lambda *args: (
+        subprocess.CompletedProcess(list(args), code_r, "", "falha do R")))
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    out = capsys.readouterr().out
+    comparison = _read_comparison(tmp_path / "simi")
+    assert code == 0
+    assert "mst_edge_jaccard_py_vs_r" not in comparison
+    assert "r_mst_total_weight" not in comparison
+    assert not (tmp_path / "simi" / "simi_edges_r.csv").exists()
+    assert out.count(">>> AVISO: o R não gravou simi_edges_r.csv") == 1
+    assert any("simi_edges_r.csv" in aviso
+               for aviso in _manifest_warnings(tmp_path))
+
+
+def _manifest_warnings(prepared: Path) -> list[str]:
+    """Campo ``avisos`` do manifesto_simi.json."""
+    return json.loads((prepared / "simi" / "manifesto_simi.json").read_text(
+        encoding="utf-8"))["avisos"]
+
+
+# ------------------------------------------- pasta errada e rede sem ligação
+
+
+def test_main_with_missing_prepared_folder_stops_with_error_code_2(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 --prepared inexistente sai com ERRO: e não cria pasta."""
+    # Arrange
+    folder = tmp_path / "nao_existe"
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(folder)])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert not folder.exists()
+
+
+def test_main_without_any_edge_warns_and_skips_r_and_communities(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-07 Rede sem ligação: aviso, sem R, sem comunidades, CSV só cabeçalho."""
+    # Arrange: nenhuma forma coocorre com outra, e há uma árvore antiga do R
+    pytest.importorskip("igraph")
+    _write_prepared_json(tmp_path)
+    (tmp_path / "dtm.csv").write_text(
+        "uce;comida;sonda\n1;1;0\n2;0;1\n", encoding="utf-8")
+    (tmp_path / "simi").mkdir()
+    (tmp_path / "simi" / "simi_edges_r.csv").write_text("velho", encoding="utf-8")
+    calls: list[tuple[object, ...]] = []
+    monkeypatch.setattr(run_simi, "run_rscript",
+                        lambda *args: calls.append(args))
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path)])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    out = capsys.readouterr().out
+    edges = pd.read_csv(tmp_path / "simi" / "simi_edges.csv", sep=";")
+    assert code == 0
+    assert calls == []
+    assert ">>> AVISO: nenhum par de formas" in out
+    assert "Comunidade" not in out
+    assert list(edges.columns) == ["forma_i", "forma_j", "peso", "coocorrencia"]
+    assert edges.empty
+    assert not (tmp_path / "simi" / "simi_edges_r.csv").exists()
+    assert any("nenhum par de formas" in aviso
+               for aviso in _manifest_warnings(tmp_path))

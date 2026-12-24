@@ -78,6 +78,7 @@ import argparse
 import io
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -104,6 +105,8 @@ from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE, import_prepared  # noqa:
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline import similitude_sensibilidade  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
+from labiialex_pipeline.matrix import NOME_DTM  # noqa: E402
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.similitude import (  # noqa: E402
     COMMUNITY_ALGORITHM,
     COMMUNITY_ALGORITHMS,
@@ -140,6 +143,18 @@ GEXF_POSITION_DECIMALS = 2
 #: Aviso quando o ForceAtlas2 para no teto de iterações sem convergir.
 LAYOUT_WARNING = ("ForceAtlas2 não convergiu em {iterations} iterações; "
                   "o simi_graph.png pode mudar entre máquinas")
+#: Árvore do R para a conferência. A de uma rodada anterior sai antes.
+R_EDGES_NAME = "simi_edges_r.csv"
+#: Colunas do simi_edges.csv, gravadas também quando não há ligação.
+EDGE_COLUMNS = ("forma_i", "forma_j", "peso", "coocorrencia")
+#: Aviso quando o R falha ou não grava a saída: a etapa segue só com o Python.
+R_MISSING_WARNING = (
+    "o R não gravou {saida} ou terminou com erro (código {codigo}). A "
+    "comparação com o R fica de fora desta rodada.")
+#: Aviso da rede sem nenhuma ligação (o Fager pode dar essa rede).
+NO_EDGES_WARNING = (
+    "nenhum par de formas teve índice '{index}' positivo. A rede sai sem "
+    "ligações e sem comunidades, e a comparação com o R fica de fora.")
 #: Padrão das opções de seleção. Com o padrão, a opção fica fora do
 #: simi_comparison.json e do manifesto, e o run_all grava os mesmos arquivos.
 SELECTION_DEFAULTS: dict[str, object] = {
@@ -313,7 +328,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        codigo = _executar(args)
+        codigo, avisos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
@@ -321,7 +336,7 @@ def main() -> int:
         # só a janela relê o corpus com o dicionário
         codigo, linhas = manifesto.registrar_etapa_cli(
             "simi", manifest_parameters(args), Path(args.prepared),
-            le_dicionario=args.janela is not None,
+            le_dicionario=args.janela is not None, avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
@@ -553,21 +568,54 @@ def _write_json(path: Path, content: dict[str, object]) -> None:
                     encoding="utf-8")
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _avisar(avisos: list[str], aviso: str) -> None:
+    """Escreve o aviso no console e o guarda para o manifesto da etapa.
+
+    Args:
+        avisos: avisos da etapa, que recebe mais um.
+        aviso: frase sem o marcador.
+    """
+    # o marcador >>> faz o run_all repassar o aviso ao console
+    print(f">>> AVISO: {aviso}")
+    avisos.append(aviso)
+
+
+def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:
+    """Indica se o R terminou com código 0 e gravou a saída, como na LDA.
+
+    Args:
+        proc: processo do Rscript.
+        saida: arquivo que o script R deveria gravar.
+
+    Returns:
+        Verdadeiro só com código 0 e o arquivo presente.
+    """
+    return proc.returncode == 0 and saida.is_file()
+
+
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Roda a análise de similitude.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos que vão ao manifesto, já
+        escritos no console. O manifesto só é gravado com código 0.
+
+    Raises:
+        PastaPreparadaError: pasta inexistente, sem ``prepared.json`` ou sem
+            ``dtm.csv``, conferida antes de criar a subpasta ``simi/``.
+        PipelineError: opção ou insumo que a etapa não aceita.
     """
     validar_indice(args.index)
     similitude_janela.validar_janela(args.janela, args.index)
     prepared = Path(args.prepared)
+    ler_pasta_preparada(prepared, exigidos=(NOME_DTM,))
     out_dir = prepared / "simi"
+    avisos: list[str] = []
 
-    values, forms = load_dtm(prepared / "dtm.csv")
+    values, forms = load_dtm(prepared / NOME_DTM)
     n_uce = values.shape[0]
     freq_all = (values > 0).sum(axis=0)
     keep = top_form_indices(freq_all, forms, args.top)
@@ -612,7 +660,8 @@ def _executar(args: argparse.Namespace) -> int:
          "coocorrencia": int(graph.cooccurrence[i, j])}
         for i, j, w in graph.edges
     ]
-    pd.DataFrame(edge_rows).to_csv(out_dir / "simi_edges.csv", sep=";", index=False, encoding="utf-8")
+    pd.DataFrame(edge_rows, columns=list(EDGE_COLUMNS)).to_csv(
+        out_dir / "simi_edges.csv", sep=";", index=False, encoding="utf-8")
     write_centralities(graph, out_dir)
 
     g = build_nx_graph(graph)
@@ -634,9 +683,18 @@ def _executar(args: argparse.Namespace) -> int:
     sim_path = out_dir / "_sim_matrix.csv"
     pd.DataFrame(graph.similarity, index=graph.forms, columns=graph.forms).to_csv(
         sim_path, sep=";", encoding="utf-8")
-    r_edges = out_dir / "simi_edges_r.csv"
-    proc = run_rscript(R_DIR / "simi_reference.R", sim_path, r_edges)
-    print(proc.stdout.strip() or proc.stderr.strip()[:300])
+    r_edges = out_dir / R_EDGES_NAME
+    r_edges.unlink(missing_ok=True)  # nunca ler a árvore de uma rodada anterior
+    r_ok = False
+    if graph.mst_edges:
+        proc = run_rscript(R_DIR / "simi_reference.R", sim_path, r_edges)
+        print(proc.stdout.strip() or proc.stderr.strip()[:300])
+        r_ok = _r_gravou(proc, r_edges)
+        if not r_ok:
+            _avisar(avisos, R_MISSING_WARNING.format(
+                saida=r_edges.name, codigo=proc.returncode))
+    else:
+        _avisar(avisos, NO_EDGES_WARNING.format(index=args.index))
 
     comparison = {"n_forms": len(sub_forms), "n_uce": int(n_uce),
                   "index": args.index,
@@ -653,8 +711,10 @@ def _executar(args: argparse.Namespace) -> int:
     comparison.update(selection_summary(graph, args.janela))
     py_w = sum(w for _, _, w in graph.mst_edges)
     comparison["python_mst_total_weight"] = round(float(py_w), 4)
-    if r_edges.exists():
-        r_df = pd.read_csv(r_edges, sep=";")
+    if r_ok:
+        # a forma é texto: "nan" e "null" não são valor ausente
+        r_df = pd.read_csv(r_edges, sep=";", keep_default_na=False,
+                           dtype={"forma_i": str, "forma_j": str})
         comparison["r_mst_total_weight"] = round(float(r_df["peso"].sum()), 4)
         py_set = {frozenset((graph.forms[i], graph.forms[j])) for i, j, _ in graph.mst_edges}
         r_set = {frozenset((str(a), str(b))) for a, b in zip(r_df["forma_i"], r_df["forma_j"])}
@@ -673,7 +733,10 @@ def _executar(args: argparse.Namespace) -> int:
         # o marcador >>> faz o run_all repassar o aviso ao console
         print(f"\n>>> AVISO: {comparison['community_warning']}")
         print(f"\nResultados em {out_dir}/")
-        return 0
+        return 0, avisos
+    if not graph.mst_edges:      # sem ligação não há comunidade a listar
+        print(f"\nResultados em {out_dir}/")
+        return 0, avisos
     print(f"\nComunidades encontradas: {comparison['n_communities']}")
     if graph.detection.restarts:
         print(f"  Louvain, melhor de {graph.detection.restarts} reinícios: "
@@ -682,12 +745,13 @@ def _executar(args: argparse.Namespace) -> int:
     elif graph.detection.algorithm == EDGE_BETWEENNESS_ALGORITHM:
         print(f"  Edge betweenness: modularidade "
               f"{comparison['community_modularity']}")
-    nodes = pd.read_csv(out_dir / "simi_nodes.csv", sep=";")
+    nodes = pd.read_csv(out_dir / "simi_nodes.csv", sep=";",
+                        dtype={"forma": str}, keep_default_na=False)
     for com in sorted(nodes["comunidade"].unique()):
         top = nodes[nodes["comunidade"] == com].nlargest(8, "frequencia")["forma"].tolist()
         print(f"  Comunidade {com}: {', '.join(top)}")
     print(f"\nResultados em {out_dir}/")
-    return 0
+    return 0, avisos
 
 
 if __name__ == "__main__":
