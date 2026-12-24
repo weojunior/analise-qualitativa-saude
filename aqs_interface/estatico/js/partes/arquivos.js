@@ -87,7 +87,11 @@ export function tabelaDoArquivo(ficha, { analise, sinal } = {}) {
         : h("p", null, "A tabela saiu sem nenhuma linha."),
       faltam && h("div", { class: "acoes pe-da-tabela" },
         limite < LIMITE_DO_SERVIDOR && botao(dados.total <= LIMITE_DO_SERVIDOR ? "Carregar a tabela inteira" : `Carregar ${numero(LIMITE_DO_SERVIDOR)} linhas`,
-          { tipo: "pequeno", emCurso: "Carregando", aoClicar: () => preencher(alvo, () => carregar(LIMITE_DO_SERVIDOR), { forma: "linhas", sinal }) }),
+          { tipo: "pequeno", emCurso: "Carregando", aoClicar: async () => {
+            await preencher(alvo, () => carregar(LIMITE_DO_SERVIDOR), { forma: "linhas", sinal });
+            // o botão some com a troca, e o foco vai para a tabela que chegou
+            alvo.querySelector("[tabindex]")?.focus({ preventScroll: true });
+          } }),
         h("span", { class: "ajuda" }, `Aqui estão ${numero(dados.linhas.length)} de ${plural(dados.total, "linha", "linhas")}. Ordenar e copiar valem só para elas.`)),
     ];
   };
