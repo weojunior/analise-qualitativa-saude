@@ -442,7 +442,7 @@
   :is(.acoes-da-linha, .itens) .botao[disabled] { color: var(--tinta-3); opacity: 0.6; }
   .guardado { visibility: hidden; }
   .uniao { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e1); padding-left: 6px; }
-  .uniao input { flex: 0 1 190px; min-width: 120px; min-height: 28px; margin-left: var(--e1); padding-block: 2px; }
+  .uniao input { flex: 0 1 150px; min-width: 120px; min-height: 28px; margin-left: var(--e1); padding-block: 2px; }
   .uniao .erro-da-acao { flex-basis: 100%; font-size: var(--t-mini); }
 
   .editor-da-lista { display: grid; gap: var(--e4); }
