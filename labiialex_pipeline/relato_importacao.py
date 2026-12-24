@@ -8,7 +8,14 @@ variável, nome de documento ou texto do corpus (RN-10).
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
+
+#: Contagens do ``readers.limpar_anotacoes``, zeradas quando nada passou por ele.
+CHAVES_DA_LIMPEZA: tuple[str, ...] = (
+    "trechos_entre_parenteses", "palavras_entre_parenteses",
+    "marcas_de_transcricao", "rotulos_no_texto",
+)
 
 MSG_TURNOS = "turnos retirados: {turnos}, em {docs} de {total} documentos."
 MSG_PLANILHA_SEM_FILTRO = (
@@ -71,6 +78,10 @@ MSG_SEM_TEXTO = (
     "mas não têm nenhuma UCE. Confira se há arquivo vazio, resposta em branco, PDF "
     "só com imagem ou documento que saiu inteiro no filtro de turnos."
 )
+MSG_VARIAVEIS_IGUAIS = (
+    "variáveis que só diferem em maiúscula ou minúscula: {nomes}. No Mac e no "
+    "Windows, os arquivos de uma substituem os da outra. Renomeie uma delas."
+)
 
 
 def quantos(n: int, singular: str, plural: str) -> str:
@@ -116,6 +127,8 @@ class RelatoDaImportacao:
         linhas_curtas: linhas de CSV com menos colunas do que o cabeçalho.
         arquivos_nao_lidos: arquivos em formato não lido, no topo e em .zip.
         subpastas: subpastas do corpus, que não são lidas.
+        limpeza: o que a limpeza da transcrição tirou dos documentos de texto
+            (ver ``readers.limpar_anotacoes``).
     """
 
     filtro_ativo: bool = False
@@ -139,6 +152,21 @@ class RelatoDaImportacao:
     linhas_curtas: int = 0
     arquivos_nao_lidos: int = 0
     subpastas: int = 0
+    limpeza: Counter[str] = field(
+        default_factory=lambda: Counter(dict.fromkeys(CHAVES_DA_LIMPEZA, 0))
+    )
+
+    def bloco_da_auditoria(self) -> dict[str, int]:
+        """Bloco ``limpeza`` do ``auditoria_preparo.json``.
+
+        Returns:
+            Os documentos de texto, os turnos retirados e o que a limpeza tirou.
+        """
+        return {
+            "documentos_de_texto": self.docs_de_texto,
+            "turnos_retirados": self.turnos_retirados,
+            **self.limpeza,
+        }
 
     def linhas(self) -> list[str]:
         """Linhas informativas do console, sem marcador de aviso.

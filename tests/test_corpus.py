@@ -25,8 +25,10 @@ import pytest
 
 from labiialex_pipeline.corpus import (
     DEFAULT_UCE_SIZE,
+    RESERVED_VARIABLES,
     Uci,
     build_lemma_states,
+    conferir_variaveis,
     export_iramuteq_corpus,
     import_directory,
     import_directory_pseudonimizado,
@@ -539,6 +541,29 @@ def test_import_directory_metadata_with_null_bytes_raises(tmp_path: Path) -> Non
         import_directory(folder)
 
 
+@pytest.mark.parametrize("name", RESERVED_VARIABLES)
+def test_conferir_variaveis_refuses_a_reserved_name(name: str) -> None:
+    """RNF-08 A variável com nome de coluna do pipeline para, com o nome dela."""
+    # Arrange
+    ucis = [Uci("a", {"tema": "x"}, ""), Uci("b", {name: "x"}, "")]
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match=name):
+        conferir_variaveis(ucis)
+
+
+def test_conferir_variaveis_warns_names_that_differ_only_in_case() -> None:
+    # Arrange
+    ucis = [Uci("a", {"Tema": "zq", "grupo": "x"}, ""), Uci("b", {"tema": "zq"}, "")]
+
+    # Act
+    (aviso,) = conferir_variaveis(ucis)
+
+    # Assert
+    assert "Tema, tema" in aviso
+    assert "zq" not in aviso
+
+
 # ------------------------------------------------------------------ defeitos
 
 
@@ -622,6 +647,34 @@ def test_import_directory_old_excel_file_raises(tmp_path: Path) -> None:
     # Act / Assert
     with pytest.raises(CorpusImportError, match="r.xls.*xlsx"):
         import_directory(folder)
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("k.csv", "# aviso\ncodigo;arquivo;id_original\nE01;ana.txt;\n"),
+        ("k.csv", "forma;marcador;ocorrencias;arquivos;regra;exemplo\nAna;x;1;1;;\n"),
+        ("k.csv", '\ufeff"Codigo","Arquivo","id_original"\nE01,ana.txt,\n'),
+        ("k.txt", "# aviso\ncodigo;arquivo;id_original\nE01;ana.txt;\n"),
+    ],
+    ids=["pseudonimos", "anonimizacao", "salva-pelo-excel", "txt"],
+)
+@pytest.mark.parametrize("inside_zip", [False, True], ids=["topo", "zip"])
+def test_import_directory_refuses_a_key_in_the_corpus(
+    tmp_path: Path, name: str, content: str, inside_zip: bool,
+) -> None:
+    """RN-45 A chave que liga código a nome real nunca vira documento."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"g1.txt": "Um."})
+    if inside_zip:
+        _zip(folder / "lote.zip", {name: content})
+    else:
+        _corpus(folder, {name: content})
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="chave") as caught:
+        import_directory(folder)
+    assert "ana.txt" not in str(caught.value)
 
 
 def test_import_directory_corrupt_docx_raises_corpus_error(tmp_path: Path) -> None:

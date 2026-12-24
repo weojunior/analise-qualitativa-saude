@@ -51,6 +51,7 @@ from labiialex_pipeline.corpus import (
     PREPARED_DETECTED_COLUMNS,
     PREPARED_TEXT_COLUMN,
     UCE_SIZE_SLACK,
+    conferir_variaveis,
     import_directory_pseudonimizado,
 )
 from labiialex_pipeline.argtypes import non_negative_int, positive_int
@@ -62,9 +63,14 @@ from labiialex_pipeline.auditoria_preparo import (
 from labiialex_pipeline.errors import (
     EXIT_PIPELINE_ERROR,
     ConfigError,
+    PseudonimizacaoError,
     PipelineError,
 )
-from labiialex_pipeline.matrix import DEFAULT_MIN_FREQ
+from labiialex_pipeline.matrix import (
+    DEFAULT_MIN_FREQ,
+    NOME_DTM,
+    NOME_DTM_CONTAGENS,
+)
 from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
 from labiialex_pipeline.relato_importacao import MSG_SEM_TEXTO, RelatoDaImportacao
 
@@ -79,6 +85,87 @@ _FALLBACK_DICT_DIR = (
     / "dictionaries"
 )
 DEFAULT_DICT_DIR = Path(os.environ.get("LABIIALEX_DICT", str(_FALLBACK_DICT_DIR)))
+
+
+#: Bloco do ``auditoria_preparo.json`` com o que saiu antes da segmentação.
+CHAVE_LIMPEZA = "limpeza"
+#: Opções que apontam uma lista de configuração.
+OPCOES_DE_LISTA = ("stopwords", "synonyms", "expressions")
+#: Arquivos da preparação que as etapas seguintes leem.
+ARQUIVOS_DA_MATRIZ = (NOME_DTM, NOME_DTM_CONTAGENS, "uce_meta.csv", "uce_texts.csv")
+#: Relatório que o report.py grava na raiz da saída.
+NOME_RELATORIO = "report.html"
+MSG_ETAPAS_ANTIGAS = (
+    "a pasta de saída tem análises feitas com outra preparação: {etapas}. Elas "
+    "não valem para a matriz de agora. Rode essas etapas de novo ou use uma pasta "
+    "de saída nova."
+)
+MSG_NOME_REAL_NA_SAIDA = (
+    "A pasta de saída tem análises de uma preparação sem --pseudonimizar "
+    "({etapas}), com o nome real dos documentos. Use uma pasta de saída nova."
+)
+
+
+def _conferir_pasta_do_corpus(args: argparse.Namespace) -> None:
+    """Recusa a saída e as listas que virariam documento do corpus.
+
+    Args:
+        args: argumentos da linha de comando.
+
+    Raises:
+        ConfigError: se ``--out`` é a pasta do corpus ou se uma lista passada em
+            opção fica dentro dela.
+    """
+    corpus = Path(args.corpus).expanduser().resolve()
+    if not corpus.is_dir():
+        return  # a importação dá o erro da pasta ausente
+
+    def e_o_corpus(pasta: Path) -> bool:
+        # samefile, porque no Mac Corpus e corpus são a mesma pasta
+        return pasta.exists() and os.path.samefile(pasta, corpus)
+
+    if e_o_corpus(Path(args.out).expanduser().resolve()):
+        raise ConfigError(
+            "--out é a própria pasta do corpus. Os arquivos da análise virariam "
+            "documentos na rodada seguinte. Dê outra pasta de saída."
+        )
+    for opcao in OPCOES_DE_LISTA:
+        lista = getattr(args, opcao)
+        if lista and any(map(e_o_corpus, Path(lista).expanduser().resolve().parents)):
+            raise ConfigError(
+                f"--{opcao} aponta para um arquivo dentro da pasta do corpus, que "
+                "viraria documento da análise. Mova a lista para outra pasta."
+            )
+
+
+def _etapas_gravadas(out_dir: Path) -> list[str]:
+    """Lista as etapas que já têm arquivo na pasta de saída.
+
+    Args:
+        out_dir: pasta de saída, que pode não existir.
+
+    Returns:
+        O nome de cada etapa, na ordem do pipeline, com ``report`` no fim
+        quando há relatório.
+    """
+    etapas = [
+        etapa for etapa, pasta in manifesto.PASTA_DA_ETAPA.items()
+        if pasta and any(
+            p.is_file() and not p.name.startswith(".")
+            for p in (out_dir / pasta).rglob("*")
+        )
+    ]
+    if (out_dir / NOME_RELATORIO).is_file():
+        etapas.append("report")
+    return etapas
+
+
+def _hashes_da_matriz(out_dir: Path) -> dict[str, str]:
+    """SHA-256 dos arquivos da preparação que as etapas leem, os que existem."""
+    return {
+        nome: manifesto.sha256_arquivo(out_dir / nome)
+        for nome in ARQUIVOS_DA_MATRIZ if (out_dir / nome).is_file()
+    }
 
 
 def _write_uce_meta(ucis, out_dir: Path) -> Path:
@@ -201,12 +288,22 @@ def _executar(args: argparse.Namespace) -> int:
         drop_speakers = list(DEFAULT_DROP_SPEAKERS)
 
     avisos: list[str] = []
+    _conferir_pasta_do_corpus(args)
     # a chave é conferida antes de criar a saída (RN-45)
     chave = pseudonimos.conferir_caminho_da_chave(
         args.chave, pseudonimizar=args.pseudonimizar,
         saida=args.out, corpus=args.corpus,
     )
-    out_dir = _criar_saida(Path(args.out))
+    out_dir = Path(args.out)
+    etapas_antigas = _etapas_gravadas(out_dir)
+    if args.pseudonimizar and etapas_antigas:
+        anterior = manifesto.ler_json(out_dir / manifesto.NOME_PREPARED) or {}
+        if not anterior.get(pseudonimos.CHAVE_PSEUDONIMIZAR):
+            raise PseudonimizacaoError(
+                MSG_NOME_REAL_NA_SAIDA.format(etapas=", ".join(etapas_antigas))
+            )
+    _criar_saida(out_dir)
+    matriz_anterior = _hashes_da_matriz(out_dir)
 
     print(f"[1/4] Carregando léxico {args.lang} ...")
     lexique = Lexique.load(Path(args.dictionaries), lang=args.lang)
@@ -236,7 +333,7 @@ def _executar(args: argparse.Namespace) -> int:
         )
     for linha in relato.linhas():
         print(f"      {linha}")
-    _avisar(avisos, relato.avisos())
+    _avisar(avisos, [*relato.avisos(), *conferir_variaveis(ucis)])
     print(f"      {len(ucis)} UCIs (documentos).")
     if chave is not None:
         # gravada antes das saídas: chave de outro estudo para a rodada aqui
@@ -261,6 +358,7 @@ def _executar(args: argparse.Namespace) -> int:
     dtm = build_dtm(all_uces, min_freq=args.min_freq)
     # a auditoria confere a recontagem antes de gravar a matriz
     auditoria = auditar_preparo(ucis, processor, args.min_freq)
+    auditoria[CHAVE_LIMPEZA] = relato.bloco_da_auditoria()
     paths = export_for_r(dtm, out_dir)
     meta_path = _write_uce_meta(ucis, out_dir)
     # textos das UCEs (para os "segmentos típicos" por classe na Parte 2)
@@ -269,6 +367,10 @@ def _executar(args: argparse.Namespace) -> int:
         writer.writerow(["uce_id", "texto"])
         for uce in all_uces:
             writer.writerow([uce.uce_id, " ".join(uce.text.split())])
+
+    if etapas_antigas and _hashes_da_matriz(out_dir) != matriz_anterior:
+        _avisar(avisos, [
+            MSG_ETAPAS_ANTIGAS.format(etapas=", ".join(etapas_antigas))])
 
     # diagnóstico da preparação
     from labiialex_pipeline.diagnostics import (

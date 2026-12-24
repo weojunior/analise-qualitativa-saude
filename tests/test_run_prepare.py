@@ -1337,3 +1337,143 @@ def test_run_prepare_sem_planilha_nao_grava_a_coluna_detectada(
     saida = _rodar(tmp_path, monkeypatch)
 
     assert "text_columns_detected" not in _json(saida / "prepared.json")
+
+
+def test_run_prepare_conta_a_limpeza_na_auditoria(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-30 A auditoria conta os turnos e o que a limpeza tirou da fala."""
+    # Arrange
+    texto = "Moderador: Oi.\nMãe: Fui participante. A comida (de casa) é boa.\n"
+    corpus = _corpus_de_textos(tmp_path, {f"e{i}.txt": texto for i in range(4)})
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    auditoria = _json(tmp_path / "saida" / auditoria_preparo.NOME_ARQUIVO_AUDITORIA)
+    assert auditoria["limpeza"] == {
+        "documentos_de_texto": 4, "turnos_retirados": 4,
+        "trechos_entre_parenteses": 4, "palavras_entre_parenteses": 8,
+        "marcas_de_transcricao": 0, "rotulos_no_texto": 4,
+    }
+
+
+def _gravar_analise(saida: Path) -> None:
+    """Põe na saída um arquivo da CHD, como o de uma rodada anterior."""
+    (saida / "chd").mkdir()
+    (saida / "chd" / "chd_classes.csv").write_text("x\n", encoding="utf-8")
+
+
+def test_run_prepare_avisa_as_etapas_de_outra_preparacao(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-07 A análise que ficou velha é avisada pelo nome da etapa."""
+    # Arrange
+    _gravar_analise(_rodar(tmp_path, monkeypatch))
+    capsys.readouterr()
+
+    # Act
+    _rodar(tmp_path, monkeypatch, "--uce-size", "15")
+
+    # Assert
+    (aviso,) = _avisos_do_console(capsys.readouterr().out)
+    assert "outra preparação: chd." in aviso
+    assert _avisos_do_manifesto(tmp_path) == [aviso]
+
+
+def test_run_prepare_repetida_nao_avisa_a_analise_da_mesma_preparacao(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _gravar_analise(_rodar(tmp_path, monkeypatch))
+    capsys.readouterr()
+
+    _rodar(tmp_path, monkeypatch)
+
+    assert _avisos_do_console(capsys.readouterr().out) == []
+
+
+def test_run_prepare_pseudonimizada_recusa_pasta_com_analise_de_nome_real(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-45 O nome real ficaria nos arquivos antigos, então a preparação para."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    antes = (saida / "prepared.json").read_bytes()
+    opcoes = ("--pseudonimizar", "--chave", str(tmp_path / "chave.csv"))
+    capsys.readouterr()
+
+    # Act
+    _rodar(tmp_path, monkeypatch, *opcoes, codigo_esperado=2)
+
+    # Assert
+    assert "chd" in capsys.readouterr().err
+    assert (saida / "prepared.json").read_bytes() == antes
+    assert not (tmp_path / "chave.csv").exists()
+
+
+def test_run_prepare_pseudonimizada_aceita_pasta_ja_pseudonimizada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opcoes = ("--pseudonimizar", "--chave", str(tmp_path / "chave.csv"))
+    _gravar_analise(_rodar(tmp_path, monkeypatch, *opcoes))
+
+    _rodar(tmp_path, monkeypatch, *opcoes)
+
+
+def test_run_prepare_recusa_a_saida_na_pasta_do_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 --out igual ao corpus para antes de gravar."""
+    # Arrange
+    corpus = tmp_path / "saida"
+    shutil.copytree(CORPUS_SYNTH, corpus)
+    antes = {p.name for p in corpus.iterdir()}
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    assert codigo == 2
+    assert "ERRO: --out" in capsys.readouterr().err
+    assert {p.name for p in corpus.iterdir()} == antes
+
+
+@pytest.mark.parametrize("opcao", ["stopwords", "synonyms", "expressions"])
+def test_run_prepare_recusa_lista_na_pasta_do_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], opcao: str,
+) -> None:
+    """RNF-08 A lista dentro do corpus viraria documento."""
+    # Arrange
+    corpus = tmp_path / "corpus"
+    shutil.copytree(CORPUS_SYNTH, corpus)
+    (corpus / "lista.txt").write_text("a;b\n", encoding="utf-8")
+
+    # Act
+    codigo = _preparar(
+        tmp_path, monkeypatch, corpus, f"--{opcao}", str(corpus / "lista.txt"))
+
+    # Assert
+    assert codigo == 2
+    assert f"ERRO: --{opcao}" in capsys.readouterr().err
+    assert not (tmp_path / "saida").exists()
+
+
+def test_run_prepare_recusa_variavel_com_nome_reservado(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 A coluna do metadata.csv com nome do pipeline para."""
+    # Arrange
+    corpus = _corpus_de_textos(tmp_path, {
+        "a.txt": "A comida é boa.", "metadata.csv": "file;n_tokens\na.txt;3\n"})
+
+    # Act / Assert
+    assert _preparar(tmp_path, monkeypatch, corpus) == 2
+    assert "n_tokens" in capsys.readouterr().err

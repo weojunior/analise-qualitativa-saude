@@ -14,7 +14,9 @@ import unicodedata
 import warnings
 import zipfile
 import zlib
+from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from xml.sax import SAXException
 
@@ -41,6 +43,16 @@ SYSTEM_FILE_PREFIXES: tuple[str, ...] = (".", "~$")
 MACOS_ARCHIVE_DIR: str = "__MACOSX"
 #: Começo do nome dos arquivos de variáveis, que não são documento do corpus.
 METADATA_PREFIX: str = "metadata"
+
+#: Cabeçalho das tabelas que ligam código ou marcador ao nome real: a de
+#: ``--chave`` (cópia de ``pseudonimos.CABECALHO_DA_CHAVE``, que importa este
+#: módulo) e a da anonimização do texto.
+KEY_HEADERS: tuple[tuple[str, ...], ...] = (
+    ("codigo", "arquivo", "id_original"),
+    ("forma", "marcador", "ocorrencias", "arquivos", "regra", "exemplo"),
+)
+#: Linhas não vazias do começo do arquivo onde o cabeçalho da chave é procurado.
+KEY_HEADER_LINES: int = 2
 
 #: Codificações tentadas em arquivos de texto sem BOM.
 _ENCODINGS: tuple[str, ...] = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
@@ -101,12 +113,35 @@ _LABEL_WORDS = re.compile(
 )
 
 
+def limpar_anotacoes(text: str) -> tuple[str, dict[str, int]]:
+    """Remove anotações de transcrição e rótulos residuais e conta o que saiu.
+
+    Args:
+        text: Texto do documento, já sem os turnos retirados.
+
+    Returns:
+        O texto limpo e as contagens: trechos entre parênteses ou colchetes e as
+        palavras deles, marcas de transcrição ("inaudível") e rótulos de fala
+        no meio do texto ("Participante 3").
+    """
+    words = sum(
+        len(re.findall(r"[^\W\d_]+", match.group()))
+        for match in _ARTIFACT_BRACKETS.finditer(text)
+    )
+    text, brackets = _ARTIFACT_BRACKETS.subn(" ", text)
+    text, marks = _ARTIFACT_WORDS.subn(" ", text)
+    text, labels = _LABEL_WORDS.subn(" ", text)
+    return re.sub(r"[ \t]{2,}", " ", text), {
+        "trechos_entre_parenteses": brackets,
+        "palavras_entre_parenteses": words,
+        "marcas_de_transcricao": marks,
+        "rotulos_no_texto": labels,
+    }
+
+
 def clean_transcription_artifacts(text: str) -> str:
     """Remove anotações de transcrição e rótulos de fala residuais do texto."""
-    text = _ARTIFACT_BRACKETS.sub(" ", text)
-    text = _ARTIFACT_WORDS.sub(" ", text)
-    text = _LABEL_WORDS.sub(" ", text)
-    return re.sub(r"[ \t]{2,}", " ", text)
+    return limpar_anotacoes(text)[0]
 
 
 def _speaker_regex(
@@ -316,6 +351,30 @@ def recusar_excel_antigo(name: str) -> None:
         )
 
 
+def recusar_chave(lines: Iterable[str], name: str) -> None:
+    """Para com erro quando o arquivo é uma chave de reidentificação.
+
+    Args:
+        lines: Linhas do arquivo. Só as primeiras são conferidas, porque a chave
+            pode ter um aviso antes do cabeçalho.
+        name: Nome do arquivo, como sai na mensagem.
+
+    Raises:
+        CorpusImportError: se uma das primeiras linhas é o cabeçalho de uma das
+            ``KEY_HEADERS``, com qualquer separador aceito.
+    """
+    for line in islice((ln for ln in lines if ln.strip()), KEY_HEADER_LINES):
+        cells = tuple(
+            cell.strip(' "\ufeff').lower() for cell in re.split(r"[;,\t]", line)
+        )
+        if any(cells[: len(header)] == header for header in KEY_HEADERS):
+            raise CorpusImportError(
+                f"{name} é uma chave que liga código ou marcador ao nome real. "
+                "Ela não pode ficar na pasta do corpus, porque viraria documento "
+                "da análise. Guarde a chave em outra pasta."
+            )
+
+
 def decode_text(data: bytes, name: str) -> str:
     """Decodifica os bytes de um arquivo de texto, sem mexer nas quebras de linha.
 
@@ -359,7 +418,9 @@ def decode_text(data: bytes, name: str) -> str:
 def _read_plain(path: Path) -> str:
     # \r\n e \r viram \n, como na leitura em modo texto do Python
     text = decode_text(path.read_bytes(), path.name)
-    return text.replace("\r\n", "\n").replace("\r", "\n")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    recusar_chave(text.split("\n"), path.name)
+    return text
 
 
 def _strip_markdown(text: str) -> str:
@@ -636,8 +697,11 @@ def ler_planilha(path: Path, text_column: str | None = None) -> Planilha:
     unread = short = 0
     if suffix == ".xlsx":
         frame, unread = _read_excel(path)
+        first_rows = [frame.columns, *frame.head(1).itertuples(index=False)]
+        recusar_chave((";".join(map(str, row)) for row in first_rows), path.name)
     else:
         text = decode_text(path.read_bytes(), path.name)
+        recusar_chave(text.splitlines(), path.name)
         frame, short = _read_csv(text, path.name, "\t" if suffix == ".tsv" else None)
     frame = frame.fillna("")
     # cabeçalho numérico do Excel, como 2024, vira texto

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from labiialex_pipeline import readers
+from labiialex_pipeline import pseudonimos, readers
 from labiialex_pipeline.errors import CorpusImportError
 
 
@@ -81,6 +81,22 @@ def test_clean_transcription_artifacts_removes_annotations(
 ) -> None:
     # Act / Assert: parêntese de conteúdo e "participante" somem por escolha
     assert readers.clean_transcription_artifacts(text) == expected
+
+
+def test_limpar_anotacoes_counts_what_it_removes() -> None:
+    """RN-30 A limpeza conta os trechos e as palavras que tira da fala."""
+    # Arrange
+    text = "Fui participante 2 do grupo. O remédio (ficou na casa) acabou. Inaudível."
+
+    # Act
+    limpo, contagem = readers.limpar_anotacoes(text)
+
+    # Assert
+    assert limpo == readers.clean_transcription_artifacts(text)
+    assert contagem == {
+        "trechos_entre_parenteses": 1, "palavras_entre_parenteses": 3,
+        "marcas_de_transcricao": 1, "rotulos_no_texto": 1,
+    }
 
 
 # ------------------------------------------------------------------- turnos
@@ -840,6 +856,11 @@ def test_read_single_document_docx_with_broken_xml_raises(tmp_path: Path) -> Non
     # Act / Assert
     with pytest.raises(CorpusImportError, match="g1.docx"):
         readers.read_single_document(path)
+
+
+def test_key_headers_match_the_pseudonym_key() -> None:
+    # Assert
+    assert readers.KEY_HEADERS[0] == pseudonimos.CABECALHO_DA_CHAVE
 
 
 # ------------------------------------------------------------ expand_archive

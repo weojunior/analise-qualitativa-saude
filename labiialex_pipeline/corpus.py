@@ -37,7 +37,6 @@ from .readers import (
     SINGLE_DOC_SUFFIXES,
     SPREADSHEET_SUFFIXES,
     Planilha,
-    clean_transcription_artifacts,
     decode_text,
     expand_archive,
     contar_membros_nao_lidos,
@@ -46,10 +45,11 @@ from .readers import (
     is_metadata_file,
     is_system_file,
     ler_planilha,
+    limpar_anotacoes,
     read_single_document,
     recusar_excel_antigo,
 )
-from .relato_importacao import RelatoDaImportacao
+from .relato_importacao import MSG_VARIAVEIS_IGUAIS, RelatoDaImportacao
 from .tokenize import normalize_text, tokenize
 
 #: Chave do ``prepared.json`` com a coluna de texto das planilhas escolhida na
@@ -62,6 +62,12 @@ PREPARED_DETECTED_COLUMNS: str = "text_columns_detected"
 
 #: Arquivo de variáveis lido no topo da pasta, sem diferenciar caixa.
 METADATA_FILE: str = "metadata.csv"
+
+#: Colunas que o pipeline grava nas tabelas por UCE e que uma variável do estudo
+#: não pode ter como nome.
+RESERVED_VARIABLES: tuple[str, ...] = (
+    "n_tokens", "n_active", "uce_id", "uci_id", "classe_py", "classe_r",
+)
 
 #: Tamanho-alvo de uma UCE em número de unidades (padrão do IRaMuTeQ/config).
 DEFAULT_UCE_SIZE: int = 40
@@ -283,6 +289,34 @@ def _check_document_ids(ids_and_sources: list[tuple[str, str]]) -> None:
         )
 
 
+def conferir_variaveis(ucis: list[Uci]) -> list[str]:
+    """Confere o nome das variáveis do estudo antes de gravar o uce_meta.csv.
+
+    Args:
+        ucis: Documentos importados, com as variáveis.
+
+    Returns:
+        Um aviso com os nomes que só diferem na caixa ou na forma Unicode, ou a
+        lista vazia.
+
+    Raises:
+        CorpusImportError: se uma variável tem nome de coluna do pipeline (ver
+            ``RESERVED_VARIABLES``).
+    """
+    names = list(dict.fromkeys(name for uci in ucis for name in uci.variables))
+    reserved = [name for name in names if name in RESERVED_VARIABLES]
+    if reserved:
+        raise CorpusImportError(
+            f"Variável com nome reservado do pipeline: {', '.join(reserved)}. "
+            "Renomeie a coluna no metadata.csv ou na planilha."
+        )
+    groups: dict[str, list[str]] = {}
+    for name in names:
+        groups.setdefault(_normalizar_nome(name), []).append(name)
+    repeated = [", ".join(group) for group in groups.values() if len(group) > 1]
+    return [MSG_VARIAVEIS_IGUAIS.format(nomes="; ".join(repeated))] if repeated else []
+
+
 #: Linha da chave de pseudônimos: código, arquivo (rótulo) e id original.
 LinhaDaChave = tuple[str, str, str]
 
@@ -455,7 +489,8 @@ def _importar(
                 text = _tirar_turnos(
                     read_single_document(path), drop_speakers, relato,
                 )
-                text = clean_transcription_artifacts(text)
+                text, removed = limpar_anotacoes(text)
+                relato.limpeza.update(removed)
                 uci_id = code if code is not None else path.stem
                 variables = dict(metadata.get(path.name, {})) or {"source": uci_id}
                 ucis.append(Uci(uci_id=uci_id, variables=variables, text=text))
