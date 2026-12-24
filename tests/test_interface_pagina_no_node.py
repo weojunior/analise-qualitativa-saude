@@ -31,6 +31,6 @@ def _versao_do_node() -> int:
 @pytest.mark.parametrize("roteiro", ROTEIROS, ids=lambda p: p.stem)
 def test_modulos_da_pagina(roteiro: Path) -> None:
     feito = subprocess.run(
-        [str(NODE), "--test", "--test-reporter=spec", str(roteiro)],
+        [str(NODE), "--test", "--test-force-exit", "--test-reporter=spec", str(roteiro)],
         capture_output=True, text=True, check=False, timeout=LIMITE_EM_SEGUNDOS)
     assert feito.returncode == 0, feito.stdout + feito.stderr

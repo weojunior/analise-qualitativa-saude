@@ -5,6 +5,7 @@ import { data, enumerar } from "../formato.js";
 import { lerTarefa } from "../tarefas.js";
 import { botao } from "./acao.js";
 import { listaDeArquivos } from "./arquivos.js";
+import { avisoComDetalhe } from "./avisos.js";
 import { comoLer } from "./como_ler.js";
 import { preencher } from "./esqueleto.js";
 import { figura, mostrarNoFinder } from "./figura.js";
@@ -24,10 +25,11 @@ export const lerResultado = (id, sinal) =>
 /**
  * Molde de uma análise: recados, números, interpretação, corpo, "Como ler", tabelas e arquivos, e o
  * estado de quem ainda não rodou. Redesenha sozinho quando a situação dela muda.
- * `cabeca`: `{acoes, resumo?}`, os nós do cabeçalho que o resultado completa.
+ * `cabeca`: `{titulo, acoes, resumo?}`, os nós do cabeçalho que o resultado completa. O
+ * foco que estava num pedaço trocado vai para o botão igual ou para `titulo`.
  * `corpo(resultado, {id, sinal, recarregar})` devolve os nós próprios da análise, ou uma
  * promessa. `recarregar()` relê a rodada e redesenha.
- * `proprio`: `{antesDeLer?, mostrarNumeros?, avisos?(resultado), acoes?(resultado), resumir?(resultado), recolhido?, soCorpo?, jaNaTela?(tabela)}`.
+ * `proprio`: `{antesDeLer?, antesDeRefazer?(resultado, sinal), mostrarNumeros?, avisos?(resultado), acoes?(resultado), resumir?(resultado), recolhido?, soCorpo?, jaNaTela?(tabela)}`.
  * `recolhido` deixa o "Como ler" fechado e as tabelas sem título, para a análise que é seção de outra tela.
  * `soCorpo` tira "Como ler", tabelas e arquivos.
  * Devolve `{elemento, pronto}`. `pronto` termina quando a primeira leitura acaba.
@@ -50,11 +52,24 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     if (andamento.textContent !== texto) andamento.textContent = texto;
     andamento.hidden = !texto;
   }
+  /** O pedaço com o foco vai sumir: o foco passa para o título, e não para o começo da página. */
+  function segurarFoco(parte) {
+    if (parte.contains(document.activeElement)) cabeca.titulo.focus({ preventScroll: true });
+  }
+  function trocarAcoes(acoes) {
+    const tinhaFoco = cabeca.acoes.contains(document.activeElement);
+    const antes = document.activeElement?.textContent;
+    trocar(cabeca.acoes, acoes);
+    if (!tinhaFoco) return;
+    const igual = [...cabeca.acoes.querySelectorAll(".botao")].find((b) => b.textContent === antes);
+    (igual ?? cabeca.titulo).focus({ preventScroll: true });
+  }
   async function montar() {
+    segurarFoco(conteudo);
     await proprio.antesDeLer?.();
     const resultado = await lerResultado(id, sinal);
     const temResultado = resultado.situacao !== "nao_rodada" && Boolean(resultado.rodada_em);
-    trocar(cabeca.acoes, temResultado && acoesDoResultado(resultado));
+    trocarAcoes(temResultado && acoesDoResultado(resultado));
     if (!temResultado) return semResultado(resultado);
     if (proprio.resumir && cabeca.resumo) cabeca.resumo.textContent = proprio.resumir(resultado);
     return [recadosDo(resultado), await numerosDo(resultado), interpretacaoDo(resultado), await corpo(resultado, { id, sinal, recarregar }), rodapeDo(resultado)];
@@ -83,10 +98,11 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     const formulario = painelDeRodar(id, {
       valores: valoresGuardados(id, resultado.parametros), rotulo: varias ? "Rodar" : "Refazer", aviso: varias ? "O resultado novo se junta aos que já existem." : consequencia(id), aoFechar: fechar,
     });
-    trocar(painel, impedimento(id, opcoesMudadas(id, resultado.parametros), sinal), formulario.elemento);
+    trocar(painel, impedimento(id, opcoesMudadas(id, resultado.parametros), sinal), proprio.antesDeRefazer?.(resultado, sinal), formulario.elemento);
     formulario.focar();
   }
   function semResultado(resultado) {
+    segurarFoco(painel);
     trocar(painel);
     if (emCurso(id)) return null;
     const formulario = painelDeRodar(id, { valores: valoresGuardados(id), razao: razaoParaEsperar(id), aoMudar: () => terminal.atualizar() });
@@ -103,8 +119,8 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     const avisos = proprio.avisos ? proprio.avisos(resultado) : resultado.avisos;
     return h("div", { class: "recados" },
       resultado.ultima_falha && recadoDeFalha(resultado.ultima_falha, sinal),
-      resultado.situacao === "desatualizada" && recadoDeVelha(id, resultado),
-      avisos.length > 0 && recado("aviso", h("ul", { class: "marcadores" }, avisos.map((a) => h("li", null, a))), { titulo: avisos.length === 1 ? "Aviso da análise" : "Avisos da análise" }));
+      resultado.situacao === "desatualizada" && [recadoDeVelha(id, resultado), estado.rodada.editavel && proprio.antesDeRefazer?.(resultado, sinal)],
+      avisos.length > 0 && recado("aviso", h("ul", { class: "marcadores" }, avisos.map((a) => h("li", null, avisoComDetalhe(a)))), { titulo: avisos.length === 1 ? "Aviso da análise" : "Avisos da análise" }));
   }
   function numerosDo(resultado) {
     if (proprio.mostrarNumeros) return proprio.mostrarNumeros(resultado, { sinal });

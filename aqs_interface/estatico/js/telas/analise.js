@@ -13,13 +13,16 @@ const CORPOS = {
 };
 const PROPRIOS = { chd: PROPRIO_DAS_CLASSES, afc_spec: PROPRIO_DO_MAPA, simi: PROPRIO_DA_REDE };
 
-export const titulo = ({ id }) => nomeCurto(id);
+const NAO_EXISTE = "Esta análise não existe";
+const existe = (id) => Boolean(acharComando(id)) && !acharComando(id).interno;
+
+export const titulo = ({ id }) => (existe(id) ? nomeCurto(id) : NAO_EXISTE);
 
 /** Uma análise da rodada: as classes com desenho próprio e as demais no molde comum. */
 export async function mostrar({ alvo, sinal, id }) {
   const comando = acharComando(id);
-  if (!comando || comando.interno) {
-    trocar(alvo, topoDaTela({ titulo: "Esta análise não existe", resumo: "O endereço pode ser de outra versão do AQS." }),
+  if (!existe(id)) {
+    trocar(alvo, topoDaTela({ titulo: NAO_EXISTE, resumo: "O endereço pode ser de outra versão do AQS." }),
       h("p", null, h("a", { href: endereco("mais") }, "Ver as análises que existem")));
     return;
   }
@@ -27,7 +30,7 @@ export async function mostrar({ alvo, sinal, id }) {
   const acoes = h("div", { class: "acoes" });
   topo.append(acoes);
   const { elemento, pronto } = moldeDaAnalise(id, {
-    sinal, corpo: CORPOS[id] ?? corpoGenerico, proprio: PROPRIOS[id] ?? (CORPOS[id] ? {} : { jaNaTela: jaNaTela(id) }), cabeca: { acoes, resumo: topo.querySelector(".resumo") },
+    sinal, corpo: CORPOS[id] ?? corpoGenerico, proprio: PROPRIOS[id] ?? (CORPOS[id] ? {} : { jaNaTela: jaNaTela(id) }), cabeca: { titulo: topo.querySelector("h1"), acoes, resumo: topo.querySelector(".resumo") },
   });
   trocar(alvo, topo, elemento);
   await pronto;
