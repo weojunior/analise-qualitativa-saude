@@ -2288,7 +2288,7 @@
      "tipo": "inteiro",
      "padrao": 2,
      "padrao_texto": null,
-     "minimo": 1,
+     "minimo": 2,
      "maximo": 3,
      "valores": null,
      "obrigatoria": false,

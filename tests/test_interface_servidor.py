@@ -1,0 +1,458 @@
+"""Testes do servidor: sessão, origem, rotas, arquivos e entrada do programa."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+import pytest
+
+from aqs_interface import rotas, sistema
+from aqs_interface.configuracao import Configuracao
+from aqs_interface.erros import ErroInterface
+from aqs_interface.rotas import Aplicacao
+from aqs_interface.servidor import MAX_CORPO, Servidor
+from test_interface_apoio import gravar, gravar_preparo
+
+RAIZ = Path(__file__).resolve().parent.parent
+FALA = "fala secreta do participante"
+
+
+class Cliente:
+    """Navegador mínimo: uma conexão por pedido e o cookie da sessão."""
+
+    def __init__(self, servidor: Servidor) -> None:
+        self.servidor = servidor
+        self.cookie = ""
+
+    def pedir(
+        self, metodo: str, caminho: str, corpo: Any = None, **cabecalhos: str,
+    ) -> tuple[int, http.client.HTTPMessage, bytes]:
+        """Faz um pedido e devolve status, cabeçalhos e corpo."""
+        conexao = http.client.HTTPConnection(
+            "127.0.0.1", self.servidor.server_port, timeout=20)
+        todos = {n.replace("_", "-"): v for n, v in cabecalhos.items()}
+        if self.cookie:
+            todos.setdefault("Cookie", self.cookie)
+        dados = None
+        if metodo != "GET":
+            todos.setdefault("Content-Type", "application/json")
+            dados = corpo if isinstance(corpo, bytes) else json.dumps(corpo or {})
+        try:
+            conexao.request(metodo, caminho, dados, todos)
+            resposta = conexao.getresponse()
+            return resposta.status, resposta.headers, resposta.read()
+        finally:
+            conexao.close()
+
+    def api(self, metodo: str, caminho: str, corpo: Any = None) -> tuple[int, Any]:
+        """Faz um pedido à API e lê o JSON."""
+        status, _, dados = self.pedir(metodo, f"/api/{caminho}", corpo)
+        return status, json.loads(dados)
+
+    def entrar(self) -> None:
+        """Troca o bilhete da URL pelo cookie."""
+        caminho = self.servidor.criar_url().split(str(self.servidor.server_port))[1]
+        status, cabecalhos, _ = self.pedir("GET", caminho)
+        assert (status, cabecalhos["Location"]) == (303, "/")
+        self.cookie = cabecalhos["Set-Cookie"].split(";")[0]
+
+
+@pytest.fixture
+def servidor(tmp_path: Path) -> Iterator[Servidor]:
+    """Servidor numa porta livre, com configuração e exemplo temporários."""
+    aplicacao = Aplicacao(Configuracao(tmp_path / "config.json"), tmp_path / "exemplo")
+    novo = Servidor(aplicacao, 0)
+    threading.Thread(target=novo.serve_forever, daemon=True).start()
+    yield novo
+    aplicacao.encerrar()
+    novo.shutdown()
+    novo.server_close()
+
+
+@pytest.fixture
+def cliente(servidor: Servidor) -> Cliente:
+    """Navegador já com sessão."""
+    novo = Cliente(servidor)
+    novo.entrar()
+    return novo
+
+
+@pytest.fixture
+def estudo(cliente: Cliente, tmp_path: Path) -> dict[str, Any]:
+    """Estudo criado pela API, com espaço, acento e um documento."""
+    status, resposta = cliente.api("POST", "estudos/criar", {
+        "nome": "Dor crônica nº 1", "pasta": str(tmp_path)})
+    assert status == 200, resposta
+    gravar(Path(resposta["estudo"]["corpus"]) / "A1.txt", FALA + "\n")
+    return resposta["estudo"]
+
+
+def _rota(estudo: dict[str, Any], rodada: str | None = None) -> str:
+    rodada = rodada or estudo["rodadas"][0]["id"]
+    return f"estudos/{estudo['id']}/rodadas/{quote(rodada, safe='')}"
+
+
+# -------------------------------------------------------------------- segurança
+
+
+def test_token_works_once(servidor: Servidor) -> None:
+    """O bilhete da URL vale uma vez, e o cookie sai protegido."""
+    novo = Cliente(servidor)
+    caminho = "/" + servidor.criar_url().split("/")[-1]
+    _, cabecalhos, _ = novo.pedir("GET", caminho)
+    assert "HttpOnly" in cabecalhos["Set-Cookie"]
+    assert "SameSite=Strict" in cabecalhos["Set-Cookie"]
+    assert "Set-Cookie" not in novo.pedir("GET", caminho)[1]
+    assert "Set-Cookie" not in novo.pedir("GET", "/?token=chute")[1]
+
+
+@pytest.mark.parametrize("cookie", ["", "aqs_sessao_1=x", "aqs_sessao_{porta}=ç",
+                                    "aqs_sessao_{porta}=errado"])
+def test_no_session_no_access(servidor: Servidor, cookie: str) -> None:
+    """Sem cookie, ou com cookie errado, nada é entregue."""
+    novo = Cliente(servidor)
+    novo.cookie = cookie.format(porta=servidor.server_port).encode().decode("latin-1")
+    for caminho in ("/api/estado", "/", "/estatico/index.html"):
+        assert novo.pedir("GET", caminho)[0] == 403
+    status, _, dados = novo.pedir("POST", "/api/estudos/exemplo")
+    assert status == 403 and "Enter" in json.loads(dados)["erro"]
+
+
+def test_wrong_host_is_refused(servidor: Servidor, cliente: Cliente) -> None:
+    """Nome de fora que aponta para este computador é recusado."""
+    porta = servidor.server_port
+    for host in ("exemplo.com", f"exemplo.com:{porta}", "127.0.0.1",
+                 f"0.0.0.0:{porta}"):
+        assert cliente.pedir("GET", "/api/estado", Host=host)[0] == 403
+        assert cliente.pedir("GET", "/", Host=host)[0] == 403
+    assert cliente.pedir("GET", "/api/estado", Host=f"localhost:{porta}")[0] == 200
+
+
+def test_foreign_origin_is_refused(servidor: Servidor, cliente: Cliente) -> None:
+    """Pedido de outra página é recusado, na leitura e na escrita."""
+    porta = servidor.server_port
+    ruins = [{"Origin": "http://exemplo.com"}, {"Origin": "null"},
+             {"Origin": f"http://127.0.0.1:{porta + 1}"},
+             {"Sec_Fetch_Site": "cross-site"}, {"Sec_Fetch_Site": "same-site"}]
+    for cabecalhos in ruins:
+        for metodo, rota in (("GET", "estado"), ("POST", "estudos/exemplo")):
+            assert cliente.pedir(metodo, f"/api/{rota}", **cabecalhos)[0] == 403
+    assert cliente.pedir("GET", "/api/estado", Sec_Fetch_Site="same-origin",
+                         Origin=f"http://127.0.0.1:{porta}")[0] == 200
+
+
+def test_writing_needs_json(cliente: Cliente) -> None:
+    """Formulário, texto solto, lista e corpo enorme são recusados."""
+    rota = "/api/estudos/abrir"
+    assert cliente.pedir("POST", rota, b"a=1",
+                         Content_Type="application/x-www-form-urlencoded")[0] == 400
+    assert cliente.pedir("POST", rota, b"{}", Content_Type="text/plain")[0] == 400
+    for corpo in (b"{", b"[1]", b"\xff"):
+        assert cliente.pedir("POST", rota, corpo)[0] == 400
+    assert cliente.pedir("POST", rota, b"",
+                         Content_Length=str(MAX_CORPO + 1))[0] == 400
+
+
+def test_listens_only_on_this_computer(servidor: Servidor) -> None:
+    """O endereço é o local."""
+    assert servidor.server_address[0] == "127.0.0.1"
+
+
+def test_page_and_static_headers(cliente: Cliente) -> None:
+    """A página sai sem cache e com CSP, e nada fora de ``estatico`` sai."""
+    for caminho in ("/", "/estatico/index.html"):
+        status, cabecalhos, _ = cliente.pedir("GET", caminho)
+        assert status == 200 and cabecalhos["Cache-Control"] == "no-store"
+        assert cabecalhos["Content-Type"] == "text/html; charset=utf-8"
+        assert "default-src 'self'" in cabecalhos["Content-Security-Policy"]
+        assert "unsafe-inline" not in cabecalhos["Content-Security-Policy"]
+    for caminho in ("/estatico/../rotas.py", "/estatico/..%2Frotas.py",
+                    "/estatico/", "/estatico", "/outra", "/api", "/api/nada"):
+        assert cliente.pedir("GET", caminho)[0] == 404
+
+
+def test_output_file_is_sandboxed(cliente: Cliente, estudo: dict[str, Any]) -> None:
+    """O HTML do pipeline sai isolado, e o download pede para salvar."""
+    rodada = _rota(estudo)
+    saida = Path(estudo["caminho"]) / "rodadas" / estudo["rodadas"][0]["id"] / "saida"
+    gravar(saida / "report.html", "<p>oi</p>")
+    gravar(saida / "chd" / "nuvem ção.csv", "a;b\n")
+    rota = f"/api/{rodada}/arquivo"
+    status, cabecalhos, dados = cliente.pedir("GET", f"{rota}/report.html")
+    assert (status, dados) == (200, b"<p>oi</p>")
+    politica = cabecalhos["Content-Security-Policy"]
+    assert politica.startswith("sandbox allow-scripts;")
+    assert "allow-same-origin" not in politica
+    nome = quote("nuvem ção.csv")
+    _, cabecalhos, _ = cliente.pedir("GET", f"{rota}/chd/{nome}?baixar=1")
+    assert cabecalhos["Content-Disposition"] == f"attachment; filename*=UTF-8''{nome}"
+
+
+def test_file_outside_the_output_is_refused(
+    cliente: Cliente, estudo: dict[str, Any], tmp_path: Path,
+) -> None:
+    """Caminho que sobe e atalho que sai da pasta não são entregues."""
+    rodada = _rota(estudo)
+    saida = Path(estudo["caminho"]) / "rodadas" / estudo["rodadas"][0]["id"] / "saida"
+    saida.mkdir(exist_ok=True)
+    gravar(tmp_path / "segredo.txt", FALA)
+    (saida / "atalho.txt").symlink_to(tmp_path / "segredo.txt")
+    for caminho in ("../rodada.json", "..%2Frodada.json", "atalho.txt",
+                    "%2Fetc%2Fpasswd", "a%00b", "."):
+        status, _, dados = cliente.pedir("GET", f"/api/{rodada}/arquivo/{caminho}")
+        assert status in (400, 403, 404), caminho
+        assert FALA.encode() not in dados
+    assert cliente.api("GET", f"{rodada}/tabela?arquivo=../rodada.json")[0] in (
+        400, 403, 404)
+
+
+def test_internal_error_hides_the_text(
+    cliente: Cliente, monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """Erro inesperado não leva o texto dele à página nem ao terminal."""
+    def quebrar(*_: Any) -> None:
+        raise KeyError(FALA)
+
+    monkeypatch.setattr(rotas.catalogo, "carregar", quebrar)
+    status, resposta = cliente.api("GET", "catalogo")
+    saida = capfd.readouterr()
+    assert status == 500 and "KeyError" in resposta["erro"]
+    assert FALA not in resposta["erro"] + saida.out + saida.err
+
+
+# ------------------------------------------------------------------------ rotas
+
+
+def test_state_and_catalog(cliente: Cliente) -> None:
+    """O estado inicial e o catálogo."""
+    status, estado = cliente.api("GET", "estado")
+    assert status == 200
+    assert (estado["recentes"], estado["tarefa"], estado["fila"]) == ([], None, [])
+    assert not estado["exemplo"]["existe"]
+    assert cliente.api("GET", "catalogo")[1]["comandos"]
+
+
+def test_example_opens_and_is_recent(cliente: Cliente) -> None:
+    """O exemplo abre com o corpus sintético e uma rodada."""
+    status, resposta = cliente.api("POST", "estudos/exemplo")
+    assert status == 200 and resposta["estudo"]["exemplo"]
+    assert len(resposta["estudo"]["rodadas"]) == 1
+    recente = cliente.api("GET", "estado")[1]["recentes"][0]
+    assert recente["exemplo"] and recente["id"] == resposta["estudo"]["id"]
+    corpus = cliente.api("GET", f"estudos/{recente['id']}/corpus")[1]
+    assert corpus["documentos"]
+
+
+def test_open_offers_the_corpus_folder(cliente: Cliente, tmp_path: Path) -> None:
+    """Pasta sem ficha oferece as subpastas, e a escolha abre o estudo."""
+    pasta = tmp_path / "Meu estudo"
+    gravar(pasta / "entrevistas" / "A1.txt", "oi\n")
+    status, resposta = cliente.api("POST", "estudos/abrir", {"caminho": str(pasta)})
+    assert status == 200 and not resposta["aberto"]
+    assert resposta["candidatas"]
+    status, resposta = cliente.api("POST", "estudos/abrir", {
+        "caminho": str(pasta), "corpus": "entrevistas"})
+    assert resposta["aberto"], resposta
+    proprio = cliente.api("POST", "estudos/abrir", {
+        "caminho": str(tmp_path / "Meu estudo" / "entrevistas")})[1]
+    assert proprio["propria_pasta"]["corpus"] == "entrevistas"
+
+
+def test_study_inside_git_is_refused(cliente: Cliente, tmp_path: Path) -> None:
+    """Dado de pesquisa não fica dentro de repositório."""
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    gravar(tmp_path / "repo" / "estudo" / "corpus" / "A1.txt", "oi\n")
+    caminho = str(tmp_path / "repo" / "estudo")
+    assert cliente.api("POST", "estudos/abrir", {"caminho": caminho})[0] == 409
+    assert cliente.api("POST", "estudos/criar", {
+        "nome": "Novo", "pasta": str(tmp_path / "repo")})[0] == 409
+
+
+def test_wrong_fields(cliente: Cliente, estudo: dict[str, Any]) -> None:
+    """Campo ausente ou de outro tipo vira 400."""
+    rodada = _rota(estudo)
+    for metodo, rota, corpo in (
+        ("POST", "estudos/abrir", {}), ("POST", "estudos/abrir", {"caminho": 3}),
+        ("PUT", f"{rodada}/listas/stopwords", {"itens": "dor"}),
+        ("POST", f"{rodada}/tarefas", {"comando": "chd", "opcoes": []}),
+        ("POST", f"{rodada}/buscar", {"consulta": "dor", "janela": "6"}),
+        ("GET", "tarefas/x?desde=-1", None),
+    ):
+        assert cliente.api(metodo, rota, corpo)[0] == 400, rota
+    assert cliente.api("GET", "tarefas/x")[0] == 404
+    assert cliente.api("GET", "estudos/nada")[0] == 404
+
+
+def test_round_cycle(cliente: Cliente, estudo: dict[str, Any]) -> None:
+    """Lista, notas, rodada nova e comparação pela API."""
+    rodada = _rota(estudo)
+    status, lista = cliente.api("PUT", f"{rodada}/listas/stopwords", {
+        "itens": [{"palavra": "né"}]})
+    assert status == 200 and [i["palavra"] for i in lista["itens"]] == ["né"]
+    status, erro = cliente.api("PUT", f"{rodada}/listas/sinonimos", {"itens": [
+        {"variante": "a", "canonico": "b"}, {"variante": "b", "canonico": "a"}]})
+    assert status == 422 and erro["problemas"]
+    vista = cliente.api("PUT", rodada, {"notas": "primeira"})[1]
+    assert vista["notas"] == "primeira" and vista["listas"]["stopwords"] == 1
+    nova = cliente.api("POST", f"estudos/{estudo['id']}/rodadas", {
+        "nome": "Sem né", "de": estudo["rodadas"][0]["id"]})[1]
+    assert nova["listas"]["stopwords"] == 1
+    status, lado = cliente.api("GET", (
+        f"estudos/{estudo['id']}/comparar?rodadas="
+        f"{estudo['rodadas'][0]['id']},{nova['id']}"))
+    assert status == 200 and len(lado["rodadas"]) == 2
+
+
+def test_terminal_round_is_read_only(cliente: Cliente, estudo: dict[str, Any]) -> None:
+    """Rodada do terminal, com barra no id, aparece e não aceita mudança."""
+    pasta = Path(estudo["caminho"])
+    gravar_preparo(pasta / "analises" / "run_1", Path(estudo["corpus"]))
+    rodada = _rota(estudo, "ext:analises/run_1")
+    status, vista = cliente.api("GET", rodada)
+    assert status == 200 and not vista["editavel"]
+    assert cliente.api("PUT", rodada, {"notas": "x"})[0] == 409
+    assert cliente.api("PUT", f"{rodada}/listas/stopwords", {"itens": []})[0] == 409
+    assert cliente.api("POST", f"{rodada}/tarefas", {"comando": "chd"})[0] == 409
+
+
+def test_metadata_is_written(cliente: Cliente, estudo: dict[str, Any]) -> None:
+    """A tabela de variáveis é gravada e volta com os avisos."""
+    rota = f"estudos/{estudo['id']}/metadata"
+    status, corpus = cliente.api("PUT", rota, {
+        "colunas": ["file", "sexo"], "linhas": [["A1.txt", "F"]]})
+    assert status == 200, corpus
+    assert corpus["metadata"]["linhas"][0] == ["A1.txt", "F"]
+    assert cliente.api("PUT", rota, {"colunas": [], "linhas": ["x"]})[0] == 400
+
+
+def test_study_deleted_while_open(cliente: Cliente, estudo: dict[str, Any]) -> None:
+    """Pasta movida com a interface aberta vira 404, e o recente avisa."""
+    pasta = Path(estudo["caminho"])
+    pasta.rename(pasta.with_name("Mudou"))
+    for rota in (f"estudos/{estudo['id']}", _rota(estudo)):
+        assert cliente.api("GET", rota)[0] == 404
+    assert not cliente.api("GET", "estado")[1]["recentes"][0]["existe"]
+
+
+def test_study_reopens_after_restart(
+    cliente: Cliente, estudo: dict[str, Any], servidor: Servidor,
+) -> None:
+    """Depois de reiniciar, a página aberta continua no mesmo estudo."""
+    servidor.aplicacao._abertos.clear()
+    assert cliente.api("GET", _rota(estudo))[0] == 200
+
+
+def test_task_fails_with_the_reason(
+    cliente: Cliente, estudo: dict[str, Any], tmp_path: Path, servidor: Servidor,
+) -> None:
+    """O script real falha com dicionário de mentira, e a tarefa explica."""
+    gravar(tmp_path / "dic" / "lexique_pt.txt", "x")
+    servidor.aplicacao.configuracao.gravar_pastas(str(tmp_path / "dic"), None)
+    status, tarefa = cliente.api("POST", f"{_rota(estudo)}/tarefas", {
+        "comando": "prepare", "opcoes": {}})
+    assert status == 200, tarefa
+    limite = time.monotonic() + 60
+    while tarefa["fim"] is None and time.monotonic() < limite:
+        time.sleep(0.1)
+        tarefa = cliente.api("GET", f"tarefas/{tarefa['id']}")[1]
+    assert tarefa["situacao"] == "falhou" and tarefa["mensagem"]
+    # em outra sessão, a tarefa é lida do registro
+    servidor.aplicacao.executor._tarefas.clear()
+    antiga = cliente.api("GET", f"tarefas/{tarefa['id']}")[1]
+    assert (antiga["situacao"], antiga["linhas"]) == ("falhou", tarefa["linhas"])
+    assert cliente.api("POST", f"tarefas/{tarefa['id']}/cancelar")[0] == 404
+
+
+def test_finder_routes(
+    cliente: Cliente, estudo: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Escolher e revelar passam o caminho conferido."""
+    vistos: list[Path] = []
+    monkeypatch.setattr(sistema, "escolher", lambda titulo, tipo: None)
+    monkeypatch.setattr(sistema, "revelar", vistos.append)
+    assert cliente.api("POST", "escolher-pasta") == (200, {"caminho": None})
+    rota = f"estudos/{estudo['id']}/revelar"
+    assert cliente.api("POST", rota, {"alvo": "corpus"})[1] == {"revelado": True}
+    assert cliente.api("POST", rota, {"alvo": "/etc"})[0] == 400
+    assert cliente.api("POST", f"{_rota(estudo)}/revelar", {
+        "arquivo": "../rodada.json"})[0] in (400, 403, 404)
+    assert vistos == [Path(estudo["corpus"])]
+
+
+# ------------------------------------------------------------ entrada e atalho
+
+
+def test_busy_port_is_explained(servidor: Servidor) -> None:
+    """Porta exigida e ocupada vira frase."""
+    with pytest.raises(ErroInterface, match="ocupada"):
+        Servidor(servidor.aplicacao, servidor.server_port)
+
+
+def _abrir_programa(config: Path) -> subprocess.Popen[str]:
+    return subprocess.Popen(
+        [sys.executable, str(RAIZ / "run_interface.py"), "--sem-navegador",
+         "--porta", "0", "--config", str(config)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True)
+
+
+@pytest.mark.parametrize("sinal", [signal.SIGINT, signal.SIGHUP])
+def test_run_interface_opens_once_and_stops(tmp_path: Path, sinal: int) -> None:
+    """Mostra só a URL e o aviso, recusa a segunda janela e encerra limpo."""
+    programa = _abrir_programa(tmp_path / "c.json")
+    try:
+        assert programa.stdout is not None
+        primeira = programa.stdout.readline()
+        assert re.fullmatch(
+            r"AQS aberto em http://127\.0\.0\.1:\d+/\?token=\S+\n", primeira)
+        assert "Control+C" in programa.stdout.readline()
+        segunda = _abrir_programa(tmp_path / "c.json")
+        assert "já está aberto" in segunda.communicate(timeout=30)[0]
+        assert segunda.returncode == 1
+        programa.send_signal(sinal)
+        resto, _ = programa.communicate(timeout=30)
+        assert (programa.returncode, resto) == (0, "")
+    finally:
+        if programa.poll() is None:
+            programa.kill()
+
+
+@pytest.mark.skipif(shutil.which("zsh") is None or sys.platform != "darwin",
+                    reason="o atalho é do macOS")
+def test_atalho_finds_python(tmp_path: Path) -> None:
+    """O atalho usa o .venv, depois a configuração, e senão explica."""
+    clone = tmp_path / "meu clone"
+    clone.mkdir()
+    shutil.copy(RAIZ / "AQS.command", clone)
+    config = tmp_path / "c.json"
+    variaveis = {**os.environ, "AQS_CONFIG": str(config)}
+
+    def rodar() -> subprocess.CompletedProcess[str]:
+        return subprocess.run([str(clone / "AQS.command")], env=variaveis,
+                              stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=30, check=False)
+
+    falta = rodar()
+    assert falta.returncode == 1 and "não achou o Python" in falta.stdout
+    falso = tmp_path / "python falso"
+    falso.write_text('#!/bin/sh\necho "rodou $1"\n')
+    falso.chmod(0o755)
+    config.write_text(json.dumps({"python": str(falso)}))
+    achado = rodar()
+    assert achado.returncode == 0
+    assert f"rodou {clone.resolve()}/run_interface.py" in achado.stdout
+    assert os.access(RAIZ / "AQS.command", os.X_OK)

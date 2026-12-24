@@ -1,0 +1,474 @@
+"""Testes da fila de tarefas, com scripts de mentira no lugar dos do pipeline."""
+
+from __future__ import annotations
+
+import os
+import shlex
+import textwrap
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from aqs_interface import (
+    busca,
+    execucao,
+    listas_da_rodada,
+    planos,
+    processos,
+    rodadas,
+    teste_classes,
+)
+from aqs_interface.ambiente import Ambiente
+from aqs_interface.configuracao import Configuracao
+from aqs_interface.erros import (
+    Conflito,
+    DadosInvalidos,
+    ErroInterface,
+    NaoEncontrado,
+)
+from aqs_interface.estudos import Estudo
+from aqs_interface.execucao import Executor
+from aqs_interface.rodadas import Rodada
+from test_interface_apoio import gravar, gravar_chd, gravar_preparo, montar_estudo
+
+ESPERA = 20.0
+#: Cada script de mentira usa o apoio dos testes para gravar o que o real grava.
+CABECALHO = """
+import sys, time, subprocess, os
+from datetime import datetime
+from pathlib import Path
+sys.path[:0] = [{testes!r}, {raiz!r}]
+from test_interface_apoio import gravar, gravar_chd, gravar_preparo
+def opcao(nome, padrao=None):
+    return sys.argv[sys.argv.index(nome) + 1] if nome in sys.argv else padrao
+agora = datetime.now().astimezone().isoformat()
+"""
+SCRIPTS = {
+    "run_prepare.py": """
+        gravar_preparo(Path(opcao("--out")), Path(opcao("--corpus")), data=agora,
+                       formas=(("dor", 9, 4), ("novo", 2, 2)))
+        print("  AVISO: poucos documentos.")
+    """,
+    "run_chd.py": """
+        n = int(opcao("--n-classes", "3"))
+        if n == 9:
+            print("ERRO: O corpus não divide.", file=sys.stderr)
+            raise SystemExit(2)
+        if n == 8:
+            raise RuntimeError("fala secreta do participante")
+        if n == 7:
+            filho = subprocess.Popen(["sleep", "60"])
+            Path(opcao("--prepared"), "filho.txt").write_text(str(filho.pid))
+            print("esperando", flush=True)
+            time.sleep(60)
+        time.sleep(0.2)
+        gravar_chd(Path(opcao("--prepared")), data=agora, classes=n)
+        print("classes:", n)
+    """,
+    "run_all.py": """
+        saida = Path(opcao("--out"))
+        for nome in ("checagem do ambiente", "preparacao", "chd", "lda"):
+            print(f"\\n=== {nome} ===", flush=True)
+            if nome == "preparacao":
+                gravar_preparo(saida, Path(opcao("--corpus")), data=agora)
+            if nome == "chd":
+                gravar_chd(saida, data=agora)
+            if nome == "lda":
+                gravar(saida / "logs" / "lda.log", "ERRO: Tópicos demais.\\n")
+                print("  [FALHOU] ver lda.log")
+            elif nome != "checagem do ambiente":
+                print("  [ok] log: x.log")
+        raise SystemExit(1)
+    """,
+    "run_kwic.py": """
+        if opcao("--query") == "quebra":
+            print("ERRO: Dicionário ausente."); raise SystemExit(2)
+        texto = "uci_id;sexo;esquerda;palavra;direita\\nA1;F;na;dor;forte\\n"
+        gravar(Path(opcao("--prepared"), "kwic",
+               f"kwic_{opcao('--query')}_lemma.csv"), texto)
+    """,
+}
+
+
+@pytest.fixture
+def clone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Pasta com os scripts de mentira no lugar do clone."""
+    pasta = tmp_path / "clone"
+    testes = Path(__file__).resolve().parent
+    cabecalho = CABECALHO.format(testes=str(testes), raiz=str(testes.parent))
+    for nome, corpo in SCRIPTS.items():
+        gravar(pasta / nome, cabecalho + textwrap.dedent(corpo))
+    for modulo in (planos, execucao, busca):
+        monkeypatch.setattr(modulo, "RAIZ", pasta)
+    return pasta
+
+
+@pytest.fixture
+def ambiente(tmp_path: Path) -> Ambiente:
+    """Ambiente com um dicionário de mentira."""
+    dicionario = tmp_path / "dicionarios"
+    gravar(dicionario / "lexique_pt.txt", "x")
+    configuracao = Configuracao(tmp_path / "config.json")
+    configuracao.gravar_pastas(str(dicionario), None)
+    return Ambiente(configuracao)
+
+
+@pytest.fixture
+def executor(clone: Path, ambiente: Ambiente) -> Iterator[Executor]:
+    """Fila de tarefas encerrada no fim do teste."""
+    novo = Executor(ambiente)
+    yield novo
+    novo.encerrar()
+
+
+@pytest.fixture
+def estudo(tmp_path: Path) -> Estudo:
+    """Estudo com espaço e acento no nome."""
+    return montar_estudo(tmp_path, "Dor crônica 1")
+
+
+@pytest.fixture
+def rodada(estudo: Estudo) -> Rodada:
+    """Rodada já preparada."""
+    nova = rodadas.criar(estudo, "Um")
+    _preparar(nova, estudo)
+    return nova
+
+
+def _preparar(rodada: Rodada, estudo: Estudo) -> None:
+    gravar_preparo(rodada.saida, estudo.corpus)
+    listas_da_rodada.guardar_aplicadas(
+        rodada, listas_da_rodada.ler_conteudos(rodada))
+
+
+def _esperar(condicao: Callable[[], Any]) -> Any:
+    limite = time.monotonic() + ESPERA
+    while time.monotonic() < limite:
+        valor = condicao()
+        if valor:
+            return valor
+        time.sleep(0.02)
+    raise AssertionError("a espera passou do limite")
+
+
+def _terminar(executor: Executor, tarefa: dict[str, Any]) -> dict[str, Any]:
+    def fechada() -> dict[str, Any] | None:
+        atual = executor.descrever_tarefa(tarefa["id"])
+        return atual if atual["fim"] else None
+    return _esperar(fechada)
+
+
+def _vivo(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_enfileirar_runs_and_records(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """A tarefa roda, grava o registro e devolve as linhas aos poucos."""
+    criada = executor.enfileirar(estudo, rodada, "chd", {"n_classes": 4})
+    assert criada["situacao"] in ("na_fila", "rodando")
+    feita = _terminar(executor, criada)
+    assert (feita["situacao"], feita["codigo"]) == ("concluida", 0)
+    assert feita["linhas"] == ["classes: 4"] and feita["proxima"] == 1
+    assert executor.descrever_tarefa(criada["id"], desde=1)["linhas"] == []
+    assert feita["passos"][0]["situacao"] == "concluido"
+    assert rodada.ficha()["opcoes"]["chd"] == {"n_classes": 4}
+    assert (rodada.registros / f"{criada['id']}.json").is_file()
+
+
+def test_failed_task_shows_the_pipeline_message(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """O erro do pipeline aparece, e o texto de uma exceção solta não."""
+    feita = _terminar(executor, executor.enfileirar(
+        estudo, rodada, "chd", {"n_classes": 9}))
+    assert (feita["situacao"], feita["codigo"]) == ("falhou", 2)
+    assert feita["mensagem"] == "O corpus não divide."
+    outra = _terminar(executor, executor.enfileirar(
+        estudo, rodada, "chd", {"n_classes": 8}))
+    assert outra["situacao"] == "falhou" and "secreta" not in outra["mensagem"]
+
+
+def test_two_tasks_run_in_order(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """A segunda espera a primeira."""
+    um = executor.enfileirar(estudo, rodada, "chd", {"n_classes": 4})
+    dois = executor.enfileirar(estudo, rodada, "chd", {"n_classes": 5})
+    fila = executor.descrever_fila()
+    assert dois["id"] in [t["id"] for t in fila["fila"]]
+    dois = _terminar(executor, dois)
+    um = executor.descrever_tarefa(um["id"])
+    assert um["fim"] <= dois["fim"] and um["situacao"] == "concluida"
+    assert executor.descrever_fila() == {"tarefa": None, "fila": []}
+
+
+def test_same_task_twice_is_refused(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Dois cliques no mesmo botão dão uma tarefa só."""
+    executor.enfileirar(estudo, rodada, "chd", {"n_classes": 4})
+    with pytest.raises(Conflito, match="já está na fila"):
+        executor.enfileirar(estudo, rodada, "chd", {"n_classes": 4})
+
+
+def test_cancel_leaves_no_child_alive(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Cancelar encerra o processo e o filho que ele abriu."""
+    criada = executor.enfileirar(estudo, rodada, "chd", {"n_classes": 7})
+    pid = int(_esperar(lambda: (
+        (rodada.saida / "filho.txt").read_text()
+        if (rodada.saida / "filho.txt").is_file() else "")))
+    with pytest.raises(Conflito):
+        executor.exigir_livre(estudo, rodada)
+    executor.cancelar(criada["id"])
+    feita = executor.descrever_tarefa(criada["id"])
+    assert feita["situacao"] == "cancelada"
+    assert feita["passos"][0]["situacao"] == "cancelado"
+    _esperar(lambda: not _vivo(pid))
+    executor.exigir_livre(estudo, rodada)
+
+
+def test_cancel_in_queue_never_starts(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Tarefa cancelada na fila não roda."""
+    executor.enfileirar(estudo, rodada, "chd", {"n_classes": 7})
+    dois = executor.enfileirar(estudo, rodada, "chd", {"n_classes": 5})
+    executor.cancelar(dois["id"])
+    feita = executor.descrever_tarefa(dois["id"])
+    assert (feita["situacao"], feita["inicio"]) == ("cancelada", None)
+
+
+def test_encerrar_stops_everything(
+    clone: Path, ambiente: Ambiente, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Fechar a interface encerra a tarefa em curso e a fila."""
+    proprio = Executor(ambiente)
+    um = proprio.enfileirar(estudo, rodada, "chd", {"n_classes": 7})
+    dois = proprio.enfileirar(estudo, rodada, "chd", {"n_classes": 5})
+    _esperar(lambda: (rodada.saida / "filho.txt").is_file())
+    proprio.encerrar()
+    assert {proprio.descrever_tarefa(t["id"])["situacao"]
+            for t in (um, dois)} == {"cancelada"}
+
+
+def test_prepare_keeps_before_and_applied_lists(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Preparar de novo guarda os números anteriores e a lista usada."""
+    listas_da_rodada.gravar(rodada, "stopwords", [{"palavra": "medo"}])
+    assert listas_da_rodada.conferir_mudanca(rodada)
+    feita = _terminar(executor, executor.enfileirar(
+        estudo, rodada, "prepare", {"min_freq": 2}))
+    assert feita["situacao"] == "concluida", feita["mensagem"]
+    assert feita["avisos"] == ["AVISO: poucos documentos."]
+    assert not listas_da_rodada.conferir_mudanca(rodada)
+    lado = rodadas.ler_preparacao(rodada)
+    assert (lado["entraram"], lado["sairam"]) == (["novo"], ["medo"])
+    assert rodada.ficha()["opcoes"]["run_all"] == {"min_freq": 2}
+
+
+def test_run_all_follows_each_step(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Os passos seguem a saída, e o que falhou traz a mensagem dele."""
+    feita = _terminar(executor, executor.enfileirar(
+        estudo, rodada, "run_all", {"kwic": "dor"}))
+    passos = {p["nome"]: p for p in feita["passos"]}
+    assert passos["checagem do ambiente"]["situacao"] == "concluido"
+    assert passos["chd"]["situacao"] == "concluido"
+    assert passos["lda"]["mensagem"] == "Tópicos demais."
+    assert passos["labbe"]["situacao"] == "nao_rodou"
+    assert passos["kwic_dor"]["analise"] == "kwic"
+    assert feita["situacao"] == "falhou" and "Tópicos (LDA)" in feita["mensagem"]
+
+
+def test_dependency_in_the_queue_counts(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """A AFC pode entrar na fila atrás da CHD, e não sem ela."""
+    with pytest.raises(Conflito, match="CHD"):
+        executor.enfileirar(estudo, rodada, "afc_spec", {})
+    executor.enfileirar(estudo, rodada, "chd", {"n_classes": 9})
+    atras = _terminar(executor, executor.enfileirar(estudo, rodada, "afc_spec", {}))
+    assert atras["situacao"] == "falhou" and "Rode antes" in atras["mensagem"]
+
+
+def test_analysis_needs_a_current_preparation(
+    executor: Executor, estudo: Estudo,
+) -> None:
+    """Sem preparação, ou com lista mudada, a análise é recusada."""
+    nova = rodadas.criar(estudo, "Nova")
+    with pytest.raises(Conflito, match="Prepare o corpus"):
+        executor.enfileirar(estudo, nova, "chd", {})
+    _preparar(nova, estudo)
+    listas_da_rodada.gravar(nova, "stopwords", [{"palavra": "medo"}])
+    with pytest.raises(Conflito, match="listas mudaram"):
+        executor.enfileirar(estudo, nova, "chd", {})
+
+
+def test_prepare_without_dictionary_or_documents(
+    tmp_path: Path, executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Dicionário ausente aponta a tela Ambiente, e corpus vazio a pasta."""
+    configuracao = executor.ambiente.configuracao
+    configuracao.gravar_pastas(str(tmp_path / "nada"), None)
+    with pytest.raises(Conflito, match="Ambiente"):
+        executor.enfileirar(estudo, rodada, "prepare", {})
+    for documento in estudo.corpus.iterdir():
+        documento.unlink()
+    with pytest.raises(Conflito, match="nenhum documento"):
+        executor.enfileirar(estudo, rodada, "prepare", {})
+
+
+def test_frozen_round_only_repeats_the_same_preparation(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Rodada com CHD aceita a mesma preparação e recusa outra."""
+    gravar_chd(rodada.saida)
+    iguais = {"drop_speakers": "moderador"}
+    with pytest.raises(Conflito, match="Frequência mínima"):
+        executor.enfileirar(estudo, rodada, "run_all", {**iguais, "min_freq": 5})
+    visto = executor.descrever_comando(estudo, rodada, "run_all", iguais)
+    assert visto["impedimento"] is None
+
+
+def test_run_all_refuses_options_it_cannot_repeat(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Preparação sem advérbios não é trocada em silêncio pela completa."""
+    gravar_preparo(rodada.saida, estudo.corpus, adverbs_active=False)
+    with pytest.raises(Conflito, match="advérbios"):
+        executor.enfileirar(estudo, rodada, "run_all", {})
+
+
+def test_terminal_round_refuses_tasks(executor: Executor, estudo: Estudo) -> None:
+    """Rodada do terminal não recebe tarefa nem registro."""
+    gravar_preparo(estudo.pasta / "run_1", estudo.corpus)
+    antiga = rodadas.obter(estudo, "ext:run_1")
+    with pytest.raises(Conflito, match="terminal"):
+        executor.enfileirar(estudo, antiga, "chd", {})
+    assert not (antiga.pasta / "registros").exists()
+
+
+def test_study_moved_during_the_queue(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Pasta movida com tarefa na fila vira falha, e a fila continua."""
+    executor.enfileirar(estudo, rodada, "chd", {"n_classes": 4})
+    dois = executor.enfileirar(estudo, rodada, "chd", {"n_classes": 5})
+    estudo.pasta.rename(estudo.pasta.with_name("Mudou"))
+    feita = _terminar(executor, dois)
+    assert feita["situacao"] == "falhou"
+    assert executor.descrever_fila()["tarefa"] is None
+
+
+def test_comando_equivalente_is_ready_to_paste(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """O comando tem as aspas do caminho com espaço e o dicionário."""
+    visto = executor.descrever_comando(estudo, rodada, "chd", {"n_classes": 4})
+    partes = shlex.split(visto["comando_terminal"])
+    assert partes[0] == "cd" and str(rodada.saida) in partes
+    assert any(p.startswith("LABIIALEX_DICT=") for p in partes)
+    assert partes[-2:] == ["--n-classes", "4"]
+
+
+def test_testar_classes_runs_apart(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Cada número roda na sua pasta e a CHD da rodada não aparece."""
+    feita = _terminar(executor, executor.enfileirar(
+        estudo, rodada, "testar_classes", {"de": 2, "ate": 3}))
+    assert feita["situacao"] == "concluida", feita["mensagem"]
+    lido = teste_classes.descrever(rodada)
+    assert [v["k"] for v in lido["valores"]] == [2, 3]
+    primeiro = lido["valores"][0]
+    assert (primeiro["tamanhos"], primeiro["menor_classe"]) == ([3, 1], 1)
+    assert not primeiro["desatualizado"]
+    assert not (rodada.saida / "chd").exists()
+    assert rodadas.ler_motivo_congelada(rodada) is None
+    gravar_preparo(rodada.saida, estudo.corpus, data="2026-12-25T10:00:00-03:00")
+    assert teste_classes.descrever(rodada)["valores"][0]["desatualizado"]
+
+
+@pytest.mark.parametrize("faixa", [{"de": 5, "ate": 3}, {"de": 2, "ate": 8}])
+def test_testar_classes_limits(faixa: dict[str, int]) -> None:
+    """Faixa invertida ou com mais de seis valores é recusada."""
+    with pytest.raises(DadosInvalidos):
+        teste_classes.listar_valores(faixa)
+
+
+def test_buscar_does_not_wait_for_the_queue(
+    executor: Executor, ambiente: Ambiente, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """A busca responde com uma análise longa em curso."""
+    longa = executor.enfileirar(estudo, rodada, "chd", {"n_classes": 7})
+    achado = busca.Buscador(ambiente).buscar(rodada, "dor")
+    assert (achado["total"], achado["documentos"]) == (1, 1)
+    assert achado["linhas"] == [{
+        "uci_id": "A1", "variaveis": {"sexo": "F"}, "esquerda": "na",
+        "palavra": "dor", "direita": "forte"}]
+    assert achado["arquivo"] == "kwic/kwic_dor_lemma.csv"
+    assert executor.descrever_tarefa(longa["id"])["fim"] is None
+
+
+def test_buscar_in_terminal_round_writes_nothing(
+    clone: Path, ambiente: Ambiente, estudo: Estudo,
+) -> None:
+    """Na rodada do terminal, a busca não deixa arquivo."""
+    gravar_preparo(estudo.pasta / "run_1", estudo.corpus)
+    antiga = rodadas.obter(estudo, "ext:run_1")
+    antes = sorted(antiga.pasta.rglob("*"))
+    achado = busca.Buscador(ambiente).buscar(antiga, "dor")
+    assert achado["total"] == 1 and achado["arquivo"] is None
+    assert sorted(antiga.pasta.rglob("*")) == antes
+
+
+def test_buscar_errors(
+    clone: Path, ambiente: Ambiente, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Consulta vazia, regex inválida, sem preparação e erro do script."""
+    buscador = busca.Buscador(ambiente)
+    for consulta, modo in (("", "lemma"), ("(", "regex"), ("dor", "outro")):
+        with pytest.raises(DadosInvalidos):
+            buscador.buscar(rodada, consulta, modo)
+    with pytest.raises(Conflito):
+        buscador.buscar(rodadas.criar(estudo, "Nova"), "dor")
+    with pytest.raises(ErroInterface, match="Dicionário"):
+        buscador.buscar(rodada, "quebra")
+    buscador.encerrar()
+    with pytest.raises(ErroInterface, match="encerrada"):
+        buscador.buscar(rodada, "dor")
+
+
+def test_unknown_task(executor: Executor) -> None:
+    """Id desconhecido dá 404."""
+    with pytest.raises(NaoEncontrado):
+        executor.descrever_tarefa("x")
+    with pytest.raises(NaoEncontrado):
+        executor.cancelar("x")
+
+
+def test_encerrar_grupo_forces_a_stubborn_process(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Processo que ignora o pedido de término é forçado."""
+    monkeypatch.setattr(processos, "ESPERA_DO_TERMINO", 0.3)
+    teimoso = processos.abrir(
+        ["/bin/sh", "-c", "trap '' TERM; echo pronto; while :; do sleep 1; done"],
+        tmp_path, dict(os.environ))
+    assert teimoso.stdout is not None and teimoso.stdout.readline() == "pronto\n"
+    processos.encerrar_grupo(teimoso)
+    assert teimoso.wait(timeout=5) == -9
+    teimoso.stdout.close()
