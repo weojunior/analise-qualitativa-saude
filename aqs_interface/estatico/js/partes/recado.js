@@ -15,7 +15,8 @@ export function recado(tipo, texto, { titulo, acoes = [], aoFechar } = {}) {
 
 /** Recado de erro com a frase do servidor, os problemas e "Tentar de novo". */
 export function recadoDeErro(erro, tentarDeNovo) {
-  const problemas = erro.problemas ?? [];
+  // o servidor às vezes repete a frase do erro como único problema
+  const problemas = (erro.problemas ?? []).filter((p) => p.mensagem !== erro.message);
   return recado("erro", [
     h("p", null, erro.message),
     problemas.length > 0 && h("ul", { class: "problemas" }, problemas.map((p) => h("li", null, frasearProblema(p)))),
