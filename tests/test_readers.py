@@ -12,6 +12,7 @@ os defeitos achados em 16/10/2026. A correção remove a marca.
 from __future__ import annotations
 
 import codecs
+import random
 import zipfile
 from pathlib import Path
 
@@ -268,14 +269,99 @@ def test_listed_word_in_a_sentence_alone_stays(line: str) -> None:
     assert filtro.linhas_curtas_que_ficaram == 0
 
 
-def test_listed_word_in_a_sentence_does_not_close_a_dropped_turn() -> None:
-    """RN-47 Tabela, linha 2: dentro do turno retirado, a linha sai com ele."""
+def test_listed_word_in_a_sentence_leaves_with_a_turn_with_speech_beside() -> None:
+    """RN-47 Tabela, linha 2: no turno com a fala ao lado, a linha sai com ele."""
     # Act
-    filtro = _filtrar("Moderador:\nE a\ncoordenadora do setor:\nfoi bem?\nMãe:\nFoi.")
+    filtro = _filtrar("Moderador: E a\ncoordenadora do setor:\nfoi bem?\nMãe: Foi.")
 
     # Assert
-    assert (filtro.texto, filtro.retirados) == ("\nFoi.", 1)
+    assert (filtro.texto, filtro.retirados) == ("Foi.", 1)
     assert filtro.rotulos_que_sairam == 1
+
+
+#: Começos de linha que fecham o turno aberto por rótulo sozinho, por linha da
+#: tabela da correção 2.
+CLOSING_LINES = [
+    "\u2013 O enjoo atrapalha", "- O enjoo", "-o enjoo", "\u2022 o enjoo",
+    "\u2013 Moderador nenhum ajudou",
+    "Ana - o enjoo", "Dona Maria \u2013 o enjoo", "Mãe 2 / o enjoo",
+    "Maria da Silva\to enjoo",
+    "P1", "P1. o enjoo", "P1) o enjoo", "P1\to enjoo", "P1 o enjoo",
+    "participante 6 o enjoo",
+    "Mãe", "Dona Maria", "Maria da Silva", "MÃE",
+    "(Mãe) o enjoo", "[P1] o enjoo", "<Pai> o enjoo",
+    "Mãe do paciente: o enjoo", "Participante (avó do menino): o enjoo",
+    "Ela me disse: o enjoo", "coordenadora do setor me falou:",
+]
+
+
+@pytest.mark.parametrize("line", CLOSING_LINES)
+def test_line_closes_a_turn_opened_by_a_lone_label_and_stays(line: str) -> None:
+    """RN-47 O turno aberto por rótulo sozinho fecha, e a linha fica inteira."""
+    # Act
+    filtro = _filtrar(f"Moderador:\nComo foi?\n{line}\nEla vomita tudo.")
+
+    # Assert
+    assert filtro.texto == f"{line}\nEla vomita tudo."
+    assert (filtro.retirados, filtro.rotulos_que_sairam) == (1, 0)
+
+
+@pytest.mark.parametrize("line", CLOSING_LINES)
+def test_line_does_not_close_a_turn_with_speech_beside(line: str) -> None:
+    """RN-47 O turno com a fala ao lado segue fechando como antes."""
+    # Act
+    filtro = _filtrar(f"Moderador: Como foi?\n{line}\nVomita.\nMãe: Bem.")
+
+    # Assert
+    assert filtro.texto == "Bem."
+
+
+@pytest.mark.parametrize("line", [
+    "(risos)", "[pausa]", "---", "[00:02] e a comida?", "Maria-Clara chegou agora",
+    "e a comida?", "(Moderadora) e a comida?", "Moderador 2 e a comida?",
+    "Moderadora Ana", "Moderador - e a comida?",
+])
+def test_line_continues_the_turn_opened_by_a_lone_label(line: str) -> None:
+    """RN-47 A anotação, a fala comum e o próprio moderador não fecham."""
+    # Act
+    filtro = _filtrar(f"Moderador:\nComo foi?\n{line}\nMãe:\nBem.")
+
+    # Assert
+    assert filtro.texto == "\nBem."
+
+
+def test_label_above_the_limit_leaves_and_is_counted() -> None:
+    """RN-47 O rótulo comprido não fecha o turno, e entra no aviso."""
+    # Act
+    filtro = _filtrar(
+        "Moderador:\nComo foi?\n"
+        "Participante número um do grupo da manhã de terça: O enjoo.\nMãe:\nBem.")
+
+    # Assert
+    assert (filtro.texto, filtro.rotulos_que_sairam) == ("\nBem.", 1)
+
+
+def test_no_word_of_the_answers_is_lost_after_a_lone_label() -> None:
+    """RN-47 Propriedade: a resposta em formato previsto nunca sai do texto."""
+    # Arrange
+    draw = random.Random(20261224)
+    questions = ["O que acham da comida?", "e a noite, como foi?",
+                 "Vamos falar do remédio agora.", "(risos)", "pode falar mais?"]
+    # cada resposta leva uma marca única, para achar a que sumiu
+    for _ in range(3000):
+        lines, marks = [], []
+        for turn in range(draw.randint(1, 6)):
+            lines += ["Moderador:", *draw.choices(questions, k=draw.randint(1, 3))]
+            mark = "marca" + "abcdef"[turn]
+            lines += [draw.choice(CLOSING_LINES), f"a fala {mark} continua aqui."]
+            marks.append(mark)
+
+        # Act
+        filtro = _filtrar("\n".join(lines))
+
+        # Assert
+        assert all(mark in filtro.texto for mark in marks), lines
+        assert not any(q in filtro.texto for q in questions), lines
 
 
 def test_listed_word_with_speech_and_capital_opens_a_doubtful_turn() -> None:

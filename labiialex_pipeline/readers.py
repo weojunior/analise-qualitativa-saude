@@ -105,12 +105,30 @@ _AFTER_LABEL = (
 _ANY_LABEL_RE = re.compile(_BEFORE_LABEL + r"([^\W\d_][^:\n]{0,38})" + _COLON)
 #: Rótulo com número e traço, sem dois-pontos ("P1 - Foi bom.").
 _DASH_LABEL_RE = re.compile(r"^\s*[^\W\d_]+\s*\d+\s*[-\u2013\u2014]\s")
+#: Traço ou marcador de lista antes da fala ("\u2013 O enjoo", "\u2022 fala").
+_BULLET_LINE_RE = re.compile(
+    r"^\s*[-\u2013\u2014\u2022\u00b7\u25aa\u25e6*]+(?=.*[^\W_])"
+)
+#: Rótulo entre parênteses, colchetes ou < >, com texto depois ("(Mãe) fala").
+_BRACKET_LABEL_RE = re.compile(
+    r"^\s*[(\[<]\s*([^\W\d_][^)\]>\n]{0,38})[)\]>](?=.*[^\W_])"
+)
+#: Rótulo seguido de tabulação, barra ou traço com espaço ("Ana - fala").
+_SEPARATOR_LABEL_RE = re.compile(
+    r"^\s*([^\W\d_][^:\t\n]{0,38}?)"
+    r"(?:\t|\s+[-\u2013\u2014/]|[-\u2013\u2014/]\s)"
+)
+#: Palavra e número no começo da linha ("P1. fala", "Participante 6 fala").
+_NUMBERED_LABEL_RE = re.compile(r"^\s*([^\W\d_]+\.?\s*\d+)")
+#: Máximo de palavras do nome sozinho na linha, sem dois-pontos ("Dona Maria").
+_MAX_NAME_WORDS = 4
+#: Começo com dois-pontos depois do tamanho máximo do rótulo, sem fim de frase
+#: no meio. Não fecha o turno, só entra no aviso.
+_LONG_LABEL_RE = re.compile(r"^[\W\d_]*([^\W\d_])[^:\n.?!]{39,80}" + _COLON)
 #: Linha curta que termina em dois-pontos.
 _SHORT_COLON_LINE_RE = re.compile(r"^(?=.*[^\W\d_])\s*\S.{0,38}:\s*$")
 #: Uma palavra e um número ("participante 6", "P1").
 _WORD_AND_NUMBER_RE = re.compile(r"[^\W\d_]+\.?\s*\d+")
-#: Palavra curta que pode ficar em minúscula num nome ("Maria da Silva").
-_SHORT_WORD_LEN = 3
 #: Ligações aceitas entre os nomes de um rótulo claro.
 _NAME_CONNECTORS = frozenset({"de", "da", "do", "das", "dos", "e"})
 
@@ -261,6 +279,8 @@ def _abrir_turno(
     if label and drop_re is not None and drop_re.match(label):
         if clear or (not alone and label[0].isupper()):
             return _Turno(label, [speech], True, alone, not clear)
+        if current.so_rotulo and _closes_lone_label(nfc, drop_re, listed_re):
+            return _Turno(None, [line])
         return None
     if alone and clear:
         return _Turno(label, [speech])
@@ -271,14 +291,17 @@ def _abrir_turno(
     )
     if known and not alone and (clear or " " not in label):
         return _Turno(label, [speech])
-    if not current.retirado or (listed_re is not None and listed_re.match(nfc)):
+    if not current.retirado:
         return None
+    closes = current.so_rotulo and _closes_lone_label(nfc, drop_re, listed_re)
+    if listed_re.match(nfc):
+        return _Turno(None, [line]) if closes else None
     if known or (alone and label and _only_names(label.split())):
         return _Turno(None, [line])
     if current.so_rotulo:
         if clear:
             return _Turno(label, [speech])
-        if alone or _DASH_LABEL_RE.match(nfc) or _looks_like_name(nfc):
+        if alone or closes:
             return _Turno(None, [line])
     return None
 
@@ -412,14 +435,6 @@ def _label_words(line: str) -> list[str]:
     return re.findall(r"[^\W\d_]+", match.group(1)) if match else []
 
 
-def _looks_like_name(line: str) -> bool:
-    """Linha com cara de rótulo em que as palavras têm maiúscula ("Mãe (Ana):")."""
-    words = _label_words(line)
-    return bool(words) and words[0][0].isupper() and all(
-        word[0].isupper() or len(word) <= _SHORT_WORD_LEN for word in words
-    )
-
-
 def _left_with_the_turn(line: str, listed_re: re.Pattern[str]) -> bool:
     """Linha de turno retirado que pode ser rótulo de outro falante."""
     if listed_re.match(line):
@@ -432,6 +447,55 @@ def _left_with_the_turn(line: str, listed_re: re.Pattern[str]) -> bool:
         or _DASH_LABEL_RE.match(line) is not None
         or (bool(words) and words[0][0].isupper())
     )
+
+
+def _label_without_colon(line: str) -> str:
+    """Rótulo de falante sem dois-pontos no começo da linha, ou o texto vazio."""
+    for label_re in (_BRACKET_LABEL_RE, _NUMBERED_LABEL_RE):
+        match = label_re.match(line)
+        if match:
+            return match.group(1).strip()
+    match = _SEPARATOR_LABEL_RE.match(line)
+    label = (match.group(1) if match else line).strip()
+    words = label.split()
+    if not words or not label[0].isupper() or not _only_names(words):
+        return ""
+    if match is None and (len(words) > _MAX_NAME_WORDS or not label[-1].isalnum()):
+        return ""
+    return label
+
+
+def _closes_lone_label(
+    line: str, drop_re: re.Pattern[str], listed_re: re.Pattern[str]
+) -> bool:
+    """Diz se a linha fecha o turno retirado que um rótulo sozinho abriu.
+
+    Quem transcreve com o rótulo numa linha e a fala na outra pode marcar a
+    resposta de muitos jeitos, então o critério é largo e a linha fica inteira
+    no texto. O próprio falante da lista ("Moderador 2") não fecha o turno.
+
+    Args:
+        line: Linha do texto, em NFC.
+        drop_re: Falantes a descartar.
+        listed_re: Começo de linha com um deles, em qualquer formato.
+
+    Returns:
+        True quando a linha volta a guardar o texto.
+    """
+    if _left_with_the_turn(line, listed_re):
+        return True
+    if listed_re.match(line):
+        return False
+    if _BULLET_LINE_RE.match(line):
+        return True
+    label = _label_without_colon(line)
+    return bool(label) and drop_re.match(label) is None
+
+
+def _has_long_label(line: str) -> bool:
+    """Linha com dois-pontos depois do tamanho máximo de um rótulo."""
+    match = _LONG_LABEL_RE.match(line)
+    return match is not None and match.group(1).isupper()
 
 
 def filtrar_turnos(
@@ -467,9 +531,12 @@ def filtrar_turnos(
         retirados=len(dropped),
         rotulos_que_ficaram=contar_rotulos_parecidos(kept, drop_patterns),
         rotulos_que_sairam=sum(
-            _left_with_the_turn(unicodedata.normalize("NFC", line), listed_re)
+            _left_with_the_turn(line, listed_re)
+            or (turn.so_rotulo and _has_long_label(line))
+            for turn in dropped
             # a primeira linha é a fala que segue o próprio rótulo
-            for turn in dropped for line in turn.linhas[1:]
+            for line in unicodedata.normalize(
+                "NFC", "\n".join(turn.linhas[1:])).splitlines()
         ),
         rotulos_em_duvida=sum(turn.em_duvida for turn in dropped),
         linhas_curtas_que_ficaram=sum(
