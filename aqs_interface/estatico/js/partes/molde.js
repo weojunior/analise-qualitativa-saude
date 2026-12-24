@@ -1,17 +1,19 @@
 import { enderecoDoArquivo, pedir, rota } from "../api.js";
 import { h, trocar } from "../dom.js";
-import { acharComando, assinar, estado, situacaoDe } from "../estado.js";
+import { acharComando, assinar, carregarRodada, estado, situacaoDe } from "../estado.js";
 import { data, enumerar } from "../formato.js";
 import { lerTarefa } from "../tarefas.js";
 import { botao } from "./acao.js";
 import { listaDeArquivos } from "./arquivos.js";
+import { avisoComDetalhe } from "./avisos.js";
 import { comoLer } from "./como_ler.js";
 import { preencher } from "./esqueleto.js";
 import { figura, mostrarNoFinder } from "./figura.js";
+import { blocoDaInterpretacao, leituraDaFigura } from "./interpretacao.js";
 import { numeros } from "./numeros.js";
 import { recado } from "./recado.js";
 import { recolhido } from "./recolhido.js";
-import { emCurso, impedimento, opcoesMudadas, painelDeRodar, razaoParaEsperar, repetir, valoresGuardados } from "./rodar.js";
+import { emCurso, impedimento, opcoesDoResultado, opcoesMudadas, painelDeRodar, razaoParaEsperar, repetir, valoresGuardados } from "./rodar.js";
 import { nomeCurto } from "./secoes.js";
 import { comandoDoTerminal } from "./terminal.js";
 import { secao } from "./topo.js";
@@ -21,11 +23,13 @@ export const lerResultado = (id, sinal) =>
   pedir(rota`/api/estudos/${estado.estudo.id}/rodadas/${estado.rodada.id}/resultados/${id}`, { sinal });
 
 /**
- * Molde de uma análise: recados, números, corpo, "Como ler", tabelas e arquivos, e o
+ * Molde de uma análise: recados, números, interpretação, corpo, "Como ler", tabelas e arquivos, e o
  * estado de quem ainda não rodou. Redesenha sozinho quando a situação dela muda.
- * `cabeca`: `{acoes, resumo?}`, os nós do cabeçalho que o resultado completa.
- * `corpo(resultado, {id, sinal})` devolve os nós próprios da análise, ou uma promessa.
- * `proprio`: `{mostrarNumeros?, avisos?(resultado), acoes?(resultado), resumir?(resultado), recolhido?, soCorpo?, jaNaTela?(tabela)}`.
+ * `cabeca`: `{titulo, acoes, resumo?}`, os nós do cabeçalho que o resultado completa. O
+ * foco que estava num pedaço trocado vai para o botão igual ou para `titulo`.
+ * `corpo(resultado, {id, sinal, recarregar})` devolve os nós próprios da análise, ou uma
+ * promessa. `recarregar()` relê a rodada e redesenha.
+ * `proprio`: `{antesDeLer?, antesDeRefazer?(resultado, sinal), mostrarNumeros?, avisos?(resultado), acoes?(resultado), resumir?(resultado), recolhido?, soCorpo?, jaNaTela?(tabela)}`.
  * `recolhido` deixa o "Como ler" fechado e as tabelas sem título, para a análise que é seção de outra tela.
  * `soCorpo` tira "Como ler", tabelas e arquivos.
  * Devolve `{elemento, pronto}`. `pronto` termina quando a primeira leitura acaba.
@@ -48,15 +52,36 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     if (andamento.textContent !== texto) andamento.textContent = texto;
     andamento.hidden = !texto;
   }
+  /** O pedaço com o foco vai sumir: o foco passa para o título, e não para o começo da página. */
+  function segurarFoco(parte) {
+    if (parte.contains(document.activeElement)) cabeca.titulo.focus({ preventScroll: true });
+  }
+  function trocarAcoes(acoes) {
+    const tinhaFoco = cabeca.acoes.contains(document.activeElement);
+    const antes = document.activeElement?.textContent;
+    trocar(cabeca.acoes, acoes);
+    if (!tinhaFoco) return;
+    const igual = [...cabeca.acoes.querySelectorAll(".botao")].find((b) => b.textContent === antes);
+    (igual ?? cabeca.titulo).focus({ preventScroll: true });
+  }
   async function montar() {
+    segurarFoco(conteudo);
+    await proprio.antesDeLer?.();
     const resultado = await lerResultado(id, sinal);
     const temResultado = resultado.situacao !== "nao_rodada" && Boolean(resultado.rodada_em);
-    trocar(cabeca.acoes, temResultado && acoesDoResultado(resultado));
+    trocarAcoes(temResultado && acoesDoResultado(resultado));
     if (!temResultado) return semResultado(resultado);
     if (proprio.resumir && cabeca.resumo) cabeca.resumo.textContent = proprio.resumir(resultado);
-    return [recadosDo(resultado), await numerosDo(resultado), await corpo(resultado, { id, sinal }), rodapeDo(resultado)];
+    return [recadosDo(resultado), await numerosDo(resultado), interpretacaoDo(resultado), await corpo(resultado, { id, sinal, recarregar }), rodapeDo(resultado)];
   }
   const desenhar = () => preencher(conteudo, montar, { forma: "colunas", sinal });
+
+  async function recarregar() {
+    const antes = marca;
+    await carregarRodada(estado.estudo.id, estado.rodada.id, { denovo: true });
+    // se a análise mudou, a rodada nova já fez a tela se redesenhar
+    if (marca === antes) await desenhar();
+  }
 
   function acoesDoResultado(resultado) {
     const varias = acharComando(id).varias;
@@ -73,10 +98,11 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     const formulario = painelDeRodar(id, {
       valores: valoresGuardados(id, resultado.parametros), rotulo: varias ? "Rodar" : "Refazer", aviso: varias ? "O resultado novo se junta aos que já existem." : consequencia(id), aoFechar: fechar,
     });
-    trocar(painel, impedimento(id, opcoesMudadas(id, resultado.parametros), sinal), formulario.elemento);
+    trocar(painel, impedimento(id, opcoesMudadas(id, resultado.parametros), sinal), proprio.antesDeRefazer?.(resultado, sinal), formulario.elemento);
     formulario.focar();
   }
   function semResultado(resultado) {
+    segurarFoco(painel);
     trocar(painel);
     if (emCurso(id)) return null;
     const formulario = painelDeRodar(id, { valores: valoresGuardados(id), razao: razaoParaEsperar(id), aoMudar: () => terminal.atualizar() });
@@ -93,13 +119,16 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     const avisos = proprio.avisos ? proprio.avisos(resultado) : resultado.avisos;
     return h("div", { class: "recados" },
       resultado.ultima_falha && recadoDeFalha(resultado.ultima_falha, sinal),
-      resultado.situacao === "desatualizada" && recadoDeVelha(id, resultado),
-      avisos.length > 0 && recado("aviso", h("ul", { class: "marcadores" }, avisos.map((a) => h("li", null, a))), { titulo: avisos.length === 1 ? "Aviso da análise" : "Avisos da análise" }));
+      resultado.situacao === "desatualizada" && [recadoDeVelha(id, resultado), estado.rodada.editavel && proprio.antesDeRefazer?.(resultado, sinal)],
+      avisos.length > 0 && recado("aviso", h("ul", { class: "marcadores" }, avisos.map((a) => h("li", null, avisoComDetalhe(a)))), { titulo: avisos.length === 1 ? "Aviso da análise" : "Avisos da análise" }));
   }
   function numerosDo(resultado) {
     if (proprio.mostrarNumeros) return proprio.mostrarNumeros(resultado, { sinal });
     const comValor = resultado.numeros.filter((n) => n.valor !== null && n.valor !== undefined);
     return comValor.length > 0 && numeros(comValor);
+  }
+  function interpretacaoDo({ interpretacao }) {
+    return !proprio.soCorpo && blocoDaInterpretacao(interpretacao, { nivel: proprio.recolhido ? "h3" : "h2" });
   }
   function rodapeDo(resultado) {
     if (proprio.soCorpo) return null;
@@ -110,7 +139,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
       comoLer(leiturasSoltas(resultado), resultado.cuidados, proprio.recolhido ? null : id),
       temArquivo && (proprio.recolhido ? recolhido("Tabelas e arquivos", emLista) : secao("Tabelas e arquivos", emLista())),
       h("div", { class: "pe-do-resultado" },
-        comandoDoTerminal(() => ({ comando: id, opcoes: opcoesMudadas(id, resultado.parametros) })),
+        comandoDoTerminal(() => ({ comando: id, opcoes: opcoesDoResultado(id, resultado.parametros) })),
         h("p", { class: "ajuda" }, `Rodada ${data(resultado.rodada_em)}.`)),
     ];
   }
@@ -146,10 +175,14 @@ export function linkDaPagina(pagina, versao, rotulo) {
   return h("a", { class: "botao", target: "_blank", rel: "noopener", href: enderecoDoArquivo(estado.estudo.id, estado.rodada.id, pagina.arquivo, { versao }) }, rotulo);
 }
 
-/** Frases de leitura que ainda não aparecem ao lado de uma figura ou tabela da tela. */
-function leiturasSoltas({ como_ler: textos, figuras, tabelas, paginas }) {
-  const ditas = new Set([...figuras, ...tabelas, ...paginas].map((f) => f.descricao));
-  return textos.filter((t) => !ditas.has(t));
+/**
+ * Frases do "Como ler": as que não aparecem ao lado de uma figura ou tabela da tela, e a
+ * frase fixa de cada figura que deu lugar à interpretação desta rodada.
+ */
+export function leiturasSoltas({ como_ler: textos, figuras, tabelas, paginas }) {
+  const comLeitura = figuras.filter(leituraDaFigura);
+  const ditas = new Set([...figuras.filter((f) => !leituraDaFigura(f)), ...tabelas, ...paginas].map((f) => f.descricao));
+  return [...new Set([...textos, ...comLeitura.map((f) => f.descricao)])].filter((t) => t && !ditas.has(t));
 }
 
 function primeiroArquivo({ figuras, tabelas, paginas, outros }) {

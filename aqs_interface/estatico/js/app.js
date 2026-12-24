@@ -25,9 +25,15 @@ const TELAS = {
   relatorio: () => import("./telas/relatorio.js"),
 };
 const ESPERA_DO_ESQUELETO = 250;
+/** Tempo entre esvaziar e escrever, para a mesma frase ser lida de novo. */
+const ESPERA_DO_ANUNCIO = 100;
 const moldura = montarMoldura();
+// fica na página desde o começo: o leitor de tela só lê mudança em região que já existia
+const anuncio = h("p", { class: "so-leitor", role: "status" });
+document.body.append(anuncio);
 let interrupcao = new AbortController();
 let nomeDaTela = "";
+let comEstudo = true;
 let terminou = false;
 
 /** Mostra uma tela: aborta a anterior, carrega o que ela precisa e a monta. */
@@ -39,7 +45,7 @@ async function mostrar(lido) {
   moldura.mostrarTela(lido);
   const relogio = setTimeout(() => trocar(moldura.tela, esqueleto("texto")), ESPERA_DO_ESQUELETO);
   try {
-    if (!lido) { trocar(moldura.tela, telaDesconhecida()); return; }
+    if (!lido) { mostrarRecusa("Este endereço não existe", h("p", null, "Volte à lista de estudos e escolha por onde seguir.")); return; }
     await carregarCatalogo();
     if (!estado.geral || !lido.e) await carregarGeral(sinal);
     if (estado.geral.tarefa && !estado.tarefa) acompanhar(estado.geral.tarefa);
@@ -56,6 +62,7 @@ async function mostrar(lido) {
     clearTimeout(relogio);
     const alvo = trocar(moldura.tela);
     nomeDaTela = typeof modulo.titulo === "function" ? modulo.titulo(lido) : modulo.titulo;
+    comEstudo = true;
     escreverTitulo();
     scrollTo(0, 0);
     await modulo.mostrar({ ...lido, r: estado.rodada?.id, alvo, sinal });
@@ -63,8 +70,7 @@ async function mostrar(lido) {
   } catch (erro) {
     if (foiInterrompido(erro) || sinal.aborted) return;
     if (!erro.status) console.error(erro);
-    trocar(moldura.tela, topoDaTela({ titulo: "Esta tela não abriu" }), recadoDeErro(erro, () => mostrar(lido)),
-      h("p", null, h("a", { href: "#/" }, "Ver os estudos")));
+    mostrarRecusa("Esta tela não abriu", recadoDeErro(erro, () => mostrar(lido)));
   } finally {
     clearTimeout(relogio);
   }
@@ -76,15 +82,28 @@ function enderecoDeEntrada() {
   return estado.rodada.numeros?.n_classes ? endereco("analise", { id: "chd" }) : endereco("calibrar");
 }
 
-function telaDesconhecida() {
-  return [topoDaTela({ titulo: "Este endereço não existe", resumo: "Volte à lista de estudos e escolha por onde seguir." }),
-    h("p", null, h("a", { href: "#/" }, "Ver os estudos"))];
+/** Tela sem conteúdo, com o motivo, o caminho de volta e o próprio nome na aba. */
+function mostrarRecusa(titulo, motivo) {
+  nomeDaTela = titulo;
+  comEstudo = false;
+  escreverTitulo();
+  trocar(moldura.tela, topoDaTela({ titulo }), motivo, h("p", null, h("a", { href: "#/" }, "Ver os estudos")));
+  focarNoTitulo();
+}
+
+function focarNoTitulo() {
+  moldura.tela.querySelector("h1")?.focus({ preventScroll: true });
+}
+
+function anunciar(frase) {
+  anuncio.textContent = "";
+  setTimeout(() => { anuncio.textContent = frase; }, ESPERA_DO_ANUNCIO);
 }
 
 function escreverTitulo() {
   const { tarefa, estudo } = estado;
   const frente = terminou ? "Pronto, " : estaViva(tarefa) && tarefa.total_de_passos > 1 ? `(${tarefa.passo_atual} de ${tarefa.total_de_passos}) ` : "";
-  const partes = [nomeDaTela, location.hash.length > 2 && !location.hash.startsWith("#/ambiente") && estudo?.nome, nomeDaTela !== "AQS" && "AQS"];
+  const partes = [nomeDaTela, comEstudo && location.hash.length > 2 && !location.hash.startsWith("#/ambiente") && estudo?.nome, nomeDaTela !== "AQS" && "AQS"];
   document.title = frente + partes.filter(Boolean).join(", ");
 }
 
@@ -92,8 +111,11 @@ function escreverTitulo() {
 function avisarFim(tarefa) {
   terminou = document.hidden;
   escreverTitulo();
-  if (tarefa.situacao === "cancelada") return;
+  const nome = nomeCurto(tarefa.comando);
+  if (tarefa.situacao === "cancelada") { anunciar(`A tarefa ${nome} foi cancelada.`); return; }
   const deu = tarefa.situacao === "concluida";
+  // a falha já sai em voz alta pelo recado de erro
+  if (deu) anunciar(`${nome} terminou.`);
   const { e, r } = { e: tarefa.estudo, r: tarefa.rodada };
   const destinos = {
     run_all: deu ? ["Ver as classes", endereco("analise", { e, r, id: "chd" })] : ["Ver o que falhou", endereco("analisar", { e, r })],
@@ -105,9 +127,11 @@ function avisarFim(tarefa) {
   const aqui = naTela === destino;
   // a tela Analisar já conta o fim da análise completa
   if ((aqui && deu) || (tarefa.comando === "run_all" && naTela === endereco("analisar", { e, r }))) return;
-  trocar(moldura.avisos, recado(deu ? "certo" : "erro",
-    h("p", null, deu ? `${tarefa.titulo} terminou.` : `${tarefa.titulo} falhou. ${tarefa.mensagem ?? ""}`, !aqui && [" ", h("a", { href: destino }, rotulo)]),
-    { aoFechar: () => {} }));
+  const aviso = recado(deu ? "certo" : "erro",
+    h("p", null, deu ? `${nome} terminou.` : `${nome} falhou. ${tarefa.mensagem ?? ""}`, !aqui && [" ", h("a", { href: destino }, rotulo)]),
+    { aoFechar: focarNoTitulo });
+  if (deu) aviso.removeAttribute("role");
+  trocar(moldura.avisos, aviso);
 }
 
 assinar((_, campos) => { if (campos.includes("tarefa") || campos.includes("estudo")) escreverTitulo(); });

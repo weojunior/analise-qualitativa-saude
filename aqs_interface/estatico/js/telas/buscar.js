@@ -4,11 +4,12 @@ import { estado, situacaoDe } from "../estado.js";
 import { comparar, numero, plural } from "../formato.js";
 import { botao, botaoDeIr } from "../partes/acao.js";
 import { concordancia, linhaParaCopiar, MAIOR_JANELA_ALINHADA } from "../partes/concordancia.js";
-import { contarEscritas } from "../partes/contexto.js";
+import { escritasNoTexto } from "../partes/contexto.js";
 import { botaoDeCopiar } from "../partes/copiar.js";
 import { preencher } from "../partes/esqueleto.js";
 import { recado } from "../partes/recado.js";
 import { topoDaTela } from "../partes/topo.js";
+import { nomeDaVariavel } from "../partes/variaveis.js";
 import { endereco, guardarNaBusca } from "../rotas.js";
 
 export const titulo = "Buscar no texto";
@@ -47,7 +48,7 @@ export async function mostrar({ alvo, sinal, busca }) {
     await preencher(resultado, async () => {
       const { estudo, rodada } = estado;
       const resposta = await pedir(rota`/api/estudos/${estudo.id}/rodadas/${rodada.id}/buscar`, { corpo: opcoes, sinal: meu });
-      return resposta.total ? mostrarAchados(resposta) : semAchado(opcoes, () => { modo.campo.value = "lemma"; return buscar(); });
+      return resposta.total ? mostrarAchados(resposta) : semAchado(opcoes, () => { modo.campo.value = "lemma"; consulta.focus(); return buscar(); });
     }, { forma: "linhas", sinal: meu });
     if (!meu.aborted) resultado.removeAttribute("aria-busy");
   }
@@ -90,25 +91,29 @@ function campoDeEscolha(rotulo, opcoes, escolhido) {
   return { campo, elemento: h("div", { class: "campo" }, h("label", { for: id }, rotulo), campo) };
 }
 
-function mostrarAchados({ consulta, total, documentos, linhas, janela }) {
+/** O que a busca achou: quantas vezes, em quantos documentos, e a lista com ordem e filtro. */
+export function mostrarAchados({ consulta, total, documentos, linhas, janela, grupos: contados }) {
   const lista = h("div");
   const conta = h("p", { class: "conta", role: "status" });
   const ordem = campoDeEscolha("Ordenar por", Object.entries(ORDENS).map(([valor, [nome]]) => [valor, nome]), "texto");
-  const grupos = listarGrupos(linhas);
+  const grupos = listarGrupos(contados ?? contarGrupos(linhas));
+  const conferencia = h("p", { class: "ajuda" });
   const idDoFiltro = novoId("filtro");
   const filtro = h("select", { id: idDoFiltro }, h("option", { value: "" }, "todo o corpus"),
-    grupos.map(([variavel, valores]) => h("optgroup", { label: variavel.replaceAll("_", " ") },
-      valores.map(([valor, n]) => h("option", { value: JSON.stringify([variavel, valor]) }, `${valor} (${numero(n)})`)))));
+    grupos.map(([variavel, valores]) => h("optgroup", { label: nomeDaVariavel(variavel) },
+      valores.map(([valor, { vezes }]) => h("option", { value: JSON.stringify([variavel, valor]) }, `${valor} (${numero(vezes)})`)))));
   let vistas = linhas;
-  const cortada = total > linhas.length;
 
   function desenhar() {
     const [variavel, valor] = filtro.value ? JSON.parse(filtro.value) : [];
     vistas = variavel ? linhas.filter((l) => l.variaveis[variavel] === valor) : linhas;
     const chave = ORDENS[ordem.campo.value][1];
     if (chave) vistas = [...vistas].sort((a, b) => comparar(chave(a), chave(b)));
-    const emQuantos = variavel ? new Set(vistas.map((l) => l.uci_id)).size : documentos;
-    conta.textContent = `${plural(variavel ? vistas.length : total, "vez", "vezes")} em ${plural(emQuantos, "documento", "documentos")}`;
+    // a conta é de todas as ocorrências, e a lista pode ter só as primeiras
+    const ditas = variavel ? grupos.find(([v]) => v === variavel)[1].find(([v]) => v === valor)[1] : { vezes: total, documentos };
+    conta.textContent = `${plural(ditas.vezes, "vez", "vezes")} em ${plural(ditas.documentos, "documento", "documentos")}`;
+    conferencia.textContent = dizerCorte(vistas.length, ditas.vezes, linhas.length);
+    conferencia.hidden = !conferencia.textContent;
     trocar(lista, concordancia(vistas, { janela, rotulo: `Ocorrências de ${consulta}` }));
   }
   ordem.campo.addEventListener("change", desenhar);
@@ -116,26 +121,39 @@ function mostrarAchados({ consulta, total, documentos, linhas, janela }) {
   desenhar();
   return [
     h("div", { class: "barra-da-busca" },
-      h("div", null, conta, h("p", { class: "ajuda" }, `No texto: ${contarEscritas(linhas)}.`)),
+      h("div", null, conta, h("p", { class: "ajuda" }, escritasNoTexto(linhas, total))),
       ordem.elemento,
       grupos.length > 0 && h("div", { class: "campo" }, h("label", { for: idDoFiltro }, "Mostrar"), filtro),
       botaoDeCopiar("Copiar os trechos", () => vistas.map(linhaParaCopiar).join("\n"), "")),
-    cortada && h("p", { class: "ajuda" }, `Aqui estão as primeiras ${numero(linhas.length)}. A ordem, o filtro e a cópia valem só para elas.`),
+    conferencia,
     lista,
   ];
 }
 
-/** Variáveis e valores presentes nos achados. A variável de um valor só não filtra nada. */
-function listarGrupos(linhas) {
-  const grupos = new Map();
-  for (const { variaveis } of linhas) {
+function dizerCorte(naLista, vezes, recebidas) {
+  if (naLista >= vezes) return "";
+  if (!naLista) return `A tela recebe só as primeiras ${numero(recebidas)} ocorrências do corpus, e nenhuma delas é deste grupo.`;
+  return `A lista tem ${numero(naLista)} das ${numero(vezes)}, porque a tela recebe só as primeiras ${numero(recebidas)} do corpus. A ordem e a cópia valem só para elas.`;
+}
+
+/** Variáveis e valores para o filtro. A variável de um valor só não filtra nada. */
+function listarGrupos(grupos) {
+  return Object.entries(grupos).map(([variavel, valores]) => [variavel, Object.entries(valores).sort(([a], [b]) => comparar(a, b))])
+    .filter(([, valores]) => valores.length > 1);
+}
+
+/** A mesma conta do servidor, feita nas linhas recebidas: `{variavel: {valor: {vezes, documentos}}}`. */
+function contarGrupos(linhas) {
+  const grupos = {};
+  for (const { variaveis, uci_id: documento } of linhas) {
     for (const [variavel, valor] of Object.entries(variaveis)) {
       if (!valor) continue;
-      if (!grupos.has(variavel)) grupos.set(variavel, new Map());
-      grupos.get(variavel).set(valor, (grupos.get(variavel).get(valor) ?? 0) + 1);
+      const conta = (grupos[variavel] ??= {})[valor] ??= { vezes: 0, vistos: new Set() };
+      conta.vezes += 1;
+      conta.documentos = conta.vistos.add(documento).size;
     }
   }
-  return [...grupos].filter(([, valores]) => valores.size > 1).map(([variavel, valores]) => [variavel, [...valores].sort(([a], [b]) => comparar(a, b))]);
+  return grupos;
 }
 
 function semAchado({ consulta, modo }, pelaForma) {
