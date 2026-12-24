@@ -459,6 +459,18 @@
   .passos .falhou > .estado-do-passo { color: var(--erro); font-weight: 600; }
   .detalhe-do-passo { grid-column: 1 / -1; display: grid; gap: var(--e1); }
 
+  .entrada-do-estudo { margin-top: var(--e5); }
+  .recentes { border-top: 1px solid var(--linha); }
+  .recentes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px var(--e4); padding: var(--e3) 0; border-bottom: 1px solid var(--linha); overflow-wrap: anywhere; }
+  .recentes li > a { font-weight: 600; text-decoration: none; }
+  .recentes li > a:hover { text-decoration: underline; }
+  .recentes .ajuda { grid-column: 1 / -1; }
+  .recentes .sumiu, .quando { color: var(--tinta-2); }
+  .recentes.candidatas li { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; }
+  .ciclo { display: grid; gap: var(--e2); padding-left: 1.4em; list-style: decimal; }
+  .passo-de-abrir { min-width: 0; }
+  .criacao { max-width: 480px; }
+
   /* telas: resultados */
 }
 
