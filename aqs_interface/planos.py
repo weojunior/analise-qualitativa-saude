@@ -35,6 +35,8 @@ PYTHON_DOS_EMBEDDINGS = RAIZ / ".venv-embeddings" / "bin" / "python"
 EMBEDDINGS = "embeddings"
 SIMILITUDE = "simi"
 OPCAO_DA_JANELA = "janela"
+#: O texto da tela sai da tabela gravada, e o registro fica sem fala.
+SEM_TRECHOS = "--sem-trechos"
 SCRIPT_DOS_EXTRAS = "extras"
 LINGUA_DO_DICIONARIO = "pt"
 #: Etapas do manifesto cujo id no catálogo tem outro nome.
@@ -143,6 +145,7 @@ def montar(
         passos = [_montar_passo(identificador, comando["titulo"], identificador)]
     arquivos = []
     if identificador == catalogo.KWIC:
+        argumentos.append(SEM_TRECHOS)
         nome = kwic_file_name(validas["query"], validas.get("mode", "lemma"))
         arquivos = [f"kwic/{nome}"]
     return Plano(comando, validas, [base + argumentos], passos, arquivos, copias)

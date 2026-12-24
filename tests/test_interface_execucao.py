@@ -26,6 +26,7 @@ from aqs_interface import (
     planos,
     processos,
     rodadas,
+    sigilo,
     teste_classes,
 )
 from aqs_interface.ambiente import Ambiente
@@ -74,6 +75,11 @@ SCRIPTS = {
             raise SystemExit(2)
         if n == 8:
             raise RuntimeError("fala secreta do participante")
+        if n == 6:
+            print("  C1 (9.0): dói quando eu ando, disse")
+            print("AVISO: fala dói quando eu ando")
+            print("ERRO: na linha 'dói quando eu ando'")
+            raise SystemExit(2)
         if n == 7:
             filho = subprocess.Popen(["sleep", "60"])
             Path(opcao("--prepared"), "filho.txt").write_text(str(filho.pid))
@@ -291,6 +297,20 @@ def test_prepare_keeps_before_and_applied_lists(
     assert (lado["entraram"], lado["sairam"]) == (["novo"], ["medo"])
     assert "opcoes" in lado["atual"] and "opcoes" in lado["anterior"]
     assert rodada.ficha()["opcoes"]["run_all"] == {"min_freq": 2}
+
+
+def test_task_record_has_no_line_of_the_corpus(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Linha com quatro palavras seguidas de uma fala sai do registro."""
+    gravar(rodada.saida / "uce_texts.csv", "uce_id;texto\nt1;Dói quando eu ando.\n")
+    feita = _terminar(executor, executor.enfileirar(
+        estudo, rodada, "chd", {"n_classes": 6}))
+    assert feita["mensagem"] == execucao.MSG_FALHOU and feita["avisos"] == []
+    assert feita["linhas"] == ["  " + sigilo.LINHA_RETIRADA,
+                               sigilo.LINHA_RETIRADA, sigilo.LINHA_RETIRADA]
+    gravado = "".join(p.read_text() for p in rodada.registros.iterdir())
+    assert "eu ando" not in gravado
 
 
 def test_prepared_points_to_a_copy_that_never_changes(

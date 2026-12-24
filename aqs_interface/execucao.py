@@ -22,6 +22,7 @@ from . import (
     processos,
     registros,
     rodadas,
+    sigilo,
     teste_classes,
 )
 from .ambiente import Ambiente
@@ -414,7 +415,7 @@ class Executor:
                 return
 
     def _acompanhar(self, tarefa: Tarefa, registro: TextIO) -> str | None:
-        """Copia a saída para o registro e segue os passos.
+        """Copia a saída para o registro, sem as falas, e segue os passos.
 
         Returns:
             A última mensagem de erro do pipeline, sem o prefixo.
@@ -422,8 +423,10 @@ class Executor:
         erro = None
         assert tarefa.processo is not None and tarefa.processo.stdout is not None
         completa = tarefa.plano.comando["id"] == catalogo.ANALISE_COMPLETA
+        filtrar = sigilo.montar_filtro(tarefa.rodada.saida)
         with tarefa.processo.stdout as saida:
-            for linha in saida:
+            for crua in saida:
+                linha = filtrar(crua)
                 registro.write(linha)
                 registro.flush()
                 limpa = linha.strip()

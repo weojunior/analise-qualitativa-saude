@@ -2107,7 +2107,7 @@
     },
     {
      "opcao": "--sem-trechos",
-     "motivo": "Só muda o que aparece no terminal."
+     "motivo": "A interface sempre usa, para o registro não guardar trechos de fala."
     }
    ],
    "manifestos": [

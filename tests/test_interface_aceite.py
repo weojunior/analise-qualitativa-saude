@@ -27,6 +27,21 @@ DICT_ENV = "LABIIALEX_DICT"
 REQUIRE_R_ENV = "AQS_EXIGIR_R"
 ESPERA = 600
 OPCOES = {"n_classes": 3, "k": 3, "kwic": "comida,enjoo"}
+#: Uma chamada de cada comando que não depende de programa à parte.
+OPCOES_DE_CADA: tuple[tuple[str, dict[str, object]], ...] = (
+    ("prepare", {}), ("chd", {"n_classes": 3}), ("testar_classes", {"de": 2, "ate": 3}),
+    ("afc_spec", {}), ("simi", {"palavra": "comida"}), ("lda", {"k": 3}),
+    ("labbe", {}), ("kwic", {"query": "comida"}),
+    ("kwic", {"query": "comi.*", "mode": "regex"}), ("wordcloud", {}),
+    ("ngrams", {"n": 3}), ("yake", {}), ("expressoes", {"min_freq": 2}),
+    ("wordtree", {"query": "comida"}), ("associacoes", {"query": "comida"}),
+    ("ngram_net", {}), ("ppmi", {}),
+    ("janela", {"termos": "comida", "tamanho": 20, "passo": 10}),
+    ("heatmap", {}), ("nuvem_classes", {}), ("resumo", {}), ("corpus_colorido", {}),
+    ("mapa_topicos", {}), ("mapa_tematico", {}), ("keyness", {"classe": 1}),
+    ("emotions", {}), ("sentiment", {}), ("saturation", {}), ("explorador", {}),
+    ("report", {}),
+)
 #: Só a hora muda entre as duas rodadas.
 HORA = re.compile(
     rb"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?([+-]\d{2}:?\d{2}|Z)?"
@@ -45,6 +60,40 @@ def com_dicionario_e_r() -> None:
         if os.environ.get(REQUIRE_R_ENV) == "1":
             pytest.fail(motivo)
         pytest.skip(motivo)
+
+
+def _separar(texto: str) -> set[tuple[str, ...]]:
+    """Sequências de quatro palavras de um texto."""
+    palavras = re.findall(r"\w+", texto.casefold())
+    return set(zip(*(palavras[i:] for i in range(4))))
+
+
+def test_no_task_record_has_a_sequence_of_the_corpus(
+    com_dicionario_e_r: None, tmp_path: Path,
+) -> None:
+    """Nenhum registro, de nenhuma análise, guarda quatro palavras de uma fala."""
+    estudo = estudos.abrir_exemplo(tmp_path / "exemplo")
+    documento = min(estudo.corpus.glob("*.txt"))
+    documento.write_text("Moderador: como foi receber esta notícia\nMãe: "
+                         + documento.read_text(encoding="utf-8"), encoding="utf-8")
+    falas = set().union(*(_separar(p.read_text(encoding="utf-8"))
+                          for p in estudo.corpus.glob("*.txt")))
+    rodadas.garantir_primeira(estudo)
+    rodada = rodadas.listar(estudo)[0]
+    executor = Executor(Ambiente(Configuracao(tmp_path / "config.json")))
+    try:
+        for comando, opcoes in OPCOES_DE_CADA:
+            tarefa = executor.enfileirar(estudo, rodada, comando, opcoes)
+            while tarefa["fim"] is None:
+                time.sleep(0.1)
+                tarefa = executor.descrever_tarefa(tarefa["id"])
+            assert tarefa["situacao"] == "concluida", (comando, tarefa["mensagem"])
+    finally:
+        executor.encerrar()
+    registros = list(rodada.registros.iterdir())
+    assert len(registros) == 2 * len(OPCOES_DE_CADA)
+    assert [p.name for p in registros
+            if falas & _separar(p.read_text(encoding="utf-8"))] == []
 
 
 def _resumir(pasta: Path) -> dict[str, str]:
