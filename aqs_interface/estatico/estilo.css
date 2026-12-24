@@ -446,6 +446,8 @@
   .nova-daqui input { flex: 0 1 280px; }
   .topo-tela + .ajuda:not(:empty) { margin-top: var(--e2); }
   .tela > div > .recado { margin-top: var(--e4); }
+  /* fica à vista com a tabela rolada: o erro pode vir de qualquer linha */
+  .recado-a-vista { position: sticky; top: var(--e3); z-index: calc(var(--z-fixo) + 2); }
   .primeira-preparacao { display: grid; gap: var(--e5); max-width: 720px; margin-top: var(--e5); }
   .opcoes-da-tela, .completa, .ultima-execucao { display: grid; gap: var(--e4); }
   .ultima-execucao + .opcoes-da-tela { margin-top: var(--e4); }

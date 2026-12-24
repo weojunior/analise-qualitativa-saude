@@ -14,11 +14,11 @@ const GRUPOS = [
 ];
 
 /** O que muda na próxima preparação, com "Desfazer", e o que mudou na última. */
-export function bandeja({ listas, mudancasDeOpcoes, desfazerOpcao, razaoDaTrava, botaoDePreparar }) {
+export function bandeja({ listas, mudancasDeOpcoes, desfazerOpcao, razaoDaTrava, aoFalhar, botaoDePreparar }) {
   const mudancas = h("div", { class: "mudancas" });
   const ultima = h("div", { class: "ultima" });
   const acoes = h("div", { class: "acoes" }, botaoDePreparar);
-  const titulo = h("h2", { id: "titulo-da-bandeja" });
+  const titulo = h("h2", { id: "titulo-da-bandeja", tabindex: "-1" });
   const elemento = h("aside", { class: "bandeja", "aria-labelledby": titulo.id }, titulo, mudancas, acoes, ultima);
   const abertos = new Set();
 
@@ -34,7 +34,10 @@ export function bandeja({ listas, mudancasDeOpcoes, desfazerOpcao, razaoDaTrava,
     const fechada = !estado.rodada.editavel || estado.rodada.congelada;
     titulo.textContent = fechada ? "Preparação desta rodada" : "Mudanças para a próxima preparação";
     mudancas.hidden = fechada && !cheios.length && !corpusMudou;
+    const comFoco = [...mudancas.querySelectorAll("button")].indexOf(document.activeElement);
     trocar(mudancas, corpusMudou, cheios.length ? cheios : !corpusMudou && h("p", { class: "ajuda" }, "Nenhuma mudança. Tire ou una formas na tabela."));
+    // a linha desfeita sai: o foco vai para a que ficou no lugar dela
+    if (comFoco >= 0) ([...mudancas.querySelectorAll("button")].slice(0, comFoco + 1).at(-1) ?? titulo).focus();
     acoes.hidden = fechada || (!cheios.length && !corpusMudou);
     trocar(ultima, contarUltima(estado.rodada.preparacao));
   }
@@ -45,7 +48,7 @@ export function bandeja({ listas, mudancasDeOpcoes, desfazerOpcao, razaoDaTrava,
     const cabem = abertos.has(id) ? itens : itens.slice(0, A_VISTA);
     return h("section", null, h("h3", null, titulo),
       h("ul", null, cabem.map((i) => h("li", null, h("span", null, i.texto),
-        botao("Desfazer", { tipo: "discreto pequeno", disabled: Boolean(trava), title: trava || null, "aria-label": `Desfazer: ${titulo.toLowerCase()} ${i.texto}`, aoClicar: i.desfazer })))),
+        botao("Desfazer", { tipo: "discreto pequeno", disabled: Boolean(trava), title: trava || null, "aria-label": `Desfazer: ${titulo.toLowerCase()} ${i.texto}`, aoClicar: i.desfazer, aoFalhar })))),
       itens.length > cabem.length && botao(`Mostrar os ${itens.length}`, { tipo: "discreto pequeno", aoClicar: () => { abertos.add(id); atualizar(); } }));
   }
 

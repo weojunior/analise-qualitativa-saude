@@ -159,9 +159,11 @@ globalThis.fetch = async (endereco, { method, body }) => {
     const itens = JSON.parse(body).itens;
     if (itens.some((i) => i.palavra.includes(" "))) {
       return { ok: false, status: 422, json: async () => ({ erro: "Nada foi gravado.",
-        problemas: [{ linha: 1, mensagem: "Há mais de uma palavra na linha." }] }) };
+        problemas: [{ linha: 1, mensagem: "Há mais de uma palavra na linha." }] }),
+      };
     }
-    guardada = [...new Set(itens.map((i) => i.palavra))].map((palavra) => ({ palavra }));
+    guardada = [...new Set(itens.map((i) => i.palavra))]
+      .map((palavra) => ({ palavra }));
   }
   return { ok: true, status: 200, json: async () => montar() };
 };
@@ -198,3 +200,32 @@ def test_editor_da_lista_nao_guarda_a_posicao_da_linha() -> None:
     texto = (JS / "telas/calibrar_listas.js").read_text(encoding="utf-8")
     assert "acharItem(lista, itens, visto)" in texto
     assert not re.search(r"montarLinha\(item, posicao", texto)
+
+
+@precisa_do_node
+def test_gravacao_recusada_volta_a_lista_e_traz_a_frase_do_servidor() -> None:
+    fim = _rodar_no_node(SERVIDOR_DE_LISTAS + f"""
+const {{ abrirListas }} = await import("{DADOS_DE_CALIBRAR}");
+const listas = await abrirListas("e", "r");
+const erro = await listas.incluir("stopwords", [{{ palavra: "duas palavras" }}])
+  .catch((e) => e);
+console.log(JSON.stringify({{ total: listas.ver("stopwords").itens.length,
+  mensagem: erro.message, problema: erro.problemas[0].mensagem }}));
+""")
+    assert fim == {"total": 4, "mensagem": "Nada foi gravado.",
+                   "problema": "Há mais de uma palavra na linha."}
+
+
+@pytest.mark.parametrize("arquivo, botoes", [
+    ("calibrar_bandeja.js", ["Desfazer"]),
+    ("calibrar_formas.js", ["Tirar", "Voltar"]),
+    ("calibrar_listas.js", ["textos.tirar"]),
+])
+def test_botao_que_some_ao_ser_clicado_manda_o_erro_para_a_tela(
+    arquivo: str, botoes: list[str],
+) -> None:
+    linhas = (JS / "telas" / arquivo).read_text(encoding="utf-8").splitlines()
+    for rotulo in botoes:
+        achadas = [t for t in linhas if re.search(rf'botao\("?{rotulo}"?,', t)]
+        assert achadas
+        assert all("aoFalhar" in t for t in achadas)

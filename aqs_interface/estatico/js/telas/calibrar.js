@@ -39,7 +39,7 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
 
   const comando = acharComando(PREPARO);
   const avisoDaRodada = h("div");
-  const avisoDoErro = h("div");
+  const avisoDoErro = h("div", { class: "recado-a-vista" });
   const avisoDaTrava = h("p", { class: "ajuda", role: "status" });
   const linhaDeNumeros = h("div");
   const salvo = h("p", { class: "ajuda", role: "status" });
@@ -75,6 +75,12 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
     trocar(avisoDoErro, recado("erro", [erro.message, ...sobra.map(frasearProblema)].join(" "), { aoFechar: () => {} }));
   }
 
+  /** Erro ao gravar uma lista. O botão clicado já saiu da tela, então ele aparece no alto. */
+  function mostrarErroDaLista(erro) {
+    const frases = new Set([erro.message, ...(erro.problemas ?? []).map((p) => p.mensagem)]);
+    trocar(avisoDoErro, recado("erro", [...frases].join(" "), { aoFechar: () => {} }));
+  }
+
   /** Por que as listas não mudam agora, ou "". */
   function razaoDaTrava() {
     if (tarefaDaRodada()) return "Espere a tarefa em curso terminar.";
@@ -99,10 +105,9 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
     atualizar();
   }
 
-  const formas = tabelaDeFormas({ listas, razaoDaTrava });
-  formas.aoFalhar(mostrarErro);
-  const lado = bandeja({ listas, mudancasDeOpcoes, desfazerOpcao, razaoDaTrava, botaoDePreparar: cria("Preparar de novo") });
-  const editores = Object.fromEntries(["stopwords", "sinonimos", "expressoes"].map((l) => [l, editorDaLista(l, { listas, razaoDaTrava })]));
+  const formas = tabelaDeFormas({ listas, razaoDaTrava, aoFalhar: mostrarErroDaLista });
+  const lado = bandeja({ listas, mudancasDeOpcoes, desfazerOpcao, razaoDaTrava, aoFalhar: mostrarErroDaLista, botaoDePreparar: cria("Preparar de novo") });
+  const editores = Object.fromEntries(["stopwords", "sinonimos", "expressoes"].map((l) => [l, editorDaLista(l, { listas, razaoDaTrava, aoFalhar: mostrarErroDaLista })]));
   const abaDaLista = (id, nome) => ({ id, titulo: nome, contagem: listas.ver(id).itens.length, montar: () => editores[id].elemento });
   const abasDasListas = [abaDaLista("stopwords", "Palavras tiradas"), abaDaLista("sinonimos", "Sinônimos"), abaDaLista("expressoes", "Expressões")];
   let abasDaTela = null;
@@ -168,7 +173,7 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
 
   // a lateral diz "listas mudaram" pela rodada, que só o servidor calcula
   const relerRodada = adiar(() => carregarRodada(e, r, { denovo: true, sinal }).catch(() => {}), ESPERA_PARA_SALVAR);
-  listas.ouvir(() => { atualizar(); relerRodada(); });
+  listas.ouvir(() => { trocar(avisoDoErro); atualizar(); relerRodada(); });
   let ocupada = Boolean(tarefaDaRodada());
   assinar((_, campos) => {
     if (!campos.includes("tarefa") && !campos.includes("rodada")) return;
