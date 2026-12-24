@@ -90,7 +90,7 @@
      "valores": null,
      "obrigatoria": false,
      "basica": false,
-     "ajuda": "Nome exato da coluna com a fala. Sem ela, o AQS escolhe sozinho e não diz qual escolheu."
+     "ajuda": "Nome exato da coluna com a fala. Sem ela, o AQS escolhe sozinho."
     },
     {
      "nome": "drop_speakers",
@@ -174,7 +174,7 @@
      "valores": null,
      "obrigatoria": false,
      "basica": false,
-     "ajuda": "Começo dos marcadores que saem da matriz, em minúsculas. Prefixo em maiúsculas não tem efeito."
+     "ajuda": "Começo dos marcadores que saem da matriz, em minúsculas."
     },
     {
      "nome": "lang",
@@ -467,7 +467,7 @@
      "valores": null,
      "obrigatoria": false,
      "basica": true,
-     "ajuda": "Quantos tópicos procurar. O comando não avisa quando o número passa do número de trechos."
+     "ajuda": "Quantos tópicos procurar."
     },
     {
      "nome": "top",
@@ -495,7 +495,7 @@
      "valores": null,
      "obrigatoria": false,
      "basica": true,
-     "ajuda": "Termos separados por vírgula. Não use barra (/) no termo."
+     "ajuda": "Termos separados por vírgula."
     },
     {
      "nome": "uce_size",
@@ -694,11 +694,10 @@
    ],
    "numeros": [],
    "como_ler": [
-    "Comece por ele e abra os CSV para o detalhe. As tabelas são cortadas sem aviso, então a ausência de um grupo na tabela não quer dizer ausência de resultado."
+    "Comece por ele e abra os CSV para o detalhe. As tabelas do relatório mostram só o começo, então a ausência de um grupo na tabela não quer dizer ausência de resultado."
    ],
    "cuidados": [
-    "Sem o R, as emoções falham e as outras etapas rodam só em Python.",
-    "O log de cada termo do KWIC, em saida/logs/kwic_<termo>.log, também traz trechos de fala.",
+    "Sem o R, as emoções não rodam e as outras etapas saem só em Python.",
     "O relatório traz trechos de fala. Não versione nem compartilhe sem revisar."
    ]
   },
@@ -958,7 +957,6 @@
     "O número de classes é escolha do pesquisador. Rode alguns valores e compare tamanhos, concordância com o R, estabilidade e sentido das palavras.",
     "Poucas formas por trecho (lista de stopwords longa) podem colapsar a CHD em classes de 2 ou 3 trechos ou impedir a divisão.",
     "Em corpus pequeno e homogêneo, espere classes menos estáveis e trate o resultado como exploratório.",
-    "Com 11 trechos ou menos, o índice de estabilidade sai sempre 1,0 e não informa nada.",
     "Registre no método o modo de seleção e o percentual de trechos classificados."
    ]
   },
@@ -1178,7 +1176,6 @@
    ],
    "cuidados": [
     "Trecho sem valor na variável fica fora da análise daquela variável. Um grupo escrito como NA, null ou None conta como sem valor.",
-    "Sem barra no nome da variável e sem ponto e vírgula nos valores. Os dois param a análise inteira.",
     "Especificidade mostra diferença de uso de palavras, não causa nem diferença clínica."
    ]
   },
@@ -1657,11 +1654,7 @@
     "Círculo maior é palavra em mais trechos, e cada cor é um grupo. Olhe quais palavras ligam um grupo a outro. A distância no desenho não mede a força da ligação."
    ],
    "cuidados": [
-    "Palavras juntas no mesmo trecho não provam relação de sentido. Leia as falas nas concordâncias antes de interpretar.",
-    "As palavras nan e null no corpus interrompem a análise no fim.",
-    "O índice fager pode dar rede sem ligação, e a análise não avisa.",
-    "Com mais de 10 grupos, duas cores iguais podem ser grupos diferentes.",
-    "A rede de uma palavra fica na pasta depois de nova rodada com outras opções. O relatório avisa a diferença."
+    "Palavras juntas no mesmo trecho não provam relação de sentido. Leia as falas nas concordâncias antes de interpretar."
    ]
   },
   {
@@ -1925,8 +1918,7 @@
    ],
    "cuidados": [
     "A LDA é exploratória. Confira cada tópico nas falas antes de dar nome a ele.",
-    "Com poucos documentos, prefira a unidade trecho. A análise não avisa quando há mais tópicos que documentos.",
-    "As palavras nan e null no corpus ficam com contagem zero, sem aviso.",
+    "Com poucos documentos, prefira a unidade trecho.",
     "Sem o R, os tópicos do Python saem. Faltam a comparação com o R e a sugestão do número de tópicos."
    ]
   },
@@ -2011,10 +2003,8 @@
    ],
    "cuidados": [
     "O método pede grupos com mais de 1.000 palavras e razão de até 10 vezes entre o maior e o menor. A análise avisa e calcula assim mesmo.",
-    "Com um grupo só, a análise é pulada. Os resultados antigos ficam na pasta e no relatório.",
-    "Se o nome da variável também for palavra do corpus, essa palavra sai da conta sem aviso.",
-    "Variável com nome que começa com n_ não é aceita.",
-    "Sem metadata, cada documento vira um grupo. Com 45 grupos, a figura das distâncias fica ilegível."
+    "Com um grupo só, a análise é pulada.",
+    "Sem metadata, cada documento vira um grupo. Com muitos grupos, a figura das distâncias fica difícil de ler."
    ]
   },
   {
@@ -2127,7 +2117,7 @@
    ],
    "cuidados": [
     "O arquivo traz texto do corpus. Não o versione nem o compartilhe.",
-    "Zero ocorrência pode ser falta de acento. mae não acha mãe, e o AQS não avisa.",
+    "Zero ocorrência pode ser falta de acento. mae não acha mãe.",
     "Na análise completa, a busca só roda para as palavras informadas, no tipo lemma.",
     "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita."
    ]
@@ -2409,7 +2399,7 @@
     "Sai com 3 palavras por sequência. Contagem baixa, de 1 ou 2, não sustenta interpretação."
    ],
    "cuidados": [
-    "O arquivo guarda as 200 sequências mais frequentes. As opções de limite e de frequência mínima não valem aqui.",
+    "O arquivo guarda as 200 sequências mais frequentes.",
     "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita.",
     "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
    ]
@@ -2898,7 +2888,7 @@
    ],
    "cuidados": [
     "O arquivo traz texto do corpus. Não o versione nem o compartilhe.",
-    "Com um lado só, a consulta ausente do corpus grava a árvore com contagem 0 e sem aviso. Confira o acento e a grafia.",
+    "A consulta precisa do acento e da grafia do corpus.",
     "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita."
    ]
   },
@@ -3060,7 +3050,6 @@
     "Olhe o g2 junto com o sinal. O sinal + indica presença conjunta acima do esperado e o sinal - indica abaixo. Associação no mesmo trecho não diz o sentido da relação."
    ],
    "cuidados": [
-    "Dois termos que só mudam no acento, como coco e cocô, gravam no mesmo arquivo e o segundo apaga o primeiro.",
     "São feitos muitos testes ao mesmo tempo. Leia o valor de p como ordem de força, não como prova.",
     "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
    ]
@@ -5094,7 +5083,7 @@
      "valores": null,
      "obrigatoria": false,
      "basica": true,
-     "ajuda": "Nomes das variáveis a comparar, separados por vírgula. Vazio usa todas. Nome errado é ignorado sem aviso."
+     "ajuda": "Nomes das variáveis a comparar, separados por vírgula. Vazio usa todas."
     }
    ],
    "omitidas": [
@@ -5188,7 +5177,6 @@
    ],
    "cuidados": [
     "O léxico é traduzido automaticamente e não vê negação nem contexto. Trate como exploratório.",
-    "Variável com o nome de uma emoção, com o nome texto ou com barra no nome atrapalha a análise. Renomeie no metadata.csv antes de preparar.",
     "A tabela de conferência traz o texto do corpus, palavra a palavra. Não a compartilhe.",
     "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita."
    ]
@@ -5508,7 +5496,7 @@
    "cuidados": [
     "Mede a estabilidade do vocabulário e das classes, não a saturação temática declarada pela equipe.",
     "Com um grupo não há comparação. Com dois, há uma só, e o critério atingido no último grupo não tem passo seguinte que o confirme.",
-    "Se a CHD não divide o corpus, a análise pode declarar saturação sem haver classes. Confira antes a CHD do corpus inteiro.",
+    "Confira antes a CHD do corpus inteiro. Sem classes, a saturação das classes não tem sentido.",
     "A mediana das ordens sorteadas usa só as ordens que saturaram. Leia junto o n_saturadas."
    ]
   },
@@ -5554,7 +5542,6 @@
    ],
    "cuidados": [
     "Traz as formas do corpus, inclusive nome próprio que tenha escapado da anonimização. Não compartilhe.",
-    "Não confere se a rede, as classes e os tópicos são da mesma preparação. Rode depois de refazer as três etapas.",
     "Painel de etapa não rodada fica fora, com aviso."
    ]
   },
@@ -5597,7 +5584,7 @@
     "Mostra o que está na pasta, por seção. Seção ausente quer dizer arquivo ausente, e seção presente pode ser de rodada anterior."
    ],
    "cuidados": [
-    "As tabelas são cortadas sem aviso: 60 linhas nas palavras características, 40 nas especificidades e nos segmentos, 20 no KWIC."
+    "As tabelas mostram só o começo: 60 linhas nas palavras características, 40 nas especificidades e nos segmentos, 20 no KWIC."
    ]
   }
  ]
