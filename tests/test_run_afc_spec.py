@@ -1904,3 +1904,15 @@ def test_plot_plane_draws_the_forms_of_highest_contribution_in_the_csv(
     drawn = {t.get_text() for t in figures[0].axes[0].texts} & set(forms)
     assert 0 < len(drawn) < len(forms)
     assert drawn == set(contribution.index[:len(drawn)])
+
+
+def test_star_colors_do_not_change_with_the_number_of_columns() -> None:
+    """RN-04 A coluna k tem sempre a cor k, a ordem do corpus colorido."""
+    # Act
+    full = run_afc_spec._star_colors(10)
+
+    # Assert
+    assert len(set(full)) == 10
+    assert all(run_afc_spec._star_colors(n) == full[:n] for n in range(1, 11))
+    gray = run_afc_spec.plt.cm.tab10(7)
+    assert full[-1] == gray

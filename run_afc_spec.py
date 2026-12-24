@@ -127,6 +127,9 @@ CONSTANT_SCORES_REASON = ("os escores do Python ou do R são todos iguais ou nã
                           "são finitos, e a correlação não existe")
 #: Eixos do plano fatorial.
 PLANE_AXES = 2
+#: Cor de cada coluna na paleta ``tab10``. O cinza fica por último, como na
+#: ``PALETA_DAS_CLASSES`` do corpus colorido, para a classe ter a mesma cor em tudo.
+ORDEM_DAS_CORES = (0, 1, 2, 3, 4, 5, 6, 8, 9, 7)
 #: Formas no plano, no máximo: as de maior contribuição aos dois eixos.
 MAX_PLANE_FORMS = 30
 #: Margem em volta dos pontos, para caberem os rótulos dos que estão na borda.
@@ -750,13 +753,14 @@ def _plot_plane(res, path: Path, title: str) -> None:
 def _star_colors(n: int) -> list:
     """Uma cor por coluna, ou a mesma para todas quando a paleta não chega.
 
-    Acima de 10 colunas a paleta se repetiria, e duas colunas com a mesma cor
-    pareceriam a mesma. Aí quem identifica é só o nome ao lado da estrela.
+    A cor da coluna k é sempre a mesma, seja qual for o número de colunas. Acima
+    de 10, a paleta se repetiria, e duas colunas com a mesma cor pareceriam a
+    mesma. Aí quem identifica é só o nome ao lado da estrela.
     """
     palette = plt.cm.tab10
-    if n > palette.N:
+    if n > len(ORDEM_DAS_CORES):
         return [palette(0)] * n
-    return [palette(x) for x in np.linspace(0, 1, n)]
+    return [palette(i) for i in ORDEM_DAS_CORES[:n]]
 
 
 def _square(center: np.ndarray, side: float) -> Caixa:
