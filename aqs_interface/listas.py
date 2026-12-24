@@ -16,6 +16,7 @@ from typing import Any
 from labiialex_pipeline.doctor import find_synonym_cycles
 from labiialex_pipeline.errors import ConfigError
 from labiialex_pipeline.preprocess import (
+    FORBIDDEN_FORM_CHARS,
     SYNONYM_DELIMITERS,
     SYNONYM_HEADER,
     read_config_text,
@@ -266,6 +267,9 @@ def _conferir_item(lista: str, item: Item) -> list[str]:
     valores = identificar_item(lista, item)
     if any(c in v for v in valores for c in "\n\r\t\0"):
         return ["Há quebra de linha ou tabulação no texto. Escreva numa linha só."]
+    # na variante, o sinal não chega à matriz
+    if lista != STOPWORDS and any(c in valores[1] for c in FORBIDDEN_FORM_CHARS):
+        return ["A forma que fica tem ponto e vírgula. Escolha uma forma só."]
     if any(v.startswith(COMENTARIO) for v in valores):
         return ["O sinal # no começo marca comentário. Tire o sinal."]
     if lista == STOPWORDS:
