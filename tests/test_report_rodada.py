@@ -234,6 +234,27 @@ def test_report_leaves_out_the_old_file_of_a_variable_still_in_the_study(
     assert "1 arquivo de antes da preparação atual ficou de fora (emotions/)" in html
 
 
+def test_report_shows_the_analysis_that_compares_the_documents(pasta: Path) -> None:
+    """R2-02 O uci_id não é variável do estudo, e a AFC aceita --variables uci_id."""
+    # Arrange
+    _gravar(pasta, "uce_meta.csv", META.format("tema"))
+    _gravar_afc_da_variavel(pasta, "uci_id", "uci_id")
+    _gravar(pasta, "emotions/emotions_by_uci_id.png", PNG)
+    _gravar(pasta, "afc_spec/afc_spec_comparison.json", json.dumps(
+        {"afc_por_variavel": {"uci_id": {}}}))
+    for etapa in ("chd", "afc_spec", "emotions"):
+        _manifesto(pasta, etapa)
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert "Especificidades: uci_id" in html and "esp_uci_id" in html
+    assert "AFC por variável: uci_id" in html
+    assert html.count("<img") == 1
+    assert "de antes da preparação" not in html
+
+
 def test_report_leaves_out_the_dendrogram_of_the_previous_corpus(
     pasta: Path,
 ) -> None:

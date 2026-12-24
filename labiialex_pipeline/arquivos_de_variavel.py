@@ -46,6 +46,26 @@ ARQUIVOS_DAS_EMOCOES: tuple[tuple[str, str], ...] = (
 _FORA_DO_NOME = re.compile(r"[/:\\]")
 
 
+def ler_colunas(pasta: str | Path) -> list[str] | None:
+    """Lê o cabeçalho do ``uce_meta.csv``, com as colunas da preparação.
+
+    A AFC aceita qualquer coluna, como ``--variables uci_id``, que compara os
+    documentos entre si.
+
+    Args:
+        pasta: pasta de saída do estudo.
+
+    Returns:
+        As colunas, na ordem do arquivo, ou None sem ``uce_meta.csv`` legível.
+    """
+    try:
+        with (Path(pasta) / NOME_UCE_META).open(
+                encoding="utf-8-sig", newline="") as arquivo:
+            return next(csv.reader(arquivo, delimiter=";"), None)
+    except (OSError, ValueError, csv.Error):
+        return None
+
+
 def ler_variaveis(pasta: str | Path) -> list[str] | None:
     """Lê as variáveis do corpus no cabeçalho do ``uce_meta.csv``.
 
@@ -55,15 +75,10 @@ def ler_variaveis(pasta: str | Path) -> list[str] | None:
     Returns:
         As variáveis, na ordem do arquivo, ou None sem ``uce_meta.csv`` legível.
     """
-    try:
-        with (Path(pasta) / NOME_UCE_META).open(
-                encoding="utf-8-sig", newline="") as arquivo:
-            cabecalho = next(csv.reader(arquivo, delimiter=";"), None)
-    except (OSError, ValueError, csv.Error):
+    colunas = ler_colunas(pasta)
+    if colunas is None:
         return None
-    if cabecalho is None:
-        return None
-    return [coluna for coluna in cabecalho if coluna not in COLUNAS_DA_PREPARACAO]
+    return [coluna for coluna in colunas if coluna not in COLUNAS_DA_PREPARACAO]
 
 
 def ler_nomes_da_afc(pasta: str | Path) -> dict[str, str]:
@@ -151,15 +166,16 @@ def e_de_variavel_ausente(caminho: str | Path, pasta: str | Path) -> bool:
     da_afc = _tem_forma(caminho.name, ARQUIVOS_DA_AFC)
     if not da_afc and not _tem_forma(caminho.name, ARQUIVOS_DAS_EMOCOES):
         return False
-    variaveis = ler_variaveis(pasta)
-    if variaveis is None:
+    colunas = ler_colunas(pasta)
+    if colunas is None:
         return False
     if da_afc:
         formas, nomes = ARQUIVOS_DA_AFC, ler_nomes_da_afc(pasta)
     else:
-        formas, nomes = ARQUIVOS_DAS_EMOCOES, nomear_nas_emocoes(variaveis)
+        formas = ARQUIVOS_DAS_EMOCOES
+        nomes = nomear_nas_emocoes(ler_variaveis(pasta) or [])
     # o próprio nome também vale: é o das pastas de versão anterior
-    levados = {*variaveis, *(nomes.get(v, v) for v in variaveis)}
+    levados = {*colunas, *(nomes.get(c, c) for c in colunas)}
     return not _esta_entre(caminho, {
         f"{comeco}{nome}{fim}" for nome in levados for comeco, fim in formas})
 

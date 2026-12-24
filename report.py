@@ -34,6 +34,7 @@ from labiialex_pipeline.arquivos_de_variavel import (  # noqa: E402
     PREFIXO_ESPECIFICIDADES,
     achar_variavel,
     ler_nomes_da_afc,
+    ler_colunas,
     ler_variaveis,
 )
 from labiialex_pipeline.auditoria_preparo import (  # noqa: E402
@@ -836,7 +837,7 @@ def _especificidades_por_variavel(
         Sem ``uce_meta.csv``, vale o nome que está no arquivo.
     """
     nomes = ler_nomes_da_afc(out_dir)
-    variaveis = ler_variaveis(out_dir)
+    variaveis = ler_colunas(out_dir)
     if variaveis is None:
         variaveis = list(nomes)
     achadas = []
@@ -1095,14 +1096,14 @@ def build_report(out_dir: Path) -> Path:
     sobras = _sobras(out_dir, afc)
     specs = _especificidades_por_variavel(out_dir, sobras)
     nomes_na_afc = ler_nomes_da_afc(out_dir)
-    variaveis = ler_variaveis(out_dir)
+    colunas = ler_colunas(out_dir)
     afc_fora = fora("afc_spec")
     afc_cmp = ({} if afc_fora
                else _read_json(afc / "afc_spec_comparison.json") or {})
     afc_skip = afc_cmp.get("afc", {}).get("motivo")
     var_afcs = {var: c for var, c in afc_cmp.get("afc_por_variavel", {}).items()
                 if not c.get("pulada")
-                and (variaveis is None or var in variaveis)}
+                and (colunas is None or var in colunas)}
     has_afc = (afc / "afc_inertia.csv").exists() or specs or var_afcs
     if not afc_fora and has_afc:
         parts.append(f"<h2>{TITULO_AFC}</h2>")
