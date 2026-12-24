@@ -17,6 +17,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from .manifesto import PASTA_DA_ETAPA, ler_json
+from .nome_de_arquivo import cortar_nome
 
 NOME_UCE_META = "uce_meta.csv"
 #: Colunas que a preparação grava no ``uce_meta.csv`` e não são variável.
@@ -103,18 +104,22 @@ def ler_nomes_da_afc(pasta: str | Path) -> dict[str, str]:
 def nomear_nas_emocoes(variaveis: Iterable[str]) -> dict[str, str]:
     """Dá a cada variável o nome que ela leva nos arquivos das emoções.
 
-    Repete a regra do ``run_emotions.py``, que não registra a troca: NFC,
-    ``/``, ``:`` e barra invertida viram ``_``, e o nome já usado, sem
-    diferenciar caixa, ganha ``_2``, ``_3`` e assim por diante.
+    É o nome da variável em NFC, com ``/``, ``:`` e barra invertida trocados
+    por ``_`` e cortado se for longo (``cortar_nome``). O acento e o espaço
+    ficam. O nome que já é de outra variável, sem diferenciar caixa, ganha
+    ``_2``, ``_3`` e assim por diante. Os nomes que não mudam são dados antes
+    dos trocados. O ``run_emotions.py`` grava com esta função, e não registra a
+    troca.
 
     Args:
         variaveis: variáveis do corpus, na ordem do ``uce_meta.csv``.
 
     Returns:
-        O nome de cada variável nos arquivos.
+        O nome de cada variável nos arquivos, sem repetição.
     """
     proprios = {v: unicodedata.normalize("NFC", v) for v in variaveis}
-    limpos = {v: _FORA_DO_NOME.sub("_", nome) for v, nome in proprios.items()}
+    limpos = {v: cortar_nome(_FORA_DO_NOME.sub("_", nome))
+              for v, nome in proprios.items()}
     nomes: dict[str, str] = {}
     usados: set[str] = set()
     for variavel in sorted(proprios, key=lambda v: limpos[v] != proprios[v]):

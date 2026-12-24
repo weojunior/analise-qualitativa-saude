@@ -70,6 +70,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.afc import class_form_table, correspondence_analysis  # noqa: E402
+from labiialex_pipeline.nome_de_arquivo import cortar_nome  # noqa: E402
 from labiialex_pipeline.pasta_preparada import (  # noqa: E402
     NOME_DTM,
     NOME_UCE_META,
@@ -159,9 +160,6 @@ REMOVED_WARNING = ("{n} {noun} {analysis} de {var} de uma rodada anterior foram 
                    "apagados, porque a variável foi pulada nesta rodada.")
 #: Caracteres que o nome de um arquivo não aceita no macOS, no Linux ou no Windows.
 FILE_NAME_FORBIDDEN = re.compile(r"[/:\\]")
-#: Maior nome de variável num arquivo, em bytes UTF-8. O disco aceita 255 no nome
-#: inteiro, e a pergunta de um formulário no cabeçalho da planilha passa disso.
-FILE_STEM_MAX_BYTES = 120
 #: Prefixo e nome das colunas nos arquivos da AFC das classes.
 CLASS_PREFIX = "afc"
 CLASS_COL_KIND = "classes"
@@ -295,22 +293,15 @@ def afc_var_output_names(var: str) -> list[str]:
 
 
 def _file_stem(var: str) -> str:
-    """Nome da variável sem os caracteres proibidos e cortado no limite.
-
-    O corte não parte uma letra, nem a acentuada escrita em dois caracteres.
-    """
-    stem = FILE_NAME_FORBIDDEN.sub("_", var)
-    cut = stem.encode("utf-8")[:FILE_STEM_MAX_BYTES].decode("utf-8", errors="ignore")
-    while len(cut) < len(stem) and unicodedata.combining(stem[len(cut)]):
-        cut = cut[:-1]
-    return cut
+    """Nome da variável sem os caracteres proibidos e cortado no limite."""
+    return cortar_nome(FILE_NAME_FORBIDDEN.sub("_", var))
 
 
 def output_stems(variables: list[str]) -> dict[str, str]:
     """Dá a cada variável o nome que ela leva nos arquivos.
 
     É o nome da variável, com ``/``, ``:`` e barra invertida trocados por
-    ``_`` e cortado em ``FILE_STEM_MAX_BYTES``. Se um arquivo dela teria o nome
+    ``_`` e cortado por ``cortar_nome``. Se um arquivo dela teria o nome
     de um arquivo de outra variável, o nome ganha ``_2``, ``_3`` e assim por
     diante. Isso vale para duas que ficam iguais depois da troca ou do corte,
     para duas que só diferem na caixa ou na forma de acentuar (o disco do macOS

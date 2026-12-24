@@ -781,30 +781,17 @@ def test_validar_consulta_refuses_an_empty_query(query: str, mode: str) -> None:
         kwic_module.validar_consulta(query, mode)
 
 
-def test_query_file_stem_cuts_a_long_query_and_adds_a_hash() -> None:
+def test_kwic_file_name_cuts_a_long_query_and_adds_a_hash() -> None:
     # Arrange
     query = "ação do cuidado " * 20
-    digest = hashlib.sha256(query.encode("utf-8")).hexdigest()[:8]
 
     # Act
-    stem = query_file_stem(query)
+    name = kwic_file_name(query, "lemma")
 
     # Assert
-    assert stem.endswith(f"_{digest}")
-    assert stem.startswith("ação_do_cuidado_")
-    assert stem == query_file_stem(unicodedata.normalize("NFD", query))
-    assert stem != query_file_stem(query + "x")
-    nome = f"manifesto_extras_wordtree_{stem}_right.json"
-    assert len(nome.encode("utf-8")) <= 255
-
-
-def test_query_file_stem_keeps_a_query_at_the_byte_limit() -> None:
-    # Arrange
-    limite = kwic_module.STEM_MAX_BYTES
-
-    # Act / Assert
-    assert query_file_stem("a" * limite) == "a" * limite
-    assert query_file_stem("a" * (limite + 1)) != "a" * (limite + 1)
+    assert re.fullmatch(r"kwic_ação_do_cuidado_\w+_[0-9a-f]{6}_lemma\.csv", name)
+    assert name == kwic_file_name(unicodedata.normalize("NFD", query), "lemma")
+    assert name != kwic_file_name(query + "x", "lemma")
 
 
 @pytest.mark.parametrize(

@@ -90,6 +90,7 @@ from labiialex_pipeline.kwic import (  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
 from labiialex_pipeline.argtypes import finite_float, positive_int  # noqa: E402
+from labiialex_pipeline.nome_de_arquivo import cortar_nome  # noqa: E402
 from labiialex_pipeline.pasta_preparada import (  # noqa: E402
     exigir_chd_atual,
     ler_pasta_preparada,
@@ -461,11 +462,16 @@ def _desenhar_rede_ngramas(
     plt.close(fig)
 
 
+def _nome_da_arvore(query: str, direction: str) -> str:
+    """Nome dos arquivos e da variante do manifesto da árvore de palavras."""
+    return cortar_nome(f"wordtree_{query_file_stem(query)}", f"_{direction}")
+
+
 def do_wordtree(prepared, out_dir, processor, ucis, query, direction, depth,
                 avisos):
     tree = extras.word_tree(ucis, processor, query, direction=direction, depth=depth)
     lines = extras.render_word_tree(tree)
-    path = out_dir / f"wordtree_{query_file_stem(query)}_{direction}.txt"
+    path = out_dir / f"{_nome_da_arvore(query, direction)}.txt"
     path.write_text("\n".join(lines), encoding="utf-8")
     print(f"Árvore de palavras ('{query}', {direction}) -> {path}\n")
     print("\n".join(lines[:25]))
@@ -567,7 +573,7 @@ def do_wordtree_both(
         ConfigError: com a pasta ``extras`` ou uma saída
             ocupada por outro tipo de arquivo.
     """
-    nome = f"wordtree_{query_file_stem(query)}_{extras.WORD_TREE_BOTH}"
+    nome = _nome_da_arvore(query, extras.WORD_TREE_BOTH)
     txt, csv_ = out_dir / f"{nome}.txt", out_dir / f"{nome}.csv"
     _conferir_saidas_da_arvore(out_dir, (txt, csv_))
     _info, processor, ucis = _load(prepared)
@@ -1355,8 +1361,8 @@ def _nome_do_alvo(
         raise ConfigError("o alvo por variável pede --variavel e --valor, "
                           "os dois preenchidos")
     variavel, valor = _nfc(variavel), _nfc(valor)
-    return (f"{PREFIXO_DO_KEYNESS}_{nome_seguro(f'{variavel}_{valor}')}",
-            f"{variavel}={valor}")
+    alvo = nome_seguro(f"{variavel}_{valor}", maximo=None)
+    return cortar_nome(f"{PREFIXO_DO_KEYNESS}_{alvo}"), f"{variavel}={valor}"
 
 
 def _ler_uces_e_formas_da_matriz(prepared: Path) -> tuple[list[str], list[str]]:
@@ -2365,7 +2371,7 @@ def _variante(args: argparse.Namespace) -> str:
     if args.what == "ngram_net":
         return _nome_da_rede_ngramas(args.n, args.indice)
     if args.what == "wordtree":
-        return f"wordtree_{query_file_stem(args.query)}_{args.direction}"
+        return _nome_da_arvore(args.query, args.direction)
     if args.what == "expressoes":
         return NOME_DAS_EXPRESSOES
     return args.what

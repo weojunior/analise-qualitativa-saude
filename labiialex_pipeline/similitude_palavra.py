@@ -149,17 +149,18 @@ class RedePalavra:
         }
 
 
-def nome_seguro(forma: str) -> str:
+def nome_seguro(forma: str, maximo: int | None = NOME_SEGURO_MAXIMO) -> str:
     """Nome da forma para o nome do arquivo, seguro em qualquer sistema.
 
     Tira os acentos (decomposição NFKD), passa para minúsculas e troca toda
     sequência de caracteres fora de a-z e 0-9 por um sublinhado, sem
-    sublinhado nas pontas, com até ``NOME_SEGURO_MAXIMO`` caracteres. Sem
+    sublinhado nas pontas, com até ``maximo`` caracteres. Sem
     nenhuma letra ou algarismo, vale ``NOME_SEGURO_VAZIO``. Formas diferentes
     podem dar o mesmo nome (``ação`` e ``acao``): o json guarda a forma.
 
     Args:
         forma: forma escolhida.
+        maximo: caracteres que ficam, ou None para não cortar.
 
     Returns:
         O nome seguro.
@@ -167,7 +168,7 @@ def nome_seguro(forma: str) -> str:
     sem_acento = (unicodedata.normalize("NFKD", forma)
                   .encode("ascii", "ignore").decode("ascii"))
     nome = _FORA_DO_NOME_SEGURO.sub("_", sem_acento.lower()).strip("_")
-    nome = nome[:NOME_SEGURO_MAXIMO].strip("_")
+    nome = nome[:maximo].strip("_")
     return nome or NOME_SEGURO_VAZIO
 
 

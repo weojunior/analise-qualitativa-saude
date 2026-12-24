@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import ManifestoError, PseudonimizacaoError
+from .nome_de_arquivo import cortar_nome
 from .pseudonimos import CHAVE_PSEUDONIMIZAR, mapear_arquivos
 
 #: Bytes lidos por vez no cálculo do hash de arquivo.
@@ -696,12 +697,14 @@ def nome_manifesto(etapa: str, variante: str | None = None) -> str:
         etapa: nome da etapa (``chd``, ``prepare``, ``extras``).
         variante: o que separa chamadas na mesma pasta (subcomando do extras,
             termo do KWIC). Vira nome de arquivo como no CSV do KWIC: o que
-            não é letra, dígito ou sublinhado vira ``_``.
+            não é letra, dígito ou sublinhado vira ``_``, e o nome longo é
+            cortado (``cortar_nome``).
 
     Returns:
         ``manifesto_<etapa>.json`` ou ``manifesto_<etapa>_<variante>.json``.
     """
-    meio = f"_{_FORA_DO_NOME.sub('_', variante)}" if variante is not None else ""
+    meio = ("" if variante is None
+            else f"_{cortar_nome(_FORA_DO_NOME.sub('_', variante))}")
     return f"{PREFIXO_MANIFESTO}_{etapa}{meio}{SUFIXO_MANIFESTO}"
 
 
