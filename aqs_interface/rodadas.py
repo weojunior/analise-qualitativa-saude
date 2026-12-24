@@ -1,0 +1,507 @@
+"""Rodadas de um estudo: criar, achar, ler e mudar.
+
+Uma rodada da interface é uma pasta em ``rodadas/`` com ``rodada.json``,
+``listas/``, ``saida/`` e ``registros/``. Pasta do estudo com ``prepared.json``
+fora de ``rodadas/`` é rodada feita no terminal, só para leitura.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import threading
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from labiialex_pipeline.manifesto import agora_iso
+
+from . import catalogo, listas, preparo
+from .arquivos import copiar_para_seguranca, gravar_json, ler_json
+from .erros import (
+    Conflito,
+    DadosInvalidos,
+    NaoEncontrado,
+    RequisicaoInvalida,
+)
+from .estudos import PASTA_DAS_RODADAS, PASTA_DE_COPIAS, RAIZ, Estudo
+
+ARQUIVO_DA_RODADA = "rodada.json"
+PASTA_DAS_LISTAS = "listas"
+PASTA_DAS_APLICADAS = ".aplicadas"
+PASTA_DA_SAIDA = "saida"
+PASTA_DOS_REGISTROS = "registros"
+PASTA_DO_TESTE = "teste_classes"
+ARQUIVO_ANTERIOR = "preparacao_anterior.json"
+MANIFESTO_DA_CHD = "chd/manifesto_chd.json"
+
+PREFIXO_DO_TERMINAL = "ext:"
+NIVEIS_DO_TERMINAL = 2
+NOME_DA_PRIMEIRA = "Calibração"
+STOPWORDS_INICIAIS = RAIZ / "config_med" / "stopwords.txt"
+MAX_NOME = 120
+MAX_SLUG = 40
+MAX_NOTAS = 20_000
+CABECALHO_VAZIO = {listas.SINONIMOS: "variante,canonico\n", listas.EXPRESSOES: ""}
+#: Chave de cada lista no ``prepared.json`` e no manifesto, e a opção do script.
+CHAVE_DA_LISTA = {listas.STOPWORDS: "stopwords", listas.SINONIMOS: "synonyms",
+                  listas.EXPRESSOES: "expressions"}
+
+MSG_TERMINAL = (
+    "Esta rodada foi feita no terminal e a interface só lê. Crie uma rodada nova "
+    "a partir dela."
+)
+MSG_CONGELADA = (
+    "Esta rodada já tem análise. Crie uma rodada nova para mudar as listas ou a "
+    "preparação."
+)
+
+#: Protege ler, mudar e gravar o ``rodada.json`` entre os pedidos.
+TRAVA = threading.RLock()
+
+
+@dataclass(frozen=True)
+class Rodada:
+    """Uma rodada de um estudo.
+
+    Attributes:
+        id: nome da pasta, ou ``ext:`` e o caminho relativo.
+        pasta: pasta da rodada.
+        saida: pasta com as saídas do pipeline.
+        do_terminal: se foi feita fora da interface.
+    """
+
+    id: str
+    pasta: Path
+    saida: Path
+    do_terminal: bool
+
+    @property
+    def registros(self) -> Path:
+        """Pasta dos registros de tarefa."""
+        return self.pasta / PASTA_DOS_REGISTROS
+
+    @property
+    def aplicadas(self) -> Path:
+        """Pasta com a cópia das listas da última preparação."""
+        return self.pasta / PASTA_DAS_LISTAS / PASTA_DAS_APLICADAS
+
+    @property
+    def preparada(self) -> bool:
+        """Se a pasta tem uma preparação."""
+        return (self.saida / preparo.PREPARADO).is_file()
+
+    def ficha(self) -> dict[str, Any]:
+        """Conteúdo do ``rodada.json``, vazio quando ele falta."""
+        dados = None if self.do_terminal else ler_json(self.pasta / ARQUIVO_DA_RODADA)
+        return dados if isinstance(dados, dict) else {}
+
+    def exigir_editavel(self) -> None:
+        """Recusa mudança em rodada do terminal.
+
+        Raises:
+            Conflito: se a rodada foi feita no terminal.
+        """
+        if self.do_terminal:
+            raise Conflito(MSG_TERMINAL)
+
+
+def listar(estudo: Estudo) -> list[Rodada]:
+    """Lista as rodadas da interface e depois as do terminal.
+
+    Args:
+        estudo: estudo aberto.
+
+    Returns:
+        As rodadas, cada grupo em ordem de nome.
+    """
+    estudo.conferir()
+    base = estudo.pasta_das_rodadas
+    internas = [
+        Rodada(p.name, p, p / PASTA_DA_SAIDA, False)
+        for p in (_subpastas(base) if base.is_dir() else [])
+        if (p / ARQUIVO_DA_RODADA).is_file()
+    ]
+    return internas + _listar_do_terminal(estudo)
+
+
+def obter(estudo: Estudo, identificador: str) -> Rodada:
+    """Acha uma rodada pelo identificador, só entre as listadas.
+
+    Args:
+        estudo: estudo aberto.
+        identificador: id da rodada.
+
+    Returns:
+        A rodada.
+
+    Raises:
+        NaoEncontrado: se o estudo não tem essa rodada.
+    """
+    for rodada in listar(estudo):
+        if rodada.id == identificador:
+            return rodada
+    raise NaoEncontrado("Esta rodada não existe mais no estudo. Atualize a lista.")
+
+
+def garantir_primeira(estudo: Estudo) -> None:
+    """Cria a primeira rodada em estudo que ainda não tem nenhuma.
+
+    Args:
+        estudo: estudo aberto.
+    """
+    with TRAVA:
+        if not listar(estudo):
+            criar(estudo, NOME_DA_PRIMEIRA)
+
+
+def criar(estudo: Estudo, nome: str, de: str | None = None) -> Rodada:
+    """Cria uma rodada, do zero ou a partir de outra.
+
+    Args:
+        estudo: estudo aberto.
+        nome: nome da rodada.
+        de: id da rodada de origem. Sem ela, valem as stopwords de
+            ``config_med`` e as outras listas vazias.
+
+    Returns:
+        A rodada criada.
+
+    Raises:
+        RequisicaoInvalida: se o nome está vazio ou é longo demais.
+        NaoEncontrado: se a origem não existe.
+    """
+    limpo = _conferir_nome(nome)
+    with TRAVA:
+        origem = obter(estudo, de) if de else None
+        pasta = _proxima_pasta(estudo.pasta_das_rodadas, limpo)
+        rodada = Rodada(pasta.name, pasta, pasta / PASTA_DA_SAIDA, False)
+        for lista, arquivo in listas.ARQUIVOS.items():
+            destino = pasta / PASTA_DAS_LISTAS / arquivo
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            _copiar_lista(origem, lista, destino)
+        rodada.registros.mkdir(exist_ok=True)
+        if origem is not None and origem.preparada:
+            gravar_json(pasta / ARQUIVO_ANTERIOR, preparo.resumir(origem.saida))
+        # o rodada.json entra por último: sem ele a pasta não conta como rodada
+        gravar_json(pasta / ARQUIVO_DA_RODADA, {
+            "nome": limpo, "criada_em": agora_iso(), "origem": de,
+            "opcoes": _herdar_opcoes(origem), "nomes_classes": {}, "notas": "",
+        })
+    return rodada
+
+
+def atualizar(rodada: Rodada, mudancas: dict[str, Any]) -> None:
+    """Grava nome, notas, opções ou nomes das classes.
+
+    Args:
+        rodada: rodada da interface.
+        mudancas: só os campos que mudam.
+
+    Raises:
+        Conflito: se a rodada é do terminal, ou se há nome de classe sem CHD.
+        RequisicaoInvalida: se um campo é desconhecido ou tem o tipo errado.
+        DadosInvalidos: se uma opção tem valor inválido.
+    """
+    rodada.exigir_editavel()
+    estranhos = set(mudancas) - {"nome", "notas", "opcoes", "nomes_classes"}
+    if estranhos:
+        raise RequisicaoInvalida(f"A rodada não tem o campo {min(estranhos)!r}.")
+    with TRAVA:
+        ficha = rodada.ficha()
+        if "nome" in mudancas:
+            ficha["nome"] = _conferir_nome(mudancas["nome"])
+        if "notas" in mudancas:
+            ficha["notas"] = _conferir_texto(mudancas["notas"], "As notas")
+        if "opcoes" in mudancas:
+            ficha["opcoes"] = _juntar_opcoes(ficha.get("opcoes"), mudancas["opcoes"])
+        if "nomes_classes" in mudancas:
+            _trocar_nomes(rodada, ficha, mudancas["nomes_classes"])
+        gravar_ficha(rodada, ficha)
+
+
+def gravar_ficha(rodada: Rodada, ficha: dict[str, Any]) -> None:
+    """Grava o ``rodada.json``, com cópia quando o atual está ilegível.
+
+    Args:
+        rodada: rodada da interface.
+        ficha: conteúdo inteiro.
+    """
+    caminho = rodada.pasta / ARQUIVO_DA_RODADA
+    if ler_json(caminho) is None:
+        copiar_para_seguranca(caminho, rodada.pasta / PASTA_DE_COPIAS)
+    gravar_json(caminho, ficha)
+
+
+def ler_nomes(rodada: Rodada) -> dict[str, Any]:
+    """Lê os nomes das classes e diz se eles são da CHD atual.
+
+    Args:
+        rodada: rodada.
+
+    Returns:
+        ``nomes_classes``, ``nomes_de_outra_analise`` e ``nomes_antigos``.
+    """
+    gravado = rodada.ficha().get("nomes_classes") or {}
+    nomes = gravado.get("nomes") or {}
+    outra = bool(nomes) and gravado.get("em") != ler_data_da_chd(rodada)
+    return {
+        "nomes_classes": {} if outra else nomes,
+        "nomes_de_outra_analise": outra,
+        "nomes_antigos": nomes if outra else {},
+    }
+
+
+def ler_data_da_chd(rodada: Rodada) -> str | None:
+    """Data gravada no manifesto da CHD da rodada, ou None sem CHD."""
+    return preparo.ler_caminho(ler_json(rodada.saida / MANIFESTO_DA_CHD), "data")
+
+
+def ler_motivo_congelada(rodada: Rodada) -> str | None:
+    """Diz por que as listas e a preparação da rodada não mudam mais.
+
+    Args:
+        rodada: rodada.
+
+    Returns:
+        A frase para o usuário, ou None se a rodada ainda aceita mudança.
+    """
+    if rodada.do_terminal:
+        return MSG_TERMINAL
+    for comando in catalogo.listar_comandos():
+        if comando["congela"] and any(
+                next(rodada.saida.glob(padrao), None)
+                for padrao in comando["manifestos"]):
+            return MSG_CONGELADA
+    return None
+
+
+def achar_lista(rodada: Rodada, lista: str) -> Path | None:
+    """Arquivo de uma lista da rodada.
+
+    Args:
+        rodada: rodada.
+        lista: ``stopwords``, ``sinonimos`` ou ``expressoes``.
+
+    Returns:
+        O caminho. Em rodada do terminal, o que o ``prepared.json`` cita, ou
+        None se ela não usou a lista.
+
+    Raises:
+        NaoEncontrado: se a lista não existe.
+    """
+    if lista not in listas.ARQUIVOS:
+        raise NaoEncontrado(f"A lista {lista!r} não existe.")
+    if not rodada.do_terminal:
+        return rodada.pasta / PASTA_DAS_LISTAS / listas.ARQUIVOS[lista]
+    citado = preparo.ler_caminho(
+        ler_json(rodada.saida / preparo.PREPARADO),
+        f"preprocess.{CHAVE_DA_LISTA[lista]}")
+    return Path(citado) if citado else None
+
+
+def ler_lista(rodada: Rodada, lista: str) -> listas.Lista:
+    """Lê uma lista da rodada.
+
+    Args:
+        rodada: rodada.
+        lista: nome da lista.
+
+    Returns:
+        O conteúdo, vazio quando a rodada não usa a lista.
+    """
+    caminho = achar_lista(rodada, lista)
+    return listas.ler_lista(caminho, lista) if caminho else listas.Lista()
+
+
+def ler_preparacao(rodada: Rodada) -> dict[str, Any]:
+    """Compara a preparação atual com a anterior guardada.
+
+    Args:
+        rodada: rodada.
+
+    Returns:
+        ``atual``, ``anterior``, ``entraram`` e ``sairam``.
+    """
+    anterior = None
+    if not rodada.do_terminal:
+        anterior = ler_json(rodada.pasta / ARQUIVO_ANTERIOR)
+    return preparo.comparar(preparo.resumir(rodada.saida), anterior)
+
+
+def descrever(rodada: Rodada) -> dict[str, Any]:
+    """Descreve a rodada para o cartão da lista.
+
+    Args:
+        rodada: rodada.
+
+    Returns:
+        ``id``, ``nome``, ``do_terminal``, datas, ``origem`` e ``numeros``.
+    """
+    ficha = rodada.ficha()
+    preparada_em = preparo.ler_data(rodada.saida)
+    return {
+        "id": rodada.id,
+        "nome": ficha.get("nome") or rodada.id.removeprefix(PREFIXO_DO_TERMINAL),
+        "do_terminal": rodada.do_terminal,
+        "criada_em": ficha.get("criada_em") or preparada_em,
+        "preparada_em": preparada_em,
+        "origem": ficha.get("origem"),
+        "numeros": preparo.resumir_numeros(rodada.saida),
+    }
+
+
+def _subpastas(pasta: Path) -> list[Path]:
+    """Subpastas reais e visíveis, por nome."""
+    return sorted(p for p in pasta.iterdir()
+                  if p.is_dir() and not p.is_symlink() and not p.name.startswith("."))
+
+
+def _listar_do_terminal(estudo: Estudo) -> list[Rodada]:
+    """Acha as pastas com ``prepared.json`` até dois níveis abaixo do estudo."""
+    fora = {estudo.pasta_das_rodadas, estudo.corpus, estudo.copias}
+    achadas = []
+    nivel = [estudo.pasta]
+    for _ in range(NIVEIS_DO_TERMINAL):
+        nivel = [sub for pasta in nivel for sub in _subpastas(pasta)
+                 if sub not in fora]
+        achadas += [p for p in nivel if (p / preparo.PREPARADO).is_file()]
+    return [
+        Rodada(f"{PREFIXO_DO_TERMINAL}{p.relative_to(estudo.pasta).as_posix()}",
+               p, p, True)
+        for p in sorted(achadas)
+    ]
+
+
+def _conferir_nome(nome: Any) -> str:
+    """Tira os espaços do nome e recusa nome vazio ou longo."""
+    limpo = " ".join(nome.split()) if isinstance(nome, str) else ""
+    if not limpo or len(limpo) > MAX_NOME:
+        raise RequisicaoInvalida(
+            f"Dê um nome à rodada, com até {MAX_NOME} caracteres.")
+    return limpo
+
+
+def _conferir_texto(texto: Any, campo: str) -> str:
+    """Recusa o que não é texto ou passa do limite."""
+    if not isinstance(texto, str) or len(texto) > MAX_NOTAS:
+        raise RequisicaoInvalida(
+            f"{campo} precisam ser texto, com até {MAX_NOTAS} caracteres.")
+    return texto
+
+
+def _proxima_pasta(base: Path, nome: str) -> Path:
+    """Cria a pasta ``rNN-nome``, com o número seguinte ao maior."""
+    base.mkdir(parents=True, exist_ok=True)
+    usados = [int(achado.group(1)) for p in base.iterdir()
+              if (achado := re.match(r"r(\d+)", p.name))]
+    sem_acento = (unicodedata.normalize("NFKD", nome)
+                  .encode("ascii", "ignore").decode("ascii").lower())
+    slug = re.sub(r"[^a-z0-9]+", "-", sem_acento).strip("-")[:MAX_SLUG].strip("-")
+    numero = max(usados, default=0) + 1
+    pasta = base / (f"r{numero:02d}-{slug}" if slug else f"r{numero:02d}")
+    pasta.mkdir()
+    return pasta
+
+
+def _copiar_lista(origem: Rodada | None, lista: str, destino: Path) -> None:
+    """Copia a lista da origem, ou a inicial quando não há origem."""
+    fonte = achar_lista(origem, lista) if origem else None
+    if origem is None and lista == listas.STOPWORDS:
+        fonte = STOPWORDS_INICIAIS
+    if fonte is not None and fonte.is_file():
+        shutil.copyfile(fonte, destino)
+    else:
+        destino.write_text(CABECALHO_VAZIO.get(lista, ""), encoding="utf-8")
+
+
+def _herdar_opcoes(origem: Rodada | None) -> dict[str, dict[str, Any]]:
+    """Opções da rodada de origem: as guardadas ou as dos manifestos."""
+    if origem is None:
+        return {}
+    if not origem.do_terminal:
+        return origem.ficha().get("opcoes") or {}
+    opcoes = {}
+    for comando in catalogo.listar_comandos():
+        if comando["varias"] or not comando["manifestos"]:
+            continue
+        manifesto = ler_json(origem.saida / comando["manifestos"][0])
+        parametros = preparo.ler_caminho(manifesto, "parametros")
+        if isinstance(parametros, dict):
+            opcoes[comando["id"]] = _filtrar_opcoes(comando, parametros)
+    do_preparo = preparo.ler_opcoes(origem.saida)
+    opcoes[catalogo.PREPARACAO] = do_preparo
+    opcoes[catalogo.ANALISE_COMPLETA] = {
+        **opcoes.get(catalogo.ANALISE_COMPLETA, {}),
+        **separar_comuns(do_preparo),
+    }
+    return {c: o for c, o in opcoes.items() if o}
+
+
+def separar_comuns(opcoes: dict[str, Any]) -> dict[str, Any]:
+    """Separa as opções da preparação que a análise completa também aceita.
+
+    Args:
+        opcoes: opções da preparação.
+
+    Returns:
+        Só as que existem nos dois comandos.
+    """
+    aceitas = {o["nome"] for o in
+               catalogo.obter_comando(catalogo.ANALISE_COMPLETA)["opcoes"]}
+    return {n: v for n, v in opcoes.items() if n in aceitas}
+
+
+def _filtrar_opcoes(
+    comando: catalogo.Comando, parametros: dict[str, Any],
+) -> dict[str, Any]:
+    """Aproveita os parâmetros do manifesto que o catálogo aceita."""
+    validas = {}
+    nomes = {o["nome"] for o in comando["opcoes"]}
+    for nome in nomes & set(parametros):
+        try:
+            validas.update(catalogo.validar_opcoes(
+                comando, {nome: parametros[nome]}, exigir=False))
+        except DadosInvalidos:
+            # parâmetro resumido no manifesto (só a quantidade e o hash)
+            continue
+    return preparo.tirar_padroes(comando["id"], validas)
+
+
+def _juntar_opcoes(atuais: Any, novas: Any) -> dict[str, dict[str, Any]]:
+    """Valida as opções novas e troca as de cada comando citado."""
+    if not isinstance(novas, dict):
+        raise RequisicaoInvalida("As opções precisam vir por comando.")
+    juntas = dict(atuais) if isinstance(atuais, dict) else {}
+    for identificador, opcoes in novas.items():
+        comando = catalogo.obter_comando(identificador)
+        juntas[identificador] = catalogo.validar_opcoes(
+            comando, opcoes, exigir=False)
+    return juntas
+
+
+def _trocar_nomes(rodada: Rodada, ficha: dict[str, Any], nomes: Any) -> None:
+    """Grava os nomes das classes, presos à CHD atual.
+
+    Os nomes dados a outra CHD vão para ``nomes_guardados``, para não se perder
+    o que o pesquisador escreveu.
+    """
+    em = ler_data_da_chd(rodada)
+    if em is None:
+        raise Conflito("Rode as classes (CHD) antes de dar nome a elas.")
+    if not isinstance(nomes, dict):
+        raise RequisicaoInvalida("Os nomes precisam vir por número de classe.")
+    limpos = {}
+    for classe, dado in nomes.items():
+        if not str(classe).isdigit() or not isinstance(dado, dict):
+            raise RequisicaoInvalida(
+                "Cada classe precisa do número e de um objeto com nome e nota.")
+        nome = _conferir_texto(dado.get("nome") or "", "Os nomes").strip()
+        nota = _conferir_texto(dado.get("nota") or "", "As notas").strip()
+        if nome or nota:
+            limpos[str(classe)] = {"nome": nome, "nota": nota}
+    anterior = ficha.get("nomes_classes") or {}
+    if anterior.get("nomes") and anterior.get("em") != em:
+        ficha.setdefault("nomes_guardados", []).append(anterior)
+    ficha["nomes_classes"] = {"em": em, "nomes": limpos}

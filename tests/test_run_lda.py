@@ -8,6 +8,7 @@ no teste da estabilidade, que troca a LDA por uma com componentes fixos.
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import subprocess
@@ -391,7 +392,8 @@ def test_main_ignores_the_r_output_when_the_r_exits_with_error(
 
 @pytest.mark.parametrize(
     ("opcao", "valor"),
-    [("--k", "0"), ("--n-terms", "0"), ("--seed", "-1"),
+    [("--k", "0"), ("--k", "1"), ("--n-terms", "0"), ("--n-terms", "1"),
+     ("--n-terms", "abc"), ("--seed", "-1"),
      ("--k-min", "0"), ("--k-max", "abc")],
 )
 def test_main_with_invalid_number_stops_at_argparse(
@@ -413,6 +415,25 @@ def test_main_with_invalid_number_stops_at_argparse(
     assert stop.value.code == 2
     assert opcao in err
     assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("opcao", ["--k", "--n-terms"])
+def test_main_with_one_says_the_minimum(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], opcao: str,
+) -> None:
+    """RNF-08 --k 1 e --n-terms 1 param com a frase do limite."""
+    # Arrange
+    monkeypatch.setattr(sys, "argv", [
+        "run_lda.py", "--prepared", str(tmp_path / "nao_existe"), opcao, "1",
+    ])
+
+    # Act
+    with pytest.raises(SystemExit):
+        run_lda.main()
+
+    # Assert
+    assert "deve ser um inteiro maior ou igual a 2: '1'" in capsys.readouterr().err
 
 
 def _rodar_main_com(
@@ -689,3 +710,303 @@ def test_gravar_longo_quotes_a_label_with_semicolon_and_quotes(
         peso = matriz[t, i] if colunas[0] == "topico" else matriz[i, t]
         assert linha[2] == repr(float(peso))
     assert caminho.read_bytes().count(b"\r") == 0
+
+
+# ------------------------------------------- formas "nan", "null" e "na"
+
+
+def _trocar_formas(preparada: Path, novas: list[str]) -> list[str]:
+    """Troca as formas do forms.csv e devolve as que estavam lá, na ordem."""
+    caminho = preparada / "forms.csv"
+    quadro = pd.read_csv(caminho, sep=";", dtype=str, keep_default_na=False)
+    antigas = quadro["forme"].tolist()
+    quadro.loc[: len(novas) - 1, "forme"] = novas
+    quadro.to_csv(caminho, sep=";", index=False, encoding="utf-8")
+    return antigas
+
+
+def test_main_keeps_forms_that_pandas_reads_as_missing(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-35 "nan", "null" e "na" entram na LDA com o nome e as contagens."""
+    # Arrange: as três primeiras formas passam a se chamar nan, null e na, e a
+    # contagem usa o nome antigo, para a matriz ser a mesma
+    novas = ["nan", "null", "na"]
+    antigas = _trocar_formas(preparada, novas)
+    nome_antigo = dict(zip(novas, antigas))
+    contar = run_lda.build_count_matrix
+    recebidas: list[list[str]] = []
+
+    def _contar(uces: object, forms: list[str], **kwargs: object) -> object:
+        recebidas.append(list(forms))
+        return contar(uces, [nome_antigo.get(f, f) for f in forms], **kwargs)
+
+    monkeypatch.setattr(run_lda, "build_count_matrix", _contar)
+    _r_igual_ao_python(monkeypatch)
+
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", "--level",
+                 "uce", "--n-terms", "500")
+
+    # Assert
+    cabecalho = (preparada / "lda" / "_counts.csv").read_text(
+        encoding="utf-8").splitlines()[0].split(";")
+    topicos = pd.read_csv(preparada / "lda" / "lda_topics_py.csv", sep=";",
+                          dtype=str, keep_default_na=False)
+    assert code == 0
+    assert recebidas[0][:3] == novas
+    assert cabecalho[1:4] == novas
+    assert set(novas) <= set(topicos["forma"])
+
+
+def test_main_compares_forms_that_pandas_reads_as_missing_by_name(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A forma "null" que o R devolve é lida como texto na comparação."""
+    # Arrange
+    def falso(_s: Path, _c: Path, _k: str, out: Path, *_rest: str) -> object:
+        _write_r_topics(Path(out), {1: ["null", "nan"], 2: ["na", "febre"]})
+        return subprocess.CompletedProcess(["Rscript"], 0, "ok", "")
+
+    monkeypatch.setattr(run_lda, "run_rscript", falso)
+
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "2", *BASE_ARGS)
+
+    # Assert
+    assert "Tópico 1: null, nan" in capsys.readouterr().out
+
+
+# ------------------------------------------- saída do R sem dados
+
+
+@pytest.mark.parametrize(
+    "conteudo", ["", "topico;rank;forma\n"], ids=["vazio", "so_cabecalho"])
+def test_main_with_r_topics_without_data_warns_and_does_not_compare(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    conteudo: str,
+) -> None:
+    """R com código 0 e saída sem dados: aviso, e nenhum Jaccard."""
+    # Arrange
+    def falso(_script: Path, _counts: Path, _k: str, out: Path, *_rest: str) -> object:
+        Path(out).write_text(conteudo, encoding="utf-8")
+        return subprocess.CompletedProcess(["Rscript"], 0, "", "")
+
+    monkeypatch.setattr(run_lda, "run_rscript", falso)
+
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert
+    assert code == 0
+    assert "mean_topic_top_terms_jaccard" not in _comparison(preparada)
+    assert [a for a in _avisos(preparada) if "lda_topics_r.csv" in a]
+
+
+def test_main_with_ktuning_without_data_warns_and_suggests_no_k(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O ldatuning que grava 0 bytes não derruba a etapa."""
+    # Arrange
+    def falso(script: Path, *args: object) -> object:
+        if Path(script).name == "lda_ktuning.R":
+            Path(str(args[3])).write_text("", encoding="utf-8")
+        else:
+            out = Path(str(args[2]))
+            _write_r_topics(out, _topics(out.parent, "lda_topics_py.csv"))
+        return subprocess.CompletedProcess(["Rscript"], 0, "", "")
+
+    monkeypatch.setattr(run_lda, "run_rscript", falso)
+
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS,
+                 "--ktuning")
+
+    # Assert
+    assert code == 0
+    assert "ktuning" not in _comparison(preparada)
+    assert len(_avisos(preparada)) == 1
+
+
+def test_main_that_breaks_does_not_keep_the_comparison_of_a_previous_run(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O json antigo não fica ao lado dos tópicos novos."""
+    # Arrange
+    _r_igual_ao_python(monkeypatch)
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+    assert (preparada / "lda" / "lda_comparison.json").is_file()
+
+    def quebrado(*_args: object) -> object:
+        raise OSError("falha inesperada")
+
+    monkeypatch.setattr(run_lda, "run_rscript", quebrado)
+
+    # Act
+    with pytest.raises(OSError):
+        rodar(run_lda, "--prepared", str(preparada), "--k", "2", *BASE_ARGS)
+
+    # Assert
+    assert not (preparada / "lda" / "lda_comparison.json").exists()
+
+
+# ------------------------------------------- parâmetro que esvazia a medida
+
+
+def _avisos(prepared: Path) -> list[str]:
+    """Campo ``avisos`` do manifesto_lda.json."""
+    return json.loads((prepared / "lda" / "manifesto_lda.json").read_text(
+        encoding="utf-8"))["avisos"]
+
+
+@pytest.mark.parametrize(
+    ("extra", "trecho"),
+    [
+        (("--k", "3", "--n-terms", "500"), "vale 1 por construção"),
+        (("--k", "12", "--n-terms", "5"), "para 12 documentos"),
+    ],
+    ids=["n_terms", "k"],
+)
+def test_main_warns_when_the_parameter_empties_the_measure(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], extra: tuple[str, ...], trecho: str,
+) -> None:
+    """--n-terms do tamanho do vocabulário ou K do nº de documentos avisa."""
+    # Arrange
+    _r_igual_ao_python(monkeypatch)
+
+    # Act: por documento (o corpus_synth tem 12)
+    code = rodar(run_lda, "--prepared", str(preparada), *extra)
+
+    # Assert
+    linhas = [linha for linha in capsys.readouterr().out.splitlines()
+              if trecho in linha]
+    assert code == 0
+    assert len(linhas) == 1
+    assert linhas[0].startswith(">>> AVISO: ")
+    assert [a for a in _avisos(preparada) if trecho in a]
+
+
+def test_main_with_usual_parameters_does_not_warn(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    _r_igual_ao_python(monkeypatch)
+
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert
+    assert ">>> AVISO" not in capsys.readouterr().out
+    assert _avisos(preparada) == []
+
+
+def test_main_warns_when_the_suggested_k_is_the_top_of_the_range(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: as métricas falsas crescem com o K, e o melhor é o teto
+    _r_com_ktuning(monkeypatch)
+
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS,
+          "--ktuning", "--k-min", "2", "--k-max", "4")
+
+    # Assert: o comando inteiro, porque o run_all.py não tem o --k-max
+    saida = capsys.readouterr().out
+    comando = ("run_lda.py --prepared PASTA --k 3 --level uce --n-terms 10 "
+               "--seed 0 --ktuning --k-min 2 --k-max 8")
+    assert ">>> AVISO: o K sugerido (4) é o maior da faixa" in saida
+    assert comando in saida
+    assert any(comando in a for a in _avisos(preparada))
+
+
+@pytest.mark.parametrize(
+    ("sugerido", "minimo", "maximo", "trecho"),
+    [(10, 2, 10, "--stability --ktuning --k-min 2 --k-max 20"),
+     (4, 4, 10, "--stability --ktuning --k-min 2 --k-max 10"),
+     (2, 2, 10, None), (5, 2, 10, None)],
+)
+def test_aviso_de_borda_only_when_the_optimum_may_be_outside(
+    sugerido: int, minimo: int, maximo: int, trecho: str | None,
+) -> None:
+    """K = 2 é o menor que o ldatuning aceita, então não é borda da faixa."""
+    # Arrange
+    args = argparse.Namespace(
+        k=4, level="uce", n_terms=10, seed=0, stability=True)
+
+    # Act
+    aviso = run_lda.aviso_de_borda(sugerido, minimo, maximo, 71, args)
+
+    # Assert
+    assert (aviso is None) if trecho is None else (trecho in aviso)
+
+
+@pytest.mark.parametrize(
+    ("sugerido", "minimo", "maximo", "documentos", "faixa"),
+    [(10, 2, 10, 12, "--k-min 2 --k-max 11"),
+     (10, 2, 10, 200, "--k-min 2 --k-max 20"),
+     (4, 4, 10, 9, "--k-min 2 --k-max 8")],
+)
+def test_aviso_de_borda_keeps_the_suggested_range_below_the_documents(
+    sugerido: int, minimo: int, maximo: int, documentos: int, faixa: str,
+) -> None:
+    """O --k-max sugerido para no número de documentos menos 1."""
+    # Arrange
+    args = argparse.Namespace(
+        k=4, level="uci", n_terms=10, seed=0, stability=False)
+
+    # Act
+    aviso = run_lda.aviso_de_borda(sugerido, minimo, maximo, documentos, args)
+
+    # Assert
+    assert aviso is not None
+    assert aviso.endswith(faixa)
+
+
+@pytest.mark.parametrize("documentos", [9, 11])
+def test_aviso_de_borda_without_room_for_more_topics_suggests_no_command(
+    documentos: int,
+) -> None:
+    """Se a faixa já chega aos documentos menos 1, não há o que alargar."""
+    # Arrange
+    args = argparse.Namespace(
+        k=4, level="uci", n_terms=10, seed=0, stability=False)
+
+    # Act
+    aviso = run_lda.aviso_de_borda(10, 2, 10, documentos, args)
+
+    # Assert
+    assert aviso is not None
+    assert "não comporta mais tópicos" in aviso
+    assert "run_lda.py" not in aviso
+
+
+def test_main_when_the_ktuning_fails_says_that_the_choice_of_k_is_missing(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: os tópicos do R saem, e o script do ldatuning falha
+    def falso(script: Path, *args: object) -> object:
+        if Path(script).name == "lda_ktuning.R":
+            return subprocess.CompletedProcess(["Rscript"], 1, "", "sem ldatuning")
+        out = Path(str(args[2]))
+        _write_r_topics(out, _topics(out.parent, "lda_topics_py.csv"))
+        return subprocess.CompletedProcess(["Rscript"], 0, "ok", "")
+
+    monkeypatch.setattr(run_lda, "run_rscript", falso)
+
+    # Act
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS,
+          "--ktuning")
+
+    # Assert
+    linhas = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO: ")]
+    assert len(linhas) == 1
+    assert "escolha do K" in linhas[0]
+    assert "ldatuning" in linhas[0]
+    assert "comparação com o R" not in linhas[0]
+    assert len(_avisos(preparada)) == 1

@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+import unicodedata
 from pathlib import Path
 
 import pandas as pd
@@ -51,11 +53,14 @@ from labiialex_pipeline.emotions import (  # noqa: E402
 )
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
+    ConfigError,
     EmotionsError,
     PipelineError,
     RscriptError,
 )
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from run_sentiment import apagar_sobras  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 #: Script R que exporta o léxico NRC em português do syuzhet.
@@ -92,6 +97,28 @@ NORMA_VARIANTES = (
 ROTULO_MEDIA = "ocorrências médias por documento"
 #: Nomes em português das 8 emoções, na ordem das colunas.
 EMOCOES_PT = [NOMES_PT[e] for e in EMOCOES]
+#: Colunas do ``emotions_per_doc.csv`` que não são variável do corpus.
+COLUNAS_FIXAS: tuple[str, ...] = (
+    "doc_id", *(NOMES_PT[s] for s in SENTIMENTOS), "n_tokens", "n_casados")
+#: Erro da variável com o nome de uma dessas colunas. Cita só nomes.
+ERRO_COLUNA_FIXA = (
+    "variável do corpus com o nome de uma coluna das emoções ({colunas}): "
+    "{variaveis}. Renomeie a coluna no metadata.csv (ou na planilha do "
+    "corpus), refaça a preparação e rode de novo."
+)
+#: Erro do nome que o ``--variables`` pede e o corpus não tem.
+ERRO_VARIAVEL_INEXISTENTE = (
+    "o --variables pede {pedidas}, que o corpus não tem. Variáveis do corpus: "
+    "{existentes}."
+)
+#: Com mais valores que isso, a legenda da figura por variável vai para fora
+#: do gráfico, em colunas de até ``VALORES_POR_COLUNA`` valores.
+VALORES_NA_LEGENDA_INTERNA = 10
+VALORES_POR_COLUNA = 25
+#: Começo do nome do CSV e da figura de cada variável.
+PREFIXO_POR_VARIAVEL = "emotions_by_"
+#: O que não cabe em nome de arquivo e vira ``_`` no nome da variável.
+FORA_DO_NOME = re.compile(r"[/:\\]")
 
 
 def main() -> int:
@@ -108,7 +135,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        codigo = _executar(args)
+        codigo, avisos = _executar(args)
     except (RscriptError, EmotionsError) as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return CODIGO_FALHA_R
@@ -118,48 +145,47 @@ def main() -> int:
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "emotions", args, Path(args.prepared),
-            le_dicionario=False,
+            le_dicionario=False, avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Conta as emoções NRC por documento e grava as saídas da etapa.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos já mostrados, que vão para o
+        manifesto. O manifesto só é gravado com código 0.
 
     Raises:
         RscriptError: se o R não exporta o léxico.
         EmotionsError: se o léxico exportado ou a tabela de variantes é
             inválido.
+        PastaPreparadaError: se a pasta preparada não existe ou não serve.
+        ConfigError: se uma variável do corpus tem o nome de uma coluna das
+            emoções ou se o ``--variables`` pede uma que não existe. Nada é
+            gravado.
     """
     prepared = Path(args.prepared)
+    info = ler_pasta_preparada(prepared)
     out_dir = prepared / "emotions"
-    out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / NOME_DOCS_LEGADO).unlink(missing_ok=True)
-    info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     ucis = import_prepared(info)
     for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
         print(linha)
 
-    var_names: list[str] = []
-    rows = []
-    for uci in ucis:
-        rows.append({"doc_id": uci.uci_id, "texto": uci.text.replace("\n", " "),
-                     **uci.variables})
-        for v in uci.variables:
-            if v not in var_names:
-                var_names.append(v)
-    docs = pd.DataFrame(rows)
+    var_names = list(dict.fromkeys(v for uci in ucis for v in uci.variables))
+    _conferir_colunas_fixas(var_names)
+    variables = _variaveis_pedidas(args.variables, var_names)
 
+    out_dir.mkdir(parents=True, exist_ok=True)
     print(f"Exportando o léxico NRC do syuzhet e contando emoções em "
-          f"{len(docs)} documentos ...")
+          f"{len(ucis)} documentos ...")
     fonte, versao = _exportar_lexico(out_dir)
     tabela = ler_variantes()
     lexico, resumo = aplicar_variantes(fonte, tabela)
@@ -174,13 +200,15 @@ def _executar(args: argparse.Namespace) -> int:
           f"{resumo.n_lusitanas_fora} grafias lusitanas fora. "
           f"{len(lexico.sentimentos_por_palavra)} palavras no casamento.")
     contagens, auditoria = contar_documentos(
-        zip(docs["doc_id"], docs["texto"]), lexico)
+        ((uci.uci_id, uci.text) for uci in ucis), lexico)
 
     _gravar_auditoria(auditoria, out_dir / NOME_AUDITORIA)
     _gravar_json(fonte, versao, (tabela, resumo, lexico), contagens,
                  out_dir / NOME_JSON)
-    emo = _quadro_por_documento(contagens)
-    emo = emo.merge(docs[["doc_id", *var_names]], on="doc_id", how="left")
+    # só as variáveis: o texto não passa pelo quadro (RN-12)
+    docs = pd.DataFrame([{"doc_id": uci.uci_id, **uci.variables} for uci in ucis],
+                        columns=["doc_id", *var_names])
+    emo = _quadro_por_documento(contagens).merge(docs, on="doc_id", how="left")
     emo.to_csv(out_dir / NOME_POR_DOC, sep=";", index=False, encoding="utf-8")
 
     # médias gerais e por variável
@@ -203,23 +231,105 @@ def _executar(args: argparse.Namespace) -> int:
     plt.close()
     print("\nMédia geral -> emotions_overall.csv / emotions_overall.png")
 
-    variables = [v.strip() for v in args.variables.split(",") if v.strip()] or var_names
+    trechos = nomes_por_variavel(var_names)
+    gravados: list[str] = []
     for var in variables:
-        if var in emo.columns and emo[var].nunique() > 1:
+        if emo[var].nunique() > 1:
             grp = emo.groupby(var)[EMOCOES_PT].mean()
-            grp.to_csv(out_dir / f"emotions_by_{var}.csv", sep=";", encoding="utf-8")
+            gravados.append(trechos[var])
+            nome = f"{PREFIXO_POR_VARIAVEL}{trechos[var]}"
+            grp.to_csv(out_dir / f"{nome}.csv", sep=";", encoding="utf-8")
             # gráfico de barras agrupadas
-            ax = grp.T.plot(kind="bar", figsize=(11, 6))
+            legenda_fora = len(grp) > VALORES_NA_LEGENDA_INTERNA
+            ax = grp.T.plot(kind="bar", figsize=(11, 6), legend=not legenda_fora)
             ax.set_title(f"Emoções médias por '{var}' (léxico NRC do syuzhet)")
             ax.set_ylabel(ROTULO_MEDIA)
-            plt.tight_layout(); plt.savefig(out_dir / f"emotions_by_{var}.png", dpi=130)
+            plt.tight_layout()
+            if legenda_fora:  # depois do tight_layout, que espremeria o gráfico
+                ax.legend(title=var, bbox_to_anchor=(1.01, 1), loc="upper left",
+                          ncols=-(-len(grp) // VALORES_POR_COLUNA), fontsize=8)
+            plt.savefig(out_dir / f"{nome}.png", dpi=130,
+                        bbox_inches="tight" if legenda_fora else None)
             plt.close()
-            print(f"\nEmoções por '{var}' -> emotions_by_{var}.csv / .png")
+            print(f"\nEmoções por '{var}' -> {nome}.csv / .png")
+
+    avisos = apagar_sobras(out_dir, PREFIXO_POR_VARIAVEL, gravados)
+    for linha in manifesto.formatar_avisos(avisos):
+        print(linha)
 
     print(f"\nAuditoria token a token -> {NOME_AUDITORIA}")
     print(f"Resultados em {out_dir}/")
     print("Aviso: NRC é um léxico traduzido automaticamente; trate como exploratório.")
-    return 0
+    return 0, avisos
+
+
+def nomes_por_variavel(variaveis: list[str]) -> dict[str, str]:
+    """Dá a cada variável o nome que ela leva nos arquivos.
+
+    É o nome da variável em NFC, com ``/``, ``:`` e barra invertida trocados
+    por ``_``. O acento e o espaço ficam. O nome que já é de outra variável,
+    sem diferenciar caixa, ganha ``_2``, ``_3`` e assim por diante. Os nomes
+    que não mudam são dados antes dos trocados. É a regra dos arquivos da AFC.
+
+    Args:
+        variaveis: variáveis do corpus, na ordem do ``metadata.csv``.
+
+    Returns:
+        O nome de cada variável nos arquivos, sem repetição.
+    """
+    proprios = {v: unicodedata.normalize("NFC", v) for v in variaveis}
+    limpos = {v: FORA_DO_NOME.sub("_", nome) for v, nome in proprios.items()}
+    usados: set[str] = set()
+    nomes: dict[str, str] = {}
+    for variavel in sorted(variaveis, key=lambda v: limpos[v] != proprios[v]):
+        nome, n = limpos[variavel], 1
+        while nome.casefold() in usados:
+            n += 1
+            nome = f"{limpos[variavel]}_{n}"
+        nomes[variavel] = nome
+        usados.add(nome.casefold())
+    return nomes
+
+
+def _conferir_colunas_fixas(var_names: list[str]) -> None:
+    """Para a etapa se uma variável tem o nome de uma coluna das emoções.
+
+    Args:
+        var_names: variáveis do corpus, na ordem em que aparecem.
+
+    Raises:
+        ConfigError: alguma variável está em ``COLUNAS_FIXAS``.
+    """
+    conflitos = [v for v in var_names if v in COLUNAS_FIXAS]
+    if conflitos:
+        raise ConfigError(ERRO_COLUNA_FIXA.format(
+            colunas=", ".join(COLUNAS_FIXAS), variaveis=_citar(conflitos)))
+
+
+def _variaveis_pedidas(opcao: str, var_names: list[str]) -> list[str]:
+    """Lê o ``--variables``, ou devolve todas as variáveis do corpus.
+
+    Args:
+        opcao: nomes separados por vírgula, ou vazio.
+        var_names: variáveis do corpus.
+
+    Returns:
+        As variáveis pedidas, na ordem do pedido, ou ``var_names``.
+
+    Raises:
+        ConfigError: um nome pedido não é variável do corpus.
+    """
+    pedidas = [v.strip() for v in opcao.split(",") if v.strip()]
+    ausentes = [v for v in pedidas if v not in var_names]
+    if ausentes:
+        raise ConfigError(ERRO_VARIAVEL_INEXISTENTE.format(
+            pedidas=_citar(ausentes), existentes=_citar(var_names)))
+    return pedidas or var_names
+
+
+def _citar(nomes: list[str]) -> str:
+    """Nomes entre aspas simples, separados por vírgula."""
+    return ", ".join(f"'{nome}'" for nome in nomes)
 
 
 def _exportar_lexico(out_dir: Path) -> tuple[LexicoNrc, str]:
@@ -264,9 +374,7 @@ def _quadro_por_documento(contagens: list[ContagemDocumento]) -> pd.DataFrame:
          "n_tokens": c.n_tokens, "n_casados": c.n_casados}
         for c in contagens
     ]
-    colunas = ["doc_id", *(NOMES_PT[s] for s in SENTIMENTOS), "n_tokens",
-               "n_casados"]
-    return pd.DataFrame(linhas, columns=colunas)
+    return pd.DataFrame(linhas, columns=list(COLUNAS_FIXAS))
 
 
 def _gravar_auditoria(auditoria: list[LinhaAuditoria], destino: Path) -> None:

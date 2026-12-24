@@ -64,7 +64,8 @@ CONFIG_DIR = REPO_ROOT / "config_med"
 SINGLE_DOC_SUFFIXES: tuple[str, ...] = (
     ".txt", ".text", ".md", ".markdown", ".pdf", ".docx", ".odt",
 )
-SPREADSHEET_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".xlsx", ".xls")
+SPREADSHEET_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".xlsx")
+OLD_EXCEL_SUFFIX = ".xls"
 ARCHIVE_SUFFIXES: tuple[str, ...] = (".zip",)
 ACCEPTED_SUFFIXES = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES + ARCHIVE_SUFFIXES
 #: Cópias dos critérios de readers.py (test_corpus_file_criteria_match_readers).
@@ -81,6 +82,8 @@ STUDY_SYNONYMS_OPTION = "synonyms"
 #: numpy. O teste test_parse_synonyms_matches_preprocess impede que divirjam.
 CONFIG_ENCODING = "utf-8-sig"
 NORMAL_FORM = "NFKC"
+COMMENT_MARK = "#"
+WORD_RE = re.compile(r"[^\W\d_]+(?:_[^\W\d_]+)*")
 SYNONYM_DELIMITERS: tuple[str, ...] = ("\t", ";", ",")
 DEFAULT_SYNONYM_DELIMITER = ","
 SYNONYM_HEADERS: frozenset[str] = frozenset(
@@ -160,7 +163,6 @@ READER_PACKAGES: dict[str, str] = {
     ".pdf": "pdfminer.six",
     ".odt": "odfpy",
     ".xlsx": "openpyxl",
-    ".xls": "xlrd",
 }
 
 
@@ -327,6 +329,7 @@ class CorpusFacts:
             ignora.
         subdirs: subpastas, que o import_directory não lê.
         has_metadata: se há arquivo metadata* na pasta.
+        old_excel: arquivos .xls, em que a preparação para com erro.
     """
 
     path: Path
@@ -337,6 +340,7 @@ class CorpusFacts:
     system_accepted: int = 0
     subdirs: int = 0
     has_metadata: bool = False
+    old_excel: int = 0
 
 
 @dataclass(frozen=True)
@@ -599,7 +603,7 @@ def check_readers(
         return [Check(
             GROUP_PACKAGES, Level.NOT_VERIFIED,
             f"Leitores opcionais ausentes: {', '.join(missing)}. Só fazem falta "
-            "se o corpus tiver .pdf, .odt, .xlsx ou .xls.",
+            "se o corpus tiver .pdf, .odt ou .xlsx.",
             "Rode com --corpus para conferir.",
         )]
     checks: list[Check] = []
@@ -762,8 +766,9 @@ def check_study_config(files: Mapping[str, Path]) -> list[Check]:
             (``stopwords``, ``synonyms`` ou ``expressions``).
 
     Returns:
-        FALHA para arquivo ausente, em RTF ou fora do UTF-8, OK nos demais, e um
-        AVISO por ciclo no arquivo de sinônimos.
+        FALHA para arquivo ausente, em RTF ou fora do UTF-8, OK nos demais, um
+        AVISO por ciclo no arquivo de sinônimos e o que ``check_list_effect``
+        achar.
     """
     checks: list[Check] = []
     for option, path in files.items():
@@ -779,6 +784,10 @@ def check_study_config(files: Mapping[str, Path]) -> list[Check]:
             path.name, path.read_bytes(), evidence,
             option == STUDY_SYNONYMS_OPTION, GROUP_STUDY_CONFIG,
         )
+        if checks[-1].level is not Level.FAIL:
+            checks += check_list_effect(
+                option, path.name, path.read_bytes(), evidence,
+            )
     return checks
 
 
@@ -810,6 +819,15 @@ def _check_config_file(
     return checks
 
 
+def _content_lines(data: bytes) -> list[str]:
+    """Linhas de uma lista do estudo, sem as vazias e as de comentário."""
+    text = unicodedata.normalize(NORMAL_FORM, data.decode(CONFIG_ENCODING))
+    return [
+        line for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith(COMMENT_MARK)
+    ]
+
+
 def parse_synonyms(data: bytes) -> dict[str, str]:
     """Lê o arquivo de sinônimos como o ``PreprocessConfig.load_synonyms``.
 
@@ -818,11 +836,11 @@ def parse_synonyms(data: bytes) -> dict[str, str]:
 
     Returns:
         Forma canônica de cada variante, em minúsculas e em NFKC. O separador
-        (tab, ponto e vírgula ou vírgula) sai da primeira linha, e o cabeçalho
-        é pulado quando traz um dos nomes de coluna aceitos.
+        (tab, ponto e vírgula ou vírgula) sai da primeira linha que não é vazia
+        nem comentário, e o cabeçalho é pulado quando traz um dos nomes de
+        coluna aceitos.
     """
-    text = unicodedata.normalize(NORMAL_FORM, data.decode(CONFIG_ENCODING))
-    lines = text.splitlines()
+    lines = _content_lines(data)
     if not lines:
         return {}
     delimiter = next(
@@ -836,6 +854,72 @@ def parse_synonyms(data: bytes) -> dict[str, str]:
         if len(row) >= 2 and row[0].strip() and row[1].strip():
             synonyms[row[0].strip().lower()] = row[1].strip().lower()
     return synonyms
+
+
+def _count_words(text: str) -> int:
+    """Número de palavras do texto, pelo critério do tokenizador."""
+    return len(WORD_RE.findall(text))
+
+
+def check_list_effect(
+    option: str, name: str, data: bytes, evidence: str,
+) -> list[Check]:
+    """Confere se a lista do estudo tem efeito, como o ``resumir_lista``.
+
+    Args:
+        option: ``stopwords``, ``synonyms`` ou ``expressions``.
+        name: nome do arquivo, para a mensagem.
+        data: bytes do arquivo, em UTF-8.
+        evidence: caminho exibido como evidência.
+
+    Returns:
+        FALHA para forma final com ponto e vírgula, que para a preparação. AVISO
+        para lista sem nenhum item e para variante ou stopword que o tokenizador
+        nunca forma. As mensagens dão contagens, sem as formas.
+    """
+    lines = _content_lines(data)
+    warnings: list[str] = []
+    finals: list[str] = []
+    if option == STUDY_SYNONYMS_OPTION:
+        synonyms = parse_synonyms(data)
+        finals, n_items = list(synonyms.values()), len(synonyms)
+        composed = sum(not WORD_RE.fullmatch(variant) for variant in synonyms)
+        n_items -= composed
+        if composed:
+            warnings.append(
+                f"{composed} variantes com mais de uma palavra ou com número, que "
+                "nunca casam com o texto. Ponha a frase em --expressions"
+            )
+    elif option == "stopwords":
+        inert = sum(not WORD_RE.fullmatch(line.strip()) for line in lines)
+        n_items = len(lines) - inert
+        if inert:
+            warnings.append(
+                f"{inert} linhas com mais de uma palavra, vírgula, hífen ou "
+                "número, que não têm efeito. Escreva uma palavra por linha"
+            )
+    else:
+        pairs = [line.strip().split("\t", 1) for line in lines]
+        pairs = [pair for pair in pairs if _count_words(pair[0]) >= 2]
+        finals, n_items = [p[1] for p in pairs if len(p) == 2], len(pairs)
+    if not n_items:
+        warnings.append(
+            "nenhum item lido. A lista não tem efeito. Confira o separador e o "
+            "formato das linhas"
+        )
+    checks = [
+        Check(GROUP_STUDY_CONFIG, Level.WARN, f"{name}: {text}.", evidence,
+              ("preparacao",))
+        for text in warnings
+    ]
+    if any(char in form for form in finals for char in ";\n\r"):
+        checks.append(Check(
+            GROUP_STUDY_CONFIG, Level.FAIL,
+            f"{name}: forma final com ponto e vírgula, que separa as colunas do "
+            "dtm.csv. A preparação para com erro.",
+            evidence, ("preparacao",),
+        ))
+    return checks
 
 
 def find_synonym_cycles(synonyms: Mapping[str, str]) -> list[tuple[str, ...]]:
@@ -910,7 +994,8 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
 
     Returns:
         Lista vazia sem corpus. FALHA se a pasta não existe ou não tem arquivo
-        aceito. AVISO para arquivos ignorados, do sistema ou em subpastas.
+        aceito, ou se há .xls. AVISO para arquivos ignorados, do sistema ou em
+        subpastas.
     """
     if facts is None:
         return []
@@ -943,6 +1028,13 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
             GROUP_CORPUS, Level.OK,
             f"{total} arquivo(s) em formato aceito ({counts}). metadata: {metadata}.",
             evidence,
+        ))
+    if facts.old_excel:
+        checks.append(Check(
+            GROUP_CORPUS, Level.FAIL,
+            f"{facts.old_excel} arquivo(s) .xls, o formato antigo do Excel. A "
+            "preparação para com erro. Salve como .xlsx e tire o .xls da pasta.",
+            evidence, ("preparacao",),
         ))
     if facts.unsupported:
         checks.append(Check(
@@ -1317,6 +1409,7 @@ def _collect_corpus(path: Path) -> CorpusFacts:
         return CorpusFacts(path, exists=True, is_dir=False)
     counts: dict[str, int] = {}
     unsupported = system_accepted = subdirs = 0
+    old_excel = 0
     has_metadata = False
     for entry in path.iterdir():
         name = entry.name
@@ -1332,10 +1425,13 @@ def _collect_corpus(path: Path) -> CorpusFacts:
             system_accepted += 1
         elif suffix in ACCEPTED_SUFFIXES:
             counts[suffix] = counts.get(suffix, 0) + 1
+        elif suffix == OLD_EXCEL_SUFFIX and not system:
+            old_excel += 1
         elif not system:
             unsupported += 1
     return CorpusFacts(
         path, True, True, counts, unsupported, system_accepted, subdirs, has_metadata,
+        old_excel,
     )
 
 

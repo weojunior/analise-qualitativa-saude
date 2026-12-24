@@ -46,6 +46,10 @@ AVISO_SEM_GRUPO = "a variável 'grupo' não está no uce_meta.csv"
 AVISOS_DA_AFC = ("da AFC das classes com o R",
                  "das especificidades de tema com o R",
                  "da AFC por variável de tema com o R")
+#: A fixture ``preparada`` tira o Rscript do caminho, e a etapa avisa.
+AVISO_SEM_R = "comparação com o R fica de fora"
+#: Trecho do aviso que o KWIC com ocorrência deixa no próprio manifesto.
+AVISO_DO_KWIC = "com texto do corpus"
 
 
 def _rodar(modulo: ModuleType, monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
@@ -130,7 +134,8 @@ def test_simi_grava_o_manifesto(
 
     assert codigo == 0
     dados = _conferir(preparada / "simi" / "manifesto_simi.json", "simi",
-                      {"top": 20, "layout": "spring", "index": "cooccurrence"})
+                      {"top": 20, "layout": "spring", "index": "cooccurrence"},
+                      avisos=(AVISO_SEM_R,))
     # RN-19 e RN-20: com os padrões, as opções não entram (hash igual)
     assert not {"grafo", "comunidades", "seuil", "palavra"} & set(
         dados["parametros"])
@@ -149,7 +154,7 @@ def test_simi_grava_no_manifesto_as_opcoes_fora_do_padrao(
     assert codigo == 0
     _conferir(preparada / "simi" / "manifesto_simi.json", "simi",
               {"grafo": "completo", "comunidades": "edge_betweenness",
-               "seuil": 0.0})
+               "seuil": 0.0}, avisos=(AVISO_SEM_R,))
 
 
 def test_simi_grava_no_manifesto_a_palavra_pedida(
@@ -169,7 +174,7 @@ def test_simi_grava_no_manifesto_a_palavra_pedida(
     # Assert
     assert codigo == 0
     _conferir(preparada / "simi" / "manifesto_simi.json", "simi",
-              {"palavra": forma})
+              {"palavra": forma}, avisos=(AVISO_SEM_R,))
 
 
 def test_lda_grava_o_manifesto(
@@ -180,7 +185,7 @@ def test_lda_grava_o_manifesto(
 
     assert codigo == 0
     _conferir(preparada / "lda" / "manifesto_lda.json", "lda",
-              {"k": 2, "level": "uce", "seed": 0})
+              {"k": 2, "level": "uce", "seed": 0}, avisos=(AVISO_SEM_R,))
 
 
 def test_labbe_grava_o_manifesto(
@@ -189,7 +194,8 @@ def test_labbe_grava_o_manifesto(
     codigo = _rodar(run_labbe, monkeypatch, "--prepared", str(preparada))
 
     assert codigo == 0
-    _conferir(preparada / "labbe" / "manifesto_labbe.json", "labbe", {"by": None})
+    _conferir(preparada / "labbe" / "manifesto_labbe.json", "labbe", {"by": None},
+              avisos=("menor grupo passe de 1000 palavras",))
 
 
 def test_emotions_grava_o_manifesto(
@@ -208,20 +214,22 @@ def test_emotions_grava_o_manifesto(
 
 
 @pytest.mark.parametrize(
-    ("argumentos", "variante"),
+    ("argumentos", "variante", "avisos"),
     [
-        (["--what", "wordcloud"], "wordcloud"),
-        (["--what", "ngrams", "--n", "2"], "ngrams_n2"),
-        (["--what", "ngrams", "--n", "3"], "ngrams_n3"),
-        (["--what", "heatmap"], "heatmap"),
-        (["--what", "yake", "--n", "3"], "yake_n3"),
+        (["--what", "wordcloud"], "wordcloud", ()),
+        (["--what", "ngrams", "--n", "2"], "ngrams_n2",
+         ("bigramas distintos",)),
+        (["--what", "ngrams", "--n", "3"], "ngrams_n3",
+         ("trigramas distintos",)),
+        (["--what", "heatmap"], "heatmap", ()),
+        (["--what", "yake", "--n", "3"], "yake_n3", ()),
         (["--what", "wordtree", "--query", "fome", "--direction", "left"],
-         "wordtree_fome_left"),
+         "wordtree_fome_left", ("trechos do corpus",)),
     ],
 )
 def test_extras_grava_um_manifesto_por_subcomando_sem_sobrescrever(
     preparada: Path, monkeypatch: pytest.MonkeyPatch,
-    argumentos: list[str], variante: str,
+    argumentos: list[str], variante: str, avisos: tuple[str, ...],
 ) -> None:
     # Act
     codigo = _rodar(run_extras, monkeypatch, "--prepared", str(preparada), *argumentos)
@@ -229,7 +237,7 @@ def test_extras_grava_um_manifesto_por_subcomando_sem_sobrescrever(
     # Assert
     assert codigo == 0
     _conferir(preparada / "extras" / f"manifesto_extras_{variante}.json", "extras",
-              {"what": argumentos[1]})
+              {"what": argumentos[1]}, avisos)
 
 
 def test_extras_com_duas_chamadas_deixa_os_dois_manifestos(
@@ -268,7 +276,7 @@ def test_kwic_grava_um_manifesto_por_termo(
     # Assert
     dados = _conferir(
         preparada / "kwic" / "manifesto_kwic_comida_lemma.json", "kwic",
-        {"query": "comida", "mode": "lemma", "window": 6},
+        {"query": "comida", "mode": "lemma", "window": 6}, (AVISO_DO_KWIC,),
     )
     assert dados["parametros"]["max"] == 40
     assert (preparada / "kwic" / "manifesto_kwic_dor_de_cabeça_lemma.json").is_file()
@@ -395,7 +403,7 @@ def test_sentiment_grava_o_manifesto_com_o_lexico_extra(
     assert codigo == 0
     dados = _conferir(
         preparada / "sentiment" / "manifesto_sentiment.json", "sentiment",
-        {"level": "uci"},
+        {"level": "uci"}, ("2 de 2 entradas do --lexicon",),
     )
     assert dados["configuracao"]["lexicon"] == {
         "nome": "meu_lexico.csv", "tamanho": lexico.stat().st_size,
@@ -438,7 +446,8 @@ def test_etapa_com_lexique_trocado_avisa_no_console_e_no_manifesto(
     dados = _ler(preparada / "kwic" / "manifesto_kwic_comida_lemma.json")
     assert codigo == 0
     assert (preparada / "kwic" / "kwic_comida_lemma.csv").is_file()
-    assert len(dados["avisos"]) == 1
+    assert len(dados["avisos"]) == 2
+    assert AVISO_DO_KWIC in dados["avisos"][1]
     assert f">>> AVISO: {dados['avisos'][0]}" in saida
     assert "difere" in dados["avisos"][0]
     assert dados["dicionario"]["lexique"]["sha256_normalizado"] == novo
@@ -502,7 +511,8 @@ def test_etapa_em_pasta_preparada_antiga_avisa_do_manifesto_ausente(
     # Assert
     avisos = _ler(preparada / "kwic" / "manifesto_kwic_comida_lemma.json")["avisos"]
     assert codigo == 0
-    assert len(avisos) == 1
+    assert len(avisos) == 2
+    assert AVISO_DO_KWIC in avisos[1]
     assert manifesto.NOME_MANIFESTO_PREPARACAO in avisos[0]
     assert ">>> AVISO:" in capsys.readouterr().out
 

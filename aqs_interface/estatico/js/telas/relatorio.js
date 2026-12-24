@@ -1,0 +1,29 @@
+import { enderecoDoArquivo } from "../api.js";
+import { h, trocar } from "../dom.js";
+import { estado } from "../estado.js";
+import { data } from "../formato.js";
+import { linkDaPagina, moldeDaAnalise } from "../partes/molde.js";
+import { topoDaTela } from "../partes/topo.js";
+
+export const titulo = "Relatório";
+
+/** O relatório da rodada num quadro que ocupa o resto da tela, com a data e as ações em cima. */
+export async function mostrar({ alvo, sinal }) {
+  const acoes = h("div", { class: "acoes" });
+  const topo = topoDaTela({ titulo, resumo: "Junta num arquivo só os resultados das análises desta rodada." });
+  topo.append(acoes);
+  const { elemento, pronto } = moldeDaAnalise("report", {
+    sinal, cabeca: { acoes, resumo: topo.querySelector(".resumo") }, corpo: quadro,
+    proprio: { soCorpo: true, acoes: abrirForaDoQuadro, resumir: (r) => `Feito ${data(r.rodada_em)}. Traz o que estava pronto nessa hora.` },
+  });
+  trocar(alvo, topo, elemento);
+  await pronto;
+}
+
+function quadro({ paginas, rodada_em: versao }) {
+  if (!paginas[0]) return h("p", null, "O arquivo do relatório não está na pasta da rodada. Refaça o relatório.");
+  return h("iframe", { class: "quadro-do-relatorio", title: "Relatório do estudo", sandbox: "allow-scripts",
+    src: enderecoDoArquivo(estado.estudo.id, estado.rodada.id, paginas[0].arquivo, { versao }) });
+}
+
+const abrirForaDoQuadro = ({ paginas, rodada_em: versao }) => paginas[0] && linkDaPagina(paginas[0], versao, "Abrir em outra aba");
