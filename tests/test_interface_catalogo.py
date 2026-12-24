@@ -177,6 +177,16 @@ def test_validar_opcoes_can_accept_partial() -> None:
     assert catalogo.validar_opcoes(COMANDOS["kwic"], {}, exigir=False) == {}
 
 
+def test_g2_only_with_pairs() -> None:
+    """O G2 de trios é recusado no pedido, e não depois de rodar."""
+    comando = catalogo.obter_comando("ngram_net")
+    for opcoes in ({"indice": "g2"}, {"indice": "g2", "n": 2}, {"n": 3}):
+        assert catalogo.validar_opcoes(comando, opcoes) == opcoes
+    with pytest.raises(DadosInvalidos) as erro:
+        catalogo.validar_opcoes(comando, {"indice": "g2", "n": 3})
+    assert erro.value.problemas[0]["opcao"] == "indice"
+
+
 def test_montar_argumentos_skips_defaults_and_protects_hyphen() -> None:
     """Só o que difere do padrão vai na linha, e o hífen não vira opção."""
     kwic = COMANDOS["kwic"]

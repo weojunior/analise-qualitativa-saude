@@ -59,6 +59,17 @@ MSG_CONGELADA = (
     "preparação."
 )
 
+#: Nome da cópia do ``rodada.json`` que estava danificado.
+CHAVE_DA_COPIA = "copia_do_danificado"
+MSG_FICHA_DANIFICADA = (
+    "O arquivo rodada.json está danificado. O nome, as notas, as opções e os nomes "
+    "das classes desta rodada não puderam ser lidos. Quando você mudar algo, uma "
+    "cópia dele fica em {pasta}."
+)
+MSG_FICHA_REFEITA = (
+    "O arquivo rodada.json estava danificado e foi refeito. O que havia nele está "
+    "em {copia}."
+)
 MSG_LISTA_PERDIDA = "A lista usada nesta rodada não está mais no lugar."
 MSG_LISTA_SEM_REGISTRO = (
     "Esta rodada não guarda o registro da lista. Não dá para conferir se ela mudou "
@@ -249,9 +260,30 @@ def gravar_ficha(rodada: Rodada, ficha: dict[str, Any]) -> None:
         ficha: conteúdo inteiro.
     """
     caminho = rodada.pasta / ARQUIVO_DA_RODADA
-    if ler_json(caminho) is None:
-        copiar_para_seguranca(caminho, rodada.pasta / PASTA_DE_COPIAS)
+    if not isinstance(ler_json(caminho), dict):
+        copia = copiar_para_seguranca(caminho, rodada.pasta / PASTA_DE_COPIAS)
+        if copia is not None:
+            ficha = {**ficha, CHAVE_DA_COPIA: copia.name}
     gravar_json(caminho, ficha)
+
+
+def descrever_ficha(rodada: Rodada) -> str | None:
+    """Diz que o ``rodada.json`` está ou esteve danificado.
+
+    Args:
+        rodada: rodada.
+
+    Returns:
+        A frase, com o lugar da cópia, ou None se nada se perdeu.
+    """
+    if rodada.do_terminal:
+        return None
+    copias = rodada.pasta / PASTA_DE_COPIAS
+    if not isinstance(ler_json(rodada.pasta / ARQUIVO_DA_RODADA), dict):
+        return MSG_FICHA_DANIFICADA.format(pasta=copias)
+    copia = rodada.ficha().get(CHAVE_DA_COPIA)
+    return (MSG_FICHA_REFEITA.format(copia=copias / copia)
+            if isinstance(copia, str) else None)
 
 
 def ler_nomes(rodada: Rodada) -> dict[str, Any]:

@@ -31,12 +31,18 @@ from .ambiente import procurar_pastas as procurar_no_computador
 from .arquivos import ler_json, resolver_arquivo
 from .busca import JANELA_PADRAO, MODO_PADRAO, Buscador
 from .configuracao import Configuracao
-from .erros import ErroInterface, NaoEncontrado, RequisicaoInvalida
+from .erros import (
+    ErroInterface,
+    MetodoRecusado,
+    NaoEncontrado,
+    RequisicaoInvalida,
+)
 from .estudos import Estudo
 from .execucao import Executor, ler_linhas, resumir
 from .rodadas import Rodada
 
 MAX_TAREFAS_NA_RODADA = 20
+MAX_DIGITOS = 15
 OBRIGATORIO = object()
 TIPOS_ESCRITOS = {str: "texto", int: "número inteiro", list: "lista",
                   dict: "objeto"}
@@ -77,6 +83,9 @@ class Pedido:
         if not isinstance(valor, tipo) or isinstance(valor, bool):
             raise RequisicaoInvalida(
                 f"O campo {campo!r} precisa ser {TIPOS_ESCRITOS[tipo]}.")
+        if isinstance(valor, str) and "\0" in valor:
+            raise RequisicaoInvalida(
+                f"O campo {campo!r} tem um caractere que não existe em nomes.")
         return valor
 
     def ler_numero(self, campo: str, padrao: int) -> int:
@@ -93,7 +102,7 @@ class Pedido:
             RequisicaoInvalida: se não é um inteiro a partir de zero.
         """
         texto = self.consulta.get(campo, [str(padrao)])[-1]
-        if not (texto.isascii() and texto.isdigit()):
+        if not (texto.isascii() and texto.isdigit()) or len(texto) > MAX_DIGITOS:
             raise RequisicaoInvalida(f"{campo!r} precisa ser um número inteiro.")
         return int(texto)
 
@@ -150,13 +159,16 @@ class Aplicacao:
 
         Raises:
             NaoEncontrado: se a rota não existe.
+            MetodoRecusado: se ela existe com outro método.
         """
+        existe = False
         for metodo_da_rota, modelo, funcao in ROTAS:
-            if metodo_da_rota != metodo:
-                continue
             partes = _casar(modelo, segmentos)
-            if partes is not None:
+            if partes is not None and metodo_da_rota == metodo:
                 return funcao(self, Pedido(partes, **dados))
+            existe = existe or partes is not None
+        if existe:
+            raise MetodoRecusado(f"Este endereço não aceita o pedido {metodo}.")
         raise NaoEncontrado("Este endereço não existe na interface.")
 
     # ----------------------------------------------------- programa e ambiente
@@ -458,6 +470,7 @@ class Aplicacao:
             **rodadas.descrever(rodada),
             "notas": ficha.get("notas", ""), "opcoes": ficha.get("opcoes") or {},
             **rodadas.ler_nomes(rodada),
+            "aviso_da_ficha": rodadas.descrever_ficha(rodada),
             "editavel": not rodada.do_terminal, "congelada": motivo is not None,
             "motivo_congelada": motivo,
             "listas": {lista: len(rodadas.ler_lista(rodada, lista).itens)

@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .arquivos import resolver_arquivo
 from .erros import AcessoNegado, ErroInterface, NaoEncontrado, RequisicaoInvalida
-from .rotas import Aplicacao, Arquivo
+from .rotas import MAX_DIGITOS, Aplicacao, Arquivo
 
 ENDERECO = "127.0.0.1"
 NOMES_DO_COMPUTADOR = (ENDERECO, "localhost")
@@ -32,6 +32,8 @@ MAX_CORPO = 5 * 1024 * 1024
 TEMPO_DA_CONEXAO = 60
 BYTES_DO_SEGREDO = 32
 TIPO_JSON = "application/json"
+METODO_RECUSADO = HTTPStatus.METHOD_NOT_ALLOWED
+ACEITOS = "GET, POST, PUT"
 #: De onde um pedido à API pode vir, quando o navegador informa.
 ORIGENS_DO_NAVEGADOR = frozenset({"same-origin", "none"})
 
@@ -68,6 +70,7 @@ MSG_SEM_SESSAO = (
     "A sessão terminou. Na janela do Terminal do AQS, aperte Enter para abrir a "
     "página de novo."
 )
+MSG_PEDIDO_ILEGIVEL = "A interface não entendeu este pedido."
 MSG_ORIGEM = "Este pedido veio de fora da interface e foi recusado."
 MSG_ERRO_DE_ARQUIVO = (
     "Não consegui ler ou gravar na pasta do estudo ({tipo}). Confira se ela existe, "
@@ -269,7 +272,7 @@ class Tratador(BaseHTTPRequestHandler):
         tamanho = self.headers.get("Content-Length") or ""
         if not (tamanho.isascii() and tamanho.isdigit()):
             raise RequisicaoInvalida("O pedido veio sem o tamanho.")
-        if int(tamanho) > MAX_CORPO:
+        if len(tamanho) > MAX_DIGITOS or int(tamanho) > MAX_CORPO:
             raise RequisicaoInvalida("O pedido é grande demais.")
         try:
             corpo = json.loads(self.rfile.read(int(tamanho)) or b"{}")
@@ -307,7 +310,8 @@ class Tratador(BaseHTTPRequestHandler):
     ) -> None:
         """Envia uma resposta inteira."""
         self._escrever_cabecalhos(status, len(dados), tipo, csp, extras or [])
-        self.wfile.write(dados)
+        if self.command != "HEAD":
+            self.wfile.write(dados)
 
     def _escrever_cabecalhos(
         self, status: int, tamanho: int, tipo: str, csp: str,
@@ -329,7 +333,19 @@ class Tratador(BaseHTTPRequestHandler):
         if getattr(self, "_respondido", False):
             # os cabeçalhos já saíram, então a conexão fecha pela metade
             return
-        self._enviar(status, _escrever_json(resposta), TIPO_JSON, CSP_DA_PAGINA)
+        extras = [("Allow", ACEITOS)] if status == METODO_RECUSADO else []
+        self._enviar(status, _escrever_json(resposta), TIPO_JSON, CSP_DA_PAGINA,
+                     extras)
+
+    def send_error(
+        self, code: int, message: str | None = None, explain: str | None = None,
+    ) -> None:
+        """Troca a página de erro em inglês da biblioteca."""
+        if code == HTTPStatus.NOT_IMPLEMENTED:
+            self._recusar(METODO_RECUSADO, {
+                "erro": f"A interface não aceita o pedido {self.command}."})
+        else:
+            self._recusar(code, {"erro": MSG_PEDIDO_ILEGIVEL})
 
     def parse_request(self) -> bool:
         """Zera a marca de resposta a cada pedido da mesma conexão."""

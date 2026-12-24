@@ -12,6 +12,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from labiialex_pipeline.ngramas_rede import INDICE_SO_DE_BIGRAMAS
+
 from .corpus import montar_problema
 from .erros import DadosInvalidos, NaoEncontrado, RequisicaoInvalida
 
@@ -45,6 +47,8 @@ TIPO_ESCOLHA = "escolha"
 TIPO_MARCADOR = "marcador"
 TIPO_ARQUIVO = "arquivo"
 MAX_TEXTO = 1000
+PAR = 2
+MSG_SO_PARES = "o G2 só vale para pares. Escolha 2 palavras por sequência."
 MSG_OPCOES = "Há opção com valor inválido. Corrija e rode de novo."
 
 Comando = dict[str, Any]
@@ -128,6 +132,9 @@ def validar_opcoes(
             validas[nome] = _converter(opcao, valor)
         except ValueError as erro:
             problemas.append(_problema(opcao, str(erro)))
+    if (validas.get("indice") == INDICE_SO_DE_BIGRAMAS
+            and validas.get("n", PAR) != PAR):
+        problemas.append(_problema(conhecidas["indice"], MSG_SO_PARES))
     if problemas:
         raise DadosInvalidos(MSG_OPCOES, problemas)
     return validas

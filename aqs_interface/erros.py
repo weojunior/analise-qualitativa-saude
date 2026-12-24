@@ -41,6 +41,12 @@ class NaoEncontrado(ErroInterface):
     status = 404
 
 
+class MetodoRecusado(ErroInterface):
+    """Endereço que existe e não aceita este tipo de pedido."""
+
+    status = 405
+
+
 class Conflito(ErroInterface):
     """Pedido válido que o estado atual do estudo não permite."""
 

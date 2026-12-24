@@ -167,6 +167,38 @@ def test_writing_needs_json(cliente: Cliente) -> None:
                          Content_Length=str(MAX_CORPO + 1))[0] == 400
 
 
+def test_absurd_values_are_bad_requests(
+    cliente: Cliente, estudo: dict[str, Any],
+) -> None:
+    """Byte nulo e número de cinco mil dígitos dão 400, e não erro interno."""
+    enorme = "9" * 5000
+    for caminho, corpo in (
+            ("estudos/abrir", {"caminho": "/tmp/a\0b"}),
+            ("estudos/criar", {"nome": "x", "pasta": "/tmp\0"}),
+            (f"{_rota(estudo)}/revelar", {"arquivo": "a\0"})):
+        status, resposta = cliente.api("POST", caminho, corpo)
+        assert status == 400 and "caractere" in resposta["erro"]
+    assert cliente.api("PUT", "ambiente", {"dicionarios": "/a\0"})[0] == 400
+    assert cliente.api("GET", f"tarefas/x?desde={enorme}")[0] == 400
+    assert cliente.api("GET", (
+        f"{_rota(estudo)}/tabela?arquivo=forms.csv&inicio={enorme}"))[0] == 400
+    status, _, dados = cliente.pedir(
+        "POST", "/api/estudos/exemplo", b"{}", Content_Length=enorme)
+    assert status == 400 and "grande" in json.loads(dados)["erro"]
+    tabela = {"colunas": ["file", "sexo"], "linhas": [["A1.txt", "F\0"]]}
+    assert cliente.api("PUT", f"estudos/{estudo['id']}/metadata", tabela)[0] == 422
+
+
+@pytest.mark.parametrize("metodo", ["DELETE", "HEAD", "OPTIONS", "PATCH", "TRACE",
+                                    "XYZ", "PUT"])
+def test_method_not_accepted(cliente: Cliente, metodo: str) -> None:
+    """Método estranho, ou de outra rota, dá 405 em português."""
+    status, cabecalhos, dados = cliente.pedir(metodo, "/api/estado")
+    assert status == 405 and "GET" in cabecalhos["Allow"]
+    if metodo != "HEAD":
+        assert "não aceita" in json.loads(dados)["erro"]
+
+
 def test_listens_only_on_this_computer(servidor: Servidor) -> None:
     """O endereço é o local."""
     assert servidor.server_address[0] == "127.0.0.1"

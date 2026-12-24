@@ -43,6 +43,16 @@ def test_abrir_without_study_file_lists_corpus_candidates(pasta: Path) -> None:
     assert not (pasta / "aqs_estudo.json").exists()
 
 
+def test_terminal_output_is_not_a_corpus(tmp_path: Path) -> None:
+    """Pasta com prepared.json é resultado, mesmo cheia de CSV e TXT."""
+    for pasta, nome in (("corpus", "a.txt"), ("run_1", "forms.csv"),
+                        ("run_1", "prepared.json")):
+        (tmp_path / pasta).mkdir(exist_ok=True)
+        (tmp_path / pasta / nome).write_text("x", encoding="utf-8")
+    assert [c["corpus"] for c in estudos.listar_candidatas(tmp_path)] == ["corpus"]
+    assert estudos.contar_documentos(tmp_path / "run_1") == 0
+
+
 def test_abrir_with_corpus_writes_study_file(pasta: Path) -> None:
     """Escolhida a pasta do corpus, o estudo abre e abre de novo sozinho."""
     # Act

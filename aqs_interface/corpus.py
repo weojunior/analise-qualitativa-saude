@@ -39,6 +39,7 @@ SEPARADORES = (",", ";")
 COLUNAS_RESERVADAS = frozenset({
     "uce_id", "uci_id", "n_tokens", "n_active", "classe_py", "classe_r",
 })
+PROIBIDOS_NA_CELULA = ("\n", "\r", "\0")
 #: A linha 1 do arquivo é o cabeçalho.
 PRIMEIRA_LINHA = 2
 
@@ -288,9 +289,10 @@ def _conferir_tabela(
                 f"A linha tem {len(linha)} células e a tabela tem {len(colunas)} "
                 "colunas.", linha=numero))
             continue
-        if any("\n" in c or "\r" in c for c in (*linha, *colunas)):
+        if any(p in c for c in (*linha, *colunas) for p in PROIBIDOS_NA_CELULA):
             problemas.append(montar_problema(
-                "Há quebra de linha dentro de uma célula. Escreva numa linha só.",
+                "Há quebra de linha ou caractere invisível dentro de uma célula. "
+                "Escreva de novo, numa linha só.",
                 linha=numero))
         if posicao is None:
             continue

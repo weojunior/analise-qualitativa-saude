@@ -264,7 +264,7 @@ def _normalizar(lista: str, itens: Any) -> list[Item]:
 def _conferir_item(lista: str, item: Item) -> list[str]:
     """Diz o que há de errado num item, sem olhar os outros."""
     valores = identificar_item(lista, item)
-    if any(c in v for v in valores for c in "\n\r\t"):
+    if any(c in v for v in valores for c in "\n\r\t\0"):
         return ["Há quebra de linha ou tabulação no texto. Escreva numa linha só."]
     if any(v.startswith(COMENTARIO) for v in valores):
         return ["O sinal # no começo marca comentário. Tire o sinal."]

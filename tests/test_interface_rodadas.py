@@ -222,6 +222,20 @@ def test_atualizar_with_broken_file_keeps_copy(estudo: Estudo) -> None:
     assert rodada.ficha()["notas"] == "x"
 
 
+def test_broken_file_is_announced_with_the_copy(estudo: Estudo) -> None:
+    """A rodada diz que perdeu nome e notas, e onde ficou o que havia."""
+    rodada = rodadas.criar(estudo, "Um")
+    assert rodadas.descrever_ficha(rodada) is None
+    (rodada.pasta / "rodada.json").write_text('{"nome": "Um", "no', encoding="utf-8")
+    antes = rodadas.descrever_ficha(rodada)
+    assert antes and "danificado" in antes and "copias" in antes
+    rodadas.atualizar(rodada, {"nome": "Outro"})
+    depois = rodadas.descrever_ficha(rodada)
+    copia, = (rodada.pasta / "copias").glob("rodada-*.json")
+    assert depois and copia.name in depois
+    assert '"no' in copia.read_text(encoding="utf-8")
+
+
 def test_class_names_belong_to_one_chd(estudo: Estudo) -> None:
     """Nome dado a uma CHD não passa sozinho para a CHD seguinte."""
     # Arrange
