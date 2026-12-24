@@ -15,6 +15,7 @@ from labiialex_pipeline.saida_etapa import (
     avisar,
     aviso_de_apagados,
     ler_tabela_do_r,
+    motivo_sem_r,
     texto_json,
 )
 
@@ -161,3 +162,13 @@ def test_ler_tabela_do_r_refuses_the_table_of_a_failed_run(tmp_path: Path) -> No
 
     # Assert
     assert tabela is None
+
+
+@pytest.mark.parametrize(("codigo", "motivo"), [
+    (127, "O R não foi encontrado neste computador. Instale o R ou siga sem a "
+          "conferência."),
+    (1, "O R falhou (código 1 do Rscript)."),
+    (0, "O R terminou, mas não gravou a tabela esperada."),
+])
+def test_motivo_sem_r_says_what_happened(codigo: int, motivo: str) -> None:
+    assert motivo_sem_r(_processo(codigo)) == motivo

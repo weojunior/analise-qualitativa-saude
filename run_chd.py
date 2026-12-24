@@ -362,7 +362,7 @@ def run_r_reference(
     if r_frame is None:
         out_csv.unlink(missing_ok=True)
         print(f">>> AVISO: a conferência com o CHD.R ficou de fora, seguindo só com "
-              f"Python: {motivo_sem_r(proc)}. Log: {log}")
+              f"Python. {motivo_sem_r(proc)} Log: {log}")
         if proc.stderr.strip():
             print(proc.stderr.strip()[:500])
         return None

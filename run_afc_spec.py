@@ -537,7 +537,7 @@ def _rodar_referencia(
         return r_table, None
     r_out.unlink(missing_ok=True)
     reason = motivo_sem_r(proc)
-    avisar(avisos, f"a conferência {analysis} com o R ficou de fora: {reason}.")
+    avisar(avisos, f"a conferência {analysis} com o R ficou de fora. {reason}")
     return None, reason
 
 

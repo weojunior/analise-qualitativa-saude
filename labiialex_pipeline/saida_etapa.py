@@ -23,6 +23,7 @@ from typing import Any
 import pandas as pd
 
 from .errors import SaidaError
+from .rscript import RC_NOT_FOUND
 from .saida_r import r_gravou_dados
 
 MSG_NAO_APAGOU = "não deu para apagar {caminho}, de uma rodada anterior: {erro}"
@@ -121,10 +122,13 @@ def ler_tabela_do_r(
 
 
 def motivo_sem_r(proc: subprocess.CompletedProcess[str]) -> str:
-    """Diz por que a tabela do R não foi usada."""
+    """Diz, em frase completa, por que a tabela do R não foi usada."""
+    if proc.returncode == RC_NOT_FOUND:
+        return ("O R não foi encontrado neste computador. Instale o R ou siga sem a "
+                "conferência.")
     if proc.returncode != 0:
-        return f"o R não rodou ou falhou (código {proc.returncode} do Rscript)"
-    return "o R terminou, mas não gravou a tabela esperada"
+        return f"O R falhou (código {proc.returncode} do Rscript)."
+    return "O R terminou, mas não gravou a tabela esperada."
 
 
 def texto_json(dados: Any) -> str:

@@ -72,7 +72,10 @@ def test_run_r_reference_without_rscript_returns_none(
 
     # Assert
     assert r_map is None
-    assert "seguindo só com Python" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "seguindo só com Python" in out
+    assert ("O R não foi encontrado neste computador. Instale o R ou siga sem a "
+            "conferência.") in out
 
 
 def test_main_with_single_class_writes_characteristic_terms_header(

@@ -1314,9 +1314,9 @@ def test_main_without_the_r_does_not_read_the_previous_r_output(
     spec, afc_var = cmp["specificities"]["tema"], cmp["afc_por_variavel"]["tema"]
     assert code == 0
     assert not list(out_dir.glob("*_r.csv"))
-    assert spec["pearson_py_vs_r"] is None and spec["motivo"].startswith("o R ")
+    assert spec["pearson_py_vs_r"] is None and spec["motivo"].startswith("O R ")
     assert "inertia_pct_r" not in afc_var
-    assert afc_var["sem_conferencia_r"].startswith("o R ")
+    assert afc_var["sem_conferencia_r"].startswith("O R ")
     assert "correlação Py x R" not in out
     assert ">>> AVISO: a conferência das especificidades de tema com o R" in out
     assert ">>> AVISO: a conferência da AFC por variável de tema com o R" in out
