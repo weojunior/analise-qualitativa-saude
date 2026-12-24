@@ -141,7 +141,7 @@ function contarPreparo(opcoes) {
   return `${mudou || ""}A preparação usa ${usadas.length ? enumerar(usadas) : "as opções padrão"}.`;
 }
 
-/** "tamanho do segmento 30", na ordem do catálogo, só o que difere do padrão. */
+/** "tamanho do trecho 30", na ordem do catálogo, só o que difere do padrão. */
 function descrever(opcoes = {}) {
   return acharComando(COMPLETA).opcoes
     .filter((o) => o.nome in opcoes && opcoes[o.nome] !== o.padrao && opcoes[o.nome] !== null)

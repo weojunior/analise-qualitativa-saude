@@ -7,7 +7,7 @@ const PASSO = 100;
 const COLUNAS = [["forma", "forma"], ["vezes", "vezes"], ["trechos", "trechos (UCE)"]];
 
 /**
- * Tabela das formas da última preparação, com Tirar, Unir a e Ver.
+ * Tabela das formas da última preparação, com Tirar, Unir a e Ver no texto.
  * `razaoDaTrava()`: por que não dá para mudar agora, ou "". `aoFalhar(erro)`: mostra
  * o erro na tela, porque a linha é redesenhada antes de a resposta chegar.
  */
@@ -103,7 +103,7 @@ export function tabelaDeFormas({ listas, razaoDaTrava, aoFalhar }) {
       saiu ? botao("Voltar", { ...daMudanca, aoFalhar, aoClicar: () => trocarForma(f.forma) }) : [
         botao("Tirar", { ...daMudanca, aoFalhar, aoClicar: () => trocarForma(f.forma) }),
         botao("Unir a", { ...daMudanca, aoClicar: () => abrirUniao(f.forma) })],
-      botao("Ver", { ...daLinha, "aria-label": `Ver ${f.forma} no texto`, aoClicar: () => { verOcorrencias(f.forma, { abridor: acharLinha(f.forma) }); } }))));
+      botao("Ver no texto", { ...daLinha, "aria-label": `Ver no texto, ${f.forma}`, aoClicar: () => { verOcorrencias(f.forma, { abridor: acharLinha(f.forma) }); } }))));
     return linha;
   }
 

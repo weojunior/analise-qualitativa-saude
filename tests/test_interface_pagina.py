@@ -263,3 +263,9 @@ def test_calibrar_mostra_um_botao_de_preparar_por_vez() -> None:
         r"\.acoes:not\(\[hidden\]\)\) > \.acoes \{ display: none; \}", css)
     estreita = css.split("@media (max-width: 720px) {")[1].split("\n}")[0]
     assert ".bandeja > .acoes { display: none; }" in estreita
+
+
+@pytest.mark.parametrize("modulo", MODULOS, ids=_nome)
+def test_botao_usa_o_vocabulario_da_casa(modulo: Path) -> None:
+    texto = modulo.read_text(encoding="utf-8")
+    assert not re.search(r'botao\("(?:Desistir|Ver)"', texto)

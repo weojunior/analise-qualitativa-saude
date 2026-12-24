@@ -152,7 +152,7 @@ function montarLateral() {
     campo.addEventListener("keydown", (evento) => { if (evento.key === "Enter") confirmar.click(); });
     trocar(nova, h("div", { class: "campo" }, h("label", { for: id }, "Nome da rodada nova"), campo,
       rodada && h("p", { class: "ajuda" }, `Copia as listas e as opções de ${nomeDaRodada(rodada)}.`)),
-    h("div", { class: "acoes" }, confirmar, botao("Desistir", { tipo: "discreto pequeno", aoClicar: () => { fecharNova(); seletor.focus(); } })));
+    h("div", { class: "acoes" }, confirmar, botao("Cancelar", { tipo: "discreto pequeno", aoClicar: () => { fecharNova(); seletor.focus(); } })));
     nova.hidden = false;
     campo.focus();
     campo.select();
