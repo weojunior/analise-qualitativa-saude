@@ -1879,3 +1879,28 @@ def test_plot_plane_writes_the_dollar_sign_as_text(
     name = next(t for t in ax.texts if "1.000" in t.get_text())
     assert not name.get_parse_math()
     assert not ax.title.get_parse_math()
+
+
+def test_plot_plane_draws_the_forms_of_highest_contribution_in_the_csv(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 As palavras do plano são as de maior ctr1 + ctr2 da tabela gravada."""
+    # Arrange: 60 formas de contribuições diferentes, em três classes
+    rng = np.random.default_rng(7)
+    forms = [f"palavra{i:02d}" for i in range(60)]
+    classes = np.repeat([1, 2, 3], 40)
+    rates = rng.uniform(0.02, 0.9, size=(3, len(forms)))
+    dtm = (rng.random((len(classes), len(forms))) < rates[classes - 1]).astype(np.int8)
+    figures: list = []
+    monkeypatch.setattr(run_afc_spec.plt, "close", figures.append)
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+
+    # Act
+    run_afc_spec.do_afc(dtm, forms, classes, 3, tmp_path)
+
+    # Assert
+    table = pd.read_csv(tmp_path / "afc_coords_forms.csv", sep=";", index_col=0)
+    contribution = (table["ctr1"] + table["ctr2"]).sort_values(ascending=False)
+    drawn = {t.get_text() for t in figures[0].axes[0].texts} & set(forms)
+    assert 0 < len(drawn) < len(forms)
+    assert drawn == set(contribution.index[:len(drawn)])
