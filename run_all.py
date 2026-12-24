@@ -13,7 +13,11 @@ Depois executa, em sequência: preparação, CHD, AFC + especificidades,
 similitude, LDA, emoções, complementares (nuvem, n-gramas, heatmap, YAKE), KWIC
 (opcional) e o relatório HTML consolidado. Cada etapa que falhar é registrada e
 o fluxo continua. Termina com código 1 se a checagem parar o estudo ou se
-alguma etapa falhar, para que quem chama o script perceba.
+alguma etapa falhar, para que quem chama o script perceba. O Ctrl+C encerra a
+etapa em curso, grava o manifesto.json com o que rodou e termina com código 130.
+
+Na pasta que já tem uma rodada, o report.html antigo só é apagado depois que a
+preparação nova termina bem. Se ela falha, nada é apagado.
 
 Cada etapa grava o manifesto_<etapa>.json na pasta da sua saída, e o run_all
 grava o manifesto.json na raiz da saída, com a lista das etapas e o manifesto de
@@ -39,6 +43,7 @@ from __future__ import annotations
 import argparse
 import platform
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -101,10 +106,31 @@ MANIFESTO_DO_PASSO: dict[str, tuple[str, str | None]] = {
     "extras_yake": ("extras", "yake_n3"),
 }
 PREFIXO_KWIC = "kwic_"
+NOME_RELATORIO = "report.html"
+#: Código de saída do Ctrl+C, o mesmo do shell (128 mais o número do sinal).
+CODIGO_INTERROMPIDO = 130
+#: Segundos de espera até a etapa interrompida terminar sozinha e, depois do
+#: sinal do run_all, até ela ser encerrada à força.
+ESPERA_DA_ETAPA_S = 1
+ESPERA_DO_SINAL_S = 5
 MSG_SAIDA_NAO_E_PASTA = (
     "--out não pode ser usado como pasta de saída: {out} ({motivo}). Dê o caminho "
     "de uma pasta."
 )
+MSG_RELATORIO_APAGADO = (
+    f">>> AVISO: o {NOME_RELATORIO} da rodada anterior foi apagado. O novo sai no "
+    "fim desta rodada."
+)
+MSG_RODADA_ANTERIOR = (
+    "A pasta {out} ainda tem os resultados da rodada anterior. Nada foi apagado."
+)
+MSG_ARQUIVOS_REGRAVADOS = (
+    ">>> AVISO: a preparação já tinha regravado {arquivos}. Esses arquivos não são "
+    "da rodada anterior. Rode o estudo de novo antes de usar a pasta."
+)
+MSG_INTERROMPIDO = "\nInterrompido na etapa {etapa}. As etapas seguintes não rodaram."
+MSG_INTERROMPIDO_ANTES = "\nInterrompido antes da primeira etapa."
+MSG_INTERROMPIDO_NO_FIM = "\nInterrompido. O manifesto da rodada pode faltar."
 MSG_MANIFESTO_FALHOU = "  [FALHOU] manifesto da rodada: {erro}"
 MSG_NO_R = (
     "  Aviso: sem o R, o ca ou o textometry, a paridade não foi conferida. O "
@@ -131,24 +157,66 @@ def nome_do_log(passo: str) -> str:
 
 
 def run_step(name: str, script: str, script_args: list[str], log_dir: Path) -> bool:
+    """Roda um script do pipeline, grava o log e mostra as linhas principais.
+
+    Args:
+        name: nome do passo.
+        script: arquivo do script, na pasta do run_all.
+        script_args: argumentos da linha de comando.
+        log_dir: pasta dos logs.
+
+    Returns:
+        True se o script terminou com código 0.
+
+    Raises:
+        KeyboardInterrupt: no Ctrl+C, depois de encerrar o processo do passo.
+    """
     print(f"\n=== {name} ===", flush=True)
     log = log_dir / f"{nome_do_log(name)}.log"
-    proc = subprocess.run([PY, str(HERE / script), *script_args],
-                          capture_output=True, text=True, encoding="utf-8")
-    log.write_text((proc.stdout or "") + "\n--- stderr ---\n" + (proc.stderr or ""),
+    proc = subprocess.Popen([PY, str(HERE / script), *script_args],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8")
+    try:
+        stdout, stderr = proc.communicate()
+    except KeyboardInterrupt:
+        _encerrar(proc)
+        raise
+    log.write_text((stdout or "") + "\n--- stderr ---\n" + (stderr or ""),
                    encoding="utf-8")
     # mostra as linhas-chave do passo
-    for line in (proc.stdout or "").splitlines():
+    for line in (stdout or "").splitlines():
         if any(t in line for t in (">>>", "classes:", "OK", "->", "Inércia", "Estabilidade",
                                    "correlação", "Comunidades", "Tópico", "Emoções médias")):
             print("  " + line)
     if proc.returncode != 0:
         print(f"  [FALHOU] ver {log}")
-        if proc.stderr.strip():
-            print("  " + proc.stderr.strip().splitlines()[-1][:200])
+        if stderr.strip():
+            print("  " + stderr.strip().splitlines()[-1][:200])
         return False
     print(f"  [ok] log: {log.name}")
     return True
+
+
+def _encerrar(proc: subprocess.Popen[str]) -> None:
+    """Encerra o processo de uma etapa interrompida.
+
+    No terminal, a etapa e o R que ela chama recebem o Ctrl+C junto com o
+    run_all. Quando o sinal chega só ao run_all, ele o repassa. O processo que
+    não termina a tempo é encerrado à força.
+
+    Args:
+        proc: processo da etapa.
+    """
+    try:
+        proc.communicate(timeout=ESPERA_DA_ETAPA_S)
+        return
+    except (subprocess.TimeoutExpired, KeyboardInterrupt):
+        proc.send_signal(signal.SIGINT)
+    try:
+        proc.communicate(timeout=ESPERA_DO_SINAL_S)
+    except (subprocess.TimeoutExpired, KeyboardInterrupt):
+        proc.kill()
+        proc.wait()
 
 
 def manifesto_da_etapa(passo: str) -> tuple[str, str | None] | None:
@@ -169,7 +237,7 @@ def manifesto_da_etapa(passo: str) -> tuple[str, str | None] | None:
 
 def gravar_manifesto_da_rodada(
     args: argparse.Namespace, out: Path, results: dict[str, bool],
-    record: dict[str, Any],
+    record: dict[str, Any], *, avisar: bool = True,
 ) -> bool:
     """Grava o ``manifesto.json`` da raiz da saída e conta o resultado.
 
@@ -178,21 +246,26 @@ def gravar_manifesto_da_rodada(
         out: pasta de saída.
         results: resultado de cada passo, na ordem em que rodaram.
         record: registro da checagem do ambiente.
+        avisar: se mostra no console o caminho ou a falha. A gravação de antes
+            do relatório é repetida no fim da rodada e não mostra nada.
 
     Returns:
-        True se gravou. Se não deu, escreve a mensagem e devolve False.
+        True se gravou. Se não deu, devolve False.
     """
     etapas = []
     for passo, ok in results.items():
-        destino = manifesto_da_etapa(passo)
+        # o manifesto na pasta de um passo que falhou é de outra rodada
+        destino = manifesto_da_etapa(passo) if ok else None
         caminho = manifesto.caminho_relativo_manifesto(*destino) if destino else None
         etapas.append({"etapa": passo, "ok": ok, "manifesto": caminho})
     try:
         gravado = manifesto.registrar_rodada(args, out, etapas, registro=record)
     except ManifestoError as exc:
-        print(MSG_MANIFESTO_FALHOU.format(erro=exc))
+        if avisar:
+            print(MSG_MANIFESTO_FALHOU.format(erro=exc))
         return False
-    print(f"Manifesto: {gravado}")
+    if avisar:
+        print(f"Manifesto: {gravado}")
     return True
 
 
@@ -435,7 +508,53 @@ def preparar_saida(args: argparse.Namespace, record: dict[str, Any]) -> Path:
     return logs
 
 
+def _arquivos_da_raiz(out: Path) -> dict[str, tuple[int, int]]:
+    """Data e tamanho dos arquivos da raiz da saída, que a preparação grava."""
+    return {p.name: (p.stat().st_mtime_ns, p.stat().st_size)
+            for p in out.iterdir() if p.is_file()}
+
+
+def _encerrar_sem_preparacao(
+    args: argparse.Namespace, results: dict[str, bool], record: dict[str, Any],
+    anteriores: dict[str, tuple[int, int]],
+) -> None:
+    """Conta como ficou a pasta quando a preparação falha ou é interrompida.
+
+    Na pasta que já tinha uma preparação, nada é apagado, e o manifesto da
+    rodada anterior fica, porque os resultados que estão lá são dela.
+
+    Args:
+        args: argumentos do run_all.
+        results: resultado de cada passo.
+        record: registro da checagem do ambiente.
+        anteriores: ``_arquivos_da_raiz`` de antes da preparação.
+    """
+    out = Path(args.out)
+    if manifesto.NOME_PREPARED not in anteriores:
+        gravar_manifesto_da_rodada(args, out, results, record)
+        return
+    print(MSG_RODADA_ANTERIOR.format(out=out))
+    regravados = sorted(nome for nome, estado in _arquivos_da_raiz(out).items()
+                        if anteriores.get(nome) != estado)
+    if regravados:
+        print(MSG_ARQUIVOS_REGRAVADOS.format(arquivos=", ".join(regravados)))
+
+
+def _apagar_relatorio_anterior(out: Path) -> None:
+    """Apaga o report.html que ficou de outra rodada, com um aviso."""
+    antigo = out / NOME_RELATORIO
+    if antigo.is_file():
+        antigo.unlink()
+        print(MSG_RELATORIO_APAGADO)
+
+
 def main() -> int:
+    """Roda o estudo inteiro.
+
+    Returns:
+        0 com todas as etapas certas, 1 se a checagem parou o estudo ou se uma
+        etapa falhou, 2 com "ERRO: ..." na entrada inválida e 130 no Ctrl+C.
+    """
     args = criar_parser().parse_args()
     try:
         # antes da checagem e da pasta de saída (RN-45)
@@ -451,22 +570,58 @@ def main() -> int:
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
+    except KeyboardInterrupt:
+        print(MSG_INTERROMPIDO_ANTES)
+        return CODIGO_INTERROMPIDO
+    try:
+        return _rodar_passos(args, record, logs)
+    except KeyboardInterrupt:   # fora de uma etapa, ou o segundo Ctrl+C
+        print(MSG_INTERROMPIDO_NO_FIM)
+        return CODIGO_INTERROMPIDO
 
+
+def _rodar_passos(
+    args: argparse.Namespace, record: dict[str, Any], logs: Path,
+) -> int:
+    """Roda os passos do estudo e grava o manifesto da rodada.
+
+    Args:
+        args: argumentos do run_all.
+        record: registro da checagem do ambiente.
+        logs: pasta dos logs.
+
+    Returns:
+        O código de saída, como em ``main``.
+    """
     out = Path(args.out)
-
+    anteriores = _arquivos_da_raiz(out)
     results: dict[str, bool] = {}
     for name, script, script_args in passos_do_estudo(args, args.out):
         if name == PASSO_RELATORIO:
+            # o relatório lê daqui as etapas que falharam
+            gravar_manifesto_da_rodada(args, out, results, record, avisar=False)
             print(f"\n=== {PASSO_RELATORIO} ===")
-        results[name] = run_step(name, script, script_args, logs)
-        if name == PASSO_PREPARACAO and not results[name]:
-            print("\nPreparação falhou; abortando.")
-            gravar_manifesto_da_rodada(args, out, results, record)
-            return 1
+        try:
+            results[name] = run_step(name, script, script_args, logs)
+        except KeyboardInterrupt:
+            results[name] = False
+            print(MSG_INTERROMPIDO.format(etapa=name))
+            if name == PASSO_PREPARACAO:
+                _encerrar_sem_preparacao(args, results, record, anteriores)
+            else:
+                gravar_manifesto_da_rodada(args, out, results, record)
+            return CODIGO_INTERROMPIDO
+        if name == PASSO_PREPARACAO:
+            if not results[name]:
+                print("\nPreparação falhou; abortando.")
+                _encerrar_sem_preparacao(args, results, record, anteriores)
+                return 1
+            _apagar_relatorio_anterior(out)
 
     ok = sum(1 for v in results.values() if v)
     print(f"\nConcluído: {ok}/{len(results)} etapas com sucesso.")
-    print(f"Relatório: {out / 'report.html'}")
+    if results[PASSO_RELATORIO]:
+        print(f"Relatório: {out / NOME_RELATORIO}")
     manifesto_gravado = gravar_manifesto_da_rodada(args, out, results, record)
     falhas = [k for k, v in results.items() if not v]
     if falhas:
