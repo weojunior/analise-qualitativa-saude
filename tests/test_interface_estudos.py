@@ -5,6 +5,7 @@ from __future__ import annotations
 import unicodedata
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from aqs_interface import corpus, estudos
@@ -191,6 +192,31 @@ def test_gravar_metadata_is_read_back_by_the_pipeline(estudo: estudos.Estudo) ->
     copias = list((estudo.pasta / "copias").iterdir())
     assert "antigo" in copias[0].read_text(encoding="utf-8")
     assert not [p for p in estudo.corpus.iterdir() if p.name.startswith(".")]
+
+
+def test_values_read_as_missing_are_announced(estudo: estudos.Estudo) -> None:
+    """A tela avisa do texto que as análises leem como sem valor."""
+    avisos = corpus.gravar_metadata(estudo, ["file", "grupo", "fase"], [
+        ["a.txt", "NA", "nenhum"], ["b.txt", "null", "None"]])
+    mensagens = [a["mensagem"] for a in avisos]
+    assert [a["nivel"] for a in avisos] == ["aviso", "aviso"]
+    assert "'grupo'" in mensagens[0] and "NA, null" in mensagens[0]
+    assert "'fase'" in mensagens[1] and "None" in mensagens[1]
+    assert all("sem valor" in m for m in mensagens)
+    assert [p["mensagem"] for p in corpus.descrever(estudo.corpus)["problemas"]
+            ] == mensagens
+    assert not corpus.gravar_metadata(estudo, ["file", "grupo"], [
+        ["a.txt", ""], ["b.txt", "não se aplica"]])
+
+
+@pytest.mark.parametrize("texto", ["NA", "null", "nan", "N/A", "None", "na", "Nulo"])
+def test_the_announcement_follows_the_reader(tmp_path: Path, texto: str) -> None:
+    """A regra é a do leitor que o pipeline usa."""
+    caminho = tmp_path / "uce_meta.csv"
+    caminho.write_text(f"uce_id;v\na;{texto}\n", encoding="utf-8")
+    lido = pd.read_csv(caminho, sep=";", dtype=str)["v"]
+    assert corpus.achar_lidos_como_vazios([texto, "x", ""]) == (
+        [texto] if lido.isna()[0] else [])
 
 
 def test_gravar_metadata_reports_file_missing_from_corpus(

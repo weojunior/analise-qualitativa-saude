@@ -11,6 +11,7 @@ import csv
 import io
 import unicodedata
 from collections import defaultdict
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -46,6 +47,12 @@ PRIMEIRA_LINHA = 2
 MSG_METADATA_ILEGIVEL = (
     "O metadata.csv está danificado e não pode ser lido. Abra na planilha e salve "
     "de novo como CSV em UTF-8."
+)
+
+MSG_LIDO_COMO_VAZIO = (
+    "Na variável {coluna!r}, as análises leem {textos} como sem valor, e os trechos "
+    "desses documentos ficam fora das comparações. Se for um grupo, escreva por "
+    "extenso, como 'não se aplica'."
 )
 
 NIVEL_ERRO = "erro"
@@ -331,6 +338,45 @@ def _comparar_com_o_corpus(
         for p in documentos
         if p.suffix.lower() in SINGLE_DOC_SUFFIXES and _nfc(p.name) not in na_tabela
     ]
+    return problemas + _avisar_dos_vazios(colunas, linhas)
+
+
+def achar_lidos_como_vazios(valores: Iterable[str]) -> list[str]:
+    """Acha os textos que as análises leem como falta de valor.
+
+    Args:
+        valores: valores de uma variável.
+
+    Returns:
+        Os textos, sem repetir, em ordem alfabética. Célula vazia não entra.
+    """
+    textos = sorted({v.strip() for v in valores} - {""})
+    if not textos:
+        return []
+    # importado aqui porque atrasaria a abertura da interface
+    import pandas as pd
+
+    # lido como o pipeline lê o uce_meta.csv, para valer a mesma regra
+    entrada = io.StringIO()
+    csv.writer(entrada, delimiter=";").writerows([["v"], *([t] for t in textos)])
+    entrada.seek(0)
+    lidos = pd.read_csv(entrada, sep=";", dtype=str)["v"]
+    return [texto for texto, vazio in zip(textos, lidos.isna()) if vazio]
+
+
+def _avisar_dos_vazios(
+    colunas: list[str], linhas: list[list[str]],
+) -> list[dict[str, Any]]:
+    """Avisa, por variável, do texto que vai contar como sem valor."""
+    problemas = []
+    for i, coluna in enumerate(colunas):
+        if _e_coluna_do_arquivo(coluna):
+            continue
+        if textos := achar_lidos_como_vazios(
+                linha[i] for linha in linhas if len(linha) > i):
+            problemas.append(montar_problema(
+                MSG_LIDO_COMO_VAZIO.format(coluna=coluna, textos=", ".join(textos)),
+                NIVEL_AVISO))
     return problemas
 
 
