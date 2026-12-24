@@ -82,6 +82,7 @@ class Plano:
         processos: linha de comando de cada processo, em ordem.
         passos: passos mostrados na tela.
         arquivos: CSV principal, quando dá para saber antes de rodar.
+        copias: cópia das listas que a preparação vai ler.
     """
 
     comando: catalogo.Comando
@@ -89,6 +90,7 @@ class Plano:
     processos: list[list[str]]
     passos: list[dict[str, Any]]
     arquivos: list[str] = field(default_factory=list)
+    copias: dict[str, listas_da_rodada.Copia] = field(default_factory=dict)
 
 
 def montar(
@@ -123,11 +125,13 @@ def montar(
             [base + teste_classes.montar_argumentos(rodada, k) for k in valores],
             [_montar_passo(f"k{k}", f"{k} classes", None) for k in valores])
     argumentos = catalogo.montar_argumentos(comando, validas)
+    copias = {}
     if identificador in catalogo.QUE_PREPARAM:
+        if not rodada.do_terminal:
+            copias = listas_da_rodada.montar_copias(rodada)
         argumentos = [
             "--corpus", str(estudo.corpus), "--out", str(rodada.saida),
-            *([] if rodada.do_terminal
-              else listas_da_rodada.montar_argumentos(rodada)), *argumentos]
+            *listas_da_rodada.montar_argumentos(copias), *argumentos]
     else:
         argumentos = ["--prepared", str(rodada.saida), *argumentos]
     if identificador == catalogo.ANALISE_COMPLETA:
@@ -138,7 +142,7 @@ def montar(
     if identificador == catalogo.KWIC:
         nome = kwic_file_name(validas["query"], validas.get("mode", "lemma"))
         arquivos = [f"kwic/{nome}"]
-    return Plano(comando, validas, [base + argumentos], passos, arquivos)
+    return Plano(comando, validas, [base + argumentos], passos, arquivos, copias)
 
 
 def escrever_terminal(plano: Plano, ambiente: Ambiente) -> str:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shlex
 import textwrap
 import time
@@ -33,7 +35,13 @@ from aqs_interface.erros import (
 from aqs_interface.estudos import Estudo
 from aqs_interface.execucao import Executor
 from aqs_interface.rodadas import Rodada
-from test_interface_apoio import gravar, gravar_chd, gravar_preparo, montar_estudo
+from test_interface_apoio import (
+    gravar,
+    gravar_chd,
+    gravar_preparo,
+    montar_estudo,
+    preparar,
+)
 
 ESPERA = 20.0
 #: Cada script de mentira usa o apoio dos testes para gravar o que o real grava.
@@ -46,11 +54,12 @@ from test_interface_apoio import gravar, gravar_chd, gravar_preparo
 def opcao(nome, padrao=None):
     return sys.argv[sys.argv.index(nome) + 1] if nome in sys.argv else padrao
 agora = datetime.now().astimezone().isoformat()
+listas = dict((n, opcao("--" + n)) for n in ("stopwords", "synonyms", "expressions"))
 """
 SCRIPTS = {
     "run_prepare.py": """
         gravar_preparo(Path(opcao("--out")), Path(opcao("--corpus")), data=agora,
-                       formas=(("dor", 9, 4), ("novo", 2, 2)))
+                       formas=(("dor", 9, 4), ("novo", 2, 2)), **listas)
         print("  AVISO: poucos documentos.")
     """,
     "run_chd.py": """
@@ -77,7 +86,7 @@ SCRIPTS = {
         for nome in ("checagem do ambiente", "preparacao", "chd", "lda"):
             print(f"\\n=== {nome} ===", flush=True)
             if nome == "preparacao":
-                gravar_preparo(saida, Path(opcao("--corpus")), data=agora)
+                gravar_preparo(saida, Path(opcao("--corpus")), data=agora, **listas)
             if nome == "chd":
                 gravar_chd(saida, data=agora)
             if nome == "lda":
@@ -138,14 +147,8 @@ def estudo(tmp_path: Path) -> Estudo:
 def rodada(estudo: Estudo) -> Rodada:
     """Rodada já preparada."""
     nova = rodadas.criar(estudo, "Um")
-    _preparar(nova, estudo)
+    preparar(nova, estudo)
     return nova
-
-
-def _preparar(rodada: Rodada, estudo: Estudo) -> None:
-    gravar_preparo(rodada.saida, estudo.corpus)
-    listas_da_rodada.guardar_aplicadas(
-        rodada, listas_da_rodada.ler_conteudos(rodada))
 
 
 def _esperar(condicao: Callable[[], Any]) -> Any:
@@ -283,6 +286,44 @@ def test_prepare_keeps_before_and_applied_lists(
     assert rodada.ficha()["opcoes"]["run_all"] == {"min_freq": 2}
 
 
+def test_prepared_points_to_a_copy_that_never_changes(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Editar a lista, ou cancelar a preparação nova, não troca a usada."""
+    def ler_citada() -> Path:
+        info = json.loads((rodada.saida / "prepared.json").read_text())
+        return Path(info["preprocess"]["stopwords"])
+
+    # Arrange
+    listas_da_rodada.gravar(rodada, "stopwords", [{"palavra": "casa"}])
+    _terminar(executor, executor.enfileirar(estudo, rodada, "prepare", {}))
+    primeira = ler_citada()
+    usada = primeira.read_bytes()
+
+    # Act
+    listas_da_rodada.gravar(rodada, "stopwords", [{"palavra": "mesa"}])
+    executor.descrever_comando(estudo, rodada, "prepare", {})
+    assert ler_citada() == primeira and primeira.read_bytes() == usada
+    _terminar(executor, executor.enfileirar(estudo, rodada, "prepare", {}))
+
+    # Assert
+    assert ler_citada() != primeira and primeira.read_bytes() == usada
+    assert primeira.name == ler_citada().name == "stopwords.txt"
+    assert primeira.parent.parent == rodada.pasta / "listas" / ".aplicadas"
+    assert re.fullmatch(r"[0-9a-f]{12}", primeira.parent.name)
+
+
+def test_comando_equivalente_of_prepare_uses_an_existing_copy(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """A lista citada no comando existe antes de a tarefa rodar."""
+    listas_da_rodada.gravar(rodada, "stopwords", [{"palavra": "casa"}])
+    partes = shlex.split(executor.descrever_comando(
+        estudo, rodada, "prepare", {})["comando_terminal"])
+    copia = Path(partes[partes.index("--stopwords") + 1])
+    assert copia.is_file() and ".aplicadas" in copia.parts
+
+
 def test_run_all_follows_each_step(
     executor: Executor, estudo: Estudo, rodada: Rodada,
 ) -> None:
@@ -318,7 +359,7 @@ def test_analysis_needs_a_current_preparation(
     nova = rodadas.criar(estudo, "Nova")
     with pytest.raises(Conflito, match="Prepare o corpus"):
         executor.enfileirar(estudo, nova, "chd", {})
-    _preparar(nova, estudo)
+    preparar(nova, estudo)
     listas_da_rodada.gravar(nova, "stopwords", [{"palavra": "medo"}])
     with pytest.raises(Conflito, match="listas mudaram"):
         executor.enfileirar(estudo, nova, "chd", {})
@@ -354,7 +395,7 @@ def test_run_all_refuses_options_it_cannot_repeat(
     executor: Executor, estudo: Estudo, rodada: Rodada,
 ) -> None:
     """Preparação sem advérbios não é trocada em silêncio pela completa."""
-    gravar_preparo(rodada.saida, estudo.corpus, adverbs_active=False)
+    preparar(rodada, estudo, adverbs_active=False)
     with pytest.raises(Conflito, match="advérbios"):
         executor.enfileirar(estudo, rodada, "run_all", {})
 

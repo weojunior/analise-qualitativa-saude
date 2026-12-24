@@ -84,7 +84,7 @@ class Rodada:
 
     @property
     def aplicadas(self) -> Path:
-        """Pasta com a cópia das listas da última preparação."""
+        """Pasta com as cópias das listas usadas nas preparações."""
         return self.pasta / PASTA_DAS_LISTAS / PASTA_DAS_APLICADAS
 
     @property
@@ -295,6 +295,20 @@ def achar_lista(rodada: Rodada, lista: str) -> Path | None:
         raise NaoEncontrado(f"A lista {lista!r} não existe.")
     if not rodada.do_terminal:
         return rodada.pasta / PASTA_DAS_LISTAS / listas.ARQUIVOS[lista]
+    return achar_citada(rodada, lista)
+
+
+def achar_citada(rodada: Rodada, lista: str) -> Path | None:
+    """Arquivo que a última preparação usou para uma lista.
+
+    Args:
+        rodada: rodada.
+        lista: ``stopwords``, ``sinonimos`` ou ``expressoes``.
+
+    Returns:
+        O caminho escrito no ``prepared.json``, que pode não existir mais, ou
+        None se ela não usou a lista.
+    """
     citado = preparo.ler_caminho(
         ler_json(rodada.saida / preparo.PREPARADO),
         f"preprocess.{CHAVE_DA_LISTA[lista]}")

@@ -20,12 +20,12 @@ FORMATO_DA_COPIA = "%Y%m%d-%H%M%S-%f"
 PERMISSAO_PADRAO = 0o644
 
 
-def gravar_atomico(destino: Path, texto: str) -> Path:
-    """Grava o texto num temporário da mesma pasta e troca pelo destino.
+def gravar_atomico(destino: Path, conteudo: str | bytes) -> Path:
+    """Grava o conteúdo num temporário da mesma pasta e troca pelo destino.
 
     Args:
         destino: arquivo a gravar. A pasta é criada se faltar.
-        texto: conteúdo completo.
+        conteudo: texto ou bytes, completo.
 
     Returns:
         O destino.
@@ -34,11 +34,12 @@ def gravar_atomico(destino: Path, texto: str) -> Path:
         OSError: se a gravação ou a troca falha. O arquivo antigo fica inteiro.
     """
     destino.parent.mkdir(parents=True, exist_ok=True)
+    dados = conteudo.encode(CODIFICACAO) if isinstance(conteudo, str) else conteudo
     descritor, nome = tempfile.mkstemp(prefix=PREFIXO_TEMPORARIO, dir=destino.parent)
     temporario = Path(nome)
     try:
-        with os.fdopen(descritor, "w", encoding=CODIFICACAO, newline="") as saida:
-            saida.write(texto)
+        with os.fdopen(descritor, "wb") as saida:
+            saida.write(dados)
             saida.flush()
             os.fsync(saida.fileno())
         modo = destino.stat().st_mode & 0o777 if destino.exists() else PERMISSAO_PADRAO

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,13 @@ from aqs_interface.erros import (
     RequisicaoInvalida,
 )
 from aqs_interface.estudos import Estudo
-from test_interface_apoio import gravar, gravar_chd, gravar_preparo, montar_estudo
+from test_interface_apoio import (
+    gravar,
+    gravar_chd,
+    gravar_preparo,
+    montar_estudo,
+    preparar,
+)
 
 
 @pytest.fixture
@@ -212,9 +217,7 @@ def test_descrever_lista_marks_pending_changes(estudo: Estudo) -> None:
     _editar(rodada, "casa", "mesa")
     antes = listas_da_rodada.descrever(rodada, "stopwords")
     assert not antes["preparada"] and not any(i["aplicada"] for i in antes["itens"])
-    listas_da_rodada.guardar_aplicadas(
-        rodada, listas_da_rodada.ler_conteudos(rodada))
-    gravar_preparo(rodada.saida, estudo.corpus)
+    preparar(rodada, estudo)
     assert not listas_da_rodada.conferir_mudanca(rodada)
 
     # Act
@@ -233,20 +236,28 @@ def test_manifest_hash_wins_over_lost_copy(estudo: Estudo) -> None:
     """Sem a cópia aplicada, o hash do manifesto ainda diz que nada mudou."""
     rodada = rodadas.criar(estudo, "Um")
     _editar(rodada, "casa")
-    gravar_preparo(rodada.saida, estudo.corpus)
-    conteudo = (rodada.pasta / "listas" / "stopwords.txt").read_bytes()
-    gravar(rodada.saida / "manifesto_prepare.json", {
-        "data": "2026-12-24T10:00:00-03:00", "configuracao": {
-            "stopwords": {"sha256": hashlib.sha256(conteudo).hexdigest()},
-            "synonyms": None, "expressions": None}})
+    preparar(rodada, estudo)
+    listas_da_rodada.montar_copias(rodada)["stopwords"].caminho.unlink()
     assert not listas_da_rodada.conferir_mudanca(rodada)
 
 
 def test_montar_argumentos_skips_empty_lists(estudo: Estudo) -> None:
     """Lista vazia não vira opção na linha de comando."""
     rodada = rodadas.criar(estudo, "Um")
-    argumentos = listas_da_rodada.montar_argumentos(rodada)
-    assert argumentos == ["--stopwords", str(rodada.pasta / "listas/stopwords.txt")]
+    copias = listas_da_rodada.montar_copias(rodada)
+    assert list(copias) == ["stopwords"]
+    assert listas_da_rodada.montar_argumentos(copias) == [
+        "--stopwords", str(copias["stopwords"].caminho)]
+
+
+def test_guardar_copias_restores_a_changed_copy(estudo: Estudo) -> None:
+    """Cópia mexida à mão volta ao conteúdo que o nome da pasta promete."""
+    copias = listas_da_rodada.montar_copias(rodadas.criar(estudo, "Um"))
+    listas_da_rodada.guardar_copias(copias)
+    copia = copias["stopwords"]
+    copia.caminho.write_text("outra", encoding="utf-8")
+    listas_da_rodada.guardar_copias(copias)
+    assert copia.caminho.read_bytes() == copia.conteudo
 
 
 def test_comparar_preparacoes_lists_forms_in_and_out() -> None:

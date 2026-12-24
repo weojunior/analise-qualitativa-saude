@@ -173,6 +173,7 @@ class Executor:
             tarefa = Tarefa(_criar_id(comando), estudo, rodada, plano,
                             planos.escrever_terminal(plano, self.ambiente),
                             registros.numerar(rodada.registros))
+            listas_da_rodada.guardar_copias(plano.copias)
             _guardar_opcoes(rodada, plano)
             registros.gravar(rodada.registros, tarefa.para_json())
             self._tarefas[tarefa.id] = tarefa
@@ -197,12 +198,16 @@ class Executor:
         plano = planos.montar(estudo, rodada, comando, opcoes)
         with self._condicao:
             vivas = self._listar_vivas(rodada)
+        impedimento = planos.achar_impedimento(
+            estudo, rodada, plano, self.ambiente,
+            [t.plano.comando["id"] for t in vivas], [t.id for t in vivas])
+        if impedimento is None:
+            # quem cola o comando no terminal precisa da cópia no lugar
+            listas_da_rodada.guardar_copias(plano.copias)
         return {
             "comando": comando,
             "comando_terminal": planos.escrever_terminal(plano, self.ambiente),
-            "impedimento": planos.achar_impedimento(
-                estudo, rodada, plano, self.ambiente,
-                [t.plano.comando["id"] for t in vivas], [t.id for t in vivas]),
+            "impedimento": impedimento,
         }
 
     def descrever_fila(self) -> dict[str, Any]:
@@ -336,6 +341,7 @@ class Executor:
         if motivo:
             tarefa.mensagem, tarefa.codigo = motivo, 1
             return
+        listas_da_rodada.guardar_copias(plano.copias)
         prepara = plano.comando["id"] in catalogo.QUE_PREPARAM
         antes = _fotografar_preparo(rodada) if prepara else None
         try:
@@ -487,15 +493,13 @@ def _guardar_opcoes(rodada: Rodada, plano: Plano) -> None:
 
 def _fotografar_preparo(rodada: Rodada) -> dict[str, Any]:
     """Guarda em memória o que a preparação vai substituir."""
-    return {"data": _ler_marca(rodada), "resumo": preparo.resumir(rodada.saida),
-            "listas": listas_da_rodada.ler_conteudos(rodada)}
+    return {"data": _ler_marca(rodada), "resumo": preparo.resumir(rodada.saida)}
 
 
 def _guardar_preparo(rodada: Rodada, antes: dict[str, Any]) -> None:
-    """Se a preparação foi trocada, guarda o antes e as listas aplicadas."""
+    """Se a preparação foi trocada, guarda os números da anterior."""
     if _ler_marca(rodada) in (None, antes["data"]):
         return
-    listas_da_rodada.guardar_aplicadas(rodada, antes["listas"])
     if antes["resumo"] is not None:
         gravar_json(rodada.pasta / rodadas.ARQUIVO_ANTERIOR, antes["resumo"])
 

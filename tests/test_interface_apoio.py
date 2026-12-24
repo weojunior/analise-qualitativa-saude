@@ -9,8 +9,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-from aqs_interface import estudos
+from aqs_interface import estudos, listas_da_rodada
 from aqs_interface.estudos import Estudo
+from aqs_interface.rodadas import Rodada
+from labiialex_pipeline.manifesto import descrever_arquivo
 
 DATA_DO_PREPARO = "2026-12-24T10:00:00-03:00"
 DATA_DA_CHD = "2026-12-24T10:01:00-03:00"
@@ -47,9 +49,21 @@ def gravar_preparo(
                        "min_token_len": 1, "anon_prefix": "anon", **preprocess},
     })
     gravar(saida / "manifesto_prepare.json", {
-        "etapa": "prepare", "data": data, "avisos": [], "parametros": {}})
+        "etapa": "prepare", "data": data, "avisos": [], "parametros": {},
+        "configuracao": {
+            chave: descrever_arquivo(preprocess[chave])
+            if preprocess.get(chave) and Path(preprocess[chave]).is_file() else None
+            for chave in ("stopwords", "synonyms", "expressions")}})
     gravar(saida / "forms.csv", "forme;frequencia;n_uce\n" + "".join(
         f"{f};{v};{t}\n" for f, v, t in formas))
+
+
+def preparar(rodada: Rodada, estudo: Estudo, **resto: Any) -> None:
+    """Grava uma preparação de mentira com as listas da rodada aplicadas."""
+    copias = listas_da_rodada.montar_copias(rodada)
+    listas_da_rodada.guardar_copias(copias)
+    gravar_preparo(rodada.saida, estudo.corpus, **resto,
+                   **{chave: str(c.caminho) for chave, c in copias.items()})
 
 
 def gravar_chd(saida: Path, data: str = DATA_DA_CHD, classes: int = 2) -> None:
