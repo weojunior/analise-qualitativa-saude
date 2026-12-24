@@ -999,6 +999,39 @@ def test_main_com_cifrao_no_nome_do_grupo_desenha_as_duas_figuras(
     assert _saidas(prepared) == set(run_labbe.SAIDAS)
 
 
+def test_main_com_nome_de_variavel_longo_encurta_no_titulo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """O título das duas figuras cabe na largura, com reticências no nome."""
+    # Arrange
+    longo = "tempo de acompanhamento em meses desde o diagnóstico " * 2 + "fim"
+    prepared = _write_prepared(
+        tmp_path / "prepared", META_CSV.replace(";grupo\n", f";{longo}\n"))
+    sobras: list[float] = []
+    titulos: list[str] = []
+    fechar = run_labbe.plt.close
+
+    def _guardar(fig: object) -> None:
+        eixo = fig.axes[0]  # type: ignore[attr-defined]
+        fig.canvas.draw()  # type: ignore[attr-defined]
+        caixa = eixo.title.get_window_extent()
+        largura = fig.bbox.width  # type: ignore[attr-defined]
+        sobras.extend([caixa.x0, largura - caixa.x1])
+        titulos.append(eixo.get_title())
+        fechar(fig)
+
+    monkeypatch.setattr(run_labbe.plt, "close", _guardar)
+
+    # Act
+    _run_main(monkeypatch, prepared, "--by", longo)
+
+    # Assert
+    assert len(titulos) == 2
+    assert min(sobras) >= 0
+    assert all("variável: tempo de acomp" in titulo for titulo in titulos)
+    assert all(titulo.endswith("…") for titulo in titulos)
+
+
 # ------------------------------------------- cautela no manifesto
 
 

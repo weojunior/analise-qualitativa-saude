@@ -63,6 +63,9 @@ TAMANHO_PADRAO = (7.0, 6.0)
 POLEGADAS_POR_GRUPO = 0.3
 CRESCIMENTO_MAXIMO = 18.0
 
+#: Maior nome de variável no título das figuras, para ele caber na largura.
+MAX_NOME_NO_TITULO = 30
+
 #: Aviso das saídas antigas que esta rodada apagou e não gravou de novo.
 MSG_SAIDAS_APAGADAS = (
     "a pasta labbe/ tinha saídas de uma rodada anterior que esta rodada não "
@@ -291,6 +294,13 @@ def _variaveis_disponiveis(prepared: Path) -> list[str]:
             if c not in COLUNAS_NAO_VARIAVEIS]
 
 
+def _encurtar(nome: str) -> str:
+    """Corta o nome acima de ``MAX_NOME_NO_TITULO``, com reticências no fim."""
+    if len(nome) <= MAX_NOME_NO_TITULO:
+        return nome
+    return nome[:MAX_NOME_NO_TITULO - 1].rstrip() + "…"
+
+
 def _escolher_variavel(disponiveis: list[str]) -> str | None:
     """Escolhe a variável de grupo quando o ``--by`` não vem.
 
@@ -507,7 +517,7 @@ def _calcular(
         print(f"  {a} ~ {b}: {d:.4f}")
 
     # as figuras dizem a variável, porque o relatório pode vir depois
-    subtitulo = f"\nvariável: {by}"
+    subtitulo = f"\nvariável: {_encurtar(by)}"
     # heatmap
     desenhar_heatmap(
         m, labels, "Distância intertextual de Labbé entre grupos" + subtitulo,
