@@ -1228,6 +1228,29 @@ def test_nome_do_log_follows_the_csv_of_the_query(passo: str, log: str) -> None:
     assert run_all.nome_do_log(passo) == log
 
 
+@pytest.mark.parametrize("letra", ["x", "ç"])
+def test_nome_do_log_of_a_long_query_is_cut_without_collision(letra: str) -> None:
+    """R1-05 O disco recusa nome acima de 255 bytes."""
+    nomes = [run_all.nome_do_log(f"kwic_{letra * 300}{fim}") for fim in "ab"]
+    assert nomes[0] != nomes[1]
+    assert all(len(nome.encode("utf-8")) <= 120 for nome in nomes)
+    assert all(nome.startswith(f"kwic_{letra * 20}") for nome in nomes)
+
+
+def test_run_step_with_a_log_that_cannot_be_written_counts_as_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange: no lugar do log há uma pasta
+    (tmp_path / "etapa.py").write_text("print('OK')\n", encoding="utf-8")
+    (tmp_path / "etapa.log").mkdir()
+    monkeypatch.setattr(run_all, "HERE", tmp_path)
+
+    # Act and assert
+    assert not run_all.run_step("etapa", "etapa.py", [], tmp_path)
+    assert "[FALHOU] o log etapa.log não pôde ser gravado" in capsys.readouterr().out
+
+
 def test_main_interrupted_between_steps_ends_without_traceback(
     monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], preflight_ok: None,
 ) -> None:

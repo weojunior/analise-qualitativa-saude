@@ -41,6 +41,7 @@ chave é conferida antes da checagem do ambiente. O texto do corpus não muda.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import platform
 import shlex
 import signal
@@ -107,6 +108,11 @@ MANIFESTO_DO_PASSO: dict[str, tuple[str, str | None]] = {
 }
 PREFIXO_KWIC = "kwic_"
 NOME_RELATORIO = "report.html"
+#: Tamanho máximo do nome do log, em bytes de UTF-8, sem a extensão. O disco
+#: aceita 255. O nome cortado termina com letras do hash do nome inteiro, para
+#: dois termos longos não gravarem o mesmo log.
+MAX_BYTES_DO_LOG = 120
+LETRAS_DO_HASH = 6
 #: Código de saída do Ctrl+C, o mesmo do shell (128 mais o número do sinal).
 CODIGO_INTERROMPIDO = 130
 #: Segundos de espera até a etapa interrompida terminar sozinha e, depois do
@@ -132,6 +138,7 @@ MSG_INTERROMPIDO = "\nInterrompido na etapa {etapa}. As etapas seguintes não ro
 MSG_INTERROMPIDO_ANTES = "\nInterrompido antes da primeira etapa."
 MSG_INTERROMPIDO_NO_FIM = "\nInterrompido. O manifesto da rodada pode faltar."
 MSG_MANIFESTO_FALHOU = "  [FALHOU] manifesto da rodada: {erro}"
+MSG_LOG_FALHOU = "  [FALHOU] o log {log} não pôde ser gravado: {erro}"
 MSG_NO_R = (
     "  Aviso: sem o R, o ca ou o textometry, a paridade não foi conferida. O "
     "estudo segue só em Python nas etapas que usam o R."
@@ -142,7 +149,7 @@ def nome_do_log(passo: str) -> str:
     """Nome do log de um passo, sem a extensão.
 
     No KWIC, o termo passa pela mesma função que dá nome ao CSV, para que a
-    barra e o espaço não virem pasta.
+    barra e o espaço não virem pasta. O nome longo é cortado.
 
     Args:
         passo: nome do passo, como em ``passos_do_estudo``.
@@ -153,7 +160,13 @@ def nome_do_log(passo: str) -> str:
     if passo.startswith(PREFIXO_KWIC):
         variante = kwic_variant(passo.removeprefix(PREFIXO_KWIC), DEFAULT_KWIC_MODE)
         passo = PREFIXO_KWIC + variante.removesuffix(f"_{DEFAULT_KWIC_MODE}")
-    return passo.replace(" ", "_").lower()
+    nome = passo.replace(" ", "_").lower()
+    dados = nome.encode("utf-8")
+    if len(dados) <= MAX_BYTES_DO_LOG:
+        return nome
+    final = "_" + hashlib.sha256(dados).hexdigest()[:LETRAS_DO_HASH]
+    inicio = dados[:MAX_BYTES_DO_LOG - len(final)].decode("utf-8", errors="ignore")
+    return inicio + final
 
 
 def run_step(name: str, script: str, script_args: list[str], log_dir: Path) -> bool:
@@ -166,7 +179,7 @@ def run_step(name: str, script: str, script_args: list[str], log_dir: Path) -> b
         log_dir: pasta dos logs.
 
     Returns:
-        True se o script terminou com código 0.
+        True se o script terminou com código 0 e o log foi gravado.
 
     Raises:
         KeyboardInterrupt: no Ctrl+C, depois de encerrar o processo do passo.
@@ -181,8 +194,7 @@ def run_step(name: str, script: str, script_args: list[str], log_dir: Path) -> b
     except KeyboardInterrupt:
         _encerrar(proc)
         raise
-    log.write_text((stdout or "") + "\n--- stderr ---\n" + (stderr or ""),
-                   encoding="utf-8")
+    gravou = _gravar_log(log, stdout, stderr)
     # mostra as linhas-chave do passo
     for line in (stdout or "").splitlines():
         if any(t in line for t in (">>>", "classes:", "OK", "->", "Inércia", "Estabilidade",
@@ -193,7 +205,29 @@ def run_step(name: str, script: str, script_args: list[str], log_dir: Path) -> b
         if stderr.strip():
             print("  " + stderr.strip().splitlines()[-1][:200])
         return False
+    if not gravou:
+        return False
     print(f"  [ok] log: {log.name}")
+    return True
+
+
+def _gravar_log(log: Path, stdout: str | None, stderr: str | None) -> bool:
+    """Grava o log de um passo, sem parar a rodada quando não dá.
+
+    Args:
+        log: arquivo do log.
+        stdout: saída do processo.
+        stderr: saída de erro do processo.
+
+    Returns:
+        True se gravou. Se não deu, conta no console e devolve False.
+    """
+    try:
+        log.write_text((stdout or "") + "\n--- stderr ---\n" + (stderr or ""),
+                       encoding="utf-8")
+    except OSError as erro:
+        print(MSG_LOG_FALHOU.format(log=log.name, erro=erro.strerror))
+        return False
     return True
 
 
