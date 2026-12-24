@@ -15,7 +15,7 @@ from labiialex_pipeline.readers import decode_text
 from labiialex_pipeline.rotulos import SEPARADOR_TERMOS
 from labiialex_pipeline.situacao_etapas import e_de_preparacao_anterior
 
-from . import catalogo, listas, preparo, registros
+from . import catalogo, listas, palavras, preparo, registros
 from .analises import (
     DESATUALIZADA,
     MSG_EM_CURSO,
@@ -284,10 +284,15 @@ def _ler_classes(rodada: Rodada, comparacao: Any) -> dict[str, Any]:
                       _contar_classes(comparacao))
     termos = _ler_termos(saida, rotulos)
     segmentos = ler_csv(saida, SEGMENTOS, COLUNAS_DOS_SEGMENTOS, REFAZER)
+    leitor = palavras.montar_leitor(preparo.ler_preparado(saida))
+    por_classe: dict[str, list[dict[str, Any]]] = {}
     with conferir_valores(SEGMENTOS, REFAZER):
-        por_classe = {r["classe"]: [
-            _montar_trecho(s, trechos.get(s["uce_id"], {}))
-            for s in segmentos if s["classe"] == r["classe"]] for r in rotulos}
+        for segmento in segmentos:
+            formas = {t["forma"] for t in termos.get((segmento["classe"], "+"), [])}
+            trecho = _montar_trecho(segmento, trechos.get(segmento["uce_id"], {}))
+            trecho["palavras"] = None if leitor is None else palavras.achar_no_texto(
+                leitor, segmento["texto"], formas)
+            por_classe.setdefault(segmento["classe"], []).append(trecho)
     classes = []
     with conferir_valores(ROTULOS, REFAZER):
         for rotulo in rotulos:
@@ -302,7 +307,7 @@ def _ler_classes(rodada: Rodada, comparacao: Any) -> dict[str, Any]:
                 "nome": nome.get("nome") or None, "nota": nome.get("nota") or None,
                 "termos": termos.get((classe, "+"), []),
                 "antiperfil": termos.get((classe, "-"), []),
-                "trechos": por_classe[classe],
+                "trechos": por_classe.get(classe, []),
             })
     return {"classes": classes, "n_total": len(trechos),
             "n_sem_classe": tamanhos[SEM_CLASSE]}

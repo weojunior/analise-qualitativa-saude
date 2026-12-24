@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -65,12 +66,27 @@ def test_montar_chd_joins_everything_of_a_class(rodada: Rodada) -> None:
     assert um["antiperfil"][0]["forma"] == "medo"
     assert um["trechos"] == [{
         "rank": 1, "uce_id": "a0", "uci_id": "A1", "texto": "dor; na perna",
-        "score": 9.5, "variaveis": {"sexo": "F"}}]
+        "score": 9.5, "variaveis": {"sexo": "F"}, "palavras": None}]
     assert dois["nome"] is None
     assert (ficha["n_total"], ficha["n_sem_classe"]) == (5, 1)
     assert (ficha["rand"], ficha["estabilidade"]) == (1.0, 0.5)
     assert ficha["avisos"] == ["Classe 2 pequena."]
     assert ficha["figuras"][0]["arquivo"] == "chd/dendrogram.png"
+
+
+def test_montar_chd_marks_the_words_of_the_segment(
+    rodada: Rodada, tmp_path: Path,
+) -> None:
+    """Com o dicionário no lugar, o trecho diz as palavras que contam."""
+    gravar(tmp_path / "lexique_pt.txt", "dores\tdor\tnom\n")
+    gravar(tmp_path / "key.cfg", "[KEYS]\nnom=1\n")
+    preparado = json.loads((rodada.saida / "prepared.json").read_text("utf-8"))
+    gravar(rodada.saida / "prepared.json",
+           {**preparado, "dictionaries": str(tmp_path)})
+    gravar(rodada.saida / "chd" / "typical_segments.csv",
+           "classe;rank;uce_id;score;texto\n1;1;a0;9.5;Dores e medo\n")
+    um, _ = resultados.montar(rodada, "chd")["classes"]
+    assert um["trechos"][0]["palavras"] == ["Dores"]
 
 
 def test_montar_joins_the_warnings_of_the_task(rodada: Rodada) -> None:
