@@ -39,8 +39,8 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
 
   function marcar() {
     const analise = estado.rodada?.analises.find((a) => a.analise === id);
-    // quem ainda não rodou depende do estado das análises que usa
-    const bases = analise?.rodada_em ? [] : acharComando(id).depende_de.map(situacaoDe);
+    // sem resultado, a tela muda com a tarefa em curso e com as análises de que esta depende
+    const bases = analise?.rodada_em ? [] : [id, ...acharComando(id).depende_de].map(situacaoDe);
     return [analise?.situacao, analise?.rodada_em, analise?.ultima_falha?.em, ...bases].join("|");
   }
   function dizerAndamento() {
