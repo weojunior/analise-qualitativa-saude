@@ -269,3 +269,9 @@ def test_calibrar_mostra_um_botao_de_preparar_por_vez() -> None:
 def test_botao_usa_o_vocabulario_da_casa(modulo: Path) -> None:
     texto = modulo.read_text(encoding="utf-8")
     assert not re.search(r'botao\("(?:Desistir|Ver)"', texto)
+
+
+def test_seletor_volta_para_a_rodada_aberta_ate_a_outra_abrir() -> None:
+    texto = (JS / "partes/moldura.js").read_text(encoding="utf-8")
+    escolher = texto.split("function aoEscolher() {")[1].split("\n  }\n")[0]
+    assert escolher.index("seletor.value = estado.rodada?.id") < escolher.index("ir(")

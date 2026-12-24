@@ -135,6 +135,8 @@ function montarLateral() {
     if (seletor.value !== NOVA_RODADA) {
       const lido = { ...atual, r: seletor.value };
       const tela = COM_RODADA.has(atual?.tela) ? atual.tela : "calibrar";
+      // a tela pode segurar a saída: o seletor só muda quando a rodada abrir
+      seletor.value = estado.rodada?.id ?? "";
       ir(endereco(tela, lido));
       return;
     }
@@ -168,7 +170,7 @@ function montarLateral() {
 
 /** Numa rodada sem resultado, "não rodada" em cada linha seria só ruído. */
 function temResultado() {
-  return estado.rodada.analises.some((a) => a.analise !== "prepare" && a.situacao !== "nao_rodada");
+  return estado.rodada.analises.some((a) => !["prepare", "run_all"].includes(a.analise) && a.situacao !== "nao_rodada");
 }
 
 function escreverSituacao(situacao) {
