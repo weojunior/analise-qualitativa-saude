@@ -316,3 +316,10 @@ def test_ambiente_poe_na_frente_os_rscripts_ao_lado_do_dicionario() -> None:
     assert "resposta.rscripts_ao_lado" in texto
     assert "ordenarAchadas(resposta[nome], vizinha)" in texto
     assert "ao lado do dicionário escolhido" in texto
+
+
+def test_teste_de_classes_separa_o_resultado_atual_do_proximo() -> None:
+    texto = (JS / "telas/testar_classes.js").read_text(encoding="utf-8")
+    assert "/resultados/chd`" in texto
+    assert 'v.k === emUso && h("span", { class: "quando" }, "em uso")' in texto
+    assert '"na próxima análise"' in texto
