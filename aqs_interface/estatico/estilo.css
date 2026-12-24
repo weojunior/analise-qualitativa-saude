@@ -650,7 +650,7 @@
   .tabela-principal { display: grid; gap: var(--e3); min-width: 0; }
   .escolha-de-variante { max-width: 480px; }
   .linhas-de-analise > li { display: grid; grid-template-columns: minmax(0, 1fr) 176px 152px; align-items: start; gap: var(--e1) var(--e4); padding: var(--e3) 0; border-top: 1px solid var(--linha); }
-  .linhas-de-analise h3 a { text-decoration: none; }
+  .linhas-de-analise h3 a { display: inline-block; margin-block: -5px; padding-block: 5px; text-decoration: none; }
   .linhas-de-analise h3 a:hover { text-decoration: underline; }
   .linhas-de-analise li > div > p { color: var(--tinta-2); max-width: 75ch; }
   .linhas-de-analise .acoes { justify-content: end; }

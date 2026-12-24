@@ -343,3 +343,10 @@ def test_unir_ocupa_o_lugar_dos_numeros_e_dos_botoes() -> None:
     css = (ESTATICO / "estilo.css").read_text(encoding="utf-8")
     # o campo encolhe antes de a linha quebrar
     assert ".uniao input { flex: 1 1 96px; min-width: 0;" in css
+
+
+def test_link_de_mais_analises_tem_altura_de_toque() -> None:
+    css = (ESTATICO / "estilo.css").read_text(encoding="utf-8")
+    regra = re.search(r"\.linhas-de-analise h3 a \{([^}]*)\}", css)
+    assert regra
+    assert "display: inline-block" in regra[1] and "padding-block: 5px" in regra[1]
