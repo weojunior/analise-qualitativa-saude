@@ -365,6 +365,21 @@ def filter_speaker_turns(
 
 
 @dataclass(frozen=True)
+class TurnoRetirado:
+    """O que saiu do texto num turno, para o pesquisador ler.
+
+    Attributes:
+        rotulo: Rótulo do falante, sem os dois-pontos.
+        texto: Fala inteira, numa linha.
+        em_paragrafos: Se o rótulo estava sozinho e há texto em mais de uma linha.
+    """
+
+    rotulo: str
+    texto: str
+    em_paragrafos: bool
+
+
+@dataclass(frozen=True)
 class FiltroDeTurnos:
     """Resultado do filtro de turnos num documento.
 
@@ -381,6 +396,7 @@ class FiltroDeTurnos:
             dois-pontos e não são rótulo claro ("Mãe do paciente:").
         palavras: Palavras das falas, sem os rótulos.
         palavras_retiradas: Palavras das falas dos turnos retirados.
+        turnos: Os turnos retirados, na ordem do texto.
     """
 
     texto: str
@@ -391,6 +407,7 @@ class FiltroDeTurnos:
     linhas_curtas_que_ficaram: int = 0
     palavras: int = 0
     palavras_retiradas: int = 0
+    turnos: tuple[TurnoRetirado, ...] = ()
 
 
 def _listed_line_regex(
@@ -545,6 +562,15 @@ def filtrar_turnos(
             _SHORT_COLON_LINE_RE.match(line) is not None
             and listed_re.match(line) is None
             for line in kept_lines
+        ),
+        turnos=tuple(
+            TurnoRetirado(
+                rotulo=turn.falante or "",
+                texto=" ".join(" ".join(turn.linhas).split()),
+                em_paragrafos=turn.so_rotulo
+                and sum(bool(line.strip()) for line in turn.linhas) > 1,
+            )
+            for turn in dropped
         ),
     )
 

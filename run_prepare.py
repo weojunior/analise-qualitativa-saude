@@ -12,6 +12,8 @@ Saídas em OUT_DIR:
     forms.csv               formas ativas retidas (frequência, n_uce)
     uce_meta.csv            metadados por UCE (UCI de origem, variáveis,
                             contagens)
+    turnos_retirados.csv    texto dos turnos que o filtro de falantes tirou
+                            (documento, rótulo, texto), só quando algum saiu
     prepared.json           resumo da preparação
                             Com --pseudonimizar, o nome de cada arquivo do
                             corpus vira um código (E01, E02...) nas saídas,
@@ -74,7 +76,11 @@ from labiialex_pipeline.matrix import (
 )
 from labiialex_pipeline.preprocess import resumir_lista
 from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
-from labiialex_pipeline.relato_importacao import MSG_SEM_TEXTO, RelatoDaImportacao
+from labiialex_pipeline.relato_importacao import (
+    ARQUIVO_DOS_TURNOS,
+    MSG_SEM_TEXTO,
+    RelatoDaImportacao,
+)
 
 #: Diretório dos dicionários do IRaMuTeQ (lexique, key, expression). Não são
 #: redistribuídos com este repositório. Defina o caminho pela variável de
@@ -172,26 +178,46 @@ def _etapas_gravadas(out_dir: Path) -> dict[str, bool]:
     return etapas
 
 
-def _apagar_manifesto_anterior(out_dir: Path) -> None:
-    """Apaga o manifesto da preparação anterior antes de gravar a nova.
+def _apagar_da_preparacao_anterior(out_dir: Path) -> None:
+    """Apaga o manifesto e os turnos retirados de antes da primeira gravação.
 
     Se a rodada for interrompida ou o manifesto novo não gravar, a pasta fica
-    sem manifesto, e nenhuma etapa antiga passa por atual.
+    sem manifesto, e nenhuma etapa antiga passa por atual. O arquivo dos turnos
+    só é gravado quando algum turno saiu, e o de antes não vale para esta rodada.
 
     Args:
         out_dir: pasta de saída.
 
     Raises:
-        ConfigError: se o arquivo não pode ser apagado.
+        ConfigError: se um dos arquivos não pode ser apagado.
     """
-    caminho = out_dir / manifesto.NOME_MANIFESTO_PREPARACAO
-    try:
-        caminho.unlink(missing_ok=True)
-    except OSError as erro:
-        raise ConfigError(
-            f"Não foi possível apagar {caminho} ({erro.strerror}). Confira a "
-            "permissão da pasta ou use outra pasta de saída."
-        ) from erro
+    for nome in (manifesto.NOME_MANIFESTO_PREPARACAO, ARQUIVO_DOS_TURNOS):
+        caminho = out_dir / nome
+        try:
+            caminho.unlink(missing_ok=True)
+        except OSError as erro:
+            raise ConfigError(
+                f"Não foi possível apagar {caminho} ({erro.strerror}). Confira a "
+                "permissão da pasta ou use outra pasta de saída."
+            ) from erro
+
+
+def _gravar_turnos_retirados(
+    turnos: list[tuple[str, str, str]], out_dir: Path,
+) -> None:
+    """Grava o texto dos turnos retirados, quando algum saiu.
+
+    Args:
+        turnos: documento, rótulo e texto de cada turno, na ordem do corpus.
+        out_dir: pasta de saída.
+    """
+    if not turnos:
+        return
+    caminho = out_dir / ARQUIVO_DOS_TURNOS
+    with caminho.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle, delimiter=";")
+        writer.writerow(["documento", "rotulo", "texto"])
+        writer.writerows(turnos)
 
 
 def _hashes_da_matriz(out_dir: Path) -> dict[str, str]:
@@ -399,7 +425,8 @@ def _executar(args: argparse.Namespace) -> int:
     auditoria = auditar_preparo(ucis, processor, args.min_freq)
     auditoria[CHAVE_LIMPEZA] = relato.bloco_da_auditoria()
     # daqui em diante a pasta muda: nada acima grava na saída
-    _apagar_manifesto_anterior(out_dir)
+    _apagar_da_preparacao_anterior(out_dir)
+    _gravar_turnos_retirados(relato.textos_retirados, out_dir)
     corpus_export = export_iramuteq_corpus(ucis, out_dir / "corpus_iramuteq.txt")
     print(f"      corpus limpo exportado p/ IRaMuTeQ: {corpus_export}")
     paths = export_for_r(dtm, out_dir)

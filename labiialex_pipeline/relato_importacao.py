@@ -3,7 +3,8 @@
 O ``corpus.import_directory`` preenche um ``RelatoDaImportacao`` com contagens, e
 o ``run_prepare.py`` mostra as linhas no console e grava os avisos no
 ``manifesto_prepare.json`` (RN-30). Nenhuma linha e nenhum aviso traz valor de
-variável, nome de documento ou texto do corpus (RN-10).
+variável, nome de documento ou texto do corpus (RN-10). O texto dos turnos
+retirados fica em ``textos_retirados``, que só vai ao ``ARQUIVO_DOS_TURNOS``.
 """
 
 from __future__ import annotations
@@ -20,9 +21,17 @@ CHAVES_DA_LIMPEZA: tuple[str, ...] = (
 #: Parte das palavras de um documento que pode sair com os turnos sem aviso.
 LIMITE_DA_PERDA: float = 0.5
 
+#: Arquivo da pasta de saída com o texto dos turnos retirados.
+ARQUIVO_DOS_TURNOS: str = "turnos_retirados.csv"
+
 MSG_TURNOS = (
     "turnos retirados: {turnos}, em {docs} de {total} documentos ({parte} das "
     "palavras)."
+)
+MSG_LEIA_OS_TURNOS = f" Leia o que saiu em {ARQUIVO_DOS_TURNOS}."
+MSG_TURNOS_EM_PARAGRAFOS = (
+    "{turnos} mais de um parágrafo. Se um participante responde sem rótulo, a "
+    "fala dele saiu junto: confira no arquivo."
 )
 MSG_PERDA_GRANDE = (
     "{docs} de {total} documentos {perde} mais da metade das palavras com os "
@@ -129,6 +138,10 @@ class RelatoDaImportacao:
         docs_de_planilha: linhas de planilha, por onde ele não passa.
         turnos_retirados: turnos dos falantes da lista que saíram.
         docs_com_turno_retirado: documentos com turno retirado.
+        turnos_em_paragrafos: turnos retirados por rótulo sozinho na linha, com
+            texto em mais de uma linha.
+        textos_retirados: documento, rótulo e texto de cada turno retirado, na
+            ordem do corpus.
         palavras_do_texto: palavras dos documentos de texto.
         palavras_retiradas: palavras que saíram com os turnos.
         docs_com_perda_grande: documentos que perderam mais do que o
@@ -169,6 +182,8 @@ class RelatoDaImportacao:
     docs_de_planilha: int = 0
     turnos_retirados: int = 0
     docs_com_turno_retirado: int = 0
+    turnos_em_paragrafos: int = 0
+    textos_retirados: list[tuple[str, str, str]] = field(default_factory=list)
     palavras_do_texto: int = 0
     palavras_retiradas: int = 0
     docs_com_perda_grande: int = 0
@@ -207,6 +222,7 @@ class RelatoDaImportacao:
         return {
             "documentos_de_texto": self.docs_de_texto,
             "turnos_retirados": self.turnos_retirados,
+            "turnos_com_mais_de_um_paragrafo": self.turnos_em_paragrafos,
             "palavras_do_texto": self.palavras_do_texto,
             "palavras_retiradas": self.palavras_retiradas,
             "documentos_com_perda_grande": self.docs_com_perda_grande,
@@ -225,10 +241,14 @@ class RelatoDaImportacao:
         """
         linhas: list[str] = []
         if self.filtro_ativo and self.docs_de_texto:
-            linhas.append(MSG_TURNOS.format(
+            linha = MSG_TURNOS.format(
                 turnos=self.turnos_retirados, docs=self.docs_com_turno_retirado,
                 total=self.docs_de_texto, parte=self._parte_retirada(),
-            ))
+            )
+            linhas.append(linha + (MSG_LEIA_OS_TURNOS if self.turnos_retirados else ""))
+        if self.turnos_em_paragrafos:
+            linhas.append(MSG_TURNOS_EM_PARAGRAFOS.format(turnos=quantos(
+                self.turnos_em_paragrafos, "turno tem", "turnos têm")))
         if self.filtro_ativo and self.docs_de_planilha:
             linhas.append(MSG_PLANILHA_SEM_FILTRO.format(
                 docs=quantos(self.docs_de_planilha, "documento", "documentos"),

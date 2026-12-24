@@ -1382,9 +1382,127 @@ def test_run_prepare_conta_a_limpeza_na_auditoria(
         "documentos_com_perda_grande": 0,
         "rotulos_que_ficaram": 0, "rotulos_que_sairam": 0,
         "rotulos_em_duvida": 0, "linhas_curtas_que_ficaram": 0,
+        "turnos_com_mais_de_um_paragrafo": 0,
         "trechos_entre_parenteses": 4, "palavras_entre_parenteses": 8,
         "marcas_de_transcricao": 0, "rotulos_no_texto": 4,
     }
+
+
+def _turnos_gravados(tmp_path: Path) -> list[list[str]]:
+    """Linhas do ``turnos_retirados.csv``, com o cabeçalho."""
+    caminho = tmp_path / "saida" / run_prepare.ARQUIVO_DOS_TURNOS
+    with caminho.open(encoding="utf-8", newline="") as arquivo:
+        return list(csv.reader(arquivo, delimiter=";"))
+
+
+#: Documentos com turno retirado, com fala em várias linhas, ``;`` e aspas.
+TEXTOS_COM_TURNOS: dict[str, str] = {
+    "b.txt": 'Moderador:\nE a zqcomida;\n\n"boa" ou ruim?\nMãe 1:\nA comida é boa.\n',
+    "a.txt": "Moderador: Vamos zqfalar.\nMãe: Ela come.\nModeradora 2:\nSó?\n",
+    "c.txt": "A comida é boa e ela come.\n",
+    "d.txt": "A comida é boa.\n",
+}
+
+
+def test_run_prepare_grava_o_texto_dos_turnos_retirados(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 O pesquisador lê o que saiu, e o texto fica só nesse arquivo."""
+    # Arrange
+    corpus = _corpus_de_textos(tmp_path, TEXTOS_COM_TURNOS)
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    assert codigo == 0
+    assert _turnos_gravados(tmp_path) == [
+        ["documento", "rotulo", "texto"],
+        ["a", "Moderador", "Vamos zqfalar."],
+        ["a", "Moderadora 2", "Só?"],
+        ["b", "Moderador", 'E a zqcomida; "boa" ou ruim?'],
+    ]
+    console = capsys.readouterr().out
+    assert "das palavras). Leia o que saiu em turnos_retirados.csv." in console
+    linha = ("      1 turno tem mais de um parágrafo. Se um participante responde "
+             "sem rótulo, a fala dele saiu junto: confira no arquivo.")
+    assert linha in console.splitlines()
+    saida = tmp_path / "saida"
+    auditoria = _json(saida / auditoria_preparo.NOME_ARQUIVO_AUDITORIA)
+    assert auditoria["limpeza"]["turnos_com_mais_de_um_paragrafo"] == 1
+    assert "zq" not in console
+    com_texto = [arquivo.name for arquivo in saida.iterdir()
+                 if b"zqcomida" in arquivo.read_bytes()]
+    assert com_texto == [run_prepare.ARQUIVO_DOS_TURNOS]
+
+
+def test_run_prepare_sem_turno_apaga_o_arquivo_anterior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 O arquivo é sempre da preparação que está na pasta."""
+    # Arrange
+    corpus = _corpus_de_textos(tmp_path, TEXTOS_COM_TURNOS)
+    _preparar(tmp_path, monkeypatch, corpus)
+    antigo = tmp_path / "saida" / run_prepare.ARQUIVO_DOS_TURNOS
+    assert antigo.exists()
+    capsys.readouterr()
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus, "--keep-all-speakers")
+
+    # Assert
+    assert not antigo.exists()
+    assert run_prepare.ARQUIVO_DOS_TURNOS not in capsys.readouterr().out
+
+
+def test_run_prepare_sem_turno_retirado_nao_cita_o_arquivo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 Sem turno retirado, não há arquivo nem convite para ler."""
+    # Act
+    saida = _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    assert not (saida / run_prepare.ARQUIVO_DOS_TURNOS).exists()
+    assert run_prepare.ARQUIVO_DOS_TURNOS not in capsys.readouterr().out
+
+
+def test_run_prepare_que_falha_mantem_os_turnos_anteriores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-47 A preparação que para não muda a pasta, nem esse arquivo."""
+    # Arrange
+    corpus = _corpus_de_textos(tmp_path, TEXTOS_COM_TURNOS)
+    _preparar(tmp_path, monkeypatch, corpus)
+    antes = _turnos_gravados(tmp_path)
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus, "--min-freq", "999")
+
+    # Assert
+    assert codigo == 2
+    assert _turnos_gravados(tmp_path) == antes
+
+
+def test_run_prepare_pseudonimizado_grava_o_codigo_nos_turnos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-45 A coluna do documento traz o código, não o nome do arquivo."""
+    # Arrange
+    corpus = _corpus_de_textos(tmp_path, TEXTOS_COM_TURNOS)
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus, "--pseudonimizar",
+              "--chave", str(_chave(tmp_path)))
+
+    # Assert
+    documentos = [linha[0] for linha in _turnos_gravados(tmp_path)[1:]]
+    ucis = _json(tmp_path / "saida" / "prepared.json")["n_uci"]
+    assert ucis == 4
+    assert documentos == ["E01", "E01", "E02"]
 
 
 def _gravar_analise(saida: Path) -> None:
@@ -1655,7 +1773,7 @@ def test_run_prepare_avisa_o_documento_que_perde_mais_da_metade(
 
     # Assert: 18 de 32 palavras, sem contar os rótulos
     console = capsys.readouterr().out
-    assert "turnos retirados: 4, em 4 de 4 documentos (56% das palavras)." in console
+    assert "turnos retirados: 4, em 4 de 4 documentos (56% das palavras). " in console
     (aviso,) = _avisos_do_console(console)
     assert "1 de 4 documentos" in aviso and "metade" in aviso
 

@@ -497,12 +497,12 @@ def _importar(
                     original_ids.append(doc_id)
                     sources.append(source)
             elif suffix in SINGLE_DOC_SUFFIXES:
+                uci_id = code if code is not None else path.stem
                 text = _tirar_turnos(
-                    read_single_document(path), drop_speakers, relato,
+                    read_single_document(path), drop_speakers, relato, uci_id,
                 )
                 text, removed = limpar_anotacoes(text)
                 relato.limpeza.update(removed)
-                uci_id = code if code is not None else path.stem
                 variables = dict(metadata.get(path.name, {})) or {"source": uci_id}
                 ucis.append(Uci(uci_id=uci_id, variables=variables, text=text))
                 original_ids.append(path.stem)
@@ -522,10 +522,16 @@ def _importar(
 
 def _tirar_turnos(
     text: str, drop_speakers: list[str] | tuple[str, ...] | None,
-    relato: RelatoDaImportacao,
+    relato: RelatoDaImportacao, uci_id: str,
 ) -> str:
     """Filtra os turnos de um documento e soma as contagens ao relato."""
     filtro = filtrar_turnos(text, drop_speakers)
+    relato.textos_retirados.extend(
+        (uci_id, turno.rotulo, turno.texto) for turno in filtro.turnos
+    )
+    relato.turnos_em_paragrafos += sum(
+        turno.em_paragrafos for turno in filtro.turnos
+    )
     relato.docs_de_texto += 1
     relato.turnos_retirados += filtro.retirados
     relato.docs_com_turno_retirado += filtro.retirados > 0
