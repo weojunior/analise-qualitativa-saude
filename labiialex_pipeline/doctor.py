@@ -70,6 +70,16 @@ ACCEPTED_SUFFIXES = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES + ARCHIVE_SUFFIXE
 #: Cópias dos critérios de readers.py (test_corpus_file_criteria_match_readers).
 SYSTEM_FILE_PREFIXES: tuple[str, ...] = (".", "~$")
 METADATA_PREFIX = "metadata"
+#: Único arquivo de variáveis que a preparação lê (corpus.py).
+METADATA_FILE = "metadata.csv"
+
+#: Resultados de ``comparar_saida_com_corpus``.
+SAIDA_E_O_CORPUS = "igual"
+SAIDA_NO_CORPUS = "dentro"
+MSG_SAIDA_E_O_CORPUS = (
+    "A saída é a própria pasta do corpus. Os arquivos da análise virariam "
+    "documentos na rodada seguinte. Escolha outra pasta em --out."
+)
 
 RTF_MAGIC = b"{\\rtf"
 
@@ -335,7 +345,8 @@ class CorpusFacts:
             os ._nome do macOS, e a trava ~$ do Word), que o import_directory
             ignora.
         subdirs: subpastas, que o import_directory não lê.
-        has_metadata: se há arquivo metadata* na pasta.
+        has_metadata: se há o metadata.csv na pasta.
+        other_metadata: outros arquivos metadata*, que a preparação não lê.
     """
 
     path: Path
@@ -346,6 +357,7 @@ class CorpusFacts:
     system_accepted: int = 0
     subdirs: int = 0
     has_metadata: bool = False
+    other_metadata: int = 0
 
 
 @dataclass(frozen=True)
@@ -361,6 +373,7 @@ class OutputFacts:
         git_ignored: resultado do ``git check-ignore``. None quando não deu
             para conferir.
         git_detail: código de saída ou motivo da falha do git.
+        corpus_relation: o que ``comparar_saida_com_corpus`` devolve.
     """
 
     path: Path
@@ -370,6 +383,7 @@ class OutputFacts:
     inside_repo: bool
     git_ignored: bool | None
     git_detail: str = ""
+    corpus_relation: str | None = None
 
 
 # --------------------------------------------------------------- funções puras
@@ -981,6 +995,14 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
             f"{total} arquivo(s) em formato aceito ({counts}). metadata: {metadata}.",
             evidence,
         ))
+    if facts.other_metadata:
+        checks.append(Check(
+            GROUP_CORPUS, Level.WARN,
+            f"{facts.other_metadata} arquivo(s) com nome metadata* que a "
+            f"preparação não lê. As variáveis só saem do {METADATA_FILE}. Salve a "
+            "planilha como CSV, com esse nome.",
+            evidence, ("preparacao",),
+        ))
     if facts.unsupported:
         checks.append(Check(
             GROUP_CORPUS, Level.WARN,
@@ -1005,6 +1027,29 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
     return checks
 
 
+def comparar_saida_com_corpus(corpus: str | Path, out: str | Path) -> str | None:
+    """Diz se a pasta de saída é a do corpus ou fica dentro dela.
+
+    Compara as pastas no disco, e não o texto do caminho: atalho e, no Mac, a
+    diferença de maiúscula apontam para a mesma pasta.
+
+    Args:
+        corpus: pasta do corpus.
+        out: pasta de saída, que pode não existir.
+
+    Returns:
+        ``SAIDA_E_O_CORPUS``, ``SAIDA_NO_CORPUS`` ou None.
+    """
+    pasta = Path(corpus).expanduser().resolve()
+    saida = Path(out).expanduser().resolve()
+    if not pasta.is_dir():
+        return None
+    for candidata in (saida, *saida.parents):
+        if candidata.exists() and candidata.samefile(pasta):
+            return SAIDA_E_O_CORPUS if candidata == saida else SAIDA_NO_CORPUS
+    return None
+
+
 def check_output(facts: OutputFacts | None) -> list[Check]:
     """Confere a pasta de saída: sobrescrita e cobertura do .gitignore.
 
@@ -1012,9 +1057,10 @@ def check_output(facts: OutputFacts | None) -> list[Check]:
         facts: dados coletados, ou None sem --out.
 
     Returns:
-        Lista vazia sem saída. FALHA se o caminho é arquivo ou se a pasta fica
-        no repositório sem cobertura do .gitignore, porque os resultados
-        trazem trechos do corpus. AVISO se a pasta já tem conteúdo.
+        Lista vazia sem saída. FALHA se o caminho é arquivo, se é a pasta do
+        corpus ou se a pasta fica no repositório sem cobertura do .gitignore,
+        porque os resultados trazem trechos do corpus. AVISO se a pasta já tem
+        conteúdo ou fica dentro da do corpus.
     """
     if facts is None:
         return []
@@ -1038,6 +1084,18 @@ def check_output(facts: OutputFacts | None) -> list[Check]:
     else:
         checks.append(Check(
             GROUP_OUTPUT, Level.OK, "Pasta de saída será criada.", evidence,
+        ))
+    if facts.corpus_relation == SAIDA_E_O_CORPUS:
+        checks.append(Check(
+            GROUP_OUTPUT, Level.FAIL, MSG_SAIDA_E_O_CORPUS, evidence, ALL_STEPS,
+        ))
+    elif facts.corpus_relation == SAIDA_NO_CORPUS:
+        checks.append(Check(
+            GROUP_OUTPUT, Level.WARN,
+            "A saída fica dentro da pasta do corpus. A preparação não lê "
+            "subpastas, mas os resultados ficam misturados com os documentos. "
+            "Prefira uma pasta à parte.",
+            evidence,
         ))
     if not facts.inside_repo:
         checks.append(Check(
@@ -1251,7 +1309,7 @@ def run_checks(
     }
     checks += check_study_config(study_files)
     checks += check_corpus(corpus_facts)
-    checks += check_output(_collect_output(Path(out)) if out else None)
+    checks += check_output(_collect_output(Path(out), corpus) if out else None)
     return checks
 
 
@@ -1357,13 +1415,17 @@ def _collect_corpus(path: Path) -> CorpusFacts:
     counts: dict[str, int] = {}
     unsupported = system_accepted = subdirs = 0
     has_metadata = False
+    other_metadata = 0
     for entry in path.iterdir():
         name = entry.name
         if entry.is_dir():
             subdirs += 0 if name.startswith(".") else 1
             continue
         if name.lower().startswith(METADATA_PREFIX):
-            has_metadata = True
+            if name.lower() == METADATA_FILE:
+                has_metadata = True
+            else:
+                other_metadata += 1
             continue
         suffix = entry.suffix.lower()
         system = name.startswith(SYSTEM_FILE_PREFIXES)
@@ -1375,6 +1437,7 @@ def _collect_corpus(path: Path) -> CorpusFacts:
             unsupported += 1
     return CorpusFacts(
         path, True, True, counts, unsupported, system_accepted, subdirs, has_metadata,
+        other_metadata,
     )
 
 
@@ -1394,7 +1457,7 @@ def _git_check_ignore(repo: Path, path: Path) -> tuple[bool | None, str]:
     return None, f"{detail}. {_last_line(proc.stderr)}"
 
 
-def _collect_output(path: Path) -> OutputFacts:
+def _collect_output(path: Path, corpus: str | Path | None = None) -> OutputFacts:
     resolved = path.expanduser().resolve()
     is_dir = resolved.is_dir()
     n_entries = sum(1 for _ in resolved.iterdir()) if is_dir else 0
@@ -1404,6 +1467,7 @@ def _collect_output(path: Path) -> OutputFacts:
     )
     return OutputFacts(
         resolved, resolved.exists(), is_dir, n_entries, inside_repo, ignored, detail,
+        comparar_saida_com_corpus(corpus, resolved) if corpus else None,
     )
 
 

@@ -1216,3 +1216,67 @@ def test_every_missing_dictionary_failure_points_to_the_setup_guide() -> None:
     falhas = [d for d in doctor.DICT_RESOURCES if d.level_if_missing is Level.FAIL]
     assert falhas
     assert all("SETUP_DICIONARIOS.md" in d.consequence for d in falhas)
+
+
+# ------------------------------------------ metadata fora do padrão (F5-06)
+
+
+@pytest.mark.parametrize(("nome", "vale"), [
+    ("metadata.csv", True), ("Metadata.csv", True), ("metadata.xlsx", False),
+    ("metadata (1).csv", False),
+])
+def test_check_corpus_says_yes_only_for_metadata_csv(
+    tmp_path: Path, nome: str, vale: bool,
+) -> None:
+    # Arrange
+    (tmp_path / "a.txt").write_text("x", encoding="utf-8")
+    (tmp_path / nome).write_bytes(b"")
+
+    # Act
+    checks = doctor.check_corpus(doctor._collect_corpus(tmp_path))
+
+    # Assert
+    assert f"metadata: {'sim' if vale else 'não'}." in checks[0].message
+    avisos = [c.message for c in checks if c.level is Level.WARN]
+    assert len(avisos) == (0 if vale else 1)
+    assert all("metadata.csv" in aviso for aviso in avisos)
+
+
+# --------------------------------------------- saída e corpus juntos (F5-03)
+
+
+def test_comparar_saida_com_corpus_compares_the_real_folders(tmp_path: Path) -> None:
+    # Arrange
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (tmp_path / "atalho").symlink_to(corpus)
+
+    # Act and assert
+    comparar = doctor.comparar_saida_com_corpus
+    assert comparar(corpus, corpus) == doctor.SAIDA_E_O_CORPUS
+    assert comparar(corpus, corpus / "x" / "..") == doctor.SAIDA_E_O_CORPUS
+    assert comparar(corpus, tmp_path / "atalho") == doctor.SAIDA_E_O_CORPUS
+    assert comparar(corpus, corpus / "out" / "a") == doctor.SAIDA_NO_CORPUS
+    assert comparar(corpus, tmp_path / "atalho" / "out") == doctor.SAIDA_NO_CORPUS
+    assert comparar(corpus, tmp_path / "out") is None
+    assert comparar(corpus, tmp_path) is None
+    assert comparar(tmp_path / "nao_existe", tmp_path / "out") is None
+
+
+@pytest.mark.parametrize(("saida", "nivel"), [
+    ("corpus", Level.FAIL), ("corpus/out", Level.WARN), ("out", None),
+])
+def test_run_checks_reports_the_output_inside_the_corpus(
+    tmp_path: Path, saida: str, nivel: Level | None,
+) -> None:
+    # Arrange
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "a.txt").write_text("x", encoding="utf-8")
+
+    # Act
+    checks = doctor.check_output(doctor._collect_output(tmp_path / saida, corpus))
+
+    # Assert
+    achados = [c.level for c in checks if "pasta do corpus" in c.message]
+    assert achados == ([] if nivel is None else [nivel])
