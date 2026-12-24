@@ -51,14 +51,28 @@ def listar(pasta: Path, vivas: Collection[str] = ()) -> list[dict[str, Any]]:
     if not pasta.is_dir():
         return []
     registros = []
-    for caminho in sorted(pasta.glob("*.json"), reverse=True):
+    for caminho in pasta.glob("*.json"):
         dados = ler_json(caminho)
         if not isinstance(dados, dict) or "id" not in dados:
             continue
         if dados.get("situacao") in VIVAS and dados["id"] not in vivas:
             dados = _fechar_interrompida(dados)
         registros.append(dados)
-    return registros
+    # a ordem vale mais que a data, porque o relógio pode andar para trás
+    return sorted(registros, reverse=True,
+                  key=lambda r: (r.get("ordem") or 0, r["id"]))
+
+
+def numerar(pasta: Path) -> int:
+    """Número da próxima tarefa da rodada.
+
+    Args:
+        pasta: pasta ``registros/`` da rodada.
+
+    Returns:
+        Um a mais que o maior número gravado.
+    """
+    return 1 + max((r.get("ordem") or 0 for r in listar(pasta)), default=0)
 
 
 def _fechar_interrompida(registro: dict[str, Any]) -> dict[str, Any]:

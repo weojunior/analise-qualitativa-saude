@@ -19,6 +19,7 @@ from urllib.parse import quote
 
 import pytest
 
+import run_interface
 from aqs_interface import rotas, sistema
 from aqs_interface.configuracao import Configuracao
 from aqs_interface.erros import ErroInterface
@@ -339,6 +340,33 @@ def test_metadata_is_written(cliente: Cliente, estudo: dict[str, Any]) -> None:
     assert cliente.api("PUT", rota, {"colunas": [], "linhas": ["x"]})[0] == 400
 
 
+def test_corpus_only_in_the_cloud(
+    cliente: Cliente, estudo: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Arquivo só na nuvem vira aviso, sem abrir o arquivo e sem 500."""
+    pasta = Path(estudo["caminho"])
+    gravar_preparo(pasta / "run_1", Path(estudo["corpus"]))
+    rodada = _rota(estudo, "ext:run_1")
+    assert cliente.api("GET", rodada)[1]["corpus_aviso"] is None
+    gravar(Path(estudo["corpus"]) / ".A2.txt.icloud", "x")
+    vista = cliente.api("GET", rodada)[1]
+    assert not vista["corpus_mudou"] and "A2.txt" in vista["corpus_aviso"]
+    corpus = cliente.api("GET", f"estudos/{estudo['id']}/corpus")[1]
+    assert any("nuvem" in p["mensagem"] for p in corpus["problemas"])
+
+
+def test_file_system_error_is_explained(
+    cliente: Cliente, estudo: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Leitura que expira na pasta sincronizada diz o que fazer."""
+    def expirar(*_: Any) -> None:
+        raise TimeoutError(60, "Operation timed out", FALA)
+
+    monkeypatch.setattr(rotas.corpus, "descrever", expirar)
+    status, erro = cliente.api("GET", f"estudos/{estudo['id']}/corpus")
+    assert status == 500 and "iCloud" in erro["erro"] and FALA not in erro["erro"]
+
+
 def test_study_deleted_while_open(cliente: Cliente, estudo: dict[str, Any]) -> None:
     """Pasta movida com a interface aberta vira 404, e o recente avisa."""
     pasta = Path(estudo["caminho"])
@@ -402,17 +430,92 @@ def test_busy_port_is_explained(servidor: Servidor) -> None:
         Servidor(servidor.aplicacao, servidor.server_port)
 
 
-def _abrir_programa(config: Path) -> subprocess.Popen[str]:
+def _abrir_programa(config: Path, *extras: str, **variaveis: str,
+                    ) -> subprocess.Popen[str]:
     return subprocess.Popen(
-        [sys.executable, str(RAIZ / "run_interface.py"), "--sem-navegador",
-         "--porta", "0", "--config", str(config)],
+        [sys.executable, str(RAIZ / "run_interface.py"), "--porta", "0",
+         "--config", str(config), *(extras or ["--sem-navegador"])],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True)
+        text=True, env={**os.environ, **variaveis})
+
+
+def _esperar_arquivo(caminho: Path, linhas: int) -> list[str]:
+    limite = time.monotonic() + 20
+    while time.monotonic() < limite:
+        lidas = caminho.read_text().splitlines() if caminho.is_file() else []
+        if len(lidas) >= linhas:
+            return lidas
+        time.sleep(0.05)
+    raise AssertionError(f"{caminho.name} não chegou a {linhas} linha(s)")
+
+
+def test_second_double_click_opens_the_page(tmp_path: Path) -> None:
+    """A segunda instância faz a primeira abrir a página, e sai com 0."""
+    config, abertas = tmp_path / "c.json", tmp_path / "abertas.txt"
+    navegador = tmp_path / "navegador"
+    navegador.write_text(f'#!/bin/sh\necho "$1" >> "{abertas}"\n')
+    navegador.chmod(0o755)
+    variaveis = {"BROWSER": str(navegador)}
+    # sem --sem-navegador: a opção de porta só ocupa o lugar dos extras
+    extras = ("--porta", "0")
+    primeira = _abrir_programa(config, *extras, **variaveis)
+    try:
+        assert len(_esperar_arquivo(abertas, 1)) == 1
+        segunda = _abrir_programa(config, *extras, **variaveis)
+        assert "aberta de novo no navegador" in segunda.communicate(timeout=30)[0]
+        assert segunda.returncode == 0
+        urls = _esperar_arquivo(abertas, 2)
+        assert urls[0] != urls[1] and "?token=" in urls[1]
+        calada = _abrir_programa(config, "--sem-navegador")
+        assert "outra janela" in calada.communicate(timeout=30)[0]
+        assert primeira.stdout is not None
+        escritas = [primeira.stdout.readline() for _ in range(3)]
+        assert "?token=" in escritas[2] and escritas[2] != escritas[0]
+        assert len(abertas.read_text().splitlines()) == 2
+    finally:
+        primeira.terminate()
+        primeira.communicate(timeout=30)
+    assert primeira.returncode == 0
+    assert config.with_suffix(".trava").read_text() == ""
+
+
+@pytest.mark.parametrize("texto", ["", "abc", "0", "-1", "1", "99999999999999999999"])
+def test_unreadable_pid_is_explained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], texto: str,
+) -> None:
+    """Sem PID de confiança, nenhum sinal sai e a mensagem diz o que fazer."""
+    trava = tmp_path / "c.trava"
+    trava.write_text(texto)
+    monkeypatch.setattr(run_interface, "ESPERA_DO_PID", 0.0)
+    enviados: list[int] = []
+
+    def matar(pid: int, _: int) -> None:
+        enviados.append(pid)
+        raise OverflowError
+
+    monkeypatch.setattr(os, "kill", matar)
+    assert run_interface._chamar_a_aberta(trava, True) == 1
+    assert "já está aberto" in capsys.readouterr().err
+    assert enviados in ([], [99999999999999999999])
+
+
+def test_leftover_pid_is_erased_with_the_lock(tmp_path: Path) -> None:
+    """PID de instância morta some antes que alguém mande sinal a ele."""
+    caminho = tmp_path / "c.trava"
+    caminho.write_text("4242")
+    trava = run_interface._travar(caminho)
+    assert trava is not None and caminho.read_text() == ""
+    trava.write("77")
+    trava.flush()
+    assert run_interface._travar(caminho) is None
+    assert caminho.read_text() == "77"
+    trava.close()
 
 
 @pytest.mark.parametrize("sinal", [signal.SIGINT, signal.SIGHUP])
 def test_run_interface_opens_once_and_stops(tmp_path: Path, sinal: int) -> None:
-    """Mostra só a URL e o aviso, recusa a segunda janela e encerra limpo."""
+    """Mostra só a URL e o aviso, e encerra limpo."""
     programa = _abrir_programa(tmp_path / "c.json")
     try:
         assert programa.stdout is not None
@@ -420,9 +523,6 @@ def test_run_interface_opens_once_and_stops(tmp_path: Path, sinal: int) -> None:
         assert re.fullmatch(
             r"AQS aberto em http://127\.0\.0\.1:\d+/\?token=\S+\n", primeira)
         assert "Control+C" in programa.stdout.readline()
-        segunda = _abrir_programa(tmp_path / "c.json")
-        assert "já está aberto" in segunda.communicate(timeout=30)[0]
-        assert segunda.returncode == 1
         programa.send_signal(sinal)
         resto, _ = programa.communicate(timeout=30)
         assert (programa.returncode, resto) == (0, "")

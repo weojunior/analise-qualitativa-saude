@@ -16,6 +16,7 @@ from labiialex_pipeline.manifesto import agora_iso
 from . import (
     catalogo,
     listas_da_rodada,
+    nuvem,
     planos,
     preparo,
     processos,
@@ -36,6 +37,9 @@ PASSO_CERTO = "[ok] log:"
 PASSO_ERRADO = "[FALHOU] ver"
 PREFIXO_DO_ERRO = "ERRO: "
 MARCAS_DE_AVISO = ("AVISO", "Aviso:")
+#: O total do diagnóstico, e o aviso de pasta usada, que na rodada é o normal.
+FORA_DOS_AVISOS = ("Diagnóstico:", "A pasta já tem ")
+PREFIXO_DO_AVISO = "[AVISO] "
 MAX_AVISOS = 30
 MAX_LINHAS_POR_PEDIDO = 2000
 SUFIXO_ALEATORIO = 2
@@ -63,6 +67,7 @@ class Tarefa:
         rodada: rodada em que roda.
         plano: o que roda.
         comando_terminal: comando equivalente.
+        ordem: número da tarefa na rodada, que não depende do relógio.
         situacao: situação da tarefa.
         criada_em: data do pedido.
         inicio: data do começo.
@@ -79,6 +84,7 @@ class Tarefa:
     rodada: Rodada
     plano: Plano
     comando_terminal: str
+    ordem: int
     situacao: str = registros.NA_FILA
     criada_em: str = field(default_factory=agora_iso)
     inicio: str | None = None
@@ -112,6 +118,7 @@ class Tarefa:
             "arquivos": self.plano.arquivos, "codigo": self.codigo,
             "mensagem": self.mensagem, "avisos": list(self.avisos),
             "passos": [dict(p) for p in passos], "opcoes": self.plano.opcoes,
+            "ordem": self.ordem,
         }
 
 
@@ -164,7 +171,8 @@ class Executor:
                    and t.plano.opcoes == plano.opcoes for t in vivas):
                 raise Conflito(MSG_REPETIDA)
             tarefa = Tarefa(_criar_id(comando), estudo, rodada, plano,
-                            planos.escrever_terminal(plano, self.ambiente))
+                            planos.escrever_terminal(plano, self.ambiente),
+                            registros.numerar(rodada.registros))
             _guardar_opcoes(rodada, plano)
             registros.gravar(rodada.registros, tarefa.para_json())
             self._tarefas[tarefa.id] = tarefa
@@ -361,7 +369,8 @@ class Executor:
                 passo["situacao"] = (registros.PASSO_CONCLUIDO if certo
                                      else registros.PASSO_FALHOU)
             if tarefa.codigo != 0:
-                tarefa.mensagem = erro or MSG_FALHOU
+                tarefa.mensagem = (erro or nuvem.descrever(tarefa.estudo.corpus)
+                                   or MSG_FALHOU)
                 return
 
     def _acompanhar(self, tarefa: Tarefa, registro: TextIO) -> str | None:
@@ -380,9 +389,11 @@ class Executor:
                 limpa = linha.strip()
                 if limpa.startswith(PREFIXO_DO_ERRO):
                     erro = limpa.removeprefix(PREFIXO_DO_ERRO)
+                aviso = limpa.removeprefix(PREFIXO_DO_AVISO)
                 if (any(m in limpa for m in MARCAS_DE_AVISO)
+                        and not aviso.startswith(FORA_DOS_AVISOS)
                         and len(tarefa.avisos) < MAX_AVISOS):
-                    tarefa.avisos.append(limpa)
+                    tarefa.avisos.append(aviso)
                 if completa:
                     _seguir_passo(tarefa.plano.passos, limpa)
         return erro

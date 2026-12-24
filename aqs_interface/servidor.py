@@ -70,7 +70,9 @@ MSG_SEM_SESSAO = (
 MSG_ORIGEM = "Este pedido veio de fora da interface e foi recusado."
 MSG_ERRO_DE_ARQUIVO = (
     "Não consegui ler ou gravar na pasta do estudo ({tipo}). Confira se ela existe, "
-    "se há espaço em disco e se o programa tem permissão."
+    "se há espaço em disco e se o programa tem permissão. Se ela fica no iCloud ou "
+    "no Google Drive, o arquivo pode estar só na nuvem: baixe para o computador e "
+    "tente de novo."
 )
 MSG_ERRO_INTERNO = (
     "A interface encontrou um erro inesperado ({local}). Tente de novo. Se "

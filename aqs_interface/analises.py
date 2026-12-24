@@ -1,16 +1,24 @@
-"""Situação de cada análise de uma rodada, pelos manifestos e registros."""
+"""Situação de cada análise de uma rodada.
+
+Quem diz se uma etapa é da preparação atual é ``situacao_etapas``, a mesma
+função que o relatório usa. Aqui entra só o que a interface sabe a mais: tarefa
+em curso, tarefa que falhou, relatório e análise completa.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
 from labiialex_pipeline import manifesto as manifestos
+from labiialex_pipeline import situacao_etapas as etapas
+from labiialex_pipeline.errors import PipelineError
 
-from . import catalogo, registros
+from . import catalogo, nuvem, registros
 from .arquivos import ler_json
 from .preparo import PREPARADO, ler_data, ler_data_do_arquivo
 from .rodadas import Rodada
@@ -26,9 +34,52 @@ PASSOS_FEITOS = (registros.PASSO_CONCLUIDO, registros.PASSO_FALHOU,
                  registros.PASSO_CANCELADO)
 MSG_PREPARO_NOVO = "A preparação foi refeita depois desta análise. Rode de novo."
 MSG_BASE_NOVA = "{base} mudou depois desta análise. Rode de novo."
-MSG_BASE_VELHA = "{base} está desatualizada. Rode de novo as duas, nessa ordem."
+MSG_BASE_VELHA = (
+    "{base} não é da preparação atual. Rode de novo as duas, nessa ordem."
+)
+MSG_SEM_MANIFESTO = (
+    "Há arquivos desta análise na pasta, mas falta o registro de que ela terminou. "
+    "Rode de novo."
+)
+MSG_ILEGIVEL = "O registro desta análise não tem data legível. Rode de novo."
+MSG_SEM_CONFERENCIA = (
+    "Esta rodada não traz a data da preparação. Não dá para conferir se o resultado "
+    "é da preparação atual."
+)
+MSG_EM_CURSO = "Esta análise está em curso ou na fila."
+MSG_ALGUMAS_FORA = "{n} de {total} resultados guardados não são da preparação atual."
+FRASE_DO_MOTIVO = {
+    etapas.MOTIVO_ANTES_DA_PREPARACAO: MSG_PREPARO_NOVO,
+    etapas.MOTIVO_ANTES_DA_DEPENDENCIA: MSG_BASE_NOVA,
+    etapas.MOTIVO_DEPENDENCIA_FORA: MSG_BASE_VELHA,
+    etapas.MOTIVO_SEM_MANIFESTO: MSG_SEM_MANIFESTO,
+    etapas.MOTIVO_MANIFESTO_ILEGIVEL: MSG_ILEGIVEL,
+    etapas.MOTIVO_SEM_MANIFESTO_DA_PREPARACAO: MSG_SEM_CONFERENCIA,
+}
+#: Situação da etapa no pipeline e a do contrato da interface.
+SITUACAO_NA_TELA = {
+    etapas.ATUAL: PRONTA, etapas.SEM_CONFERENCIA: PRONTA,
+    etapas.DESATUALIZADA: DESATUALIZADA, etapas.INCOMPLETA: DESATUALIZADA,
+}
 MSG_FALHOU = "A última execução falhou."
 MSG_ETAPAS = "Etapas com falha: {etapas}."
+
+
+@dataclass(frozen=True)
+class Variante:
+    """Situação de um resultado guardado, com a frase pronta para a tela.
+
+    Attributes:
+        nome: variante do pipeline, ou None na etapa de resultado único.
+        situacao: ``pronta`` ou ``desatualizada``.
+        motivo: frase, ou None quando é da preparação atual.
+        rodada_em: data do resultado, ou None.
+    """
+
+    nome: str | None
+    situacao: str
+    motivo: str | None
+    rodada_em: str | None
 
 
 @dataclass
@@ -39,11 +90,12 @@ class Situacao:
         analise: id do comando.
         titulo: nome mostrado.
         situacao: ``nao_rodada``, ``pronta``, ``desatualizada`` ou ``falhou``.
-        motivo: frase que explica as duas últimas.
+        motivo: frase que explica as duas últimas, ou um aviso na ``pronta``.
         rodada_em: data do último resultado.
         ultima_falha: ``em``, ``mensagem`` e ``tarefa`` quando a última
             tentativa não terminou bem.
         manifestos: manifestos lidos, do mais novo ao mais antigo.
+        variantes: situação de cada etapa ou variante com arquivo na pasta.
     """
 
     analise: str
@@ -53,6 +105,7 @@ class Situacao:
     rodada_em: str | None = None
     ultima_falha: dict[str, Any] | None = None
     manifestos: list[dict[str, Any]] = field(default_factory=list)
+    variantes: list[Variante] = field(default_factory=list)
 
     def para_json(self) -> dict[str, Any]:
         """Monta a parte pública da situação."""
@@ -76,20 +129,24 @@ def calcular_situacoes(
         A situação de cada comando do catálogo, menos os internos, na ordem do
         catálogo.
     """
-    feitas = [] if rodada.do_terminal else [
-        r for r in registros.listar(rodada.registros, vivas)
-        if r["situacao"] not in registros.VIVAS]
+    historico = ([] if rodada.do_terminal
+                 else registros.listar(rodada.registros, vivas))
+    feitas = [r for r in historico if r["situacao"] not in registros.VIVAS]
+    em_curso = {analise for r in historico if r["situacao"] in registros.VIVAS
+                for analise in (r["comando"],
+                                *(p.get("analise") for p in r.get("passos", [])))}
+    situadas = etapas.situar_etapas(rodada.saida)
     situacoes: dict[str, Situacao] = {}
-    for comando in catalogo.listar_comandos():
-        if not comando["interno"]:
-            situacoes[comando["id"]] = _ler_resultado(rodada.saida, comando)
-    preparo_em = ler_data(rodada.saida)
-    for comando in catalogo.listar_comandos():
-        if comando["interno"]:
-            continue
+    comandos = [c for c in catalogo.listar_comandos() if not c["interno"]]
+    for comando in comandos:
+        situacoes[comando["id"]] = _ler_resultado(rodada.saida, comando, situadas)
+    for comando in comandos:
         atual = situacoes[comando["id"]]
-        if atual.situacao == PRONTA:
-            _conferir_datas(atual, comando, preparo_em, situacoes)
+        if comando["id"] in (catalogo.RELATORIO, catalogo.ANALISE_COMPLETA):
+            _conferir_datas(atual, ler_data(rodada.saida), situacoes)
+        if comando["id"] in em_curso and not atual.manifestos and atual.variantes:
+            # o manifesto sai no fim, então os arquivos ainda não são resultado
+            atual.situacao, atual.motivo = NAO_RODADA, MSG_EM_CURSO
         atual.ultima_falha = _achar_falha(comando["id"], feitas)
         _aplicar_falha(atual, comando)
     return situacoes
@@ -132,19 +189,29 @@ def conferir_anterior(data: str | None, referencia: str | None) -> bool:
     return _ler_iso(data) < _ler_iso(referencia)
 
 
-def conferir_corpus_mudou(rodada: Rodada) -> bool:
-    """Diz se o corpus mudou desde a preparação.
+def conferir_corpus(rodada: Rodada) -> tuple[bool, str | None]:
+    """Diz se o corpus mudou desde a preparação, ou por que não dá para saber.
+
+    Arquivo que está só na nuvem não é aberto, porque a leitura pode demorar
+    minutos e a tela espera por ela.
 
     Args:
         rodada: rodada.
 
     Returns:
-        True se algum documento ou o ``metadata.csv`` mudou, entrou ou saiu.
+        Se algum documento ou o ``metadata.csv`` mudou, entrou ou saiu, e a frase
+        que explica quando não foi possível conferir.
     """
     info = ler_json(rodada.saida / PREPARADO)
-    if not isinstance(info, dict) or not Path(info.get("corpus_dir", "")).is_dir():
-        return False
-    return bool(manifestos.avisos_corpus(info))
+    pasta = Path(info.get("corpus_dir", "")) if isinstance(info, dict) else Path("")
+    if not isinstance(info, dict) or not info.get("corpus_dir") or not pasta.is_dir():
+        return False, None
+    if aviso := nuvem.descrever(pasta):
+        return False, aviso
+    try:
+        return bool(manifestos.avisos_corpus(info)), None
+    except (PipelineError, OSError):
+        return False, nuvem.MSG_LEITURA
 
 
 def _ler_iso(data: str) -> datetime:
@@ -152,10 +219,14 @@ def _ler_iso(data: str) -> datetime:
     return datetime.fromisoformat(data).astimezone()
 
 
-def _ler_resultado(saida: Path, comando: catalogo.Comando) -> Situacao:
-    """Diz se a análise tem resultado e de quando ele é."""
+def _ler_resultado(
+    saida: Path, comando: catalogo.Comando, situadas: list[etapas.SituacaoEtapa],
+) -> Situacao:
+    """Diz se a análise tem resultado, de quando ele é e se é atual."""
     situacao = Situacao(comando["id"], comando["titulo"])
     situacao.manifestos = ler_manifestos(saida, comando)
+    situacao.variantes = [_traduzir(e) for e in situadas
+                          if _conferir_dono(comando, e)]
     if situacao.manifestos:
         situacao.rodada_em = situacao.manifestos[0]["data"]
     elif comando["id"] == catalogo.PREPARACAO:
@@ -165,41 +236,65 @@ def _ler_resultado(saida: Path, comando: catalogo.Comando) -> Situacao:
         datas = [ler_data_do_arquivo(p) for s in comando["saidas"] if s["principal"]
                  for p in saida.glob(s["arquivo"])]
         situacao.rodada_em = max(datas, default=None)
-    if situacao.rodada_em:
+    if situacao.variantes:
+        situacao.situacao, situacao.motivo = _juntar(situacao.variantes)
+    elif situacao.rodada_em:
         situacao.situacao = PRONTA
     return situacao
 
 
+def _conferir_dono(comando: catalogo.Comando, etapa: etapas.SituacaoEtapa) -> bool:
+    """Diz se a etapa da pasta é do comando, pelo nome do manifesto dela."""
+    nome = f"{manifestos.PASTA_DA_ETAPA[etapa.etapa]}/manifesto_{etapa.etapa}"
+    if etapa.variante is not None:
+        nome += f"_{etapa.variante}"
+    # o YAKE sem manifesto vem sem o n, e o padrão dele pede o que segue o "_"
+    return any(fnmatchcase(f"{nome}{fim}.json", padrao)
+               for padrao in comando["manifestos"] for fim in ("", "_"))
+
+
+def _traduzir(etapa: etapas.SituacaoEtapa) -> Variante:
+    """Passa a situação do pipeline para a do contrato, com a frase."""
+    base = (catalogo.obter_comando(etapa.depende_de)["titulo"]
+            if etapa.depende_de else "")
+    motivo = (FRASE_DO_MOTIVO[etapa.motivo].format(base=base)
+              if etapa.motivo else None)
+    return Variante(etapa.variante, SITUACAO_NA_TELA[etapa.situacao], motivo,
+                    etapa.data)
+
+
+def _juntar(variantes: list[Variante]) -> tuple[str, str | None]:
+    """Situação da análise com um ou vários resultados guardados.
+
+    Basta um resultado atual para a análise estar pronta. Os outros viram aviso.
+    """
+    prontas = [v for v in variantes if v.situacao == PRONTA]
+    if not prontas:
+        return DESATUALIZADA, variantes[0].motivo
+    if len(prontas) < len(variantes):
+        return PRONTA, MSG_ALGUMAS_FORA.format(
+            n=len(variantes) - len(prontas), total=len(variantes))
+    return PRONTA, prontas[0].motivo
+
+
 def _conferir_datas(
-    atual: Situacao, comando: catalogo.Comando, preparo_em: str | None,
-    situacoes: dict[str, Situacao],
+    atual: Situacao, preparo_em: str | None, situacoes: dict[str, Situacao],
 ) -> None:
-    """Marca como desatualizada a análise anterior ao que ela usa."""
-    if comando["id"] == catalogo.PREPARACAO:
+    """Confere o relatório e a análise completa, que não são etapas da pasta."""
+    if atual.situacao != PRONTA:
         return
     if conferir_anterior(atual.rodada_em, preparo_em):
         atual.situacao, atual.motivo = DESATUALIZADA, MSG_PREPARO_NOVO
         return
-    for base in _listar_bases(comando):
-        outra = situacoes[base]
-        if conferir_anterior(atual.rodada_em, outra.rodada_em):
-            atual.situacao = DESATUALIZADA
-            atual.motivo = MSG_BASE_NOVA.format(base=outra.titulo)
-            return
-        if base in comando["depende_de"] and outra.situacao == DESATUALIZADA:
-            atual.situacao = DESATUALIZADA
-            atual.motivo = MSG_BASE_VELHA.format(base=outra.titulo)
-            return
-
-
-def _listar_bases(comando: catalogo.Comando) -> list[str]:
-    """Análises cujo resultado novo deixa este velho."""
-    if comando["id"] == catalogo.RELATORIO:
-        return [c["id"] for c in catalogo.listar_comandos()
-                if c["na_analise_completa"] and c["congela"]]
-    if comando["id"] == catalogo.EXPLORADOR:
-        return list(catalogo.BASES_DO_EXPLORADOR)
-    return [d for d in comando["depende_de"] if d != catalogo.PREPARACAO]
+    if atual.analise != catalogo.RELATORIO:
+        return
+    for comando in catalogo.listar_comandos():
+        if comando["na_analise_completa"] and comando["congela"]:
+            outra = situacoes[comando["id"]]
+            if conferir_anterior(atual.rodada_em, outra.rodada_em):
+                atual.situacao = DESATUALIZADA
+                atual.motivo = MSG_BASE_NOVA.format(base=outra.titulo)
+                return
 
 
 def _achar_falha(
@@ -236,7 +331,7 @@ def _aplicar_falha(atual: Situacao, comando: catalogo.Comando) -> None:
     falha = atual.ultima_falha
     if falha is None:
         return
-    if comando["varias"] and atual.rodada_em:
+    if comando["varias"] and atual.manifestos:
         return
     if not conferir_anterior(falha["em"], atual.rodada_em):
         atual.situacao, atual.motivo = FALHOU, falha["mensagem"]
