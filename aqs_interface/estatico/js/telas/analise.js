@@ -2,6 +2,7 @@ import { h, trocar } from "../dom.js";
 import { acharComando } from "../estado.js";
 import { corpoDasClasses, PROPRIO_DAS_CLASSES } from "../partes/classes.js";
 import { corpoDaRede, corpoDasDistancias, corpoDasEmocoes, corpoDoMapa, corpoDosTopicos, PROPRIO_DA_REDE, PROPRIO_DO_MAPA } from "../partes/corpos.js";
+import { corpoGenerico, jaNaTela } from "../partes/generico.js";
 import { moldeDaAnalise } from "../partes/molde.js";
 import { nomeCurto } from "../partes/secoes.js";
 import { topoDaTela } from "../partes/topo.js";
@@ -26,7 +27,7 @@ export async function mostrar({ alvo, sinal, id }) {
   const acoes = h("div", { class: "acoes" });
   topo.append(acoes);
   const { elemento, pronto } = moldeDaAnalise(id, {
-    sinal, corpo: CORPOS[id], proprio: PROPRIOS[id], cabeca: { acoes, resumo: topo.querySelector(".resumo") },
+    sinal, corpo: CORPOS[id] ?? corpoGenerico, proprio: PROPRIOS[id] ?? (CORPOS[id] ? {} : { jaNaTela: jaNaTela(id) }), cabeca: { acoes, resumo: topo.querySelector(".resumo") },
   });
   trocar(alvo, topo, elemento);
   await pronto;

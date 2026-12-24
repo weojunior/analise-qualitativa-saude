@@ -34,9 +34,9 @@ export const PROPRIO_DO_MAPA = {
 
 /** Números da rede, com a estabilidade dos grupos escrita como contagem de repetições. */
 export const PROPRIO_DA_REDE = {
-  mostrarNumeros: async ({ numeros: lista, outros }, { sinal }) => {
-    const resumo = outros.find((o) => o.arquivo === "simi/simi_comparison.json");
-    const lido = resumo ? await pedir(enderecoDoArquivo(estado.estudo.id, estado.rodada.id, resumo.arquivo), { sinal }).catch(() => null) : null;
+  mostrarNumeros: async (resultado, { sinal }) => {
+    const { numeros: lista } = resultado;
+    const lido = await lerComparacao(resultado, "simi/simi_comparison.json", sinal);
     const estabilidade = lista.find((n) => n.chave === "community_stability")?.valor;
     const repeticoes = lido?.community_restarts;
     const demais = lista.filter((n) => n.chave !== "community_stability" && n.valor !== null);
@@ -50,8 +50,9 @@ export const PROPRIO_DA_REDE = {
 };
 
 /** Mapa das classes: a figura e, por variável, as palavras específicas de cada grupo. */
-export function corpoDoMapa(resultado, { sinal }) {
+export async function corpoDoMapa(resultado, { sinal }) {
   const { figuras, tabelas, rodada_em: versao } = resultado;
+  const lido = await lerComparacao(resultado, "afc_spec/afc_spec_comparison.json", sinal);
   const planos = new Map(figuras.map((f) => [f.arquivo.match(PLANO_DA_VARIAVEL)?.[1], f]));
   const variaveis = tabelas.filter((t) => ESPECIFICIDADES.test(t.arquivo) && !CONFERENCIA_DO_R.test(t.arquivo))
     .map((ficha) => ({ ficha, nome: ficha.arquivo.match(ESPECIFICIDADES)[1].replace(/\.csv$/, "") }));
@@ -61,7 +62,20 @@ export function corpoDoMapa(resultado, { sinal }) {
       i === 0 && h("p", { class: "ajuda descricao" }, "O traço é o escore de especificidade: 2 equivale a uma probabilidade de 0,01. Clique numa forma para ver onde ela aparece."),
       daTabela(ficha, sinal, "colunas", (linhas) => gruposDaVariavel(linhas, nome)),
       planos.has(nome) && figura(planos.get(nome), { versao, alt: `${planos.get(nome).titulo}, ${nome}` }))),
+    ...variaveisPuladas(lido?.specificities),
   ];
+}
+
+/** Uma frase por variável que a análise deixou de fora, com o motivo que ela gravou. */
+function variaveisPuladas(porVariavel = {}) {
+  return Object.entries(porVariavel).filter(([, dados]) => dados.pulada)
+    .map(([nome, { motivo }]) => limite(`${nome.replaceAll("_", " ")} ficou de fora: ${motivo}.`));
+}
+
+/** O resumo em JSON que a análise grava, ou null quando não há. A tela vive sem ele. */
+async function lerComparacao({ outros }, arquivo, sinal) {
+  if (!outros.some((o) => o.arquivo === arquivo)) return null;
+  return pedir(enderecoDoArquivo(estado.estudo.id, estado.rodada.id, arquivo), { sinal }).catch(() => null);
 }
 
 /** Rede de palavras: a figura grande, a rede interativa e as palavras de cada grupo. */
@@ -127,7 +141,7 @@ export function corpoDasEmocoes(resultado, { sinal }) {
 }
 
 function daTabela(ficha, sinal, forma, desenhar) {
-  const alvo = h("div", { class: "da-tabela" });
+  const alvo = h("div");
   preencher(alvo, async () => {
     const dados = await lerTabela(ficha.arquivo, { sinal });
     return dados.total ? desenhar(comoObjetos(dados), dados) : h("p", null, "Esta parte saiu sem nenhuma linha.");

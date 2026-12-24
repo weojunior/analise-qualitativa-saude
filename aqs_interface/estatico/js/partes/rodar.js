@@ -4,7 +4,7 @@ import { acharComando, estado, situacaoDe } from "../estado.js";
 import { enumerar } from "../formato.js";
 import { endereco } from "../rotas.js";
 import { rodar } from "../tarefas.js";
-import { botao, botaoDeIr } from "./acao.js";
+import { botao, botaoDeIr, desligar } from "./acao.js";
 import { formularioDeOpcoes } from "./opcoes.js";
 import { recado, recadoDeErro } from "./recado.js";
 import { nomeCurto } from "./secoes.js";
@@ -32,10 +32,11 @@ export function opcoesMudadas(id, parametros) {
 export const repetir = (id, parametros) => rodar(id, opcoesMudadas(id, parametros));
 
 /**
- * Opções da análise e o botão que roda. `aviso` é a consequência, dita antes do clique.
+ * Opções da análise e o botão que roda. `aviso` é a consequência, dita antes do clique,
+ * e `razao` desliga o botão.
  * Devolve `{elemento, ler(), focar()}`.
  */
-export function painelDeRodar(id, { valores = {}, rotulo = "Rodar", aviso, aoFechar, aoMudar } = {}) {
+export function painelDeRodar(id, { valores = {}, rotulo = "Rodar", aviso, razao, aoFechar, aoMudar } = {}) {
   const comando = acharComando(id);
   const formulario = formularioDeOpcoes(comando, valores, { aoMudar });
   const problemas = h("div");
@@ -53,6 +54,7 @@ export function painelDeRodar(id, { valores = {}, rotulo = "Rodar", aviso, aoFec
       }
     },
   });
+  desligar(acao, razao);
   const elemento = h("div", { class: "painel-de-rodar" },
     comando.opcoes.length > 0 && formulario.elemento,
     aviso && h("p", { class: "ajuda" }, aviso),
@@ -62,6 +64,15 @@ export function painelDeRodar(id, { valores = {}, rotulo = "Rodar", aviso, aoFec
     elemento, ler: formulario.ler,
     focar: () => (elemento.querySelector("input, select") ?? acao).focus(),
   };
+}
+
+const basesQueFaltam = (id) => acharComando(id).depende_de.filter((base) => base !== "prepare" && situacaoDe(base) !== "pronta");
+
+/** Por que o botão de rodar fica desligado, ou null. O recado de `impedimento` traz o caminho. */
+export function razaoParaEsperar(id) {
+  if (situacaoDe("prepare") === "nao_rodada") return "Prepare o corpus antes.";
+  const faltam = basesQueFaltam(id).map(nomeCurto);
+  return faltam.length ? `Rode antes: ${enumerar(faltam)}.` : null;
 }
 
 /**
@@ -79,7 +90,7 @@ export function impedimento(id, opcoes, sinal) {
     trocar(alvo, recado("aviso", "O corpus desta rodada ainda não foi preparado.", { acoes: [botaoDeIr("Preparar em Calibrar", endereco("calibrar"), "pequeno")] }));
     return alvo;
   }
-  const faltam = comando.depende_de.filter((base) => base !== "prepare" && situacaoDe(base) !== "pronta");
+  const faltam = basesQueFaltam(id);
   if (faltam.length) {
     trocar(alvo, recadoDaBase(faltam));
     return alvo;

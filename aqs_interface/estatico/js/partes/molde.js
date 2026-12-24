@@ -1,6 +1,6 @@
 import { enderecoDoArquivo, pedir, rota } from "../api.js";
 import { h, trocar } from "../dom.js";
-import { assinar, estado, situacaoDe } from "../estado.js";
+import { acharComando, assinar, estado, situacaoDe } from "../estado.js";
 import { data, enumerar } from "../formato.js";
 import { lerTarefa } from "../tarefas.js";
 import { botao } from "./acao.js";
@@ -11,7 +11,7 @@ import { figura, mostrarNoFinder } from "./figura.js";
 import { numeros } from "./numeros.js";
 import { recado } from "./recado.js";
 import { recolhido } from "./recolhido.js";
-import { emCurso, impedimento, opcoesMudadas, painelDeRodar, repetir, valoresGuardados } from "./rodar.js";
+import { emCurso, impedimento, opcoesMudadas, painelDeRodar, razaoParaEsperar, repetir, valoresGuardados } from "./rodar.js";
 import { nomeCurto } from "./secoes.js";
 import { comandoDoTerminal } from "./terminal.js";
 import { secao } from "./topo.js";
@@ -24,11 +24,13 @@ export const lerResultado = (id, sinal) =>
  * Molde de uma análise: recados, números, corpo, "Como ler", tabelas e arquivos, e o
  * estado de quem ainda não rodou. Redesenha sozinho quando a situação dela muda.
  * `cabeca`: `{acoes, resumo?}`, os nós do cabeçalho que o resultado completa.
- * `corpo(resultado, {sinal})` devolve os nós próprios da análise, ou uma promessa.
- * `proprio`: `{mostrarNumeros?, avisos?(resultado), acoes?(), resumir?(resultado)}`.
+ * `corpo(resultado, {id, sinal})` devolve os nós próprios da análise, ou uma promessa.
+ * `proprio`: `{mostrarNumeros?, avisos?(resultado), acoes?(resultado), resumir?(resultado), recolhido?, soCorpo?, jaNaTela?(tabela)}`.
+ * `recolhido` deixa o "Como ler" fechado e as tabelas sem título, para a análise que é seção de outra tela.
+ * `soCorpo` tira "Como ler", tabelas e arquivos.
  * Devolve `{elemento, pronto}`. `pronto` termina quando a primeira leitura acaba.
  */
-export function moldeDaAnalise(id, { sinal, cabeca, corpo = corpoGenerico, proprio = {} }) {
+export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
   const painel = h("div", { class: "lugar-do-painel" });
   const andamento = h("p", { class: "ajuda andamento", role: "status" });
   const conteudo = h("div", { class: "resultado" });
@@ -37,7 +39,9 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo = corpoGenerico, propr
 
   function marcar() {
     const analise = estado.rodada?.analises.find((a) => a.analise === id);
-    return [analise?.situacao, analise?.rodada_em, analise?.ultima_falha?.em].join("|");
+    // quem ainda não rodou depende do estado das análises que usa
+    const bases = analise?.rodada_em ? [] : acharComando(id).depende_de.map(situacaoDe);
+    return [analise?.situacao, analise?.rodada_em, analise?.ultima_falha?.em, ...bases].join("|");
   }
   function dizerAndamento() {
     const texto = { rodando: "Rodando agora. O resultado aparece aqui quando terminar.", na_fila: "Na fila. Começa quando a tarefa atual terminar." }[situacaoDe(id)] ?? "";
@@ -50,22 +54,24 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo = corpoGenerico, propr
     trocar(cabeca.acoes, temResultado && acoesDoResultado(resultado));
     if (!temResultado) return semResultado(resultado);
     if (proprio.resumir && cabeca.resumo) cabeca.resumo.textContent = proprio.resumir(resultado);
-    return [recadosDo(resultado), await numerosDo(resultado), await corpo(resultado, { sinal }), rodapeDo(resultado)];
+    return [recadosDo(resultado), await numerosDo(resultado), await corpo(resultado, { id, sinal }), rodapeDo(resultado)];
   }
   const desenhar = () => preencher(conteudo, montar, { forma: "colunas", sinal });
 
   function acoesDoResultado(resultado) {
-    const abrir = estado.rodada.editavel && botao("Refazer", { "aria-expanded": "false", aoClicar: () => alternarPainel(resultado, abrir) });
-    return [proprio.acoes?.(), abrir, botao("Mostrar no Finder", { aoClicar: () => mostrarNoFinder(primeiroArquivo(resultado)) })];
+    const varias = acharComando(id).varias;
+    const abrir = estado.rodada.editavel && botao(varias ? "Rodar com outras opções" : "Refazer", { "aria-expanded": "false", aoClicar: () => alternarPainel(resultado, abrir) });
+    return [proprio.acoes?.(resultado), abrir, botao("Mostrar no Finder", { aoClicar: () => mostrarNoFinder(primeiroArquivo(resultado)) })];
   }
   function alternarPainel(resultado, abridor) {
+    const { varias } = acharComando(id);
     const aberto = painel.childElementCount > 0;
     trocar(painel);
     abridor.setAttribute("aria-expanded", String(!aberto));
     if (aberto) return;
     const fechar = () => { trocar(painel); abridor.setAttribute("aria-expanded", "false"); abridor.focus(); };
     const formulario = painelDeRodar(id, {
-      valores: valoresGuardados(id, resultado.parametros), rotulo: "Refazer", aviso: consequencia(id), aoFechar: fechar,
+      valores: valoresGuardados(id, resultado.parametros), rotulo: varias ? "Rodar" : "Refazer", aviso: varias ? "O resultado novo se junta aos que já existem." : consequencia(id), aoFechar: fechar,
     });
     trocar(painel, impedimento(id, opcoesMudadas(id, resultado.parametros), sinal), formulario.elemento);
     formulario.focar();
@@ -73,7 +79,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo = corpoGenerico, propr
   function semResultado(resultado) {
     trocar(painel);
     if (emCurso(id)) return null;
-    const formulario = painelDeRodar(id, { valores: valoresGuardados(id), aoMudar: () => terminal.atualizar() });
+    const formulario = painelDeRodar(id, { valores: valoresGuardados(id), razao: razaoParaEsperar(id), aoMudar: () => terminal.atualizar() });
     const terminal = comandoDoTerminal(() => ({ comando: id, opcoes: formulario.ler() }));
     const { editavel } = estado.rodada;
     return h("div", { class: "nao-rodada" },
@@ -96,10 +102,13 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo = corpoGenerico, propr
     return comValor.length > 0 && numeros(comValor);
   }
   function rodapeDo(resultado) {
-    const temArquivo = resultado.tabelas.length + resultado.outros.length > 0;
+    if (proprio.soCorpo) return null;
+    const tabelas = proprio.jaNaTela ? resultado.tabelas.filter((t) => !proprio.jaNaTela(t)) : resultado.tabelas;
+    const emLista = () => listaDeArquivos({ tabelas, outros: resultado.outros }, { analise: id, sinal });
+    const temArquivo = tabelas.length + resultado.outros.length > 0;
     return [
-      comoLer(leiturasSoltas(resultado), resultado.cuidados, id),
-      temArquivo && secao("Tabelas e arquivos", listaDeArquivos(resultado, { analise: id, sinal })),
+      comoLer(leiturasSoltas(resultado), resultado.cuidados, proprio.recolhido ? null : id),
+      temArquivo && (proprio.recolhido ? recolhido("Tabelas e arquivos", emLista) : secao("Tabelas e arquivos", emLista())),
       h("div", { class: "pe-do-resultado" },
         comandoDoTerminal(() => ({ comando: id, opcoes: opcoesMudadas(id, resultado.parametros) })),
         h("p", { class: "ajuda" }, `Rodada ${data(resultado.rodada_em)}.`)),
@@ -119,15 +128,10 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo = corpoGenerico, propr
   return { elemento, pronto: desenhar() };
 }
 
-/** Corpo de quem não tem desenho próprio: páginas interativas e figuras, na ordem da resposta. */
-export function corpoGenerico(resultado) {
-  return [paginasDo(resultado), figurasDo(resultado)];
-}
-
 /** As figuras de um resultado, uma embaixo da outra. */
-export function figurasDo({ figuras, rodada_em: versao }) {
+export function figurasDo({ figuras, rodada_em: versao }, { semTitulo = false } = {}) {
   if (!figuras.length) return null;
-  return h("div", { class: "figuras" }, figuras.map((f) => h("div", null, h("h2", null, f.titulo), figura(f, { versao }))));
+  return h("div", { class: "figuras" }, figuras.map((f) => h("div", null, !semTitulo && h("h2", null, f.titulo), figura(f, { versao }))));
 }
 
 /** Páginas que o pipeline gera, como o explorador: abrem em outra aba. */
