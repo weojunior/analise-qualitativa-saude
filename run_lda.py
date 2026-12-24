@@ -462,6 +462,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
                 _avisar(avisos, borda)
             import matplotlib
             matplotlib.use("Agg")
+            matplotlib.rcParams["text.parse_math"] = False
             import matplotlib.pyplot as plt
             fig, ax = plt.subplots(figsize=(8, 4.5))
             for col in maximize + minimize:

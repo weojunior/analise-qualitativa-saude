@@ -28,6 +28,8 @@ from scipy.spatial.distance import squareform
 
 import matplotlib
 matplotlib.use("Agg")
+# o cifrão de um nome ou de um rótulo não é fórmula do matplotlib
+matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

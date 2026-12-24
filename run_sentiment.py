@@ -37,6 +37,8 @@ import pandas as pd
 
 import matplotlib
 matplotlib.use("Agg")
+# o cifrão de um nome ou de um rótulo não é fórmula do matplotlib
+matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
