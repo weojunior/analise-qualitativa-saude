@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -1377,9 +1378,21 @@ def test_run_prepare_conta_a_limpeza_na_auditoria(
 
 
 def _gravar_analise(saida: Path) -> None:
-    """Põe na saída um arquivo da CHD, como o de uma rodada anterior."""
-    (saida / "chd").mkdir()
+    """Põe na saída a CHD da preparação que está nela, com o manifesto."""
+    (saida / "chd").mkdir(exist_ok=True)
     (saida / "chd" / "chd_classes.csv").write_text("x\n", encoding="utf-8")
+    data = _json(saida / "manifesto_prepare.json")["data"]
+    (saida / "chd" / "manifesto_chd.json").write_text(
+        json.dumps({"data": data}), encoding="utf-8")
+
+
+def _envelhecer(saida: Path, segundos: int = 60) -> None:
+    """Recua a data dos manifestos da saída, porque eles guardam até o segundo."""
+    for caminho in saida.rglob("manifesto_*.json"):
+        conteudo = _json(caminho)
+        data = datetime.fromisoformat(conteudo["data"]) - timedelta(seconds=segundos)
+        conteudo["data"] = data.isoformat()
+        caminho.write_text(json.dumps(conteudo), encoding="utf-8")
 
 
 def test_run_prepare_avisa_as_etapas_de_outra_preparacao(
@@ -1396,20 +1409,49 @@ def test_run_prepare_avisa_as_etapas_de_outra_preparacao(
 
     # Assert
     (aviso,) = _avisos_do_console(capsys.readouterr().out)
-    assert "outra preparação: chd." in aviso
+    assert "conferir: chd." in aviso
     assert _avisos_do_manifesto(tmp_path) == [aviso]
 
 
-def test_run_prepare_repetida_nao_avisa_a_analise_da_mesma_preparacao(
+def test_run_prepare_repete_o_aviso_enquanto_a_etapa_for_velha(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RN-46 A segunda preparação igual não esconde a CHD da matriz antiga."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    _envelhecer(saida)
+    _rodar(tmp_path, monkeypatch, "--uce-size", "15")
+    _envelhecer(saida, 30)
+    capsys.readouterr()
+
+    # Act
+    _rodar(tmp_path, monkeypatch, "--uce-size", "15")
+
+    # Assert
+    (aviso,) = _avisos_do_console(capsys.readouterr().out)
+    assert "conferir: chd." in aviso
+    assert _avisos_do_manifesto(tmp_path) == [aviso]
+
+
+def test_run_prepare_igual_diz_em_linha_comum_que_a_etapa_precisa_rodar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-46 A matriz igual não gera aviso, só a linha do que rodar de novo."""
+    # Arrange
     _gravar_analise(_rodar(tmp_path, monkeypatch))
     capsys.readouterr()
 
+    # Act
     _rodar(tmp_path, monkeypatch)
 
-    assert _avisos_do_console(capsys.readouterr().out) == []
+    # Assert
+    console = capsys.readouterr().out
+    assert _avisos_do_console(console) == []
+    assert "preparação saiu igual" in console and "chd" in console
+    assert _avisos_do_manifesto(tmp_path) == []
 
 
 def test_run_prepare_pseudonimizada_recusa_pasta_com_analise_de_nome_real(

@@ -45,6 +45,7 @@ from labiialex_pipeline import (
     manifesto,
     pseudonimos,
     segment_uces,
+    situacao_etapas,
 )
 from labiialex_pipeline.corpus import (
     DEFAULT_UCE_SIZE,
@@ -97,9 +98,13 @@ ARQUIVOS_DA_MATRIZ = (NOME_DTM, NOME_DTM_CONTAGENS, "uce_meta.csv", "uce_texts.c
 #: Relatório que o report.py grava na raiz da saída.
 NOME_RELATORIO = "report.html"
 MSG_ETAPAS_ANTIGAS = (
-    "a pasta de saída tem análises feitas com outra preparação: {etapas}. Elas "
-    "não valem para a matriz de agora. Rode essas etapas de novo ou use uma pasta "
-    "de saída nova."
+    "a pasta de saída tem análises de outra preparação, ou que não dá para "
+    "conferir: {etapas}. Elas não valem para a matriz de agora. Rode essas etapas "
+    "de novo ou use uma pasta de saída nova."
+)
+MSG_PREPARACAO_IGUAL = (
+    "a preparação saiu igual à anterior. O relatório deixa de fora as etapas de "
+    "antes até rodarem de novo: {etapas}."
 )
 MSG_NOME_REAL_NA_SAIDA = (
     "A pasta de saída tem análises de uma preparação sem --pseudonimizar "
@@ -139,25 +144,30 @@ def _conferir_pasta_do_corpus(args: argparse.Namespace) -> None:
             )
 
 
-def _etapas_gravadas(out_dir: Path) -> list[str]:
-    """Lista as etapas que já têm arquivo na pasta de saída.
+def _etapas_gravadas(out_dir: Path) -> dict[str, bool]:
+    """Diz quais etapas já têm arquivo na saída e se são da preparação dela.
+
+    Precisa rodar antes de gravar a preparação nova, porque o critério é a data
+    do manifesto da preparação que está na pasta.
 
     Args:
         out_dir: pasta de saída, que pode não existir.
 
     Returns:
-        O nome de cada etapa, na ordem do pipeline, com ``report`` no fim
-        quando há relatório.
+        Cada etapa, na ordem do pipeline, com ``report`` no fim quando há
+        relatório. O valor é True só quando todos os resultados da etapa são da
+        preparação que está na pasta. Na dúvida (sem manifesto), é False.
     """
-    etapas = [
-        etapa for etapa, pasta in manifesto.PASTA_DA_ETAPA.items()
-        if pasta and any(
-            p.is_file() and not p.name.startswith(".")
-            for p in (out_dir / pasta).rglob("*")
+    etapas: dict[str, bool] = {}
+    for situacao in situacao_etapas.situar_etapas(out_dir):
+        atual = situacao.situacao == situacao_etapas.ATUAL
+        etapas[situacao.etapa] = etapas.get(situacao.etapa, True) and atual
+    relatorio = out_dir / NOME_RELATORIO
+    if relatorio.is_file():
+        etapas["report"] = (
+            situacao_etapas.data_da_preparacao(out_dir) is not None
+            and not situacao_etapas.e_de_preparacao_anterior(relatorio, out_dir)
         )
-    ]
-    if (out_dir / NOME_RELATORIO).is_file():
-        etapas.append("report")
     return etapas
 
 
@@ -375,9 +385,13 @@ def _executar(args: argparse.Namespace) -> int:
         for uce in all_uces:
             writer.writerow([uce.uce_id, " ".join(uce.text.split())])
 
-    if etapas_antigas and _hashes_da_matriz(out_dir) != matriz_anterior:
-        _avisar(avisos, [
-            MSG_ETAPAS_ANTIGAS.format(etapas=", ".join(etapas_antigas))])
+    mudou = _hashes_da_matriz(out_dir) != matriz_anterior
+    velhas = [e for e, atual in etapas_antigas.items() if mudou or not atual]
+    iguais = [etapa for etapa in etapas_antigas if etapa not in velhas]
+    if velhas:
+        _avisar(avisos, [MSG_ETAPAS_ANTIGAS.format(etapas=", ".join(velhas))])
+    if iguais:
+        print(f"      {MSG_PREPARACAO_IGUAL.format(etapas=', '.join(iguais))}")
 
     # diagnóstico da preparação
     from labiialex_pipeline.diagnostics import (
