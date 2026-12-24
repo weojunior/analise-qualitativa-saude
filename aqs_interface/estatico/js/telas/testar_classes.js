@@ -110,7 +110,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
       h("th", { scope: "row" }, abrir, v.n_classes !== v.k && h("p", { class: "ajuda" }, `formou ${v.n_classes}`)),
       h("td", { class: "da-faixa" }, faixa(v.tamanhos.map((n, i) => ({ classe: i + 1, n })), { rotulo: `Tamanho das ${v.n_classes} classes`, baixa: true })),
       h("td", { class: "num" }, numero(v.menor_classe)), h("td", { class: "num" }, percentual(v.percentual_classificado)),
-      h("td", { class: "num" }, numero(v.rand, 2)), h("td", { class: "num" }, numero(v.estabilidade, 2)),
+      h("td", { class: "num" }, v.rand === null ? "sem o R" : numero(v.rand, 2)), h("td", { class: "num" }, numero(v.estabilidade, 2)),
       h("td", { class: "acao-da-linha" }, emUso ? h("span", { class: "quando" }, "em uso")
         : botao("Usar este número", { tipo: "pequeno", emCurso: "Gravando", "aria-label": `Usar ${v.k} classes`, aoClicar: () => usar(v.k) }))), detalhe];
   }

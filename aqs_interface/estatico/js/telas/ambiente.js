@@ -38,9 +38,11 @@ export async function mostrar({ alvo, sinal }) {
     const problemas = Object.keys(NIVEIS).flatMap((nivel) => ambiente.itens.filter((i) => i.nivel === nivel));
     const certos = ambiente.itens.filter((i) => i.nivel === "OK");
     const { FALHA: falhas } = ambiente.totais;
+    const duvidas = problemas.filter((i) => i.nivel !== "FALHA" && i.etapas.length).length;
     return [
-      falhas ? recado("erro", `${plural(falhas, "item impede", "itens impedem")} alguma análise.`) : recado("certo", "Tudo certo para rodar as análises."),
-      problemas.length > 0 && secao(falhas ? "O que resolver" : "Para saber", h("ul", { class: "problemas-do-ambiente" }, problemas.map(montarProblema))),
+      falhas ? recado("erro", `${plural(falhas, "item impede", "itens impedem")} alguma análise.`) : duvidas ? recado("aviso", `${plural(duvidas, "item pode", "itens podem")} atrapalhar alguma análise.`)
+        : recado("certo", "Tudo certo para rodar as análises."),
+      problemas.length > 0 && secao(falhas || duvidas ? "O que resolver" : "Para saber", h("ul", { class: "problemas-do-ambiente" }, problemas.map(montarProblema))),
       ...PASTAS.map((p) => pasta(p, ambiente)),
       h("div", { class: "secao" }, h("details", { class: "recolhido" }, h("summary", null, plural(certos.length, "item conferido", "itens conferidos")), agrupar(certos)),
         h("p", { class: "ajuda" }, `Conferido ${data(ambiente.conferido_em)}, com o Python em ${ambiente.python}.`)),
@@ -79,7 +81,7 @@ export async function mostrar({ alvo, sinal }) {
 
 function montarProblema({ nivel, grupo, mensagem, evidencia, etapas }) {
   return h("li", null, h("span", { class: ["nivel", nivel === "FALHA" && "grave"] }, NIVEIS[nivel]),
-    h("div", null, h("p", null, mensagem), evidencia && nivel !== "NÃO VERIFICADO" && h("p", { class: "ajuda" }, evidencia),
+    h("div", null, h("p", null, mensagem), evidencia && !evidencia.startsWith("Rode com --") && h("p", { class: "ajuda" }, evidencia),
       h("p", { class: "ajuda" }, etapas.length ? `Atinge ${nomearEtapas(etapas)}.` : grupo)));
 }
 
