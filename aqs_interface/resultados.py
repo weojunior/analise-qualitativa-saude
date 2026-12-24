@@ -50,6 +50,13 @@ AVISOS_NOS_JSON: dict[str, tuple[tuple[str, str], ...]] = {
 #: Nome do arquivo quando ele difere da variante do manifesto.
 ARQUIVO_DA_VARIANTE = {"ngrams_n2": "bigramas", "ngrams_n3": "trigramas"}
 
+#: Coluna que o importador cria quando o documento não tem variável nenhuma.
+VARIAVEL_DO_IMPORTADOR = "source"
+ROTULO_DO_DOCUMENTO = "documento"
+VARIAVEIS_DOS_TRECHOS = "uce_meta.csv"
+#: Análises que gravam um arquivo por variável, com o nome dela.
+POR_VARIAVEL = frozenset({"afc_spec", "emotions"})
+
 REFAZER = "Rode de novo."
 REFAZER_A_TABELA = "Rode de novo a análise que o grava."
 CLASSES = "chd/chd_classes.csv"
@@ -172,9 +179,16 @@ def separar_variaveis(linha: Linha) -> Linha:
         linha: linha lida.
 
     Returns:
-        Só as variáveis do estudo.
+        Só as variáveis do estudo. No documento sem nenhuma, o importador põe
+        ``source`` com o nome dele, que aqui se chama "documento".
     """
-    return {c: v for c, v in linha.items() if c not in COLUNAS_RESERVADAS}
+    variaveis = {c: v for c, v in linha.items() if c not in COLUNAS_RESERVADAS}
+    if (VARIAVEL_DO_IMPORTADOR in variaveis
+            and variaveis[VARIAVEL_DO_IMPORTADOR] in ("", linha.get("uci_id"))
+            and ROTULO_DO_DOCUMENTO not in variaveis):
+        return {ROTULO_DO_DOCUMENTO if c == VARIAVEL_DO_IMPORTADOR else c: v
+                for c, v in variaveis.items()}
+    return variaveis
 
 
 def _reunir_avisos(
@@ -234,12 +248,33 @@ def _listar_arquivos(
             grupos[GRUPO_DO_TIPO[declarada["tipo"]]].append({
                 "arquivo": nome, "titulo": declarada["titulo"],
                 "descricao": declarada["descricao"],
+                "variavel": _ler_variavel(saida, comando, declarada, nome),
                 "principal": declarada["principal"],
                 "tamanho": achados[nome].stat().st_size,
                 "desatualizado": velha or e_de_preparacao_anterior(
                     achados[nome], saida),
             })
     return grupos
+
+
+def _ler_variavel(
+    saida: Path, comando: catalogo.Comando, declarada: dict[str, Any], nome: str,
+) -> str | None:
+    """Variável que separa os grupos do arquivo, tirada do nome dele."""
+    if comando["id"] not in POR_VARIAVEL or "*" not in declarada["arquivo"]:
+        return None
+    antes, depois = declarada["arquivo"].split("*")
+    variavel = nome[len(antes):len(nome) - len(depois)]
+    if variavel != VARIAVEL_DO_IMPORTADOR:
+        return variavel
+    try:
+        linhas = ler_csv(saida, VARIAVEIS_DOS_TRECHOS, ("uci_id",), REFAZER)
+    except ArquivoDanificado:
+        return variavel
+    # só a coluna do importador repete o nome do documento em todas as linhas
+    do_importador = linhas and all(
+        ROTULO_DO_DOCUMENTO in separar_variaveis(linha) for linha in linhas)
+    return ROTULO_DO_DOCUMENTO if do_importador else variavel
 
 
 def _listar_variantes(

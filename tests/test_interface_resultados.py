@@ -154,6 +154,26 @@ def test_montar_assigns_each_file_to_the_most_specific_output(
     assert titulos["afc_spec/specificities_sexo_r.csv"] == "Especificidades pelo R"
 
 
+@pytest.mark.parametrize(("valor", "rotulo"), [("A1", "documento"),
+                                               ("jornal", "source")])
+def test_corpus_without_variables_is_split_by_document(
+    rodada: Rodada, valor: str, rotulo: str,
+) -> None:
+    """A coluna que o importador cria se chama "documento" na tela."""
+    linha = {"uce_id": "a0", "uci_id": "A1", "source": valor, "n_tokens": "3"}
+    assert resultados.separar_variaveis(linha) == {rotulo: valor}
+    gravar(rodada.saida / "uce_meta.csv",
+           f"uce_id;uci_id;source\na0;A1;{valor}\n")
+    for nome in ("specificities_source.csv", "specificities_sexo_r.csv",
+                 "afc_plane.png"):
+        gravar(rodada.saida / "afc_spec" / nome, "x\n")
+    ficha = resultados.montar(rodada, "afc_spec")
+    assert {a["arquivo"].split("/")[1]: a["variavel"]
+            for a in ficha["tabelas"] + ficha["figuras"]} == {
+        "specificities_source.csv": rotulo, "specificities_sexo_r.csv": "sexo",
+        "afc_plane.png": None}
+
+
 def test_montar_flags_files_older_than_the_preparation(rodada: Rodada) -> None:
     """Arquivo que sobrou de antes da preparação sai marcado."""
     figura = rodada.saida / "chd" / "dendrogram.png"
