@@ -15,7 +15,7 @@ from aqs_interface.erros import (
     NaoEncontrado,
     RequisicaoInvalida,
 )
-from labiialex_pipeline.corpus import _load_metadata
+from labiialex_pipeline.corpus import _load_metadata, import_directory
 
 
 @pytest.fixture()
@@ -227,6 +227,41 @@ def test_gravar_metadata_reports_file_missing_from_corpus(
         estudo, ["file", "tema"], [["a.txt", "x"], ["sumiu.txt", "y"], ["b.txt", "x"]])
     assert [(p["linha"], p["nivel"]) for p in problemas] == [(3, "aviso")]
     assert "sumiu.txt" in problemas[0]["mensagem"]
+
+
+def test_names_are_matched_like_the_import(estudo: estudos.Estudo) -> None:
+    """Caixa e extensão não importam, e a linha repetida igual só avisa."""
+    corpus.gravar_metadata(estudo, ["file", "tema", "Tema"], [
+        ["A.TXT", "x", "1"], ["b", "y", "2"], ["b.txt", "y", "2"]])
+    lido = corpus.descrever(estudo.corpus)
+    assert [linha[0] for linha in lido["metadata"]["linhas"]] == [
+        "a.txt", "b.txt", "b.txt"]
+    assert [(p["linha"], p["nivel"]) for p in lido["problemas"]] == [
+        (1, "aviso"), (4, "aviso")]
+    assert "só diferem na letra maiúscula" in lido["problemas"][0]["mensagem"]
+    ucis = import_directory(estudo.corpus)
+    assert {u.uci_id: u.variables["tema"] for u in ucis} == {"a": "x", "b": "y"}
+
+
+def test_old_excel_is_an_error_and_zip_silences_missing_file(
+    estudo: estudos.Estudo,
+) -> None:
+    """O .xls para a preparação, e o arquivo citado pode estar no .zip."""
+    corpus.gravar_metadata(estudo, ["file", "tema"], [["dentro.txt", "x"]])
+    assert any("dentro.txt" in p["mensagem"]
+               for p in corpus.descrever(estudo.corpus)["problemas"])
+    (estudo.corpus / "velha.xls").write_bytes(b"x")
+    (estudo.corpus / "mais.zip").write_bytes(b"x")
+    problemas = corpus.descrever(estudo.corpus)["problemas"]
+    assert [p["nivel"] for p in problemas if ".xls" in p["mensagem"]] == ["erro"]
+    assert not any("dentro.txt" in p["mensagem"] for p in problemas)
+
+
+def test_repeated_line_with_other_values_is_refused(estudo: estudos.Estudo) -> None:
+    """A preparação para neste caso, então a tela não grava."""
+    with pytest.raises(DadosInvalidos) as erro:
+        corpus.gravar_metadata(estudo, ["file", "tema"], [["a", "x"], ["a.txt", "y"]])
+    assert "linha 2, com valores diferentes" in erro.value.problemas[0]["mensagem"]
 
 
 def test_gravar_metadata_uses_file_name_from_disk(estudo: estudos.Estudo) -> None:
