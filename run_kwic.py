@@ -82,9 +82,8 @@ def main() -> int:
                              "do CSV, sem texto do corpus")
     args = parser.parse_args()
 
-    avisos: list[str] = []
     try:
-        codigo = _executar(args, avisos)
+        codigo, avisos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
@@ -99,15 +98,15 @@ def main() -> int:
     return codigo
 
 
-def _executar(args: argparse.Namespace, avisos: list[str]) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Grava a concordância do termo.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
-        avisos: recebe os avisos mostrados, para o manifesto da etapa.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos já mostrados, que vão para o
+        manifesto. O manifesto só é gravado com código 0.
     """
     validar_consulta(args.query, args.mode)
     prepared = Path(args.prepared)
@@ -141,15 +140,13 @@ def _executar(args: argparse.Namespace, avisos: list[str]) -> int:
         print(f"Concordância completa em {out_path}\n")
         for kl in [] if args.sem_trechos else lines[: args.max]:
             print(f"  [{kl.uci_id}] ...{kl.left:>40s} [ {kl.keyword} ] {kl.right}")
-    if lines:
-        avisos.append(AVISO_CONTEXTO.format(nome=out_path.name))
-    else:
-        avisos.append(aviso_sem_ocorrencia(ucis, processor, args.query))
+    avisos = [AVISO_CONTEXTO.format(nome=out_path.name) if lines
+              else aviso_sem_ocorrencia(ucis, processor, args.query)]
     for linha in manifesto.formatar_avisos(avisos):
         print(linha)
     if args.mode == MODO_REGEX and lines and not args.sem_trechos:
         print(AVISO_FORMAS)
-    return 0
+    return 0, avisos
 
 
 def _imprimir_regex(

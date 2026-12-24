@@ -2459,12 +2459,13 @@ def main() -> int:
     args = _resolver_padroes(args)
 
     try:
-        codigo, variantes, le_dicionario = _executar(args, avisos)
+        codigo, variantes, le_dicionario, novos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
-        codigo = _registrar_manifestos(args, variantes, le_dicionario, avisos)
+        codigo = _registrar_manifestos(args, variantes, le_dicionario,
+                                       [*avisos, *novos])
     return codigo
 
 
@@ -2555,17 +2556,17 @@ def _parametros_do_manifesto(args: argparse.Namespace) -> dict[str, object]:
 
 
 def _executar(
-    args: argparse.Namespace, avisos: list[str],
-) -> tuple[int, list[str], bool]:
+    args: argparse.Namespace,
+) -> tuple[int, list[str], bool, list[str]]:
     """Roda a análise complementar pedida.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
-        avisos: recebe os avisos mostrados, para o manifesto.
 
     Returns:
-        O código de saída da etapa, a variante de cada manifesto a gravar e
-        se o dicionário foi carregado. O mapa entre tópicos só o carrega no
+        O código de saída da etapa, a variante de cada manifesto a gravar, se
+        o dicionário foi carregado e os avisos já mostrados que vão para o
+        manifesto. O mapa entre tópicos só o carrega no
         nível da UCE (frases), e os outros subcomandos seguem
         ``LEEM_O_DICIONARIO``.
 
@@ -2580,9 +2581,10 @@ def _executar(
         # lê a LDA antes do dicionário e calcula antes de criar a pasta
         le_dicionario = do_mapa_topicos(prepared, prepared / "extras",
                                         args.frases)
-        return 0, [_variante(args)], le_dicionario
+        return 0, [_variante(args)], le_dicionario, []
+    avisos: list[str] = []
     codigo, variantes = _executar_os_outros(args, avisos)
-    return codigo, variantes, args.what in LEEM_O_DICIONARIO
+    return codigo, variantes, args.what in LEEM_O_DICIONARIO, avisos
 
 
 def _executar_os_outros(

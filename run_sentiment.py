@@ -274,9 +274,8 @@ def main() -> int:
     parser.add_argument("--lexicon", default="")
     args = parser.parse_args()
 
-    avisos: list[str] = []
     try:
-        codigo = _executar(args, avisos)
+        codigo, avisos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
@@ -291,15 +290,15 @@ def main() -> int:
     return codigo
 
 
-def _executar(args: argparse.Namespace, avisos: list[str]) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Pontua o sentimento por documento.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
-        avisos: recebe os avisos do léxico, para o manifesto da etapa.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos do léxico já mostrados, que
+        vão para o manifesto. O manifesto só é gravado com código 0.
     """
     prepared = Path(args.prepared)
     info = ler_pasta_preparada(prepared)
@@ -314,8 +313,9 @@ def _executar(args: argparse.Namespace, avisos: list[str]) -> int:
     if args.lexicon:
         positive, negative = load_extra_lexicon(Path(args.lexicon), processor)
     print(f"Léxico: {len(positive)} positivos, {len(negative)} negativos.")
+    avisos: list[str] = []
     if args.lexicon:
-        avisos += _avisos_do_lexico(Path(args.lexicon), processor, ucis)
+        avisos = _avisos_do_lexico(Path(args.lexicon), processor, ucis)
         for linha in manifesto.formatar_avisos(avisos):
             print(linha)
 
@@ -350,7 +350,7 @@ def _executar(args: argparse.Namespace, avisos: list[str]) -> int:
         print(linha)
     print(f"\nResultados em {out_path}")
     print("Aviso: baseline lexical, não validado clinicamente; amplie o léxico ao seu domínio.")
-    return 0
+    return 0, avisos
 
 
 def proporcao_geral(frame: pd.DataFrame) -> pd.DataFrame:
