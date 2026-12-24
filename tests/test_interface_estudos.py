@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 
 from aqs_interface import corpus, estudos
-from aqs_interface.erros import Conflito, DadosInvalidos, NaoEncontrado, RequisicaoInvalida
+from aqs_interface.erros import (
+    Conflito,
+    DadosInvalidos,
+    NaoEncontrado,
+    RequisicaoInvalida,
+)
 from labiialex_pipeline.corpus import _load_metadata
 
 
