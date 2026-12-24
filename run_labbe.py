@@ -17,6 +17,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import csv
 import sys
 from pathlib import Path
 
@@ -159,6 +160,22 @@ def escolher_matriz(prepared: Path) -> tuple[Path, str | None]:
     return contagens, None
 
 
+def _cabecalho_do_meta(prepared: Path) -> list[str]:
+    """Lê o cabeçalho do ``uce_meta.csv`` como está no arquivo.
+
+    O ``read_csv`` do pandas renomeia a coluna de nome repetido, e uma pasta
+    antiga pode ter variável com o nome de uma contagem da preparação.
+
+    Args:
+        prepared: pasta preparada.
+
+    Returns:
+        O nome de cada coluna, na ordem do arquivo.
+    """
+    with (prepared / NOME_META).open(encoding="utf-8-sig", newline="") as handle:
+        return next(csv.reader(handle, delimiter=";"), [])
+
+
 def medir_grupos(
     prepared: Path, by: str, table: pd.DataFrame,
 ) -> tuple[pd.Series, bool]:
@@ -174,11 +191,13 @@ def medir_grupos(
         ``n_tokens`` de todas as UCEs do grupo no ``uce_meta.csv``. Sem essa
         coluna, os totais da tabela e False.
     """
-    meta = pd.read_csv(prepared / "uce_meta.csv", sep=";", dtype=str,
-                       encoding="utf-8")
-    if COLUNA_PALAVRAS not in meta.columns:
+    colunas = _cabecalho_do_meta(prepared)
+    if COLUNA_PALAVRAS not in colunas:
         return table.sum(axis=0), False
-    palavras = pd.to_numeric(meta[COLUNA_PALAVRAS]).astype(np.int64)
+    meta = pd.read_csv(prepared / NOME_META, sep=";", dtype=str, encoding="utf-8")
+    # a preparação grava a dela no fim; antes pode haver variável com esse nome
+    posicao = len(colunas) - 1 - colunas[::-1].index(COLUNA_PALAVRAS)
+    palavras = pd.to_numeric(meta.iloc[:, posicao]).astype(np.int64)
     somas = palavras.groupby(meta[by].astype(str)).sum()
     return somas.reindex(table.columns, fill_value=0), True
 
@@ -254,9 +273,8 @@ def aggregate_form_by_group(
 
 def _variaveis_disponiveis(prepared: Path) -> list[str]:
     """Lista as variáveis de grupo do metadata (exclui ids e colunas de contagem)."""
-    meta = pd.read_csv(prepared / "uce_meta.csv", sep=";", dtype=str,
-                       encoding="utf-8", nrows=0)
-    return [c for c in meta.columns if c not in COLUNAS_NAO_VARIAVEIS]
+    return [c for c in _cabecalho_do_meta(prepared)
+            if c not in COLUNAS_NAO_VARIAVEIS]
 
 
 def desenhar_heatmap(
@@ -281,9 +299,10 @@ def desenhar_heatmap(
     fig, ax = plt.subplots(figsize=(largura + a_mais, altura + a_mais))
     im = ax.imshow(m, cmap="viridis")
     ax.set_xticks(range(n))
-    ax.set_xticklabels(labels, rotation=45, ha="right")
+    ax.set_xticklabels(labels, rotation=45, ha="right",
+                       parse_math=False)
     ax.set_yticks(range(n))
-    ax.set_yticklabels(labels)
+    ax.set_yticklabels(labels, parse_math=False)
     for i in range(n):
         for j in range(n):
             ax.text(j, i, f"{m[i, j]:.2f}", ha="center", va="center",
@@ -349,11 +368,13 @@ def _executar(
     for nome in antigas:
         (out_dir / nome).unlink()
     avisos: list[str] = []
-    codigo, registro = _calcular(args.by, prepared, out_dir, avisos)
-    apagadas = [nome for nome in antigas if not (out_dir / nome).exists()]
-    if apagadas:
-        avisos.append(MSG_SAIDAS_APAGADAS.format(nomes=", ".join(apagadas)))
-        print(f">>> AVISO: {avisos[-1]}")
+    try:
+        codigo, registro = _calcular(args.by, prepared, out_dir, avisos)
+    finally:   # também no erro inesperado, para a perda não passar em silêncio
+        apagadas = [nome for nome in antigas if not (out_dir / nome).exists()]
+        if apagadas:
+            avisos.append(MSG_SAIDAS_APAGADAS.format(nomes=", ".join(apagadas)))
+            print(f">>> AVISO: {avisos[-1]}")
     return codigo, registro, avisos
 
 
@@ -448,6 +469,8 @@ def _calcular(
         link = linkage(squareform(m, checks=False), method="average")
         fig, ax = plt.subplots(figsize=(8, 4))
         dendrogram(link, labels=labels, ax=ax)
+        for rotulo in ax.get_xticklabels():
+            rotulo.set_parse_math(False)
         ax.set_title("Agrupamento dos grupos (distância de Labbé, ligação média)"
                      + subtitulo, parse_math=False)
         ax.set_ylabel("distância")

@@ -526,6 +526,50 @@ def test_medir_grupos_soma_o_n_tokens_de_todas_as_uces_do_grupo(
     assert tamanhos.to_dict() == {"grupo_a": 15, "grupo_b": 20, "grupo_c": 30}
 
 
+#: Pasta antiga: a variável n_tokens do pesquisador antes da coluna da preparação.
+META_COM_VARIAVEL_N_TOKENS = (
+    "uce_id;uci_id;n_tokens;grupo;n_tokens;n_active\n"
+    "1;1;X;grupo_a;10;1\n2;2;Y;grupo_b;20;1\n3;3;Z;grupo_c;30;1\n"
+)
+
+
+def test_medir_grupos_le_o_n_tokens_da_preparacao(tmp_path: Path) -> None:
+    """RN-09 Com uma variável n_tokens, vale a última coluna com esse nome."""
+    # Arrange
+    prepared = _write_prepared(
+        tmp_path / "prepared", META_COM_VARIAVEL_N_TOKENS)
+    tabela = run_labbe.aggregate_form_by_group(prepared, "grupo")
+
+    # Act
+    tamanhos, em_palavras = run_labbe.medir_grupos(prepared, "grupo", tabela)
+
+    # Assert
+    assert em_palavras
+    assert tamanhos.tolist() == [10, 20, 30]
+
+
+def test_main_nao_escolhe_a_contagem_repetida_como_grupo(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-09 O segundo n_tokens, que o pandas renomeia, não vira variável."""
+    # Arrange
+    prepared = _write_prepared(
+        tmp_path / "prepared",
+        "uce_id;uci_id;n_tokens;n_tokens;n_active\n"
+        "1;1;X;10;1\n2;2;Y;20;1\n3;3;Z;30;1\n")
+
+    # Act
+    code = _run_main(monkeypatch, prepared)
+
+    # Assert
+    saida = capsys.readouterr().out
+    assert code == 0
+    assert "[pulado]" in saida
+    assert "disponíveis: nenhuma" in saida
+
+
 def test_medir_grupos_sem_n_tokens_usa_a_tabela(tmp_path: Path) -> None:
     """Sem a coluna n_tokens, o tamanho é o total da tabela."""
     # Arrange
@@ -797,6 +841,34 @@ def test_main_que_falha_nao_deixa_as_saidas_da_rodada_anterior(
                 "labbe_clusters.png"} & _saidas(prepared)
 
 
+def test_main_que_quebra_avisa_das_saidas_apagadas(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-09 No erro inesperado, o aviso das saídas apagadas sai do mesmo jeito."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prepared")
+    _run_main(monkeypatch, prepared)
+    capsys.readouterr()
+
+    def _quebrar(*_args: object) -> None:
+        raise ValueError("erro inesperado")
+
+    monkeypatch.setattr(run_labbe, "desenhar_heatmap", _quebrar)
+
+    # Act
+    with pytest.raises(ValueError):
+        _run_main(monkeypatch, prepared)
+
+    # Assert
+    linhas = [ln for ln in capsys.readouterr().out.splitlines()
+              if TRECHO_AVISO_APAGADAS in ln]
+    assert len(linhas) == 1
+    assert "labbe_heatmap.png" in linhas[0]
+    assert "labbe_distance.csv" not in linhas[0]
+
+
 def test_main_repetido_com_a_mesma_variavel_nao_avisa_de_arquivo_antigo(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -836,6 +908,24 @@ def test_main_escreve_a_variavel_no_titulo_das_duas_figuras(
     # Assert
     assert len(titulos) == 2
     assert all("variável: grupo" in titulo for titulo in titulos)
+
+
+def test_main_com_cifrao_no_nome_do_grupo_desenha_as_duas_figuras(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-09 O texto entre cifrões é nome de grupo, não fórmula."""
+    # Arrange
+    meta = META_CSV
+    for i, letra in enumerate("abc"):
+        meta = meta.replace(f"grupo_{letra}", f"R$ {i}% a R$ {i + 5}%")
+    prepared = _write_prepared(tmp_path / "prepared", meta)
+
+    # Act
+    code = _run_main(monkeypatch, prepared)
+
+    # Assert
+    assert code == 0
+    assert _saidas(prepared) == set(run_labbe.SAIDAS)
 
 
 # ------------------------------------------- cautela no manifesto
