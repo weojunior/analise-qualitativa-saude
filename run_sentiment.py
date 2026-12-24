@@ -83,7 +83,7 @@ POLARIDADES: tuple[str, ...] = (
 
 #: Aviso das entradas do léxico do usuário que não casam com nada.
 AVISO_ENTRADAS_AUSENTES = (
-    ">>> AVISO: {ausentes} de {total} entradas do --lexicon não ocorrem no "
+    "{ausentes} de {total} entradas do --lexicon não ocorrem no "
     "corpus e não contam. Confira a grafia, o acento e, na entrada de mais de "
     "uma palavra, se ela está no --expressions da preparação."
 )
@@ -274,8 +274,9 @@ def main() -> int:
     parser.add_argument("--lexicon", default="")
     args = parser.parse_args()
 
+    avisos: list[str] = []
     try:
-        codigo = _executar(args)
+        codigo = _executar(args, avisos)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
@@ -283,17 +284,19 @@ def main() -> int:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "sentiment", args, Path(args.prepared),
             arquivos={"lexicon": args.lexicon or None},
+            avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace, avisos: list[str]) -> int:
     """Pontua o sentimento por documento.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
+        avisos: recebe os avisos do léxico, para o manifesto da etapa.
 
     Returns:
         O código de saída da etapa. O manifesto só é gravado com código 0.
@@ -312,7 +315,8 @@ def _executar(args: argparse.Namespace) -> int:
         positive, negative = load_extra_lexicon(Path(args.lexicon), processor)
     print(f"Léxico: {len(positive)} positivos, {len(negative)} negativos.")
     if args.lexicon:
-        for linha in _avisos_do_lexico(Path(args.lexicon), processor, ucis):
+        avisos += _avisos_do_lexico(Path(args.lexicon), processor, ucis)
+        for linha in manifesto.formatar_avisos(avisos):
             print(linha)
 
     rows = []

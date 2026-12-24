@@ -390,7 +390,7 @@ def test_sentiment_grava_o_manifesto_com_o_lexico_extra(
     assert codigo == 0
     dados = _conferir(
         preparada / "sentiment" / "manifesto_sentiment.json", "sentiment",
-        {"level": "uci"},
+        {"level": "uci"}, ("2 de 2 entradas do --lexicon",),
     )
     assert dados["configuracao"]["lexicon"] == {
         "nome": "meu_lexico.csv", "tamanho": lexico.stat().st_size,

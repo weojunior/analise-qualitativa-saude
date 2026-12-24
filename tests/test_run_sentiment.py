@@ -1204,3 +1204,6 @@ def test_main_lexicon_warns_how_many_entries_are_not_in_the_corpus(
     assert len(avisos) == 1
     assert "2 de 3" in avisos[0]
     assert "zzausente" not in avisos[0]
+    dados = json.loads((preparada / "sentiment" / "manifesto_sentiment.json")
+                       .read_text(encoding="utf-8"))
+    assert avisos[0].removeprefix(">>> AVISO: ") in dados["avisos"]
