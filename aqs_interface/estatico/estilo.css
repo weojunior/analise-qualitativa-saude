@@ -570,6 +570,10 @@
   .leitura .descricao { margin-top: var(--e4); }
   .nomes-antigos { display: grid; gap: var(--e2); margin-top: var(--e2); }
   .nomes-antigos li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e1) var(--e4); }
+  .nomes-antigos li > div:first-child { flex: 1 1 20ch; }
+  .lugar-do-perdido:empty { display: none; }
+  .escritos { display: grid; gap: var(--e1); }
+  .escritos strong { font-weight: 600; }
   .nomes-antigos small { display: block; font-size: var(--t-mini); }
   .nomes-antigos select { width: auto; max-width: 100%; }
 

@@ -8,7 +8,7 @@ import { gradeDeColunas } from "./colunas.js";
 import { listaCrescente } from "./crescente.js";
 import { faixa, parteDaClasse } from "./faixa.js";
 import { figurasDo } from "./molde.js";
-import { guardaDeNomes, seloDaClasse } from "./nomes.js";
+import { guardaDeNomes, seloDaClasse, terminarDeSalvar } from "./nomes.js";
 import { numeros } from "./numeros.js";
 import { verOcorrencias } from "./ocorrencias.js";
 import { recolhido } from "./recolhido.js";
@@ -23,6 +23,7 @@ const AVISO_DE_FORMA_FRAGIL = /célula esperada/;
 
 /** O que a tela Classes muda no molde: ações, resumo, números e avisos. */
 export const PROPRIO_DAS_CLASSES = {
+  antesDeLer: terminarDeSalvar,
   acoes: () => estado.rodada.editavel && botaoDeIr("Testar outros números", endereco("testar-classes")),
   resumir: ({ classes, n_total: total }) =>
     `O método separou os ${numero(total)} trechos (UCE) em ${plural(classes.length, "classe", "classes")} de vocabulário parecido. Clique numa forma para ver onde ela aparece.`,
@@ -32,16 +33,17 @@ export const PROPRIO_DAS_CLASSES = {
 };
 
 /** Corpo da tela Classes: faixa, colunas de formas, trechos típicos com a leitura e dendrograma. */
-export function corpoDasClasses(resultado, { sinal }) {
+export function corpoDasClasses(resultado, { sinal, recarregar }) {
   const { classes, n_sem_classe: fora, nomes_antigos: antigos } = resultado;
-  if (!classes.length) return h("p", null, "A análise terminou sem formar nenhuma classe. Teste outro número de classes ou reveja a lista de palavras retiradas em Calibrar.");
-  const nomes = guardaDeNomes(classes, { sinal });
+  if (!classes.length) return h("p", null, "A análise terminou sem formar nenhuma classe. Teste outro número de classes ou reveja a lista de palavras tiradas em Calibrar.");
+  const nomes = guardaDeNomes(classes, { sinal, divisao: resultado.divisao, recarregar });
   const teto = Math.max(...classes.flatMap((c) => c.termos.map((t) => t.qui2)), 0);
   const partes = classes.map((c, i) => ({ classe: c.classe, n: c.n_uce, aoClicar: () => mostrarColuna(colunas[i]) }));
   if (fora > 0) partes.push({ classe: 0, n: fora });
   const colunas = classes.map((c) => colunaDaClasse(c, { teto, resultado, nomes, partes }));
   return [
-    resultado.nomes_de_outra_analise && nomes.recadoDosAntigos(antigos),
+    nomes.lugarDoPerdido,
+    nomes.recadoDosAntigos(antigos),
     faixa(partes),
     gradeDeColunas(colunas),
     h("p", { class: "ajuda descricao" }, "O traço é o qui-quadrado: quanto mais comprido, mais a forma é típica da classe. A escala é a mesma em todas."),

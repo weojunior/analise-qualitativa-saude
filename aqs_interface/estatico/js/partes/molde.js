@@ -1,6 +1,6 @@
 import { enderecoDoArquivo, pedir, rota } from "../api.js";
 import { h, trocar } from "../dom.js";
-import { acharComando, assinar, estado, situacaoDe } from "../estado.js";
+import { acharComando, assinar, carregarRodada, estado, situacaoDe } from "../estado.js";
 import { data, enumerar } from "../formato.js";
 import { lerTarefa } from "../tarefas.js";
 import { botao } from "./acao.js";
@@ -25,8 +25,9 @@ export const lerResultado = (id, sinal) =>
  * Molde de uma análise: recados, números, interpretação, corpo, "Como ler", tabelas e arquivos, e o
  * estado de quem ainda não rodou. Redesenha sozinho quando a situação dela muda.
  * `cabeca`: `{acoes, resumo?}`, os nós do cabeçalho que o resultado completa.
- * `corpo(resultado, {id, sinal})` devolve os nós próprios da análise, ou uma promessa.
- * `proprio`: `{mostrarNumeros?, avisos?(resultado), acoes?(resultado), resumir?(resultado), recolhido?, soCorpo?, jaNaTela?(tabela)}`.
+ * `corpo(resultado, {id, sinal, recarregar})` devolve os nós próprios da análise, ou uma
+ * promessa. `recarregar()` relê a rodada e redesenha.
+ * `proprio`: `{antesDeLer?, mostrarNumeros?, avisos?(resultado), acoes?(resultado), resumir?(resultado), recolhido?, soCorpo?, jaNaTela?(tabela)}`.
  * `recolhido` deixa o "Como ler" fechado e as tabelas sem título, para a análise que é seção de outra tela.
  * `soCorpo` tira "Como ler", tabelas e arquivos.
  * Devolve `{elemento, pronto}`. `pronto` termina quando a primeira leitura acaba.
@@ -50,14 +51,22 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     andamento.hidden = !texto;
   }
   async function montar() {
+    await proprio.antesDeLer?.();
     const resultado = await lerResultado(id, sinal);
     const temResultado = resultado.situacao !== "nao_rodada" && Boolean(resultado.rodada_em);
     trocar(cabeca.acoes, temResultado && acoesDoResultado(resultado));
     if (!temResultado) return semResultado(resultado);
     if (proprio.resumir && cabeca.resumo) cabeca.resumo.textContent = proprio.resumir(resultado);
-    return [recadosDo(resultado), await numerosDo(resultado), interpretacaoDo(resultado), await corpo(resultado, { id, sinal }), rodapeDo(resultado)];
+    return [recadosDo(resultado), await numerosDo(resultado), interpretacaoDo(resultado), await corpo(resultado, { id, sinal, recarregar }), rodapeDo(resultado)];
   }
   const desenhar = () => preencher(conteudo, montar, { forma: "colunas", sinal });
+
+  async function recarregar() {
+    const antes = marca;
+    await carregarRodada(estado.estudo.id, estado.rodada.id, { denovo: true });
+    // se a análise mudou, a rodada nova já fez a tela se redesenhar
+    if (marca === antes) await desenhar();
+  }
 
   function acoesDoResultado(resultado) {
     const varias = acharComando(id).varias;
