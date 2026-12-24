@@ -523,6 +523,8 @@
   .palavras-soltas { display: flex; flex-wrap: wrap; gap: var(--e1) var(--e4); margin-top: var(--e1); }
   .palavras-soltas li { overflow-wrap: anywhere; }
 
+  .quadro-do-relatorio { display: block; width: 100%; height: calc(100dvh - 180px); min-height: 480px; border: 1px solid var(--linha); border-radius: var(--r2); background: #fff; }
+
   @media (max-width: 1240px) {
     .busca { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .busca > .campo:first-child { grid-column: 1 / -1; }
