@@ -18,6 +18,7 @@ import pytest
 
 import run_labbe
 from labiialex_pipeline.labbe import distancia_labbe
+from labiialex_pipeline.manifesto import NOME_PREPARED
 from labiialex_pipeline.matrix import NOME_DTM, NOME_DTM_CONTAGENS
 
 #: Ocorrências de três grupos: grupo_a = [2, 0], grupo_b = [0, 3], grupo_c = [1, 1].
@@ -49,6 +50,7 @@ def _write_prepared(
         A pasta criada.
     """
     folder.mkdir()
+    (folder / NOME_PREPARED).write_text("{}", encoding="utf-8")
     if com_contagens:
         (folder / NOME_DTM_CONTAGENS).write_text(DTM_CSV, encoding="utf-8")
         (folder / NOME_DTM).write_text(DTM_BINARIA_CSV, encoding="utf-8")
@@ -58,9 +60,10 @@ def _write_prepared(
     return folder
 
 
-def _run_main(monkeypatch: pytest.MonkeyPatch, prepared: Path) -> int:
+def _run_main(monkeypatch: pytest.MonkeyPatch, prepared: Path, *extra: str) -> int:
     """Roda ``run_labbe.main()`` com ``--prepared`` apontando para a pasta."""
-    monkeypatch.setattr(sys, "argv", ["run_labbe.py", "--prepared", str(prepared)])
+    monkeypatch.setattr(
+        sys, "argv", ["run_labbe.py", "--prepared", str(prepared), *extra])
     return run_labbe.main()
 
 
@@ -153,6 +156,7 @@ def test_main_com_grupo_de_total_zero_falha_com_codigo_3(
     # Arrange
     folder = tmp_path / "prepared"
     folder.mkdir()
+    (folder / NOME_PREPARED).write_text("{}", encoding="utf-8")
     (folder / "dtm.csv").write_text(DTM_TOTAL_ZERO_CSV, encoding="utf-8")
     (folder / "uce_meta.csv").write_text(META_TOTAL_ZERO_CSV, encoding="utf-8")
 
@@ -222,6 +226,7 @@ def _write_repetida(
         A pasta criada.
     """
     folder.mkdir()
+    (folder / NOME_PREPARED).write_text("{}", encoding="utf-8")
     (folder / NOME_DTM_CONTAGENS).write_text(contagens_csv, encoding="utf-8")
     (folder / NOME_DTM).write_text(DTM_REPETIDA_BINARIA_CSV, encoding="utf-8")
     (folder / "uce_meta.csv").write_text(meta_csv, encoding="utf-8")
@@ -486,6 +491,7 @@ def test_main_com_grupo_de_total_zero_nao_diz_que_calculou(
     # Arrange
     folder = tmp_path / "prepared"
     folder.mkdir()
+    (folder / NOME_PREPARED).write_text("{}", encoding="utf-8")
     (folder / NOME_DTM_CONTAGENS).write_text(DTM_TOTAL_ZERO_CSV, encoding="utf-8")
     (folder / NOME_DTM).write_text(DTM_TOTAL_ZERO_CSV, encoding="utf-8")
     (folder / "uce_meta.csv").write_text(META_TOTAL_ZERO_CSV, encoding="utf-8")
@@ -630,3 +636,78 @@ def test_aggregate_form_by_group_mantem_as_formas_que_o_pandas_le_como_na(
     # Assert
     assert list(tabela.index) == ["na", "nan", "null"]
     assert tabela.loc["nan"].tolist() == [1, 4, 2]
+
+
+# --------------------------------------------- pasta errada e prefixo n_
+
+
+def test_main_com_pasta_inexistente_sai_com_codigo_2_sem_criar_nada(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 --prepared inexistente: ERRO, código 2 e nenhuma pasta criada."""
+    # Act
+    code = _run_main(monkeypatch, tmp_path / "nao_existe")
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert not (tmp_path / "nao_existe").exists()
+
+
+@pytest.mark.parametrize("ausente", [NOME_DTM, "uce_meta.csv"])
+def test_main_sem_arquivo_da_preparacao_sai_com_codigo_2(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    ausente: str,
+) -> None:
+    """RNF-08 Falta a matriz ou o metadata: ERRO e código 2, sem a labbe/."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prepared")
+    (prepared / ausente).unlink()
+
+    # Act
+    code = _run_main(monkeypatch, prepared)
+
+    # Assert
+    assert code == 2
+    assert ausente in capsys.readouterr().err
+    assert not (prepared / "labbe").exists()
+
+
+def test_main_aceita_variavel_que_comeca_com_n(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-09 n_sessao é variável do pesquisador, não contagem da preparação."""
+    # Arrange
+    meta = ("uce_id;uci_id;n_sessao;n_tokens;n_active\n"
+            "1;1;1;9;1\n2;2;2;9;1\n3;3;2;9;1\n")
+    prepared = _write_prepared(tmp_path / "prepared", meta)
+
+    # Act
+    code = _run_main(monkeypatch, prepared, "--by", "n_sessao")
+
+    # Assert
+    assert code == 0
+    assert (prepared / "labbe" / "labbe_distance.csv").is_file()
+
+
+@pytest.mark.parametrize("contagem", ["n_tokens", "n_active"])
+def test_main_recusa_as_contagens_da_preparacao_como_grupo(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    contagem: str,
+) -> None:
+    """RN-09 As contagens que a preparação grava não são variáveis de grupo."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prepared", _meta_com_tokens(1, 2, 3))
+
+    # Act
+    code = _run_main(monkeypatch, prepared, "--by", contagem)
+
+    # Assert
+    assert code == 0
+    assert "[pulado]" in capsys.readouterr().out

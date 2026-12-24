@@ -38,12 +38,17 @@ from labiialex_pipeline.errors import (  # noqa: E402
 )
 from labiialex_pipeline.labbe import MIN_TEXTOS, distancia_labbe  # noqa: E402
 from labiialex_pipeline.matrix import NOME_DTM, NOME_DTM_CONTAGENS  # noqa: E402
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 
 #: Código de saída quando a distância não pode ser calculada.
 CODIGO_FALHA = 3
 
-#: Colunas do uce_meta que não são variáveis de grupo (ids e contagens n_*).
-COLUNAS_NAO_VARIAVEIS = {"uce_id", "uci_id"}
+#: Metadados das UCEs na pasta preparada.
+NOME_META = "uce_meta.csv"
+
+#: Colunas do uce_meta que a preparação grava e não são variáveis de grupo. O
+#: nome exato, e não o prefixo n_, porque n_sessao é variável do pesquisador.
+COLUNAS_NAO_VARIAVEIS = {"uce_id", "uci_id", "n_tokens", "n_active"}
 
 #: O texto mais curto precisa passar de 1.000 palavras ("la taille du plus
 #: court doit dépasser 1 000 mots", Labbé e Labbé 2003, parágrafo 24,
@@ -223,8 +228,7 @@ def _variaveis_disponiveis(prepared: Path) -> list[str]:
     """Lista as variáveis de grupo do metadata (exclui ids e colunas de contagem)."""
     meta = pd.read_csv(prepared / "uce_meta.csv", sep=";", dtype=str,
                        encoding="utf-8", nrows=0)
-    return [c for c in meta.columns
-            if c not in COLUNAS_NAO_VARIAVEIS and not c.startswith("n_")]
+    return [c for c in meta.columns if c not in COLUNAS_NAO_VARIAVEIS]
 
 
 def main() -> int:
@@ -261,8 +265,13 @@ def _executar(args: argparse.Namespace) -> tuple[int, dict[str, str | None]]:
         argumentos: ``matriz`` (o arquivo somado, ou None se a etapa foi
         pulada antes de ler) e ``matriz_motivo`` (por que voltou ao
         ``dtm.csv``, ou None). O manifesto só é gravado com código 0.
+
+    Raises:
+        PastaPreparadaError: pasta inexistente ou sem um dos arquivos que a
+            etapa lê, conferida antes de criar a subpasta ``labbe/``.
     """
     prepared = Path(args.prepared)
+    ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_META))
     out_dir = prepared / "labbe"
     out_dir.mkdir(parents=True, exist_ok=True)
     registro: dict[str, str | None] = {"matriz": None, "matriz_motivo": None}
