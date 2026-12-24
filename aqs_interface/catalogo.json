@@ -2088,6 +2088,10 @@
     {
      "opcao": "--max",
      "motivo": "Só muda o que aparece no terminal."
+    },
+    {
+     "opcao": "--sem-trechos",
+     "motivo": "Só muda o que aparece no terminal."
     }
    ],
    "manifestos": [
