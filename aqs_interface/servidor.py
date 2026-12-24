@@ -48,9 +48,10 @@ CSP_DA_PAGINA = (
     "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; "
     "frame-ancestors 'none'"
 )
-#: O que o pipeline gera roda isolado, sem sessão, sem API e sem rede.
+#: O que o pipeline gera roda isolado, sem sessão, sem API e sem rede. Baixar
+#: serve aos botões do explorador.
 CSP_DO_ARQUIVO = (
-    "sandbox allow-scripts; default-src 'none'; img-src data: blob:; "
+    "sandbox allow-scripts allow-downloads; default-src 'none'; img-src data: blob:; "
     "style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:"
 )
 CABECALHOS = (

@@ -195,11 +195,23 @@ def test_output_file_is_sandboxed(cliente: Cliente, estudo: dict[str, Any]) -> N
     status, cabecalhos, dados = cliente.pedir("GET", f"{rota}/report.html")
     assert (status, dados) == (200, b"<p>oi</p>")
     politica = cabecalhos["Content-Security-Policy"]
-    assert politica.startswith("sandbox allow-scripts;")
-    assert "allow-same-origin" not in politica
+    assert politica.startswith("sandbox allow-scripts allow-downloads;")
     nome = quote("nuvem ção.csv")
     _, cabecalhos, _ = cliente.pedir("GET", f"{rota}/chd/{nome}?baixar=1")
     assert cabecalhos["Content-Disposition"] == f"attachment; filename*=UTF-8''{nome}"
+
+
+@pytest.mark.parametrize("nome", ["report.html", "figura.svg", "dados.json"])
+def test_output_file_never_gets_the_app_origin(
+    cliente: Cliente, estudo: dict[str, Any], nome: str,
+) -> None:
+    """Nenhum arquivo do estudo roda com a origem que fala com a API."""
+    saida = Path(estudo["caminho"]) / "rodadas" / estudo["rodadas"][0]["id"] / "saida"
+    gravar(saida / nome, "<svg/>")
+    _, cabecalhos, _ = cliente.pedir("GET", f"/api/{_rota(estudo)}/arquivo/{nome}")
+    politicas = cabecalhos.get_all("Content-Security-Policy")
+    assert len(politicas) == 1 and "sandbox" in politicas[0]
+    assert "allow-same-origin" not in politicas[0]
 
 
 def test_file_outside_the_output_is_refused(
