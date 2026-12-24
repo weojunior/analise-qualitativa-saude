@@ -28,8 +28,9 @@ const AJUDA_DAS_FRAGEIS = "São as marcadas com asterisco. Aparecem em tão pouc
 export const PROPRIO_DAS_CLASSES = {
   antesDeLer: terminarDeSalvar,
   acoes: () => estado.rodada.editavel && botaoDeIr("Testar outros números", endereco("testar-classes")),
-  resumir: ({ classes, n_total: total }) =>
-    `O método separou os ${numero(total)} trechos (UCE) em ${plural(classes.length, "classe", "classes")} de vocabulário parecido. Clique numa forma para ver onde ela aparece.`,
+  // com arquivo danificado, o motivo e o botão de refazer vêm no recado de cima
+  resumir: ({ classes, n_total: total, danificado }) => (danificado ? "Não deu para ler o resultado desta análise."
+    : `O método separou os ${numero(total)} trechos (UCE) em ${plural(classes.length, "classe", "classes")} de vocabulário parecido. Clique numa forma para ver onde ela aparece.`),
   mostrarNumeros: numerosDeConfianca,
   antesDeRefazer: perdaDaConcordancia,
   // o aviso das formas frágeis já é um número da tela e um asterisco em cada forma
@@ -39,6 +40,7 @@ export const PROPRIO_DAS_CLASSES = {
 /** Corpo da tela Classes: faixa, colunas de formas, trechos típicos com a leitura e dendrograma. */
 export function corpoDasClasses(resultado, { sinal, recarregar }) {
   const { classes, n_sem_classe: fora, nomes_antigos: antigos } = resultado;
+  if (resultado.danificado) return null;
   if (!classes.length) return h("p", null, "A análise terminou sem formar nenhuma classe. Teste outro número de classes ou reveja a lista de palavras tiradas em Calibrar.");
   const nomes = guardaDeNomes(classes, { sinal, divisao: resultado.divisao, recarregar });
   const teto = Math.max(...classes.flatMap((c) => c.termos.map((t) => t.qui2)), 0);
@@ -61,7 +63,8 @@ export function corpoDasClasses(resultado, { sinal, recarregar }) {
 /** Quantas formas típicas pedem cautela. A forma que está em duas classes conta uma vez. */
 export const contarFrageis = (classes) => new Set(classes.flatMap((c) => c.termos.filter((t) => eFragil(t, c, classes)).map((t) => t.forma))).size;
 
-function numerosDeConfianca({ classes, rand, estabilidade, reamostras, n_total: total, n_sem_classe: fora }) {
+function numerosDeConfianca({ classes, rand, estabilidade, reamostras, n_total: total, n_sem_classe: fora, danificado }) {
+  if (danificado) return null;
   const frageis = contarFrageis(classes);
   const medido = (valor) => (valor === null || valor === undefined ? "não medida" : numero(valor, 2));
   return numeros([

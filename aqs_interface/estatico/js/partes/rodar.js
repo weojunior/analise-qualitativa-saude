@@ -15,21 +15,29 @@ const EM_CURSO = new Set(["rodando", "na_fila"]);
 export const emCurso = (id) => EM_CURSO.has(situacaoDe(id));
 
 /** Opções com que a análise abre: as guardadas na rodada ou as do último resultado. */
-export function valoresGuardados(id, parametros = {}) {
+export const valoresGuardados = (id, parametros = {}) => soAceitas(id, estado.rodada.opcoes?.[id] ?? parametros);
+
+function soAceitas(id, valores) {
   const aceitas = new Set(acharComando(id).opcoes.map((o) => o.nome));
-  const valores = estado.rodada.opcoes?.[id] ?? parametros;
   return Object.fromEntries(Object.entries(valores).filter(([nome, valor]) => aceitas.has(nome) && valor !== null));
 }
 
 /** Só as opções guardadas que diferem do padrão, no formato que a rota de tarefa aceita. */
-export function opcoesMudadas(id, parametros) {
-  const valores = valoresGuardados(id, parametros);
+export const opcoesMudadas = (id, parametros) => foraDoPadrao(id, valoresGuardados(id, parametros));
+
+/** As opções que fizeram o resultado da tela. As guardadas podem já ser as do próximo pedido. */
+export function opcoesDoResultado(id, parametros) {
+  const temAlguma = Object.keys(parametros ?? {}).length > 0;
+  return temAlguma ? foraDoPadrao(id, soAceitas(id, parametros)) : opcoesMudadas(id);
+}
+
+function foraDoPadrao(id, valores) {
   const mudadas = acharComando(id).opcoes.filter((o) => o.nome in valores && valores[o.nome] !== o.padrao && valores[o.nome] !== "");
   return Object.fromEntries(mudadas.map((o) => [o.nome, valores[o.nome]]));
 }
 
-/** Roda de novo com as opções guardadas, sem abrir o formulário. */
-export const repetir = (id, parametros) => rodar(id, opcoesMudadas(id, parametros));
+/** Roda de novo com as opções do resultado, ou com as guardadas, sem abrir o formulário. */
+export const repetir = (id, parametros) => rodar(id, opcoesDoResultado(id, parametros));
 
 /**
  * Opções da análise e o botão que roda. `aviso` é a consequência, dita antes do clique,

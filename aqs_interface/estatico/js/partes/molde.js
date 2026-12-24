@@ -13,7 +13,7 @@ import { blocoDaInterpretacao, leituraDaFigura } from "./interpretacao.js";
 import { numeros } from "./numeros.js";
 import { recado } from "./recado.js";
 import { recolhido } from "./recolhido.js";
-import { emCurso, impedimento, opcoesMudadas, painelDeRodar, razaoParaEsperar, repetir, valoresGuardados } from "./rodar.js";
+import { emCurso, impedimento, opcoesDoResultado, opcoesMudadas, painelDeRodar, razaoParaEsperar, repetir, valoresGuardados } from "./rodar.js";
 import { nomeCurto } from "./secoes.js";
 import { comandoDoTerminal } from "./terminal.js";
 import { secao } from "./topo.js";
@@ -139,7 +139,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
       comoLer(leiturasSoltas(resultado), resultado.cuidados, proprio.recolhido ? null : id),
       temArquivo && (proprio.recolhido ? recolhido("Tabelas e arquivos", emLista) : secao("Tabelas e arquivos", emLista())),
       h("div", { class: "pe-do-resultado" },
-        comandoDoTerminal(() => ({ comando: id, opcoes: opcoesMudadas(id, resultado.parametros) })),
+        comandoDoTerminal(() => ({ comando: id, opcoes: opcoesDoResultado(id, resultado.parametros) })),
         h("p", { class: "ajuda" }, `Rodada ${data(resultado.rodada_em)}.`)),
     ];
   }

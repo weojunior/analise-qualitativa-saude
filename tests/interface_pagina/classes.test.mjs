@@ -91,3 +91,22 @@ test("o trecho típico marca a palavra como está no texto", async () => {
   assert.deepEqual(marcadas({ ...trecho, palavras: null }), ["dor"]);
   assert.deepEqual(marcadas({ ...trecho, palavras: [] }), []);
 });
+
+test("refazer com as mesmas opções usa as do resultado, e não as do próximo pedido", async () => {
+  const { opcoesDoResultado, opcoesMudadas } = await import(modulo("partes/rodar.js"));
+  mudar({
+    rodada: { id: "r01", editavel: true, opcoes: { chd: { n_classes: 7 } } },
+    catalogo: { comandos: [{ id: "chd", opcoes: [{ nome: "n_classes", padrao: 10 }, { nome: "sem_r", padrao: false }] }] },
+  });
+  assert.deepEqual(opcoesDoResultado("chd", { n_classes: 4, sem_r: false, arquivo: "x" }), { n_classes: 4 });
+  assert.deepEqual(opcoesDoResultado("chd", {}), { n_classes: 7 });
+  assert.deepEqual(opcoesMudadas("chd", { n_classes: 4 }), { n_classes: 7 });
+});
+
+test("com o arquivo da análise danificado, a tela não inventa classes nem números", async () => {
+  const { corpoDasClasses } = await import(modulo("partes/classes.js"));
+  const danificado = { danificado: "chd/uce_classes.csv", classes: [], n_total: 0, n_sem_classe: 0, avisos: [] };
+  assert.equal(corpoDasClasses(danificado, {}), null);
+  assert.equal(PROPRIO_DAS_CLASSES.mostrarNumeros(danificado), null);
+  assert.doesNotMatch(PROPRIO_DAS_CLASSES.resumir(danificado), /0 trechos/);
+});
