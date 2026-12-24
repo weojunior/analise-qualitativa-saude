@@ -75,3 +75,9 @@ test("a gaveta avisa quando mostra só as primeiras", async () => {
   assert.match(document.body.textContent, /2\.059 vezes em 40 documentos/);
   assert.match(document.body.textContent, /Aqui estão só as primeiras 3 de 2\.059 ocorrências/);
 });
+
+test("a linha da busca não repete o documento como variável", () => {
+  const achado = { ...linha("ENT01", ""), variaveis: { documento: "ENT01" } };
+  const pagina = naPagina(mostrarAchados({ consulta: "casa", total: 1, documentos: 1, janela: 8, linhas: [achado], grupos: {} }));
+  assert.equal(pagina.querySelector(".origem").textContent, "ENT01");
+});

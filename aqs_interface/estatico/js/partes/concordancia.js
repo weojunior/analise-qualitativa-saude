@@ -1,5 +1,5 @@
 import { h } from "../dom.js";
-import { fonteDaFala, ocorrenciaCorrida } from "./contexto.js";
+import { fonteDaFala, ocorrenciaCorrida, variaveisDaFala } from "./contexto.js";
 import { listaCrescente } from "./crescente.js";
 
 const POR_VEZ = 100;
@@ -18,9 +18,8 @@ export function concordancia(linhas, { janela, rotulo }) {
 export const linhaParaCopiar = (l) => `${l.esquerda} ${l.palavra} ${l.direita} (${fonteDaFala(l)})`.trim();
 
 function linhaAlinhada(linha) {
-  const { variaveis } = linha;
   return h("li", { class: "c0" },
     h("p", { class: "fala antes" }, h("span", null, linha.esquerda)),
     h("p", { class: "fala" }, h("mark", null, linha.palavra), " ", linha.direita),
-    h("p", { class: "origem" }, linha.uci_id, h("small", null, fonteDaFala({ variaveis }))));
+    h("p", { class: "origem" }, linha.uci_id, h("small", null, variaveisDaFala(linha))));
 }

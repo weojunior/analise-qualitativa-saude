@@ -5,11 +5,13 @@ import { nomeDaVariavel } from "./variaveis.js";
 const MAXIMO_DE_ESCRITAS = 4;
 
 /** De onde veio a fala: "entrevista_02, papel: pai, momento: diagnóstico". */
-export function fonteDaFala({ uci_id: documento, variaveis = {} }) {
+export const fonteDaFala = (linha) => [linha.uci_id, variaveisDaFala(linha)].filter(Boolean).join(", ");
+
+/** As variáveis da fala, sem o documento: "papel: pai, momento: diagnóstico". */
+export function variaveisDaFala({ uci_id: documento, variaveis = {} }) {
   // a variável que só repete o nome do documento não diz nada a mais
-  const partes = Object.entries(variaveis).filter(([, valor]) => valor !== "" && valor !== null && valor !== documento)
-    .map(([nome, valor]) => `${nomeDaVariavel(nome)}: ${valor}`);
-  return [documento, ...partes].filter(Boolean).join(", ");
+  return Object.entries(variaveis).filter(([, valor]) => valor !== "" && valor !== null && valor !== documento)
+    .map(([nome, valor]) => `${nomeDaVariavel(nome)}: ${valor}`).join(", ");
 }
 
 /** Como a forma foi dita, da escrita mais comum à mais rara: "inflamou (60) e inflamada (25)". */

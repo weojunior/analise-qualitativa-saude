@@ -138,7 +138,7 @@ export function corpoDasEmocoes(resultado, { sinal }) {
         desenho && figura(desenho, { versao, alt: `${desenho.titulo}, ${variavel}` }),
         daTabela(ficha, sinal, "linhas", (_, dados) => tabelaDeMedias(dados, variavel)));
     }),
-    porDocumento && secao("Por documento", tabelaDoArquivo(porDocumento, { analise: "emotions", sinal })),
+    porDocumento && secao("Contagem em cada documento", tabelaDoArquivo(porDocumento, { analise: "emotions", sinal })),
   ];
 }
 
