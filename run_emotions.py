@@ -240,13 +240,16 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
             nome = f"{PREFIXO_POR_VARIAVEL}{trechos[var]}"
             grp.to_csv(out_dir / f"{nome}.csv", sep=";", encoding="utf-8")
             # gráfico de barras agrupadas
-            ax = grp.T.plot(kind="bar", figsize=(11, 6))
+            legenda_fora = len(grp) > VALORES_NA_LEGENDA_INTERNA
+            ax = grp.T.plot(kind="bar", figsize=(11, 6), legend=not legenda_fora)
             ax.set_title(f"Emoções médias por '{var}' (léxico NRC do syuzhet)")
             ax.set_ylabel(ROTULO_MEDIA)
-            if len(grp) > VALORES_NA_LEGENDA_INTERNA:
+            plt.tight_layout()
+            if legenda_fora:  # depois do tight_layout, que espremeria o gráfico
                 ax.legend(title=var, bbox_to_anchor=(1.01, 1), loc="upper left",
                           ncols=-(-len(grp) // VALORES_POR_COLUNA), fontsize=8)
-            plt.tight_layout(); plt.savefig(out_dir / f"{nome}.png", dpi=130)
+            plt.savefig(out_dir / f"{nome}.png", dpi=130,
+                        bbox_inches="tight" if legenda_fora else None)
             plt.close()
             print(f"\nEmoções por '{var}' -> {nome}.csv / .png")
 

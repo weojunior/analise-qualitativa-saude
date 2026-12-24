@@ -693,3 +693,31 @@ def test_main_puts_the_legend_outside_the_axes_with_more_than_10_values(
     assert bool(legenda.x0 >= eixo.get_window_extent().x1) == fora
     for figura in set(figuras):
         fechar(figura)
+
+
+def test_main_with_40_values_keeps_the_plot_width_and_the_whole_title(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A figura cresce com a legenda, sem espremer o gráfico."""
+    # Arrange
+    _r_falso(monkeypatch)
+    prepared = _preparada_minima(tmp_path, "frase. ", n_documentos=40)
+    fechar = run_emotions.plt.close
+    figuras = []
+    monkeypatch.setattr(run_emotions.plt, "close",
+                        lambda: figuras.append(run_emotions.plt.gcf()))
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    figura = figuras[-1]
+    area = figura.axes[0].get_window_extent()
+    caminho = prepared / "emotions" / "emotions_by_source.png"
+    gravada = run_emotions.plt.imread(caminho).shape[1]
+    assert code == 0
+    assert area.width > 0.7 * figura.bbox.width
+    assert area.height > 0.6 * figura.bbox.height
+    assert gravada > figura.get_size_inches()[0] * 130
+    for aberta in set(figuras):
+        fechar(aberta)
