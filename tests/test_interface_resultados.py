@@ -243,6 +243,24 @@ def test_comparar_shows_only_what_differs(rodada: Rodada, estudo: Estudo) -> Non
     assert lado["formas"] == {"so_em_cada": [["medo"], []], "em_comum": 1}
 
 
+def test_comparar_says_which_analysis_did_not_run(
+    rodada: Rodada, estudo: Estudo,
+) -> None:
+    """CHD que falta numa rodada é "não rodada", e o padrão não é diferença."""
+    outra = rodadas.criar(estudo, "Dois")
+    gravar_preparo(outra.saida, estudo.corpus)
+    gravar(rodada.saida / "chd" / "manifesto_chd.json", {
+        "data": DATA_DA_CHD, "parametros": {
+            "n_classes": 5, "selecao": "k", "nbcl_p1": 10, "stability": False}})
+    opcoes = comparacao.comparar([rodada, outra])["opcoes"]
+    assert [(o["nome"], o["valores"]) for o in opcoes] == [
+        ("n_classes", [5, "não rodada"])]
+    # com as duas rodadas, o padrão calado é igual ao padrão escrito
+    gravar(outra.saida / "chd" / "manifesto_chd.json", {
+        "data": DATA_DA_CHD, "parametros": {"n_classes": 5, "nbcl_p1": None}})
+    assert comparacao.comparar([rodada, outra])["opcoes"] == []
+
+
 def test_comparar_same_expression_with_another_form_differs(
     estudo: Estudo,
 ) -> None:

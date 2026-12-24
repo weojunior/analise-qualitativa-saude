@@ -12,6 +12,7 @@ from .rodadas import Rodada, conferir_perdida, descrever, ler_lista
 
 MIN_RODADAS = 2
 MAX_RODADAS = 4
+NAO_RODADA = "não rodada"
 MSG_NAO_COMPARA = (
     "A lista usada em {rodadas} não está mais no lugar, e não dá para comparar."
 )
@@ -26,7 +27,8 @@ def comparar(rodadas: list[Rodada]) -> dict[str, Any]:
     Returns:
         ``numeros`` e ``opcoes`` com um valor por rodada, e em ``listas`` e
         ``formas`` o que só aparece em cada uma. ``opcoes`` traz só as que
-        diferem, da preparação e da CHD.
+        diferem, da preparação e da CHD, com "não rodada" onde a análise não
+        rodou.
 
     Raises:
         RequisicaoInvalida: se a quantidade de rodadas não serve.
@@ -79,14 +81,21 @@ def _comparar_opcoes(rodadas: list[Rodada]) -> list[dict[str, Any]]:
         comando = catalogo.obter_comando(identificador)
         usadas = [_ler_usadas(r, comando) for r in rodadas]
         for opcao in comando["opcoes"]:
-            valores = [None if u is None else u.get(opcao["nome"], opcao["padrao"])
-                       for u in usadas]
+            # a análise que não rodou não faz do padrão da outra uma diferença
+            valores = [_ler_valor(u or {}, opcao) for u in usadas]
             if any(v != valores[0] for v in valores):
                 linhas.append({
                     "comando": identificador, "titulo": comando["titulo"],
                     "nome": opcao["nome"], "rotulo": opcao["rotulo"],
-                    "valores": valores})
+                    "valores": [NAO_RODADA if u is None else v
+                                for u, v in zip(usadas, valores)]})
     return linhas
+
+
+def _ler_valor(usadas: dict[str, Any], opcao: catalogo.Opcao) -> Any:
+    """Valor usado, ou o padrão do comando quando ele não foi informado."""
+    valor = usadas.get(opcao["nome"])
+    return opcao["padrao"] if valor is None or valor == "" else valor
 
 
 def _ler_usadas(rodada: Rodada, comando: catalogo.Comando) -> dict[str, Any] | None:
