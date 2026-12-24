@@ -1812,6 +1812,31 @@ def test_plot_plane_labels_never_overlap(
     assert {n.replace("\n", " ") for n in caixas} >= set(cols)
 
 
+def test_plot_plane_keeps_the_label_lines_away_from_every_point(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 A linha do rótulo se afasta de todos os pontos do plano."""
+    # Arrange
+    chamadas = []
+    achar_lugar = run_afc_spec.achar_lugar
+
+    def _achar_lugar(*args: object, **opcoes: object) -> object:
+        chamadas.append(opcoes)
+        return achar_lugar(*args, **opcoes)
+
+    monkeypatch.setattr(run_afc_spec, "achar_lugar", _achar_lugar)
+    rows = [f"palavra{i:02d}" for i in range(12)]
+
+    # Act
+    _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 4), rows,
+           ["A", "B", "C"])
+
+    # Assert
+    assert chamadas
+    assert {len(c["evitar"]) for c in chamadas} == {len(rows) + 3}
+    assert {c["raio"] for c in chamadas} == {run_afc_spec.LEADER_CLEARANCE}
+
+
 def test_plot_plane_title_counts_the_forms_of_highest_contribution(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
