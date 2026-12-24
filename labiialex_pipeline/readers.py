@@ -797,9 +797,9 @@ def _read_csv(text: str, name: str, delimiter: str | None):
         # EmptyDataError e UnicodeDecodeError são ValueError, como o ParserError
         except ValueError as exc:
             raise CorpusImportError(
-                f"Não foi possível ler {name} ({type(exc).__name__}). Confira se "
-                "toda aspa que abre um texto fecha no fim dele, ou abra a planilha "
-                "e salve como .xlsx."
+                f"Não foi possível ler {name} ({type(exc).__name__}). Confira as "
+                "aspas, que abrem no começo e fecham no fim do texto, ou abra a "
+                "planilha e salve como .xlsx."
             ) from exc
     return frame, sum(len(record) < n_columns for _, record in records)
 
