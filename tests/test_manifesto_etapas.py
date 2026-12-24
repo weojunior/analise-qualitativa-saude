@@ -203,20 +203,20 @@ def test_emotions_grava_o_manifesto(
 
 
 @pytest.mark.parametrize(
-    ("argumentos", "variante"),
+    ("argumentos", "variante", "avisos"),
     [
-        (["--what", "wordcloud"], "wordcloud"),
-        (["--what", "ngrams", "--n", "2"], "ngrams_n2"),
-        (["--what", "ngrams", "--n", "3"], "ngrams_n3"),
-        (["--what", "heatmap"], "heatmap"),
-        (["--what", "yake", "--n", "3"], "yake_n3"),
+        (["--what", "wordcloud"], "wordcloud", ()),
+        (["--what", "ngrams", "--n", "2"], "ngrams_n2", ()),
+        (["--what", "ngrams", "--n", "3"], "ngrams_n3", ()),
+        (["--what", "heatmap"], "heatmap", ()),
+        (["--what", "yake", "--n", "3"], "yake_n3", ()),
         (["--what", "wordtree", "--query", "fome", "--direction", "left"],
-         "wordtree_fome_left"),
+         "wordtree_fome_left", ("trechos do corpus",)),
     ],
 )
 def test_extras_grava_um_manifesto_por_subcomando_sem_sobrescrever(
     preparada: Path, monkeypatch: pytest.MonkeyPatch,
-    argumentos: list[str], variante: str,
+    argumentos: list[str], variante: str, avisos: tuple[str, ...],
 ) -> None:
     # Act
     codigo = _rodar(run_extras, monkeypatch, "--prepared", str(preparada), *argumentos)
@@ -224,7 +224,7 @@ def test_extras_grava_um_manifesto_por_subcomando_sem_sobrescrever(
     # Assert
     assert codigo == 0
     _conferir(preparada / "extras" / f"manifesto_extras_{variante}.json", "extras",
-              {"what": argumentos[1]})
+              {"what": argumentos[1]}, avisos)
 
 
 def test_extras_com_duas_chamadas_deixa_os_dois_manifestos(

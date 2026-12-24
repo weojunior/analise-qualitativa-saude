@@ -61,7 +61,7 @@ from labiialex_pipeline import (  # noqa: E402
     build_lemma_states,
     segment_uces,
 )
-from labiialex_pipeline.corpus import import_prepared  # noqa: E402
+from labiialex_pipeline.corpus import Uci, import_prepared  # noqa: E402
 from labiialex_pipeline import (  # noqa: E402
     associacoes,
     conceitos,
@@ -79,7 +79,12 @@ from labiialex_pipeline import (  # noqa: E402
 )
 from labiialex_pipeline.corpus import text_tokens  # noqa: E402
 from labiialex_pipeline.corpus_colorido import UceDoCorpus  # noqa: E402
-from labiialex_pipeline.kwic import query_file_stem  # noqa: E402
+from labiialex_pipeline.kwic import (  # noqa: E402
+    DEFAULT_KWIC_MODE,
+    aviso_sem_ocorrencia,
+    query_file_stem,
+    validar_consulta,
+)
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
 from labiialex_pipeline.argtypes import finite_float, positive_int  # noqa: E402
@@ -420,13 +425,32 @@ def _desenhar_rede_ngramas(
     plt.close(fig)
 
 
-def do_wordtree(prepared, out_dir, processor, ucis, query, direction, depth):
+def _avisar(avisos: list[str], texto: str) -> None:
+    """Mostra um aviso no console e o guarda para o manifesto da etapa.
+
+    Args:
+        avisos: avisos desta chamada, que vão para o manifesto.
+        texto: o aviso, sem o marcador ``>>>`` e sem texto do corpus.
+    """
+    avisos.append(texto)
+    for linha in manifesto.formatar_avisos([texto]):
+        print(linha)
+
+
+def do_wordtree(prepared, out_dir, processor, ucis, query, direction, depth,
+                avisos):
     tree = extras.word_tree(ucis, processor, query, direction=direction, depth=depth)
     lines = extras.render_word_tree(tree)
     path = out_dir / f"wordtree_{query_file_stem(query)}_{direction}.txt"
     path.write_text("\n".join(lines), encoding="utf-8")
     print(f"Árvore de palavras ('{query}', {direction}) -> {path}\n")
     print("\n".join(lines[:25]))
+    if tree.count:
+        _avisar(avisos, f"o {path.name} traz trechos do corpus (até {depth} "
+                        "palavras de contexto). Não o versione nem o "
+                        "compartilhe.")
+    else:
+        _avisar(avisos, aviso_sem_ocorrencia(ucis, processor, query))
 
 
 def _conferir_saidas_da_arvore(out_dir: Path, caminhos: tuple[Path, ...]) -> None:
@@ -449,11 +473,17 @@ def _conferir_saidas_da_arvore(out_dir: Path, caminhos: tuple[Path, ...]) -> Non
                               "renomeie antes de rodar a árvore de palavras")
 
 
-def _avisos_das_arvores(trees: dict[str, extras.WordTreeNode]) -> list[str]:
+def _avisos_das_arvores(
+    trees: dict[str, extras.WordTreeNode], ucis: list[Uci],
+    processor: Preprocessor, query: str,
+) -> list[str]:
     """Avisos da consulta ausente e do lado sem ramo, sem a consulta.
 
     Args:
         trees: saída do ``extras.word_tree_both``.
+        ucis: documentos do corpus.
+        processor: pré-processador com o estado dos lemas.
+        query: consulta como veio da linha de comando.
 
     Returns:
         Um aviso quando a consulta não ocorre no corpus, ou um por lado sem
@@ -462,9 +492,8 @@ def _avisos_das_arvores(trees: dict[str, extras.WordTreeNode]) -> list[str]:
         mesmo.
     """
     if all(tree.count == 0 for tree in trees.values()):
-        return ["a consulta não ocorre no corpus; o TXT traz só as raízes, "
-                "com contagem 0, e o CSV só o cabeçalho. Confira a grafia e "
-                "o lema"]
+        return [f"{aviso_sem_ocorrencia(ucis, processor, query)} O TXT traz só "
+                "as raízes, com contagem 0, e o CSV só o cabeçalho."]
     return [f"a consulta não tem contexto à {lado} em nenhuma ocorrência (fica "
             f"na borda do documento em todas); o lado {lado} traz só a raiz e "
             "nenhuma linha no CSV"
@@ -491,7 +520,9 @@ def _texto_das_arestas(
     return destino.getvalue()
 
 
-def do_wordtree_both(prepared: Path, out_dir: Path, query: str, depth: int) -> None:
+def do_wordtree_both(
+    prepared: Path, out_dir: Path, query: str, depth: int, avisos: list[str],
+) -> None:
     """Grava a árvore da esquerda e a da direita da mesma consulta.
 
     Confere a consulta e os caminhos, lê o corpus e monta as duas árvores
@@ -505,13 +536,12 @@ def do_wordtree_both(prepared: Path, out_dir: Path, query: str, depth: int) -> N
         out_dir: pasta ``extras``.
         query: palavra-chave ou expressão, como na árvore de um lado.
         depth: quantos tokens cada árvore desce a partir da consulta.
+        avisos: recebe os avisos mostrados, para o manifesto.
 
     Raises:
-        ConfigError: sem ``--query`` ou com a pasta ``extras`` ou uma saída
+        ConfigError: com a pasta ``extras`` ou uma saída
             ocupada por outro tipo de arquivo.
     """
-    if not query:
-        raise ConfigError("informe --query para a árvore de palavras")
     nome = f"wordtree_{query_file_stem(query)}_{extras.WORD_TREE_BOTH}"
     txt, csv_ = out_dir / f"{nome}.txt", out_dir / f"{nome}.csv"
     _conferir_saidas_da_arvore(out_dir, (txt, csv_))
@@ -531,11 +561,11 @@ def do_wordtree_both(prepared: Path, out_dir: Path, query: str, depth: int) -> N
         print(f"  {lado}: {ramos[lado]} ramos")
     print(f"  -> {txt}")
     print(f"  -> {csv_}")
-    print(f">>> AVISO: o {txt.name} e o {csv_.name} trazem trechos do corpus "
-          f"(até {depth} palavras de cada lado da consulta). Não os versione "
-          "nem os compartilhe.")
-    for aviso in _avisos_das_arvores(trees):
-        print(f">>> AVISO: {aviso}")
+    _avisar(avisos, f"o {txt.name} e o {csv_.name} trazem trechos do corpus "
+                    f"(até {depth} palavras de cada lado da consulta). Não os "
+                    "versione nem os compartilhe.")
+    for aviso in _avisos_das_arvores(trees, ucis, processor, query):
+        _avisar(avisos, aviso)
 
 
 def do_heatmap(prepared, out_dir, top):
@@ -2288,14 +2318,15 @@ def main() -> int:
                    help="tamanho da forma na nuvem de cada classe: qui2 do "
                         "perfil ou frequencia na classe (nuvem_classes)")
     args = _resolver_padroes(p.parse_args())
+    avisos: list[str] = []
 
     try:
-        codigo, variantes, le_dicionario = _executar(args)
+        codigo, variantes, le_dicionario = _executar(args, avisos)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
-        codigo = _registrar_manifestos(args, variantes, le_dicionario)
+        codigo = _registrar_manifestos(args, variantes, le_dicionario, avisos)
     return codigo
 
 
@@ -2336,6 +2367,7 @@ def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
 
 def _registrar_manifestos(
     args: argparse.Namespace, variantes: list[str], le_dicionario: bool,
+    avisos: list[str],
 ) -> int:
     """Grava um manifesto por variante e mostra os avisos uma vez só.
 
@@ -2343,6 +2375,7 @@ def _registrar_manifestos(
         args: argumentos da linha de comando, já com os padrões.
         variantes: nome de cada manifesto. As associações gravam um por foco.
         le_dicionario: se o subcomando carregou o dicionário.
+        avisos: avisos que a análise já mostrou, gravados em cada manifesto.
 
     Returns:
         0, ou o código da primeira falha ao gravar um manifesto.
@@ -2356,6 +2389,7 @@ def _registrar_manifestos(
             variante=variante,
             le_dicionario=le_dicionario,
             arquivos=arquivos,
+            avisos_da_etapa=avisos,
         )
         codigo = codigo or codigo_desta
         for linha in linhas:
@@ -2382,11 +2416,14 @@ def _parametros_do_manifesto(args: argparse.Namespace) -> dict[str, object]:
             if chave not in proprias or chave in desta}
 
 
-def _executar(args: argparse.Namespace) -> tuple[int, list[str], bool]:
+def _executar(
+    args: argparse.Namespace, avisos: list[str],
+) -> tuple[int, list[str], bool]:
     """Roda a análise complementar pedida.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
+        avisos: recebe os avisos mostrados, para o manifesto.
 
     Returns:
         O código de saída da etapa, a variante de cada manifesto a gravar e
@@ -2406,15 +2443,18 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str], bool]:
         le_dicionario = do_mapa_topicos(prepared, prepared / "extras",
                                         args.frases)
         return 0, [_variante(args)], le_dicionario
-    codigo, variantes = _executar_os_outros(args)
+    codigo, variantes = _executar_os_outros(args, avisos)
     return codigo, variantes, args.what in LEEM_O_DICIONARIO
 
 
-def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
+def _executar_os_outros(
+    args: argparse.Namespace, avisos: list[str],
+) -> tuple[int, list[str]]:
     """Roda a análise complementar pedida, exceto o mapa entre tópicos.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
+        avisos: recebe os avisos mostrados, para o manifesto.
 
     Returns:
         O código de saída da etapa e a variante de cada manifesto a gravar.
@@ -2424,6 +2464,9 @@ def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
     if args.what == "ngram_net":
         # erro de uso para antes de ler o dicionário e de gravar
         ngramas_rede.validar_opcoes(args.n, args.indice)
+    if args.what == "wordtree":
+        # a árvore casa pelo lema, como o modo padrão do KWIC
+        validar_consulta(args.query or "", DEFAULT_KWIC_MODE)
     prepared = Path(args.prepared)
     out_dir = prepared / "extras"
     if args.what == "corpus_colorido":
@@ -2461,7 +2504,7 @@ def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
     if args.what == "wordtree" and args.direction == extras.WORD_TREE_BOTH:
         # confere a consulta, lê o corpus e monta as duas árvores antes de
         # criar a pasta: com erro, nada é gravado
-        do_wordtree_both(prepared, out_dir, args.query, args.depth)
+        do_wordtree_both(prepared, out_dir, args.query, args.depth, avisos)
         return 0, [_variante(args)]
     if args.what == "expressoes":
         # relê o corpus e calcula antes de criar a pasta
@@ -2477,16 +2520,13 @@ def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
         do_heatmap(prepared, out_dir, args.top)
         return 0, [_variante(args)]
     info, processor, ucis = _load(prepared)
-    if args.what == "wordtree" and not args.query:
-        print("Informe --query para a árvore de palavras.")
-        return 2, []
     # só depois de ler o dicionário e o corpus: erro neles não deixa pasta
     out_dir.mkdir(parents=True, exist_ok=True)
     if args.what == "ngrams":
         do_ngrams(prepared, out_dir, processor, ucis, info, args.n)
     elif args.what == "wordtree":
         do_wordtree(prepared, out_dir, processor, ucis, args.query,
-                    args.direction, args.depth)
+                    args.direction, args.depth, avisos)
     elif args.what == "yake":
         do_yake(prepared, out_dir, processor, ucis, info, args.n)
     elif args.what == "ngram_net":

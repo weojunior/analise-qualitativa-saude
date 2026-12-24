@@ -218,8 +218,11 @@ def test_main_wordtree_without_query_returns_2(
     code = rodar(run_extras, "--prepared", str(preparada), "--what", "wordtree")
 
     # Assert
+    erro = capsys.readouterr().err
     assert code == 2
-    assert "Informe --query" in capsys.readouterr().out
+    assert erro.startswith("ERRO: ")
+    assert "--query" in erro
+    assert not (preparada / "extras").exists()
 
 
 def test_main_wordtree_writes_the_tree_named_after_query_and_direction(
@@ -5846,7 +5849,7 @@ def test_main_wordtree_one_side_keeps_the_txt_and_the_console(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], direcao: str,
 ) -> None:
-    """RN-39 As direções de um lado seguem com o TXT e o console de antes, sem CSV."""
+    """RN-39 Um lado: o TXT, a árvore no console e o aviso do texto, sem CSV."""
     # Arrange
     _trocar_documentos(monkeypatch, ["azul sonda verde"])
 
@@ -5860,9 +5863,13 @@ def test_main_wordtree_one_side_keeps_the_txt_and_the_console(
     assert code == 0
     assert caminho.read_text(encoding="utf-8") == f"[sonda] (1)\n  {vizinha} (1)"
     assert not list(extras_dir.glob("*.csv"))
-    assert capsys.readouterr().out.endswith(
-        f"Árvore de palavras ('sonda', {direcao}) -> {caminho}\n\n"
-        f"[sonda] (1)\n  {vizinha} (1)\n")
+    console = capsys.readouterr().out
+    assert (f"Árvore de palavras ('sonda', {direcao}) -> {caminho}\n\n"
+            f"[sonda] (1)\n  {vizinha} (1)\n") in console
+    avisos = [li for li in console.splitlines() if li.startswith(">>> AVISO")]
+    assert len(avisos) == 1
+    assert caminho.name in avisos[0]
+    assert "trechos do corpus" in avisos[0]
 
 
 @pytest.mark.parametrize("direcao", ["left", "right"])
@@ -5883,6 +5890,10 @@ def test_main_wordtree_one_side_without_occurrence_writes_the_root_with_zero(
     assert code == 0
     assert caminho.read_text(encoding="utf-8") == "[sonda] (0)"
     assert "ERRO" not in saida.err
+    avisos = [li for li in saida.out.splitlines() if li.startswith(">>> AVISO")]
+    assert len(avisos) == 1
+    assert "não ocorre" in avisos[0]
+    assert "sonda" not in avisos[0]
     assert (preparada / "extras"
             / f"manifesto_extras_wordtree_sonda_{direcao}.json").exists()
 
@@ -5947,3 +5958,53 @@ def test_main_wordcloud_without_forms_csv_returns_2_and_creates_nothing(
     assert code == 2
     assert "forms.csv" in capsys.readouterr().err
     assert not (preparada / "extras").exists()
+
+
+# ------------------------------- F4-10: consulta da árvore vazia, longa, ausente
+
+
+@pytest.mark.parametrize("direcao", ["left", "right", "both"])
+def test_main_wordtree_with_blank_query_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], direcao: str,
+) -> None:
+    """RNF-08 Consulta só de espaço é erro nas três direções."""
+    # Act
+    code = _rodar_arvore(rodar, preparada, "  ", direcao)
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert not (preparada / "extras").exists()
+
+
+@pytest.mark.parametrize("direcao", ["left", "right", "both"])
+def test_main_wordtree_with_a_long_query_writes_the_tree(
+    preparada: Path, rodar: Callable[..., int], direcao: str,
+) -> None:
+    # Act
+    code = _rodar_arvore(rodar, preparada, "alimentação boa " * 20, direcao)
+
+    # Assert
+    assert code == 0
+    assert len(list((preparada / "extras").glob(
+        f"wordtree_*_{direcao}.txt"))) == 1
+
+
+@pytest.mark.parametrize("direcao", ["right", "both"])
+def test_main_wordtree_without_occurrence_suggests_the_accent(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], direcao: str,
+) -> None:
+    # Arrange
+    _trocar_documentos(monkeypatch, ["a mãe chegou"])
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "mae", direcao)
+
+    # Assert
+    avisos = [li for li in capsys.readouterr().out.splitlines()
+              if li.startswith(">>> AVISO")]
+    assert code == 0
+    assert sum("só difere no acento" in aviso for aviso in avisos) == 1
+    assert not any("mãe" in aviso for aviso in avisos)
