@@ -20,6 +20,8 @@ DEPOIS = "2026-12-24T10:05:00-03:00"
 FORA = "Fora deste relatório"
 #: PNG de um byte basta: o relatório só embute o conteúdo.
 PNG = b"x"
+#: Cabeçalho do uce_meta.csv, com o lugar das variáveis.
+META = "uce_id;uci_id;{};n_tokens;n_active\n"
 
 
 def _gravar(pasta: Path, relativo: str, conteudo: str | bytes = "") -> Path:
@@ -154,9 +156,9 @@ def test_report_leaves_out_the_leftover_file_of_a_current_step(pasta: Path) -> N
     # Arrange
     _gravar(pasta, "emotions/emotions.json", "{}")
     _manifesto(pasta, "emotions")
+    _gravar(pasta, "uce_meta.csv", META.format("turno"))
     antigo = _gravar(pasta, "emotions/emotions_by_tema.png", b"antigo")
     novo = _gravar(pasta, "emotions/emotions_by_turno.png", b"novo")
-    os.utime(antigo, (0, 0))
 
     # Act
     html = _html(pasta)
@@ -165,6 +167,78 @@ def test_report_leaves_out_the_leftover_file_of_a_current_step(pasta: Path) -> N
     assert html.count("<img") == 1
     assert "1 arquivo de antes da preparação atual ficou de fora" in html
     assert novo.exists() and antigo.exists()
+
+
+def _gravar_afc_da_variavel(pasta: Path, nome: str, marca: str) -> None:
+    _gravar(pasta, f"afc_spec/specificities_{nome}.csv",
+            f"form;part\nesp_{marca};x\n")
+    _gravar(pasta, f"afc_spec/specificities_{nome}_r.csv", "form;part\nDO_R;x\n")
+    _gravar(pasta, f"afc_spec/afc_var_{nome}_inertia.csv", f"eixo;v\n1;afc_{marca}\n")
+
+
+def test_report_in_a_copied_folder_leaves_out_the_variables_of_the_old_study(
+    pasta: Path,
+) -> None:
+    """R1-02 A cópia deixa todos os arquivos com a mesma data."""
+    # Arrange
+    _gravar(pasta, "uce_meta.csv", META.format("turno"))
+    for variavel in ("turno", "hospital"):
+        _gravar_afc_da_variavel(pasta, variavel, variavel)
+        _gravar(pasta, f"emotions/emotions_by_{variavel}.png", variavel.encode())
+    _gravar(pasta, "afc_spec/afc_spec_comparison.json", json.dumps(
+        {"afc_por_variavel": {"turno": {}, "hospital": {}}}))
+    for etapa in ("chd", "afc_spec", "emotions"):
+        _manifesto(pasta, etapa)
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert "Especificidades: turno" in html and "afc_turno" in html
+    assert "hospital" not in html and "DO_R" not in html
+    assert html.count("<img") == 1
+    assert "3 arquivos de antes da preparação atual ficaram de fora (afc_spec/)" in html
+    assert "1 arquivo de antes da preparação atual ficou de fora (emotions/)" in html
+
+
+def test_report_reads_the_file_names_that_the_afc_registered(pasta: Path) -> None:
+    """G1 Cada variável com a sua tabela, e o título com o nome dela."""
+    # Arrange
+    nomes = {"tipo/local": "tipo_local", "tema": "tema_2"}
+    variaveis = ("Tema", "tema", "tipo/local")
+    _gravar(pasta, "uce_meta.csv", META.format(";".join(variaveis)))
+    for variavel in variaveis:
+        _gravar_afc_da_variavel(
+            pasta, nomes.get(variavel, variavel), variavel.replace("/", "-"))
+    _gravar(pasta, "afc_spec/afc_spec_comparison.json", json.dumps({
+        "afc_por_variavel": {v: {} for v in variaveis}, "nomes_de_arquivo": nomes}))
+    _manifesto(pasta, "chd")
+    _manifesto(pasta, "afc_spec")
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    for variavel in variaveis:
+        marca = variavel.replace("/", "-")
+        for titulo, prefixo in (("Especificidades", "esp"), ("AFC por variável", "afc")):
+            depois = html.split(f"<h3>{titulo}: {variavel}</h3>", 1)[1]
+            assert f"<td>{prefixo}_{marca}</td>" in depois.split("<h3>", 1)[0]
+    assert "ficaram de fora" not in html
+
+
+def test_report_leaves_out_the_word_network_older_than_the_preparation(
+    pasta: Path,
+) -> None:
+    """A rede da palavra não tem manifesto nem variável: segue pela data."""
+    # Arrange
+    _gravar(pasta, "simi/simi_nodes.csv", "forma;frequencia;comunidade\ndor;1;0\n")
+    _manifesto(pasta, "simi")
+    antiga = _gravar(pasta, "simi/simi_palavra_dor.json", '{"forma": "dor"}')
+    os.utime(antiga, (0, 0))
+
+    # Act and assert
+    assert "Rede da palavra" not in _html(pasta)
 
 
 def test_report_with_skipped_class_afc_does_not_show_the_old_plane(

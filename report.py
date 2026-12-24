@@ -29,6 +29,13 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto, situacao_etapas  # noqa: E402
+from labiialex_pipeline.arquivos_de_variavel import (  # noqa: E402
+    PREFIXO_AFC_DA_VARIAVEL,
+    PREFIXO_ESPECIFICIDADES,
+    achar_variavel,
+    ler_nomes_da_afc,
+    ler_variaveis,
+)
 from labiialex_pipeline.auditoria_preparo import (  # noqa: E402
     CHAVE_ATIVOS,
     CHAVE_EXPRESSOES,
@@ -151,6 +158,8 @@ FAILED_STEPS_MSG = (
     "Etapas que não terminaram nesta rodada: {etapas}. O motivo de cada uma está "
     "na pasta logs/.")
 PASSO_DO_RELATORIO = "relatorio"
+#: Fim do nome das especificidades calculadas pelo R, que não vão ao relatório.
+SUFIXO_DO_R = "_r"
 #: Linha da variável dos grupos na seção do Labbé.
 LABBE_VARIABLE_MSG = "Grupos da variável '{variavel}'."
 #: Colunas do uce_meta.csv que o run_labbe.py não toma por variável.
@@ -747,7 +756,10 @@ def _paragrafo_fora(situacao: SituacaoEtapa) -> str:
 
 
 def _sobras(out_dir: Path, pasta: Path) -> frozenset[Path]:
-    """Arquivos de antes da preparação atual na pasta de uma etapa atual.
+    """Arquivos de outra preparação na pasta de uma etapa atual.
+
+    São os de variável que não está no ``uce_meta.csv`` e, na similitude, os
+    das redes de uma palavra mais antigas que a preparação.
 
     Args:
         out_dir: pasta de saída do estudo.
@@ -760,8 +772,40 @@ def _sobras(out_dir: Path, pasta: Path) -> frozenset[Path]:
         return frozenset()
     return frozenset(
         caminho for caminho in pasta.iterdir()
-        if caminho.is_file() and not caminho.name.startswith(".")
-        and situacao_etapas.e_de_preparacao_anterior(caminho, out_dir))
+        if caminho.is_file() and (
+            situacao_etapas.e_mais_antigo_que_a_preparacao(caminho, out_dir)
+            if caminho.name.startswith(PREFIXO_ARQUIVO)
+            else situacao_etapas.e_de_preparacao_anterior(caminho, out_dir)))
+
+
+def _especificidades_por_variavel(
+    out_dir: Path, sobras: frozenset[Path],
+) -> list[tuple[str, Path]]:
+    """Especificidades de cada variável, com o nome dela e não o do arquivo.
+
+    Args:
+        out_dir: pasta de saída do estudo.
+        sobras: arquivos que ficam de fora.
+
+    Returns:
+        A variável e o CSV, em ordem de nome de arquivo, sem as saídas do R.
+        Sem ``uce_meta.csv``, vale o nome que está no arquivo.
+    """
+    nomes = ler_nomes_da_afc(out_dir)
+    variaveis = ler_variaveis(out_dir)
+    if variaveis is None:
+        variaveis = list(nomes)
+    achadas = []
+    for caminho in sorted(out_dir.glob(f"afc_spec/{PREFIXO_ESPECIFICIDADES}*.csv")):
+        nome = caminho.stem.removeprefix(PREFIXO_ESPECIFICIDADES)
+        variavel = achar_variavel(nome, variaveis, nomes)
+        if nome.endswith(SUFIXO_DO_R) and (
+                variavel is None
+                or achar_variavel(nome.removesuffix(SUFIXO_DO_R), variaveis, nomes)):
+            continue   # saída do R de outra variável
+        if caminho not in sobras:
+            achadas.append((variavel or nome, caminho))
+    return achadas
 
 
 def _nota_das_sobras(pasta: Path, sobras: frozenset[Path]) -> str:
@@ -940,8 +984,6 @@ def build_report(out_dir: Path) -> Path:
     cmp = None if fora("chd") else _read_json(chd / "comparison.json")
     if cmp:
         parts.append(f"<h2>{TITULO_CHD}</h2>")
-        sobras = _sobras(out_dir, chd)
-        parts.append(_nota_das_sobras(chd, sobras))
         py = cmp.get("python", {})
         if cmp.get("selecao"):
             line = _selection_line(cmp["selecao"], py.get("n_classes", "?"))
@@ -963,12 +1005,10 @@ def build_report(out_dir: Path) -> Path:
             parts.append(f"<p class='warn'>Aviso: {_texto(w)}</p>")
         parts.append(avisos("chd", vistos={str(w) for w in cmp.get("warnings", [])}))
         dendrogram = chd / "dendrogram.png"
-        if dendrogram.exists() and dendrogram not in sobras:
+        if dendrogram.exists():
             parts.append("<h3>Dendrograma da CHD</h3>")
             parts.append(_img(dendrogram, "árvore de divisões"))
-        labels = chd / "rotulos_classes.csv"
-        if labels not in sobras:
-            parts.append(_class_labels(labels))
+        parts.append(_class_labels(chd / "rotulos_classes.csv"))
         parts.append("<h3>Palavras características</h3>")
         parts.append(_table(chd / "characteristic_terms.csv",
                             maxrows=TERMOS_POR_CLASSE,
@@ -980,12 +1020,14 @@ def build_report(out_dir: Path) -> Path:
     # --- AFC + especificidades ---
     afc = out_dir / "afc_spec"
     sobras = _sobras(out_dir, afc)
-    specs = [s for s in sorted(set(afc.glob("specificities_*.csv")) - sobras)
-             if not s.name.endswith("_r.csv")]
+    specs = _especificidades_por_variavel(out_dir, sobras)
+    nomes_na_afc = ler_nomes_da_afc(out_dir)
+    variaveis = ler_variaveis(out_dir)
     afc_cmp = _read_json(afc / "afc_spec_comparison.json") or {}
     afc_skip = afc_cmp.get("afc", {}).get("motivo")
     var_afcs = {var: c for var, c in afc_cmp.get("afc_por_variavel", {}).items()
-                if not c.get("pulada")}
+                if not c.get("pulada")
+                and (variaveis is None or var in variaveis)}
     has_afc = (afc / "afc_inertia.csv").exists() or specs or var_afcs
     if not fora("afc_spec") and has_afc:
         parts.append(f"<h2>{TITULO_AFC}</h2>")
@@ -1004,13 +1046,12 @@ def build_report(out_dir: Path) -> Path:
                 query=lambda df: df.rename(columns={df.columns[0]: "classe"})))
         # antes das análises por variável, longe da AFC das classes
         parts.append(_missing_values_lines(afc_cmp.get("uces_sem_valor")))
-        for spec in specs:
-            var = spec.stem.removeprefix("specificities_")
+        for var, spec in specs:
             parts.append(f"<h3>Especificidades: {_texto(var)}</h3>")
             parts.append(_table(spec, maxrows=FORMAS_POR_MODALIDADE,
                                 grupo=COLUNA_DA_MODALIDADE))
         for var, c in var_afcs.items():
-            prefix = f"afc_var_{var}"
+            prefix = f"{PREFIXO_AFC_DA_VARIAVEL}{nomes_na_afc.get(var, var)}"
             parts.append(f"<h3>AFC por variável: {_texto(var)}</h3>")
             if c.get("aviso"):
                 parts.append(f"<p class='warn'>Aviso: {_texto(c['aviso'])}.</p>")

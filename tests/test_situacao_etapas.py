@@ -290,26 +290,45 @@ def _datar(caminho: Path, segundos: float) -> None:
     (5000.0, 9000.0, False),  # pasta copiada: a hora do disco é a da cópia
     (-3000.0, -3600.0, False),  # zip aberto em outro fuso: tudo uma hora antes
 ])
-def test_e_de_preparacao_anterior_needs_both_dates(
+def test_e_mais_antigo_que_a_preparacao_needs_both_dates(
     pasta: Path, do_arquivo: float, do_manifesto: float, esperado: bool,
 ) -> None:
     # Arrange: segundos contados da data escrita no manifesto
     preparacao = situacao_etapas.data_da_preparacao(pasta)
     assert preparacao is not None
-    arquivo = pasta / "emotions_by_tema.png"
+    arquivo = pasta / "simi_palavra_dor.json"
     arquivo.write_bytes(b"x")
     _datar(arquivo, preparacao.timestamp() + do_arquivo)
     _datar(pasta / "manifesto_prepare.json", preparacao.timestamp() + do_manifesto)
 
     # Act and assert
-    assert situacao_etapas.e_de_preparacao_anterior(arquivo, pasta) is esperado
+    assert situacao_etapas.e_mais_antigo_que_a_preparacao(arquivo, pasta) is esperado
 
 
-def test_e_de_preparacao_anterior_without_manifest_or_file_is_false(
+def test_e_mais_antigo_que_a_preparacao_without_manifest_or_file_is_false(
     tmp_path: Path, pasta: Path,
 ) -> None:
-    assert not situacao_etapas.e_de_preparacao_anterior(pasta / "nada.png", pasta)
+    assert not situacao_etapas.e_mais_antigo_que_a_preparacao(pasta / "nada.png", pasta)
     outra = tmp_path / "outra"
     outra.mkdir()
     (outra / "a.png").write_bytes(b"x")
-    assert not situacao_etapas.e_de_preparacao_anterior(outra / "a.png", outra)
+    assert not situacao_etapas.e_mais_antigo_que_a_preparacao(outra / "a.png", outra)
+
+
+def test_e_de_preparacao_anterior_goes_by_the_variable_and_not_by_the_date(
+    pasta: Path,
+) -> None:
+    """Na pasta copiada, a data do arquivo é a da cópia."""
+    # Arrange
+    (pasta / "uce_meta.csv").write_text(
+        "uce_id;uci_id;turno;n_tokens;n_active\n", encoding="utf-8")
+    (pasta / "emotions").mkdir()
+    sobra = pasta / "emotions" / "emotions_by_tema.png"
+    atual = pasta / "emotions" / "emotions_by_turno.png"
+    for caminho in (sobra, atual):
+        caminho.write_bytes(b"x")
+    _datar(atual, 0.0)
+
+    # Act and assert
+    assert situacao_etapas.e_de_preparacao_anterior(sobra, pasta)
+    assert not situacao_etapas.e_de_preparacao_anterior(atual, pasta)
