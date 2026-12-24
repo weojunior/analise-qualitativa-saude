@@ -1,17 +1,19 @@
 import { pedir, rota } from "../api.js";
 import { h, novoId, trocar } from "../dom.js";
-import { estado, nomeDaRodada } from "../estado.js";
+import { criarRodada, estado, nomeDaRodada, sugerirNome } from "../estado.js";
 import { numero, plural, valorDoNumero } from "../formato.js";
+import { botao } from "../partes/acao.js";
 import { preencher } from "../partes/esqueleto.js";
 import { recolhido } from "../partes/recolhido.js";
 import { secao, topoDaTela } from "../partes/topo.js";
-import { guardarNaBusca } from "../rotas.js";
+import { endereco, guardarNaBusca, ir } from "../rotas.js";
 
 export const titulo = "Comparar rodadas";
 /** Nomes que as outras telas usam para o mesmo número. */
 const ROTULOS = { rand: "Concordância com o R" };
-const LISTAS = { stopwords: "Palavras retiradas", sinonimos: "Palavras unidas", expressoes: "Expressões" };
+const LISTAS = { stopwords: "Palavras tiradas", sinonimos: "Sinônimos", expressoes: "Expressões" };
 const MAXIMO_A_VISTA = 60;
+const MAXIMO_DO_NOME = "120";
 const CASAS = { decimal: 2, percentual: 0, inteiro: 0 };
 
 /** Duas rodadas lado a lado: primeiro o que a pessoa mudou, depois o que mudou no resultado. */
@@ -21,7 +23,7 @@ export async function mostrar({ alvo, sinal, busca }) {
   if (rodadas.length < 2) {
     trocar(alvo, topo, h("div", { class: "secao" },
       h("p", { class: "descricao" }, "Este estudo tem uma rodada só. Para testar outra lista de palavras ou outra opção sem perder a atual, crie uma rodada nova a partir dela. As duas ficam guardadas, e a comparação aparece aqui."),
-      h("p", null, "Para criar, escolha “Nova rodada” na lista de rodadas da lateral.")));
+      estado.rodada && novaRodada()));
     return;
   }
   const existe = (id) => rodadas.some((r) => r.id === id);
@@ -41,14 +43,29 @@ export async function mostrar({ alvo, sinal, busca }) {
     pedido = new AbortController();
     const meu = pedido.signal;
     await preencher(resultado, async () => {
-      const endereco = `${rota`/api/estudos/${estado.estudo.id}/comparar`}?${new URLSearchParams({ rodadas: `${idA},${idB}` })}`;
-      return mostrarComparacao(await pedir(endereco, { sinal: meu }), [idA, idB].map((id) => nomeDaRodada(rodadas.find((r) => r.id === id))));
+      const caminho = `${rota`/api/estudos/${estado.estudo.id}/comparar`}?${new URLSearchParams({ rodadas: `${idA},${idB}` })}`;
+      return mostrarComparacao(await pedir(caminho, { sinal: meu }), [idA, idB].map((id) => nomeDaRodada(rodadas.find((r) => r.id === id))));
     }, { forma: "linhas", sinal: meu });
   }
   for (const { campo } of [primeira, segunda]) campo.addEventListener("change", comparar);
   sinal.addEventListener("abort", () => pedido?.abort(), { once: true });
   trocar(alvo, topo, h("div", { class: "seletores" }, primeira.elemento, segunda.elemento), resultado);
   await comparar();
+}
+
+/** Cria ali mesmo a segunda rodada, com as listas e as opções da atual, e abre Calibrar nela. */
+function novaRodada() {
+  const { estudo, rodada } = estado;
+  const id = novoId("nome");
+  const campo = h("input", { type: "text", id, value: sugerirNome(estudo, rodada), maxlength: MAXIMO_DO_NOME, autocomplete: "off", "aria-describedby": `${id}-ajuda` });
+  const criar = botao("Nova rodada", { tipo: "principal-acao", emCurso: "Criando", aoClicar: async () => {
+    if (!campo.value.trim()) { campo.focus(); return; }
+    const nova = await criarRodada(campo.value.trim(), rodada.id);
+    ir(endereco("calibrar", { r: nova.id }));
+  } });
+  campo.addEventListener("keydown", (evento) => { if (evento.key === "Enter") criar.click(); });
+  return h("div", { class: "campo rodada-nova" }, h("label", { for: id }, "Nome da rodada nova"),
+    h("div", { class: "campo-com-botao" }, campo, criar), h("p", { class: "ajuda", id: `${id}-ajuda` }, `Copia as listas e as opções de ${nomeDaRodada(rodada)}.`));
 }
 
 function seletor(rotulo, rodadas, escolhida) {
@@ -105,7 +122,8 @@ function escreverDiferenca({ valores: [a, b], formato }) {
   return `${b > a ? "mais" : "menos"} ${texto}${formato === "percentual" ? " pontos" : ""}`;
 }
 
-function escreverOpcao(valor) {
+/** Valor de uma opção. "não rodada" já vem escrito do servidor, para a análise que não existe na rodada. */
+export function escreverOpcao(valor) {
   if (valor === true) return "sim";
   if (valor === false) return "não";
   return valor === null || valor === undefined || valor === "" ? "padrão" : String(valor).replace(".", ",");
