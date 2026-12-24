@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -1675,3 +1676,88 @@ def test_main_with_equal_scores_writes_strict_json(
     assert spec["pearson_py_vs_r"] is None
     assert "iguais" in spec["motivo"]
     assert "tema: sem correlação com o R" in capsys.readouterr().out
+
+
+# ------------------------------------------------ rótulos do plano fatorial
+
+
+def _plano(
+    monkeypatch: pytest.MonkeyPatch, path: Path, table: np.ndarray,
+    rows: list[str], cols: list[str],
+) -> object:
+    """Desenha o plano da tabela e devolve a figura, sem fechá-la."""
+    figures = []
+    monkeypatch.setattr(run_afc_spec.plt, "close", figures.append)
+    res = run_afc_spec.correspondence_analysis(table, rows, cols)
+    run_afc_spec._plot_plane(res, path, "AFC")
+    return figures[0]
+
+
+def _caixas(fig: object) -> dict[str, object]:
+    """Retângulo em pixels de cada rótulo do plano."""
+    fig.canvas.draw()
+    return {t.get_text(): t.get_window_extent() for t in fig.axes[0].texts}
+
+
+def _tabela_em_blocos(n_cols: int, por_bloco: int) -> np.ndarray:
+    """Formas que só ocorrem em um de três blocos de colunas (pontos iguais)."""
+    bloco_da_coluna = np.arange(n_cols) % 3
+    return np.array([[float(bloco_da_coluna[c] == b) for c in range(n_cols)]
+                     for b in range(3) for _ in range(por_bloco)])
+
+
+@pytest.mark.parametrize(("n_cols", "por_bloco"), [(4, 10), (14, 8), (3, 3)])
+def test_plot_plane_labels_never_overlap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, n_cols: int, por_bloco: int,
+) -> None:
+    """RN-04 Palavras e nomes no mesmo ponto saem um ao lado do outro."""
+    # Arrange
+    rows = [f"palavra{i:02d}" for i in range(3 * por_bloco)]
+    cols = [f"Grupo {i} da Unidade Básica de Saúde" for i in range(1, n_cols + 1)]
+
+    # Act
+    fig = _plano(monkeypatch, tmp_path / "p.png",
+                 _tabela_em_blocos(n_cols, por_bloco), rows, cols)
+
+    # Assert
+    caixas = _caixas(fig)
+    assert not [(a, b) for a, b in combinations(caixas, 2)
+                if caixas[a].overlaps(caixas[b])]
+    assert {n.replace("\n", " ") for n in caixas} >= set(cols)
+
+
+def test_plot_plane_title_counts_the_forms_of_highest_contribution(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 O título diz quantas das formas estão no plano."""
+    # Arrange
+    rows = [f"palavra{i:02d}" for i in range(60)]
+
+    # Act
+    fig = _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 20), rows,
+                 ["a", "b", "c"])
+
+    # Assert
+    assert "30 de 60 formas, as de maior contribuição" in fig.axes[0].get_title()
+
+
+def test_plot_plane_without_room_shows_fewer_forms_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 A forma que não cabe fica fora, e a contagem do título diminui."""
+    # Arrange: rótulos mais largos que o gráfico a partir da primeira forma
+    rows = ["x" * 200 + str(i) for i in range(9)]
+
+    # Act
+    fig = _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 3), rows,
+                 ["a", "b", "c"])
+
+    # Assert
+    assert "0 de 9 formas" in fig.axes[0].get_title()
+    assert set(_caixas(fig)) == {"a", "b", "c"}
+
+
+@pytest.mark.parametrize(("n", "cores"), [(4, 4), (10, 10), (14, 1)])
+def test_star_colors_never_repeat_for_some_columns_only(n: int, cores: int) -> None:
+    """RN-04 Ou cada coluna tem a sua cor, ou todas têm a mesma."""
+    assert len(set(run_afc_spec._star_colors(n))) == cores

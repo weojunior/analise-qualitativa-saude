@@ -49,6 +49,7 @@ import json
 import re
 import subprocess
 import sys
+import textwrap
 import unicodedata
 from collections.abc import Callable
 from dataclasses import fields
@@ -71,6 +72,7 @@ from labiialex_pipeline.pasta_preparada import (  # noqa: E402
     exigir_chd_atual,
     ler_pasta_preparada,
 )
+from labiialex_pipeline.rotulos_plano import Caixa, achar_lugar  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.saida_etapa import (  # noqa: E402
     apagar_saidas_anteriores,
@@ -116,6 +118,21 @@ CONSTANT_SCORES_REASON = ("os escores do Python ou do R são todos iguais ou nã
                           "são finitos, e a correlação não existe")
 #: Eixos do plano fatorial.
 PLANE_AXES = 2
+#: Formas no plano, no máximo: as de maior contribuição aos dois eixos.
+MAX_PLANE_FORMS = 30
+#: Margem em volta dos pontos, para caberem os rótulos dos que estão na borda.
+PLANE_MARGIN = 0.18
+#: Largura, em caracteres, em que o nome da coluna quebra de linha no plano.
+PLANE_NAME_WIDTH = 24
+#: Resolução do plano. O lugar dos rótulos é medido nela, a mesma do arquivo.
+PLANE_DPI = 300
+#: Lado, em pixels, do espaço reservado à estrela e ao ponto da forma.
+STAR_PIXELS = 54
+DOT_PIXELS = 12
+#: Espaço, em pixels, entre um rótulo e o vizinho.
+LABEL_PADDING = 6
+#: O rótulo mais longe que isto, em folgas, ganha uma linha até o ponto.
+LEADER_FACTOR = 1.5
 #: As especificidades comparam pelo menos 2 modalidades.
 MIN_MODALITIES_SPEC = 2
 #: Aviso da limpeza dos arquivos de rodada anterior de uma variável pulada.
@@ -642,29 +659,114 @@ def _compare_inertia_with_r(
 
 
 def _plot_plane(res, path: Path, title: str) -> None:
-    """Desenha o plano dos eixos 1 e 2: formas em cinza, colunas em estrela."""
+    """Desenha o plano dos eixos 1 e 2: formas em cinza, colunas em estrela.
+
+    O nome de cada coluna fica ao lado da estrela. Entram até ``MAX_PLANE_FORMS``
+    formas, as de maior contribuição aos dois eixos, e o desenho para na primeira
+    que não couber sem cobrir outro rótulo. O título diz quantas entraram.
+
+    Args:
+        res: resultado da AFC.
+        path: arquivo da figura.
+        title: título, sem a contagem.
+    """
     if res.n_axes < PLANE_AXES:
         return
-    fig, ax = plt.subplots(figsize=(8, 7))
-    # formas: top 10 por contribuição em cada eixo
+    fig, ax = plt.subplots(figsize=(8, 7), dpi=PLANE_DPI)
+    # formas: as de maior contribuição somada nos dois eixos
     contrib = res.row_contrib[:, 0] + res.row_contrib[:, 1]
-    top = np.argsort(contrib)[::-1][:30]
-    ax.scatter(res.row_coords[top, 0], res.row_coords[top, 1], s=8, c="gray", alpha=0.6)
-    for i in top:
-        ax.annotate(res.row_labels[i], (res.row_coords[i, 0], res.row_coords[i, 1]),
-                    fontsize=7, color="dimgray")
-    n_cols = len(res.col_labels)
-    colors = plt.cm.tab10(np.linspace(0, 1, n_cols))
-    for c in range(n_cols):
-        ax.scatter(res.col_coords[c, 0], res.col_coords[c, 1], s=180,
-                   marker="*", color=colors[c], edgecolor="black", zorder=5,
-                   label=res.col_labels[c])
+    top = np.argsort(contrib)[::-1][:MAX_PLANE_FORMS]
+    cols, rows = res.col_coords[:, :2], res.row_coords[top, :2]
+    ax.scatter(cols[:, 0], cols[:, 1], s=180, marker="*",
+               color=_star_colors(len(cols)), edgecolor="black", zorder=5)
+    ax.update_datalim(rows)
+    ax.margins(PLANE_MARGIN)
+    ax.autoscale_view()
+    ax.autoscale(False)   # os rótulos são medidos com estes limites
     ax.axhline(0, color="black", lw=0.5); ax.axvline(0, color="black", lw=0.5)
     ax.set_xlabel(f"Eixo 1 ({res.inertia_pct[0]:.1f}%)")
     ax.set_ylabel(f"Eixo 2 ({res.inertia_pct[1]:.1f}%)")
-    ax.set_title(title)
-    ax.legend(loc="best", fontsize=8)
-    fig.tight_layout(); fig.savefig(path, dpi=300); plt.close(fig)
+    ax.set_title(f"{title}\n")   # a segunda linha é a contagem, no fim
+    fig.tight_layout()
+
+    occupied = [_square(xy, STAR_PIXELS) for xy in ax.transData.transform(cols)]
+    names = [textwrap.fill(str(label), PLANE_NAME_WIDTH) for label in res.col_labels]
+    n_names = sum(
+        _place_label(ax, name, xy, occupied, STAR_PIXELS / 2 + DOT_PIXELS / 2, fontsize=8,
+                     fontweight="bold", color="black", zorder=6)
+        for name, xy in zip(names, cols))
+    occupied += [_square(xy, DOT_PIXELS) for xy in ax.transData.transform(rows)]
+    n_forms = 0
+    for i, xy in zip(top, rows):
+        if not _place_label(ax, res.row_labels[i], xy, occupied, DOT_PIXELS,
+                            fontsize=7, color="dimgray", zorder=4):
+            break
+        n_forms += 1
+    ax.scatter(rows[:n_forms, 0], rows[:n_forms, 1], s=8, c="gray", alpha=0.6)
+    count = (f"todas as {n_forms} formas" if n_forms == len(res.row_labels) else
+             f"{n_forms} de {len(res.row_labels)} formas, as de maior contribuição "
+             "aos dois eixos")
+    if n_names < len(names):
+        count += f" | {len(names) - n_names} nomes de coluna não couberam"
+    ax.set_title(f"{title}\n{count}")
+    fig.savefig(path, dpi=PLANE_DPI); plt.close(fig)
+
+
+def _star_colors(n: int) -> list:
+    """Uma cor por coluna, ou a mesma para todas quando a paleta não chega.
+
+    Acima de 10 colunas a paleta se repetiria, e duas colunas com a mesma cor
+    pareceriam a mesma. Aí quem identifica é só o nome ao lado da estrela.
+    """
+    palette = plt.cm.tab10
+    if n > palette.N:
+        return [palette(0)] * n
+    return [palette(x) for x in np.linspace(0, 1, n)]
+
+
+def _square(center: np.ndarray, side: float) -> Caixa:
+    """Quadrado em pixels em volta de um ponto do plano."""
+    x, y = center
+    return Caixa(x - side / 2, y - side / 2, x + side / 2, y + side / 2)
+
+
+def _place_label(
+    ax, text: str, xy: np.ndarray, occupied: list[Caixa], gap: float, **style,
+) -> bool:
+    """Escreve o rótulo no lugar livre mais próximo do ponto.
+
+    Args:
+        ax: eixos do plano, com os limites já fixados.
+        text: rótulo.
+        xy: ponto, nas coordenadas do plano.
+        occupied: caixas já ocupadas. A do rótulo entra nela.
+        gap: distância mínima entre o ponto e o rótulo, em pixels.
+        **style: opções do texto.
+
+    Returns:
+        False quando não há lugar livre, e nada é escrito.
+    """
+    point = ax.transData.transform(xy)
+    artist = ax.text(0, 0, text, transform=None, ha="left", va="bottom",
+                     linespacing=1.0, **style)
+    extent = artist.get_window_extent()
+    size = (extent.width + LABEL_PADDING, extent.height + LABEL_PADDING)
+    place = achar_lugar(tuple(point), size, occupied, Caixa(*ax.bbox.extents), gap)
+    if place is None:
+        artist.remove()
+        return False
+    to_data = ax.transData.inverted().transform
+    artist.set_transform(ax.transData)
+    artist.set_position(to_data((place.x0 + LABEL_PADDING / 2,
+                                  place.y0 + LABEL_PADDING / 2)))
+    near = (min(max(point[0], place.x0), place.x1),
+            min(max(point[1], place.y0), place.y1))
+    if np.hypot(*(np.array(near) - point)) > gap * LEADER_FACTOR:
+        start, end = to_data(point), to_data(near)
+        ax.plot([start[0], end[0]], [start[1], end[1]], color="silver", lw=0.4,
+                zorder=1)
+    occupied.append(place)
+    return True
 
 
 def do_specificities(dtm, forms, meta, variables, out_dir, stems=None) -> dict:
