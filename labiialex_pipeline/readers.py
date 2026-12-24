@@ -813,7 +813,7 @@ class Planilha:
         id_da_planilha: Se o id veio de uma coluna.
         coluna_de_texto: Nome da coluna lida como texto.
         posicao_do_texto: Posição dessa coluna, a partir de 1.
-        n_colunas: Total de colunas.
+        colunas: Nome de cada coluna, na ordem.
         escolha_ambigua: Se a coluna foi escolhida sozinha entre mais de uma
             candidata.
         abas_nao_lidas: Abas com conteúdo depois da primeira.
@@ -824,7 +824,7 @@ class Planilha:
     id_da_planilha: bool
     coluna_de_texto: str
     posicao_do_texto: int
-    n_colunas: int
+    colunas: tuple[str, ...]
     escolha_ambigua: bool
     abas_nao_lidas: int
     linhas_curtas: int
@@ -912,7 +912,7 @@ def ler_planilha(path: Path, text_column: str | None = None) -> Planilha:
     return Planilha(
         linhas=out, id_da_planilha=id_col is not None, coluna_de_texto=text_col,
         posicao_do_texto=list(frame.columns).index(text_col) + 1,
-        n_colunas=len(frame.columns), escolha_ambigua=ambiguous,
+        colunas=tuple(frame.columns), escolha_ambigua=ambiguous,
         abas_nao_lidas=unread, linhas_curtas=short,
     )
 

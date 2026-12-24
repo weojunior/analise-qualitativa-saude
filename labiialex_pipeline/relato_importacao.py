@@ -155,6 +155,8 @@ class RelatoDaImportacao:
         colunas_detectadas: nomes das colunas de texto escolhidas sozinhas.
         colunas_ambiguas: posição e total de colunas de cada escolha feita
             entre mais de uma candidata.
+        colunas_de_variavel: posição de cada coluna de planilha que virou
+            variável, a partir de 1, pela primeira planilha que a traz.
         linhas_curtas: linhas de CSV com menos colunas do que o cabeçalho.
         arquivos_nao_lidos: arquivos em formato não lido, no topo e em .zip.
         subpastas: subpastas do corpus, que não são lidas.
@@ -187,6 +189,7 @@ class RelatoDaImportacao:
     abas_nao_lidas: int = 0
     colunas_detectadas: list[str] = field(default_factory=list)
     colunas_ambiguas: list[tuple[int, int]] = field(default_factory=list)
+    colunas_de_variavel: dict[str, int] = field(default_factory=dict)
     linhas_curtas: int = 0
     arquivos_nao_lidos: int = 0
     subpastas: int = 0

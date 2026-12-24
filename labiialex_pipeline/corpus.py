@@ -293,15 +293,20 @@ def _check_document_ids(ids_and_sources: list[tuple[str, str]]) -> None:
         )
 
 
-def conferir_variaveis(ucis: list[Uci]) -> list[str]:
+def conferir_variaveis(
+    ucis: list[Uci], colunas_de_planilha: Mapping[str, int] | None = None,
+) -> list[str]:
     """Confere o nome das variáveis do estudo antes de gravar o uce_meta.csv.
 
     Args:
         ucis: Documentos importados, com as variáveis.
+        colunas_de_planilha: Posição das variáveis que vêm de planilha. O aviso
+            dá a posição no lugar do nome, porque sem cabeçalho a primeira linha
+            de dados vira nome de coluna.
 
     Returns:
-        Um aviso com os nomes que só diferem na caixa ou na forma Unicode, ou a
-        lista vazia.
+        Um aviso com as variáveis que só diferem na caixa ou na forma Unicode,
+        ou a lista vazia.
 
     Raises:
         CorpusImportError: se uma variável tem nome de coluna do pipeline (ver
@@ -314,9 +319,11 @@ def conferir_variaveis(ucis: list[Uci]) -> list[str]:
             f"Variável com nome reservado do pipeline: {', '.join(reserved)}. "
             "Renomeie a coluna no metadata.csv ou na planilha."
         )
+    positions = colunas_de_planilha or {}
     groups: dict[str, list[str]] = {}
     for name in names:
-        groups.setdefault(_normalizar_nome(name), []).append(name)
+        shown = f"coluna {positions[name]} da planilha" if name in positions else name
+        groups.setdefault(_normalizar_nome(name), []).append(shown)
     repeated = [", ".join(group) for group in groups.values() if len(group) > 1]
     return [MSG_VARIAVEIS_IGUAIS.format(nomes="; ".join(repeated))] if repeated else []
 
@@ -549,7 +556,9 @@ def _relatar_planilha(
     if not text_column and sheet.coluna_de_texto not in relato.colunas_detectadas:
         relato.colunas_detectadas.append(sheet.coluna_de_texto)
     if sheet.escolha_ambigua:
-        relato.colunas_ambiguas.append((sheet.posicao_do_texto, sheet.n_colunas))
+        relato.colunas_ambiguas.append((sheet.posicao_do_texto, len(sheet.colunas)))
+    for position, name in enumerate(sheet.colunas, start=1):
+        relato.colunas_de_variavel.setdefault(name, position)
     for _, _, text in sheet.linhas:
         rotulos = contar_rotulos_parecidos(text, drop_speakers)
         relato.rotulos_na_planilha += rotulos

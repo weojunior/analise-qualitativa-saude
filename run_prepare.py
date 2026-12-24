@@ -351,7 +351,8 @@ def _executar(args: argparse.Namespace) -> int:
         )
     for linha in relato.linhas():
         print(f"      {linha}")
-    _avisar(avisos, [*relato.avisos(), *conferir_variaveis(ucis)])
+    _avisar(avisos, [*relato.avisos(), *conferir_variaveis(
+        ucis, relato.colunas_de_variavel)])
     print(f"      {len(ucis)} UCIs (documentos).")
     if chave is not None:
         # gravada antes das saídas: chave de outro estudo para a rodada aqui

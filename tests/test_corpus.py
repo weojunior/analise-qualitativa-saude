@@ -564,6 +564,24 @@ def test_conferir_variaveis_warns_names_that_differ_only_in_case() -> None:
     assert "zq" not in aviso
 
 
+def test_conferir_variaveis_gives_the_position_of_a_sheet_column(
+    tmp_path: Path,
+) -> None:
+    """RN-10 Sem cabeçalho na planilha, o nome da coluna pode ser de pessoa."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {
+        "r.csv": "texto;Maria Silva;maria silva\nfoi bom;x;y\n"})
+    relato = RelatoDaImportacao()
+
+    # Act
+    (aviso,) = conferir_variaveis(
+        import_directory(folder, relato=relato), relato.colunas_de_variavel)
+
+    # Assert
+    assert "coluna 2 da planilha, coluna 3 da planilha" in aviso
+    assert "silva" not in aviso.lower()
+
+
 # ------------------------------------------------------------------ defeitos
 
 
