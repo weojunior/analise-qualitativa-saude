@@ -1017,3 +1017,21 @@ def test_main_measures_the_stability_of_the_requested_method(
 
     # Assert
     assert seen == [relocate]
+
+
+def test_main_with_undefined_stability_writes_null_in_the_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-03 NaN não é JSON: o valor que falta sai como null."""
+    # Arrange
+    nan = float("nan")
+    monkeypatch.setattr(run_chd, "chd_stability", lambda *a, **k: {
+        "within_class_coassoc": nan, "between_class_coassoc": 0.1, "stability": nan})
+
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3", "--stability")
+
+    # Assert
+    text = (tmp_path / "chd" / "comparison.json").read_text(encoding="utf-8")
+    assert "NaN" not in text
+    assert json.loads(text)["stability"]["stability"] is None

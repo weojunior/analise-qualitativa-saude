@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import os
 import sys
 from pathlib import Path
@@ -69,7 +68,7 @@ from labiialex_pipeline.rotulos import (  # noqa: E402
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.saida_etapa import (  # noqa: E402
-    apagar_saidas_anteriores, aviso_de_apagados,
+    apagar_saidas_anteriores, aviso_de_apagados, texto_json,
 )
 
 #: Rscripts do IRaMuTeQ (CHD.R e anacor.R). Não redistribuídos; defina o caminho
@@ -625,7 +624,7 @@ def _executar(args: argparse.Namespace) -> int:
                   f"{stab['n_classes_by_run']}")
 
     (out_dir / "comparison.json").write_text(
-        json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8"
+        texto_json(comparison), encoding="utf-8"
     )
     print(f"\nResultados em {out_dir}/")
 

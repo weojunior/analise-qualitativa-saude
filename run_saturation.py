@@ -35,7 +35,6 @@ no JSON em ``uces_sem_valor``, zero incluído. A UCE fora do ``uce_meta.csv``
 from __future__ import annotations
 
 import argparse
-import json
 import random
 import re
 from collections import Counter
@@ -67,6 +66,7 @@ from labiialex_pipeline.pasta_preparada import (  # noqa: E402
 )
 from labiialex_pipeline.preprocess import ler_pares_de_config  # noqa: E402
 from labiialex_pipeline.reinert import run_chd  # noqa: E402
+from labiialex_pipeline.saida_etapa import texto_json  # noqa: E402
 from labiialex_pipeline.variaveis import uces_com_valor  # noqa: E402
 
 #: Variável do ``uce_meta.csv`` que define o grupo, quando ``--variavel`` não vem.
@@ -720,7 +720,7 @@ def _executar(args: argparse.Namespace) -> int:
         "uces_sem_valor": n_sem_valor,
     }
     (out / "saturation_summary.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        texto_json(summary), encoding="utf-8")
     print(f"\nResultados em {out}/")
     return 0
 

@@ -75,6 +75,7 @@ from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.saida_etapa import (  # noqa: E402
     apagar_saidas_anteriores,
     aviso_de_apagados,
+    texto_json,
 )
 from labiialex_pipeline.variaveis import (  # noqa: E402
     contar_uces_sem_valor,
@@ -108,6 +109,11 @@ ALL_MISSING_REASON = "nenhuma UCE tem valor na variável"
 #: Motivo de pular a tabela sem inércia, em que a AFC não tem eixo.
 NO_AXIS_REASON = ("as formas se distribuem nas mesmas proporções em todas as "
                   "colunas da tabela, e a AFC não tem eixo")
+#: Menor número de pares para comparar os escores com os do R.
+MIN_PAIRS_R = 3
+#: Motivo de não haver correlação com pares suficientes.
+CONSTANT_SCORES_REASON = ("os escores do Python ou do R são todos iguais ou não "
+                          "são finitos, e a correlação não existe")
 #: Eixos do plano fatorial.
 PLANE_AXES = 2
 #: As especificidades comparam pelo menos 2 modalidades.
@@ -706,20 +712,46 @@ def do_specificities(dtm, forms, meta, variables, out_dir, stems=None) -> dict:
             cmp[var] = {"n_compared": 0, "pearson_py_vs_r": None,
                         "sign_agreement": None, "motivo": r_missing}
         else:
-            py_long = {(s.form, s.part): (s.score if s.sign == "+" else -s.score) for s in sp}
-            r_df = pd.read_csv(r_out, sep=";")
-            pairs = []
-            for _, row in r_df.iterrows():
-                key = (str(row["forma"]), str(row["parte"]))
-                if key in py_long:
-                    pairs.append((py_long[key], float(row["score"])))
-            if len(pairs) >= 3:
-                arr = np.array(pairs)
-                corr = float(np.corrcoef(arr[:, 0], arr[:, 1])[0, 1])
-                sign_agree = float(np.mean(np.sign(arr[:, 0]) == np.sign(arr[:, 1])))
-                cmp[var] = {"n_compared": len(pairs),
-                            "pearson_py_vs_r": round(corr, 4),
-                            "sign_agreement": round(sign_agree, 4)}
+            cmp[var] = _compare_scores_with_r(sp, r_out)
+    return cmp
+
+
+def _compare_scores_with_r(sp: list[Specificity], r_out: Path) -> dict:
+    """Compara os escores do Python com os do ``textometry``, par a par.
+
+    A saída do R é lida como texto, para a modalidade ``01`` não virar 1.
+
+    Args:
+        sp: especificidades do Python acima do corte.
+        r_out: CSV do R, com ``forma``, ``parte`` e ``score``.
+
+    Returns:
+        O número de pares, a correlação e a concordância de sinal. Sem uma das
+        medidas, ela sai None e ``motivo`` diz por quê.
+    """
+    py_long = {(s.form, s.part): (s.score if s.sign == "+" else -s.score) for s in sp}
+    r_df = pd.read_csv(r_out, sep=";", dtype=str, keep_default_na=False,
+                       encoding="utf-8")
+    r_scores = pd.to_numeric(r_df["score"], errors="coerce")
+    pairs = np.array([
+        (py_long[key], score)
+        for key, score in zip(zip(r_df["forma"], r_df["parte"]), r_scores)
+        if key in py_long
+    ]).reshape(-1, 2)
+    cmp = {"n_compared": len(pairs), "pearson_py_vs_r": None, "sign_agreement": None}
+    if len(pairs) < MIN_PAIRS_R:
+        noun = "par" if len(pairs) == 1 else "pares"
+        cmp["motivo"] = (f"{len(pairs)} {noun} de forma e modalidade acima do corte, "
+                         f"e a comparação pede pelo menos {MIN_PAIRS_R}")
+        return cmp
+    cmp["sign_agreement"] = round(
+        float(np.mean(np.sign(pairs[:, 0]) == np.sign(pairs[:, 1]))), 4)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        corr = float(np.corrcoef(pairs[:, 0], pairs[:, 1])[0, 1])
+    if np.isfinite(corr) and np.ptp(pairs, axis=0).all():
+        cmp["pearson_py_vs_r"] = round(corr, 4)
+    else:
+        cmp["motivo"] = CONSTANT_SCORES_REASON
     return cmp
 
 
@@ -836,7 +868,8 @@ def _executar(args: argparse.Namespace) -> int:
             print(f">>> Especificidades puladas em {var}: {c['motivo']}.")
             continue
         if "motivo" in c:
-            print(f"  {var}: sem conferência com o R ({c['motivo']})")
+            print(f"  {var}: sem correlação com o R (n={c['n_compared']}): "
+                  f"{c['motivo']}")
             continue
         print(f"  {var}: correlação Py x R = {c['pearson_py_vs_r']}, "
               f"concordância de sinal = {c['sign_agreement']} (n={c['n_compared']})")
@@ -855,7 +888,7 @@ def _executar(args: argparse.Namespace) -> int:
     if renamed:
         comparison[STEMS_KEY] = renamed
     (out_dir / COMPARISON_FILE).write_text(
-        json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
+        texto_json(comparison), encoding="utf-8")
     print(f"\nResultados em {out_dir}/")
     return 0
 

@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -1258,7 +1259,7 @@ def test_main_without_the_r_does_not_read_the_previous_r_output(
     assert spec["pearson_py_vs_r"] is None and "o R não rodou" in spec["motivo"]
     assert "inertia_pct_r" not in afc_var
     assert "o R não rodou" in afc_var["sem_conferencia_r"]
-    assert "correlação" not in out
+    assert "correlação Py x R" not in out
     assert ">>> AVISO: a conferência das especificidades de tema com o R" in out
     assert ">>> AVISO: a conferência da AFC por variável de tema com o R" in out
 
@@ -1583,3 +1584,94 @@ def test_afc_by_variable_with_one_axis_does_not_warn_about_the_plane(
     assert len(cmp["tema"]["inertia_pct_py"]) == 1
     assert "aviso" not in cmp["tema"]
     assert not list(tmp_path.glob("*_plane.png"))
+
+
+# ------------------------------------------------ conferência das especificidades
+
+
+def _run_r_writing(text: str) -> Callable[..., subprocess.CompletedProcess]:
+    """Imita o R das especificidades com a saída dada."""
+    def fake(script: str, *script_args: str) -> subprocess.CompletedProcess:
+        if script == "specif_reference.R":
+            Path(script_args[1]).write_text(text, encoding="utf-8")
+            return subprocess.CompletedProcess([script], 0, "SPECIF_OK", "")
+        return _fake_run_r_ca_two_axes(script, *script_args)
+
+    return fake
+
+
+#: Tema com valores que o pandas leria como número.
+CODE_TEMAS = ["01", "01", "02", "02", "03", "03"]
+
+
+def _spec_dtm() -> tuple[np.ndarray, list[str]]:
+    """Matriz com escores acima do corte: cada forma só ocorre num tema."""
+    return np.repeat(np.eye(3, dtype=int), 20, axis=0), ["a", "b", "c"]
+
+
+def test_do_specificities_compares_codes_with_leading_zero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 A modalidade "01" casa com a "01" do R."""
+    # Arrange
+    dtm, forms = _spec_dtm()
+    meta = pd.DataFrame({"tema": np.repeat(["01", "02", "03"], 20)})
+    r_out = "forma;parte;score\n" + "".join(
+        f'"{f}";"{p}";{s}\n' for f, p, s in
+        [("a", "01", 9.1), ("b", "02", 9.2), ("c", "03", 9.4), ("a", "02", -4.0)])
+    monkeypatch.setattr(run_afc_spec, "run_r", _run_r_writing(r_out))
+
+    # Act
+    cmp = run_afc_spec.do_specificities(dtm, forms, meta, ["tema"], tmp_path)
+
+    # Assert
+    assert cmp["tema"]["n_compared"] == 4
+    assert cmp["tema"]["pearson_py_vs_r"] is not None
+
+
+def test_do_specificities_with_few_pairs_records_count_and_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 Variável analisada e não comparada traz o motivo, e não some."""
+    # Arrange
+    dtm, forms = _spec_dtm()
+    meta = pd.DataFrame({"tema": np.repeat(["x", "y", "z"], 20)})
+    monkeypatch.setattr(run_afc_spec, "run_r", _run_r_writing(
+        'forma;parte;score\n"a";"x";9.1\n"b";"y";9.1\n'))
+
+    # Act
+    cmp = run_afc_spec.do_specificities(dtm, forms, meta, ["tema"], tmp_path)
+
+    # Assert
+    assert cmp["tema"]["n_compared"] == 2
+    assert cmp["tema"]["pearson_py_vs_r"] is None
+    assert cmp["tema"]["sign_agreement"] is None
+    assert "2 pares" in cmp["tema"]["motivo"]
+
+
+def test_main_with_equal_scores_writes_strict_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 Escores todos iguais: correlação nula com motivo, sem NaN."""
+    # Arrange
+    uces = 12
+    _write_prepared(tmp_path, classes=[1] * uces,
+                    rows=[[int(i // 4 == j) for j in range(3)] for i in range(uces)],
+                    temas=[["x", "y", "z"][i // 4] for i in range(uces)])
+    r_out = "forma;parte;score\n" + "".join(
+        f'"{f}";"{p}";2.7\n' for f, p in zip(FORMS, "xyz"))
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, run_r=_run_r_writing(r_out))
+
+    # Assert
+    text = (tmp_path / "afc_spec" / "afc_spec_comparison.json").read_text(
+        encoding="utf-8")
+    spec = json.loads(text)["specificities"]["tema"]
+    assert code == 0
+    assert "NaN" not in text
+    assert spec["n_compared"] == 3
+    assert spec["pearson_py_vs_r"] is None
+    assert "iguais" in spec["motivo"]
+    assert "tema: sem correlação com o R" in capsys.readouterr().out

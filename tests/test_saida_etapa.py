@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from labiialex_pipeline.errors import SaidaError
 from labiialex_pipeline.saida_etapa import (
     apagar_saidas_anteriores,
     aviso_de_apagados,
+    texto_json,
 )
 
 
@@ -66,3 +69,24 @@ def test_aviso_de_apagados_counts_the_files(
     else:
         assert aviso is not None
         assert aviso.startswith(">>> AVISO: ") and trecho in aviso
+
+
+def test_texto_json_writes_null_where_the_number_is_missing() -> None:
+    # Arrange
+    dados = {"a": float("nan"), "b": [np.float64("nan"), 1.5], "c": float("inf"),
+             "d": {"e": (1, None)}, "f": "NaN"}
+
+    # Act
+    texto = texto_json(dados)
+
+    # Assert
+    assert json.loads(texto) == {
+        "a": None, "b": [None, 1.5], "c": None, "d": {"e": [1, None]}, "f": "NaN"}
+
+
+def test_texto_json_keeps_the_layout_of_the_stage_files() -> None:
+    # Arrange
+    dados = {"ação": {"n": 1, "x": [0.5]}, 3: "a"}
+
+    # Act / Assert
+    assert texto_json(dados) == json.dumps(dados, ensure_ascii=False, indent=2)
