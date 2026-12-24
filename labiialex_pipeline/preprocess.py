@@ -68,8 +68,8 @@ MSG_LISTA_SEM_ITEM = (
 )
 MSG_VARIANTE_COMPOSTA = (
     "sinônimos com mais de uma palavra ou com número na variante, que nunca casam "
-    "com o texto: {n}. Ponha a frase em --expressions e, nos sinônimos, use a forma com "
-    "sublinhado (dor_de_barriga)."
+    "com o texto: {n}. Ponha a frase em --expressions e, nos sinônimos, use a forma "
+    "com sublinhado (dor_de_barriga)."
 )
 MSG_STOPWORD_SEM_EFEITO = (
     "linhas de --stopwords com mais de uma palavra, vírgula, hífen ou número, que "

@@ -1177,7 +1177,8 @@ def test_check_study_config_looks_for_cycles_only_in_the_synonyms_option(
         ("expressions", "dor abdominal\n", None),
     ],
     ids=["separador-trocado", "variante-com-espaco", "canonico-com-separador",
-         "stopword-com-virgula", "stopword-com-espaco", "variante-com-numero", "sem-expressao", "comentario", "expressao"],
+         "stopword-com-virgula", "stopword-com-espaco", "variante-com-numero",
+         "sem-expressao", "comentario", "expressao"],
 )
 def test_check_study_config_reports_a_list_without_effect(
     tmp_path: Path, option: str, content: str, level: Level | None,

@@ -994,7 +994,8 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
 
     Returns:
         Lista vazia sem corpus. FALHA se a pasta não existe ou não tem arquivo
-        aceito, ou se há .xls. AVISO para arquivos ignorados, do sistema ou em subpastas.
+        aceito, ou se há .xls. AVISO para arquivos ignorados, do sistema ou em
+        subpastas.
     """
     if facts is None:
         return []

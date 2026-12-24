@@ -300,7 +300,9 @@ LINHA_DAS_CONTAGENS: str = (
 #: Linha do console da base antes da qual entra a contagem dos turnos.
 LINHA_DAS_UCIS: str = "      12 UCIs (documentos)."
 #: Contagem dos turnos retirados, que o corpus_synth não tem.
-LINHA_DOS_TURNOS: str = "      turnos retirados: 0, em 0 de 12 documentos (0% das palavras)."
+LINHA_DOS_TURNOS: str = (
+    "      turnos retirados: 0, em 0 de 12 documentos (0% das palavras)."
+)
 
 
 #: Linha do corpus limpo, que a base imprime antes da segmentação.
