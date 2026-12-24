@@ -16,12 +16,13 @@ from __future__ import annotations
 import csv
 import json
 from pathlib import Path
-from typing import Any
-
-import pandas as pd
+from typing import TYPE_CHECKING, Any
 
 from .errors import PastaPreparadaError
 from .manifesto import CODIFICACAO, NOME_PREPARED
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 #: Arquivos da preparação e da CHD que a conferência da CHD lê.
 NOME_DTM = "dtm.csv"
@@ -195,7 +196,11 @@ def _ler_tabela(caminho: Path) -> pd.DataFrame:
 
     A leitura padrão do pandas troca "NA" e os outros textos ausentes por NaN,
     e o ``chd_classes.csv`` os grava vazios. Aqui os dois viram texto vazio.
+    O pandas é importado aqui porque o ``run_embeddings.py`` usa este módulo num
+    ambiente sem ele.
     """
+    import pandas as pd
+
     try:
         tabela = pd.read_csv(caminho, sep=SEPARADOR_CSV, dtype=str,
                              encoding=CODIFICACAO).fillna("")
