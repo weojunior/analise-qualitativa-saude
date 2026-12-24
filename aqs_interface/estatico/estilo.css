@@ -574,7 +574,7 @@
   .resultado > :is(.secao, .como-ler, .figuras) { margin-top: var(--e6); }
   .resultado > .recados + * { margin-top: 0; }
   /* os números numa grade: o que passa para a segunda linha cai embaixo de outro */
-  .resultado .numeros { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: var(--e4) var(--e5); max-width: 800px; }
+  .resultado .numeros { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--e4) var(--e5); max-width: 800px; }
   .resultado .numeros > div { align-content: start; }
   .nomes-no-relatorio { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e1) var(--e3); }
   .nomes-no-relatorio:empty { display: none; }
