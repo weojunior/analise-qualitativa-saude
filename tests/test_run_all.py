@@ -1,4 +1,4 @@
-# Requisitos: RNF-05, RNF-06, RNF-07, RN-44, RN-45
+# Requisitos: RNF-05, RNF-06, RNF-07, RNF-08, RN-44, RN-45
 """Testes do orquestrador (run_all.py): código de saída e checagem do ambiente."""
 
 from __future__ import annotations
@@ -8,7 +8,10 @@ import csv
 import json
 import os
 import shutil
+import signal
 import sys
+import threading
+import time
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -991,3 +994,61 @@ def test_run_all_with_unwritable_key_stops_without_the_key_path(
         assert "segredo_chave" not in texto
         assert "trancada" not in texto
     assert not chave.exists()
+
+
+# --------------------------------------- rodada na pasta usada (F5-03 a F5-10)
+
+
+def _gravar_manifesto(pasta: Path, etapa: str, data: str) -> None:
+    caminho = pasta / manifesto.caminho_relativo_manifesto(etapa)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    caminho.write_text(json.dumps({"etapa": etapa, "data": data}), encoding="utf-8")
+
+
+@pytest.fixture
+def rodada_anterior(out_dir: Path) -> Path:
+    """Pasta de saída com o que sobra de uma rodada que terminou."""
+    out_dir.mkdir()
+    for nome in ("prepared.json", "corpus_iramuteq.txt", "dtm.csv", "report.html",
+                 "manifesto.json"):
+        (out_dir / nome).write_text(f"{nome} anterior", encoding="utf-8")
+    _gravar_manifesto(out_dir, "prepare", "2026-01-01T10:00:00-03:00")
+    return out_dir
+
+
+@pytest.mark.parametrize("saida", ["igual", "atalho", "arquivo", "dentro_de_arquivo"])
+def test_main_with_an_unusable_output_stops_before_the_check(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], saida: str,
+) -> None:
+    """RNF-08 A saída igual ao corpus e a que é arquivo param com código 2."""
+    # Arrange
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "a.txt").write_text("x", encoding="utf-8")
+    (tmp_path / "atalho").symlink_to(corpus)
+    (tmp_path / "arquivo").write_text("x", encoding="utf-8")
+    alvo = {"igual": corpus, "atalho": tmp_path / "atalho",
+            "arquivo": tmp_path / "arquivo",
+            "dentro_de_arquivo": tmp_path / "arquivo" / "out"}[saida]
+    monkeypatch.setattr(run_all, "run_preflight", lambda *args: (True, {}))
+    monkeypatch.setattr(run_all, "run_step", _fake_run_step(None))
+    monkeypatch.setattr(sys, "argv", ["run_all.py", "--corpus", str(corpus),
+                                      "--out", str(alvo)])
+
+    # Act
+    codigo = run_all.main()
+
+    # Assert
+    assert codigo == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert sorted(p.name for p in corpus.iterdir()) == ["a.txt"]
+
+
+def _interromper_em(etapa: str) -> Callable[[str, str, list[str], Path], bool]:
+    def passo(name: str, script: str, script_args: list[str], log_dir: Path) -> bool:
+        if name == etapa:
+            raise KeyboardInterrupt
+        return True
+
+    return passo

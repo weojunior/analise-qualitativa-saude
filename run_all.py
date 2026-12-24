@@ -49,12 +49,13 @@ from types import ModuleType
 from typing import Any
 
 import run_doctor
-from labiialex_pipeline import manifesto, pseudonimos
+from labiialex_pipeline import doctor, manifesto, pseudonimos
 from labiialex_pipeline.argtypes import positive_int
 from labiialex_pipeline.errors import (
     EXIT_PIPELINE_ERROR,
+    ConfigError,
     ManifestoError,
-    PseudonimizacaoError,
+    PipelineError,
 )
 from labiialex_pipeline.kwic import DEFAULT_KWIC_MODE, kwic_variant
 
@@ -100,6 +101,10 @@ MANIFESTO_DO_PASSO: dict[str, tuple[str, str | None]] = {
     "extras_yake": ("extras", "yake_n3"),
 }
 PREFIXO_KWIC = "kwic_"
+MSG_SAIDA_NAO_E_PASTA = (
+    "--out não pode ser usado como pasta de saída: {out} ({motivo}). Dê o caminho "
+    "de uma pasta."
+)
 MSG_MANIFESTO_FALHOU = "  [FALHOU] manifesto da rodada: {erro}"
 MSG_NO_R = (
     "  Aviso: sem o R, o ca ou o textometry, a paridade não foi conferida. O "
@@ -364,6 +369,28 @@ def checar_ambiente(args: argparse.Namespace) -> tuple[bool, dict[str, Any]]:
     )
 
 
+def conferir_saida(corpus: str, saida: str) -> None:
+    """Recusa a saída que é a pasta do corpus ou que não é uma pasta.
+
+    Roda antes da checagem do ambiente e não grava nada.
+
+    Args:
+        corpus: pasta do corpus.
+        saida: pasta de saída.
+
+    Raises:
+        ConfigError: a saída é a própria pasta do corpus, é um arquivo ou fica
+            dentro de um arquivo.
+    """
+    if doctor.comparar_saida_com_corpus(corpus, saida) == doctor.SAIDA_E_O_CORPUS:
+        raise ConfigError(doctor.MSG_SAIDA_E_O_CORPUS)
+    out = Path(saida)
+    existente = next((p for p in (out, *out.parents) if p.exists()), None)
+    if existente is not None and not existente.is_dir():
+        raise ConfigError(MSG_SAIDA_NAO_E_PASTA.format(
+            out=out, motivo=f"{existente} é um arquivo"))
+
+
 def preparar_saida(args: argparse.Namespace, record: dict[str, Any]) -> Path:
     """Cria a pasta de saída e a de logs e grava o registro da checagem.
 
@@ -373,11 +400,18 @@ def preparar_saida(args: argparse.Namespace, record: dict[str, Any]) -> Path:
 
     Returns:
         A pasta dos logs das etapas.
+
+    Raises:
+        ConfigError: a pasta não pode ser criada.
     """
     out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
     logs = out / "logs"
-    logs.mkdir(exist_ok=True)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        logs.mkdir(exist_ok=True)
+    except OSError as erro:
+        raise ConfigError(MSG_SAIDA_NAO_E_PASTA.format(
+            out=out, motivo=erro.strerror)) from erro
     preflight = run_doctor.load_preflight()
     print(f"{INDENT}Registro: {preflight.write_record(out, record)}")
     return logs
@@ -391,16 +425,16 @@ def main() -> int:
             args.chave, pseudonimizar=args.pseudonimizar,
             saida=args.out, corpus=args.corpus,
         )
-    except PseudonimizacaoError as erro:
+        conferir_saida(args.corpus, args.out)
+        ok, record = checar_ambiente(args)
+        if not ok:
+            return 1
+        logs = preparar_saida(args, record)
+    except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
 
-    ok, record = checar_ambiente(args)
-    if not ok:
-        return 1
-
     out = Path(args.out)
-    logs = preparar_saida(args, record)
 
     results: dict[str, bool] = {}
     for name, script, script_args in passos_do_estudo(args, args.out):
