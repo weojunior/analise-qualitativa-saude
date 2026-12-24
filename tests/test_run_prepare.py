@@ -302,18 +302,30 @@ LINHA_DAS_UCIS: str = "      12 UCIs (documentos)."
 LINHA_DOS_TURNOS: str = "      turnos retirados: 0, em 0 de 12 documentos."
 
 
-def _console_esperado(console_da_base: str) -> str:
+#: Linha do léxico, depois da qual entra o resumo de cada lista do estudo.
+LINHA_DO_LEXICO: str = "      11 formas no léxico."
+#: Resumo das listas de cada rodada congelada.
+LINHAS_DAS_LISTAS: dict[str, list[str]] = {
+    "padrao": [],
+    "config_med": ["      stopwords: 112 lidos, 0 linhas de fora.",
+                   "      sinônimos: 100 lidos, 0 linhas de fora."],
+}
+
+
+def _console_esperado(console_da_base: str, rodada: str) -> str:
     """Console da base com as linhas que a ponta acrescenta.
 
     A linha da auditoria entra antes da linha vazia do Resumo, a do
     ``dtm_contagens`` logo depois da do ``dtm`` no ``outputs``, e a dos turnos
-    retirados antes da contagem de UCIs.
+    retirados antes da contagem de UCIs. O resumo das listas vem depois do léxico.
     """
     linhas = console_da_base.split("\n")
     posicao = linhas.index("Resumo:") - 1
     linhas = [*linhas[:posicao], LINHA_DA_AUDITORIA, *linhas[posicao:]]
     posicao = linhas.index(LINHA_DAS_UCIS)
     linhas = [*linhas[:posicao], LINHA_DOS_TURNOS, *linhas[posicao:]]
+    posicao = linhas.index(LINHA_DO_LEXICO) + 1
+    linhas = [*linhas[:posicao], *LINHAS_DAS_LISTAS[rodada], *linhas[posicao:]]
     posicao = linhas.index(LINHA_DO_DTM_NO_RESUMO) + 1
     return "\n".join([*linhas[:posicao], LINHA_DAS_CONTAGENS, *linhas[posicao:]])
 
@@ -342,7 +354,7 @@ def test_run_prepare_console_is_the_base_plus_the_audit_line(
     console = capsys.readouterr().out
 
     # Assert
-    assert _sem_a_raiz(console, tmp_path) == _console_esperado(base["stdout"])
+    assert _sem_a_raiz(console, tmp_path) == _console_esperado(base["stdout"], rodada)
 
 
 @pytest.mark.parametrize("rodada", sorted(RODADAS_DA_BASE))
@@ -370,7 +382,7 @@ def test_run_all_preparation_log_is_the_base_plus_the_audit_line(
     log = (logs / "preparacao.log").read_text(encoding="utf-8")
     console = log.split(SEPARADOR_DO_LOG, 1)[0]
     assert ok
-    assert _sem_a_raiz(console, tmp_path) == _console_esperado(base["stdout"])
+    assert _sem_a_raiz(console, tmp_path) == _console_esperado(base["stdout"], rodada)
 
 
 #: Marca única que a stopword leva à lista ``mais_frequentes`` da auditoria.
@@ -1477,3 +1489,32 @@ def test_run_prepare_recusa_variavel_com_nome_reservado(
     # Act / Assert
     assert _preparar(tmp_path, monkeypatch, corpus) == 2
     assert "n_tokens" in capsys.readouterr().err
+
+
+def test_run_prepare_avisa_a_lista_sem_efeito(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 O arquivo de sinônimos sem nenhum par vai ao console e ao manifesto."""
+    # Arrange
+    lista = tmp_path / "sinonimos.csv"
+    lista.write_text("variante,canonico\nzqa;zqb\n", encoding="utf-8")
+
+    # Act
+    _rodar(tmp_path, monkeypatch, "--synonyms", str(lista))
+
+    # Assert
+    console = capsys.readouterr().out
+    (aviso,) = _avisos_do_console(console)
+    assert "sinônimos: 0 lidos, 1 linha de fora." in console
+    assert "--synonyms" in aviso
+    assert "zq" not in aviso
+    assert _avisos_do_manifesto(tmp_path) == [aviso]
+
+
+def test_run_prepare_grava_o_prefixo_em_minusculas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saida = _rodar(tmp_path, monkeypatch, "--anon-prefix", "ANON")
+
+    assert _json(saida / "prepared.json")["preprocess"]["anon_prefix"] == "anon"

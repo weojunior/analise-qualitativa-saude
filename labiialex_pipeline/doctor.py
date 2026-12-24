@@ -81,6 +81,8 @@ STUDY_SYNONYMS_OPTION = "synonyms"
 #: numpy. O teste test_parse_synonyms_matches_preprocess impede que divirjam.
 CONFIG_ENCODING = "utf-8-sig"
 NORMAL_FORM = "NFKC"
+COMMENT_MARK = "#"
+WORD_RE = re.compile(r"[^\W\d_]+(?:_[^\W\d_]+)*")
 SYNONYM_DELIMITERS: tuple[str, ...] = ("\t", ";", ",")
 DEFAULT_SYNONYM_DELIMITER = ","
 SYNONYM_HEADERS: frozenset[str] = frozenset(
@@ -761,8 +763,9 @@ def check_study_config(files: Mapping[str, Path]) -> list[Check]:
             (``stopwords``, ``synonyms`` ou ``expressions``).
 
     Returns:
-        FALHA para arquivo ausente, em RTF ou fora do UTF-8, OK nos demais, e um
-        AVISO por ciclo no arquivo de sinônimos.
+        FALHA para arquivo ausente, em RTF ou fora do UTF-8, OK nos demais, um
+        AVISO por ciclo no arquivo de sinônimos e o que ``check_list_effect``
+        achar.
     """
     checks: list[Check] = []
     for option, path in files.items():
@@ -778,6 +781,10 @@ def check_study_config(files: Mapping[str, Path]) -> list[Check]:
             path.name, path.read_bytes(), evidence,
             option == STUDY_SYNONYMS_OPTION, GROUP_STUDY_CONFIG,
         )
+        if checks[-1].level is not Level.FAIL:
+            checks += check_list_effect(
+                option, path.name, path.read_bytes(), evidence,
+            )
     return checks
 
 
@@ -809,6 +816,15 @@ def _check_config_file(
     return checks
 
 
+def _content_lines(data: bytes) -> list[str]:
+    """Linhas de uma lista do estudo, sem as vazias e as de comentário."""
+    text = unicodedata.normalize(NORMAL_FORM, data.decode(CONFIG_ENCODING))
+    return [
+        line for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith(COMMENT_MARK)
+    ]
+
+
 def parse_synonyms(data: bytes) -> dict[str, str]:
     """Lê o arquivo de sinônimos como o ``PreprocessConfig.load_synonyms``.
 
@@ -817,11 +833,11 @@ def parse_synonyms(data: bytes) -> dict[str, str]:
 
     Returns:
         Forma canônica de cada variante, em minúsculas e em NFKC. O separador
-        (tab, ponto e vírgula ou vírgula) sai da primeira linha, e o cabeçalho
-        é pulado quando traz um dos nomes de coluna aceitos.
+        (tab, ponto e vírgula ou vírgula) sai da primeira linha que não é vazia
+        nem comentário, e o cabeçalho é pulado quando traz um dos nomes de
+        coluna aceitos.
     """
-    text = unicodedata.normalize(NORMAL_FORM, data.decode(CONFIG_ENCODING))
-    lines = text.splitlines()
+    lines = _content_lines(data)
     if not lines:
         return {}
     delimiter = next(
@@ -835,6 +851,71 @@ def parse_synonyms(data: bytes) -> dict[str, str]:
         if len(row) >= 2 and row[0].strip() and row[1].strip():
             synonyms[row[0].strip().lower()] = row[1].strip().lower()
     return synonyms
+
+
+def _count_words(text: str) -> int:
+    """Número de palavras do texto, pelo critério do tokenizador."""
+    return len(WORD_RE.findall(text))
+
+
+def check_list_effect(
+    option: str, name: str, data: bytes, evidence: str,
+) -> list[Check]:
+    """Confere se a lista do estudo tem efeito, como o ``resumir_lista``.
+
+    Args:
+        option: ``stopwords``, ``synonyms`` ou ``expressions``.
+        name: nome do arquivo, para a mensagem.
+        data: bytes do arquivo, em UTF-8.
+        evidence: caminho exibido como evidência.
+
+    Returns:
+        FALHA para forma final com ponto e vírgula, que para a preparação. AVISO
+        para lista sem nenhum item, variante com mais de uma palavra e linha de
+        stopword com vírgula. As mensagens dão contagens, sem as formas.
+    """
+    lines = _content_lines(data)
+    warnings: list[str] = []
+    finals: list[str] = []
+    if option == STUDY_SYNONYMS_OPTION:
+        synonyms = parse_synonyms(data)
+        finals, n_items = list(synonyms.values()), len(synonyms)
+        composed = sum(_count_words(variant) != 1 for variant in synonyms)
+        if composed:
+            warnings.append(
+                f"{composed} variantes com mais de uma palavra, que nunca casam "
+                "com o texto. Ponha a frase em --expressions"
+            )
+    elif option == "stopwords":
+        inert = sum("," in line or ";" in line for line in lines)
+        n_items = len(lines) - inert
+        if inert:
+            warnings.append(
+                f"{inert} linhas com vírgula ou ponto e vírgula, que não têm "
+                "efeito. Escreva uma palavra por linha"
+            )
+    else:
+        pairs = [line.strip().split("\t", 1) for line in lines]
+        pairs = [pair for pair in pairs if _count_words(pair[0]) >= 2]
+        finals, n_items = [p[1] for p in pairs if len(p) == 2], len(pairs)
+    if not n_items:
+        warnings.append(
+            "nenhum item lido. A lista não tem efeito. Confira o separador e o "
+            "formato das linhas"
+        )
+    checks = [
+        Check(GROUP_STUDY_CONFIG, Level.WARN, f"{name}: {text}.", evidence,
+              ("preparacao",))
+        for text in warnings
+    ]
+    if any(char in form for form in finals for char in ";\n\r"):
+        checks.append(Check(
+            GROUP_STUDY_CONFIG, Level.FAIL,
+            f"{name}: forma final com ponto e vírgula, que separa as colunas do "
+            "dtm.csv. A preparação para com erro.",
+            evidence, ("preparacao",),
+        ))
+    return checks
 
 
 def find_synonym_cycles(synonyms: Mapping[str, str]) -> list[tuple[str, ...]]:

@@ -71,6 +71,7 @@ from labiialex_pipeline.matrix import (
     NOME_DTM,
     NOME_DTM_CONTAGENS,
 )
+from labiialex_pipeline.preprocess import resumir_lista
 from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
 from labiialex_pipeline.relato_importacao import MSG_SEM_TEXTO, RelatoDaImportacao
 
@@ -288,6 +289,7 @@ def _executar(args: argparse.Namespace) -> int:
         drop_speakers = list(DEFAULT_DROP_SPEAKERS)
 
     avisos: list[str] = []
+    args.anon_prefix = args.anon_prefix.lower()  # os tokens são minúsculos
     _conferir_pasta_do_corpus(args)
     # a chave é conferida antes de criar a saída (RN-45)
     chave = pseudonimos.conferir_caminho_da_chave(
@@ -308,6 +310,11 @@ def _executar(args: argparse.Namespace) -> int:
     print(f"[1/4] Carregando léxico {args.lang} ...")
     lexique = Lexique.load(Path(args.dictionaries), lang=args.lang)
     print(f"      {lexique.size} formas no léxico.")
+    for opcao in OPCOES_DE_LISTA:
+        if getattr(args, opcao):
+            resumo_da_lista = resumir_lista(opcao, getattr(args, opcao))
+            print(f"      {resumo_da_lista.linha}")
+            _avisar(avisos, resumo_da_lista.avisos)
     processor = build_preprocessor(
         lexique,
         stopwords_path=args.stopwords,
