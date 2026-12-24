@@ -33,7 +33,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
-from labiialex_pipeline.corpus import Uci, import_prepared  # noqa: E402
+from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.emotions import (  # noqa: E402
     EMOCOES,
     NOMES_PT,
