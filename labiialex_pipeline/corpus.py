@@ -44,6 +44,7 @@ from .readers import (
     is_system_file,
     read_single_document,
     read_spreadsheet_with_ids,
+    recusar_excel_antigo,
 )
 from .relato_importacao import RelatoDaImportacao
 from .tokenize import normalize_text, tokenize
@@ -286,6 +287,8 @@ def _importar(
     metadata = _load_metadata(corpus_dir)
     visible = _listar_o_topo(corpus_dir)
     top_files = [p for p in visible if not is_metadata_file(p.name)]
+    for path in top_files:
+        recusar_excel_antigo(path.name)
     # o código é função pura dos nomes, igual na preparação e nas etapas
     codes = mapear_arquivos(p.name for p in visible) if pseudonimizar else {}
     key_rows: list[LinhaDaChave] = [
@@ -295,30 +298,31 @@ def _importar(
     # cada arquivo com o rótulo que aparece nas mensagens de erro e o código
     worklist: list[tuple[Path, str, str | None]] = []
     tmp_dirs: list[Path] = []
-    for path in top_files:
-        if path.suffix.lower() in ARCHIVE_SUFFIXES:
-            tmp = Path(tempfile.mkdtemp(prefix="labiialex_zip_"))
-            tmp_dirs.append(tmp)
-            members = [
-                (member, member.relative_to(tmp).as_posix())
-                for member in expand_archive(path, tmp)
-            ]
-            member_codes = (
-                mapear_membros(codes[path.name], [rel for _, rel in members])
-                if pseudonimizar else {}
-            )
-            for member, rel in members:
-                label = f"{path.name}/{rel}"
-                worklist.append((member, label, member_codes.get(rel)))
-                if pseudonimizar:
-                    key_rows.append((member_codes[rel], label, ""))
-        else:
-            worklist.append((path, path.name, codes.get(path.name)))
 
     ucis: list[Uci] = []
     original_ids: list[str] = []
     sources: list[str] = []
     try:
+        for path in top_files:
+            if path.suffix.lower() in ARCHIVE_SUFFIXES:
+                tmp = Path(tempfile.mkdtemp(prefix="labiialex_zip_"))
+                tmp_dirs.append(tmp)
+                members = [
+                    (member, member.relative_to(tmp).as_posix())
+                    for member in expand_archive(path, tmp)
+                ]
+                member_codes = (
+                    mapear_membros(codes[path.name], [rel for _, rel in members])
+                    if pseudonimizar else {}
+                )
+                for member, rel in members:
+                    label = f"{path.name}/{rel}"
+                    worklist.append((member, label, member_codes.get(rel)))
+                    if pseudonimizar:
+                        key_rows.append((member_codes[rel], label, ""))
+            else:
+                worklist.append((path, path.name, codes.get(path.name)))
+
         for path, source, code in worklist:
             suffix = path.suffix.lower()
             if suffix in SPREADSHEET_SUFFIXES:

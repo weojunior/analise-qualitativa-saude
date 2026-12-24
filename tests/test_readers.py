@@ -756,7 +756,124 @@ def test_read_spreadsheet_csv_with_null_bytes_raises(tmp_path: Path) -> None:
         readers.read_spreadsheet(path)
 
 
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("texto\nmuito boa\ngosto do arroz\n", ["muito boa", "gosto do arroz"]),
+        ("Qual a sua opinião sobre a comida?\nmuito boa\nfalta sal\n",
+         ["muito boa", "falta sal"]),
+        ("id;Qual a sua opinião, em geral\n1;muito boa\n2;falta sal\n",
+         ["muito boa", "falta sal"]),
+        ("id;Qual a sua opinião, em geral, sobre a comida?\n1;muito boa\n2;falta sal\n",
+         ["muito boa", "falta sal"]),
+        ('id,"Opinião; geral; do ""grupo"""\n1,muito boa\n2,falta sal\n',
+         ["muito boa", "falta sal"]),
+        ("id\tresposta, livre\n1\tmuito boa\n2\tfalta, sal\n",
+         ["muito boa", "falta, sal"]),
+        ("\nid;texto;\n1;muito boa;\n2;falta sal;\n", ["muito boa", "falta sal"]),
+    ],
+    ids=["uma-coluna", "uma-coluna-com-pergunta", "empate", "mais-virgulas",
+         "separador-entre-aspas", "tabulacao", "separador-no-fim"],
+)
+def test_read_spreadsheet_keeps_the_whole_answer(
+    tmp_path: Path, content: str, expected: list[str],
+) -> None:
+    """O separador do CSV nunca é uma letra ou o espaço."""
+    # Arrange
+    path = _write(tmp_path / "r.csv", content)
+
+    # Act
+    rows = readers.read_spreadsheet(path)
+
+    # Assert
+    assert [text for _, _, text in rows] == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "message"),
+    [
+        ("r.csv", "", "Planilha vazia"),
+        ("r.csv", "\n\n", "Planilha vazia"),
+        ("r.csv", "id,texto\n1,a b c\n2,a,b,c,d\n3,x\n", "linha 3"),
+        ("r.xls", b"\xd0\xcf\x11\xe0", "xlsx"),
+    ],
+    ids=["vazio", "so-linhas-vazias", "separador-solto-no-texto", "xls"],
+)
+def test_read_spreadsheet_bad_file_raises_corpus_error(
+    tmp_path: Path, name: str, content: str | bytes, message: str,
+) -> None:
+    """RNF-08 A planilha que não dá para ler para com o nome e o que fazer."""
+    # Arrange
+    path = _write(tmp_path / name, content)
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match=message) as caught:
+        readers.read_spreadsheet(path)
+    assert name in str(caught.value)
+
+
+def test_read_spreadsheet_reads_a_numeric_header(tmp_path: Path) -> None:
+    # Arrange
+    pytest.importorskip("openpyxl")
+    import pandas as pd
+
+    pd.DataFrame({"id": ["a"], 2024: ["texto longo"]}).to_excel(
+        tmp_path / "r.xlsx", index=False)
+
+    # Act / Assert
+    assert readers.read_spreadsheet(tmp_path / "r.xlsx") == [("a", {}, "texto longo")]
+
+
+def test_read_single_document_docx_with_broken_xml_raises(tmp_path: Path) -> None:
+    """RNF-08 O XML quebrado do .docx vira erro com o nome do arquivo."""
+    # Arrange
+    import docx
+
+    good = tmp_path / "bom.docx"
+    docx.Document().save(good)
+    path = tmp_path / "g1.docx"
+    with zipfile.ZipFile(good) as origin, zipfile.ZipFile(path, "w") as target:
+        for name in origin.namelist():
+            broken = name == "word/document.xml"
+            target.writestr(name, b"<w:document><w:p>" if broken else origin.read(name))
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="g1.docx"):
+        readers.read_single_document(path)
+
+
 # ------------------------------------------------------------ expand_archive
+
+
+def test_expand_archive_with_password_raises_corpus_error(tmp_path: Path) -> None:
+    """RNF-08 O .zip com senha para com o nome e o que fazer."""
+    # Arrange: o bit 0 da flag, no cabeçalho local e no central, marca a senha
+    archive = tmp_path / "lote.zip"
+    with zipfile.ZipFile(archive, "w") as handle:
+        handle.writestr("a.txt", "oi")
+    data = bytearray(archive.read_bytes())
+    data[6] |= 1
+    data[data.index(b"PK\x01\x02") + 8] |= 1
+    archive.write_bytes(data)
+    dest = tmp_path / "dest"
+    dest.mkdir()
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="lote.zip.*senha"):
+        readers.expand_archive(archive, dest)
+
+
+def test_expand_archive_with_an_old_excel_file_raises(tmp_path: Path) -> None:
+    # Arrange
+    archive = tmp_path / "lote.zip"
+    with zipfile.ZipFile(archive, "w") as handle:
+        handle.writestr("sub/r.xls", "x")
+    dest = tmp_path / "dest"
+    dest.mkdir()
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="r.xls.*xlsx"):
+        readers.expand_archive(archive, dest)
 
 
 def test_expand_archive_returns_supported_files_sorted(tmp_path: Path) -> None:

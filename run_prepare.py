@@ -58,7 +58,11 @@ from labiialex_pipeline.auditoria_preparo import (
     auditar_preparo,
     auditoria_em_json,
 )
-from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError
+from labiialex_pipeline.errors import (
+    EXIT_PIPELINE_ERROR,
+    ConfigError,
+    PipelineError,
+)
 from labiialex_pipeline.matrix import DEFAULT_MIN_FREQ
 from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
 from labiialex_pipeline.relato_importacao import RelatoDaImportacao
@@ -98,6 +102,28 @@ def _write_uce_meta(ucis, out_dir: Path) -> Path:
                     ]
                 )
     return path
+
+
+def _criar_saida(out_dir: Path) -> Path:
+    """Cria a pasta de saída.
+
+    Args:
+        out_dir: caminho dado em ``--out``.
+
+    Returns:
+        O mesmo caminho.
+
+    Raises:
+        ConfigError: se o caminho é um arquivo ou não pode ser criado.
+    """
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as erro:
+        raise ConfigError(
+            f"--out não pode ser usado como pasta de saída: {out_dir} "
+            f"({erro.strerror}). Dê o caminho de uma pasta."
+        ) from erro
+    return out_dir
 
 
 def _avisar(avisos: list[str], novos: list[str]) -> None:
@@ -179,8 +205,7 @@ def _executar(args: argparse.Namespace) -> int:
         args.chave, pseudonimizar=args.pseudonimizar,
         saida=args.out, corpus=args.corpus,
     )
-    out_dir = Path(args.out)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = _criar_saida(Path(args.out))
 
     print(f"[1/4] Carregando léxico {args.lang} ...")
     lexique = Lexique.load(Path(args.dictionaries), lang=args.lang)

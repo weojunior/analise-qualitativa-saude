@@ -7,10 +7,13 @@ expandem uma linha por documento, com as demais colunas viram variáveis.
 from __future__ import annotations
 
 import codecs
+import csv
 import io
 import re
 import unicodedata
+import warnings
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from xml.sax import SAXException
@@ -20,7 +23,14 @@ from .errors import CorpusImportError
 #: Extensões em que cada arquivo é UM documento.
 SINGLE_DOC_SUFFIXES: tuple[str, ...] = (".txt", ".text", ".md", ".markdown", ".pdf", ".docx", ".odt")
 #: Extensões de planilha (uma linha = um documento).
-SPREADSHEET_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".xlsx", ".xls")
+SPREADSHEET_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".xlsx")
+#: Formato antigo do Excel, que o pipeline não lê e recusa pelo nome.
+OLD_EXCEL_SUFFIX: str = ".xls"
+#: Separadores aceitos no .csv, na ordem que desempata a contagem no cabeçalho.
+CSV_DELIMITERS: tuple[str, ...] = (";", "\t", ",")
+#: Separador do .csv de uma coluna: o caractere de controle que separa unidades
+#: em ASCII, que não aparece em texto digitado.
+ONE_COLUMN_DELIMITER: str = "\x1f"
 #: Extensões compactadas.
 ARCHIVE_SUFFIXES: tuple[str, ...] = (".zip",)
 
@@ -288,6 +298,22 @@ def _unreadable(path: Path, exc: BaseException) -> CorpusImportError:
     )
 
 
+def recusar_excel_antigo(name: str) -> None:
+    """Para com erro quando o arquivo é um ``.xls``.
+
+    Args:
+        name: Nome do arquivo, como sai na mensagem.
+
+    Raises:
+        CorpusImportError: se o sufixo é ``.xls``.
+    """
+    if name.lower().endswith(OLD_EXCEL_SUFFIX):
+        raise CorpusImportError(
+            f"{name} está no formato antigo do Excel (.xls), que o pipeline não "
+            "lê. Abra no Excel, salve como .xlsx e tire o .xls da pasta."
+        )
+
+
 def decode_text(data: bytes, name: str) -> str:
     """Decodifica os bytes de um arquivo de texto, sem mexer nas quebras de linha.
 
@@ -389,7 +415,8 @@ def _read_docx(path: Path) -> str:
     from docx.table import Table
     try:
         document = docx.Document(str(path))
-    except (OpcError, KeyError, zipfile.BadZipFile) as exc:
+    # o XMLSyntaxError do lxml é um SyntaxError
+    except (OpcError, KeyError, SyntaxError, zipfile.BadZipFile) as exc:
         raise _unreadable(path, exc) from exc
     # parágrafos e tabelas na ordem do documento (iter_inner_content, >= 1.1)
     lines: list[str] = []
@@ -426,6 +453,103 @@ def read_single_document(path: Path) -> str:
     if suffix == ".odt":
         return _read_odt(path)
     raise CorpusImportError(f"Formato de documento não suportado: {path}")
+
+
+def _header_text(text: str) -> str:
+    """Primeira linha não vazia do CSV, com as quebras de dentro das aspas."""
+    text = text.lstrip("\r\n")
+    quoted = False
+    for position, char in enumerate(text):
+        if char == '"':
+            quoted = not quoted
+        elif char in "\r\n" and not quoted:
+            return text[:position]
+    # aspas sem par: vale a primeira linha física
+    return text if not quoted else text.splitlines()[0]
+
+
+def _csv_records(text: str, delimiter: str) -> list[tuple[int, list[str]]]:
+    """Registros do CSV com o número da linha, sem as linhas vazias."""
+    # newline="" deixa o csv ver \r, \n e \r\n, como o pandas abre o arquivo
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+    return [
+        (reader.line_num, record) for record in reader
+        if len(record) > 1 or (record and record[0].strip())
+    ]
+
+
+def _detect_delimiter(text: str) -> str:
+    """Escolhe o separador do CSV entre ponto e vírgula, tabulação e vírgula.
+
+    Conta cada separador no cabeçalho, fora das aspas. Com mais de um presente,
+    como em "id;Qual a sua opinião, em geral", vale o que dá às linhas de dados
+    o mesmo número de colunas do cabeçalho, depois o mais frequente no
+    cabeçalho e, no empate, a ordem de ``CSV_DELIMITERS``.
+
+    Args:
+        text: Conteúdo do arquivo.
+
+    Returns:
+        O separador, ou ``ONE_COLUMN_DELIMITER`` sem nenhum no cabeçalho.
+    """
+    unquoted = re.sub(r'"[^"]*"', "", _header_text(text))
+    counts = {d: unquoted.count(d) for d in CSV_DELIMITERS if d in unquoted}
+    if len(counts) < 2:
+        return next(iter(counts), ONE_COLUMN_DELIMITER)
+
+    def score(delimiter: str) -> tuple[float, int]:
+        (_, header), *rows = _csv_records(text, delimiter)
+        matching = sum(len(row) == len(header) for _, row in rows)
+        return matching / max(len(rows), 1), counts[delimiter]
+
+    # o max fica com o primeiro no empate, e o dicionário segue a ordem
+    return max(counts, key=score)
+
+
+def _read_csv(text: str, name: str, delimiter: str | None):
+    """Lê o texto de um .csv ou .tsv num quadro do pandas.
+
+    Args:
+        text: Conteúdo do arquivo.
+        name: Nome do arquivo, para a mensagem de erro.
+        delimiter: Separador, ou None para achar pelo cabeçalho.
+
+    Returns:
+        O quadro, com todas as colunas em texto.
+
+    Raises:
+        CorpusImportError: arquivo vazio, ou linha com mais colunas do que o
+            cabeçalho.
+    """
+    import pandas as pd
+
+    if not text.strip():
+        raise CorpusImportError(f"Planilha vazia: {name}")
+    try:
+        delimiter = delimiter or _detect_delimiter(text)
+        records = _csv_records(text, delimiter)
+    except csv.Error as exc:
+        raise CorpusImportError(
+            f"Não foi possível ler {name} ({exc}). Abra a planilha e salve de "
+            "novo como CSV UTF-8 ou .xlsx."
+        ) from exc
+    n_columns = len(records[0][1])
+    for line, record in records[1:]:
+        if any(cell.strip() for cell in record[n_columns:]):
+            raise CorpusImportError(
+                f"{name}: a linha {line} tem mais colunas do que o cabeçalho "
+                f"({len(record)} e {n_columns}), sinal de separador solto no "
+                "texto. Ponha o texto entre aspas, ou abra a planilha e salve "
+                "como .xlsx."
+            )
+    with warnings.catch_warnings():
+        # o aviso é das células a mais, que a conferência acima viu vazias
+        warnings.simplefilter("ignore", pd.errors.ParserWarning)
+        # index_col=False: a primeira coluna nunca vira índice das linhas
+        return pd.read_csv(
+            io.StringIO(text, newline=""), dtype=str, sep=delimiter,
+            engine="python", index_col=False,
+        )
 
 
 def _detect_text_column(frame) -> str:
@@ -470,19 +594,20 @@ def read_spreadsheet_with_ids(
     """
     import pandas as pd
 
+    recusar_excel_antigo(path.name)
     suffix = path.suffix.lower()
-    if suffix in (".xlsx", ".xls"):
+    if suffix == ".xlsx":
         try:
             frame = pd.read_excel(path, dtype=str)
-        except (ValueError, KeyError, zipfile.BadZipFile) as exc:
+        # o ParseError do XML é um SyntaxError
+        except (ValueError, KeyError, SyntaxError, zipfile.BadZipFile) as exc:
             raise _unreadable(path, exc) from exc
     else:
-        sep = "\t" if suffix == ".tsv" else None
         text = decode_text(path.read_bytes(), path.name)
-        # newline="" deixa o csv ver \r, \n e \r\n, como o pandas abre o arquivo
-        buffer = io.StringIO(text, newline="")
-        frame = pd.read_csv(buffer, dtype=str, sep=sep, engine="python")
+        frame = _read_csv(text, path.name, "\t" if suffix == ".tsv" else None)
     frame = frame.fillna("")
+    # cabeçalho numérico do Excel, como 2024, vira texto
+    frame.columns = [str(column) for column in frame.columns]
     if frame.empty:
         raise CorpusImportError(f"Planilha vazia: {path}")
 
@@ -524,20 +649,26 @@ def expand_archive(path: Path, dest_dir: Path) -> list[Path]:
         Os arquivos suportados, em ordem de caminho.
 
     Raises:
-        CorpusImportError: se o .zip não abre.
+        CorpusImportError: se o .zip não abre ou traz um ``.xls``.
     """
     extracted: list[Path] = []
     try:
         with zipfile.ZipFile(path) as archive:
             archive.extractall(dest_dir)
-    except zipfile.BadZipFile as exc:
+    except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
         raise _unreadable(path, exc) from exc
+    except RuntimeError as exc:
+        # senha, ou compressão que o zipfile não lê (NotImplementedError)
+        raise CorpusImportError(
+            f"Não foi possível extrair {path.name}: o arquivo tem senha ou usa "
+            "uma compressão que o pipeline não lê. Extraia o conteúdo e ponha os "
+            "arquivos na pasta do corpus, ou gere um .zip sem senha."
+        ) from exc
     supported = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES
     for item in sorted(dest_dir.rglob("*")):
-        if (
-            item.is_file()
-            and item.suffix.lower() in supported
-            and not _is_ignored_member(item.relative_to(dest_dir))
-        ):
+        if not item.is_file() or _is_ignored_member(item.relative_to(dest_dir)):
+            continue
+        recusar_excel_antigo(item.name)
+        if item.suffix.lower() in supported:
             extracted.append(item)
     return extracted

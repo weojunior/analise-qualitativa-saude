@@ -64,7 +64,7 @@ CONFIG_DIR = REPO_ROOT / "config_med"
 SINGLE_DOC_SUFFIXES: tuple[str, ...] = (
     ".txt", ".text", ".md", ".markdown", ".pdf", ".docx", ".odt",
 )
-SPREADSHEET_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".xlsx", ".xls")
+SPREADSHEET_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".xlsx")
 ARCHIVE_SUFFIXES: tuple[str, ...] = (".zip",)
 ACCEPTED_SUFFIXES = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES + ARCHIVE_SUFFIXES
 #: Cópias dos critérios de readers.py (test_corpus_file_criteria_match_readers).
@@ -160,7 +160,6 @@ READER_PACKAGES: dict[str, str] = {
     ".pdf": "pdfminer.six",
     ".odt": "odfpy",
     ".xlsx": "openpyxl",
-    ".xls": "xlrd",
 }
 
 
@@ -599,7 +598,7 @@ def check_readers(
         return [Check(
             GROUP_PACKAGES, Level.NOT_VERIFIED,
             f"Leitores opcionais ausentes: {', '.join(missing)}. Só fazem falta "
-            "se o corpus tiver .pdf, .odt, .xlsx ou .xls.",
+            "se o corpus tiver .pdf, .odt ou .xlsx.",
             "Rode com --corpus para conferir.",
         )]
     checks: list[Check] = []

@@ -440,6 +440,16 @@ def test_import_directory_ignores_word_lock_file(
     assert [uci.uci_id for uci in ucis] == ["g1"]
 
 
+def test_import_directory_old_excel_file_raises(tmp_path: Path) -> None:
+    """RNF-08 O .xls não é lido, e a mensagem pede para salvar em .xlsx."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"g1.txt": "Um.", "r.xls": b"\xd0\xcf"})
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="r.xls.*xlsx"):
+        import_directory(folder)
+
+
 def test_import_directory_corrupt_docx_raises_corpus_error(tmp_path: Path) -> None:
     # Arrange
     folder = _corpus(tmp_path / "c", {"g1.docx": b"isto nao e um docx"})

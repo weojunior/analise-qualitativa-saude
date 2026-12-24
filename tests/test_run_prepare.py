@@ -1273,3 +1273,20 @@ def test_run_prepare_diz_que_o_filtro_de_turnos_nao_vale_em_planilha(
     assert "turnos retirados" not in console
     (aviso,) = _avisos_do_console(console)
     assert "1 linha em 1 documento" in aviso
+
+
+def test_run_prepare_com_saida_que_e_arquivo_sai_com_erro_e_codigo_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 --out que já é um arquivo para sem traceback."""
+    # Arrange
+    (tmp_path / "saida").write_text("nota", encoding="utf-8")
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, CORPUS_SYNTH)
+
+    # Assert
+    assert codigo == 2
+    assert "ERRO: --out" in capsys.readouterr().err
+    assert (tmp_path / "saida").read_text(encoding="utf-8") == "nota"
