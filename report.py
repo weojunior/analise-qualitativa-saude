@@ -94,7 +94,11 @@ from labiialex_pipeline.situacao_etapas import (  # noqa: E402
     VARIANTE_DO_YAKE,
     SituacaoEtapa,
 )
-from run_all import manifesto_da_etapa  # noqa: E402
+from run_all import (  # noqa: E402
+    MANIFESTO_DO_PASSO,
+    PREFIXO_KWIC,
+    manifesto_da_etapa,
+)
 
 CSS = """
 body{font-family:-apple-system,Helvetica,Arial,sans-serif;max-width:980px;margin:24px auto;
@@ -162,6 +166,10 @@ LEFTOVER_ONE_MSG = "1 arquivo de antes da preparação atual ficou de fora ({pas
 FAILED_STEPS_MSG = (
     "Etapas que não terminaram nesta rodada: {etapas}. O motivo de cada uma está "
     "na pasta logs/.")
+#: Etapas depois da que foi interrompida, embaixo da lista das que falharam.
+NOT_RUN_STEPS_MSG = (
+    "A rodada do run_all.py parou antes do fim, e estas etapas não rodaram: "
+    "{etapas}.")
 PASSO_DO_RELATORIO = "relatorio"
 #: Fim do nome das especificidades calculadas pelo R, que não vão ao relatório.
 SUFIXO_DO_R = "_r"
@@ -912,42 +920,58 @@ def _conferir_labbe(out_dir: Path) -> tuple[str | None, bool]:
     return None, registrado is not None
 
 
-def _etapas_que_falharam(
+def _etapas_da_rodada(
     out_dir: Path, situacoes: list[SituacaoEtapa],
-) -> list[str]:
-    """Passos que falharam na rodada do run_all, pelo ``manifesto.json``.
+) -> tuple[list[str], list[str]]:
+    """Passos que faltam na rodada do run_all, pelo ``manifesto.json``.
 
-    A rodada de antes da preparação atual não conta, nem o passo que falhou e
-    depois foi rodado de novo com sucesso.
+    A rodada de antes da preparação atual não conta, nem o passo que depois foi
+    rodado de novo com sucesso. A rodada que chegou ao fim tem o relatório na
+    lista ou, enquanto ele é gerado, todos os outros passos.
 
     Args:
         out_dir: pasta de saída do estudo.
         situacoes: lista de ``situacao_etapas.situar_etapas``.
 
     Returns:
-        Os nomes dos passos, na ordem da rodada.
+        Os nomes dos passos que falharam e os dos que não chegaram a rodar,
+        cada lista na ordem da rodada.
     """
     rodada = manifesto.ler_json(out_dir / manifesto.NOME_MANIFESTO_RODADA)
     data = situacao_etapas.data_do_manifesto(rodada)
     preparacao = situacao_etapas.data_da_preparacao(out_dir)
-    if rodada is None or (data and preparacao and data < preparacao):
-        return []
-    falharam = []
-    etapas = rodada.get("etapas")
-    for passo in etapas if isinstance(etapas, list) else []:
-        if not isinstance(passo, dict):
-            continue
-        nome = str(passo.get("etapa"))
-        if passo.get("ok") or nome == PASSO_DO_RELATORIO:
-            continue
+    etapas = (rodada or {}).get("etapas")
+    if not isinstance(etapas, list) or (data and preparacao and data < preparacao):
+        return [], []
+    passos = {str(passo.get("etapa")): bool(passo.get("ok"))
+              for passo in etapas if isinstance(passo, dict)}
+
+    def falta(nome: str) -> bool:
+        """Diz se o passo não tem resultado atual na pasta."""
         try:
             destino = manifesto_da_etapa(nome)
         except ConfigError:
             destino = None
         achada = situacao_etapas.procurar(situacoes, *destino) if destino else None
-        if achada is None or achada.situacao != ATUAL:
-            falharam.append(nome)
-    return falharam
+        return achada is None or achada.situacao != ATUAL
+
+    falharam = [nome for nome, ok in passos.items()
+                if not ok and nome != PASSO_DO_RELATORIO and falta(nome)]
+    if not passos or PASSO_DO_RELATORIO in passos:
+        return falharam, []
+    previstos = [*MANIFESTO_DO_PASSO, *_passos_do_kwic(rodada or {})]
+    return falharam, [nome for nome in previstos
+                      if nome not in passos and falta(nome)]
+
+
+def _passos_do_kwic(rodada: dict) -> list[str]:
+    """Passos do KWIC pedidos na rodada, pelo parâmetro do ``manifesto.json``."""
+    parametros = rodada.get("parametros")
+    termos = parametros.get("kwic") if isinstance(parametros, dict) else None
+    if not isinstance(termos, str):
+        return []
+    return [f"{PREFIXO_KWIC}{termo.strip()}" for termo in termos.split(",")
+            if termo.strip()]
 
 
 def build_report(out_dir: Path) -> Path:
@@ -1005,10 +1029,11 @@ def build_report(out_dir: Path) -> Path:
         parts.append(f"<p class='muted'>{html.escape(sentence, quote=False)}</p>")
     if situacao_etapas.data_da_preparacao(out_dir) is None:
         parts.append(f"<p class='warn'>{SEM_CONFERENCIA_MSG}</p>")
-    failed = _etapas_que_falharam(out_dir, situacoes)
-    if failed:
-        failed_line = FAILED_STEPS_MSG.format(etapas=", ".join(failed))
-        parts.append(f"<p class='warn'>{_texto(failed_line)}</p>")
+    failed, not_run = _etapas_da_rodada(out_dir, situacoes)
+    for names, message in ((failed, FAILED_STEPS_MSG), (not_run, NOT_RUN_STEPS_MSG)):
+        if names:
+            line = message.format(etapas=", ".join(names))
+            parts.append(f"<p class='warn'>{_texto(line)}</p>")
     parts.append(avisos(manifesto.ETAPA_PREPARACAO))
 
     # --- diagnóstico ---

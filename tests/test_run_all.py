@@ -1196,6 +1196,7 @@ def test_run_step_interrupted_ends_the_process_of_the_step(
     script.write_text(
         "import os, pathlib, sys, time\n"
         "destino = pathlib.Path(sys.argv[1])\n"
+        "print('até aqui', flush=True)\n"
         "destino.with_suffix('.tmp').write_text(str(os.getpid()))\n"
         "destino.with_suffix('.tmp').rename(destino)\n"
         "time.sleep(60)\n", encoding="utf-8")
@@ -1216,6 +1217,9 @@ def test_run_step_interrupted_ends_the_process_of_the_step(
     # Assert
     with pytest.raises(ProcessLookupError):
         os.kill(int(pid.read_text(encoding="utf-8")), 0)
+    log = (tmp_path / "etapa.log").read_text(encoding="utf-8")
+    assert log.startswith("até aqui\n")
+    assert log.endswith(run_all.MSG_LOG_INTERROMPIDO)
 
 
 @pytest.mark.parametrize(("passo", "log"), [

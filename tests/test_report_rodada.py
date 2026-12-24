@@ -221,7 +221,8 @@ def test_report_reads_the_file_names_that_the_afc_registered(pasta: Path) -> Non
     # Assert
     for variavel in variaveis:
         marca = variavel.replace("/", "-")
-        for titulo, prefixo in (("Especificidades", "esp"), ("AFC por variável", "afc")):
+        for titulo, prefixo in (
+                ("Especificidades", "esp"), ("AFC por variável", "afc")):
             depois = html.split(f"<h3>{titulo}: {variavel}</h3>", 1)[1]
             assert f"<td>{prefixo}_{marca}</td>" in depois.split("<h3>", 1)[0]
     assert "ficaram de fora" not in html
@@ -317,6 +318,34 @@ def test_report_ignores_the_round_manifest_of_another_preparation(
 ) -> None:
     _rodada(pasta, ANTES if not resultado else DEPOIS, emocoes=resultado)
     assert "não terminaram" not in _html(pasta)
+
+
+def test_report_lists_the_steps_that_an_interrupted_round_did_not_run(
+    pasta: Path,
+) -> None:
+    """R1-08 Ctrl+C na LDA: as seguintes nem começaram, e o Labbé rodou depois."""
+    # Arrange
+    _gravar(pasta, "manifesto.json", json.dumps({
+        "data": DEPOIS, "parametros": {"kwic": "dor, febre"},
+        "etapas": [{"etapa": e, "ok": e != "lda"} for e in (
+            "preparacao", "chd", "afc_especificidades", "similitude", "lda")]}))
+    _gravar(pasta, "labbe/labbe_distance.csv", ";a;b\n")
+    _manifesto(pasta, "labbe")
+
+    # Act
+    topo = _html(pasta).split("<h2>", 1)[0]
+
+    # Assert
+    assert "Etapas que não terminaram nesta rodada: lda." in topo
+    assert ("estas etapas não rodaram: emocoes, extras_wordcloud, extras_ngrams, "
+            "extras_ngrams3, extras_heatmap, extras_yake, kwic_dor, kwic_febre."
+            ) in topo
+
+
+def test_report_of_a_finished_round_lists_no_missing_step(pasta: Path) -> None:
+    """A rodada de versão anterior tinha menos passos, e chegou ao fim."""
+    _rodada(pasta, preparacao=True, chd=True, relatorio=True)
+    assert "não rodaram" not in _html(pasta)
 
 
 @pytest.mark.parametrize("etapas", [3, ["a"], None, {"etapa": "lda"}])

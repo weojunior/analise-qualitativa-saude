@@ -135,6 +135,9 @@ MSG_ARQUIVOS_REGRAVADOS = (
     "da rodada anterior. Rode o estudo de novo antes de usar a pasta."
 )
 MSG_INTERROMPIDO = "\nInterrompido na etapa {etapa}. As etapas seguintes não rodaram."
+MSG_LOG_INTERROMPIDO = (
+    "\nEtapa interrompida (Ctrl+C) antes de terminar. As etapas seguintes não "
+    "rodaram.\n")
 MSG_INTERROMPIDO_ANTES = "\nInterrompido antes da primeira etapa."
 MSG_INTERROMPIDO_NO_FIM = "\nInterrompido. O manifesto da rodada pode faltar."
 MSG_MANIFESTO_FALHOU = "  [FALHOU] manifesto da rodada: {erro}"
@@ -192,7 +195,8 @@ def run_step(name: str, script: str, script_args: list[str], log_dir: Path) -> b
     try:
         stdout, stderr = proc.communicate()
     except KeyboardInterrupt:
-        _encerrar(proc)
+        stdout, stderr = _encerrar(proc)
+        _gravar_log(log, stdout, (stderr or "") + MSG_LOG_INTERROMPIDO)
         raise
     gravou = _gravar_log(log, stdout, stderr)
     # mostra as linhas-chave do passo
@@ -231,7 +235,7 @@ def _gravar_log(log: Path, stdout: str | None, stderr: str | None) -> bool:
     return True
 
 
-def _encerrar(proc: subprocess.Popen[str]) -> None:
+def _encerrar(proc: subprocess.Popen[str]) -> tuple[str | None, str | None]:
     """Encerra o processo de uma etapa interrompida.
 
     No terminal, a etapa e o R que ela chama recebem o Ctrl+C junto com o
@@ -240,17 +244,21 @@ def _encerrar(proc: subprocess.Popen[str]) -> None:
 
     Args:
         proc: processo da etapa.
+
+    Returns:
+        A saída e a saída de erro até a interrupção, ou None nas duas quando o
+        processo foi encerrado à força.
     """
     try:
-        proc.communicate(timeout=ESPERA_DA_ETAPA_S)
-        return
+        return proc.communicate(timeout=ESPERA_DA_ETAPA_S)
     except (subprocess.TimeoutExpired, KeyboardInterrupt):
         proc.send_signal(signal.SIGINT)
     try:
-        proc.communicate(timeout=ESPERA_DO_SINAL_S)
+        return proc.communicate(timeout=ESPERA_DO_SINAL_S)
     except (subprocess.TimeoutExpired, KeyboardInterrupt):
         proc.kill()
         proc.wait()
+    return None, None
 
 
 def manifesto_da_etapa(passo: str) -> tuple[str, str | None] | None:
