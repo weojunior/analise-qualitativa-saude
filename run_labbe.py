@@ -48,13 +48,16 @@ from labiialex_pipeline.variaveis import (  # noqa: E402
 #: Código de saída quando a distância não pode ser calculada.
 CODIGO_FALHA = 3
 
-#: Arquivos que a etapa grava na labbe/, fora o manifesto. Os de uma rodada
+#: Arquivos que a etapa grava na labbe/, fora o manifesto dela. Os de uma rodada
 #: anterior saem antes do cálculo, para o relatório não mostrar outra variável.
 NOME_TABELA = "_labbe_table.csv"
 NOME_DISTANCIA = "labbe_distance.csv"
 NOME_HEATMAP = "labbe_heatmap.png"
 NOME_DENDROGRAMA = "labbe_clusters.png"
 SAIDAS = (NOME_TABELA, NOME_DISTANCIA, NOME_HEATMAP, NOME_DENDROGRAMA)
+#: Manifesto da etapa. O antigo sai com as saídas que ele descreve, e o novo só
+#: é gravado com código 0.
+NOME_MANIFESTO = "manifesto_labbe.json"
 
 #: Heatmap: até 12 grupos, 7 x 6 polegadas. Cada grupo a mais soma 0,3 polegada
 #: aos dois lados, com teto, para o PNG não passar de cerca de 7.500 pontos.
@@ -422,14 +425,17 @@ def _executar(
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_META))
     out_dir = prepared / "labbe"
     out_dir.mkdir(parents=True, exist_ok=True)
-    antigas = [nome for nome in SAIDAS if (out_dir / nome).exists()]
+    antigas = [nome for nome in (*SAIDAS, NOME_MANIFESTO)
+               if (out_dir / nome).exists()]
     for nome in antigas:
         (out_dir / nome).unlink()
     avisos: list[str] = []
+    codigo: int | None = None
     try:
         codigo, registro = _calcular(args.by, prepared, out_dir, avisos)
     finally:   # também no erro inesperado, para a perda não passar em silêncio
-        apagadas = [nome for nome in antigas if not (out_dir / nome).exists()]
+        apagadas = [nome for nome in antigas if not (out_dir / nome).exists()
+                    and not (nome == NOME_MANIFESTO and codigo == 0)]
         if apagadas:
             avisos.append(MSG_SAIDAS_APAGADAS.format(nomes=", ".join(apagadas)))
             print(f">>> AVISO: {avisos[-1]}")

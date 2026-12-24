@@ -910,6 +910,7 @@ def test_main_que_falha_nao_deixa_as_saidas_da_rodada_anterior(
     assert code == 3
     assert not {"labbe_distance.csv", "labbe_heatmap.png",
                 "labbe_clusters.png"} & _saidas(prepared)
+    assert not (prepared / "labbe" / "manifesto_labbe.json").exists()
 
 
 def test_main_que_quebra_avisa_das_saidas_apagadas(
@@ -937,7 +938,9 @@ def test_main_que_quebra_avisa_das_saidas_apagadas(
               if TRECHO_AVISO_APAGADAS in ln]
     assert len(linhas) == 1
     assert "labbe_heatmap.png" in linhas[0]
+    assert "manifesto_labbe.json" in linhas[0]
     assert "labbe_distance.csv" not in linhas[0]
+    assert not (prepared / "labbe" / "manifesto_labbe.json").exists()
 
 
 def test_main_repetido_com_a_mesma_variavel_nao_avisa_de_arquivo_antigo(
