@@ -1163,7 +1163,8 @@ def test_chd_stability_with_selection_uses_subsample_as_mincl_base(
     )
 
     # Assert
-    assert calls == [{"n_uce_total": 6, "nbcl_p1": 8, "mincl": 3}]
+    assert calls == [{"n_uce_total": 6, "nbcl_p1": 8, "mincl": 3,
+                      "relocate": True}]
 
 
 def test_chd_stability_with_selection_counts_run_without_classes_as_zero(
@@ -1289,3 +1290,32 @@ def test_class_profiles_keep_positive_forms_and_their_order() -> None:
         c: [t.form for t in lista if t.sign == "+"] for c, lista in termos.items()
     }
     assert positivas == PERFIL_POSITIVAS_ANTES
+
+
+@pytest.mark.parametrize("selection", [False, True])
+@pytest.mark.parametrize("relocate", [False, True])
+def test_chd_stability_passes_the_relocation_to_each_run(
+    synth_dtm: tuple, monkeypatch: pytest.MonkeyPatch, selection: bool,
+    relocate: bool,
+) -> None:
+    """RN-03 As subamostras usam a realocação da CHD de referência."""
+    # Arrange
+    dtm, forms, uce_ids = synth_dtm
+    matrix = sparse.csr_matrix(dtm)
+    assignments = reinert.run_chd(matrix, forms, uce_ids, n_classes=3).assignments
+    seen: list[bool] = []
+    name = "select_classes" if selection else "run_chd"
+    original = getattr(reinert, name)
+
+    def espiar(*args: object, **kwargs: object) -> object:
+        seen.append(bool(kwargs["relocate"]))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(reinert, name, espiar)
+
+    # Act
+    reinert.chd_stability(matrix, forms, uce_ids, assignments, n_classes=3, n_runs=2,
+                          selection=selection, relocate=relocate)
+
+    # Assert
+    assert seen == [relocate] * 2

@@ -61,7 +61,7 @@ from labiialex_pipeline import (  # noqa: E402
     build_lemma_states,
     segment_uces,
 )
-from labiialex_pipeline.corpus import import_prepared  # noqa: E402
+from labiialex_pipeline.corpus import Uci, import_prepared  # noqa: E402
 from labiialex_pipeline import (  # noqa: E402
     associacoes,
     conceitos,
@@ -79,10 +79,19 @@ from labiialex_pipeline import (  # noqa: E402
 )
 from labiialex_pipeline.corpus import text_tokens  # noqa: E402
 from labiialex_pipeline.corpus_colorido import UceDoCorpus  # noqa: E402
-from labiialex_pipeline.kwic import query_file_stem  # noqa: E402
+from labiialex_pipeline.kwic import (  # noqa: E402
+    DEFAULT_KWIC_MODE,
+    aviso_sem_ocorrencia,
+    query_file_stem,
+    validar_consulta,
+)
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
 from labiialex_pipeline.argtypes import finite_float, positive_int  # noqa: E402
+from labiialex_pipeline.pasta_preparada import (  # noqa: E402
+    exigir_chd_atual,
+    ler_pasta_preparada,
+)
 from labiialex_pipeline.reinert import CharacteristicTerm  # noqa: E402
 from labiialex_pipeline.preprocess import (  # noqa: E402
     Preprocessor,
@@ -208,6 +217,13 @@ ARQUIVO_DAS_ARESTAS_DOS_CONCEITOS = "conceitos_arestas.csv"
 ARQUIVO_DO_GRAFO_DOS_CONCEITOS = "conceitos.gexf"
 #: Arquivo da preparação com as formas da matriz e a coluna delas.
 ARQUIVO_DAS_FORMAS = "forms.csv"
+#: N-gramas mais frequentes que o CSV do ``ngrams`` traz.
+LIMITE_DE_NGRAMAS = 200
+#: Expressões de menor score que o CSV do YAKE traz.
+LIMITE_DO_YAKE = 30
+ARQUIVO_DO_YAKE = "yake_keyphrases.csv"
+#: Nome exato do manifesto do YAKE, com o ``--n`` da rodada.
+MANIFESTO_DO_YAKE = re.compile(r"manifesto_extras_yake_n(\d+)\.json")
 COLUNA_DA_FORMA = "forme"
 #: Matriz UCE x forma e metadados das UCEs, da preparação.
 ARQUIVO_DA_MATRIZ = "dtm.csv"
@@ -260,6 +276,18 @@ CANTOS_DO_TEMATICO = (
 )
 
 
+def _avisar(avisos: list[str], texto: str) -> None:
+    """Mostra um aviso no console e o guarda para o manifesto da etapa.
+
+    Args:
+        avisos: avisos desta chamada, que vão para o manifesto.
+        texto: o aviso, sem o marcador ``>>>`` e sem texto do corpus.
+    """
+    avisos.append(texto)
+    for linha in manifesto.formatar_avisos([texto]):
+        print(linha)
+
+
 def _load(prepared: Path):
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
@@ -281,19 +309,28 @@ def _segment(ucis, processor, info):
 
 def do_wordcloud(prepared, out_dir):
     from wordcloud import WordCloud
-    forms = pd.read_csv(prepared / "forms.csv", sep=";", encoding="utf-8")
-    freq = dict(zip(forms["forme"].astype(str), forms["frequencia"].astype(int)))
+    # como texto: as formas "nan" e "null" não são valor ausente
+    forms = pd.read_csv(prepared / ARQUIVO_DAS_FORMAS, sep=";", dtype=str,
+                        encoding="utf-8", keep_default_na=False)
+    freq = dict(zip(forms["forme"], forms["frequencia"].astype(int)))
     wc = WordCloud(width=1100, height=750, background_color="white",
                    colormap="viridis", random_state=WORDCLOUD_RANDOM_STATE,
                    ).generate_from_frequencies(freq)
+    out_dir.mkdir(parents=True, exist_ok=True)
     wc.to_file(str(out_dir / "wordcloud.png"))
-    print(f"Nuvem de palavras -> {out_dir / 'wordcloud.png'} ({len(freq)} formas)")
+    # o wordcloud desenha no máximo 200 e deixa fora a que não cabe
+    desenhadas = len(wc.layout_)
+    total = f"{len(freq)} formas"
+    if desenhadas < len(freq):
+        total = f"{desenhadas} de {total}"
+    print(f"Nuvem de palavras -> {out_dir / 'wordcloud.png'} ({total})")
 
 
-def do_ngrams(prepared, out_dir, processor, ucis, info, n):
+def do_ngrams(prepared, out_dir, processor, ucis, info, n, avisos):
     uces = _segment(ucis, processor, info)
     counts = extras.ngram_counts(uces, n=n)
-    rows = [{"ngrama": " ".join(g), "frequencia": c} for g, c in counts.most_common(200)]
+    rows = [{"ngrama": " ".join(g), "frequencia": c}
+            for g, c in counts.most_common(LIMITE_DE_NGRAMAS)]
     label = {2: "bigramas", 3: "trigramas"}.get(n, f"{n}-gramas")
     path = out_dir / f"{label}.csv"
     pd.DataFrame(rows, columns=["ngrama", "frequencia"]).to_csv(
@@ -301,6 +338,9 @@ def do_ngrams(prepared, out_dir, processor, ucis, info, n):
     print(f"{label.capitalize()} -> {path}")
     for r in rows[:12]:
         print(f"  {r['frequencia']:4d}  {r['ngrama']}")
+    if len(counts) > len(rows):
+        _avisar(avisos, f"o {path.name} traz {len(rows)} de {len(counts)} "
+                        f"{label} distintos, os mais frequentes.")
 
 
 def _nome_da_rede_ngramas(n: int, indice: str) -> str:
@@ -419,13 +459,20 @@ def _desenhar_rede_ngramas(
     plt.close(fig)
 
 
-def do_wordtree(prepared, out_dir, processor, ucis, query, direction, depth):
+def do_wordtree(prepared, out_dir, processor, ucis, query, direction, depth,
+                avisos):
     tree = extras.word_tree(ucis, processor, query, direction=direction, depth=depth)
     lines = extras.render_word_tree(tree)
     path = out_dir / f"wordtree_{query_file_stem(query)}_{direction}.txt"
     path.write_text("\n".join(lines), encoding="utf-8")
     print(f"Árvore de palavras ('{query}', {direction}) -> {path}\n")
     print("\n".join(lines[:25]))
+    if tree.count:
+        _avisar(avisos, f"o {path.name} traz trechos do corpus (até {depth} "
+                        "palavras de contexto). Não o versione nem o "
+                        "compartilhe.")
+    else:
+        _avisar(avisos, aviso_sem_ocorrencia(ucis, processor, query, arvore=True))
 
 
 def _conferir_saidas_da_arvore(out_dir: Path, caminhos: tuple[Path, ...]) -> None:
@@ -448,11 +495,17 @@ def _conferir_saidas_da_arvore(out_dir: Path, caminhos: tuple[Path, ...]) -> Non
                               "renomeie antes de rodar a árvore de palavras")
 
 
-def _avisos_das_arvores(trees: dict[str, extras.WordTreeNode]) -> list[str]:
+def _avisos_das_arvores(
+    trees: dict[str, extras.WordTreeNode], ucis: list[Uci],
+    processor: Preprocessor, query: str,
+) -> list[str]:
     """Avisos da consulta ausente e do lado sem ramo, sem a consulta.
 
     Args:
         trees: saída do ``extras.word_tree_both``.
+        ucis: documentos do corpus.
+        processor: pré-processador com o estado dos lemas.
+        query: consulta como veio da linha de comando.
 
     Returns:
         Um aviso quando a consulta não ocorre no corpus, ou um por lado sem
@@ -461,9 +514,9 @@ def _avisos_das_arvores(trees: dict[str, extras.WordTreeNode]) -> list[str]:
         mesmo.
     """
     if all(tree.count == 0 for tree in trees.values()):
-        return ["a consulta não ocorre no corpus; o TXT traz só as raízes, "
-                "com contagem 0, e o CSV só o cabeçalho. Confira a grafia e "
-                "o lema"]
+        aviso = aviso_sem_ocorrencia(ucis, processor, query, arvore=True)
+        return [f"{aviso} O TXT traz só as raízes, com contagem 0, e o CSV só o "
+                "cabeçalho."]
     return [f"a consulta não tem contexto à {lado} em nenhuma ocorrência (fica "
             f"na borda do documento em todas); o lado {lado} traz só a raiz e "
             "nenhuma linha no CSV"
@@ -490,7 +543,9 @@ def _texto_das_arestas(
     return destino.getvalue()
 
 
-def do_wordtree_both(prepared: Path, out_dir: Path, query: str, depth: int) -> None:
+def do_wordtree_both(
+    prepared: Path, out_dir: Path, query: str, depth: int, avisos: list[str],
+) -> None:
     """Grava a árvore da esquerda e a da direita da mesma consulta.
 
     Confere a consulta e os caminhos, lê o corpus e monta as duas árvores
@@ -504,13 +559,12 @@ def do_wordtree_both(prepared: Path, out_dir: Path, query: str, depth: int) -> N
         out_dir: pasta ``extras``.
         query: palavra-chave ou expressão, como na árvore de um lado.
         depth: quantos tokens cada árvore desce a partir da consulta.
+        avisos: recebe os avisos mostrados, para o manifesto.
 
     Raises:
-        ConfigError: sem ``--query`` ou com a pasta ``extras`` ou uma saída
+        ConfigError: com a pasta ``extras`` ou uma saída
             ocupada por outro tipo de arquivo.
     """
-    if not query:
-        raise ConfigError("informe --query para a árvore de palavras")
     nome = f"wordtree_{query_file_stem(query)}_{extras.WORD_TREE_BOTH}"
     txt, csv_ = out_dir / f"{nome}.txt", out_dir / f"{nome}.csv"
     _conferir_saidas_da_arvore(out_dir, (txt, csv_))
@@ -530,17 +584,18 @@ def do_wordtree_both(prepared: Path, out_dir: Path, query: str, depth: int) -> N
         print(f"  {lado}: {ramos[lado]} ramos")
     print(f"  -> {txt}")
     print(f"  -> {csv_}")
-    print(f">>> AVISO: o {txt.name} e o {csv_.name} trazem trechos do corpus "
-          f"(até {depth} palavras de cada lado da consulta). Não os versione "
-          "nem os compartilhe.")
-    for aviso in _avisos_das_arvores(trees):
-        print(f">>> AVISO: {aviso}")
+    _avisar(avisos, f"o {txt.name} e o {csv_.name} trazem trechos do corpus "
+                    f"(até {depth} palavras de cada lado da consulta). Não os "
+                    "versione nem os compartilhe.")
+    for aviso in _avisos_das_arvores(trees, ucis, processor, query):
+        _avisar(avisos, aviso)
 
 
 def do_heatmap(prepared, out_dir, top):
     chd = prepared / "chd" / "chd_classes.csv"
     if not chd.exists():
-        print("Heatmap requer a Parte 2 (run_chd.py)."); return
+        raise ChdError(f"o heatmap requer a Parte 2 (run_chd.py): falta {chd}")
+    exigir_chd_atual(prepared)
     frame = pd.read_csv(prepared / "dtm.csv", sep=";", dtype=str, encoding="utf-8")
     forms = list(frame.columns[1:])
     dtm = frame.iloc[:, 1:].to_numpy(dtype=float)
@@ -556,25 +611,46 @@ def do_heatmap(prepared, out_dir, top):
     ax.set_yticks(range(len(rows))); ax.set_yticklabels(rows, fontsize=8)
     ax.set_title("Proporção de presença da forma por classe")
     fig.colorbar(im, ax=ax, shrink=0.7)
+    out_dir.mkdir(parents=True, exist_ok=True)
     fig.tight_layout(); fig.savefig(out_dir / "heatmap_forms_classes.png", dpi=130)
     plt.close(fig)
     print(f"Heatmap -> {out_dir / 'heatmap_forms_classes.png'}")
 
 
-def do_yake(prepared, out_dir, processor, ucis, info, n):
+def _tirar_manifestos_do_yake(out_dir: Path, n: int, avisos: list[str]) -> None:
+    """Apaga o manifesto do YAKE de outro ``--n``, que ficou sem o CSV dele.
+
+    O CSV tem um nome só, e o do ``--n`` anterior acabou de ser trocado.
+
+    Args:
+        out_dir: pasta ``extras``.
+        n: ``--n`` desta chamada.
+        avisos: recebe um aviso por manifesto apagado.
+    """
+    for caminho in sorted(out_dir.glob("manifesto_extras_yake_n*.json")):
+        outro = MANIFESTO_DO_YAKE.fullmatch(caminho.name)
+        if outro and int(outro[1]) != n:
+            caminho.unlink()
+            _avisar(avisos, f"o {ARQUIVO_DO_YAKE} da rodada com --n {outro[1]} "
+                            f"foi trocado pelo desta, com --n {n}, e o "
+                            f"{caminho.name} daquela rodada foi apagado.")
+
+
+def do_yake(prepared, out_dir, processor, ucis, info, n, avisos):
     text = "\n".join(u.text for u in ucis)
     # mapeia lema -> superfície: toda forma não ativa (suplementar ou stopword,
     # em qualquer flexão presente no corpus) vira stopword do YAKE.
     surface_stops = {tok for tok in set(tokenize(text)) if not processor.is_active(tok)}
-    kws = extras.yake_keyphrases(text, lang=info.get("lang", "pt"), n=n, top=30,
-                                 stopwords=surface_stops)
+    kws = extras.yake_keyphrases(text, lang=info.get("lang", "pt"), n=n,
+                                 top=LIMITE_DO_YAKE, stopwords=surface_stops)
     rows = [{"expressao": k, "score_yake": round(s, 4)} for k, s in kws]
-    path = out_dir / "yake_keyphrases.csv"
+    path = out_dir / ARQUIVO_DO_YAKE
     pd.DataFrame(rows, columns=["expressao", "score_yake"]).to_csv(
         path, sep=";", index=False, encoding="utf-8")
     print(f"YAKE (menor score = mais relevante) -> {path}")
     for r in rows[:15]:
         print(f"  {r['score_yake']:.4f}  {r['expressao']}")
+    _tirar_manifestos_do_yake(out_dir, n, avisos)
 
 
 def _ler_tabela(
@@ -806,8 +882,27 @@ def _arquivo_das_associacoes(foco: str) -> str:
     return f"{PREFIXO_DAS_ASSOCIACOES}_{nome_seguro(foco)}.csv"
 
 
+def _csv_de_outro_foco(caminho: Path, foco: str) -> bool:
+    """Se o CSV de associações já gravado com este nome é de outro foco.
+
+    Args:
+        caminho: CSV que vai ser gravado.
+        foco: foco desta chamada, como na matriz.
+
+    Returns:
+        True quando a coluna ``foco`` do CSV existente traz outro termo. CSV
+        ausente, ilegível ou só com o cabeçalho dá False.
+    """
+    try:
+        linhas = _ler_tabela(caminho, ("foco",))
+    except (OSError, ValueError, csv.Error, CorpusImportError):
+        return False
+    return any(_nfc(linha["foco"] or "") != _nfc(foco) for linha in linhas)
+
+
 def do_associacoes(
     prepared: Path, out_dir: Path, query: str, top: int, min_freq: int,
+    avisos_da_etapa: list[str],
 ) -> list[str]:
     """Grava as associações por G2 de cada foco (RN-28).
 
@@ -822,6 +917,7 @@ def do_associacoes(
         query: o ``--query``, de 1 a 6 termos separados por vírgula.
         top: K, colocados por foco.
         min_freq: mínimo de UCEs com o colocado.
+        avisos_da_etapa: recebe o aviso do CSV de outro foco que foi trocado.
 
     Returns:
         A variante do manifesto de cada foco, igual ao nome do CSV sem a
@@ -848,7 +944,9 @@ def do_associacoes(
     repetidos = sorted({nome for nome in nomes if nomes.count(nome) > 1})
     if repetidos:
         raise ConfigError(f"focos diferentes dão o mesmo arquivo "
-                          f"{', '.join(repetidos)}; rode um de cada vez")
+                          f"{', '.join(repetidos)}. Rode um de cada vez e "
+                          "copie o CSV do primeiro para outra pasta antes de "
+                          "rodar o segundo, que grava no mesmo nome")
     selecionadas = [
         associacoes.selecionar_associacoes(
             associacoes.associar_foco(matriz, formas, foco), top, min_freq)
@@ -857,6 +955,9 @@ def do_associacoes(
     out_dir.mkdir(parents=True, exist_ok=True)
     for foco, nome, lista in zip(focos, nomes, selecionadas):
         caminho = out_dir / nome
+        if _csv_de_outro_foco(caminho, foco):
+            _avisar(avisos_da_etapa, f"o {nome} era de outro foco com o mesmo "
+                                     "nome de arquivo e foi trocado por este.")
         caminho.write_text(
             "\n".join(associacoes.linhas_do_csv(lista)) + "\n",
             encoding="utf-8", newline="\n")
@@ -992,6 +1093,7 @@ def _ler_insumos_do_resumo(
     Raises:
         ChdError: sem o ``chd/chd_classes.csv`` ou o
             ``chd/characteristic_terms.csv``.
+        PastaPreparadaError: a CHD é de outra preparação.
         CorpusImportError: sem o ``uce_texts.csv``, com coluna faltando, com
             célula não numérica onde se espera número ou com UCE de classe
             sem texto. A mensagem dá só a contagem, a coluna ou o arquivo.
@@ -1004,6 +1106,7 @@ def _ler_insumos_do_resumo(
     textos = prepared / ARQUIVO_DOS_TEXTOS
     if not textos.is_file():
         raise CorpusImportError(f"o resumo requer a preparação: falta {textos}")
+    exigir_chd_atual(prepared)
     caminho_classes = chd / ARQUIVO_DAS_CLASSES
     classes = {
         linha["uce_id"]: int(_numero(linha, COLUNA_DA_CLASSE, caminho_classes))
@@ -1277,7 +1380,7 @@ def _ler_uces_e_formas_da_matriz(prepared: Path) -> tuple[list[str], list[str]]:
 
 def _partes_por_classe(
     prepared: Path, classe: int, uces: list[str],
-) -> tuple[set[str], set[str], list[str]]:
+) -> tuple[set[str], set[str]]:
     """Alvo (UCEs da classe) e referência (as outras, classe 0 inclusive).
 
     Args:
@@ -1286,30 +1389,24 @@ def _partes_por_classe(
         uces: UCEs da matriz.
 
     Returns:
-        O alvo, a referência e os avisos, sem o marcador ``>>>``. UCE da
-        matriz sem linha no ``chd_classes.csv`` fica fora das duas partes.
+        O alvo e a referência.
 
     Raises:
         ChdError: sem o ``chd/chd_classes.csv``.
+        PastaPreparadaError: a CHD é de outra preparação.
         CorpusImportError: coluna faltando ou classe não numérica.
     """
     caminho = prepared / "chd" / ARQUIVO_DAS_CLASSES
     if not caminho.is_file():
         raise ChdError(f"o keyness por classe requer a Parte 2 (run_chd.py): "
                        f"falta {caminho}")
+    exigir_chd_atual(prepared)
     classes = {
         linha["uce_id"]: int(_numero(linha, COLUNA_DA_CLASSE, caminho))
         for linha in _ler_tabela(caminho, ("uce_id", COLUNA_DA_CLASSE))
     }
-    alvo = {u for u in uces if classes.get(u) == classe}
-    referencia = {u for u in uces if u in classes and classes[u] != classe}
-    sem_classe = sum(u not in classes for u in uces)
-    avisos = []
-    if sem_classe:
-        avisos.append(f"{sem_classe} UCEs da matriz sem linha no "
-                      f"chd/{ARQUIVO_DAS_CLASSES} ficaram fora do alvo e da "
-                      "referência. A CHD pode ser de outra preparação.")
-    return alvo, referencia, avisos
+    alvo = {u for u in uces if classes[u] == classe}
+    return alvo, set(uces) - alvo
 
 
 def _partes_por_variavel(
@@ -1448,7 +1545,8 @@ def do_keyness(prepared: Path, out_dir: Path, args: argparse.Namespace) -> list[
     keyness.validar_opcoes(args.medida, args.correcao, args.min_freq)
     uces, formas = _ler_uces_e_formas_da_matriz(prepared)
     if args.classe is not None:
-        alvo, referencia, avisos = _partes_por_classe(prepared, args.classe, uces)
+        alvo, referencia = _partes_por_classe(prepared, args.classe, uces)
+        avisos: list[str] = []
     else:
         alvo, referencia, avisos = _partes_por_variavel(
             prepared, args.variavel, args.valor, uces)
@@ -1691,6 +1789,71 @@ def _ler_insumos_do_mapa(
     return phi, theta, tokens, str(comparacao["level"])
 
 
+def _exigir_lda_atual(prepared: Path, nivel: str) -> None:
+    """Para o mapa quando a LDA da pasta não é da preparação atual.
+
+    Compara a matriz que a LDA recebeu (``lda/_counts.csv``) com a da
+    preparação (``dtm.csv``): as formas, os documentos com alguma forma e a
+    presença de cada forma em cada documento. No nível do documento, as UCEs
+    do ``dtm.csv`` são somadas pelo ``uci_id`` do ``uce_meta.csv``.
+
+    Args:
+        prepared: pasta preparada, com a LDA já conferida por
+            ``_ler_insumos_do_mapa``.
+        nivel: nível da LDA, ``uce`` ou ``uci``.
+
+    Raises:
+        CorpusImportError: sem o ``dtm.csv`` ou o ``uce_meta.csv``.
+        MatrixError: a LDA é de outra preparação. A mensagem não traz forma
+            nem documento.
+    """
+    dtm = _presencas(prepared / ARQUIVO_DA_MATRIZ)
+    if nivel != NIVEL_DAS_FRASES:
+        meta = prepared / ARQUIVO_DO_META
+        if not meta.is_file():
+            raise CorpusImportError(f"o mapa requer a preparação: falta {meta}")
+        documento = {linha["uce_id"]: linha["uci_id"]
+                     for linha in _ler_tabela(meta, ("uce_id", "uci_id"))}
+        dtm = dtm.groupby(lambda uce: documento.get(uce, "")).any()
+    lda = _presencas(prepared / PASTA_DA_LDA / ARQUIVO_DAS_CONTAGENS_DA_LDA)
+    dtm, lda = dtm[dtm.any(axis=1)], lda[lda.any(axis=1)]
+    if set(lda.columns) != set(dtm.columns):
+        motivo = "as formas não são as da matriz"
+    elif set(lda.index) != set(dtm.index):
+        motivo = "os documentos não são os da matriz"
+    elif not lda.equals(dtm.loc[lda.index, lda.columns]):
+        motivo = "os documentos não têm as formas que têm na matriz"
+    else:
+        return
+    raise MatrixError(f"a LDA é de outra preparação ({motivo}). Rode de novo o "
+                      "run_lda.py e depois o mapa")
+
+
+def _presencas(caminho: Path) -> pd.DataFrame:
+    """Presença de cada forma (coluna, em NFC) em cada linha de uma matriz.
+
+    Args:
+        caminho: CSV com o identificador na primeira coluna.
+
+    Returns:
+        True onde a célula é diferente de "0".
+
+    Raises:
+        CorpusImportError: arquivo ausente, vazio ou ilegível.
+    """
+    if not caminho.is_file():
+        raise CorpusImportError(f"o mapa requer a preparação: falta {caminho}")
+    try:
+        quadro = pd.read_csv(caminho, sep=";", dtype=str, encoding="utf-8",
+                             header=None, keep_default_na=False)
+    except ValueError as erro:
+        raise CorpusImportError(
+            f"{caminho} está vazio ou não é um CSV legível") from erro
+    return pd.DataFrame(quadro.iloc[1:, 1:].to_numpy() != "0",
+                        index=list(quadro.iloc[1:, 0]),
+                        columns=[_nfc(forma) for forma in quadro.iloc[0, 1:]])
+
+
 def _uces_por_topico(
     prepared: Path, theta: lda_mapa.Theta,
 ) -> dict[int, list[tuple[str, str]]]:
@@ -1819,10 +1982,11 @@ def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> bool:
 
     Raises:
         CorpusImportError: LDA ausente ou ilegível, ou preparação incompleta.
-        MatrixError: LDA degenerada ou de outra rodada.
+        MatrixError: LDA degenerada, de outra rodada ou de outra preparação.
         ConfigError: o caminho do arquivo de frases é uma pasta.
     """
     phi, theta, tokens, nivel = _ler_insumos_do_mapa(prepared)
+    _exigir_lda_atual(prepared, nivel)
     frases = out_dir / ARQUIVO_DAS_FRASES_DO_MAPA
     if frases.exists() and not frases.is_file():
         raise ConfigError(
@@ -2141,6 +2305,7 @@ def do_nuvem_classes(
             0, com classe do perfil fora da CHD, sem nenhuma forma que entre,
             com forma repetida, com tamanho inválido ou sem espaço para
             desenhar uma nuvem.
+        PastaPreparadaError: a CHD é de outra preparação.
         CorpusImportError: coluna faltando ou célula não numérica no perfil.
     """
     nuvem_classes.validar_opcoes(top, tamanho)
@@ -2149,6 +2314,7 @@ def do_nuvem_classes(
         if not (chd / nome).is_file():
             raise ChdError(f"a nuvem por classe requer a Parte 2 (run_chd.py): "
                            f"falta {chd / nome}")
+    exigir_chd_atual(prepared)
     nuvens = nuvem_classes.montar_nuvens(
         _ler_perfis_da_chd(chd / ARQUIVO_DOS_TERMOS), top, tamanho,
         classes=_ler_classes_da_chd(chd / ARQUIVO_DAS_CLASSES))
@@ -2286,15 +2452,21 @@ def main() -> int:
                    default=nuvem_classes.TAMANHO_PADRAO,
                    help="tamanho da forma na nuvem de cada classe: qui2 do "
                         "perfil ou frequencia na classe (nuvem_classes)")
-    args = _resolver_padroes(p.parse_args())
+    args = p.parse_args()
+    avisos: list[str] = []
+    if args.what == "yake" and args.top is not None:
+        _avisar(avisos, "o --top não tem efeito no YAKE, que grava as "
+                        f"{LIMITE_DO_YAKE} expressões de menor score.")
+    args = _resolver_padroes(args)
 
     try:
-        codigo, variantes, le_dicionario = _executar(args)
+        codigo, variantes, le_dicionario, novos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
-        codigo = _registrar_manifestos(args, variantes, le_dicionario)
+        codigo = _registrar_manifestos(args, variantes, le_dicionario,
+                                       [*avisos, *novos])
     return codigo
 
 
@@ -2335,6 +2507,7 @@ def _resolver_padroes(args: argparse.Namespace) -> argparse.Namespace:
 
 def _registrar_manifestos(
     args: argparse.Namespace, variantes: list[str], le_dicionario: bool,
+    avisos: list[str],
 ) -> int:
     """Grava um manifesto por variante e mostra os avisos uma vez só.
 
@@ -2342,6 +2515,7 @@ def _registrar_manifestos(
         args: argumentos da linha de comando, já com os padrões.
         variantes: nome de cada manifesto. As associações gravam um por foco.
         le_dicionario: se o subcomando carregou o dicionário.
+        avisos: avisos que a análise já mostrou, gravados em cada manifesto.
 
     Returns:
         0, ou o código da primeira falha ao gravar um manifesto.
@@ -2355,6 +2529,7 @@ def _registrar_manifestos(
             variante=variante,
             le_dicionario=le_dicionario,
             arquivos=arquivos,
+            avisos_da_etapa=avisos,
         )
         codigo = codigo or codigo_desta
         for linha in linhas:
@@ -2381,33 +2556,46 @@ def _parametros_do_manifesto(args: argparse.Namespace) -> dict[str, object]:
             if chave not in proprias or chave in desta}
 
 
-def _executar(args: argparse.Namespace) -> tuple[int, list[str], bool]:
+def _executar(
+    args: argparse.Namespace,
+) -> tuple[int, list[str], bool, list[str]]:
     """Roda a análise complementar pedida.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa, a variante de cada manifesto a gravar e
-        se o dicionário foi carregado. O mapa entre tópicos só o carrega no
+        O código de saída da etapa, a variante de cada manifesto a gravar, se
+        o dicionário foi carregado e os avisos já mostrados que vão para o
+        manifesto. O mapa entre tópicos só o carrega no
         nível da UCE (frases), e os outros subcomandos seguem
         ``LEEM_O_DICIONARIO``.
+
+    Raises:
+        PastaPreparadaError: pasta inexistente, sem ``prepared.json`` ou, na
+            nuvem de palavras, sem ``forms.csv``. Nada é criado.
     """
+    prepared = Path(args.prepared)
+    ler_pasta_preparada(prepared, exigidos=(
+        (ARQUIVO_DAS_FORMAS,) if args.what == "wordcloud" else ()))
     if args.what == "mapa_topicos":
         # lê a LDA antes do dicionário e calcula antes de criar a pasta
-        prepared = Path(args.prepared)
         le_dicionario = do_mapa_topicos(prepared, prepared / "extras",
                                         args.frases)
-        return 0, [_variante(args)], le_dicionario
-    codigo, variantes = _executar_os_outros(args)
-    return codigo, variantes, args.what in LEEM_O_DICIONARIO
+        return 0, [_variante(args)], le_dicionario, []
+    avisos: list[str] = []
+    codigo, variantes = _executar_os_outros(args, avisos)
+    return codigo, variantes, args.what in LEEM_O_DICIONARIO, avisos
 
 
-def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
+def _executar_os_outros(
+    args: argparse.Namespace, avisos: list[str],
+) -> tuple[int, list[str]]:
     """Roda a análise complementar pedida, exceto o mapa entre tópicos.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
+        avisos: recebe os avisos mostrados, para o manifesto.
 
     Returns:
         O código de saída da etapa e a variante de cada manifesto a gravar.
@@ -2417,6 +2605,9 @@ def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
     if args.what == "ngram_net":
         # erro de uso para antes de ler o dicionário e de gravar
         ngramas_rede.validar_opcoes(args.n, args.indice)
+    if args.what == "wordtree":
+        # a árvore casa pelo lema, como o modo padrão do KWIC
+        validar_consulta(args.query or "", DEFAULT_KWIC_MODE)
     prepared = Path(args.prepared)
     out_dir = prepared / "extras"
     if args.what == "corpus_colorido":
@@ -2426,7 +2617,7 @@ def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
     if args.what == "associacoes":
         # calcula tudo antes de criar a pasta: com erro, nada é gravado
         return 0, do_associacoes(prepared, out_dir, args.query, args.top,
-                                 args.min_freq)
+                                 args.min_freq, avisos)
     if args.what == "resumo":
         # lê a CHD antes do dicionário e calcula antes de criar a pasta
         do_resumo(prepared, out_dir, args.frases)
@@ -2454,34 +2645,32 @@ def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
     if args.what == "wordtree" and args.direction == extras.WORD_TREE_BOTH:
         # confere a consulta, lê o corpus e monta as duas árvores antes de
         # criar a pasta: com erro, nada é gravado
-        do_wordtree_both(prepared, out_dir, args.query, args.depth)
+        do_wordtree_both(prepared, out_dir, args.query, args.depth, avisos)
         return 0, [_variante(args)]
     if args.what == "expressoes":
         # relê o corpus e calcula antes de criar a pasta
         info, processor, ucis = _load(prepared)
         do_expressoes(out_dir, processor, ucis, info, args.top, args.min_freq)
         return 0, [_variante(args)]
-    out_dir.mkdir(parents=True, exist_ok=True)
-
     if args.what == "wordcloud":
         do_wordcloud(prepared, out_dir)
-    elif args.what == "heatmap":
+        return 0, [_variante(args)]
+    if args.what == "heatmap":
         do_heatmap(prepared, out_dir, args.top)
-    else:
-        info, processor, ucis = _load(prepared)
-        if args.what == "ngrams":
-            do_ngrams(prepared, out_dir, processor, ucis, info, args.n)
-        elif args.what == "wordtree":
-            if not args.query:
-                print("Informe --query para a árvore de palavras.")
-                return 2, []
-            do_wordtree(prepared, out_dir, processor, ucis, args.query,
-                        args.direction, args.depth)
-        elif args.what == "yake":
-            do_yake(prepared, out_dir, processor, ucis, info, args.n)
-        elif args.what == "ngram_net":
-            do_ngram_net(prepared, out_dir, processor, ucis, info, args.n,
-                         args.indice, args.top, args.min_freq)
+        return 0, [_variante(args)]
+    info, processor, ucis = _load(prepared)
+    # só depois de ler o dicionário e o corpus: erro neles não deixa pasta
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if args.what == "ngrams":
+        do_ngrams(prepared, out_dir, processor, ucis, info, args.n, avisos)
+    elif args.what == "wordtree":
+        do_wordtree(prepared, out_dir, processor, ucis, args.query,
+                    args.direction, args.depth, avisos)
+    elif args.what == "yake":
+        do_yake(prepared, out_dir, processor, ucis, info, args.n, avisos)
+    elif args.what == "ngram_net":
+        do_ngram_net(prepared, out_dir, processor, ucis, info, args.n,
+                     args.indice, args.top, args.min_freq)
     return 0, [_variante(args)]
 
 

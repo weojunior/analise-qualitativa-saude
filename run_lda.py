@@ -41,15 +41,52 @@ from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.argtypes import non_negative_int, positive_int  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
+from labiialex_pipeline.saida_r import r_gravou_dados  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 #: Arquivo da pasta preparada com as formas ativas, colunas da matriz da LDA.
 NOME_FORMS = "forms.csv"
 #: Aviso quando o R falha ou não grava a saída: a etapa segue só com o Python.
 MSG_R_SEM_SAIDA = (
-    ">>> AVISO: o R não gravou {saida} ou terminou com erro (código {codigo}). A "
+    "o R não gravou {saida} ou terminou com erro (código {codigo}). A "
     "comparação com o R fica de fora desta rodada."
 )
+#: O mesmo na escolha do K, que é só do R (pacote ldatuning).
+MSG_KTUNING_SEM_SAIDA = (
+    "o R não gravou {saida} ou terminou com erro (código {codigo}). A escolha do "
+    "K fica de fora desta rodada. Ela usa o pacote ldatuning do R."
+)
+#: Aviso do --n-terms que cobre o vocabulário inteiro.
+MSG_TERMOS_DEMAIS = (
+    "--n-terms {n_terms} cobre as {formas} formas da matriz. Todo tópico lista as "
+    "mesmas formas, e a sobreposição de palavras (Python x R e entre sementes) "
+    "vale 1 por construção."
+)
+#: Aviso do K que não deixa documentos bastantes por tópico.
+MSG_K_DEMAIS = (
+    "--k {k} para {documentos} documentos. Com K maior ou igual ao número de "
+    "documentos, os tópicos não resumem o corpus. Use um K menor."
+)
+#: Aviso do K sugerido na borda da faixa testada.
+MSG_K_NA_BORDA = (
+    "o K sugerido ({k}) é o {ponta} da faixa testada ({k_min} a {k_max}). O melhor "
+    "valor pode estar fora dela. Repita só a LDA, com a faixa maior (PASTA é a "
+    "pasta preparada): {comando}"
+)
+#: O mesmo quando a faixa já chega ao número de documentos menos 1.
+MSG_K_SEM_FAIXA_MAIOR = (
+    "o K sugerido ({k}) é o maior da faixa testada ({k_min} a {k_max}), e o corpus "
+    "não comporta mais tópicos, porque o K precisa ser menor que o número de "
+    "documentos ({documentos})."
+)
+#: Menor K que a LDA do R aceita. Abaixo dele não há faixa a testar.
+K_MINIMO_DO_R = 2
+#: Menor --k e --n-terms: abaixo de 2 o R não ajusta a LDA nem lista os termos.
+MINIMO_DE_K_E_TERMOS = 2
+#: Quanto o --k-max cresce no comando sugerido pelo aviso da borda.
+FATOR_DO_K_MAX = 2
+#: Comparação com o R, gravada no fim. A de uma rodada anterior sai antes.
+NOME_COMPARACAO = "lda_comparison.json"
 #: phi completo do sklearn (tópico x forma, linhas somando 1), para o mapa.
 NOME_PHI = "lda_phi.csv"
 #: theta completo do sklearn (documento x tópico), para o mapa.
@@ -135,20 +172,97 @@ def _gravar_longo(
         escritor.writerows(linhas)
 
 
-def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:
+def _avisar(avisos: list[str], aviso: str) -> None:
+    """Escreve o aviso no console e o guarda para o manifesto da etapa.
+
+    Args:
+        avisos: avisos da etapa, que recebe mais um.
+        aviso: frase sem o marcador.
+    """
+    print(f">>> AVISO: {aviso}")
+    avisos.append(aviso)
+
+
+def _dois_ou_mais(texto: str) -> int:
+    """Converte o valor do ``--k`` ou do ``--n-terms``, que começam em 2.
+
+    Args:
+        texto: valor da opção, como veio da linha de comando.
+
+    Returns:
+        O inteiro.
+
+    Raises:
+        argparse.ArgumentTypeError: se não é inteiro ou é menor que
+            ``MINIMO_DE_K_E_TERMOS``.
+    """
+    valor = positive_int(texto)
+    if valor < MINIMO_DE_K_E_TERMOS:
+        raise argparse.ArgumentTypeError(
+            f"deve ser um inteiro maior ou igual a {MINIMO_DE_K_E_TERMOS}: "
+            f"{texto!r}")
+    return valor
+
+
+def aviso_de_borda(
+    sugerido: int, k_min: int, k_max: int, documentos: int,
+    args: argparse.Namespace,
+) -> str | None:
+    """Diz se o K sugerido está na borda da faixa testada.
+
+    Args:
+        sugerido: K de maior suporte médio.
+        k_min: menor K testado.
+        k_max: maior K testado.
+        documentos: número de documentos da matriz. O ``--k-max`` do comando
+            não passa dele menos 1.
+        args: argumentos da rodada, para o comando que alarga a faixa.
+
+    Returns:
+        O aviso, com o comando inteiro ou, se a faixa já chegou ao limite dos
+        documentos, sem comando. None quando o K está no meio da faixa ou é o
+        menor que o R aceita (``K_MINIMO_DO_R``).
+    """
+    limite = documentos - 1
+    novo_min, novo_max = k_min, min(k_max, limite)
+    if sugerido == k_max >= limite:
+        return MSG_K_SEM_FAIXA_MAIOR.format(
+            k=sugerido, k_min=k_min, k_max=k_max, documentos=documentos)
+    if sugerido == k_max:
+        ponta, novo_max = "maior", min(FATOR_DO_K_MAX * k_max, limite)
+    elif sugerido == k_min > K_MINIMO_DO_R:
+        ponta, novo_min = "menor", K_MINIMO_DO_R
+    else:
+        return None
+    # o run_all.py não tem a faixa do K, e o caminho da pasta não vai ao aviso
+    estabilidade = "--stability " if args.stability else ""
+    comando = (
+        f"run_lda.py --prepared PASTA --k {args.k} --level {args.level} "
+        f"--n-terms {args.n_terms} --seed {args.seed} {estabilidade}--ktuning "
+        f"--k-min {novo_min} --k-max {novo_max}")
+    return MSG_K_NA_BORDA.format(
+        k=sugerido, ponta=ponta, k_min=k_min, k_max=k_max, comando=comando)
+
+
+def _r_gravou(
+    proc: subprocess.CompletedProcess[str], saida: Path, avisos: list[str],
+    mensagem: str = MSG_R_SEM_SAIDA,
+) -> bool:
     """Indica se o R terminou com código 0 e gravou a saída esperada.
 
     Args:
         proc: processo do Rscript.
         saida: arquivo que o script R deveria gravar.
+        avisos: avisos da etapa, que recebe o da falha.
+        mensagem: aviso da falha, com ``{saida}`` e ``{codigo}``.
 
     Returns:
-        Verdadeiro só com código 0 e o arquivo presente. Nos demais casos
+        Verdadeiro só com código 0 e o arquivo com dados. Nos demais casos
         imprime o aviso, e a etapa segue só com o Python.
     """
-    if proc.returncode == 0 and saida.is_file():
+    if r_gravou_dados(proc, saida):
         return True
-    print(MSG_R_SEM_SAIDA.format(codigo=proc.returncode, saida=saida.name))
+    _avisar(avisos, mensagem.format(codigo=proc.returncode, saida=saida.name))
     return False
 
 
@@ -162,9 +276,9 @@ def main() -> int:
     """
     parser = argparse.ArgumentParser(description="LDA (Python x R topicmodels)")
     parser.add_argument("--prepared", required=True)
-    parser.add_argument("--k", type=positive_int, default=3, help="número de tópicos")
+    parser.add_argument("--k", type=_dois_ou_mais, default=3, help="número de tópicos")
     parser.add_argument("--level", choices=["uci", "uce"], default="uci")
-    parser.add_argument("--n-terms", type=positive_int, default=10)
+    parser.add_argument("--n-terms", type=_dois_ou_mais, default=10)
     parser.add_argument("--seed", type=non_negative_int, default=0)
     parser.add_argument("--stability", action="store_true",
                         help="mede estabilidade dos tópicos entre várias sementes")
@@ -175,27 +289,28 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        codigo = _executar(args)
+        codigo, avisos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
-            "lda", args, Path(args.prepared),
+            "lda", args, Path(args.prepared), avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Roda a LDA.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos que vão ao manifesto, já
+        escritos no console. O manifesto só é gravado com código 0.
 
     Raises:
         PastaPreparadaError: pasta inexistente, sem ``prepared.json`` ou sem
@@ -206,8 +321,11 @@ def _executar(args: argparse.Namespace) -> int:
     prepared = Path(args.prepared)
     info = ler_pasta_preparada(prepared, exigidos=(NOME_FORMS,))
 
-    forms = pd.read_csv(prepared / NOME_FORMS, sep=";", encoding="utf-8")[
-        "forme"].astype(str).tolist()
+    avisos: list[str] = []
+
+    # a forma é texto: "nan" e "null" não são valor ausente
+    forms = pd.read_csv(prepared / NOME_FORMS, sep=";", encoding="utf-8",
+                        dtype=str, keep_default_na=False)["forme"].tolist()
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
     ucis = import_prepared(info)
@@ -225,6 +343,11 @@ def _executar(args: argparse.Namespace) -> int:
     keep_doc = counts.sum(axis=1) > 0
     counts, doc_ids = counts[keep_doc], [d for d, k in zip(doc_ids, keep_doc) if k]
     print(f"LDA: {counts.shape[0]} documentos ({args.level}) x {counts.shape[1]} formas, k={args.k}.")
+    if args.n_terms >= len(forms):
+        _avisar(avisos, MSG_TERMOS_DEMAIS.format(
+            n_terms=args.n_terms, formas=len(forms)))
+    if args.k >= counts.shape[0]:
+        _avisar(avisos, MSG_K_DEMAIS.format(k=args.k, documentos=counts.shape[0]))
 
     # ----- Python: sklearn -----
     from sklearn.decomposition import LatentDirichletAllocation
@@ -242,6 +365,8 @@ def _executar(args: argparse.Namespace) -> int:
         for rank, i in enumerate(top_idx, 1):
             rows.append({"topico": t + 1, "rank": rank, "forma": forms[i],
                          "peso": round(float(topic_term[t][i]), 3)})
+    # a comparação antiga não fica ao lado dos tópicos novos, se a etapa quebrar
+    (out_dir / NOME_COMPARACAO).unlink(missing_ok=True)
     pd.DataFrame(rows).to_csv(out_dir / "lda_topics_py.csv", sep=";", index=False, encoding="utf-8")
     dominant = doc_topic.argmax(axis=1) + 1
     pd.DataFrame({"doc_id": doc_ids, "topico_dominante": dominant}).to_csv(
@@ -259,7 +384,7 @@ def _executar(args: argparse.Namespace) -> int:
     proc = run_rscript(R_DIR / "lda_reference.R", counts_path, str(args.k),
                        r_out, str(args.seed + 1), str(args.n_terms))
     print(proc.stdout.strip() or proc.stderr.strip()[:300])
-    r_ok = _r_gravou(proc, r_out)
+    r_ok = _r_gravou(proc, r_out, avisos)
 
     comparison: dict = {"k": args.k, "level": args.level, "n_docs": int(counts.shape[0])}
     print("\nTópicos (Python / sklearn):")
@@ -267,8 +392,9 @@ def _executar(args: argparse.Namespace) -> int:
         print(f"  Tópico {t+1}: {', '.join(py_topics[t])}")
 
     if r_ok:
-        r_df = pd.read_csv(r_out, sep=";")
-        r_topics = {t: r_df[r_df["topico"] == t]["forma"].astype(str).tolist()
+        r_df = pd.read_csv(r_out, sep=";", dtype={"forma": str},
+                           keep_default_na=False)
+        r_topics = {t: r_df[r_df["topico"] == t]["forma"].tolist()
                     for t in sorted(r_df["topico"].unique())}
         print("\nTópicos (R / topicmodels):")
         for t, words in r_topics.items():
@@ -307,7 +433,7 @@ def _executar(args: argparse.Namespace) -> int:
         kp = run_rscript(R_DIR / "lda_ktuning.R", counts_path, str(args.k_min),
                          str(args.k_max), kt_out, str(args.seed + 1), "Gibbs")
         print(kp.stdout.strip() or kp.stderr.strip()[:300])
-        if _r_gravou(kp, kt_out):
+        if _r_gravou(kp, kt_out, avisos, MSG_KTUNING_SEM_SAIDA):
             kt = pd.read_csv(kt_out, sep=";").sort_values("topics")
             maximize = ["Griffiths2004", "Deveaud2014"]   # maior = melhor
             minimize = ["CaoJuan2009", "Arun2010"]        # menor = melhor
@@ -329,6 +455,11 @@ def _executar(args: argparse.Namespace) -> int:
                                      "k_sugerido_combinado": best_k}
             print("  k ótimo por métrica:", per_metric)
             print(f"  >>> k sugerido (suporte combinado das 4 métricas): {best_k}")
+            borda = aviso_de_borda(
+                best_k, int(norm["k"].min()), int(norm["k"].max()),
+                counts.shape[0], args)
+            if borda is not None:
+                _avisar(avisos, borda)
             import matplotlib
             matplotlib.use("Agg")
             import matplotlib.pyplot as plt
@@ -343,10 +474,10 @@ def _executar(args: argparse.Namespace) -> int:
             ax.legend(fontsize=8); fig.tight_layout()
             fig.savefig(kt_png, dpi=130); plt.close(fig)
 
-    (out_dir / "lda_comparison.json").write_text(
+    (out_dir / NOME_COMPARACAO).write_text(
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nResultados em {out_dir}/")
-    return 0
+    return 0, avisos
 
 
 if __name__ == "__main__":

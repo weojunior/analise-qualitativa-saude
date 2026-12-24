@@ -4,10 +4,10 @@ Preparar de novo na mesma pasta deixa nela os arquivos das etapas antigas. Este
 módulo diz, para cada etapa e variante com arquivo na pasta, se ela é da
 preparação atual. O critério é a data dos manifestos:
 
-* a etapa não pode ser anterior ao ``manifesto_prepare.json``;
-* a etapa que parte de outra (a AFC parte da CHD) não pode ser anterior a ela,
-  e só vale se a outra valer;
-* datas iguais valem, porque o manifesto guarda até os segundos.
+* A etapa não pode ser anterior ao ``manifesto_prepare.json``.
+* A etapa que parte de outra (a AFC parte da CHD) não pode ser anterior a ela,
+  e só vale se a outra valer. O explorador parte de até três.
+* Datas iguais valem, porque o manifesto guarda até os segundos.
 
 O módulo só lê a pasta e devolve dados. O texto para o leitor sai de
 ``descrever``, em texto puro, sem HTML.
@@ -22,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .arquivos_de_variavel import e_de_variavel_ausente
 from .manifesto import (
     ETAPA_PREPARACAO,
     NOME_MANIFESTO_PREPARACAO,
@@ -49,8 +50,19 @@ MOTIVO_SEM_MANIFESTO_DA_PREPARACAO = "sem_manifesto_da_preparacao"
 
 #: Etapas com um manifesto por chamada (termo do KWIC, subcomando do extras).
 ETAPAS_COM_VARIANTE = frozenset({"extras", "kwic"})
-#: Etapa de que cada etapa depende.
-DEPENDENCIA_DA_ETAPA: dict[str, str] = {"afc_spec": "chd"}
+#: Etapas de que cada etapa depende, sempre. As do explorador e a dos
+#: embeddings variam com a pasta (``_dependencias``).
+DEPENDENCIAS_DA_ETAPA: dict[str, tuple[str, ...]] = {"afc_spec": ("chd",)}
+#: Etapas que o explorador mostra e o painel de cada uma nos dados do HTML. O
+#: painel omitido sai como null.
+PAINEL_DO_EXPLORADOR = {"simi": "similitude", "chd": "chd", "lda": "lda"}
+NOME_HTML_DO_EXPLORADOR = "explorador.html"
+#: Único arquivo da raiz da pasta que não é da preparação nem da rodada.
+NOME_RELATORIO = "report.html"
+PAINEL_OMITIDO = '"{painel}":null'
+#: Resultado dos embeddings e a chave preenchida quando a CHD foi usada.
+NOME_RESULTADO_DOS_EMBEDDINGS = "topicos_embeddings.json"
+CHAVE_DO_RAND_DA_CHD = "rand_ajustado_chd"
 #: Etapa de que cada variante do ``run_extras.py`` depende. O keyness depende
 #: da CHD só quando o alvo é uma classe (``PARAMETRO_DA_CLASSE``).
 DEPENDENCIA_DO_EXTRA: dict[str, str] = {
@@ -144,7 +156,8 @@ class SituacaoEtapa:
             ``sem_conferencia``.
         motivo: código do motivo, uma das constantes ``MOTIVO_*``, ou None
             quando a etapa é atual.
-        depende_de: etapa de que esta parte, ou None.
+        depende_de: etapa de que esta parte, ou None. Quando são várias, a que
+            deixou esta fora, ou a primeira se nenhuma deixou.
         data: data do manifesto da etapa, como está nele, ou None sem ela.
     """
 
@@ -247,14 +260,38 @@ def data_do_manifesto(manifesto: dict[str, Any] | None) -> datetime | None:
 
 
 def e_de_preparacao_anterior(caminho: str | Path, pasta: str | Path) -> bool:
+    """Diz se um arquivo que está na pasta é de outra preparação.
+
+    Serve para o arquivo que sobra na pasta de uma etapa atual, como o gráfico
+    de uma variável que saiu do estudo ou o dendrograma do corpus anterior.
+    Basta um dos dois sinais: a variável do arquivo não está no cabeçalho do
+    ``uce_meta.csv``, que vale também na pasta copiada, ou o arquivo é mais
+    antigo que a preparação.
+
+    Args:
+        caminho: arquivo a conferir.
+        pasta: pasta de saída do estudo.
+
+    Returns:
+        True se o arquivo é de outra preparação. False quando não dá para saber
+        e para os arquivos da própria preparação, que ficam na raiz da pasta e
+        são gravados antes do manifesto dela.
+    """
+    caminho = Path(caminho)
+    if caminho.parent == Path(pasta) and caminho.name != NOME_RELATORIO:
+        return False
+    return (e_de_variavel_ausente(caminho, pasta)
+            or e_mais_antigo_que_a_preparacao(caminho, pasta))
+
+
+def e_mais_antigo_que_a_preparacao(caminho: str | Path, pasta: str | Path) -> bool:
     """Diz se um arquivo é de antes da preparação atual, pela data dele.
 
-    Serve para o arquivo sem manifesto próprio que sobra na pasta de uma etapa
-    atual, como o gráfico de uma variável que saiu do estudo. O arquivo só é
-    dado como antigo quando é mais velho que o ``manifesto_prepare.json`` no
-    disco e que a data escrita nele. As duas condições evitam o engano na pasta
-    copiada, em que o disco guarda a hora da cópia, e na extraída de um zip em
-    outro fuso, em que todos os arquivos mudam de hora juntos.
+    O arquivo só é dado como antigo quando é mais velho que o
+    ``manifesto_prepare.json`` no disco e que a data escrita nele. As duas
+    condições evitam o engano na pasta copiada, em que o disco guarda a hora da
+    cópia, e na extraída de um zip em outro fuso, em que todos os arquivos mudam
+    de hora juntos.
 
     Args:
         caminho: arquivo a conferir.
@@ -283,55 +320,88 @@ def _situar(
 ) -> SituacaoEtapa:
     """Situa uma etapa ou variante que tem arquivo ou manifesto na pasta."""
     registrado = ler_json(_caminho_do_manifesto(pasta, etapa, variante))
-    depende_de = _dependencia(etapa, variante, registrado)
+    dependencias = _dependencias(pasta, etapa, variante, registrado, preparacao)
     data = (registrado or {}).get("data")
-    situacao, motivo = _avaliar(pasta, etapa, variante, preparacao, depende_de)
+    situacao, motivo, culpada = _avaliar(
+        pasta, etapa, variante, preparacao, dependencias)
     return SituacaoEtapa(
         etapa=etapa, variante=variante, situacao=situacao, motivo=motivo,
-        depende_de=depende_de, data=data if isinstance(data, str) else None,
+        depende_de=culpada or next(iter(dependencias), None),
+        data=data if isinstance(data, str) else None,
     )
 
 
 def _avaliar(
     pasta: Path, etapa: str, variante: str | None,
-    preparacao: datetime | None, depende_de: str | None,
-) -> tuple[str, str | None]:
-    """Aplica o critério das datas e devolve a situação e o motivo."""
+    preparacao: datetime | None, dependencias: tuple[str, ...],
+) -> tuple[str, str | None, str | None]:
+    """Aplica o critério das datas.
+
+    Returns:
+        A situação, o motivo e a dependência que deixou a etapa fora, se foi
+        uma.
+    """
     if preparacao is None:
-        return SEM_CONFERENCIA, MOTIVO_SEM_MANIFESTO_DA_PREPARACAO
+        return SEM_CONFERENCIA, MOTIVO_SEM_MANIFESTO_DA_PREPARACAO, None
     caminho = _caminho_do_manifesto(pasta, etapa, variante)
     if not caminho.is_file():
-        return INCOMPLETA, MOTIVO_SEM_MANIFESTO
+        return INCOMPLETA, MOTIVO_SEM_MANIFESTO, None
     data = data_do_manifesto(ler_json(caminho))
     if data is None:
-        return INCOMPLETA, MOTIVO_MANIFESTO_ILEGIVEL
+        return INCOMPLETA, MOTIVO_MANIFESTO_ILEGIVEL, None
     if data < preparacao:
-        return DESATUALIZADA, MOTIVO_ANTES_DA_PREPARACAO
-    if depende_de is None:
-        return ATUAL, None
-    situacao, _ = _avaliar(
-        pasta, depende_de, None, preparacao, DEPENDENCIA_DA_ETAPA.get(depende_de))
-    if situacao != ATUAL:
-        return DESATUALIZADA, MOTIVO_DEPENDENCIA_FORA
-    da_dependencia = data_do_manifesto(
-        ler_json(_caminho_do_manifesto(pasta, depende_de, None)))
-    if da_dependencia is not None and data < da_dependencia:
-        return DESATUALIZADA, MOTIVO_ANTES_DA_DEPENDENCIA
-    return ATUAL, None
+        return DESATUALIZADA, MOTIVO_ANTES_DA_PREPARACAO, None
+    for outra in dependencias:
+        if not _e_atual(pasta, outra, preparacao):
+            return DESATUALIZADA, MOTIVO_DEPENDENCIA_FORA, outra
+        da_outra = data_do_manifesto(
+            ler_json(_caminho_do_manifesto(pasta, outra, None)))
+        if da_outra is not None and data < da_outra:
+            return DESATUALIZADA, MOTIVO_ANTES_DA_DEPENDENCIA, outra
+    return ATUAL, None, None
 
 
-def _dependencia(
-    etapa: str, variante: str | None, registrado: dict[str, Any] | None,
-) -> str | None:
-    """Diz de que etapa a etapa ou variante parte, ou None."""
+def _e_atual(pasta: Path, etapa: str, preparacao: datetime | None) -> bool:
+    """Diz se uma etapa de manifesto único é da preparação atual."""
+    situacao, _, _ = _avaliar(
+        pasta, etapa, None, preparacao, DEPENDENCIAS_DA_ETAPA.get(etapa, ()))
+    return situacao == ATUAL
+
+
+def _dependencias(
+    pasta: Path, etapa: str, variante: str | None,
+    registrado: dict[str, Any] | None, preparacao: datetime | None,
+) -> tuple[str, ...]:
+    """Diz de que etapas a etapa ou variante parte.
+
+    O explorador omite o painel da etapa que não é atual. Por isso a etapa
+    omitida no HTML só conta quando é atual, e aí pede um explorador novo.
+    """
+    if etapa == "explorador":
+        try:
+            html = (pasta / PASTA_DA_ETAPA[etapa] / NOME_HTML_DO_EXPLORADOR
+                    ).read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            html = ""
+        return tuple(
+            outra for outra, painel in PAINEL_DO_EXPLORADOR.items()
+            if _variantes(pasta, outra)
+            and (PAINEL_OMITIDO.format(painel=painel) not in html
+                 or _e_atual(pasta, outra, preparacao)))
+    if etapa == "embeddings":
+        resultado = ler_json(
+            pasta / PASTA_DA_ETAPA[etapa] / NOME_RESULTADO_DOS_EMBEDDINGS)
+        usou = (resultado or {}).get(CHAVE_DO_RAND_DA_CHD) is not None
+        return ("chd",) if usou else ()
     if etapa != "extras" or variante is None:
-        return DEPENDENCIA_DA_ETAPA.get(etapa)
+        return DEPENDENCIAS_DA_ETAPA.get(etapa, ())
     if variante.startswith(PREFIXO_DO_KEYNESS):
         parametros = (registrado or {}).get("parametros")
-        por_classe = (isinstance(parametros, dict)
-                      and parametros.get(PARAMETRO_DA_CLASSE) is not None)
-        return "chd" if por_classe else None
-    return DEPENDENCIA_DO_EXTRA.get(variante)
+        if not isinstance(parametros, dict):
+            return ()
+        return ("chd",) if parametros.get(PARAMETRO_DA_CLASSE) is not None else ()
+    dependencia = DEPENDENCIA_DO_EXTRA.get(variante)
+    return () if dependencia is None else (dependencia,)
 
 
 def _caminho_do_manifesto(pasta: Path, etapa: str, variante: str | None) -> Path:
