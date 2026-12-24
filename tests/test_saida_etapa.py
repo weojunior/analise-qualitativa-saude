@@ -1,0 +1,68 @@
+"""Testes do ``labiialex_pipeline.saida_etapa``."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from labiialex_pipeline.errors import SaidaError
+from labiialex_pipeline.saida_etapa import (
+    apagar_saidas_anteriores,
+    aviso_de_apagados,
+)
+
+
+def test_apagar_saidas_anteriores_removes_only_the_exact_names(tmp_path: Path) -> None:
+    # Arrange
+    for nome in ("a.csv", "b.png", "a_2.csv", "nota.txt"):
+        (tmp_path / nome).write_text("x", encoding="utf-8")
+
+    # Act
+    apagados = apagar_saidas_anteriores(tmp_path, ["b.png", "a.csv", "falta.json"])
+
+    # Assert
+    assert apagados == ["b.png", "a.csv"]
+    assert {p.name for p in tmp_path.iterdir()} == {"a_2.csv", "nota.txt"}
+
+
+def test_apagar_saidas_anteriores_accepts_a_folder_that_does_not_exist(
+    tmp_path: Path,
+) -> None:
+    assert apagar_saidas_anteriores(tmp_path / "chd", ["a.csv"]) == []
+    assert not (tmp_path / "chd").exists()
+
+
+def test_apagar_saidas_anteriores_raises_when_a_file_cannot_be_removed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    (tmp_path / "a.csv").write_text("x", encoding="utf-8")
+
+    def falhar(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError("sem permissão")
+
+    monkeypatch.setattr(Path, "unlink", falhar)
+
+    # Act / Assert
+    with pytest.raises(SaidaError, match="a.csv"):
+        apagar_saidas_anteriores(tmp_path, ["a.csv"])
+
+
+@pytest.mark.parametrize(("apagados", "trecho"), [
+    ([], None),
+    (["a"], "1 arquivo de uma rodada anterior foi apagado de chd/"),
+    (["a", "b"], "2 arquivos de uma rodada anterior foram apagados de chd/"),
+])
+def test_aviso_de_apagados_counts_the_files(
+    apagados: list[str], trecho: str | None,
+) -> None:
+    # Act
+    aviso = aviso_de_apagados(Path("x/chd"), apagados)
+
+    # Assert
+    if trecho is None:
+        assert aviso is None
+    else:
+        assert aviso is not None
+        assert aviso.startswith(">>> AVISO: ") and trecho in aviso

@@ -92,7 +92,7 @@ def _write_prepared(
     lines += [";".join([u, *map(str, row)]) for u, row in zip(uce_ids, rows)]
     (prepared / "dtm.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
     chd = prepared / "chd"
-    chd.mkdir()
+    chd.mkdir(exist_ok=True)
     meta = ["uce_id;uci_id;tema;n_tokens;n_active;classe_py;classe_r"]
     meta += [f"{u};{u[:3]};{t};10;5;{c};{c}"
              for u, t, c in zip(uce_ids, temas, classes)]
@@ -996,7 +996,7 @@ def test_main_with_variable_now_skipped_prints_one_warning_per_analysis(
 
     # Assert
     lines = [line for line in capsys.readouterr().out.splitlines()
-             if "rodada anterior" in line]
+             if "foi pulada" in line and line.startswith(">>> AVISO")]
     assert lines == [
         ">>> AVISO: 3 arquivos das especificidades de tema de uma rodada "
         "anterior foram apagados, porque a variável foi pulada nesta rodada.",
@@ -1348,3 +1348,129 @@ def test_specificities_with_separator_and_quotes_in_the_values_match_r(
     r_out = pd.read_csv(tmp_path / "specificities_tema_r.csv", sep=";", dtype=str)
     assert set(r_out["parte"]) == set(troca.values())
     assert cmp["tema"]["pearson_py_vs_r"] == pytest.approx(1.0, abs=1e-3)
+
+
+# ------------------------------------------------ a pasta só tem a rodada atual
+
+
+def _comparison(prepared: Path) -> dict:
+    """Lê o ``afc_spec_comparison.json`` da pasta."""
+    return json.loads((prepared / "afc_spec" / "afc_spec_comparison.json").read_text(
+        encoding="utf-8"))
+
+
+def test_main_with_afc_now_skipped_leaves_no_class_plane(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-04 A CHD passou a ter 1 classe: a AFC das classes antiga sai."""
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+    _rodar_main(monkeypatch, tmp_path)
+    assert CLASS_AFC_FILES <= _names(tmp_path / "afc_spec")
+    _write_prepared(tmp_path, classes=[1, 1, 1, 1])
+    capsys.readouterr()
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    assert code == 0
+    assert not CLASS_AFC_FILES & _names(tmp_path / "afc_spec")
+    assert "de uma rodada anterior foram apagados de afc_spec/" in (
+        capsys.readouterr().out)
+
+
+def test_main_removes_the_files_of_a_variable_that_left_the_study(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 A variável que saiu do metadata.csv não deixa arquivo na pasta."""
+    # Act
+    _run_twice(monkeypatch, tmp_path, {"tema": VAR_TEMAS, "a/b": VAR_TEMAS},
+               {"tema": VAR_TEMAS})
+
+    # Assert
+    names = _names(tmp_path / "afc_spec")
+    assert SPEC_FILES | VAR_AFC_FILES <= names
+    assert not {n for n in names if "a_b" in n}
+
+
+def test_main_keeps_files_that_the_stage_does_not_write(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 Só saem os nomes exatos que a etapa grava."""
+    # Arrange
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    _rodar_main(monkeypatch, tmp_path)
+    nota = tmp_path / "afc_spec" / "specificities_minha_nota.csv"
+    nota.write_text("x", encoding="utf-8")
+
+    # Act
+    _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    assert nota.exists()
+
+
+def test_main_that_breaks_in_the_middle_leaves_no_previous_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RNF-08 A rodada que para no meio não deixa o json nem o manifesto antigos."""
+    # Arrange
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    _rodar_main(monkeypatch, tmp_path)
+    out_dir = tmp_path / "afc_spec"
+    assert (out_dir / "manifesto_afc_spec.json").exists()
+
+    def falhar(*args: object) -> dict:
+        raise run_afc_spec.PipelineError("falha simulada")
+
+    monkeypatch.setattr(run_afc_spec, "do_specificities", falhar)
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    assert code == 2
+    assert not list(out_dir.glob("*.json"))
+    assert not list(out_dir.glob("*.png"))
+
+
+def test_main_with_typo_in_the_variables_keeps_the_previous_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RNF-08 Erro de digitação para antes de apagar."""
+    # Arrange
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    _rodar_main(monkeypatch, tmp_path)
+    antes = _names(tmp_path / "afc_spec")
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, "--variables", "Tema")
+
+    # Assert
+    assert code == 2
+    assert _names(tmp_path / "afc_spec") == antes
+
+
+def test_main_with_the_chd_of_another_preparation_stops_without_old_results(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-04 CHD de outra preparação: ERRO, código 2 e nada da AFC antiga."""
+    # Arrange: a preparação nova corta uma forma, e a CHD é a de antes
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    _rodar_main(monkeypatch, tmp_path)
+    dtm = pd.read_csv(tmp_path / "dtm.csv", sep=";", dtype=str)
+    dtm.iloc[:, :-1].to_csv(tmp_path / "dtm.csv", sep=";", index=False)
+    capsys.readouterr()
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "run_chd.py" in err
+    assert _names(tmp_path / "afc_spec") == set()

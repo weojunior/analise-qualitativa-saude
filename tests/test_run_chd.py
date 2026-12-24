@@ -930,3 +930,51 @@ def test_main_without_the_r_records_that_the_agreement_was_not_measured(
     cmp = _comparison(tmp_path)
     assert cmp["r_reference"] is None
     assert run_chd.R_FAILED_WARNING in cmp["warnings"]
+
+
+# ------------------------------------------------ a pasta só tem a rodada atual
+
+
+def test_main_that_stops_leaves_no_output_of_the_previous_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-01 A CHD que para no meio não deixa as classes da rodada anterior."""
+    # Arrange
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+    chd = tmp_path / "chd"
+    assert {p.name for p in chd.iterdir()} <= set(run_chd.SAIDAS)
+    nota = chd / "minha_nota.csv"
+    nota.write_text("x", encoding="utf-8")
+    capsys.readouterr()
+
+    def falhar(*args: object, **kwargs: object) -> None:
+        raise run_chd.ChdError("falha simulada")
+
+    monkeypatch.setattr(run_chd, "run_chd", falhar)
+
+    # Act
+    code = run_chd.main()
+
+    # Assert
+    assert code == 2
+    assert [p.name for p in chd.iterdir()] == ["minha_nota.csv"]
+    assert "de uma rodada anterior foram apagados de chd/" in (
+        capsys.readouterr().out)
+
+
+def test_main_without_texts_leaves_no_previous_typical_segments(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-01 O typical_segments.csv antigo sai quando a rodada não o grava."""
+    # Arrange
+    antigo = tmp_path / "chd" / "typical_segments.csv"
+    antigo.parent.mkdir()
+    antigo.write_text("classe;rank\n", encoding="utf-8")
+
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    # Assert
+    assert not (tmp_path / "uce_texts.csv").exists()
+    assert not antigo.exists()

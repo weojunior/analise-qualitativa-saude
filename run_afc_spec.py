@@ -35,10 +35,11 @@ trocados por _. A variável cujo arquivo teria o nome do de outra (tema e Tema n
 macOS, tema e tema_r) ganha _2 no nome. O console avisa e o json traz a
 correspondência em ``nomes_de_arquivo``.
 
-Quando uma variável é pulada, os arquivos dela de uma rodada anterior na mesma
-pasta (especificidades ou AFC por variável) são apagados, com um aviso no
-console. Só saem os nomes exatos que a etapa gravaria para aquela variável, e
-nunca um nome que é saída de uma variável do estudo que não foi pulada.
+A etapa confere antes se a CHD da pasta é da preparação atual e para com erro
+quando não é. As saídas de uma rodada anterior são apagadas antes do cálculo, com
+um aviso no console, inclusive as de uma variável que saiu do estudo (pelo json
+anterior). Só saem os nomes exatos que a etapa grava, e ficam os da variável do
+estudo que está fora desta rodada (--variables).
 """
 
 from __future__ import annotations
@@ -67,9 +68,14 @@ from labiialex_pipeline.afc import class_form_table, correspondence_analysis  # 
 from labiialex_pipeline.pasta_preparada import (  # noqa: E402
     NOME_DTM,
     NOME_UCE_META,
+    exigir_chd_atual,
     ler_pasta_preparada,
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.saida_etapa import (  # noqa: E402
+    apagar_saidas_anteriores,
+    aviso_de_apagados,
+)
 from labiialex_pipeline.variaveis import (  # noqa: E402
     contar_uces_sem_valor,
     uces_com_valor,
@@ -82,7 +88,6 @@ from labiialex_pipeline.specificities import (  # noqa: E402
 from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
-    AfcError,
     ConfigError,
     PipelineError,
 )
@@ -107,6 +112,11 @@ REMOVED_WARNING = (">>> AVISO: {n} {noun} {analysis} de {var} de uma rodada "
                    "rodada.")
 #: Caracteres que o nome de um arquivo não aceita no macOS, no Linux ou no Windows.
 FILE_NAME_FORBIDDEN = re.compile(r"[/:\\]")
+#: Prefixo e nome das colunas nos arquivos da AFC das classes.
+CLASS_PREFIX = "afc"
+CLASS_COL_KIND = "classes"
+#: Manifesto da etapa, na pasta de saída.
+MANIFEST_FILE = "manifesto_afc_spec.json"
 #: Cruzamento Python x R da etapa.
 COMPARISON_FILE = "afc_spec_comparison.json"
 #: Chave do json com o nome nos arquivos de cada variável que não usa o próprio.
@@ -276,65 +286,93 @@ def _file_keys(stem: str) -> set[str]:
     return {_file_key(n) for n in spec_output_names(stem) + afc_var_output_names(stem)}
 
 
-def remove_previous_outputs(
-    out_dir: Path,
-    skipped: list[str],
-    study_variables: list[str],
-    output_names: Callable[[str], list[str]],
-) -> dict[str, list[str]]:
-    """Apaga os arquivos de rodada anterior das variáveis puladas.
-
-    Só apaga os nomes exatos de ``output_names`` das variáveis puladas. Fica o
-    nome que ``output_names`` também dá a uma variável do estudo que não foi
-    pulada, mesmo fora desta rodada (ex.: com ``--variables tema``, o
-    ``specificities_tema_r.csv`` é das especificidades de ``tema_r``). O nome
-    de duas variáveis puladas é contado na que o tem mais cedo na lista dos
-    seus nomes (a saída principal antes da do R), e no empate na primeira.
+def _previous_stems(out_dir: Path) -> dict[str, str]:
+    """Lê do json da rodada anterior o nome de cada variável nos arquivos.
 
     Args:
         out_dir: pasta de saída da etapa.
+
+    Returns:
+        Por variável da rodada anterior, o nome nos arquivos. Vazio sem o json
+        ou com ele ilegível.
+    """
+    try:
+        previous = json.loads((out_dir / COMPARISON_FILE).read_text(encoding="utf-8"))
+        variables = [*previous.get("specificities", {}),
+                     *previous.get("afc_por_variavel", {})]
+        renamed = previous.get(STEMS_KEY, {})
+        return {var: FILE_NAME_FORBIDDEN.sub("_", renamed.get(var, var))
+                for var in dict.fromkeys(variables)}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def previous_output_names(
+    out_dir: Path, variables: list[str], stems: dict[str, str],
+) -> list[str]:
+    """Diz os arquivos de rodada anterior que esta rodada tem de apagar.
+
+    Entram os da AFC das classes, os das variáveis desta rodada, os de cada
+    variável do json anterior que saiu do estudo ou mudou de nome nos arquivos,
+    o manifesto e, por último, o próprio json. Ficam os da variável do estudo
+    que está fora desta rodada (``--variables``).
+
+    Args:
+        out_dir: pasta de saída da etapa.
+        variables: variáveis desta rodada.
+        stems: nome nos arquivos de cada variável do estudo (``output_stems``).
+
+    Returns:
+        Os nomes exatos, sem repetição, na ordem em que devem ser apagados.
+    """
+    previous = _previous_stems(out_dir)
+    to_remove = [stems[var] for var in variables]
+    to_remove += [stem for var, stem in previous.items() if stems.get(var) != stem]
+    kept = {key for var, stem in stems.items() if var not in variables
+            for key in _file_keys(stem)}
+    names = [name for stem in to_remove
+             for name in spec_output_names(stem) + afc_var_output_names(stem)
+             if _file_key(name) not in kept]
+    names += afc_output_names(CLASS_PREFIX, CLASS_COL_KIND)
+    return list(dict.fromkeys([*names, MANIFEST_FILE, COMPARISON_FILE]))
+
+
+def _clean_previous_run(
+    out_dir: Path, variables: list[str], stems: dict[str, str],
+) -> list[str]:
+    """Apaga as saídas da rodada anterior, avisa e devolve os nomes apagados."""
+    removed = apagar_saidas_anteriores(
+        out_dir, previous_output_names(out_dir, variables, stems))
+    if warning := aviso_de_apagados(out_dir, removed):
+        print(warning)
+    return removed
+
+
+def _removed_by_variable(
+    removed: list[str], skipped: list[str], stems: dict[str, str],
+    output_names: Callable[[str], list[str]],
+) -> dict[str, list[str]]:
+    """Separa, dos arquivos apagados, os das variáveis puladas nesta rodada.
+
+    Args:
+        removed: nomes apagados no começo da rodada.
         skipped: variáveis puladas nesta rodada, na ordem da rodada.
-        study_variables: todas as variáveis do estudo (do ``chd_classes.csv``).
+        stems: nome nos arquivos de cada variável do estudo.
         output_names: função que dá os nomes dos arquivos de uma variável.
 
     Returns:
-        Por variável pulada que tinha arquivo antigo, os nomes apagados, na
-        ordem de ``output_names``.
-
-    Raises:
-        AfcError: quando um arquivo antigo não pôde ser apagado.
+        Por variável pulada que tinha arquivo antigo, os nomes apagados.
     """
-    skipped_set = set(skipped)
-    protected = {name for var in study_variables if var not in skipped_set
-                 for name in output_names(var)}
-    owner: dict[str, tuple[int, int, str]] = {}
-    for order, var in enumerate(skipped):
-        for position, name in enumerate(output_names(var)):
-            candidate = (position, order, var)
-            if name not in owner or candidate < owner[name]:
-                owner[name] = candidate
-    removed: dict[str, list[str]] = {}
-    for var in skipped:
-        for name in output_names(var):
-            if owner[name][2] != var or name in protected:
-                continue
-            path = out_dir / name
-            if not path.is_file():
-                continue
-            try:
-                path.unlink()
-            except OSError as erro:
-                raise AfcError(f"não deu para apagar {path}, de uma rodada "
-                               f"anterior: {erro}") from erro
-            removed.setdefault(var, []).append(name)
-    return removed
+    by_variable = {var: [name for name in output_names(stems[var]) if name in removed]
+                   for var in skipped}
+    return {var: names for var, names in by_variable.items() if names}
 
 
 def _print_removed(removed: dict[str, list[str]], analysis: str) -> None:
     """Mostra uma linha de aviso por variável com arquivo antigo apagado.
 
     Args:
-        removed: resultado do ``remove_previous_outputs``.
+        removed: resultado do ``_removed_by_variable``.
         analysis: nome da análise no aviso (ex.: ``SPEC_ANALYSIS``).
     """
     for var, names in removed.items():
@@ -435,8 +473,8 @@ def _rodar_referencia(
 def do_afc(dtm, forms, assignments, n_classes, out_dir) -> dict:
     table, row_labels = class_form_table(dtm.astype(float), assignments, forms, n_classes)
     col_labels = [f"classe{c}" for c in range(1, n_classes + 1)]
-    return _run_afc(table, row_labels, col_labels, out_dir, prefix="afc",
-                    col_kind="classes", title="AFC das classes (formas + classes)",
+    return _run_afc(table, row_labels, col_labels, out_dir, prefix=CLASS_PREFIX,
+                    col_kind=CLASS_COL_KIND, title="AFC das classes (formas + classes)",
                     analysis="da AFC das classes")
 
 
@@ -730,14 +768,22 @@ def _executar(args: argparse.Namespace) -> int:
     prepared = Path(args.prepared)
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
     chd_path = prepared / "chd" / "chd_classes.csv"
-    if not chd_path.exists():
-        raise AfcError(f"falta {chd_path}. Rode a Parte 2 (run_chd.py) antes")
+    out_dir = prepared / "afc_spec"
+    try:
+        exigir_chd_atual(prepared)
+    except PipelineError:
+        # a AFC da pasta veio de uma CHD que não é a da preparação atual
+        previous = _previous_stems(out_dir)
+        _clean_previous_run(out_dir, list(previous), previous)
+        raise
     dtm_vals, forms, uce_ids = load_dtm(prepared / NOME_DTM)
     meta = pd.read_csv(chd_path, sep=";", dtype=str, encoding="utf-8")
     meta = meta.set_index("uce_id").reindex(uce_ids).reset_index()
     study_vars = [c for c in meta.columns if c not in META_NON_VARS]
     var_cols = variaveis_da_rodada(args.variables, study_vars, list(meta.columns))
-    out_dir = prepared / "afc_spec"
+    study_vars = list(dict.fromkeys([*study_vars, *var_cols]))
+    stems = output_stems(study_vars)
+    removed = _clean_previous_run(out_dir, var_cols, stems)
     out_dir.mkdir(parents=True, exist_ok=True)
     assignments = meta["classe_py"].astype(int).to_numpy()
     n_classes = args.n_classes or int(assignments.max())
@@ -754,8 +800,6 @@ def _executar(args: argparse.Namespace) -> int:
         print(f"  Inércia % R(ca): {afc_cmp['inertia_pct_r']}  "
               f"(maior diferença {afc_cmp['max_abs_diff_inertia_pct']} pp)")
 
-    study_vars = list(dict.fromkeys([*study_vars, *var_cols]))
-    stems = output_stems(study_vars)
     renamed = {var: stem for var, stem in stems.items() if stem != var}
     print(f"Especificidades por variável: {var_cols}")
     for var in var_cols:
@@ -776,16 +820,15 @@ def _executar(args: argparse.Namespace) -> int:
             continue
         print(f"  {var}: correlação Py x R = {c['pearson_py_vs_r']}, "
               f"concordância de sinal = {c['sign_agreement']} (n={c['n_compared']})")
-    _print_removed(remove_previous_outputs(
-        out_dir, _skipped(spec_cmp), study_vars,
-        lambda var: spec_output_names(stems[var])), SPEC_ANALYSIS)
+    _print_removed(_removed_by_variable(
+        removed, _skipped(spec_cmp), stems, spec_output_names), SPEC_ANALYSIS)
 
     print(f"AFC por variável (formas x modalidades): {var_cols}")
     var_afc_cmp = do_afc_by_variable(dtm_vals, forms, meta, var_cols, out_dir, stems)
     _print_afc_by_variable(var_afc_cmp, spec_cmp)
-    _print_removed(remove_previous_outputs(
-        out_dir, _skipped(var_afc_cmp), study_vars,
-        lambda var: afc_var_output_names(stems[var])), AFC_VAR_ANALYSIS)
+    _print_removed(_removed_by_variable(
+        removed, _skipped(var_afc_cmp), stems, afc_var_output_names),
+        AFC_VAR_ANALYSIS)
 
     comparison = {"afc": afc_cmp, "specificities": spec_cmp,
                   "afc_por_variavel": var_afc_cmp, "uces_sem_valor": uces_sem_valor}

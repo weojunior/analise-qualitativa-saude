@@ -68,6 +68,9 @@ from labiialex_pipeline.rotulos import (  # noqa: E402
     COLUNAS_ROTULOS, RotuloClasse, rotular_classes,
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.saida_etapa import (  # noqa: E402
+    apagar_saidas_anteriores, aviso_de_apagados,
+)
 
 #: Rscripts do IRaMuTeQ (CHD.R e anacor.R). Não redistribuídos; defina o caminho
 #: por LABIIALEX_RSCRIPTS ou --rscripts. O fallback só serve com a extração local.
@@ -81,6 +84,11 @@ MIN_CLASSES_R_REFERENCE = 2
 #: Aviso do comparison.json quando a referência do R devia rodar e não rodou.
 R_FAILED_WARNING = ("Conferência com o CHD.R de fora: o R não rodou ou falhou, e "
                     "a concordância não foi medida.")
+#: Arquivos que a etapa grava em chd/, apagados antes de cada rodada.
+SAIDAS = ("chd_classes.csv", "chd_classes_r.csv", "chd_reference_R.log",
+          "characteristic_terms.csv", "perfil_oficial.csv", "rotulos_classes.csv",
+          "typical_segments.csv", "dendrogram.png", "manifesto_chd.json",
+          "comparison.json")
 #: A estabilidade compara pares de UCEs de classes diferentes: precisa de 2.
 MIN_CLASSES_STABILITY = 2
 #: Modos de escolha das classes: K pedido ou seleção do padrão do IRaMuTeQ.
@@ -410,8 +418,6 @@ def _executar(args: argparse.Namespace) -> int:
     prepared = Path(args.prepared)
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
     out_dir = prepared / "chd"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
     dtm_path = prepared / NOME_DTM
     dtm, forms, uce_ids = load_dtm(dtm_path)
     print(f"Matriz: {dtm.shape[0]} UCEs x {dtm.shape[1]} formas ativas.")
@@ -421,6 +427,9 @@ def _executar(args: argparse.Namespace) -> int:
     meta_path = prepared / NOME_UCE_META
     meta = pd.read_csv(meta_path, sep=";", dtype=str, encoding="utf-8")
     n_uce_total = len(meta)
+    if aviso := aviso_de_apagados(out_dir, apagar_saidas_anteriores(out_dir, SAIDAS)):
+        print(aviso)
+    out_dir.mkdir(parents=True, exist_ok=True)
     relocation = ", sem realocação" if args.no_relocate else ""
 
     if iramuteq:
