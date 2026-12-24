@@ -721,3 +721,27 @@ def test_main_with_40_values_keeps_the_plot_width_and_the_whole_title(
     assert gravada > figura.get_size_inches()[0] * 130
     for aberta in set(figuras):
         fechar(aberta)
+
+
+def test_main_keeps_the_new_figure_over_an_old_name_in_another_case(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-12 No disco que não separa caixa, o nome antigo é o arquivo novo."""
+    # Arrange
+    _r_falso(monkeypatch)
+    prepared = _preparada_minima(
+        tmp_path, "frase. ", {"Região": ["n", "s", "n", "s"]})
+    pasta = prepared / "emotions"
+    pasta.mkdir()
+    for extensao in ("csv", "png"):
+        (pasta / f"emotions_by_REGIÃO.{extensao}").write_bytes(b"velha")
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    assert code == 0
+    for extensao in ("csv", "png"):
+        nova = pasta / f"emotions_by_Região.{extensao}"
+        assert nova.exists() and nova.read_bytes() != b"velha"
+    assert len(list(pasta.glob("emotions_by_*"))) == 2
