@@ -11,6 +11,7 @@ import re
 import shutil
 import threading
 import unicodedata
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -239,7 +240,9 @@ def atualizar(rodada: Rodada, mudancas: dict[str, Any]) -> None:
 
     Args:
         rodada: rodada da interface.
-        mudancas: só os campos que mudam. ``nomes_classes`` vem com a
+        mudancas: só os campos que mudam. Em ``opcoes``, as da preparação vêm
+            inteiras, e nas outras análises só muda a opção citada, com nulo
+            para voltar ao padrão. ``nomes_classes`` vem com a
             ``divisao`` que a tela mostrava, e ``dispensar_nomes_antigos``
             tira da tela os nomes da divisão anterior, sem apagar.
 
@@ -260,13 +263,32 @@ def atualizar(rodada: Rodada, mudancas: dict[str, Any]) -> None:
         if "notas" in mudancas:
             ficha["notas"] = _conferir_texto(mudancas["notas"], "As notas")
         if "opcoes" in mudancas:
-            ficha["opcoes"] = _juntar_opcoes(ficha.get("opcoes"), mudancas["opcoes"])
+            ficha["opcoes"] = _juntar_opcoes(rodada, ficha, mudancas["opcoes"])
         if "nomes_classes" in mudancas:
             _trocar_nomes(rodada, ficha, mudancas["nomes_classes"],
                           mudancas.get("divisao"))
         if mudancas.get("dispensar_nomes_antigos") is True:
             _guardar_antigos(rodada, ficha)
             ficha[CHAVE_DOS_DISPENSADOS] = len(_ler_guardados(ficha))
+        gravar_ficha(rodada, ficha)
+
+
+def trocar_opcoes(
+    rodada: Rodada, novas: dict[str, dict[str, Any]], fora: Collection[str] = (),
+) -> None:
+    """Guarda inteiras as opções de uma tarefa que vai rodar.
+
+    Args:
+        rodada: rodada da interface.
+        novas: opções já validadas, por comando.
+        fora: comandos que vão rodar com opções de outro, e cujas opções
+            guardadas deixam de valer.
+    """
+    with TRAVA:
+        ficha = rodada.ficha()
+        guardadas = _ler_dicionario(ficha.get("opcoes"))
+        ficha["opcoes"] = {
+            **{c: o for c, o in guardadas.items() if c not in fora}, **novas}
         gravar_ficha(rodada, ficha)
 
 
@@ -591,14 +613,8 @@ def _herdar_opcoes(origem: Rodada | None) -> dict[str, dict[str, Any]]:
         return {}
     if not origem.do_terminal:
         return origem.ficha().get("opcoes") or {}
-    opcoes = {}
-    for comando in catalogo.listar_comandos():
-        if comando["varias"] or not comando["manifestos"]:
-            continue
-        manifesto = ler_json(origem.saida / comando["manifestos"][0])
-        parametros = preparo.ler_caminho(manifesto, "parametros")
-        if isinstance(parametros, dict):
-            opcoes[comando["id"]] = _filtrar_opcoes(comando, parametros)
+    opcoes = {comando["id"]: _ler_ultimas(origem, comando)
+              for comando in catalogo.listar_comandos()}
     do_preparo = preparo.ler_opcoes(origem.saida)
     opcoes[catalogo.PREPARACAO] = do_preparo
     opcoes[catalogo.ANALISE_COMPLETA] = {
@@ -622,6 +638,16 @@ def separar_comuns(opcoes: dict[str, Any]) -> dict[str, Any]:
     return {n: v for n, v in opcoes.items() if n in aceitas}
 
 
+def _ler_ultimas(rodada: Rodada, comando: catalogo.Comando) -> dict[str, Any]:
+    """Opções com que a análise rodou, pelo manifesto. Vazio se não rodou."""
+    if comando["varias"] or not comando["manifestos"]:
+        return {}
+    parametros = preparo.ler_caminho(
+        ler_json(rodada.saida / comando["manifestos"][0]), "parametros")
+    return (_filtrar_opcoes(comando, parametros)
+            if isinstance(parametros, dict) else {})
+
+
 def _filtrar_opcoes(
     comando: catalogo.Comando, parametros: dict[str, Any],
 ) -> dict[str, Any]:
@@ -638,15 +664,28 @@ def _filtrar_opcoes(
     return preparo.tirar_padroes(comando["id"], validas)
 
 
-def _juntar_opcoes(atuais: Any, novas: Any) -> dict[str, dict[str, Any]]:
-    """Valida as opções novas e troca as de cada comando citado."""
+def _juntar_opcoes(
+    rodada: Rodada, ficha: dict[str, Any], novas: Any,
+) -> dict[str, dict[str, Any]]:
+    """Valida as opções novas e muda só as citadas.
+
+    Sem opção guardada, a base são as da última vez em que a análise rodou. O
+    formulário da preparação manda só o que difere do padrão, e por isso as
+    dela trocam as anteriores por inteiro.
+    """
     if not isinstance(novas, dict):
         raise RequisicaoInvalida("As opções precisam vir por comando.")
-    juntas = dict(atuais) if isinstance(atuais, dict) else {}
+    juntas = dict(_ler_dicionario(ficha.get("opcoes")))
     for identificador, opcoes in novas.items():
         comando = catalogo.obter_comando(identificador)
-        juntas[identificador] = catalogo.validar_opcoes(
-            comando, opcoes, exigir=False)
+        validas = catalogo.validar_opcoes(comando, opcoes, exigir=False)
+        base = {}
+        if identificador != catalogo.PREPARACAO:
+            base = juntas.get(identificador)
+            if not isinstance(base, dict):
+                base = _ler_ultimas(rodada, comando)
+        juntas[identificador] = {
+            **{n: v for n, v in base.items() if n not in opcoes}, **validas}
     return juntas
 
 

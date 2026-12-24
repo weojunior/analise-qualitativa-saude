@@ -331,6 +331,21 @@ def test_class_names_refuse_wrong_shape(estudo: Estudo, nomes: Any) -> None:
         dar_nomes(rodada, nomes)
 
 
+def test_using_a_number_keeps_the_other_options(estudo: Estudo) -> None:
+    """Trocar o número de classes não desliga a estabilidade da última CHD."""
+    rodada = rodadas.criar(estudo, "Um")
+    # veio da análise completa: só o manifesto sabe as opções
+    gravar_chd(rodada.saida, classes=4)
+    rodadas.atualizar(rodada, {"opcoes": {"chd": {"n_classes": 5}}})
+    assert rodada.ficha()["opcoes"]["chd"] == {"n_classes": 5, "stability": True}
+    rodadas.atualizar(rodada, {"opcoes": {"chd": {"stability": None}}})
+    assert rodada.ficha()["opcoes"]["chd"] == {"n_classes": 5}
+    # o formulário da preparação manda só o que difere do padrão
+    rodadas.atualizar(rodada, {"opcoes": {"prepare": {"min_freq": 5}}})
+    rodadas.atualizar(rodada, {"opcoes": {"prepare": {"uce_size": 30}}})
+    assert rodada.ficha()["opcoes"]["prepare"] == {"uce_size": 30}
+
+
 def test_descrever_lista_marks_pending_changes(estudo: Estudo) -> None:
     """Item novo fica sem ``aplicada`` e a diferença sai em ``pendentes``."""
     # Arrange

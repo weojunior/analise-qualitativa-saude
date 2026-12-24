@@ -562,6 +562,16 @@ def test_testar_classes_limits(faixa: dict[str, int]) -> None:
         teste_classes.listar_valores(faixa)
 
 
+def test_complete_analysis_drops_old_options_of_each_analysis(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Depois da análise completa, valem as opções com que ela rodou."""
+    rodadas.atualizar(rodada, {"opcoes": {"chd": {"n_classes": 6}}})
+    _terminar(executor, executor.enfileirar(estudo, rodada, "run_all", {}))
+    opcoes = rodada.ficha()["opcoes"]
+    assert "chd" not in opcoes and opcoes["run_all"] == {}
+
+
 def test_buscar_does_not_wait_for_the_queue(
     executor: Executor, ambiente: Ambiente, estudo: Estudo, rodada: Rodada,
 ) -> None:

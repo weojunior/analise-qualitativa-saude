@@ -533,7 +533,10 @@ def _guardar_opcoes(rodada: Rodada, plano: Plano) -> None:
             n: v for n, v in (guardadas.get(outro) or {}).items()
             if outro == catalogo.ANALISE_COMPLETA and n not in nomes}
         novas[outro] = {**proprias, **comuns}
-    rodadas.atualizar(rodada, {"opcoes": novas})
+    # na análise completa, cada análise roda com as opções dela
+    fora = ([c["id"] for c in catalogo.listar_comandos() if c["na_analise_completa"]]
+            if identificador == catalogo.ANALISE_COMPLETA else ())
+    rodadas.trocar_opcoes(rodada, novas, fora)
 
 
 def _fotografar_preparo(rodada: Rodada) -> dict[str, Any]:
