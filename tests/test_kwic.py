@@ -604,3 +604,52 @@ def test_kwic_file_name_of_lemma_and_exact_does_not_change() -> None:
     assert kwic_file_name("saúde", "lemma") == "kwic_saúde_lemma.csv"
     assert kwic_file_name("plano de saúde", "exact") == (
         "kwic_plano_de_saúde_exact.csv")
+
+
+# ----------------------------------------- F4-10: consulta vazia, longa, ausente
+
+
+@pytest.mark.parametrize("mode", ["lemma", "exact"])
+@pytest.mark.parametrize("query", ["", "   "])
+def test_validar_consulta_refuses_an_empty_query(query: str, mode: str) -> None:
+    """RNF-08 Consulta vazia para antes de ler o corpus."""
+    # Act / Assert
+    with pytest.raises(ConfigError, match="vazia"):
+        kwic_module.validar_consulta(query, mode)
+
+
+def test_query_file_stem_cuts_a_long_query_and_adds_a_hash() -> None:
+    # Arrange
+    query = "ação do cuidado " * 20
+    digest = hashlib.sha256(query.encode("utf-8")).hexdigest()[:8]
+
+    # Act
+    stem = query_file_stem(query)
+
+    # Assert
+    assert stem.endswith(f"_{digest}")
+    assert stem.startswith("ação_do_cuidado_")
+    assert stem == query_file_stem(unicodedata.normalize("NFD", query))
+    assert stem != query_file_stem(query + "x")
+    nome = f"manifesto_extras_wordtree_{stem}_right.json"
+    assert len(nome.encode("utf-8")) <= 255
+
+
+def test_query_file_stem_keeps_a_query_at_the_byte_limit() -> None:
+    # Arrange
+    limite = kwic_module.STEM_MAX_BYTES
+
+    # Act / Assert
+    assert query_file_stem("a" * limite) == "a" * limite
+    assert query_file_stem("a" * (limite + 1)) != "a" * (limite + 1)
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [("remedio", True), ("REMEDIO", True), ("remédio", False), ("sonda", False)],
+)
+def test_ocorre_com_outro_acento_finds_the_form_that_differs_only_in_accent(
+    ucis: list[Uci], processor: Preprocessor, query: str, expected: bool,
+) -> None:
+    # Act / Assert
+    assert kwic_module.ocorre_com_outro_acento(ucis, processor, query) is expected

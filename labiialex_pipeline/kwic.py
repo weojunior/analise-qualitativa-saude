@@ -21,7 +21,7 @@ from .corpus import Uci, text_tokens
 from .errors import ConfigError
 from .lexique import Lexique
 from .preprocess import Preprocessor
-from .tokenize import normalize_text
+from .tokenize import normalize_text, strip_accents
 
 #: Prefixo do nome do CSV da concordância.
 KWIC_FILE_PREFIX: str = "kwic_"
@@ -53,6 +53,20 @@ REGEX_STEM_MAX: int = 40
 #: Hexadecimais do SHA-256 da expressão regular no nome do arquivo.
 REGEX_HASH_CHARS: int = 8
 
+#: Bytes em UTF-8 da consulta no nome do arquivo. Acima disso, o nome leva os
+#: primeiros ``REGEX_STEM_MAX`` caracteres e o hash da consulta. Com o maior
+#: prefixo e sufixo (manifesto da árvore), 200 ainda cabe nos 255 do sistema.
+STEM_MAX_BYTES: int = 200
+
+MSG_CONSULTA_VAZIA = (
+    "a consulta do --query está vazia. Informe uma palavra ou expressão."
+)
+#: Aviso da consulta sem ocorrência. Não cita a consulta nem forma do corpus.
+AVISO_SEM_OCORRENCIA = "a consulta não ocorre no corpus. Confira a grafia e o lema."
+AVISO_OUTRO_ACENTO = (
+    " O corpus tem palavra que só difere no acento: confira o acento da "
+    "consulta."
+)
 MSG_REGEX_INVALIDA = (
     "expressão regular inválida no --query ({erro}). Confira parênteses, "
     "colchetes e quantificadores."
@@ -82,8 +96,15 @@ def query_file_stem(query: str) -> str:
     Returns:
         A consulta em NFC, com cada sequência fora de letra, dígito e
         sublinhado trocada por ``_``. "alimentação" em NFD dá "alimentação".
+        Acima de ``STEM_MAX_BYTES``, os primeiros ``REGEX_STEM_MAX``
+        caracteres, ``_`` e o começo do SHA-256 da consulta em NFC.
     """
-    return _OUTSIDE_FILE_NAME.sub("_", unicodedata.normalize(QUERY_FILE_FORM, query))
+    nfc = unicodedata.normalize(QUERY_FILE_FORM, query)
+    stem = _OUTSIDE_FILE_NAME.sub("_", nfc)
+    if len(stem.encode("utf-8", "surrogatepass")) <= STEM_MAX_BYTES:
+        return stem
+    digest = hashlib.sha256(nfc.encode("utf-8", "surrogatepass")).hexdigest()
+    return f"{stem[:REGEX_STEM_MAX]}_{digest[:REGEX_HASH_CHARS]}"
 
 
 def kwic_file_name(query: str, mode: str) -> str:
@@ -190,18 +211,61 @@ def _compilar_regex(query: str) -> re.Pattern[str]:
 def validar_consulta(query: str, mode: str) -> None:
     """Confere a consulta antes de ler o corpus e de gravar.
 
-    Só o modo ``regex`` tem o que conferir. Os modos ``lemma`` e ``exact``
-    aceitam qualquer consulta.
+    Os modos ``lemma`` e ``exact`` só recusam a consulta vazia.
 
     Args:
         query: Consulta como veio da linha de comando.
         mode: Modo de casamento, um de ``KWIC_MODES``.
 
     Raises:
-        ConfigError: no modo ``regex``, como em ``_compilar_regex``.
+        ConfigError: consulta vazia ou só de espaço, e no modo ``regex`` também
+            como em ``_compilar_regex``.
     """
     if mode == MODO_REGEX:
         _compilar_regex(query)
+    elif not query.strip():
+        raise ConfigError(MSG_CONSULTA_VAZIA)
+
+
+def ocorre_com_outro_acento(
+    ucis: list[Uci], processor: Preprocessor, query: str,
+) -> bool:
+    """Diz se o corpus tem forma ou lema que só difere da consulta no acento.
+
+    Args:
+        ucis: Documentos do corpus.
+        processor: Pré-processador da preparação.
+        query: Consulta como veio da linha de comando.
+
+    Returns:
+        True quando alguma forma ou lema, sem acento, é igual à consulta sem
+        acento, e com acento é diferente dela.
+    """
+    alvo = processor.query_form(query)
+    alvo_sem_acento = strip_accents(alvo)
+    tokens = {token for uci in ucis for token in text_tokens(uci.text, processor)}
+    formas = tokens | {processor.lemma(token) for token in tokens}
+    return any(forma != alvo and strip_accents(forma) == alvo_sem_acento
+               for forma in formas)
+
+
+def aviso_sem_ocorrencia(
+    ucis: list[Uci], processor: Preprocessor, query: str,
+) -> str:
+    """Texto do aviso da consulta que não ocorre no corpus.
+
+    Args:
+        ucis: Documentos do corpus.
+        processor: Pré-processador da preparação.
+        query: Consulta como veio da linha de comando.
+
+    Returns:
+        O aviso, com a sugestão de conferir o acento quando há forma parecida.
+        Não traz a consulta nem forma do corpus.
+    """
+    if ocorre_com_outro_acento(ucis, processor, query):
+        return AVISO_SEM_OCORRENCIA + AVISO_OUTRO_ACENTO
+    return AVISO_SEM_OCORRENCIA
 
 
 @dataclass

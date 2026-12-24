@@ -7,7 +7,8 @@ Uso:
 
 Saída: OUT_DIR/kwic/kwic_<consulta em NFC>_<modo>.csv e amostra no terminal.
 No modo regex, OUT_DIR/kwic/kwic_<stem>_regex_<hash>.csv, e o terminal mostra
-só as contagens e as formas casadas, sem o contexto.
+só as contagens e as formas casadas, sem o contexto. Com --sem-trechos, o
+terminal mostra só as contagens e o caminho do CSV, em qualquer modo.
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ from labiialex_pipeline import Lexique, manifesto  # noqa: E402
 from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
 from labiialex_pipeline.kwic import (  # noqa: E402
-    DEFAULT_KWIC_MODE, KWIC_MODES, MODO_REGEX, KwicLine, concordance,
+    DEFAULT_KWIC_MODE, KWIC_MODES, MODO_REGEX, KwicLine,
+    aviso_sem_ocorrencia, concordance,
     kwic_file_name, kwic_variant, validar_consulta,
 )
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
@@ -40,9 +42,9 @@ COL_DIREITA = "direita"
 KWIC_COLUMNS: tuple[str, ...] = (COL_UCI, COL_ESQUERDA, COL_PALAVRA, COL_DIREITA)
 #: Prefixo da variável do corpus que tem o nome de uma coluna fixa do KWIC.
 VAR_PREFIX = "var_"
-#: Avisos do console do modo regex, que não mostra o contexto.
+#: Aviso do CSV com texto do corpus, nos três modos, e o das formas do regex.
 AVISO_CONTEXTO = (
-    ">>> AVISO: o {nome} traz o contexto de cada ocorrência, com texto do "
+    "o {nome} traz o contexto de cada ocorrência, com texto do "
     "corpus. Não o versione nem o compartilhe."
 )
 AVISO_FORMAS = (
@@ -75,10 +77,14 @@ def main() -> int:
     parser.add_argument("--max", type=non_negative_int, default=40,
                         help="linhas mostradas no terminal (no modo regex, "
                              "formas casadas)")
+    parser.add_argument("--sem-trechos", action="store_true",
+                        help="mostra no terminal só as contagens e o caminho "
+                             "do CSV, sem texto do corpus")
     args = parser.parse_args()
 
+    avisos: list[str] = []
     try:
-        codigo = _executar(args)
+        codigo = _executar(args, avisos)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
@@ -86,17 +92,19 @@ def main() -> int:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "kwic", args, Path(args.prepared),
             variante=kwic_variant(args.query, args.mode),
+            avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace, avisos: list[str]) -> int:
     """Grava a concordância do termo.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
+        avisos: recebe os avisos mostrados, para o manifesto da etapa.
 
     Returns:
         O código de saída da etapa. O manifesto só é gravado com código 0.
@@ -126,18 +134,27 @@ def _executar(args: argparse.Namespace) -> int:
                                                encoding="utf-8")
 
     if args.mode == MODO_REGEX:
-        _imprimir_regex(args.query, lines, out_path, args.max)
-        return 0
-    print(f"'{args.query}' (modo {args.mode}): {len(lines)} ocorrências em "
-          f"{len({kl.uci_id for kl in lines})} documentos.")
-    print(f"Concordância completa em {out_path}\n")
-    for kl in lines[: args.max]:
-        print(f"  [{kl.uci_id}] ...{kl.left:>40s} [ {kl.keyword} ] {kl.right}")
+        _imprimir_regex(args.query, lines, out_path, args.max, args.sem_trechos)
+    else:
+        print(f"'{args.query}' (modo {args.mode}): {len(lines)} ocorrências em "
+              f"{len({kl.uci_id for kl in lines})} documentos.")
+        print(f"Concordância completa em {out_path}\n")
+        for kl in [] if args.sem_trechos else lines[: args.max]:
+            print(f"  [{kl.uci_id}] ...{kl.left:>40s} [ {kl.keyword} ] {kl.right}")
+    if lines:
+        avisos.append(AVISO_CONTEXTO.format(nome=out_path.name))
+    else:
+        avisos.append(aviso_sem_ocorrencia(ucis, processor, args.query))
+    for linha in manifesto.formatar_avisos(avisos):
+        print(linha)
+    if args.mode == MODO_REGEX and lines and not args.sem_trechos:
+        print(AVISO_FORMAS)
     return 0
 
 
 def _imprimir_regex(
     query: str, lines: list[KwicLine], out_path: Path, maximo: int,
+    sem_trechos: bool,
 ) -> None:
     """Mostra o resumo do modo regex, sem nenhuma linha de contexto.
 
@@ -150,6 +167,7 @@ def _imprimir_regex(
         lines: Linhas da concordância.
         out_path: Caminho do CSV gravado.
         maximo: Formas mostradas no máximo (``--max``).
+        sem_trechos: Sem a lista das formas, que são texto do corpus.
     """
     formas = sorted(Counter(kl.keyword for kl in lines).items(),
                     key=lambda item: (-item[1], item[0]))
@@ -157,12 +175,12 @@ def _imprimir_regex(
           f"{len({kl.uci_id for kl in lines})} documentos, "
           f"{len(formas)} formas distintas.")
     print(f"Concordância completa em {out_path}")
+    if sem_trechos:
+        return
     for forma, contagem in formas[:maximo]:
         print(f"  {forma}: {contagem}")
     if len(formas) > maximo:
         print(f"  (mais {len(formas) - maximo} formas no CSV)")
-    print(AVISO_CONTEXTO.format(nome=out_path.name))
-    print(AVISO_FORMAS)
 
 
 if __name__ == "__main__":

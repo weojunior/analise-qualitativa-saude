@@ -48,13 +48,25 @@ def _ler(caminho: Path) -> dict:
     return json.loads(caminho.read_text(encoding="utf-8"))
 
 
-def _conferir(caminho: Path, etapa: str, esperados: dict[str, object]) -> dict:
-    """Confere o que todo manifesto de etapa traz e devolve o conteúdo."""
+#: Trecho do aviso que o KWIC com ocorrência deixa no próprio manifesto.
+AVISO_DO_KWIC = "com texto do corpus"
+
+
+def _conferir(
+    caminho: Path, etapa: str, esperados: dict[str, object],
+    avisos: tuple[str, ...] = (),
+) -> dict:
+    """Confere o que todo manifesto de etapa traz e devolve o conteúdo.
+
+    ``avisos`` traz um trecho de cada aviso que a própria etapa escreve.
+    """
     assert caminho.is_file()
     texto = caminho.read_text(encoding="utf-8")
     dados = json.loads(texto)
     assert dados["etapa"] == etapa
-    assert dados["avisos"] == []
+    assert len(dados["avisos"]) == len(avisos)
+    assert all(trecho in aviso
+               for trecho, aviso in zip(avisos, dados["avisos"]))
     assert dados["dicionario"]["lexique"]["sha256_normalizado"]
     assert dados["corpus"]["n_arquivos"] > 0
     assert not CAMINHOS & set(dados["parametros"])
@@ -251,7 +263,7 @@ def test_kwic_grava_um_manifesto_por_termo(
     # Assert
     dados = _conferir(
         preparada / "kwic" / "manifesto_kwic_comida_lemma.json", "kwic",
-        {"query": "comida", "mode": "lemma", "window": 6},
+        {"query": "comida", "mode": "lemma", "window": 6}, (AVISO_DO_KWIC,),
     )
     assert dados["parametros"]["max"] == 40
     assert (preparada / "kwic" / "manifesto_kwic_dor_de_cabeça_lemma.json").is_file()
@@ -421,7 +433,8 @@ def test_etapa_com_lexique_trocado_avisa_no_console_e_no_manifesto(
     dados = _ler(preparada / "kwic" / "manifesto_kwic_comida_lemma.json")
     assert codigo == 0
     assert (preparada / "kwic" / "kwic_comida_lemma.csv").is_file()
-    assert len(dados["avisos"]) == 1
+    assert len(dados["avisos"]) == 2
+    assert AVISO_DO_KWIC in dados["avisos"][1]
     assert f">>> AVISO: {dados['avisos'][0]}" in saida
     assert "difere" in dados["avisos"][0]
     assert dados["dicionario"]["lexique"]["sha256_normalizado"] == novo
@@ -485,7 +498,8 @@ def test_etapa_em_pasta_preparada_antiga_avisa_do_manifesto_ausente(
     # Assert
     avisos = _ler(preparada / "kwic" / "manifesto_kwic_comida_lemma.json")["avisos"]
     assert codigo == 0
-    assert len(avisos) == 1
+    assert len(avisos) == 2
+    assert AVISO_DO_KWIC in avisos[1]
     assert manifesto.NOME_MANIFESTO_PREPARACAO in avisos[0]
     assert ">>> AVISO:" in capsys.readouterr().out
 
