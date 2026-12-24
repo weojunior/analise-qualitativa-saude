@@ -1,8 +1,8 @@
-import { pedir, rota } from "../api.js";
 import { h, novoId, trocar } from "../dom.js";
 import { estado, situacaoDe } from "../estado.js";
 import { comparar, numero, plural } from "../formato.js";
 import { botao, botaoDeIr } from "../partes/acao.js";
+import { procurar, recadoDaPreparacao } from "../partes/busca.js";
 import { concordancia, linhaParaCopiar, MAIOR_JANELA_ALINHADA } from "../partes/concordancia.js";
 import { escritasNoTexto } from "../partes/contexto.js";
 import { botaoDeCopiar } from "../partes/copiar.js";
@@ -47,7 +47,14 @@ export async function mostrar({ alvo, sinal, busca }) {
     resultado.setAttribute("aria-busy", "true");
     await preencher(resultado, async () => {
       const { estudo, rodada } = estado;
-      const resposta = await pedir(rota`/api/estudos/${estudo.id}/rodadas/${rodada.id}/buscar`, { corpo: opcoes, sinal: meu });
+      let resposta;
+      try {
+        resposta = await procurar(estudo, rodada, opcoes, meu);
+      } catch (erro) {
+        const explicado = recadoDaPreparacao(erro, buscar);
+        if (explicado) return explicado;
+        throw erro;
+      }
       return resposta.total ? mostrarAchados(resposta) : semAchado(opcoes, () => { modo.campo.value = "lemma"; consulta.focus(); return buscar(); });
     }, { forma: "linhas", sinal: meu });
     if (!meu.aborted) resultado.removeAttribute("aria-busy");
