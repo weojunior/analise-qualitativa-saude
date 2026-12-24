@@ -161,12 +161,39 @@ def _read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
-def _table(path: Path, sep: str = ";", maxrows: int | None = None,
+def _texto(valor: object) -> str:
+    """Escapa um texto do estudo (variável, forma, opção, aviso) para o HTML."""
+    return html.escape(str(valor), quote=False)
+
+
+def _ler_csv(path: Path, numericas: tuple[str, ...] = ()) -> pd.DataFrame:
+    """Lê um CSV do pipeline como texto, sem trocar "nan" e "null" por vazio.
+
+    Args:
+        path: CSV separado por ponto e vírgula, em UTF-8.
+        numericas: colunas convertidas em número. A célula que não é número
+            vira NaN.
+
+    Returns:
+        A tabela, com texto em todas as colunas fora de ``numericas``.
+
+    Raises:
+        pd.errors.EmptyDataError: arquivo sem cabeçalho.
+    """
+    df = pd.read_csv(path, sep=";", dtype=str, keep_default_na=False,
+                     encoding="utf-8")
+    for coluna in numericas:
+        if coluna in df.columns:
+            df[coluna] = pd.to_numeric(df[coluna], errors="coerce")
+    return df
+
+
+def _table(path: Path, maxrows: int | None = None,
            query=None, empty_msg: str = EMPTY_TABLE_MSG) -> str:
     if not path.exists():
         return ""
     try:
-        df = pd.read_csv(path, sep=sep, encoding="utf-8")
+        df = _ler_csv(path)
     except pd.errors.EmptyDataError:
         # CSV gravado sem cabeçalho a partir de uma lista vazia de linhas.
         df = pd.DataFrame()
@@ -183,7 +210,7 @@ def _img(path: Path, alt: str = "") -> str:
     if not path.exists():
         return ""
     data = base64.b64encode(path.read_bytes()).decode("ascii")
-    return f'<img src="data:image/png;base64,{data}" alt="{alt}">'
+    return f'<img src="data:image/png;base64,{data}" alt="{html.escape(alt)}">'
 
 
 def _decimal(value: float) -> str:
@@ -254,7 +281,7 @@ def _simi_sensitivity(simi: Path) -> str:
     parts.append(table.to_html(index=False, border=0))
     forms_path = simi / ARQUIVO_FORMAS
     if forms_path.exists():
-        forms = pd.read_csv(forms_path, sep=";")
+        forms = _ler_csv(forms_path, ("fracao_mesma_comunidade",))
         unstable = forms[forms["fracao_mesma_comunidade"] < 1].sort_values(
             "fracao_mesma_comunidade", kind="stable").head(MAX_UNSTABLE_FORMS)
         if unstable.empty:
@@ -310,7 +337,7 @@ def _simi_betweenness(simi: Path) -> str:
     path = simi / ARQUIVO_CENTRALIDADES
     if not path.exists():
         return ""
-    table = pd.read_csv(path, sep=";", encoding="utf-8", dtype={"forma": str})
+    table = _ler_csv(path, ("intermediacao",))
     top = table[table["intermediacao"] > 0].sort_values(
         "intermediacao", ascending=False, kind="stable").head(MAX_BETWEENNESS_FORMS)
     if top.empty:
@@ -334,8 +361,7 @@ def _word_form_outside(info: dict, scmp: dict, simi: Path) -> bool:
         Verdadeiro quando a forma não está no simi_nodes.csv nem entre as
         formas que o limiar da rede padrão tirou.
     """
-    nodes = pd.read_csv(simi / "simi_nodes.csv", sep=";")
-    present = set(nodes["forma"].astype(str))
+    present = set(_ler_csv(simi / "simi_nodes.csv")["forma"])
     present |= set(scmp.get("seuil_removed_forms") or [])
     return str(info.get("forma")) not in present
 
@@ -376,7 +402,7 @@ def _simi_word_networks(simi: Path, scmp: dict) -> str:
         form = html.escape(str(info.get("forma", "?")), quote=False)
         parts.append(f"<h3>Rede da palavra '{form}'</h3>")
         parts.append(f"<p class='muted'>Opções da rede da palavra: "
-                     f"{_word_options(info)}.</p>")
+                     f"{_texto(_word_options(info))}.</p>")
         mismatch = _word_option_mismatch(info, scmp)
         if mismatch:
             warning = WORD_OTHER_RUN_WARNING.format(fields=", ".join(mismatch))
@@ -390,7 +416,8 @@ def _simi_word_networks(simi: Path, scmp: dict) -> str:
             continue
         parts.append(f"<p class='muted'>{info.get('n_vizinhos', 0)} vizinhos, "
                      f"força {_decimal(info.get('forca', 0.0))}.</p>")
-        parts.append(_img(path.with_suffix(".png"), f"rede da palavra {form}"))
+        parts.append(_img(path.with_suffix(".png"),
+                          f"rede da palavra {info.get('forma', '?')}"))
         neighbors = pd.DataFrame(info.get("vizinhos", []))
         if not neighbors.empty:
             neighbors = neighbors.head(MAX_WORD_NEIGHBORS)
@@ -494,9 +521,7 @@ def _class_labels(path: Path) -> str:
     """
     if not path.exists():
         return ""
-    # Texto puro: rótulo vazio fica vazio, e forma como "na" não vira NaN.
-    frame = pd.read_csv(path, sep=";", dtype=str, keep_default_na=False,
-                        encoding="utf-8")
+    frame = _ler_csv(path)
     table = (frame.to_html(index=False, border=0) if not frame.empty
              else f"<p class='muted'>{EMPTY_TABLE_MSG}</p>")
     return ("<h3>Rótulos sugeridos das classes</h3>"
@@ -563,9 +588,11 @@ def build_report(out_dir: Path) -> Path:
     diag = _read_json(out_dir / "prepared_diagnostics.json") or {}
 
     parts.append("<h1>Relatório de análise textual</h1>")
-    parts.append(f"<p class='muted'>Corpus: {info.get('n_uci','?')} documentos, "
-                 f"{diag.get('n_uce','?')} UCE, {info.get('n_active_forms','?')} formas ativas. "
-                 f"Língua: {info.get('lang','?')}.</p>")
+    corpus_line = (
+        f"Corpus: {info.get('n_uci', '?')} documentos, {diag.get('n_uce', '?')} "
+        f"UCE, {info.get('n_active_forms', '?')} formas ativas. Língua: "
+        f"{info.get('lang', '?')}.")
+    parts.append(f"<p class='muted'>{_texto(corpus_line)}</p>")
     check = _read_json(out_dir / RECORD_NAME)
     if check:
         css = "muted" if record_is_clean(check) else "warn"
@@ -585,7 +612,8 @@ def build_report(out_dir: Path) -> Path:
                 "uces_retidas_pct", "mediana_formas_retidas_por_uce")
                 if k in diag}
         parts.append("<table>" + "".join(
-            f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows.items()) + "</table>")
+            f"<tr><th>{k}</th><td>{_texto(v)}</td></tr>"
+            for k, v in rows.items()) + "</table>")
         audit = _read_json(out_dir / NOME_ARQUIVO_AUDITORIA)
         if audit:
             parts.append(_audit_table(audit))
@@ -598,9 +626,9 @@ def build_report(out_dir: Path) -> Path:
         py = cmp.get("python", {})
         if cmp.get("selecao"):
             line = _selection_line(cmp["selecao"], py.get("n_classes", "?"))
-            parts.append(f"<p>{line}</p>")
-        parts.append(f"<p>{py.get('n_classes','?')} classes, tamanhos "
-                     f"{py.get('class_sizes',{})}.</p>")
+            parts.append(f"<p>{_texto(line)}</p>")
+        parts.append(f"<p>{py.get('n_classes', '?')} classes, tamanhos "
+                     f"{_texto(py.get('class_sizes', {}))}.</p>")
         if cmp.get("r_reference"):
             parts.append(f"<p class='muted'>Concordância Python x R (Rand ajustado): "
                          f"{cmp['r_reference'].get('adjusted_rand_index_vs_python','?')}.</p>")
@@ -613,7 +641,7 @@ def build_report(out_dir: Path) -> Path:
                          f"(within {s.get('within_class_coassoc','?')}, "
                          f"between {s.get('between_class_coassoc','?')}).{runs}</p>")
         for w in cmp.get("warnings", []):
-            parts.append(f"<p class='warn'>Aviso: {w}</p>")
+            parts.append(f"<p class='warn'>Aviso: {_texto(w)}</p>")
         if (chd / "dendrogram.png").exists():
             parts.append("<h3>Dendrograma da CHD</h3>")
             parts.append(_img(chd / "dendrogram.png", "árvore de divisões"))
@@ -636,7 +664,8 @@ def build_report(out_dir: Path) -> Path:
     if (afc / "afc_inertia.csv").exists() or specs or var_afcs:
         parts.append("<h2>3. Análise Fatorial de Correspondência e especificidades</h2>")
         if afc_skip:
-            parts.append(f"<p class='warn'>AFC não calculada: {afc_skip}.</p>")
+            parts.append(
+                f"<p class='warn'>AFC não calculada: {_texto(afc_skip)}.</p>")
         parts.append(_table(afc / "afc_inertia.csv"))
         parts.append(_img(afc / "afc_plane.png", "plano fatorial"))
         if (afc / "afc_coords_classes.csv").exists():
@@ -647,13 +676,14 @@ def build_report(out_dir: Path) -> Path:
         # antes das análises por variável, longe da AFC das classes
         parts.append(_missing_values_lines(afc_cmp.get("uces_sem_valor")))
         for spec in specs:
-            parts.append(f"<h3>Especificidades: {spec.stem.replace('specificities_','')}</h3>")
+            var = spec.stem.removeprefix("specificities_")
+            parts.append(f"<h3>Especificidades: {_texto(var)}</h3>")
             parts.append(_table(spec, maxrows=40))
         for var, c in var_afcs.items():
             prefix = f"afc_var_{var}"
-            parts.append(f"<h3>AFC por variável: {var}</h3>")
+            parts.append(f"<h3>AFC por variável: {_texto(var)}</h3>")
             if c.get("aviso"):
-                parts.append(f"<p class='warn'>Aviso: {c['aviso']}.</p>")
+                parts.append(f"<p class='warn'>Aviso: {_texto(c['aviso'])}.</p>")
             parts.append(_table(afc / f"{prefix}_inertia.csv"))
             parts.append(_img(afc / f"{prefix}_plane.png", f"plano fatorial de {var}"))
             parts.append(_table(
@@ -665,22 +695,26 @@ def build_report(out_dir: Path) -> Path:
     if (simi / "simi_nodes.csv").exists():
         parts.append("<h2>4. Análise de similitude</h2>")
         scmp = _read_json(simi / "simi_comparison.json") or {}
+        index = _texto(scmp.get("index", "?"))
         warning = scmp.get("community_warning")   # igraph ausente
         if warning:
-            parts.append(f"<p class='warn'>Aviso: {warning}.</p>")
-            parts.append(f"<p class='muted'>Índice '{scmp.get('index','?')}'.</p>")
+            parts.append(f"<p class='warn'>Aviso: {_texto(warning)}.</p>")
+            parts.append(f"<p class='muted'>Índice '{index}'.</p>")
         else:
             parts.append(f"<p class='muted'>{scmp.get('n_communities','?')} "
-                         f"comunidades; índice '{scmp.get('index','?')}'.</p>")
+                         f"comunidades; índice '{index}'.</p>")
         index_warning = scmp.get("index_warning")   # só binomial e binomial_z
         if index_warning:
-            parts.append(f"<p class='warn'>Aviso do índice: {index_warning}.</p>")
+            parts.append(
+                f"<p class='warn'>Aviso do índice: {_texto(index_warning)}.</p>")
         options = _simi_options(scmp)   # só fora do padrão
         if options:
-            parts.append(f"<p class='muted'>Opções da similitude: {options}.</p>")
+            parts.append(
+                f"<p class='muted'>Opções da similitude: {_texto(options)}.</p>")
         if scmp.get("seuil_warning"):
             parts.append(
-                f"<p class='warn'>Aviso do limiar: {scmp['seuil_warning']}.</p>")
+                f"<p class='warn'>Aviso do limiar: "
+                f"{_texto(scmp['seuil_warning'])}.</p>")
         # sem arestas ("nenhum") e sem igraph ("ausente") não há modularidade
         if scmp.get("community_algorithm") == COMMUNITY_ALGORITHM:
             restarts = scmp["community_restarts"]
@@ -696,7 +730,7 @@ def build_report(out_dir: Path) -> Path:
         parts.append(_img(simi / "simi_graph.png", "rede de similitude"))
         nodes = simi / "simi_nodes.csv"
         if nodes.exists() and not warning:
-            df = pd.read_csv(nodes, sep=";")
+            df = _ler_csv(nodes, ("comunidade",))
             comm = df.groupby("comunidade")["forma"].apply(
                 lambda s: ", ".join(s.head(10))).reset_index()
             comm.columns = ["comunidade", "formas (top)"]
@@ -709,7 +743,7 @@ def build_report(out_dir: Path) -> Path:
     lda = out_dir / "lda"
     if (lda / "lda_topics_py.csv").exists():
         parts.append("<h2>5. Modelagem de tópicos (LDA)</h2>")
-        df = pd.read_csv(lda / "lda_topics_py.csv", sep=";")
+        df = _ler_csv(lda / "lda_topics_py.csv", ("topico",))
         topics = df.groupby("topico")["forma"].apply(
             lambda s: ", ".join(s.head(10))).reset_index()
         topics.columns = ["tópico", "formas (top)"]
@@ -801,8 +835,8 @@ def _kwic_title(stem: str, pasta: Path | None = None) -> str:
         return _kwic_regex_title(query, regex.group(1), pasta)
     for mode, label in KWIC_MODE_LABELS.items():
         if query.endswith(f"_{mode}"):
-            return f"{query.removesuffix(f'_{mode}')}{label}"
-    return query
+            return f"{_texto(query.removesuffix(f'_{mode}'))}{label}"
+    return _texto(query)
 
 
 def _kwic_regex_title(variante: str, digest: str, pasta: Path | None) -> str:

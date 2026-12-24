@@ -1,0 +1,189 @@
+# Requisitos: RNF-02, RNF-06, RNF-08, RN-04, RN-05, RN-12, RN-20, RN-26
+"""Testes do report.py: rodada atual, cortes por grupo, escape e entradas."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+import report
+from labiialex_pipeline import manifesto
+
+PREPARACAO = "2026-12-24T10:00:00-03:00"
+ANTES = "2026-12-24T09:00:00-03:00"
+DEPOIS = "2026-12-24T10:05:00-03:00"
+FORA = "Fora deste relatório"
+#: PNG de um byte basta: o relatório só embute o conteúdo.
+PNG = b"x"
+
+
+def _gravar(pasta: Path, relativo: str, conteudo: str | bytes = "") -> Path:
+    caminho = pasta / relativo
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(conteudo, bytes):
+        caminho.write_bytes(conteudo)
+    else:
+        caminho.write_text(conteudo, encoding="utf-8")
+    return caminho
+
+
+def _manifesto(
+    pasta: Path, etapa: str, data: str = DEPOIS, variante: str | None = None,
+    avisos: tuple[str, ...] = (), **parametros: object,
+) -> None:
+    _gravar(pasta, manifesto.caminho_relativo_manifesto(etapa, variante), json.dumps(
+        {"etapa": etapa, "data": data, "avisos": list(avisos),
+         "parametros": parametros}))
+
+
+@pytest.fixture
+def pasta(tmp_path: Path) -> Path:
+    """Pasta preparada, sem etapa nenhuma."""
+    _gravar(tmp_path, "prepared.json", "{}")
+    _manifesto(tmp_path, "prepare", PREPARACAO)
+    return tmp_path
+
+
+def _html(pasta: Path) -> str:
+    return report.build_report(pasta).read_text(encoding="utf-8")
+
+
+def _gravar_chd(pasta: Path, termos: str = "1;dor;9.1;+;5;6\n") -> None:
+    _gravar(pasta, "chd/comparison.json",
+            json.dumps({"python": {"n_classes": 4, "class_sizes": {"1": 3}}}))
+    _gravar(pasta, "chd/characteristic_terms.csv",
+            "classe;forma;qui2;sinal;n_classe;n_total\n" + termos)
+    _gravar(pasta, "chd/dendrogram.png", PNG)
+
+
+# ------------------------------------------------- F5-01: etapa de outra rodada
+
+
+def _etapas_antigas(pasta: Path) -> None:
+    """Grava uma etapa de cada seção do relatório, com a marca ANTIGO."""
+    _gravar_chd(pasta, "1;ANTIGO;9.1;+;5;6\n")
+    _gravar(pasta, "afc_spec/afc_inertia.csv", "eixo;v\nANTIGO;1\n")
+    _gravar(pasta, "afc_spec/specificities_ANTIGO.csv", "form;part\nANTIGO;x\n")
+    _gravar(pasta, "simi/simi_nodes.csv", "forma;frequencia;comunidade\nANTIGO;1;0\n")
+    _gravar(pasta, "lda/lda_topics_py.csv", "topico;rank;forma;peso\n1;1;ANTIGO;2\n")
+    _gravar(pasta, "labbe/labbe_heatmap.png", b"ANTIGO")
+    _gravar(pasta, "emotions/emotions.json", "{}")
+    _gravar(pasta, "extras/bigramas.csv", "ngrama;frequencia\nANTIGO;1\n")
+    _gravar(pasta, "extras/yake_keyphrases.csv", "expressao;score\nANTIGO;1\n")
+    _gravar(pasta, "kwic/kwic_dor_lemma.csv", "uci_id;palavra\nANTIGO;dor\n")
+    for etapa in ("chd", "afc_spec", "simi", "lda", "labbe", "emotions"):
+        _manifesto(pasta, etapa, ANTES)
+    for variante in ("ngrams_n2", "yake_n3"):
+        _manifesto(pasta, "extras", ANTES, variante)
+    _manifesto(pasta, "kwic", ANTES, "dor_lemma")
+
+
+# ------------------------------------------------------- F5-04: etapa que falhou
+
+
+def _rodada(pasta: Path, data: str = DEPOIS, **resultados: bool) -> None:
+    _gravar(pasta, "manifesto.json", json.dumps({
+        "etapa": "run_all", "data": data,
+        "etapas": [{"etapa": etapa, "ok": ok, "manifesto": None}
+                   for etapa, ok in resultados.items()]}))
+
+
+# ------------------------------------------------------- F5-02: cortes por grupo
+
+
+# ------------------------------------------------------ F3-01: "nan" e "null"
+
+
+def test_report_reads_the_forms_nan_and_null_as_text(pasta: Path) -> None:
+    # Arrange
+    formas = ("nan", "null", "NA")
+    _gravar_chd(pasta, "".join(f"1;{f};9.1;+;5;6\n" for f in formas))
+    _gravar(pasta, "afc_spec/specificities_null.csv", "form;part;score\n" + "".join(
+        f"{f};{f};1.5\n" for f in formas))
+    _gravar(pasta, "simi/simi_nodes.csv", "forma;frequencia;comunidade\n" + "".join(
+        f"{f};3;{n + 9}\n" for n, f in enumerate(formas)))
+    _gravar(pasta, "simi/simi_comparison.json", json.dumps({"n_communities": 3}))
+    _gravar(pasta, "simi/simi_centralidades.csv",
+            "forma;intermediacao\nnan;0.5\nnull;0.25\nNA;\n")
+    _gravar(pasta, "simi/simi_sensibilidade.json", json.dumps(
+        {"reinicios_iguais_a_escolhida": 1, "n_reinicios": 20}))
+    _gravar(pasta, "simi/simi_sensibilidade_formas.csv",
+            "forma;comunidade;fracao_mesma_comunidade\nnan;9;0.5\nnull;10;1.0\n")
+    _gravar(pasta, "simi/simi_palavra_null.json", json.dumps(
+        {"forma": "null", "aviso": "sem vizinhos"}))
+    _gravar(pasta, "lda/lda_topics_py.csv", "topico;rank;forma;peso\n" + "".join(
+        f"{t};1;{f};2.5\n" for t in (2, 10) for f in formas))
+    for etapa in ("chd", "afc_spec", "simi", "lda"):
+        _manifesto(pasta, etapa)
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert "NaN" not in html
+    assert html.count("<td>nan, null, NA</td>") == 2      # tópicos 2 e 10
+    # as comunidades seguem a ordem dos números, 9 antes de 10
+    simi = html.split("<h2>4. ", 1)[1].split("<h2>5. ", 1)[0]
+    assert re.findall(r"<td>(\d+)</td>\s*<td>(nan|null|NA)</td>", simi) == [
+        ("9", "nan"), ("10", "null"), ("11", "NA")]
+    assert "Formas de maior intermediação: nan (0,5), null (0,25)." in html
+    assert "algum reinício: nan (0,5)." in html
+    assert "não está entre as formas da rede" not in html
+
+
+def test_report_keeps_the_leading_zeros_of_an_identifier(pasta: Path) -> None:
+    _gravar(pasta, "kwic/kwic_dor_lemma.csv", "uci_id;palavra\n007;dor\n")
+    _manifesto(pasta, "kwic", DEPOIS, "dor_lemma")
+    assert "<td>007</td>" in _html(pasta)
+
+
+# ------------------------------------------------ F5-08: avisos do manifesto
+
+
+# ------------------------------------------------------------- F5-11 e escape
+
+
+def test_report_escapes_the_text_of_the_study(pasta: Path) -> None:
+    # Arrange: a marca aparece como nome de variável, forma, opção e aviso
+    marca = "<b>x</b>"
+    _gravar(pasta, "prepared.json", json.dumps({"lang": marca}))
+    _gravar(pasta, "chd/comparison.json", json.dumps(
+        {"python": {"n_classes": 2}, "warnings": [marca]}))
+    _gravar(pasta, "afc_spec/afc_spec_comparison.json", json.dumps({
+        "afc": {"motivo": marca},
+        "afc_por_variavel": {marca: {"aviso": marca}}}))
+    _gravar(pasta, "simi/simi_nodes.csv", "forma;frequencia;comunidade\ndor;1;0\n")
+    _gravar(pasta, "simi/simi_comparison.json", json.dumps({
+        "index": marca, "index_warning": marca, "seuil": 1,
+        "seuil_warning": marca, "seuil_removed_forms": [marca]}))
+    _gravar(pasta, "simi/simi_palavra_x.json", json.dumps(
+        {"forma": marca, "index": marca, "vizinhos": [
+            {"forma": marca, "peso": 1.0}]}))
+    _gravar(pasta, "simi/simi_palavra_x.png", PNG)
+    _gravar(pasta, "labbe/labbe_heatmap.png", PNG)
+    for etapa in ("chd", "afc_spec", "simi", "labbe"):
+        _manifesto(pasta, etapa, avisos=(marca,), by=marca)
+    _rodada(pasta, **{f"kwic_{marca}": False})
+    # no nome de arquivo a barra não cabe
+    _gravar(pasta, "afc_spec/specificities_<b>y.csv", "form;part\ndor;<b>z\n")
+    _gravar(pasta, "kwic/kwic_<b>w_lemma.csv", "uci_id;palavra\nD1;dor\n")
+    _manifesto(pasta, "kwic")
+    (pasta / "kwic" / "manifesto_kwic.json").rename(
+        pasta / "kwic" / "manifesto_kwic_<b>w_lemma.json")
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert "<b>" not in html
+    assert "Especificidades: &lt;b&gt;y" in html
+    assert "AFC por variável: &lt;b&gt;x&lt;/b&gt;" in html
+    assert "<h3>&lt;b&gt;w</h3>" in html
+
+
+# -------------------------------------------------------- F5-10: caminho errado
