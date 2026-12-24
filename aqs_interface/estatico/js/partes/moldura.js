@@ -5,6 +5,7 @@ import { assinar, carregarGeral, criarRodada, estado, nomeDaRodada, situacaoDe, 
 import { endereco, ir } from "../rotas.js";
 import { cancelar, estaViva } from "../tarefas.js";
 import { botao } from "./acao.js";
+import { razaoDoPreparo } from "./preparo.js";
 import { recado } from "./recado.js";
 import { DE_PALAVRAS, listarMais, PROPRIAS } from "./secoes.js";
 
@@ -182,6 +183,8 @@ function lerCalibrar() {
   if (situacaoDe("prepare") === "rodando") return { texto: "rodando" };
   const { rodada } = estado;
   if (!rodada.preparacao.atual) return { texto: "não preparado" };
+  if (situacaoDe("prepare") === "falhou") return { texto: "não terminou", tom: "falha" };
+  if (razaoDoPreparo()) return { texto: "preparar de novo", tom: "velha" };
   if (rodada.listas_mudaram) return { texto: "listas mudaram", tom: "velha" };
   if (rodada.corpus_mudou) return { texto: "corpus mudou", tom: "velha" };
   return { texto: plural(rodada.numeros.n_active_forms, "forma", "formas") };

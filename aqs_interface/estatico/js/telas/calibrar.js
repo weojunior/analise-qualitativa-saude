@@ -6,6 +6,7 @@ import { abas } from "../partes/abas.js";
 import { botao, desligar } from "../partes/acao.js";
 import { numeros } from "../partes/numeros.js";
 import { formularioDeOpcoes } from "../partes/opcoes.js";
+import { razaoDoPreparo } from "../partes/preparo.js";
 import { frasearProblema, recado, recadoDeErro } from "../partes/recado.js";
 import { comandoDoTerminal } from "../partes/terminal.js";
 import { secao, topoDaTela } from "../partes/topo.js";
@@ -39,6 +40,7 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
 
   const comando = acharComando(PREPARO);
   const avisoDaRodada = h("div");
+  const avisoDoPreparo = h("div");
   const avisoDoErro = h("div", { class: "recado-a-vista" });
   const avisoDaTrava = h("p", { class: "ajuda", role: "status" });
   const linhaDeNumeros = h("div");
@@ -121,7 +123,7 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
         { id: "opcoes", titulo: "Opções", montar: () => h("div", { class: "opcoes-da-tela" },
           h("p", null, "Valem na próxima preparação."), formulario.elemento, salvo, terminal) },
       ] });
-      trocar(alvo, topoDaTela({ titulo, resumo: RESUMO, acoes: [comecar] }), avisoDaTrava, avisoDaRodada, avisoDoErro, linhaDeNumeros,
+      trocar(alvo, topoDaTela({ titulo, resumo: RESUMO, acoes: [comecar] }), avisoDaTrava, avisoDaRodada, avisoDoPreparo, avisoDoErro, linhaDeNumeros,
         h("div", { class: "calibrar" }, abasDaTela.elemento, lado.elemento));
       formas.trocarFormas(resposta.formas);
     } else {
@@ -149,6 +151,8 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
     avisoDaTrava.textContent = !emCurso ? "" : emCurso.comando === PREPARO ? "As listas voltam a abrir quando a preparação terminar." : "As listas voltam a abrir quando a tarefa em curso terminar.";
     for (const l of ["stopwords", "sinonimos", "expressoes"]) abasDaTela?.contar(l, listas.ver(l).itens.length);
     if (!ficha) return;
+    const parado = emCurso ? "" : razaoDoPreparo();
+    if (avisoDoPreparo.textContent !== parado) trocar(avisoDoPreparo, parado && recado("aviso", parado));
     abasDaTela.contar("formas", resposta.total);
     lado.atualizar();
     formas.atualizar();

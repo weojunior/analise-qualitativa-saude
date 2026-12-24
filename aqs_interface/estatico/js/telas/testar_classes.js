@@ -5,6 +5,7 @@ import { numero, percentual, plural } from "../formato.js";
 import { botao, botaoDeIr, desligar } from "../partes/acao.js";
 import { faixa } from "../partes/faixa.js";
 import { formularioDeOpcoes } from "../partes/opcoes.js";
+import { razaoDoPreparo } from "../partes/preparo.js";
 import { frasearProblema, recado } from "../partes/recado.js";
 import { corDaClasse } from "../partes/termos.js";
 import { secao, topoDaTela } from "../partes/topo.js";
@@ -47,7 +48,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
     const tarefa = tarefaDaRodada();
     const daqui = tarefa?.comando === TESTE;
     const { preparacao, do_terminal: doTerminal, motivo_congelada: motivo } = estado.rodada;
-    const razao = doTerminal ? motivo : !preparacao.atual ? "Prepare o corpus antes, em Calibrar." : daqui ? "O teste está rodando." : "";
+    const razao = doTerminal ? motivo : !preparacao.atual ? "Prepare o corpus antes, em Calibrar." : daqui ? "O teste está rodando." : tarefa ? "" : razaoDoPreparo();
     desligar(testar, razao);
     formulario.travar(daqui || doTerminal);
     cancelarTeste.hidden = !daqui;
