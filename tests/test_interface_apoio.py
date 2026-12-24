@@ -78,7 +78,7 @@ def gravar_chd(saida: Path, data: str = DATA_DA_CHD, classes: int = 2) -> None:
         "selecao": {"n_uce_total": 4, "classificadas": 4, "percentual": 100.0},
         "warnings": ["Classe 2 pequena."],
         "r_reference": {"adjusted_rand_index_vs_python": 1.0},
-        "stability": {"stability": 0.5}})
+        "stability": {"stability": 0.5, "n_runs": 8}})
     gravar(saida / "chd" / "dendrogram.png", "png")
     gravar(saida / "chd" / "rotulos_classes.csv",
            "classe;rotulo_sugerido;n_uce\n1;dor / perna;3\n2;medo;1\n")

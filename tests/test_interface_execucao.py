@@ -619,6 +619,16 @@ def test_buscar_errors(
 ) -> None:
     """Consulta vazia, regex inválida, sem preparação e erro do script."""
     buscador = busca.Buscador(ambiente)
+    for consulta in ("(", "dor)", "[a", "(?P<x"):
+        with pytest.raises(DadosInvalidos) as recusa:
+            buscador.buscar(rodada, consulta, "regex")
+        assert str(recusa.value) == busca.MSG_SEM_PAR
+    with pytest.raises(DadosInvalidos) as recusa:
+        buscador.buscar(rodada, "*a", "regex")
+    assert str(recusa.value) == busca.MSG_EXPRESSAO
+    with pytest.raises(DadosInvalidos) as recusa:
+        buscador.buscar(rodada, "a*", "regex")
+    assert str(recusa.value) == busca.MSG_CASA_VAZIO
     for consulta, modo in (("", "lemma"), ("(", "regex"), ("dor", "outro")):
         with pytest.raises(DadosInvalidos):
             buscador.buscar(rodada, consulta, modo)

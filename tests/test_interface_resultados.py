@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from aqs_interface import (
@@ -18,6 +19,8 @@ from aqs_interface import (
 from aqs_interface.erros import NaoEncontrado, RequisicaoInvalida
 from aqs_interface.estudos import Estudo
 from aqs_interface.rodadas import Rodada
+from labiialex_pipeline import reinert
+from run_chd import fragile_counts
 from test_interface_apoio import (
     DATA_DA_CHD,
     gravar,
@@ -62,14 +65,17 @@ def test_montar_chd_joins_everything_of_a_class(rodada: Rodada) -> None:
     assert (um["n_uce"], um["percentual"], um["nome"], um["nota"]) == (
         3, 75.0, "Dor", "x")
     assert um["termos"] == [
-        {"forma": "dor", "qui2": 9.5, "n_classe": 3, "n_total": 3}]
+        {"forma": "dor", "qui2": 9.5, "n_classe": 3, "n_total": 3, "fragil": True}]
     assert um["antiperfil"][0]["forma"] == "medo"
+    # ausente da classe, a forma não entra na conta do pipeline
+    assert um["antiperfil"][0]["fragil"] is False
     assert um["trechos"] == [{
         "rank": 1, "uce_id": "a0", "uci_id": "A1", "texto": "dor; na perna",
         "score": 9.5, "variaveis": {"sexo": "F"}, "palavras": None}]
     assert dois["nome"] is None
     assert (ficha["n_total"], ficha["n_sem_classe"]) == (5, 1)
-    assert (ficha["rand"], ficha["estabilidade"]) == (1.0, 0.5)
+    assert (ficha["rand"], ficha["estabilidade"], ficha["reamostras"]) == (
+        1.0, 0.5, 8)
     assert ficha["avisos"] == ["Classe 2 pequena."]
     assert ficha["figuras"][0]["arquivo"] == "chd/dendrogram.png"
 
@@ -104,6 +110,18 @@ def test_montar_joins_the_warnings_of_the_task(rodada: Rodada) -> None:
         "avisos": ["AVISO: de outra tentativa."]})
     assert resultados.montar(rodada, "ngrams")["avisos"] == [
         "Poucas UCEs.", "O corpus mudou."]
+
+
+@pytest.mark.parametrize("na_classe", [1, 5, 6, 40])
+@pytest.mark.parametrize("fora", [0, 1, 9, 30])
+def test_fragil_follows_the_pipeline(na_classe: int, fora: int) -> None:
+    """A marca é a mesma da conta que o pipeline faz nos avisos."""
+    membros = np.array([True] * 50 + [False] * 40)
+    presente = np.zeros((90, 1))
+    presente[:na_classe] = presente[50:50 + fora] = 1
+    termo, = reinert._signed_chi2_terms(presente, membros, ["dor"], 0.0)
+    assert resultados.conferir_fragil(na_classe, na_classe + fora, 50, 90) == (
+        fragile_counts({1: [termo]})[1] == 1)
 
 
 def test_montar_analysis_not_run_is_empty(estudo: Estudo) -> None:

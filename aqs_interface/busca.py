@@ -11,7 +11,11 @@ from pathlib import Path
 from typing import Any
 
 from labiialex_pipeline.errors import PipelineError
-from labiialex_pipeline.kwic import kwic_file_name, validar_consulta
+from labiialex_pipeline.kwic import (
+    MSG_REGEX_CASA_VAZIO,
+    kwic_file_name,
+    validar_consulta,
+)
 
 from . import catalogo, listas, preparo, processos
 from .ambiente import Ambiente
@@ -32,6 +36,18 @@ PREFIXO_DO_ERRO = "ERRO: "
 COLUNAS_DO_CONTEXTO = ("uci_id", "esquerda", "palavra", "direita")
 ARQUIVOS_DO_PREPARO = (preparo.PREPARADO, preparo.MANIFESTO_DO_PREPARO)
 REFAZER = "Repita a busca."
+#: Como o módulo ``re`` descreve parêntese ou colchete sem par.
+SINAIS_DE_FALTA = ("parenthesis", "unterminated", "missing )")
+MSG_SEM_PAR = (
+    "A expressão tem um parêntese ou colchete sem par. Confira e busque de novo."
+)
+MSG_EXPRESSAO = (
+    "A expressão tem um sinal fora do lugar. Confira os asteriscos, os sinais de "
+    "mais e as barras e busque de novo."
+)
+MSG_CASA_VAZIO = (
+    "A expressão aceita qualquer palavra. Escreva pelo menos uma letra obrigatória."
+)
 MSG_FALHOU = "A busca não terminou. Prepare o corpus de novo e repita a busca."
 MSG_DEMOROU = "A busca passou de {tempo} segundos e foi encerrada."
 MSG_TEXTO_DE_AGORA = (
@@ -87,7 +103,8 @@ class Buscador:
         try:
             validar_consulta(opcoes["query"], modo)
         except PipelineError as erro:
-            raise DadosInvalidos(str(erro), [montar_problema(str(erro))]) from erro
+            frase = _explicar_expressao(erro)
+            raise DadosInvalidos(frase, [montar_problema(frase)]) from erro
         if not rodada.preparada:
             raise Conflito(preparo.MSG_SEM_PREPARO)
         avisos = _conferir_preparacao(rodada)
@@ -147,6 +164,14 @@ class Buscador:
                            if linha.startswith(PREFIXO_DO_ERRO)]
             raise ErroInterface(do_pipeline[-1] if do_pipeline else MSG_FALHOU)
         return ler_csv(saida, arquivo, COLUNAS_DO_CONTEXTO, REFAZER)
+
+
+def _explicar_expressao(erro: PipelineError) -> str:
+    """Diz em português o que há com a expressão, sem citar opção do terminal."""
+    if str(erro) == MSG_REGEX_CASA_VAZIO:
+        return MSG_CASA_VAZIO
+    detalhe = str(erro.__cause__ or "")
+    return MSG_SEM_PAR if any(s in detalhe for s in SINAIS_DE_FALTA) else MSG_EXPRESSAO
 
 
 def _conferir_preparacao(rodada: Rodada) -> list[str]:

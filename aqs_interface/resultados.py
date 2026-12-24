@@ -282,7 +282,7 @@ def _ler_classes(rodada: Rodada, comparacao: Any) -> dict[str, Any]:
     nomes = ler_nomes(rodada)["nomes_classes"]
     rotulos = ler_csv(saida, ROTULOS, COLUNAS_DOS_ROTULOS, REFAZER,
                       _contar_classes(comparacao))
-    termos = _ler_termos(saida, rotulos)
+    termos = _ler_termos(saida, rotulos, tamanhos)
     segmentos = ler_csv(saida, SEGMENTOS, COLUNAS_DOS_SEGMENTOS, REFAZER)
     leitor = palavras.montar_leitor(preparo.ler_preparado(saida))
     por_classe: dict[str, list[dict[str, Any]]] = {}
@@ -322,6 +322,7 @@ def _descrever_classes(rodada: Rodada, em_curso: bool) -> dict[str, Any]:
         "rand": preparo.ler_caminho(
             comparacao, "r_reference.adjusted_rand_index_vs_python"),
         "estabilidade": preparo.ler_caminho(comparacao, "stability.stability"),
+        "reamostras": preparo.ler_caminho(comparacao, "stability.n_runs"),
         "nomes_de_outra_analise": nomes["nomes_de_outra_analise"],
         "nomes_antigos": nomes["nomes_antigos"],
     }
@@ -344,17 +345,49 @@ def _contar_classes(comparacao: Any) -> int | None:
     return len([c for c in tamanhos if c != str(SEM_CLASSE)])
 
 
+def conferir_fragil(
+    n_classe: int, n_total: int, trechos_da_classe: int, classificados: int,
+) -> bool:
+    """Diz se o qui-quadrado da forma na classe é frágil.
+
+    O limite é o do pipeline. Ele não grava a menor célula esperada, então a
+    conta é refeita pelas margens da tabela de 2 por 2.
+
+    Args:
+        n_classe: trechos da classe com a forma.
+        n_total: trechos classificados com a forma.
+        trechos_da_classe: trechos da classe.
+        classificados: trechos com classe.
+
+    Returns:
+        True se a menor célula esperada fica abaixo do limite. A forma ausente
+        da classe fica de fora, como na conta do pipeline.
+    """
+    # importado aqui porque traz o SciPy, que atrasaria a abertura da interface
+    from run_chd import FRAGILE_MIN_EXPECTED
+
+    if not classificados or not n_classe:
+        return False
+    menor = (min(n_total, classificados - n_total)
+             * min(trechos_da_classe, classificados - trechos_da_classe))
+    return menor / classificados < FRAGILE_MIN_EXPECTED
+
+
 def _ler_termos(
-    saida: Path, rotulos: list[Linha],
+    saida: Path, rotulos: list[Linha], tamanhos: Counter[int],
 ) -> dict[tuple[str, str], list[dict[str, Any]]]:
     """Palavras por classe e sinal, na ordem do arquivo."""
     separados: dict[tuple[str, str], list[dict[str, Any]]] = {}
     linhas = ler_csv(saida, TERMOS, COLUNAS_DOS_TERMOS, REFAZER)
+    classificados = tamanhos.total() - tamanhos[SEM_CLASSE]
     with conferir_valores(TERMOS, REFAZER):
         for t in linhas:
+            n_classe, n_total = int(t["n_classe"]), int(t["n_total"])
             separados.setdefault((t["classe"], t["sinal"]), []).append({
                 "forma": t["forma"], "qui2": float(t["qui2"]),
-                "n_classe": int(t["n_classe"]), "n_total": int(t["n_total"])})
+                "n_classe": n_classe, "n_total": n_total,
+                "fragil": conferir_fragil(
+                    n_classe, n_total, tamanhos[int(t["classe"])], classificados)})
     # o rótulo sai das palavras, então as dele precisam estar aqui
     for rotulo in rotulos:
         formas = {t["forma"] for t in separados.get((rotulo["classe"], "+"), [])}

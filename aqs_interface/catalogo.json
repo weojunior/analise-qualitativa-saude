@@ -932,7 +932,7 @@
     },
     {
      "chave": "rand",
-     "rotulo": "Rand ajustado (Python e R)",
+     "rotulo": "Concordância com o R",
      "arquivo": "chd/comparison.json",
      "caminho": "r_reference.adjusted_rand_index_vs_python",
      "formato": "decimal",
@@ -5116,7 +5116,7 @@
      "arquivo": "emotions/emotions_per_doc.csv",
      "tipo": "tabela",
      "titulo": "Contagem de cada documento",
-     "descricao": "Use n_tokens e n_casados para ver quanto do texto o léxico alcançou.",
+     "descricao": "Compare as palavras lidas com as achadas no léxico para ver quanto do texto ele alcançou.",
      "principal": false,
      "tem_texto_do_corpus": false
     },
