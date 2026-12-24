@@ -6,6 +6,9 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
+from labiialex_pipeline.manifesto import agora_iso
+
+from . import processos
 from .arquivos import gravar_json, ler_json
 
 NA_FILA = "na_fila"
@@ -25,6 +28,8 @@ PASSO_NAO_RODOU = "nao_rodou"
 MSG_INTERROMPIDA = (
     "A interface foi fechada antes do fim desta tarefa. Rode de novo."
 )
+
+MSG_ORFA_ENCERRADA = "Tarefa de antes encerrada. O que estava pela metade não vale."
 
 
 def gravar(pasta: Path, registro: dict[str, Any]) -> None:
@@ -61,6 +66,43 @@ def listar(pasta: Path, vivas: Collection[str] = ()) -> list[dict[str, Any]]:
     # a ordem vale mais que a data, porque o relógio pode andar para trás
     return sorted(registros, reverse=True,
                   key=lambda r: (r.get("ordem") or 0, r["id"]))
+
+
+def achar_orfa(pasta: Path, vivas: Collection[str]) -> dict[str, Any] | None:
+    """Acha a tarefa de outra sessão cujo processo ainda roda.
+
+    Args:
+        pasta: pasta ``registros/`` da rodada.
+        vivas: ids das tarefas desta sessão.
+
+    Returns:
+        O registro como está no arquivo, ou None.
+    """
+    if not pasta.is_dir():
+        return None
+    for caminho in sorted(pasta.glob("*.json")):
+        dados = ler_json(caminho)
+        if (isinstance(dados, dict) and dados.get("situacao") == RODANDO
+                and dados.get("id") == caminho.stem and caminho.stem not in vivas
+                and processos.conferir_vivo(dados.get("processo"))):
+            return dados
+    return None
+
+
+def encerrar_orfa(pasta: Path, registro: dict[str, Any]) -> None:
+    """Encerra o processo de uma tarefa de outra sessão e fecha o registro.
+
+    Args:
+        pasta: pasta ``registros/`` da rodada.
+        registro: resultado de ``achar_orfa``.
+    """
+    processos.encerrar_orfao(registro.get("processo"))
+    passos = [
+        {**p, "situacao": PASSO_CANCELADO} if p.get("situacao") == PASSO_RODANDO
+        else p for p in registro.get("passos", [])]
+    gravar(pasta, {**registro, "situacao": CANCELADA, "passos": passos,
+                   "mensagem": MSG_ORFA_ENCERRADA, "fim": agora_iso(),
+                   "processo": None})
 
 
 def numerar(pasta: Path) -> int:

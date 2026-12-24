@@ -51,6 +51,10 @@ MSG_CANCELADA = "Tarefa cancelada. O que estava pela metade não vale."
 MSG_CANCELADA_NO_FIM = "A interface foi encerrada durante a tarefa. Rode de novo."
 MSG_FALHOU = "A análise parou com erro. Veja o registro da tarefa."
 MSG_ETAPAS = "Etapas com falha: {etapas}. Veja o registro da tarefa."
+MSG_ORFA = (
+    "A tarefa {titulo}, de antes de a interface fechar, ainda está rodando nesta "
+    "rodada. Encerre essa tarefa, ou espere o fim, antes de continuar."
+)
 MSG_REPETIDA = "Esta mesma tarefa já está na fila."
 MSG_OCUPADA = (
     "Há uma tarefa em curso nesta rodada. Espere o fim ou cancele antes de mudar."
@@ -77,6 +81,7 @@ class Tarefa:
         avisos: linhas de aviso da saída.
         cancelada: pedido de cancelamento, com a mensagem.
         processo: processo em curso.
+        ficha: o que identifica o processo em outra sessão.
     """
 
     id: str
@@ -94,6 +99,7 @@ class Tarefa:
     avisos: list[str] = field(default_factory=list)
     cancelada: str | None = None
     processo: subprocess.Popen[str] | None = None
+    ficha: dict[str, Any] | None = None
 
     @property
     def viva(self) -> bool:
@@ -118,7 +124,7 @@ class Tarefa:
             "arquivos": self.plano.arquivos, "codigo": self.codigo,
             "mensagem": self.mensagem, "avisos": list(self.avisos),
             "passos": [dict(p) for p in passos], "opcoes": self.plano.opcoes,
-            "ordem": self.ordem,
+            "ordem": self.ordem, "processo": self.ficha,
         }
 
 
@@ -162,7 +168,7 @@ class Executor:
         plano = planos.montar(estudo, rodada, comando, opcoes)
         with self._condicao:
             vivas = self._listar_vivas(rodada)
-            motivo = planos.achar_impedimento(
+            motivo = self._descrever_orfa(rodada) or planos.achar_impedimento(
                 estudo, rodada, plano, self.ambiente,
                 [t.plano.comando["id"] for t in vivas], [t.id for t in vivas])
             if motivo:
@@ -198,7 +204,7 @@ class Executor:
         plano = planos.montar(estudo, rodada, comando, opcoes)
         with self._condicao:
             vivas = self._listar_vivas(rodada)
-        impedimento = planos.achar_impedimento(
+        impedimento = self._descrever_orfa(rodada) or planos.achar_impedimento(
             estudo, rodada, plano, self.ambiente,
             [t.plano.comando["id"] for t in vivas], [t.id for t in vivas])
         if impedimento is None:
@@ -291,11 +297,33 @@ class Executor:
             rodada: rodada que vai mudar. Sem ela, vale o estudo inteiro.
 
         Raises:
-            Conflito: se há tarefa na fila ou em curso.
+            Conflito: se há tarefa na fila, em curso, ou que sobrou de outra
+                sessão.
         """
         with self._condicao:
             if any(t.estudo.id == estudo.id for t in self._listar_vivas(rodada)):
                 raise Conflito(MSG_OCUPADA)
+        for uma in [rodada] if rodada else rodadas.listar(estudo):
+            if motivo := self._descrever_orfa(uma):
+                raise Conflito(motivo)
+
+    def achar_orfa(self, rodada: Rodada) -> dict[str, Any] | None:
+        """Tarefa de outra sessão que ainda roda nesta rodada.
+
+        Args:
+            rodada: rodada.
+
+        Returns:
+            ``id``, ``titulo``, ``inicio`` e ``mensagem``, ou None.
+        """
+        if rodada.do_terminal:
+            return None
+        achada = registros.achar_orfa(rodada.registros, self.listar_vivas(rodada))
+        if achada is None:
+            return None
+        titulo = achada.get("titulo") or achada["id"]
+        return {"id": achada["id"], "titulo": titulo, "inicio": achada.get("inicio"),
+                "mensagem": MSG_ORFA.format(titulo=titulo)}
 
     def encerrar(self) -> None:
         """Cancela tudo e para a fila. Chamado no fim do programa."""
@@ -305,6 +333,11 @@ class Executor:
             self._condicao.notify_all()
         for identificador in reversed(vivas):
             self.cancelar(identificador, MSG_CANCELADA_NO_FIM)
+
+    def _descrever_orfa(self, rodada: Rodada) -> str | None:
+        """Frase que impede outra tarefa enquanto a de antes roda."""
+        orfa = self.achar_orfa(rodada)
+        return orfa["mensagem"] if orfa else None
 
     def _listar_vivas(self, rodada: Rodada | None) -> list[Tarefa]:
         """Tarefas vivas, da que roda à última da fila."""
@@ -367,9 +400,10 @@ class Executor:
                 if por_passo:
                     _comecar_passo(passo)
                 tarefa.processo = processos.abrir(argumentos, RAIZ, variaveis)
+            _guardar_ficha(tarefa, argumentos)
             erro = self._acompanhar(tarefa, registro)
             tarefa.codigo = tarefa.processo.wait()
-            tarefa.processo = None
+            tarefa.processo = tarefa.ficha = None
             if por_passo and not tarefa.cancelada:
                 certo = tarefa.codigo == 0
                 passo["situacao"] = (registros.PASSO_CONCLUIDO if certo
@@ -423,7 +457,7 @@ class Executor:
                 }.get(tarefa.situacao, registros.PASSO_FALHOU)
         if tarefa.plano.comando["id"] == catalogo.ANALISE_COMPLETA:
             _explicar_falhas(tarefa)
-        tarefa.processo = None
+        tarefa.processo = tarefa.ficha = None
         tarefa.fim = agora_iso()
         try:
             registros.gravar(tarefa.rodada.registros, tarefa.para_json())
@@ -469,6 +503,17 @@ def _criar_id(comando: str) -> str:
     """Id legível e único da tarefa, que ordena pela data."""
     return (f"{datetime.now():%Y%m%d-%H%M%S-%f}-{comando}-"
             f"{secrets.token_hex(SUFIXO_ALEATORIO)}")
+
+
+def _guardar_ficha(tarefa: Tarefa, argumentos: list[str]) -> None:
+    """Grava o processo no registro, para outra sessão saber se ele sobrou."""
+    assert tarefa.processo is not None
+    tarefa.ficha = processos.identificar(tarefa.processo.pid, argumentos)
+    try:
+        registros.gravar(tarefa.rodada.registros, tarefa.para_json())
+    except OSError:
+        processos.encerrar_grupo(tarefa.processo)
+        raise
 
 
 def _guardar_opcoes(rodada: Rodada, plano: Plano) -> None:

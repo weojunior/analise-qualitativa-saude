@@ -378,9 +378,14 @@ class Aplicacao:
             return achada
 
     def cancelar_tarefa(self, pedido: Pedido) -> dict[str, Any]:
-        """Cancela uma tarefa e devolve como ela ficou."""
-        self.executor.cancelar(pedido.partes["t"])
-        return self.executor.descrever_tarefa(pedido.partes["t"])
+        """Cancela uma tarefa, desta sessão ou de outra, e devolve como ficou."""
+        identificador = pedido.partes["t"]
+        try:
+            self.executor.cancelar(identificador)
+        except NaoEncontrado:
+            if not self._encerrar_orfa(identificador):
+                raise
+        return self.ver_tarefa(pedido)
 
     # ------------------------------------------------------------------- apoio
 
@@ -463,22 +468,35 @@ class Aplicacao:
             "preparacao": rodadas.ler_preparacao(rodada),
             "analises": [s.para_json() for s in
                          analises.calcular_situacoes(rodada, vivas).values()],
+            "tarefa_orfa": self.executor.achar_orfa(rodada),
             "tarefas": [resumir(r) for r in historico[:MAX_TAREFAS_NA_RODADA]],
         }
 
     def _achar_registro(self, identificador: str, desde: int) -> dict[str, Any] | None:
         """Tarefa de uma sessão anterior, nos estudos abertos."""
+        for rodada in self._listar_rodadas():
+            for registro in registros.listar(rodada.registros):
+                if registro["id"] == identificador:
+                    return {**registro, **ler_linhas(
+                        rodada.registros, identificador, desde)}
+        return None
+
+    def _encerrar_orfa(self, identificador: str) -> bool:
+        """Encerra a tarefa que sobrou de outra sessão. Diz se a achou."""
+        for rodada in self._listar_rodadas():
+            orfa = registros.achar_orfa(
+                rodada.registros, self.executor.listar_vivas(rodada))
+            if orfa and orfa["id"] == identificador:
+                registros.encerrar_orfa(rodada.registros, orfa)
+                return True
+        return False
+
+    def _listar_rodadas(self) -> list[Rodada]:
+        """Rodadas da interface de todos os estudos abertos."""
         with self._trava:
             abertos = list(self._abertos.values())
-        for estudo in abertos:
-            for rodada in rodadas.listar(estudo) if estudo.pasta.is_dir() else []:
-                if rodada.do_terminal:
-                    continue
-                for registro in registros.listar(rodada.registros):
-                    if registro["id"] == identificador:
-                        return {**registro, **ler_linhas(
-                            rodada.registros, identificador, desde)}
-        return None
+        return [r for e in abertos if e.pasta.is_dir()
+                for r in rodadas.listar(e) if not r.do_terminal]
 
 
 Rota = tuple[str, tuple[str, ...], Callable[[Aplicacao, Pedido], Any]]
