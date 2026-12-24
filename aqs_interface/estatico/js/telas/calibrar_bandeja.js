@@ -23,22 +23,24 @@ export function bandeja({ listas, mudancasDeOpcoes, desfazerOpcao, razaoDaTrava,
   const abertos = new Set();
 
   function atualizar() {
-    const grupos = GRUPOS.map(([lista, lado, titulo, escrever]) => montarGrupo(
+    // sem ler a última preparação, toda palavra da lista pareceria nova
+    const ilegivel = estado.rodada.preparacao.atual?.numeros === null;
+    const grupos = ilegivel ? [] : GRUPOS.map(([lista, lado, titulo, escrever]) => montarGrupo(
       `${lista}-${lado}`, titulo, listas.ver(lista).pendentes[lado].map((item) => ({
         texto: escrever(item),
         desfazer: () => (lado === "incluir" ? listas.retirar(lista, item, "bandeja") : listas.incluir(lista, [item], "bandeja")),
       }))));
-    grupos.push(montarGrupo("opcoes", "Mudar nas opções", mudancasDeOpcoes().map((m) => ({ texto: m.texto, desfazer: () => desfazerOpcao(m.nome) }))));
+    if (!ilegivel) grupos.push(montarGrupo("opcoes", "Mudar nas opções", mudancasDeOpcoes().map((m) => ({ texto: m.texto, desfazer: () => desfazerOpcao(m.nome) }))));
     const cheios = grupos.filter(Boolean);
     const corpusMudou = estado.rodada.corpus_mudou && h("p", null, "O corpus mudou depois da última preparação.");
     const fechada = !estado.rodada.editavel || estado.rodada.congelada;
     titulo.textContent = fechada ? "Preparação desta rodada" : "Mudanças para a próxima preparação";
     mudancas.hidden = fechada && !cheios.length && !corpusMudou;
     const comFoco = [...mudancas.querySelectorAll("button")].indexOf(document.activeElement);
-    trocar(mudancas, corpusMudou, cheios.length ? cheios : !corpusMudou && h("p", { class: "ajuda" }, "Nenhuma mudança. Tire ou una formas na tabela."));
+    trocar(mudancas, corpusMudou, cheios.length ? cheios : !corpusMudou && h("p", { class: "ajuda" }, ilegivel ? "Não dá para dizer o que mudou desde a última preparação. A próxima usa as listas e as opções como estão agora." : "Nenhuma mudança. Tire ou una formas na tabela."));
     // a linha desfeita sai: o foco vai para a que ficou no lugar dela
     if (comFoco >= 0) ([...mudancas.querySelectorAll("button")].slice(0, comFoco + 1).at(-1) ?? titulo).focus();
-    acoes.hidden = fechada || (!cheios.length && !corpusMudou);
+    acoes.hidden = fechada || (!cheios.length && !corpusMudou && !ilegivel);
     trocar(ultima, contarUltima(estado.rodada.preparacao));
   }
 
@@ -57,9 +59,11 @@ export function bandeja({ listas, mudancasDeOpcoes, desfazerOpcao, razaoDaTrava,
 
 function contarUltima({ atual, anterior, entraram = [], sairam = [] }) {
   if (!atual) return null;
-  const antes = anterior && `, antes ${anterior.numeros.n_active_forms}`;
+  if (atual.danificado || !atual.numeros) return h("p", null, `Última preparação: ${data(atual.em)}. Os números dela não podem ser lidos.`);
+  const antes = anterior && !anterior.danificado && anterior.numeros && `, antes ${anterior.numeros.n_active_forms}`;
   return [
-    h("p", null, `Última preparação: ${data(atual.em)}. ${plural(atual.numeros.n_active_forms, "forma", "formas")}${antes ?? ""}.`),
+    h("p", null, `Última preparação: ${data(atual.em)}. ${plural(atual.numeros.n_active_forms, "forma", "formas")}${antes || ""}.`),
+    anterior?.danificado && h("p", null, "A preparação anterior está danificada, e não dá para comparar as duas."),
     sairam.length > 0 && h("p", null, `Saíram das 50 mais frequentes: ${enumerar(sairam)}.`),
     entraram.length > 0 && h("p", null, `Entraram nas 50 mais frequentes: ${enumerar(entraram)}.`),
   ];

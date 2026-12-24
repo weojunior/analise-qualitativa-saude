@@ -87,6 +87,8 @@ export function nomeDaRodada(rodada) {
   if (!rodada) return "";
   if (rodada.do_terminal) return `${rodada.nome} (terminal)`;
   const numero = rodada.id.match(/^r\d+/)?.[0];
+  // com a ficha danificada, o servidor só tem o nome da pasta
+  if (rodada.nome === rodada.id) return `${numero ?? rodada.id} sem nome`;
   return numero ? `${numero} ${rodada.nome}` : rodada.nome;
 }
 

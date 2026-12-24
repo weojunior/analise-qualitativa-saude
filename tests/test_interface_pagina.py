@@ -11,6 +11,10 @@ from typing import Any
 
 import pytest
 
+from aqs_interface import listas
+from aqs_interface.conferencia import MSG_COPIA_PERDIDA
+from aqs_interface.erros import ArquivoDanificado
+
 ESTATICO = Path(__file__).resolve().parents[1] / "aqs_interface" / "estatico"
 MODULOS = sorted(ESTATICO.rglob("*.js"))
 ARQUIVOS = [p for p in sorted(ESTATICO.rglob("*"))
@@ -350,3 +354,48 @@ def test_link_de_mais_analises_tem_altura_de_toque() -> None:
     regra = re.search(r"\.linhas-de-analise h3 a \{([^}]*)\}", css)
     assert regra
     assert "display: inline-block" in regra[1] and "padding-block: 5px" in regra[1]
+
+
+FRASES_COM_ARQUIVO = [
+    (str(ArquivoDanificado("forms.csv", "Prepare de novo.")),
+     "Um arquivo da preparação está danificado. Prepare de novo."),
+    (str(ArquivoDanificado("chd/chd_classes.csv", "Rode de novo.")),
+     "Um arquivo do resultado está danificado. Rode de novo."),
+    *((MSG_COPIA_PERDIDA.format(arquivo=listas.ARQUIVOS[lista]),
+       f"A cópia {nome} que a preparação usou sumiu ou foi mexida. Prepare de novo.")
+      for lista, nome in ((listas.STOPWORDS, "das palavras tiradas"),
+                          (listas.SINONIMOS, "dos sinônimos"),
+                          (listas.EXPRESSOES, "das expressões"))),
+    ("Um documento mudou depois da preparação. Prepare de novo.",
+     "Um documento mudou depois da preparação. Prepare de novo."),
+]
+
+
+@precisa_do_node
+def test_frase_do_servidor_aparece_sem_nome_de_arquivo() -> None:
+    frases = json.dumps([do_servidor for do_servidor, _ in FRASES_COM_ARQUIVO])
+    assert _rodar_no_node(f"""
+const {{ semNomeDeArquivo }} = await import("{(JS / 'frases.js').as_uri()}");
+console.log(JSON.stringify({frases}.map(semNomeDeArquivo)));
+""") == [na_tela for _, na_tela in FRASES_COM_ARQUIVO]
+
+
+@precisa_do_node
+def test_rodada_com_a_ficha_danificada_aparece_sem_nome() -> None:
+    assert _rodar_no_node(f"""
+const {{ nomeDaRodada }} = await import("{(JS / 'estado.js').as_uri()}");
+console.log(JSON.stringify([{{ id: "r02-listas", nome: "r02-listas" }},
+  {{ id: "r02-listas", nome: "Listas" }}].map(nomeDaRodada)));
+""") == ["r02 sem nome", "r02 Listas"]
+
+
+def test_editor_diz_que_a_lista_se_perdeu_em_vez_de_vazia() -> None:
+    texto = (JS / "telas/calibrar_listas.js").read_text(encoding="utf-8")
+    assert "A lista usada nesta rodada se perdeu." in texto
+    assert '!perdida && h("li", { class: "vazio" }' in texto
+
+
+def test_bandeja_abre_com_a_ultima_preparacao_ilegivel() -> None:
+    texto = (JS / "telas/calibrar_bandeja.js").read_text(encoding="utf-8")
+    assert "if (atual.danificado || !atual.numeros) return" in texto
+    assert "const grupos = ilegivel ? [] :" in texto
