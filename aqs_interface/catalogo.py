@@ -26,6 +26,14 @@ KWIC = "kwic"
 TESTE_DE_CLASSES = "testar_classes"
 #: Comandos que leem o corpus e gravam a preparação.
 QUE_PREPARAM = (PREPARACAO, ANALISE_COMPLETA)
+#: Comandos que leem de novo os documentos e as listas da preparação.
+QUE_RELEEM_O_CORPUS = frozenset({
+    KWIC, "lda", "simi", "sentiment", "emotions", "janela", "ngrams", "yake",
+    "expressoes", "wordtree", "ngram_net", "resumo", "conceitos", "keyness",
+    "mapa_topicos",
+})
+#: Os mesmos e o que lê de novo só as listas.
+QUE_RELEEM_AS_LISTAS = QUE_RELEEM_O_CORPUS | {"associacoes"}
 
 #: O explorador junta as três sem depender de nenhuma em especial.
 BASES_DO_EXPLORADOR = ("chd", "simi", "lda")

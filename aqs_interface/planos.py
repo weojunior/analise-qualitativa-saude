@@ -25,6 +25,7 @@ from .analises import (
     calcular_situacoes,
     conferir_corpus,
 )
+from .conferencia import conferir_lugar
 from .corpus import listar_documentos
 from .estudos import RAIZ, Estudo
 from .registros import PASSO_PENDENTE
@@ -278,7 +279,12 @@ def _impedir_analise(
     if not vai_preparar:
         if not rodada.preparada:
             return MSG_SEM_PREPARO
-        if situacoes[catalogo.PREPARACAO].situacao != PRONTA:
+        fora = conferir_lugar(rodada)
+        if fora and comando["id"] in catalogo.QUE_RELEEM_AS_LISTAS:
+            return fora
+        preparacao = situacoes[catalogo.PREPARACAO]
+        if preparacao.situacao != PRONTA and (
+                fora is None or preparacao.motivo != fora):
             return MSG_PREPARO_FALHOU
         # com a data no futuro, toda análise nova pareceria velha
         preparada_em = data_da_preparacao(rodada.saida)

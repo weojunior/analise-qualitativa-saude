@@ -1,0 +1,63 @@
+"""Confere se o que a preparação leu ainda está onde ela diz.
+
+O ``prepared.json`` guarda o caminho inteiro do corpus e das listas, e várias
+análises leem os dois de novo. Num estudo copiado ou renomeado, esses caminhos
+levam à pasta de origem ou a lugar nenhum.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from labiialex_pipeline.manifesto import sha256_arquivo
+
+from . import listas
+from .arquivos import ler_json
+from .preparo import MANIFESTO_DO_PREPARO, PREPARADO, ler_caminho
+from .rodadas import CHAVE_DA_LISTA, Rodada, achar_citada
+
+MSG_MUDOU_DE_LUGAR = "A pasta do estudo mudou de lugar. Prepare de novo."
+MSG_COPIA_PERDIDA = (
+    "A cópia de {arquivo} que a preparação usou sumiu ou foi mexida. Prepare de novo."
+)
+
+
+def conferir_lugar(rodada: Rodada) -> str | None:
+    """Diz por que a preparação não serve a quem relê o corpus ou as listas.
+
+    Args:
+        rodada: rodada.
+
+    Returns:
+        A frase para o usuário, ou None se está tudo no lugar. Rodada do
+        terminal não é conferida, porque pode ler o corpus de onde quiser.
+    """
+    if rodada.do_terminal or not rodada.preparada:
+        return None
+    lido = ler_caminho(ler_json(rodada.saida / PREPARADO), "corpus_dir")
+    if lido and not _conferir_mesmo(Path(lido), rodada.corpus):
+        return MSG_MUDOU_DE_LUGAR
+    citadas = [(lista, citada) for lista in listas.ARQUIVOS
+               if (citada := achar_citada(rodada, lista)) is not None]
+    if not all(_conferir_dentro(citada, rodada.pasta) for _, citada in citadas):
+        return MSG_MUDOU_DE_LUGAR
+    manifesto = ler_json(rodada.saida / MANIFESTO_DO_PREPARO)
+    for lista, citada in citadas:
+        usado = ler_caminho(
+            manifesto, f"configuracao.{CHAVE_DA_LISTA[lista]}.sha256")
+        if not citada.is_file() or (usado and sha256_arquivo(citada) != usado):
+            return MSG_COPIA_PERDIDA.format(arquivo=citada.name)
+    return None
+
+
+def _conferir_mesmo(um: Path, outro: Path) -> bool:
+    """Se os dois caminhos são a mesma pasta, escritos de qualquer jeito."""
+    try:
+        return um.samefile(outro)
+    except OSError:
+        return um == outro
+
+
+def _conferir_dentro(caminho: Path, pasta: Path) -> bool:
+    """Se o caminho fica dentro da pasta, mesmo que o arquivo não exista."""
+    return any(_conferir_mesmo(acima, pasta) for acima in caminho.parents)

@@ -70,12 +70,14 @@ class Rodada:
         pasta: pasta da rodada.
         saida: pasta com as saídas do pipeline.
         do_terminal: se foi feita fora da interface.
+        corpus: pasta do corpus do estudo aberto.
     """
 
     id: str
     pasta: Path
     saida: Path
     do_terminal: bool
+    corpus: Path
 
     @property
     def registros(self) -> Path:
@@ -119,7 +121,7 @@ def listar(estudo: Estudo) -> list[Rodada]:
     estudo.conferir()
     base = estudo.pasta_das_rodadas
     internas = [
-        Rodada(p.name, p, p / PASTA_DA_SAIDA, False)
+        Rodada(p.name, p, p / PASTA_DA_SAIDA, False, estudo.corpus)
         for p in (_subpastas(base) if base.is_dir() else [])
         if (p / ARQUIVO_DA_RODADA).is_file()
     ]
@@ -176,7 +178,8 @@ def criar(estudo: Estudo, nome: str, de: str | None = None) -> Rodada:
     with TRAVA:
         origem = obter(estudo, de) if de else None
         pasta = _proxima_pasta(estudo.pasta_das_rodadas, limpo)
-        rodada = Rodada(pasta.name, pasta, pasta / PASTA_DA_SAIDA, False)
+        rodada = Rodada(pasta.name, pasta, pasta / PASTA_DA_SAIDA, False,
+                        estudo.corpus)
         for lista, arquivo in listas.ARQUIVOS.items():
             destino = pasta / PASTA_DAS_LISTAS / arquivo
             destino.parent.mkdir(parents=True, exist_ok=True)
@@ -383,7 +386,7 @@ def _listar_do_terminal(estudo: Estudo) -> list[Rodada]:
         achadas += [p for p in nivel if (p / preparo.PREPARADO).is_file()]
     return [
         Rodada(f"{PREFIXO_DO_TERMINAL}{p.relative_to(estudo.pasta).as_posix()}",
-               p, p, True)
+               p, p, True, estudo.corpus)
         for p in sorted(achadas)
     ]
 

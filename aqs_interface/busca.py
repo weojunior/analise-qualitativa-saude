@@ -15,6 +15,7 @@ from labiialex_pipeline.kwic import kwic_file_name, validar_consulta
 
 from . import catalogo, preparo, processos
 from .ambiente import Ambiente
+from .conferencia import conferir_lugar
 from .corpus import montar_problema
 from .erros import Conflito, DadosInvalidos, ErroInterface
 from .estudos import RAIZ
@@ -81,6 +82,8 @@ class Buscador:
             raise DadosInvalidos(str(erro), [montar_problema(str(erro))]) from erro
         if not rodada.preparada:
             raise Conflito(preparo.MSG_SEM_PREPARO)
+        if motivo := conferir_lugar(rodada):
+            raise Conflito(motivo)
         arquivo = f"kwic/{kwic_file_name(opcoes['query'], modo)}"
         with self._pista:
             if rodada.do_terminal:

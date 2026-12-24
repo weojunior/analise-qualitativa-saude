@@ -20,6 +20,7 @@ from labiialex_pipeline.errors import PipelineError
 
 from . import catalogo, nuvem, registros
 from .arquivos import ler_json
+from .conferencia import conferir_lugar
 from .preparo import PREPARADO, ler_data, ler_data_do_arquivo
 from .rodadas import Rodada
 
@@ -140,6 +141,9 @@ def calcular_situacoes(
     comandos = [c for c in catalogo.listar_comandos() if not c["interno"]]
     for comando in comandos:
         situacoes[comando["id"]] = _ler_resultado(rodada.saida, comando, situadas)
+    preparacao = situacoes[catalogo.PREPARACAO]
+    if preparacao.situacao == PRONTA and (motivo := conferir_lugar(rodada)):
+        preparacao.situacao, preparacao.motivo = DESATUALIZADA, motivo
     for comando in comandos:
         atual = situacoes[comando["id"]]
         if comando["id"] in (catalogo.RELATORIO, catalogo.ANALISE_COMPLETA):
@@ -203,8 +207,13 @@ def conferir_corpus(rodada: Rodada) -> tuple[bool, str | None]:
         que explica quando não foi possível conferir.
     """
     info = ler_json(rodada.saida / PREPARADO)
-    pasta = Path(info.get("corpus_dir", "")) if isinstance(info, dict) else Path("")
-    if not isinstance(info, dict) or not info.get("corpus_dir") or not pasta.is_dir():
+    if not isinstance(info, dict) or not info.get("corpus_dir"):
+        return False, None
+    if not rodada.do_terminal:
+        # o caminho gravado é o antigo se a pasta do estudo mudou de lugar
+        info = {**info, "corpus_dir": str(rodada.corpus)}
+    pasta = Path(info["corpus_dir"])
+    if not pasta.is_dir():
         return False, None
     if aviso := nuvem.descrever(pasta):
         return False, aviso

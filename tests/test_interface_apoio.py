@@ -12,7 +12,7 @@ from typing import Any
 from aqs_interface import estudos, listas_da_rodada
 from aqs_interface.estudos import Estudo
 from aqs_interface.rodadas import Rodada
-from labiialex_pipeline.manifesto import descrever_arquivo
+from labiialex_pipeline.manifesto import descrever_arquivo, hashes_do_corpus
 
 DATA_DO_PREPARO = "2026-12-24T10:00:00-03:00"
 DATA_DA_CHD = "2026-12-24T10:01:00-03:00"
@@ -36,7 +36,7 @@ def gravar(caminho: Path, dados: Any) -> None:
 def gravar_preparo(
     saida: Path, corpus: Path, data: str = DATA_DO_PREPARO,
     formas: tuple[tuple[str, int, int], ...] = (("dor", 9, 4), ("medo", 5, 3)),
-    **preprocess: Any,
+    com_hashes: bool = False, **preprocess: Any,
 ) -> None:
     """Grava uma preparação de mentira na pasta de saída."""
     gravar(saida / "prepared.json", {
@@ -47,6 +47,7 @@ def gravar_preparo(
         "preprocess": {"stopwords": None, "synonyms": None, "expressions": None,
                        "adverbs_active": True, "unknown_active": True,
                        "min_token_len": 1, "anon_prefix": "anon", **preprocess},
+        **({"corpus_sha256": hashes_do_corpus(corpus)} if com_hashes else {}),
     })
     gravar(saida / "manifesto_prepare.json", {
         "etapa": "prepare", "data": data, "avisos": [], "parametros": {},

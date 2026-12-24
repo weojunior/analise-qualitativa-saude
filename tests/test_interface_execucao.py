@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import textwrap
 import time
 from collections.abc import Callable, Iterator
@@ -17,6 +18,9 @@ import pytest
 from aqs_interface import (
     analises,
     busca,
+    catalogo,
+    conferencia,
+    estudos,
     execucao,
     listas_da_rodada,
     planos,
@@ -25,6 +29,7 @@ from aqs_interface import (
     teste_classes,
 )
 from aqs_interface.ambiente import Ambiente
+from aqs_interface.conferencia import MSG_MUDOU_DE_LUGAR
 from aqs_interface.configuracao import Configuracao
 from aqs_interface.erros import (
     Conflito,
@@ -32,7 +37,7 @@ from aqs_interface.erros import (
     ErroInterface,
     NaoEncontrado,
 )
-from aqs_interface.estudos import Estudo
+from aqs_interface.estudos import RAIZ, Estudo
 from aqs_interface.execucao import Executor
 from aqs_interface.rodadas import Rodada
 from test_interface_apoio import (
@@ -322,6 +327,76 @@ def test_comando_equivalente_of_prepare_uses_an_existing_copy(
         estudo, rodada, "prepare", {})["comando_terminal"])
     copia = Path(partes[partes.index("--stopwords") + 1])
     assert copia.is_file() and ".aplicadas" in copia.parts
+
+
+def test_copied_study_asks_for_a_new_preparation(
+    tmp_path: Path, executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """A cópia não lê o corpus nem as listas da pasta de origem."""
+    # Arrange
+    gravar_chd(rodada.saida)
+    copia = estudos.abrir(shutil.copytree(estudo.pasta, tmp_path / "Cópia"))
+    outra = rodadas.obter(copia, rodada.id)
+    buscador = busca.Buscador(executor.ambiente)
+
+    # Act e Assert
+    antes = analises.calcular_situacoes(outra)["prepare"]
+    assert (antes.situacao, antes.motivo) == ("desatualizada", MSG_MUDOU_DE_LUGAR)
+    with pytest.raises(Conflito, match="mudou de lugar"):
+        executor.enfileirar(copia, outra, "kwic", {"query": "dor"})
+    with pytest.raises(Conflito, match="mudou de lugar"):
+        buscador.buscar(outra, "dor")
+    # a matriz está na própria pasta, então as classes continuam valendo
+    assert executor.descrever_comando(copia, outra, "chd", {})["impedimento"] is None
+
+    opcoes = {"drop_speakers": "moderador"}
+    feita = _terminar(executor, executor.enfileirar(copia, outra, "prepare", opcoes))
+    assert feita["situacao"] == "concluida", feita["mensagem"]
+    assert analises.calcular_situacoes(outra)["prepare"].situacao == "pronta"
+    assert buscador.buscar(outra, "dor")["total"] == 1
+    assert analises.calcular_situacoes(rodada)["prepare"].situacao == "pronta"
+
+
+def test_renamed_study_compares_the_corpus_it_has(
+    tmp_path: Path, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Com a pasta renomeada, ainda se sabe se um documento mudou."""
+    preparar(rodada, estudo, com_hashes=True)
+    novo = estudos.abrir(estudo.pasta.rename(tmp_path / "Outro nome"))
+    mesma = rodadas.obter(novo, rodada.id)
+    assert conferencia.conferir_lugar(mesma) == MSG_MUDOU_DE_LUGAR
+    assert not listas_da_rodada.conferir_mudanca(mesma)
+    assert analises.conferir_corpus(mesma) == (False, None)
+    (novo.corpus / "A1.txt").write_text("outra", encoding="utf-8")
+    assert analises.conferir_corpus(mesma) == (True, None)
+
+
+def test_changed_copy_of_the_list_asks_for_a_new_preparation(
+    estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Sem a cópia, ou com ela mexida, as outras análises leriam outra lista."""
+    copia = listas_da_rodada.montar_copias(rodada)["stopwords"].caminho
+    assert conferencia.conferir_lugar(rodada) is None
+    copia.write_text("outra", encoding="utf-8")
+    assert "stopwords.txt" in (conferencia.conferir_lugar(rodada) or "")
+    copia.unlink()
+    assert "stopwords.txt" in (conferencia.conferir_lugar(rodada) or "")
+
+
+@pytest.mark.parametrize("script", sorted(RAIZ.glob("run_*.py")), ids=lambda p: p.name)
+def test_commands_that_read_the_corpus_again_are_known(script: Path) -> None:
+    """Script que relê o corpus tem os comandos na lista do catálogo."""
+    texto = script.read_text(encoding="utf-8")
+    comandos = {c["id"] for c in catalogo.listar_comandos()
+                if c["script"] == script.name}
+    if script.name == "run_extras.py":
+        # aqui a leitura é por subcomando, pela função _load
+        com_load = {"ngrams", "yake", "expressoes", "wordtree", "ngram_net",
+                    "resumo", "conceitos", "keyness", "mapa_topicos"}
+        assert comandos & catalogo.QUE_RELEEM_O_CORPUS == com_load
+    elif comandos and script.name not in ("run_prepare.py", "run_all.py"):
+        rele = "import_prepared(" in texto
+        assert bool(comandos & catalogo.QUE_RELEEM_O_CORPUS) == rele
 
 
 def test_run_all_follows_each_step(
