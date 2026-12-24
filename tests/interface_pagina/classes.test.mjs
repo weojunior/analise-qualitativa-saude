@@ -82,3 +82,12 @@ test("com nome dado, a tela diz quando ele entra no relatório e gera de novo", 
   await esperar();
   assert.deepEqual(pedidos[0].corpo, { comando: "report", opcoes: {} });
 });
+
+test("o trecho típico marca a palavra como está no texto", async () => {
+  const { trechoTipico } = await import(modulo("partes/trechos.js"));
+  const trecho = { uci_id: "ENT01", texto: "O braço inflamou e a dor voltou.", variaveis: {} };
+  const marcadas = (t) => trechoTipico(t, ["inflamar", "dor"], 1).querySelectorAll("mark").map((m) => m.textContent);
+  assert.deepEqual(marcadas({ ...trecho, palavras: ["inflamou", "dor"] }), ["inflamou", "dor"]);
+  assert.deepEqual(marcadas({ ...trecho, palavras: null }), ["dor"]);
+  assert.deepEqual(marcadas({ ...trecho, palavras: [] }), []);
+});
