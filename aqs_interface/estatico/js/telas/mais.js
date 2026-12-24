@@ -42,14 +42,14 @@ function montarLinha(comando) {
   return { comando, elemento, atualizar };
 }
 
-/** "Ver" para quem já rodou, "Rodar" para quem pode rodar já, e a tela dela para quem pede dados. */
+/** "Ver o resultado" para quem já rodou, "Rodar" para quem pode rodar já, e a tela dela para quem pede dados. */
 function escolherAcao(comando, situacao, faltam, destino) {
   const paraVer = (rotulo) => {
     const link = botaoDeIr(rotulo, destino, "pequeno");
     link.setAttribute("aria-label", `${rotulo}: ${comando.titulo}`);
     return link;
   };
-  if (situacao !== "nao_rodada") return paraVer("Ver");
+  if (situacao !== "nao_rodada") return paraVer("Ver o resultado");
   if (!estado.rodada.editavel || faltam.length) return paraVer("Ver o que falta");
   // "Palavras típicas" pede a classe ou a variável, e nenhuma das duas é obrigatória sozinha
   const pedeTexto = comando.varias && comando.opcoes.some((o) => o.basica && o.tipo === "texto" && o.padrao === null);

@@ -533,6 +533,11 @@
   .achadas { max-height: 320px; overflow: auto; margin-top: var(--e2); }
 
   /* telas: resultados */
+  /* as ações ficam na linha do título, seja qual for o tamanho da frase embaixo dele */
+  :is(.topo-tela:has(+ .molde), .topo-da-parte) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--e1) var(--e4); }
+  :is(.topo-tela:has(+ .molde), .topo-da-parte) > div:first-child { display: contents; }
+  :is(.topo-tela:has(+ .molde), .topo-da-parte) > .acoes { grid-area: 1 / 2; }
+  :is(.topo-tela:has(+ .molde), .topo-da-parte) :is(.resumo, .ajuda) { grid-column: 1 / -1; margin: 0; }
   .molde { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: var(--e5); }
   .molde > * { min-width: 0; }
   .lugar-do-painel:not(:empty) { display: grid; gap: var(--e4); margin-bottom: var(--e6); padding-block: var(--e4); border-block: 1px solid var(--linha); }
@@ -663,6 +668,7 @@
   }
 
   /* comparar */
+  .rodada-nova { max-width: 520px; }
   .seletores { display: grid; grid-template-columns: repeat(2, minmax(0, 320px)); gap: var(--e4); margin-top: var(--e5); }
   .comparacao .tabela-rolo { width: fit-content; max-width: 100%; }
   .de-duas { width: auto; min-width: min(100%, 720px); }
@@ -682,6 +688,8 @@
   }
   @media (max-width: 820px) {
     :is(.molde, .topo-tela, .topo-da-parte, .corpo-da-gaveta, .busca, .resultado-da-busca, .linhas-de-analise, .comparacao) :is(.termo, .palavra, .botao, summary, select, input, .escolha button) { min-height: 44px; }
+    :is(.topo-tela:has(+ .molde), .topo-da-parte) { grid-template-columns: minmax(0, 1fr); }
+    :is(.topo-tela:has(+ .molde), .topo-da-parte) > .acoes { grid-area: auto; margin-top: var(--e2); }
     .linhas-de-analise > li { grid-template-columns: minmax(0, 1fr) auto; }
     .linhas-de-analise li > div:first-child { grid-column: 1 / -1; }
     .seletores select { min-height: 44px; }
