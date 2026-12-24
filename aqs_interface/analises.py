@@ -22,6 +22,8 @@ FALHOU = "falhou"
 
 PREFIXO_DO_MANIFESTO = "manifesto_"
 PASSO_OK = "ok"
+PASSOS_FEITOS = (registros.PASSO_CONCLUIDO, registros.PASSO_FALHOU,
+                 registros.PASSO_CANCELADO)
 MSG_PREPARO_NOVO = "A preparação foi refeita depois desta análise. Rode de novo."
 MSG_BASE_NOVA = "{base} mudou depois desta análise. Rode de novo."
 MSG_BASE_VELHA = "{base} está desatualizada. Rode de novo as duas, nessa ordem."
@@ -206,20 +208,21 @@ def _achar_falha(
     """Falha da última tentativa da análise, sozinha ou na completa."""
     for registro in feitas:
         if registro["comando"] == analise:
-            ruim = registro["situacao"] != registros.CONCLUIDA
+            ruim, mensagem = registro["situacao"] != registros.CONCLUIDA, None
         else:
-            passos = [p["situacao"] for p in registro.get("passos", [])
-                      if p.get("analise") == analise]
-            if registros.PASSO_FALHOU in passos or registros.PASSO_CANCELADO in passos:
-                ruim = True
-            elif registros.PASSO_CONCLUIDO in passos:
-                ruim = False
-            else:
+            passos = [p for p in registro.get("passos", [])
+                      if p.get("analise") == analise
+                      and p["situacao"] in PASSOS_FEITOS]
+            if not passos:
                 continue
+            parados = [p for p in passos
+                       if p["situacao"] != registros.PASSO_CONCLUIDO]
+            ruim = bool(parados)
+            mensagem = parados[0].get("mensagem") if ruim else None
         if not ruim:
             return None
         return {"em": registro.get("fim"), "tarefa": registro["id"],
-                "mensagem": registro.get("mensagem") or MSG_FALHOU}
+                "mensagem": mensagem or registro.get("mensagem") or MSG_FALHOU}
     return None
 
 
