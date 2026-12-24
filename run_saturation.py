@@ -60,6 +60,11 @@ from labiialex_pipeline.errors import (  # noqa: E402
     ConfigError,
     PipelineError,
 )
+from labiialex_pipeline.pasta_preparada import (  # noqa: E402
+    NOME_DTM,
+    NOME_UCE_META,
+    ler_pasta_preparada,
+)
 from labiialex_pipeline.preprocess import ler_pares_de_config  # noqa: E402
 from labiialex_pipeline.reinert import run_chd  # noqa: E402
 from labiialex_pipeline.variaveis import uces_com_valor  # noqa: E402
@@ -599,8 +604,10 @@ def _executar(args: argparse.Namespace) -> int:
         ConfigError: se a variável do grupo não tem nenhum rótulo válido, se
             ``--ordem`` é inválida, se ``--thematic-k`` passa do número de
             grupos ou se o arquivo de ``--categorias`` é inválido.
+        PastaPreparadaError: se o ``--prepared`` não é uma pasta preparada.
     """
     prepared = Path(args.prepared)
+    ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
     categorias = load_categorias(args.categorias) if args.categorias else None
     out = prepared / "saturation"
     out.mkdir(parents=True, exist_ok=True)

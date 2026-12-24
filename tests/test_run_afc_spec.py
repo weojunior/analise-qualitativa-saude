@@ -60,6 +60,25 @@ def _fake_run_r_ca_one_class(
     return subprocess.CompletedProcess([script], 127, "", "")
 
 
+def _completar_pasta(prepared: Path) -> None:
+    """Grava o que falta para o chd_classes.csv ser da preparação da pasta.
+
+    O uce_meta.csv sai do chd_classes.csv, sem as colunas da classe, e o
+    comparison.json traz o número de formas do dtm.csv.
+
+    Args:
+        prepared: pasta com o ``dtm.csv`` e o ``chd/chd_classes.csv``.
+    """
+    meta = pd.read_csv(prepared / "chd" / "chd_classes.csv", sep=";", dtype=str,
+                       keep_default_na=False)
+    meta.drop(columns=["classe_py", "classe_r"]).to_csv(
+        prepared / "uce_meta.csv", sep=";", index=False, encoding="utf-8")
+    header = (prepared / "dtm.csv").read_text(encoding="utf-8").splitlines()[0]
+    (prepared / "chd" / "comparison.json").write_text(
+        json.dumps({"n_forms": header.count(";")}), encoding="utf-8")
+    (prepared / "prepared.json").write_text("{}", encoding="utf-8")
+
+
 def _write_prepared(
     prepared: Path,
     classes: list[int],
@@ -78,6 +97,7 @@ def _write_prepared(
     meta += [f"{u};{u[:3]};{t};10;5;{c};{c}"
              for u, t, c in zip(uce_ids, temas, classes)]
     (chd / "chd_classes.csv").write_text("\n".join(meta) + "\n", encoding="utf-8")
+    _completar_pasta(prepared)
 
 
 @pytest.fixture
@@ -882,6 +902,7 @@ def _write_prepared_vars(prepared: Path, variables: dict[str, list[str]]) -> Non
         values = [variables[n][i] for n in names]
         meta.append(";".join([u, u[:3], *values, "10", "5", "1", "1"]))
     (chd / "chd_classes.csv").write_text("\n".join(meta) + "\n", encoding="utf-8")
+    _completar_pasta(prepared)
 
 
 def _run_twice(
@@ -1129,3 +1150,73 @@ def test_main_when_previous_file_cannot_be_removed_stops_with_error(
     assert err.startswith("ERRO: ")
     assert "specificities_tema.csv" in err
     assert json_path.read_bytes() == previous_json
+
+
+# ------------------------------------------------ entrada conferida antes de gravar
+
+
+def _rodar_main(
+    monkeypatch: pytest.MonkeyPatch, prepared: Path, *args: str,
+    run_r: object = _fake_run_r_ca_two_axes,
+) -> int:
+    """Roda o main() sobre a pasta, com o R imitado, e devolve o código."""
+    monkeypatch.setattr(run_afc_spec, "run_r", run_r)
+    monkeypatch.setattr(sys, "argv", [
+        "run_afc_spec.py", "--prepared", str(prepared), *args])
+    return run_afc_spec.main()
+
+
+@pytest.mark.parametrize("ausente", [
+    "prepared.json", "dtm.csv", "uce_meta.csv", "chd/chd_classes.csv"])
+def test_main_without_a_prepared_file_stops_before_writing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], ausente: str,
+) -> None:
+    """RNF-08 pasta incompleta para com ERRO: e código 2, sem criar o afc_spec/."""
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+    (tmp_path / ausente).unlink()
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert ausente in err
+    assert not (tmp_path / "afc_spec").exists()
+
+
+def test_main_with_unknown_variable_lists_the_ones_of_the_study(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 --variables Tema, com a variável tema, diz o nome que existe."""
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, "--variables", "Tema")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "Tema" in err and "Variáveis do estudo: tema" in err
+    assert not (tmp_path / "afc_spec").exists()
+
+
+def test_main_accepts_the_uci_id_in_the_variables_option(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 o uci_id não é variável do estudo, mas pode ser pedido."""
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, "--variables", "uci_id")
+
+    # Assert
+    assert code == 0
+    assert (tmp_path / "afc_spec" / "specificities_uci_id.csv").exists()

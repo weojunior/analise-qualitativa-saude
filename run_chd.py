@@ -57,6 +57,9 @@ from labiialex_pipeline.reinert import (  # noqa: E402
     select_classes,
 )
 from labiialex_pipeline.dendrogram import render_dendrogram  # noqa: E402
+from labiialex_pipeline.pasta_preparada import (  # noqa: E402
+    NOME_DTM, NOME_UCE_META, ler_pasta_preparada,
+)
 from labiialex_pipeline.perfil_oficial import (  # noqa: E402
     COLUNAS_PERFIL_OFICIAL, LinhaPerfil, calcular_perfil_oficial,
     formatar_linhas, ordenar_formas_oficial,
@@ -398,16 +401,17 @@ def _executar(args: argparse.Namespace) -> int:
     iramuteq = args.selecao == SELECTION_IRAMUTEQ
 
     prepared = Path(args.prepared)
+    ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
     out_dir = prepared / "chd"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    dtm_path = prepared / "dtm.csv"
+    dtm_path = prepared / NOME_DTM
     dtm, forms, uce_ids = load_dtm(dtm_path)
     print(f"Matriz: {dtm.shape[0]} UCEs x {dtm.shape[1]} formas ativas.")
     official_order = ordenar_formas_oficial(
         frequencias_das_formas(prepared, forms, dtm))
 
-    meta_path = prepared / "uce_meta.csv"
+    meta_path = prepared / NOME_UCE_META
     meta = pd.read_csv(meta_path, sep=";", dtype=str, encoding="utf-8")
     n_uce_total = len(meta)
     relocation = ", sem realocação" if args.no_relocate else ""

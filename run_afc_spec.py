@@ -57,6 +57,11 @@ import matplotlib.pyplot as plt  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.afc import class_form_table, correspondence_analysis  # noqa: E402
+from labiialex_pipeline.pasta_preparada import (  # noqa: E402
+    NOME_DTM,
+    NOME_UCE_META,
+    ler_pasta_preparada,
+)
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.variaveis import (  # noqa: E402
     contar_uces_sem_valor,
@@ -71,6 +76,7 @@ from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
     AfcError,
+    ConfigError,
     PipelineError,
 )
 
@@ -285,6 +291,36 @@ def _skipped(cmp: dict[str, dict]) -> list[str]:
         As variáveis com ``pulada``, na ordem do resultado.
     """
     return [var for var, c in cmp.items() if c.get("pulada")]
+
+
+def variaveis_da_rodada(
+    pedido: str, study_vars: list[str], columns: list[str],
+) -> list[str]:
+    """Diz as variáveis a analisar, pela opção ``--variables``.
+
+    Args:
+        pedido: valor da opção, nomes separados por vírgula, ou vazio para
+            todas as variáveis do estudo.
+        study_vars: variáveis do estudo, na ordem do ``chd_classes.csv``.
+        columns: todas as colunas do ``chd_classes.csv``. Uma coluna que não é
+            variável do estudo, como o ``uci_id``, também pode ser pedida.
+
+    Returns:
+        As variáveis, sem repetição.
+
+    Raises:
+        ConfigError: quando um nome pedido não é coluna do estudo.
+    """
+    pedidas = list(dict.fromkeys(v.strip() for v in pedido.split(",") if v.strip()))
+    if not pedidas:
+        return study_vars
+    fora = [v for v in pedidas if v not in columns]
+    if fora:
+        existentes = ", ".join(study_vars) or "nenhuma"
+        raise ConfigError(
+            f"--variables traz nome que não é variável do estudo: "
+            f"{', '.join(fora)}. Variáveis do estudo: {existentes}")
+    return pedidas
 
 
 def load_dtm(path: Path):
@@ -583,15 +619,17 @@ def _executar(args: argparse.Namespace) -> int:
         O código de saída da etapa. O manifesto só é gravado com código 0.
     """
     prepared = Path(args.prepared)
-    out_dir = prepared / "afc_spec"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    dtm_vals, forms, uce_ids = load_dtm(prepared / "dtm.csv")
+    ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
     chd_path = prepared / "chd" / "chd_classes.csv"
     if not chd_path.exists():
-        print("Erro: rode a Parte 2 (run_chd.py) antes."); return 2
+        raise AfcError(f"falta {chd_path}. Rode a Parte 2 (run_chd.py) antes")
+    dtm_vals, forms, uce_ids = load_dtm(prepared / NOME_DTM)
     meta = pd.read_csv(chd_path, sep=";", dtype=str, encoding="utf-8")
     meta = meta.set_index("uce_id").reindex(uce_ids).reset_index()
+    study_vars = [c for c in meta.columns if c not in META_NON_VARS]
+    var_cols = variaveis_da_rodada(args.variables, study_vars, list(meta.columns))
+    out_dir = prepared / "afc_spec"
+    out_dir.mkdir(parents=True, exist_ok=True)
     assignments = meta["classe_py"].astype(int).to_numpy()
     n_classes = args.n_classes or int(assignments.max())
 
@@ -607,10 +645,6 @@ def _executar(args: argparse.Namespace) -> int:
         print(f"  Inércia % R(ca): {afc_cmp['inertia_pct_r']}  "
               f"(maior diferença {afc_cmp['max_abs_diff_inertia_pct']} pp)")
 
-    var_cols = [c for c in meta.columns if c not in META_NON_VARS]
-    study_vars = list(dict.fromkeys(var_cols))
-    if args.variables:
-        var_cols = [v.strip() for v in args.variables.split(",") if v.strip()]
     print(f"Especificidades por variável: {var_cols}")
     uces_sem_valor = contar_uces_sem_valor(meta, var_cols)
     for var, n_missing in uces_sem_valor.items():

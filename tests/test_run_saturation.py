@@ -238,6 +238,7 @@ def _write_prepared(
                 line[name] = values[g]
             meta.append({**line, "n_tokens": 8, "n_active": 6})
     root.mkdir(parents=True)
+    (root / "prepared.json").write_text("{}", encoding="utf-8")
     pd.DataFrame(rows, columns=["uce_id", *forms]).to_csv(
         root / "dtm.csv", sep=";", index=False, encoding="utf-8")
     pd.DataFrame(meta).to_csv(
@@ -1309,3 +1310,21 @@ def test_main_fallback_to_the_uci_id_counts_no_uce_without_value(
     assert _avisos_sem_valor(out) == []
     assert _summary(prepared)["ordem_dos_grupos"] == LABELS
     assert _summary(prepared)["uces_sem_valor"] == 0
+
+
+def test_main_without_a_prepared_folder_stops_before_writing(
+    rodar: Callable[..., int], tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 pasta inexistente para com ERRO: e código 2, e não é criada."""
+    # Arrange
+    prepared = tmp_path / "nao_existe"
+
+    # Act
+    code = rodar(run_saturation, "--prepared", str(prepared))
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "prepared.json" in err
+    assert not prepared.exists()

@@ -80,6 +80,7 @@ def test_main_with_single_class_writes_characteristic_terms_header(
 ) -> None:
     # Arrange: 6 UCEs iguais, que nenhum corte separa
     uce_ids = [f"ALI01__uce{i:04d}" for i in range(6)]
+    (tmp_path / "prepared.json").write_text("{}", encoding="utf-8")
     (tmp_path / "dtm.csv").write_text(
         "uce_id;comida;enjoo\n" + "".join(f"{u};1;1\n" for u in uce_ids),
         encoding="utf-8")
@@ -106,6 +107,7 @@ def test_main_copies_undivided_class_warning_to_comparison(
 ) -> None:
     # Arrange: 6 UCEs iguais, que a CHD não consegue dividir
     uce_ids = [f"ALI01__uce{i:04d}" for i in range(6)]
+    (tmp_path / "prepared.json").write_text("{}", encoding="utf-8")
     (tmp_path / "dtm.csv").write_text(
         "uce_id;comida;enjoo\n" + "".join(f"{u};1;1\n" for u in uce_ids),
         encoding="utf-8")
@@ -130,6 +132,7 @@ UCE_IDS = [f"ALI01__uce{i:04d}" for i in range(6)]
 
 def _write_prepared(prepared: Path) -> None:
     """Grava o dtm.csv e o uce_meta.csv de 6 UCEs da mesma UCI."""
+    (prepared / "prepared.json").write_text("{}", encoding="utf-8")
     (prepared / "dtm.csv").write_text(
         "uce_id;comida;enjoo\n"
         + "".join(f"{u};1;{i % 2}\n" for i, u in enumerate(UCE_IDS)),
@@ -288,6 +291,7 @@ UCES_WITHOUT_FORM = ["SEM01__uce0000", "SEM01__uce0001"]
 
 def _write_synth_prepared(prepared: Path) -> None:
     """Grava a matriz sintética e um uce_meta.csv com 2 UCEs sem forma a mais."""
+    (prepared / "prepared.json").write_text("{}", encoding="utf-8")
     (prepared / "dtm.csv").write_text(
         SYNTH_DTM.read_text(encoding="utf-8"), encoding="utf-8")
     extra = "".join(f"{u};SEM01;alimentacao;3;0\n" for u in UCES_WITHOUT_FORM)
@@ -613,6 +617,7 @@ DOIS_BLOCOS = [f"ALI01__uce{i:04d}" for i in range(12)]
 
 def _write_dois_blocos(prepared: Path) -> None:
     """Grava 12 UCEs: 6 só com ``_ctx`` e ``2024``, 6 com ``enjoo`` e ``dose``."""
+    (prepared / "prepared.json").write_text("{}", encoding="utf-8")
     linhas = [
         f"{u};1;1;0;0\n" if i < 6 else f"{u};0;0;1;1\n"
         for i, u in enumerate(DOIS_BLOCOS)
@@ -695,6 +700,7 @@ def test_main_fragile_warning_leaves_out_forms_absent_from_class(
     # segundo. Em cada classe, a forma presente (+) e a ausente (-) têm
     # qui-quadrado 12 e célula esperada 3, as duas frágeis.
     uce_ids = [f"ALI01__uce{i:04d}" for i in range(12)]
+    (tmp_path / "prepared.json").write_text("{}", encoding="utf-8")
     (tmp_path / "dtm.csv").write_text(
         "uce_id;comida;enjoo\n"
         + "".join(f"{u};{int(i < 6)};{int(i >= 6)}\n" for i, u in enumerate(uce_ids)),
@@ -858,3 +864,25 @@ def test_main_with_malformed_forms_csv_stops_with_error_message(
     assert code == run_chd.EXIT_PIPELINE_ERROR
     assert err.startswith("ERRO:") and "forms.csv" in err
     assert not (tmp_path / "chd" / "perfil_oficial.csv").exists()
+
+
+@pytest.mark.parametrize("ausente", ["prepared.json", "dtm.csv", "uce_meta.csv"])
+def test_main_without_a_prepared_file_stops_before_writing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], ausente: str,
+) -> None:
+    """RNF-08 pasta incompleta para com ERRO: e código 2, sem criar o chd/."""
+    # Arrange
+    _write_prepared(tmp_path)
+    (tmp_path / ausente).unlink()
+    monkeypatch.setattr(sys, "argv", ["run_chd.py", "--prepared", str(tmp_path)])
+
+    # Act
+    code = run_chd.main()
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert ausente in err
+    assert not (tmp_path / "chd").exists()
