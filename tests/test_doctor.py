@@ -1170,12 +1170,14 @@ def test_check_study_config_looks_for_cycles_only_in_the_synonyms_option(
         ("synonyms", "variante;canonico\nzqa zqb;cólica\n", Level.WARN),
         ("synonyms", 'variante,canonico\nmedicamento,"remédio;droga"\n', Level.FAIL),
         ("stopwords", "remédio, medicamento\n", Level.WARN),
+        ("stopwords", "por exemplo\ncasa\n", Level.WARN),
+        ("synonyms", "variante;canonico\nb12;vitamina\n", Level.WARN),
         ("expressions", "uma\n", Level.WARN),
         ("synonyms", "# nota, v2\nmedicamento;remédio\n", None),
         ("expressions", "dor abdominal\n", None),
     ],
     ids=["separador-trocado", "variante-com-espaco", "canonico-com-separador",
-         "stopword-com-virgula", "sem-expressao", "comentario", "expressao"],
+         "stopword-com-virgula", "stopword-com-espaco", "variante-com-numero", "sem-expressao", "comentario", "expressao"],
 )
 def test_check_study_config_reports_a_list_without_effect(
     tmp_path: Path, option: str, content: str, level: Level | None,

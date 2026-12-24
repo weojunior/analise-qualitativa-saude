@@ -49,8 +49,6 @@ SYNONYM_HEADER: frozenset[str] = frozenset(
 COMMENT_MARK: str = "#"
 #: Caracteres que uma forma da matriz não pode ter (separam o dtm.csv).
 FORBIDDEN_FORM_CHARS: tuple[str, ...] = (";", "\n", "\r")
-#: Sinais que indicam mais de uma stopword na mesma linha.
-LIST_MARKS: tuple[str, ...] = (",", ";")
 
 #: Nome de cada lista no console, pela opção da linha de comando.
 NOMES_DAS_LISTAS: dict[str, str] = {
@@ -69,13 +67,14 @@ MSG_LISTA_SEM_ITEM = (
     "o arquivo de --{opcao} não trouxe nenhum item e não tem efeito. {dica}"
 )
 MSG_VARIANTE_COMPOSTA = (
-    "sinônimos com mais de uma palavra na variante, que nunca casam com o texto: "
-    "{n}. Ponha a frase em --expressions e, nos sinônimos, use a forma com "
+    "sinônimos com mais de uma palavra ou com número na variante, que nunca casam "
+    "com o texto: {n}. Ponha a frase em --expressions e, nos sinônimos, use a forma com "
     "sublinhado (dor_de_barriga)."
 )
-MSG_STOPWORD_COM_VIRGULA = (
-    "linhas de --stopwords com vírgula ou ponto e vírgula, que não têm efeito: "
-    "{n}. Escreva uma palavra por linha."
+MSG_STOPWORD_SEM_EFEITO = (
+    "linhas de --stopwords com mais de uma palavra, vírgula, hífen ou número, que "
+    "não têm efeito: {n}. Escreva uma palavra por linha e a expressão com "
+    "sublinhado (dor_de_barriga)."
 )
 
 #: Motivos de o token ficar fora das formas ativas, um por filtro da cascata do
@@ -315,6 +314,11 @@ class ResumoDaLista:
     avisos: list[str]
 
 
+def _e_um_token(form: str) -> bool:
+    """Diz se o tokenizador pode formar a palavra, só com letras e sublinhado."""
+    return tokenize(form) == [form]
+
+
 def resumir_lista(option: str, path: str | Path) -> ResumoDaLista:
     """Conta o que uma lista do estudo traz e avisa o que não tem efeito.
 
@@ -323,8 +327,8 @@ def resumir_lista(option: str, path: str | Path) -> ResumoDaLista:
         path: Arquivo da lista.
 
     Returns:
-        A linha do console e os avisos: lista sem nenhum item, variante com mais
-        de uma palavra e linha de stopword com vírgula.
+        A linha do console e os avisos: lista sem nenhum item e variante ou
+        stopword que o tokenizador nunca forma, como "por exemplo" e "b12".
 
     Raises:
         ConfigError: se o arquivo não pode ser lido ou traz forma com ponto e
@@ -333,14 +337,15 @@ def resumir_lista(option: str, path: str | Path) -> ResumoDaLista:
     avisos: list[str] = []
     if option == "stopwords":
         words = PreprocessConfig.load_stopwords(Path(path))
-        fora = sum(any(mark in word for mark in LIST_MARKS) for word in words)
+        fora = sum(not _e_um_token(word) for word in words)
         n_items = len(words) - fora
         if fora:
-            avisos.append(MSG_STOPWORD_COM_VIRGULA.format(n=fora))
+            avisos.append(MSG_STOPWORD_SEM_EFEITO.format(n=fora))
     elif option == "synonyms":
         synonyms, fora = _ler_sinonimos(path)
-        n_items = len(synonyms)
-        compostas = sum(len(tokenize(variant)) != 1 for variant in synonyms)
+        compostas = sum(not _e_um_token(variant) for variant in synonyms)
+        n_items = len(synonyms) - compostas
+        fora += compostas
         if compostas:
             avisos.append(MSG_VARIANTE_COMPOSTA.format(n=compostas))
     else:

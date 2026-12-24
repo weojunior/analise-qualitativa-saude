@@ -874,8 +874,8 @@ def check_list_effect(
 
     Returns:
         FALHA para forma final com ponto e vírgula, que para a preparação. AVISO
-        para lista sem nenhum item, variante com mais de uma palavra e linha de
-        stopword com vírgula. As mensagens dão contagens, sem as formas.
+        para lista sem nenhum item e para variante ou stopword que o tokenizador
+        nunca forma. As mensagens dão contagens, sem as formas.
     """
     lines = _content_lines(data)
     warnings: list[str] = []
@@ -883,19 +883,20 @@ def check_list_effect(
     if option == STUDY_SYNONYMS_OPTION:
         synonyms = parse_synonyms(data)
         finals, n_items = list(synonyms.values()), len(synonyms)
-        composed = sum(_count_words(variant) != 1 for variant in synonyms)
+        composed = sum(not WORD_RE.fullmatch(variant) for variant in synonyms)
+        n_items -= composed
         if composed:
             warnings.append(
-                f"{composed} variantes com mais de uma palavra, que nunca casam "
-                "com o texto. Ponha a frase em --expressions"
+                f"{composed} variantes com mais de uma palavra ou com número, que "
+                "nunca casam com o texto. Ponha a frase em --expressions"
             )
     elif option == "stopwords":
-        inert = sum("," in line or ";" in line for line in lines)
+        inert = sum(not WORD_RE.fullmatch(line.strip()) for line in lines)
         n_items = len(lines) - inert
         if inert:
             warnings.append(
-                f"{inert} linhas com vírgula ou ponto e vírgula, que não têm "
-                "efeito. Escreva uma palavra por linha"
+                f"{inert} linhas com mais de uma palavra, vírgula, hífen ou "
+                "número, que não têm efeito. Escreva uma palavra por linha"
             )
     else:
         pairs = [line.strip().split("\t", 1) for line in lines]
@@ -1027,7 +1028,6 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
             f"{total} arquivo(s) em formato aceito ({counts}). metadata: {metadata}.",
             evidence,
         ))
-    if facts.unsupported:
     if facts.old_excel:
         checks.append(Check(
             GROUP_CORPUS, Level.FAIL,
@@ -1035,6 +1035,7 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
             "preparação para com erro. Salve como .xlsx e tire o .xls da pasta.",
             evidence, ("preparacao",),
         ))
+    if facts.unsupported:
         checks.append(Check(
             GROUP_CORPUS, Level.WARN,
             f"{facts.unsupported} arquivo(s) em formato não aceito serão ignorados.",
@@ -1407,8 +1408,8 @@ def _collect_corpus(path: Path) -> CorpusFacts:
         return CorpusFacts(path, exists=True, is_dir=False)
     counts: dict[str, int] = {}
     unsupported = system_accepted = subdirs = 0
-    has_metadata = False
     old_excel = 0
+    has_metadata = False
     for entry in path.iterdir():
         name = entry.name
         if entry.is_dir():
@@ -1423,14 +1424,14 @@ def _collect_corpus(path: Path) -> CorpusFacts:
             system_accepted += 1
         elif suffix in ACCEPTED_SUFFIXES:
             counts[suffix] = counts.get(suffix, 0) + 1
-        elif not system:
         elif suffix == OLD_EXCEL_SUFFIX and not system:
             old_excel += 1
+        elif not system:
             unsupported += 1
     return CorpusFacts(
         path, True, True, counts, unsupported, system_accepted, subdirs, has_metadata,
-    )
         old_excel,
+    )
 
 
 def _git_check_ignore(repo: Path, path: Path) -> tuple[bool | None, str]:
