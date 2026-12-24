@@ -27,7 +27,7 @@ import run_extras
 import run_kwic
 import run_prepare
 import run_sentiment
-from labiialex_pipeline import auditoria_preparo, manifesto
+from labiialex_pipeline import auditoria_preparo, manifesto, situacao_etapas
 from labiialex_pipeline.errors import ManifestoError, PipelineError
 from labiialex_pipeline.matrix import NOME_DTM_CONTAGENS
 
@@ -303,6 +303,10 @@ LINHA_DAS_UCIS: str = "      12 UCIs (documentos)."
 LINHA_DOS_TURNOS: str = "      turnos retirados: 0, em 0 de 12 documentos (0% das palavras)."
 
 
+#: Linha do corpus limpo, que a base imprime antes da segmentação.
+LINHA_DO_CORPUS_LIMPO: str = (
+    "      corpus limpo exportado p/ IRaMuTeQ: <raiz>/saida/corpus_iramuteq.txt"
+)
 #: Linha do léxico, depois da qual entra o resumo de cada lista do estudo.
 LINHA_DO_LEXICO: str = "      11 formas no léxico."
 #: Resumo das listas de cada rodada congelada.
@@ -321,6 +325,10 @@ def _console_esperado(console_da_base: str, rodada: str) -> str:
     retirados antes da contagem de UCIs. O resumo das listas vem depois do léxico.
     """
     linhas = console_da_base.split("\n")
+    # o corpus limpo é gravado com as outras saídas, depois da matriz
+    linhas.remove(LINHA_DO_CORPUS_LIMPO)
+    posicao = linhas.index("--- Diagnóstico da preparação ---") - 1
+    linhas.insert(posicao, LINHA_DO_CORPUS_LIMPO)
     posicao = linhas.index("Resumo:") - 1
     linhas = [*linhas[:posicao], LINHA_DA_AUDITORIA, *linhas[posicao:]]
     posicao = linhas.index(LINHA_DAS_UCIS)
@@ -1648,3 +1656,59 @@ def test_run_prepare_avisa_o_documento_que_perde_mais_da_metade(
     assert "turnos retirados: 4, em 4 de 4 documentos (56% das palavras)." in console
     (aviso,) = _avisos_do_console(console)
     assert "1 de 4 documentos" in aviso and "metade" in aviso
+
+
+def test_run_prepare_que_para_nao_muda_a_pasta_com_resultados(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 O corpus pequeno demais para antes da primeira gravação."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    corpus = _corpus_de_textos(tmp_path, {"a.txt": "A comida é boa."})
+
+    def hashes() -> dict[str, str]:
+        return {
+            str(p.relative_to(saida)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in saida.rglob("*") if p.is_file()
+        }
+
+    antes = hashes()
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    assert codigo == 2
+    assert "ERRO: Apenas 1 UCEs" in capsys.readouterr().err
+    assert hashes() == antes
+
+
+def test_run_prepare_sem_manifesto_nao_deixa_a_etapa_antiga_como_atual(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 O manifesto antigo sai antes da matriz nova, e a rodada seguinte avisa."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+
+    def falha(*args: object, **kwargs: object) -> None:
+        raise ManifestoError("disco cheio")
+
+    with monkeypatch.context() as contexto:
+        contexto.setattr(manifesto, "registrar_etapa", falha)
+        _rodar(tmp_path, contexto, "--uce-size", "15", codigo_esperado=4)
+
+    # Assert
+    (chd,) = situacao_etapas.situar_etapas(saida)
+    assert chd.situacao == situacao_etapas.SEM_CONFERENCIA
+    capsys.readouterr()
+
+    # Act: a mesma preparação, agora com o manifesto
+    _rodar(tmp_path, monkeypatch, "--uce-size", "15")
+
+    # Assert
+    (aviso,) = _avisos_do_console(capsys.readouterr().out)
+    assert "conferir: chd." in aviso

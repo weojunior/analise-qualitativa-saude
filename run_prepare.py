@@ -172,6 +172,28 @@ def _etapas_gravadas(out_dir: Path) -> dict[str, bool]:
     return etapas
 
 
+def _apagar_manifesto_anterior(out_dir: Path) -> None:
+    """Apaga o manifesto da preparação anterior antes de gravar a nova.
+
+    Se a rodada for interrompida ou o manifesto novo não gravar, a pasta fica
+    sem manifesto, e nenhuma etapa antiga passa por atual.
+
+    Args:
+        out_dir: pasta de saída.
+
+    Raises:
+        ConfigError: se o arquivo não pode ser apagado.
+    """
+    caminho = out_dir / manifesto.NOME_MANIFESTO_PREPARACAO
+    try:
+        caminho.unlink(missing_ok=True)
+    except OSError as erro:
+        raise ConfigError(
+            f"Não foi possível apagar {caminho} ({erro.strerror}). Confira a "
+            "permissão da pasta ou use outra pasta de saída."
+        ) from erro
+
+
 def _hashes_da_matriz(out_dir: Path) -> dict[str, str]:
     """SHA-256 dos arquivos da preparação que as etapas leem, os que existem."""
     return {
@@ -358,8 +380,6 @@ def _executar(args: argparse.Namespace) -> int:
         # gravada antes das saídas: chave de outro estudo para a rodada aqui
         pseudonimos.gravar_chave(chave, linhas_da_chave)
         print(pseudonimos.MSG_CHAVE_GRAVADA)
-    corpus_export = export_iramuteq_corpus(ucis, out_dir / "corpus_iramuteq.txt")
-    print(f"      corpus limpo exportado p/ IRaMuTeQ: {corpus_export}")
 
     print(f"[3/4] Segmentando em UCEs (alvo {args.uce_size} unidades, teto "
           f"{args.uce_size + UCE_SIZE_SLACK}) ...")
@@ -378,6 +398,10 @@ def _executar(args: argparse.Namespace) -> int:
     # a auditoria confere a recontagem antes de gravar a matriz
     auditoria = auditar_preparo(ucis, processor, args.min_freq)
     auditoria[CHAVE_LIMPEZA] = relato.bloco_da_auditoria()
+    # daqui em diante a pasta muda: nada acima grava na saída
+    _apagar_manifesto_anterior(out_dir)
+    corpus_export = export_iramuteq_corpus(ucis, out_dir / "corpus_iramuteq.txt")
+    print(f"      corpus limpo exportado p/ IRaMuTeQ: {corpus_export}")
     paths = export_for_r(dtm, out_dir)
     meta_path = _write_uce_meta(ucis, out_dir)
     # textos das UCEs (para os "segmentos típicos" por classe na Parte 2)
