@@ -10,13 +10,14 @@ from pathlib import Path
 from typing import Any
 
 from labiialex_pipeline.readers import decode_text
+from labiialex_pipeline.situacao_etapas import e_de_preparacao_anterior
 
 from . import catalogo, listas, preparo
 from .analises import (
+    DESATUALIZADA,
     PREFIXO_DO_MANIFESTO,
     Situacao,
     calcular_situacoes,
-    conferir_anterior,
 )
 from .arquivos import ler_json, resolver_arquivo
 from .corpus import COLUNAS_RESERVADAS
@@ -69,7 +70,8 @@ def montar(
         "parametros": ultimo.get("parametros") or {},
         "avisos": _reunir_avisos(rodada.saida, analise, ultimo),
         "numeros": _ler_numeros(rodada.saida, comando),
-        **_listar_arquivos(rodada.saida, comando),
+        **_listar_arquivos(rodada.saida, comando,
+                           situacao.situacao == DESATUALIZADA),
         "como_ler": comando["como_ler"],
         "cuidados": comando["cuidados"],
         "variantes": _listar_variantes(rodada.saida, comando, situacao),
@@ -191,27 +193,26 @@ def _ler_numeros(saida: Path, comando: catalogo.Comando) -> list[dict[str, Any]]
 
 
 def _listar_arquivos(
-    saida: Path, comando: catalogo.Comando,
+    saida: Path, comando: catalogo.Comando, velha: bool,
 ) -> dict[str, list[dict[str, Any]]]:
     """Lista os arquivos da análise por tipo, os principais primeiro."""
     grupos: dict[str, list[dict[str, Any]]] = {g: [] for g in GRUPO_DO_TIPO.values()}
     declaradas = comando["saidas"]
     # o padrão mais longo decide: specificities_x_r.csv não é specificities_x.csv
     por_tamanho = sorted(declaradas, key=lambda s: -len(s["arquivo"]))
-    preparo_em = preparo.ler_data(saida)
     achados = {p.relative_to(saida).as_posix(): p
                for s in declaradas for p in saida.glob(s["arquivo"]) if p.is_file()}
     donos = {nome: next(s for s in por_tamanho if fnmatchcase(nome, s["arquivo"]))
              for nome in achados}
     for declarada in sorted(declaradas, key=lambda s: not s["principal"]):
         for nome in sorted(n for n, dono in donos.items() if dono is declarada):
-            data = preparo.ler_data_do_arquivo(achados[nome])
             grupos[GRUPO_DO_TIPO[declarada["tipo"]]].append({
                 "arquivo": nome, "titulo": declarada["titulo"],
                 "descricao": declarada["descricao"],
                 "principal": declarada["principal"],
                 "tamanho": achados[nome].stat().st_size,
-                "desatualizado": conferir_anterior(data, preparo_em),
+                "desatualizado": velha or e_de_preparacao_anterior(
+                    achados[nome], saida),
             })
     return grupos
 
@@ -222,18 +223,17 @@ def _listar_variantes(
     """Lista cada rodada guardada de uma análise que aceita várias."""
     if not comando["varias"]:
         return []
-    preparo_em = preparo.ler_data(saida)
     pasta = saida / Path(comando["manifestos"][0]).parent
     prefixo = "kwic_" if comando["id"] == catalogo.KWIC else ""
+    parametros = {m["variante"]: m.get("parametros") for m in situacao.manifestos}
     variantes = []
-    for manifesto in situacao.manifestos:
-        nome = manifesto["variante"]
-        base = ARQUIVO_DA_VARIANTE.get(nome, f"{prefixo}{nome}")
-        velha = conferir_anterior(manifesto["data"], preparo_em)
+    for variante in sorted(situacao.variantes, reverse=True,
+                           key=lambda v: (v.rodada_em or "", v.nome or "")):
+        base = ARQUIVO_DA_VARIANTE.get(variante.nome, f"{prefixo}{variante.nome}")
         variantes.append({
-            "variante": nome, "rodada_em": manifesto["data"],
-            "situacao": "desatualizada" if velha else "pronta",
-            "parametros": manifesto.get("parametros") or {},
+            "variante": variante.nome, "rodada_em": variante.rodada_em,
+            "situacao": variante.situacao, "motivo": variante.motivo,
+            "parametros": parametros.get(variante.nome) or {},
             "arquivos": sorted(
                 p.relative_to(saida).as_posix() for p in pasta.iterdir()
                 if p.stem == base and not p.name.startswith(PREFIXO_DO_MANIFESTO)),
