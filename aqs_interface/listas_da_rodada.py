@@ -20,6 +20,7 @@ from .rodadas import (
     Rodada,
     achar_citada,
     achar_lista,
+    conferir_perdida,
     ler_lista,
     ler_motivo_congelada,
 )
@@ -63,6 +64,7 @@ def descrever(rodada: Rodada, lista: str) -> dict[str, Any]:
         "editavel": ler_motivo_congelada(rodada) is None,
         "comentarios": lida.comentarios,
         "problemas": lida.problemas,
+        "perdida": conferir_perdida(rodada, lista),
         "preparada": preparada,
         "pendentes": (listas.comparar(lista, aplicada.itens, lida.itens)
                       if preparada else {"incluir": [], "retirar": []}),

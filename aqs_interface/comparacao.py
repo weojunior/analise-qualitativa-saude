@@ -8,10 +8,13 @@ from typing import Any
 from . import catalogo, listas, preparo
 from .arquivos import ler_json
 from .erros import NaoEncontrado, RequisicaoInvalida
-from .rodadas import Rodada, descrever, ler_lista
+from .rodadas import Rodada, conferir_perdida, descrever, ler_lista
 
 MIN_RODADAS = 2
 MAX_RODADAS = 4
+MSG_NAO_COMPARA = (
+    "A lista usada em {rodadas} não está mais no lugar, e não dá para comparar."
+)
 
 
 def comparar(rodadas: list[Rodada]) -> dict[str, Any]:
@@ -36,11 +39,23 @@ def comparar(rodadas: list[Rodada]) -> dict[str, Any]:
         "rodadas": [{"id": r.id, "nome": descrever(r)["nome"]} for r in rodadas],
         "numeros": _comparar_numeros(rodadas),
         "opcoes": _comparar_opcoes(rodadas),
-        "listas": {lista: _comparar_conjuntos(
-            [[_escrever_item(lista, i) for i in ler_lista(r, lista).itens]
-             for r in rodadas], marcar=True) for lista in listas.ARQUIVOS},
+        "listas": {lista: _comparar_listas(rodadas, lista)
+                   for lista in listas.ARQUIVOS},
         "formas": _comparar_conjuntos([_ler_formas(r) for r in rodadas]),
     }
+
+
+def _comparar_listas(rodadas: list[Rodada], lista: str) -> dict[str, Any]:
+    """Compara uma lista, ou diz de que rodada ela se perdeu."""
+    perdidas = [descrever(r)["nome"] for r in rodadas if conferir_perdida(r, lista)]
+    if perdidas:
+        return {"comparavel": False, "iguais": False, "em_comum": 0,
+                "motivo": MSG_NAO_COMPARA.format(rodadas=", ".join(perdidas)),
+                "so_em_cada": [[] for _ in rodadas]}
+    conjuntos = [[_escrever_item(lista, i) for i in ler_lista(r, lista).itens]
+                 for r in rodadas]
+    return {"comparavel": True, "motivo": None,
+            **_comparar_conjuntos(conjuntos, marcar=True)}
 
 
 def _comparar_numeros(rodadas: list[Rodada]) -> list[dict[str, Any]]:

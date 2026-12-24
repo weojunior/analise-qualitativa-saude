@@ -15,10 +15,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from labiialex_pipeline.manifesto import agora_iso
+from labiialex_pipeline.errors import PipelineError
+from labiialex_pipeline.manifesto import agora_iso, sha256_arquivo
 
 from . import catalogo, listas, preparo
 from .arquivos import copiar_para_seguranca, gravar_json, ler_json
+from .corpus import NIVEL_AVISO, montar_problema
 from .erros import (
     Conflito,
     DadosInvalidos,
@@ -56,6 +58,20 @@ MSG_CONGELADA = (
     "Esta rodada já tem análise. Crie uma rodada nova para mudar as listas ou a "
     "preparação."
 )
+
+MSG_LISTA_PERDIDA = "A lista usada nesta rodada não está mais no lugar."
+MSG_LISTA_SEM_REGISTRO = (
+    "Esta rodada não guarda o registro da lista. Não dá para conferir se ela mudou "
+    "depois."
+)
+MSG_AO_DERIVAR = (
+    "Esta rodada usou arquivos que não estão mais no lugar: {listas}. A rodada nova "
+    "começa sem esses itens."
+)
+#: Nome de cada lista nas frases.
+NOME_DA_LISTA = {listas.STOPWORDS: "a lista de stopwords",
+                 listas.SINONIMOS: "a lista de sinônimos",
+                 listas.EXPRESSOES: "a lista de expressões"}
 
 #: Protege ler, mudar e gravar o ``rodada.json`` entre os pedidos.
 TRAVA = threading.RLock()
@@ -318,6 +334,44 @@ def achar_citada(rodada: Rodada, lista: str) -> Path | None:
     return Path(citado) if citado else None
 
 
+def conferir_perdida(rodada: Rodada, lista: str) -> bool:
+    """Diz se o arquivo que a rodada do terminal usou sumiu ou mudou.
+
+    Args:
+        rodada: rodada.
+        lista: nome da lista.
+
+    Returns:
+        True se o arquivo de hoje não é o da preparação. A rodada da interface
+        guarda as próprias listas e nunca perde.
+    """
+    citada = achar_lista(rodada, lista) if rodada.do_terminal else None
+    if citada is None:
+        return False
+    usado = _ler_hash_usado(rodada, lista)
+    try:
+        return not citada.is_file() or (
+            usado is not None and sha256_arquivo(citada) != usado)
+    except PipelineError:
+        return True
+
+
+def descrever_perdidas(rodada: Rodada) -> dict[str, Any]:
+    """Diz que listas da rodada não dá mais para copiar.
+
+    Args:
+        rodada: rodada.
+
+    Returns:
+        ``listas_perdidas`` e ``aviso_ao_derivar``, a frase para mostrar antes
+        de criar uma rodada a partir desta, ou None.
+    """
+    perdidas = [lista for lista in listas.ARQUIVOS if conferir_perdida(rodada, lista)]
+    aviso = MSG_AO_DERIVAR.format(
+        listas=", ".join(NOME_DA_LISTA[lista] for lista in perdidas))
+    return {"listas_perdidas": perdidas, "aviso_ao_derivar": aviso if perdidas else None}
+
+
 def ler_lista(rodada: Rodada, lista: str) -> listas.Lista:
     """Lê uma lista da rodada.
 
@@ -326,10 +380,20 @@ def ler_lista(rodada: Rodada, lista: str) -> listas.Lista:
         lista: nome da lista.
 
     Returns:
-        O conteúdo, vazio quando a rodada não usa a lista.
+        O conteúdo, vazio quando a rodada não usa a lista ou quando o arquivo
+        que ela usou se perdeu.
     """
     caminho = achar_lista(rodada, lista)
-    return listas.ler_lista(caminho, lista) if caminho else listas.Lista()
+    if caminho is None:
+        return listas.Lista()
+    if conferir_perdida(rodada, lista):
+        return listas.Lista(
+            problemas=[montar_problema(MSG_LISTA_PERDIDA, NIVEL_AVISO)])
+    lida = listas.ler_lista(caminho, lista)
+    if rodada.do_terminal and _ler_hash_usado(rodada, lista) is None:
+        lida.problemas.insert(
+            0, montar_problema(MSG_LISTA_SEM_REGISTRO, NIVEL_AVISO))
+    return lida
 
 
 def ler_preparacao(rodada: Rodada) -> dict[str, Any]:
@@ -367,6 +431,13 @@ def descrever(rodada: Rodada) -> dict[str, Any]:
         "origem": ficha.get("origem"),
         "numeros": preparo.resumir_numeros(rodada.saida),
     }
+
+
+def _ler_hash_usado(rodada: Rodada, lista: str) -> str | None:
+    """SHA-256 da lista no manifesto da preparação, ou None sem registro."""
+    return preparo.ler_caminho(
+        ler_json(rodada.saida / preparo.MANIFESTO_DO_PREPARO),
+        f"configuracao.{CHAVE_DA_LISTA[lista]}.sha256")
 
 
 def _subpastas(pasta: Path) -> list[Path]:
@@ -424,7 +495,9 @@ def _proxima_pasta(base: Path, nome: str) -> Path:
 
 def _copiar_lista(origem: Rodada | None, lista: str, destino: Path) -> None:
     """Copia a lista da origem, ou a inicial quando não há origem."""
-    fonte = achar_lista(origem, lista) if origem else None
+    fonte = None
+    if origem and not conferir_perdida(origem, lista):
+        fonte = achar_lista(origem, lista)
     if origem is None and lista == listas.STOPWORDS:
         fonte = STOPWORDS_INICIAIS
     if fonte is not None and fonte.is_file():

@@ -457,6 +457,7 @@ class Aplicacao:
             "motivo_congelada": motivo,
             "listas": {lista: len(rodadas.ler_lista(rodada, lista).itens)
                        for lista in listas.ARQUIVOS},
+            **rodadas.descrever_perdidas(rodada),
             "listas_mudaram": listas_da_rodada.conferir_mudanca(rodada),
             "corpus_mudou": mudou, "corpus_aviso": corpus_aviso,
             "preparacao": rodadas.ler_preparacao(rodada),

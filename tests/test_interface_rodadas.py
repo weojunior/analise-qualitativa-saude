@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from aqs_interface import listas_da_rodada, preparo, rodadas
+from aqs_interface import comparacao, listas_da_rodada, preparo, rodadas
 from aqs_interface.erros import (
     Conflito,
     DadosInvalidos,
@@ -121,6 +121,55 @@ def test_criar_from_terminal_copies_cited_lists(estudo: Estudo) -> None:
     assert opcoes["prepare"] == {"no_adverbs": True, "drop_speakers": "moderador"}
     assert opcoes["run_all"] == {"drop_speakers": "moderador"}
     assert opcoes["chd"] == {"n_classes": 6, "stability": True}
+
+
+@pytest.fixture
+def do_terminal(estudo: Estudo) -> rodadas.Rodada:
+    """Rodada do terminal que usou uma lista de stopwords."""
+    lista = estudo.pasta / "minhas.txt"
+    lista.write_text("hospital\n", encoding="utf-8")
+    gravar_preparo(estudo.pasta / "run_1", estudo.corpus, stopwords=str(lista))
+    return rodadas.obter(estudo, "ext:run_1")
+
+
+@pytest.mark.parametrize("mudar", [
+    lambda lista: lista.write_text("outra\n", encoding="utf-8"), Path.unlink])
+def test_terminal_list_that_changed_is_not_shown_as_used(
+    estudo: Estudo, do_terminal: rodadas.Rodada, mudar: Any,
+) -> None:
+    """A lista de hoje não passa pela usada, nem na rodada nova nem lado a lado."""
+    # Arrange
+    antes = listas_da_rodada.descrever(do_terminal, "stopwords")
+    assert (antes["total"], antes["perdida"]) == (1, False)
+    assert rodadas.descrever_perdidas(do_terminal) == {
+        "listas_perdidas": [], "aviso_ao_derivar": None}
+
+    # Act
+    mudar(estudo.pasta / "minhas.txt")
+
+    # Assert
+    lida = listas_da_rodada.descrever(do_terminal, "stopwords")
+    assert (lida["itens"], lida["perdida"]) == ([], True)
+    assert rodadas.MSG_LISTA_PERDIDA in lida["problemas"][0]["mensagem"]
+    perdidas = rodadas.descrever_perdidas(do_terminal)
+    assert perdidas["listas_perdidas"] == ["stopwords"]
+    assert "stopwords" in perdidas["aviso_ao_derivar"]
+    nova = rodadas.criar(estudo, "Nova", do_terminal.id)
+    assert listas_da_rodada.descrever(nova, "stopwords")["total"] == 0
+    lado = comparacao.comparar([do_terminal, nova])["listas"]
+    assert not lado["stopwords"]["iguais"] and not lado["stopwords"]["comparavel"]
+    assert "não dá para comparar" in lado["stopwords"]["motivo"]
+    assert lado["sinonimos"]["comparavel"] and lado["sinonimos"]["motivo"] is None
+
+
+def test_terminal_list_without_record_is_shown_with_a_note(
+    do_terminal: rodadas.Rodada,
+) -> None:
+    """Rodada de versão antiga não diz que lista usou, e a tela avisa."""
+    gravar(do_terminal.saida / "manifesto_prepare.json", {"data": "x"})
+    lida = listas_da_rodada.descrever(do_terminal, "stopwords")
+    assert lida["total"] == 1 and not lida["perdida"]
+    assert "conferir" in lida["problemas"][0]["mensagem"]
 
 
 @pytest.mark.parametrize("identificador", ["../x", "r99", "ext:../fora", ""])
