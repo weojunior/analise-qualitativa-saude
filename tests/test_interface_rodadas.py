@@ -155,7 +155,7 @@ def test_terminal_list_that_changed_is_not_shown_as_used(
     assert rodadas.MSG_LISTA_PERDIDA in lida["problemas"][0]["mensagem"]
     perdidas = rodadas.descrever_perdidas(do_terminal)
     assert perdidas["listas_perdidas"] == ["stopwords"]
-    assert "stopwords" in perdidas["aviso_ao_derivar"]
+    assert "palavras tiradas" in perdidas["aviso_ao_derivar"]
     nova = rodadas.criar(estudo, "Nova", do_terminal.id)
     assert listas_da_rodada.descrever(nova, "stopwords")["total"] == 0
     lado = comparacao.comparar([do_terminal, nova])["listas"]

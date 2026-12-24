@@ -53,7 +53,7 @@
     {
      "nome": "uce_size",
      "opcao": "--uce-size",
-     "rotulo": "Tamanho do segmento",
+     "rotulo": "Tamanho do trecho (UCE)",
      "tipo": "inteiro",
      "padrao": 40,
      "padrao_texto": null,
@@ -253,8 +253,8 @@
     {
      "arquivo": "uce_sizes.png",
      "tipo": "figura",
-     "titulo": "Tamanho dos segmentos",
-     "descricao": "Mostra quantos trechos têm cada número de palavras. Muitos trechos curtos pedem um segmento maior. A figura não diz nada sobre o conteúdo das falas.",
+     "titulo": "Tamanho dos trechos (UCE)",
+     "descricao": "Mostra quantos trechos têm cada número de palavras. Muitos trechos curtos pedem um tamanho maior. A figura não diz nada sobre o conteúdo das falas.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -285,7 +285,7 @@
     {
      "arquivo": "uce_texts.csv",
      "tipo": "tabela",
-     "titulo": "Texto dos segmentos",
+     "titulo": "Texto dos trechos (UCE)",
      "descricao": "Traz o texto de cada trecho, já sem as falas retiradas e sem os trechos entre parênteses ou colchetes. Confira a citação na transcrição original antes de publicar.",
      "principal": false,
      "tem_texto_do_corpus": true
@@ -293,8 +293,8 @@
     {
      "arquivo": "uce_meta.csv",
      "tipo": "tabela",
-     "titulo": "Variáveis por segmento",
-     "descricao": "Liga cada trecho ao documento e às variáveis do metadata.csv ou da planilha. Se só aparece a coluna source, as variáveis não casaram com os arquivos.",
+     "titulo": "Variáveis por trecho (UCE)",
+     "descricao": "Liga cada trecho ao documento e às variáveis do metadata.csv ou da planilha. Se só aparece o nome do documento (coluna source), as variáveis não casaram com os arquivos.",
      "principal": false,
      "tem_texto_do_corpus": false
     },
@@ -390,7 +390,7 @@
     }
    ],
    "como_ler": [
-    "Mostra quantos trechos têm cada número de palavras. Muitos trechos curtos pedem um segmento maior. A figura não diz nada sobre o conteúdo das falas.",
+    "Mostra quantos trechos têm cada número de palavras. Muitos trechos curtos pedem um tamanho maior. A figura não diz nada sobre o conteúdo das falas.",
     "Olhe o número de trechos, a proporção de formas ativas, o percentual de trechos retidos e a mediana de formas por trecho. O AQS não fixa limiar para a mediana, então compare preparações.",
     "Lista cada forma com a frequência e o número de trechos em que aparece. Leia as mais frequentes para decidir o que é ruído. Frequência alta não indica importância do tema.",
     "Conta as palavras que ficaram fora da matriz por motivo, os sinônimos e as expressões aplicados. Zero sinônimo aplicado indica arquivo com problema. Não conta o que o filtro de falantes e a limpeza tiraram antes."
@@ -400,7 +400,7 @@
     "Confira no corpus_iramuteq.txt se a fala do moderador saiu. O filtro só reconhece rótulo no começo da linha, seguido de dois-pontos e espaço.",
     "Confira no uce_meta.csv se as variáveis do metadata.csv aparecem em todos os documentos.",
     "Da planilha do Excel, só a primeira aba é lida.",
-    "Uma lista de stopwords longa deixa poucas formas por trecho e pode colapsar a CHD."
+    "Uma lista longa de palavras tiradas deixa poucas formas por trecho e pode colapsar a CHD."
    ]
   },
   {
@@ -500,7 +500,7 @@
     {
      "nome": "uce_size",
      "opcao": "--uce-size",
-     "rotulo": "Tamanho do segmento (UCE)",
+     "rotulo": "Tamanho do trecho (UCE)",
      "tipo": "inteiro",
      "padrao": 40,
      "padrao_texto": null,
@@ -509,7 +509,7 @@
      "valores": null,
      "obrigatoria": false,
      "basica": false,
-     "ajuda": "Tamanho-alvo do segmento, em unidades, com teto 15 unidades acima."
+     "ajuda": "Tamanho-alvo do trecho, em palavras e sinais, com teto de 15 a mais."
     },
     {
      "nome": "min_freq",
@@ -852,7 +852,7 @@
      "arquivo": "chd/rotulos_classes.csv",
      "tipo": "tabela",
      "titulo": "Nome sugerido de cada classe",
-     "descricao": "Traz as 3 formas mais ligadas a cada classe e o número de trechos. É sugestão automática: dê o nome final depois de ler as palavras e os segmentos típicos.",
+     "descricao": "Traz as 3 formas mais ligadas a cada classe e o número de trechos. É sugestão automática: dê o nome final depois de ler as palavras e os trechos típicos.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -900,7 +900,7 @@
      "arquivo": "chd/comparison.json",
      "tipo": "outro",
      "titulo": "Conferência e avisos",
-     "descricao": "Rand ajustado de 1,0 quer dizer partição idêntica à do R. O índice de estabilidade perto de 1 indica classes que se repetem nas subamostras. Leia também os avisos.",
+     "descricao": "Concordância de 1,0 com o R quer dizer divisão idêntica à dele. O índice de estabilidade perto de 1 indica classes que se repetem nas subamostras. Leia também os avisos.",
      "principal": false,
      "tem_texto_do_corpus": false
     },
@@ -949,13 +949,13 @@
    ],
    "como_ler": [
     "Olhe quais classes se separaram primeiro e quais ficaram juntas até o fim. A altura mostra só a ordem das divisões, não o tamanho da diferença entre as classes.",
-    "Traz as 3 formas mais ligadas a cada classe e o número de trechos. É sugestão automática: dê o nome final depois de ler as palavras e os segmentos típicos.",
+    "Traz as 3 formas mais ligadas a cada classe e o número de trechos. É sugestão automática: dê o nome final depois de ler as palavras e os trechos típicos.",
     "Leia os 5 trechos com mais formas características de cada classe para entender do que ela fala. O score soma os qui-quadrados das formas do trecho e não se compara entre corpora.",
     "Sinal + é a forma mais presente na classe que o esperado, e sinal - a menos presente ou ausente. Entram as formas com qui-quadrado a partir de 3,84. Com célula esperada abaixo de 5, o qui-quadrado é frágil."
    ],
    "cuidados": [
     "O número de classes é escolha do pesquisador. Rode alguns valores e compare tamanhos, concordância com o R, estabilidade e sentido das palavras.",
-    "Poucas formas por trecho (lista de stopwords longa) podem colapsar a CHD em classes de 2 ou 3 trechos ou impedir a divisão.",
+    "Poucas formas por trecho (lista longa de palavras tiradas) podem colapsar a CHD em classes de 2 ou 3 trechos ou impedir a divisão.",
     "Em corpus pequeno e homogêneo, espere classes menos estáveis e trate o resultado como exploratório.",
     "Registre no método o modo de seleção e o percentual de trechos classificados."
    ]
@@ -4464,7 +4464,7 @@
      "arquivo": "extras/mapa_topicos_frases.csv",
      "tipo": "tabela",
      "titulo": "Frases por tópico",
-     "descricao": "Sai só com a LDA feita por trecho (nível uce). Leia a frase no contexto antes de citar.",
+     "descricao": "Sai só com a LDA feita por trecho (UCE). Leia a frase no contexto antes de citar.",
      "principal": false,
      "tem_texto_do_corpus": true
     }
@@ -5584,7 +5584,7 @@
     "Mostra o que está na pasta, por seção. Seção ausente quer dizer arquivo ausente, e seção presente pode ser de rodada anterior."
    ],
    "cuidados": [
-    "As tabelas mostram só o começo: 60 linhas nas palavras características, 40 nas especificidades e nos segmentos, 20 no KWIC."
+    "As tabelas mostram só o começo: 60 linhas nas palavras características, 40 nas especificidades e nos trechos, 20 no KWIC."
    ]
   }
  ]

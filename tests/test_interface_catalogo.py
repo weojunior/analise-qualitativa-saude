@@ -121,6 +121,8 @@ def test_catalogo_texts_follow_the_style() -> None:
     for texto in textos(catalogo.carregar()):
         assert not re.search("[—–]|achado F\\d|; ", texto), texto
         assert "console" not in texto
+        # o nome das opções e dos arquivos fica, e a palavra da tela é trecho
+        assert not re.search(r"segmento|stopwords? ", texto, re.IGNORECASE), texto
 
 
 def test_catalogo_claims_each_output_once() -> None:

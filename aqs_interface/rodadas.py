@@ -92,7 +92,7 @@ MSG_AO_DERIVAR = (
     "começa sem esses itens."
 )
 #: Nome de cada lista nas frases.
-NOME_DA_LISTA = {listas.STOPWORDS: "a lista de stopwords",
+NOME_DA_LISTA = {listas.STOPWORDS: "a lista de palavras tiradas",
                  listas.SINONIMOS: "a lista de sinônimos",
                  listas.EXPRESSOES: "a lista de expressões"}
 
@@ -470,7 +470,8 @@ def descrever_perdidas(rodada: Rodada) -> dict[str, Any]:
     perdidas = [lista for lista in listas.ARQUIVOS if conferir_perdida(rodada, lista)]
     aviso = MSG_AO_DERIVAR.format(
         listas=", ".join(NOME_DA_LISTA[lista] for lista in perdidas))
-    return {"listas_perdidas": perdidas, "aviso_ao_derivar": aviso if perdidas else None}
+    return {"listas_perdidas": perdidas,
+            "aviso_ao_derivar": aviso if perdidas else None}
 
 
 def ler_lista(rodada: Rodada, lista: str) -> listas.Lista:
