@@ -4239,9 +4239,14 @@ def test_main_mapa_topicos_with_sentences_path_that_is_a_dir_returns_2(
 @pytest.mark.parametrize("k", [1, 2])
 def test_main_mapa_topicos_with_one_or_two_topics(
     preparada: Path, rodar: Callable[..., int], k: int,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """RN-35 K = 1 fica na origem, sem distância; K = 2 tem o eixo 2 zero."""
     # Arrange
+    import run_lda
+
+    # o run_lda.py recusa --k 1, mas uma pasta antiga pode ter K = 1
+    monkeypatch.setattr(run_lda, "MINIMO_DE_K_E_TERMOS", 1)
     _rodar_lda(preparada, k=k)
 
     # Act

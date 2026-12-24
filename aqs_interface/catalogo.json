@@ -1,0 +1,5591 @@
+{
+ "versao": 1,
+ "grupos": [
+  {
+   "id": "preparo",
+   "titulo": "Preparação"
+  },
+  {
+   "id": "completa",
+   "titulo": "Análise completa"
+  },
+  {
+   "id": "principais",
+   "titulo": "Análises principais"
+  },
+  {
+   "id": "palavras",
+   "titulo": "Palavras no texto"
+  },
+  {
+   "id": "classes",
+   "titulo": "Sobre as classes"
+  },
+  {
+   "id": "topicos",
+   "titulo": "Tópicos e temas"
+  },
+  {
+   "id": "grupos",
+   "titulo": "Grupos e emoções"
+  },
+  {
+   "id": "relatorio",
+   "titulo": "Relatório"
+  }
+ ],
+ "comandos": [
+  {
+   "id": "prepare",
+   "script": "run_prepare.py",
+   "fixas": {},
+   "titulo": "Preparação do corpus",
+   "resumo": "O corpus foi lido certo e o vocabulário que sobra serve para a análise?",
+   "grupo": "preparo",
+   "na_analise_completa": true,
+   "depende_de": [],
+   "precisa_de_r": "nao",
+   "congela": false,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": true,
+   "opcoes": [
+    {
+     "nome": "uce_size",
+     "opcao": "--uce-size",
+     "rotulo": "Tamanho do segmento",
+     "tipo": "inteiro",
+     "padrao": 40,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Tamanho-alvo de cada trecho em unidades (palavras, números e pontuação). O teto é o alvo mais 15."
+    },
+    {
+     "nome": "min_freq",
+     "opcao": "--min-freq",
+     "rotulo": "Frequência mínima",
+     "tipo": "inteiro",
+     "padrao": 3,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Vezes que uma forma precisa aparecer no corpus inteiro para entrar na matriz."
+    },
+    {
+     "nome": "text_column",
+     "opcao": "--text-column",
+     "rotulo": "Coluna do texto na planilha",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Nome exato da coluna com a fala. Sem ela, o AQS escolhe sozinho."
+    },
+    {
+     "nome": "drop_speakers",
+     "opcao": "--drop-speakers",
+     "rotulo": "Falantes a retirar",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": "moderador, mediador, palestrante, entrevistador, facilitador, pesquisador, coordenador, apresentador",
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Começo do rótulo de quem não deve entrar, separado por vírgula. Trocar a lista substitui a padrão. Não vale para planilha."
+    },
+    {
+     "nome": "keep_all_speakers",
+     "opcao": "--keep-all-speakers",
+     "rotulo": "Manter todos os falantes",
+     "tipo": "marcador",
+     "padrao": false,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Desliga a retirada das falas de moderador e entrevistador."
+    },
+    {
+     "nome": "no_adverbs",
+     "opcao": "--no-adverbs",
+     "rotulo": "Tirar os advérbios",
+     "tipo": "marcador",
+     "padrao": false,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Trata os advérbios como palavras suplementares, fora da matriz."
+    },
+    {
+     "nome": "unknown_supplementary",
+     "opcao": "--unknown-supplementary",
+     "rotulo": "Tirar palavras fora do dicionário",
+     "tipo": "marcador",
+     "padrao": false,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Deixa fora da matriz a forma que o dicionário não conhece, como gíria e nome de remédio."
+    },
+    {
+     "nome": "min_token_len",
+     "opcao": "--min-token-len",
+     "rotulo": "Tamanho mínimo da palavra",
+     "tipo": "inteiro",
+     "padrao": 1,
+     "padrao_texto": null,
+     "minimo": 0,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Número mínimo de letras para a palavra entrar na matriz."
+    },
+    {
+     "nome": "anon_prefix",
+     "opcao": "--anon-prefix",
+     "rotulo": "Prefixo dos marcadores de anonimização",
+     "tipo": "texto",
+     "padrao": "anon",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Começo dos marcadores que saem da matriz, em minúsculas."
+    },
+    {
+     "nome": "lang",
+     "opcao": "--lang",
+     "rotulo": "Idioma do dicionário",
+     "tipo": "texto",
+     "padrao": "pt",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Sigla do dicionário do IRaMuTeQ. Precisa existir o arquivo lexique da sigla."
+    },
+    {
+     "nome": "pseudonimizar",
+     "opcao": "--pseudonimizar",
+     "rotulo": "Trocar nomes de arquivo por códigos",
+     "tipo": "marcador",
+     "padrao": false,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Usa E01, E02 e assim por diante nas saídas. O texto não muda. Exige o arquivo da chave."
+    },
+    {
+     "nome": "chave",
+     "opcao": "--chave",
+     "rotulo": "Arquivo da chave dos códigos",
+     "tipo": "arquivo",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Obrigatória com a troca dos nomes. Tabela que liga cada código ao nome real. Fica fora do corpus, da saída e de repositório Git.",
+     "precisa_existir": false
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--corpus",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--out",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--dictionaries",
+     "motivo": "Vem da tela Ambiente."
+    },
+    {
+     "opcao": "--stopwords",
+     "motivo": "Vem das listas da rodada."
+    },
+    {
+     "opcao": "--synonyms",
+     "motivo": "Vem das listas da rodada."
+    },
+    {
+     "opcao": "--expressions",
+     "motivo": "Vem das listas da rodada."
+    }
+   ],
+   "manifestos": [
+    "manifesto_prepare.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "uce_sizes.png",
+     "tipo": "figura",
+     "titulo": "Tamanho dos segmentos",
+     "descricao": "Mostra quantos trechos têm cada número de palavras. Muitos trechos curtos pedem um segmento maior. A figura não diz nada sobre o conteúdo das falas.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "prepared_diagnostics.json",
+     "tipo": "outro",
+     "titulo": "Diagnóstico da preparação",
+     "descricao": "Olhe o número de trechos, a proporção de formas ativas, o percentual de trechos retidos e a mediana de formas por trecho. O AQS não fixa limiar para a mediana, então compare preparações.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "forms.csv",
+     "tipo": "tabela",
+     "titulo": "Formas ativas",
+     "descricao": "Lista cada forma com a frequência e o número de trechos em que aparece. Leia as mais frequentes para decidir o que é ruído. Frequência alta não indica importância do tema.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "auditoria_preparo.json",
+     "tipo": "outro",
+     "titulo": "Auditoria da preparação",
+     "descricao": "Conta as palavras que ficaram fora da matriz por motivo, os sinônimos e as expressões aplicados. Zero sinônimo aplicado indica arquivo com problema. Não conta o que o filtro de falantes e a limpeza tiraram antes.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "uce_texts.csv",
+     "tipo": "tabela",
+     "titulo": "Texto dos segmentos",
+     "descricao": "Traz o texto de cada trecho, já sem as falas retiradas e sem os trechos entre parênteses ou colchetes. Confira a citação na transcrição original antes de publicar.",
+     "principal": false,
+     "tem_texto_do_corpus": true
+    },
+    {
+     "arquivo": "uce_meta.csv",
+     "tipo": "tabela",
+     "titulo": "Variáveis por segmento",
+     "descricao": "Liga cada trecho ao documento e às variáveis do metadata.csv ou da planilha. Se só aparece a coluna source, as variáveis não casaram com os arquivos.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "corpus_iramuteq.txt",
+     "tipo": "outro",
+     "titulo": "Corpus no formato do IRaMuTeQ",
+     "descricao": "Corpus limpo para abrir no IRaMuTeQ. Serve para conferir o que entrou na análise.",
+     "principal": false,
+     "tem_texto_do_corpus": true
+    },
+    {
+     "arquivo": "dtm.csv",
+     "tipo": "tabela",
+     "titulo": "Matriz de presença",
+     "descricao": "Uma linha por trecho e uma coluna por forma, com 1 para presença. É a entrada das outras etapas e não precisa de leitura direta.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "dtm_contagens.csv",
+     "tipo": "tabela",
+     "titulo": "Matriz de ocorrências",
+     "descricao": "Mesmas linhas e colunas da matriz de presença, com o número de ocorrências. A distância de Labbé usa esta tabela.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "prepared.json",
+     "tipo": "outro",
+     "titulo": "Resumo da preparação",
+     "descricao": "Registra parâmetros, caminhos e o hash de cada arquivo do corpus. As outras etapas leem este arquivo.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [
+    {
+     "chave": "n_uci",
+     "rotulo": "Documentos (UCI)",
+     "arquivo": "prepared.json",
+     "caminho": "n_uci",
+     "formato": "inteiro",
+     "ajuda": ""
+    },
+    {
+     "chave": "n_uce_total",
+     "rotulo": "Trechos (UCE)",
+     "arquivo": "prepared.json",
+     "caminho": "n_uce_total",
+     "formato": "inteiro",
+     "ajuda": ""
+    },
+    {
+     "chave": "n_uce_retained",
+     "rotulo": "Trechos na análise",
+     "arquivo": "prepared.json",
+     "caminho": "n_uce_retained",
+     "formato": "inteiro",
+     "ajuda": "Trechos com pelo menos uma palavra ativa."
+    },
+    {
+     "chave": "n_active_forms",
+     "rotulo": "Formas ativas",
+     "arquivo": "prepared.json",
+     "caminho": "n_active_forms",
+     "formato": "inteiro",
+     "ajuda": "Palavras que entram na matriz."
+    },
+    {
+     "chave": "tokens_totais",
+     "rotulo": "Palavras no corpus",
+     "arquivo": "prepared_diagnostics.json",
+     "caminho": "tokens_totais",
+     "formato": "inteiro",
+     "ajuda": ""
+    },
+    {
+     "chave": "uces_retidas_pct",
+     "rotulo": "Trechos retidos",
+     "arquivo": "prepared_diagnostics.json",
+     "caminho": "uces_retidas_pct",
+     "formato": "percentual",
+     "ajuda": ""
+    },
+    {
+     "chave": "mediana_formas",
+     "rotulo": "Mediana de formas por trecho",
+     "arquivo": "prepared_diagnostics.json",
+     "caminho": "mediana_formas_retidas_por_uce",
+     "formato": "decimal",
+     "ajuda": "Poucas formas por trecho deixam as classes instáveis."
+    }
+   ],
+   "como_ler": [
+    "Mostra quantos trechos têm cada número de palavras. Muitos trechos curtos pedem um segmento maior. A figura não diz nada sobre o conteúdo das falas.",
+    "Olhe o número de trechos, a proporção de formas ativas, o percentual de trechos retidos e a mediana de formas por trecho. O AQS não fixa limiar para a mediana, então compare preparações.",
+    "Lista cada forma com a frequência e o número de trechos em que aparece. Leia as mais frequentes para decidir o que é ruído. Frequência alta não indica importância do tema.",
+    "Conta as palavras que ficaram fora da matriz por motivo, os sinônimos e as expressões aplicados. Zero sinônimo aplicado indica arquivo com problema. Não conta o que o filtro de falantes e a limpeza tiraram antes."
+   ],
+   "cuidados": [
+    "O texto precisa chegar anonimizado. Trocar o nome dos arquivos por códigos não muda o texto.",
+    "Confira no corpus_iramuteq.txt se a fala do moderador saiu. O filtro só reconhece rótulo no começo da linha, seguido de dois-pontos e espaço.",
+    "Confira no uce_meta.csv se as variáveis do metadata.csv aparecem em todos os documentos.",
+    "Da planilha do Excel, só a primeira aba é lida.",
+    "Uma lista de stopwords longa deixa poucas formas por trecho e pode colapsar a CHD."
+   ]
+  },
+  {
+   "id": "run_all",
+   "script": "run_all.py",
+   "fixas": {},
+   "titulo": "Análise completa",
+   "resumo": "Como rodo todas as análises principais de uma vez?",
+   "grupo": "completa",
+   "na_analise_completa": false,
+   "depende_de": [],
+   "precisa_de_r": "opcional",
+   "congela": false,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": true,
+   "opcoes": [
+    {
+     "nome": "n_classes",
+     "opcao": "--n-classes",
+     "rotulo": "Número de classes da CHD",
+     "tipo": "inteiro",
+     "padrao": 4,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantas classes de vocabulário pedir. A CHD pode formar menos e avisa."
+    },
+    {
+     "nome": "selecao",
+     "opcao": "--selecao",
+     "rotulo": "Seleção das classes",
+     "tipo": "escolha",
+     "padrao": "k",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "k",
+       "rotulo": "Número pedido"
+      },
+      {
+       "valor": "iramuteq",
+       "rotulo": "Seleção do IRaMuTeQ"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "O número pedido forma as classes que você escolheu. A seleção do IRaMuTeQ usa o modo padrão do programa e pode deixar trechos sem classe."
+    },
+    {
+     "nome": "k",
+     "opcao": "--k",
+     "rotulo": "Número de tópicos da LDA",
+     "tipo": "inteiro",
+     "padrao": 4,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantos tópicos procurar."
+    },
+    {
+     "nome": "top",
+     "opcao": "--top",
+     "rotulo": "Formas na similitude",
+     "tipo": "inteiro",
+     "padrao": 60,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Número máximo de formas na rede."
+    },
+    {
+     "nome": "kwic",
+     "opcao": "--kwic",
+     "rotulo": "Palavras para ver em contexto",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Termos separados por vírgula."
+    },
+    {
+     "nome": "uce_size",
+     "opcao": "--uce-size",
+     "rotulo": "Tamanho do segmento (UCE)",
+     "tipo": "inteiro",
+     "padrao": 40,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Tamanho-alvo do segmento, em unidades, com teto 15 unidades acima."
+    },
+    {
+     "nome": "min_freq",
+     "opcao": "--min-freq",
+     "rotulo": "Frequência mínima",
+     "tipo": "inteiro",
+     "padrao": 3,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Número mínimo de ocorrências para a forma entrar na matriz."
+    },
+    {
+     "nome": "lang",
+     "opcao": "--lang",
+     "rotulo": "Idioma do dicionário",
+     "tipo": "texto",
+     "padrao": "pt",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Sigla do dicionário do IRaMuTeQ."
+    },
+    {
+     "nome": "text_column",
+     "opcao": "--text-column",
+     "rotulo": "Coluna de texto da planilha",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Só para corpus em planilha. Vazia, o AQS escolhe."
+    },
+    {
+     "nome": "anon_prefix",
+     "opcao": "--anon-prefix",
+     "rotulo": "Prefixo dos marcadores de anonimização",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": "anon",
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Os tokens que começam assim ficam fora. Sem a opção vale anon, o padrão da preparação."
+    },
+    {
+     "nome": "drop_speakers",
+     "opcao": "--drop-speakers",
+     "rotulo": "Falantes a retirar",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": "moderador, mediador, palestrante, entrevistador, facilitador, pesquisador, coordenador, apresentador",
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Começo do rótulo de cada falante, separado por vírgula. Sem a opção vale a lista da preparação."
+    },
+    {
+     "nome": "sem_checagem",
+     "opcao": "--sem-checagem",
+     "rotulo": "Pular a checagem do ambiente",
+     "tipo": "marcador",
+     "padrao": false,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "O registro e o relatório dizem que ela foi pulada."
+    },
+    {
+     "nome": "pseudonimizar",
+     "opcao": "--pseudonimizar",
+     "rotulo": "Trocar os nomes dos arquivos por códigos",
+     "tipo": "marcador",
+     "padrao": false,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Troca só os nomes dos arquivos, não o texto. Exige a chave."
+    },
+    {
+     "nome": "chave",
+     "opcao": "--chave",
+     "rotulo": "Arquivo da chave dos códigos",
+     "tipo": "arquivo",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Fica fora da saída, do corpus e de repositório Git. É dado sensível.",
+     "precisa_existir": false
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--corpus",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--out",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--stopwords",
+     "motivo": "Vem das listas da rodada."
+    },
+    {
+     "opcao": "--synonyms",
+     "motivo": "Vem das listas da rodada."
+    },
+    {
+     "opcao": "--expressions",
+     "motivo": "Vem das listas da rodada."
+    }
+   ],
+   "manifestos": [
+    "manifesto.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "report.html",
+     "tipo": "pagina",
+     "titulo": "Relatório do estudo",
+     "descricao": "Comece por ele e abra os CSV para o detalhe. As tabelas são cortadas sem aviso, então a ausência de um grupo na tabela não quer dizer ausência de resultado.",
+     "principal": true,
+     "tem_texto_do_corpus": true
+    },
+    {
+     "arquivo": "manifesto.json",
+     "tipo": "outro",
+     "titulo": "Registro da rodada",
+     "descricao": "Diz quais etapas terminaram (campo ok), os parâmetros, as versões e os hashes. Use no método do artigo.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "checagem_ambiente.json",
+     "tipo": "outro",
+     "titulo": "Checagem do ambiente",
+     "descricao": "Traz as versões, os avisos e a paridade com o R. Só existe quando a checagem deixou o estudo começar.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "logs/preparacao.log",
+     "tipo": "outro",
+     "titulo": "Log da preparação",
+     "descricao": "Cada análise tem um log em saida/logs/. Leia o da análise que falhou, a mensagem está no fim.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "logs/kwic_comida.log",
+     "tipo": "outro",
+     "titulo": "Log de um termo do KWIC",
+     "descricao": "Repete na tela as ocorrências do termo, com o contexto. O nome muda com o termo.",
+     "principal": false,
+     "tem_texto_do_corpus": true
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Comece por ele e abra os CSV para o detalhe. As tabelas do relatório mostram só o começo, então a ausência de um grupo na tabela não quer dizer ausência de resultado."
+   ],
+   "cuidados": [
+    "Sem o R, as emoções não rodam e as outras etapas saem só em Python.",
+    "O relatório traz trechos de fala. Não versione nem compartilhe sem revisar."
+   ]
+  },
+  {
+   "id": "chd",
+   "script": "run_chd.py",
+   "fixas": {},
+   "titulo": "Classes (CHD)",
+   "resumo": "Quais mundos de vocabulário existem nas falas?",
+   "grupo": "principais",
+   "na_analise_completa": true,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "opcional",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": true,
+   "opcoes": [
+    {
+     "nome": "n_classes",
+     "opcao": "--n-classes",
+     "rotulo": "Número de classes",
+     "tipo": "inteiro",
+     "padrao": 3,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantas classes a análise tenta formar. A análise completa usa 4."
+    },
+    {
+     "nome": "stability",
+     "opcao": "--stability",
+     "rotulo": "Medir a estabilidade",
+     "tipo": "marcador",
+     "padrao": false,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Refaz as classes em 8 subamostras com 85% dos trechos e mede se os mesmos trechos continuam juntos."
+    },
+    {
+     "nome": "selecao",
+     "opcao": "--selecao",
+     "rotulo": "Modo de escolha das classes",
+     "tipo": "escolha",
+     "padrao": "k",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "k",
+       "rotulo": "Número pedido"
+      },
+      {
+       "valor": "iramuteq",
+       "rotulo": "Seleção do IRaMuTeQ"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "O número pedido forma as classes que você escolheu. A seleção do IRaMuTeQ usa o modo padrão do programa e ignora o número pedido."
+    },
+    {
+     "nome": "nbcl_p1",
+     "opcao": "--nbcl-p1",
+     "rotulo": "Classes da fase 1",
+     "tipo": "inteiro",
+     "padrao": 10,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Só no modo iramuteq: em quantas classes o corpus é dividido antes da seleção."
+    },
+    {
+     "nome": "mincl",
+     "opcao": "--mincl",
+     "rotulo": "Mínimo de trechos por classe",
+     "tipo": "inteiro",
+     "padrao": 0,
+     "padrao_texto": null,
+     "minimo": 0,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Só no modo iramuteq: a classe menor que isso sai. Zero calcula sozinho (total de trechos dividido pelas classes da fase 1)."
+    },
+    {
+     "nome": "min_class_size",
+     "opcao": "--min-class-size",
+     "rotulo": "Limiar do aviso de classe pequena",
+     "tipo": "inteiro",
+     "padrao": 5,
+     "padrao_texto": null,
+     "minimo": 0,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Avisa quando a classe tem menos que o dobro deste número. Não muda as classes."
+    },
+    {
+     "nome": "no_relocate",
+     "opcao": "--no-relocate",
+     "rotulo": "Desligar a realocação",
+     "tipo": "marcador",
+     "padrao": false,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Pula o ajuste fino dos trechos entre as classes. Fica mais rápido e menos fiel ao IRaMuTeQ."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--rscripts",
+     "motivo": "Vem da tela Ambiente."
+    }
+   ],
+   "manifestos": [
+    "chd/manifesto_chd.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "chd/dendrogram.png",
+     "tipo": "figura",
+     "titulo": "Dendrograma das classes",
+     "descricao": "Olhe quais classes se separaram primeiro e quais ficaram juntas até o fim. A altura mostra só a ordem das divisões, não o tamanho da diferença entre as classes.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "chd/rotulos_classes.csv",
+     "tipo": "tabela",
+     "titulo": "Nome sugerido de cada classe",
+     "descricao": "Traz as 3 formas mais ligadas a cada classe e o número de trechos. É sugestão automática: dê o nome final depois de ler as palavras e os segmentos típicos.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "chd/typical_segments.csv",
+     "tipo": "tabela",
+     "titulo": "Trechos típicos de cada classe",
+     "descricao": "Leia os 5 trechos com mais formas características de cada classe para entender do que ela fala. O score soma os qui-quadrados das formas do trecho e não se compara entre corpora.",
+     "principal": true,
+     "tem_texto_do_corpus": true
+    },
+    {
+     "arquivo": "chd/characteristic_terms.csv",
+     "tipo": "tabela",
+     "titulo": "Palavras características",
+     "descricao": "Sinal + é a forma mais presente na classe que o esperado, e sinal - a menos presente ou ausente. Entram as formas com qui-quadrado a partir de 3,84. Com célula esperada abaixo de 5, o qui-quadrado é frágil.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "chd/perfil_oficial.csv",
+     "tipo": "tabela",
+     "titulo": "Perfil como no IRaMuTeQ",
+     "descricao": "Perfil e antiperfil com o corte 2 do IRaMuTeQ, com percentual e p-valor, para conferir com o programa oficial. Tem mais formas que a tabela de palavras características porque o corte é menor.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "chd/chd_classes.csv",
+     "tipo": "tabela",
+     "titulo": "Classe de cada trecho",
+     "descricao": "Uma linha por trecho, com a classe em classe_py e as variáveis do estudo. A classe 0 é o trecho que saiu da classificação, não uma classe.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "chd/chd_classes_r.csv",
+     "tipo": "tabela",
+     "titulo": "Classe de cada trecho pelo R",
+     "descricao": "Partição do CHD.R do IRaMuTeQ, usada na conferência. Só é gravada quando o R roda.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "chd/comparison.json",
+     "tipo": "outro",
+     "titulo": "Conferência e avisos",
+     "descricao": "Rand ajustado de 1,0 quer dizer partição idêntica à do R. O índice de estabilidade perto de 1 indica classes que se repetem nas subamostras. Leia também os avisos.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "chd/chd_reference_R.log",
+     "tipo": "outro",
+     "titulo": "Registro do R",
+     "descricao": "O que o R escreveu na conferência.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [
+    {
+     "chave": "n_classes",
+     "rotulo": "Classes formadas",
+     "arquivo": "chd/comparison.json",
+     "caminho": "python.n_classes",
+     "formato": "inteiro",
+     "ajuda": ""
+    },
+    {
+     "chave": "percentual_classificado",
+     "rotulo": "Trechos classificados",
+     "arquivo": "chd/comparison.json",
+     "caminho": "selecao.percentual",
+     "formato": "percentual",
+     "ajuda": ""
+    },
+    {
+     "chave": "rand",
+     "rotulo": "Rand ajustado (Python e R)",
+     "arquivo": "chd/comparison.json",
+     "caminho": "r_reference.adjusted_rand_index_vs_python",
+     "formato": "decimal",
+     "ajuda": "1 quer dizer que as duas partições são iguais."
+    },
+    {
+     "chave": "estabilidade",
+     "rotulo": "Estabilidade",
+     "arquivo": "chd/comparison.json",
+     "caminho": "stability.stability",
+     "formato": "decimal",
+     "ajuda": "Perto de 1, os mesmos trechos ficam juntos nas subamostras."
+    }
+   ],
+   "como_ler": [
+    "Olhe quais classes se separaram primeiro e quais ficaram juntas até o fim. A altura mostra só a ordem das divisões, não o tamanho da diferença entre as classes.",
+    "Traz as 3 formas mais ligadas a cada classe e o número de trechos. É sugestão automática: dê o nome final depois de ler as palavras e os segmentos típicos.",
+    "Leia os 5 trechos com mais formas características de cada classe para entender do que ela fala. O score soma os qui-quadrados das formas do trecho e não se compara entre corpora.",
+    "Sinal + é a forma mais presente na classe que o esperado, e sinal - a menos presente ou ausente. Entram as formas com qui-quadrado a partir de 3,84. Com célula esperada abaixo de 5, o qui-quadrado é frágil."
+   ],
+   "cuidados": [
+    "O número de classes é escolha do pesquisador. Rode alguns valores e compare tamanhos, concordância com o R, estabilidade e sentido das palavras.",
+    "Poucas formas por trecho (lista de stopwords longa) podem colapsar a CHD em classes de 2 ou 3 trechos ou impedir a divisão.",
+    "Em corpus pequeno e homogêneo, espere classes menos estáveis e trate o resultado como exploratório.",
+    "Registre no método o modo de seleção e o percentual de trechos classificados."
+   ]
+  },
+  {
+   "id": "testar_classes",
+   "script": "run_chd.py",
+   "fixas": {},
+   "titulo": "Testar números de classes",
+   "resumo": "Que número de classes separa melhor o vocabulário?",
+   "grupo": "principais",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "opcional",
+   "congela": false,
+   "varias": false,
+   "interno": true,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "de",
+     "opcao": null,
+     "rotulo": "De",
+     "tipo": "inteiro",
+     "padrao": 3,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": 12,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Menor número de classes."
+    },
+    {
+     "nome": "ate",
+     "opcao": null,
+     "rotulo": "Até",
+     "tipo": "inteiro",
+     "padrao": 6,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": 12,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Maior número de classes. São até 6 valores por vez."
+    }
+   ],
+   "omitidas": [],
+   "manifestos": [],
+   "saidas": [],
+   "numeros": [],
+   "como_ler": [],
+   "cuidados": [
+    "Compare o tamanho das classes, a estabilidade e o sentido das palavras. O maior índice não decide sozinho."
+   ]
+  },
+  {
+   "id": "afc_spec",
+   "script": "run_afc_spec.py",
+   "fixas": {},
+   "titulo": "Mapa das classes e especificidades (AFC)",
+   "resumo": "Como as classes e os grupos do estudo se opõem, e que palavras distinguem cada grupo?",
+   "grupo": "principais",
+   "na_analise_completa": true,
+   "depende_de": [
+    "prepare",
+    "chd"
+   ],
+   "precisa_de_r": "opcional",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "variables",
+     "opcao": "--variables",
+     "rotulo": "Variáveis do estudo",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Variáveis do metadata.csv a analisar, separadas por vírgula. Vazio analisa todas."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n-classes",
+     "motivo": "O mapa usa todas as classes da CHD."
+    }
+   ],
+   "manifestos": [
+    "afc_spec/manifesto_afc_spec.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "afc_spec/afc_plane.png",
+     "tipo": "figura",
+     "titulo": "Mapa das classes e das palavras",
+     "descricao": "Classes em lados opostos usam vocabulários diferentes. O percentual de cada eixo diz quanto da variação ele resume. Proximidade no mapa não prova relação entre as falas.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "afc_spec/afc_coords_classes.csv",
+     "tipo": "tabela",
+     "titulo": "Posição das classes no mapa",
+     "descricao": "A coluna qualidade_2d perto de 1 quer dizer classe bem representada no plano. Com valor baixo, não interprete a posição dela na figura.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "afc_spec/afc_coords_forms.csv",
+     "tipo": "tabela",
+     "titulo": "Posição das palavras no mapa",
+     "descricao": "Use ctr para ver que palavras mais definem cada eixo e qualidade_2d para saber se a posição no plano é confiável.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "afc_spec/afc_inertia.csv",
+     "tipo": "tabela",
+     "titulo": "Peso de cada eixo",
+     "descricao": "Percentual da variação resumido por eixo, no Python e no R. Os dois lados devem coincidir.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "afc_spec/specificities_*.csv",
+     "tipo": "tabela",
+     "titulo": "Palavras específicas de cada grupo",
+     "descricao": "Sinal + é a palavra mais usada no grupo que o esperado, e sinal - a menos usada. O score é o -log10 da probabilidade: 2 equivale a 0,01. Só entram as formas com score a partir de 2.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "afc_spec/specificities_*_r.csv",
+     "tipo": "tabela",
+     "titulo": "Especificidades pelo R",
+     "descricao": "Os mesmos escores pelo pacote textometry, para conferência. Só é gravada quando o R roda.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "afc_spec/afc_var_*_plane.png",
+     "tipo": "figura",
+     "titulo": "Mapa dos grupos e das palavras",
+     "descricao": "Mostra a oposição entre os grupos da variável. Só sai com 3 ou mais grupos. Com 3 grupos, o plano explica 100% por construção, e isso não é um achado.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "afc_spec/afc_var_*_coords_modalidades.csv",
+     "tipo": "tabela",
+     "titulo": "Posição dos grupos no mapa",
+     "descricao": "Leia como a posição das classes: qualidade_2d baixa pede cautela com a posição na figura.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "afc_spec/afc_var_*_coords_forms.csv",
+     "tipo": "tabela",
+     "titulo": "Posição das palavras no mapa dos grupos",
+     "descricao": "Use ctr para ver as palavras que mais definem cada eixo.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "afc_spec/afc_var_*_inertia.csv",
+     "tipo": "tabela",
+     "titulo": "Peso de cada eixo no mapa dos grupos",
+     "descricao": "Percentual da variação resumido por eixo, no Python e no R.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "afc_spec/afc_spec_comparison.json",
+     "tipo": "outro",
+     "titulo": "Conferência com o R e variáveis puladas",
+     "descricao": "Traz a concordância com o R, os trechos sem valor em cada variável e o motivo das variáveis puladas.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [
+    {
+     "chave": "inercia",
+     "rotulo": "Variação por eixo (%)",
+     "arquivo": "afc_spec/afc_spec_comparison.json",
+     "caminho": "afc.inertia_pct_py",
+     "formato": "lista",
+     "ajuda": ""
+    },
+    {
+     "chave": "diferenca_r",
+     "rotulo": "Maior diferença para o R",
+     "arquivo": "afc_spec/afc_spec_comparison.json",
+     "caminho": "afc.max_abs_diff_inertia_pct",
+     "formato": "decimal",
+     "ajuda": "0 quer dizer que Python e R dão o mesmo resultado."
+    }
+   ],
+   "como_ler": [
+    "Classes em lados opostos usam vocabulários diferentes. O percentual de cada eixo diz quanto da variação ele resume. Proximidade no mapa não prova relação entre as falas.",
+    "Sinal + é a palavra mais usada no grupo que o esperado, e sinal - a menos usada. O score é o -log10 da probabilidade: 2 equivale a 0,01. Só entram as formas com score a partir de 2.",
+    "Mostra a oposição entre os grupos da variável. Só sai com 3 ou mais grupos. Com 3 grupos, o plano explica 100% por construção, e isso não é um achado."
+   ],
+   "cuidados": [
+    "Trecho sem valor na variável fica fora da análise daquela variável. Um grupo escrito como NA, null ou None conta como sem valor.",
+    "Especificidade mostra diferença de uso de palavras, não causa nem diferença clínica."
+   ]
+  },
+  {
+   "id": "simi",
+   "script": "run_simi.py",
+   "fixas": {},
+   "titulo": "Rede de palavras (similitude)",
+   "resumo": "Quais palavras aparecem juntas nas falas e que grupos elas formam?",
+   "grupo": "principais",
+   "na_analise_completa": true,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "opcional",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "top",
+     "opcao": "--top",
+     "rotulo": "Número de palavras",
+     "tipo": "inteiro",
+     "padrao": 60,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantas palavras entram na rede, da mais para a menos frequente. Se o corpus tiver menos, entram todas."
+    },
+    {
+     "nome": "palavra",
+     "opcao": "--palavra",
+     "rotulo": "Rede de uma palavra",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Monta também a rede de uma palavra só. Escreva a forma como está na lista da preparação, com acento e no singular ou infinitivo."
+    },
+    {
+     "nome": "index",
+     "opcao": "--index",
+     "rotulo": "Índice de associação",
+     "tipo": "escolha",
+     "padrao": "cooccurrence",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "cooccurrence",
+       "rotulo": "Coocorrência"
+      },
+      {
+       "valor": "prcooc",
+       "rotulo": "prcooc"
+      },
+      {
+       "valor": "russel",
+       "rotulo": "russel"
+      },
+      {
+       "valor": "jaccard",
+       "rotulo": "Jaccard"
+      },
+      {
+       "valor": "kulczynski1",
+       "rotulo": "kulczynski1"
+      },
+      {
+       "valor": "kulczynski2",
+       "rotulo": "kulczynski2"
+      },
+      {
+       "valor": "mountford",
+       "rotulo": "mountford"
+      },
+      {
+       "valor": "fager",
+       "rotulo": "fager"
+      },
+      {
+       "valor": "simple_matching",
+       "rotulo": "simple matching"
+      },
+      {
+       "valor": "hamman",
+       "rotulo": "hamman"
+      },
+      {
+       "valor": "faith",
+       "rotulo": "faith"
+      },
+      {
+       "valor": "tanimoto",
+       "rotulo": "tanimoto"
+      },
+      {
+       "valor": "dice",
+       "rotulo": "Dice"
+      },
+      {
+       "valor": "phi",
+       "rotulo": "phi"
+      },
+      {
+       "valor": "stiles",
+       "rotulo": "stiles"
+      },
+      {
+       "valor": "michael",
+       "rotulo": "michael"
+      },
+      {
+       "valor": "mozley",
+       "rotulo": "mozley"
+      },
+      {
+       "valor": "yule",
+       "rotulo": "yule"
+      },
+      {
+       "valor": "yule2",
+       "rotulo": "yule2"
+      },
+      {
+       "valor": "ochiai",
+       "rotulo": "ochiai"
+      },
+      {
+       "valor": "cosine",
+       "rotulo": "Cosseno"
+      },
+      {
+       "valor": "simpson",
+       "rotulo": "simpson"
+      },
+      {
+       "valor": "braun_blanquet",
+       "rotulo": "braun blanquet"
+      },
+      {
+       "valor": "chi_squared",
+       "rotulo": "Qui-quadrado"
+      },
+      {
+       "valor": "phi_squared",
+       "rotulo": "phi squared"
+      },
+      {
+       "valor": "tschuprow",
+       "rotulo": "tschuprow"
+      },
+      {
+       "valor": "cramer",
+       "rotulo": "cramer"
+      },
+      {
+       "valor": "pearson",
+       "rotulo": "pearson"
+      },
+      {
+       "valor": "binomial",
+       "rotulo": "binomial"
+      },
+      {
+       "valor": "binomial_log",
+       "rotulo": "binomial log"
+      },
+      {
+       "valor": "binomial_z",
+       "rotulo": "binomial z"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Como medir a ligação entre duas palavras. O padrão conta em quantos trechos elas aparecem juntas."
+    },
+    {
+     "nome": "grafo",
+     "opcao": "--grafo",
+     "rotulo": "Ligações desenhadas",
+     "tipo": "escolha",
+     "padrao": "arvore",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "arvore",
+       "rotulo": "Só as mais fortes (árvore máxima)"
+      },
+      {
+       "valor": "completo",
+       "rotulo": "Todas (grafo completo)"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "A árvore mostra só as ligações mais fortes, sem ciclos. O grafo completo mostra todas e fica denso com muitas palavras."
+    },
+    {
+     "nome": "seuil",
+     "opcao": "--seuil",
+     "rotulo": "Limiar da ligação",
+     "tipo": "decimal",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Tira as ligações com peso até este valor e as palavras que ficarem soltas. Vale na escala do índice escolhido."
+    },
+    {
+     "nome": "janela",
+     "opcao": "--janela",
+     "rotulo": "Janela em posições",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Conta duas palavras juntas só quando estão a até este número de posições no mesmo trecho. Só vale com a coocorrência."
+    },
+    {
+     "nome": "comunidades",
+     "opcao": "--comunidades",
+     "rotulo": "Método dos grupos",
+     "tipo": "escolha",
+     "padrao": "louvain",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "louvain",
+       "rotulo": "Louvain"
+      },
+      {
+       "valor": "edge_betweenness",
+       "rotulo": "Edge betweenness (IRaMuTeQ)"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Como separar as palavras em grupos. O Louvain repete 20 vezes e fica com a melhor divisão. O edge betweenness não usa sorteio."
+    },
+    {
+     "nome": "layout",
+     "opcao": "--layout",
+     "rotulo": "Disposição do desenho",
+     "tipo": "escolha",
+     "padrao": "fa2",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "fa2",
+       "rotulo": "ForceAtlas2"
+      },
+      {
+       "valor": "spring",
+       "rotulo": "Fruchterman-Reingold"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Muda só a posição das palavras na figura, não os resultados."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    }
+   ],
+   "manifestos": [
+    "simi/manifesto_simi.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "simi/simi_graph.png",
+     "tipo": "figura",
+     "titulo": "Rede de palavras",
+     "descricao": "Círculo maior é palavra em mais trechos, e cada cor é um grupo. Olhe quais palavras ligam um grupo a outro. A distância no desenho não mede a força da ligação.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_nodes.csv",
+     "tipo": "tabela",
+     "titulo": "Palavras e grupos",
+     "descricao": "Traz a frequência e o grupo de cada palavra. O número do grupo é só um nome e não indica ordem.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_edges.csv",
+     "tipo": "tabela",
+     "titulo": "Ligações da rede",
+     "descricao": "O peso é o valor do índice, e a coluna coocorrencia conta os trechos com as duas palavras. Na árvore, par que não está na lista também pode aparecer junto nas falas.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_centralidades.csv",
+     "tipo": "tabela",
+     "titulo": "Posição de cada palavra",
+     "descricao": "Intermediação alta marca palavra que faz ponte entre partes da rede. Os valores são do grafo desenhado e mudam entre árvore e completo.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_comparison.json",
+     "tipo": "outro",
+     "titulo": "Resumo da rede",
+     "descricao": "Olhe community_stability: perto de 1, quase todos os reinícios chegam aos mesmos grupos. Se for baixa, não trate o número de grupos como achado.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_sensibilidade_formas.csv",
+     "tipo": "tabela",
+     "titulo": "Palavras que mudam de grupo",
+     "descricao": "Mostra em que fração dos reinícios a palavra ficou no mesmo grupo. Valor baixo indica palavra de fronteira. Não sai com edge_betweenness.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_sensibilidade.json",
+     "tipo": "outro",
+     "titulo": "Comparação dos reinícios",
+     "descricao": "Traz a concordância de cada reinício com a divisão escolhida. Serve para o método, não para a interpretação das falas.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_graph.gexf",
+     "tipo": "outro",
+     "titulo": "Rede para o Gephi",
+     "descricao": "Abra no Gephi para refazer o desenho. Os dados são os mesmos da figura.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_graph.graphml",
+     "tipo": "outro",
+     "titulo": "Rede em GraphML",
+     "descricao": "Mesma rede, para o igraph e outros programas.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_graph.net",
+     "tipo": "outro",
+     "titulo": "Rede para o Pajek",
+     "descricao": "Mesma rede, no formato do Pajek.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_palavra_*.png",
+     "tipo": "figura",
+     "titulo": "Rede da palavra escolhida",
+     "descricao": "Só sai com a rede de uma palavra. Mostra as palavras ligadas à escolhida, e não as ligações entre as vizinhas.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_palavra_*_arestas.csv",
+     "tipo": "tabela",
+     "titulo": "Ligações da palavra escolhida",
+     "descricao": "Ordene pelo peso para ver as companhias mais fortes da palavra. Confira o sentido nas concordâncias.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_palavra_*_nos.csv",
+     "tipo": "tabela",
+     "titulo": "Vizinhas da palavra escolhida",
+     "descricao": "Frequência de cada vizinha. Palavra muito frequente tende a aparecer perto de todas.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_palavra_*.json",
+     "tipo": "outro",
+     "titulo": "Resumo da rede da palavra",
+     "descricao": "Registra as opções e o número de vizinhas.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_palavra_*.gexf",
+     "tipo": "outro",
+     "titulo": "Rede da palavra para o Gephi",
+     "descricao": "Mesma rede da figura da palavra.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/simi_edges_r.csv",
+     "tipo": "tabela",
+     "titulo": "Árvore calculada no R",
+     "descricao": "Só sai com o R. Serve para conferir a árvore do Python.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "simi/_sim_matrix.csv",
+     "tipo": "tabela",
+     "titulo": "Matriz do índice",
+     "descricao": "Valor do índice para cada par de palavras. Arquivo de apoio, usado na conferência com o R.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [
+    {
+     "chave": "n_forms",
+     "rotulo": "Palavras na rede",
+     "arquivo": "simi/simi_comparison.json",
+     "caminho": "n_forms",
+     "formato": "inteiro",
+     "ajuda": ""
+    },
+    {
+     "chave": "n_communities",
+     "rotulo": "Grupos",
+     "arquivo": "simi/simi_comparison.json",
+     "caminho": "n_communities",
+     "formato": "inteiro",
+     "ajuda": ""
+    },
+    {
+     "chave": "community_modularity",
+     "rotulo": "Modularidade",
+     "arquivo": "simi/simi_comparison.json",
+     "caminho": "community_modularity",
+     "formato": "decimal",
+     "ajuda": ""
+    },
+    {
+     "chave": "community_stability",
+     "rotulo": "Estabilidade dos grupos",
+     "arquivo": "simi/simi_comparison.json",
+     "caminho": "community_stability",
+     "formato": "decimal",
+     "ajuda": "Perto de 1, quase todas as repetições chegam aos mesmos grupos."
+    },
+    {
+     "chave": "arvore_r",
+     "rotulo": "Árvore igual à do R",
+     "arquivo": "simi/simi_comparison.json",
+     "caminho": "mst_edge_jaccard_py_vs_r",
+     "formato": "decimal",
+     "ajuda": "1 quer dizer árvores iguais."
+    }
+   ],
+   "como_ler": [
+    "Círculo maior é palavra em mais trechos, e cada cor é um grupo. Olhe quais palavras ligam um grupo a outro. A distância no desenho não mede a força da ligação."
+   ],
+   "cuidados": [
+    "Palavras juntas no mesmo trecho não provam relação de sentido. Leia as falas nas concordâncias antes de interpretar."
+   ]
+  },
+  {
+   "id": "lda",
+   "script": "run_lda.py",
+   "fixas": {},
+   "titulo": "Tópicos (LDA)",
+   "resumo": "Que conjuntos de palavras se repetem nas falas e sugerem assuntos?",
+   "grupo": "principais",
+   "na_analise_completa": true,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "opcional",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "k",
+     "opcao": "--k",
+     "rotulo": "Número de tópicos",
+     "tipo": "inteiro",
+     "padrao": 3,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantos assuntos procurar. A análise completa usa 4. Teste alguns valores."
+    },
+    {
+     "nome": "level",
+     "opcao": "--level",
+     "rotulo": "Unidade de análise",
+     "tipo": "escolha",
+     "padrao": "uci",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "uci",
+       "rotulo": "Documento (UCI)"
+      },
+      {
+       "valor": "uce",
+       "rotulo": "Trecho (UCE)"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "O documento é a entrevista inteira. O trecho é a unidade da análise completa."
+    },
+    {
+     "nome": "stability",
+     "opcao": "--stability",
+     "rotulo": "Medir a estabilidade",
+     "tipo": "marcador",
+     "padrao": false,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Repete a análise com 5 sorteios e mede se os tópicos continuam com as mesmas palavras."
+    },
+    {
+     "nome": "ktuning",
+     "opcao": "--ktuning",
+     "rotulo": "Sugerir o número de tópicos",
+     "tipo": "marcador",
+     "padrao": false,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Testa vários números de tópicos com quatro medidas. Precisa do R com o pacote ldatuning."
+    },
+    {
+     "nome": "k_min",
+     "opcao": "--k-min",
+     "rotulo": "Menor número testado",
+     "tipo": "inteiro",
+     "padrao": 2,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Só vale com a sugestão do número de tópicos."
+    },
+    {
+     "nome": "k_max",
+     "opcao": "--k-max",
+     "rotulo": "Maior número testado",
+     "tipo": "inteiro",
+     "padrao": 10,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Só vale com a sugestão do número de tópicos."
+    },
+    {
+     "nome": "n_terms",
+     "opcao": "--n-terms",
+     "rotulo": "Palavras por tópico",
+     "tipo": "inteiro",
+     "padrao": 10,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Quantas palavras listar e comparar em cada tópico. Use um número bem menor que o vocabulário."
+    },
+    {
+     "nome": "seed",
+     "opcao": "--seed",
+     "rotulo": "Semente do sorteio",
+     "tipo": "inteiro",
+     "padrao": 0,
+     "padrao_texto": null,
+     "minimo": 0,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Mantenha o valor para repetir o mesmo resultado."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    }
+   ],
+   "manifestos": [
+    "lda/manifesto_lda.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "lda/lda_topics_py.csv",
+     "tipo": "tabela",
+     "titulo": "Palavras de cada tópico",
+     "descricao": "Leia as primeiras palavras de cada tópico e proponha um nome depois de voltar às falas. O número do tópico não indica importância.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "lda/lda_comparison.json",
+     "tipo": "outro",
+     "titulo": "Qualidade dos tópicos",
+     "descricao": "topic_stability_jaccard perto de 1 indica tópicos que se repetem entre sorteios. mean_topic_top_terms_jaccard compara o Python com o R, que não precisam dar tópicos iguais.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "lda/lda_ktuning.png",
+     "tipo": "figura",
+     "titulo": "Escolha do número de tópicos",
+     "descricao": "Só sai com a sugestão ligada. Procure onde a linha tracejada é alta e veja se as quatro medidas concordam. Se o sugerido for o maior valor testado, amplie a faixa.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "lda/lda_ktuning.csv",
+     "tipo": "tabela",
+     "titulo": "Medidas por número de tópicos",
+     "descricao": "Valores brutos das quatro medidas. Em duas delas o maior é melhor, e em CaoJuan2009 e Arun2010 o menor é melhor.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "lda/lda_doc_topics.csv",
+     "tipo": "tabela",
+     "titulo": "Tópico principal de cada documento",
+     "descricao": "Mostra só o tópico de maior peso. Um documento pode ter outro tópico quase tão forte, então veja a tabela de pesos.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "lda/lda_theta.csv",
+     "tipo": "tabela",
+     "titulo": "Peso dos tópicos por documento",
+     "descricao": "Os pesos de cada documento somam 1. Pesos parecidos indicam documento sem assunto dominante.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "lda/lda_phi.csv",
+     "tipo": "tabela",
+     "titulo": "Peso das palavras por tópico",
+     "descricao": "Tabela completa, usada no mapa entre tópicos.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "lda/lda_topics_r.csv",
+     "tipo": "tabela",
+     "titulo": "Tópicos calculados no R",
+     "descricao": "Só sai com o R. O tópico 1 do R não corresponde necessariamente ao tópico 1 do Python.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "lda/_counts.csv",
+     "tipo": "tabela",
+     "titulo": "Contagem de palavras por documento",
+     "descricao": "Arquivo de apoio, usado pelo R.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [
+    {
+     "chave": "k",
+     "rotulo": "Tópicos",
+     "arquivo": "lda/lda_comparison.json",
+     "caminho": "k",
+     "formato": "inteiro",
+     "ajuda": ""
+    },
+    {
+     "chave": "n_docs",
+     "rotulo": "Unidades analisadas",
+     "arquivo": "lda/lda_comparison.json",
+     "caminho": "n_docs",
+     "formato": "inteiro",
+     "ajuda": ""
+    },
+    {
+     "chave": "estabilidade_topicos",
+     "rotulo": "Estabilidade dos tópicos",
+     "arquivo": "lda/lda_comparison.json",
+     "caminho": "topic_stability_jaccard",
+     "formato": "decimal",
+     "ajuda": "Perto de 1, os tópicos se repetem entre sorteios."
+    },
+    {
+     "chave": "k_sugerido",
+     "rotulo": "Número sugerido de tópicos",
+     "arquivo": "lda/lda_comparison.json",
+     "caminho": "ktuning.k_sugerido_combinado",
+     "formato": "inteiro",
+     "ajuda": "Combina quatro medidas. A escolha é sua."
+    }
+   ],
+   "como_ler": [
+    "Leia as primeiras palavras de cada tópico e proponha um nome depois de voltar às falas. O número do tópico não indica importância."
+   ],
+   "cuidados": [
+    "A LDA é exploratória. Confira cada tópico nas falas antes de dar nome a ele.",
+    "Com poucos documentos, prefira a unidade trecho.",
+    "Sem o R, os tópicos do Python saem. Faltam a comparação com o R e a sugestão do número de tópicos."
+   ]
+  },
+  {
+   "id": "labbe",
+   "script": "run_labbe.py",
+   "fixas": {},
+   "titulo": "Distância entre grupos (Labbé)",
+   "resumo": "Quais grupos falam com vocabulário mais parecido e quais se afastam?",
+   "grupo": "principais",
+   "na_analise_completa": true,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "by",
+     "opcao": "--by",
+     "rotulo": "Variável de grupo",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Coluna do metadata.csv que separa os grupos. Vazia, usa grupo ou a primeira variável disponível."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    }
+   ],
+   "manifestos": [
+    "labbe/manifesto_labbe.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "labbe/labbe_heatmap.png",
+     "tipo": "figura",
+     "titulo": "Distância entre os grupos",
+     "descricao": "Valor perto de 0 indica vocabulário parecido, e valor maior indica vocabulário diferente. A cor segue a escala desta figura, então compare os números, não as cores, entre estudos.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "labbe/labbe_clusters.png",
+     "tipo": "figura",
+     "titulo": "Agrupamento dos grupos",
+     "descricao": "Só sai com três grupos ou mais. Grupos que se juntam mais embaixo têm vocabulário mais próximo. A figura não testa se a diferença é significativa.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "labbe/labbe_distance.csv",
+     "tipo": "tabela",
+     "titulo": "Tabela das distâncias",
+     "descricao": "Traz os mesmos valores da figura, com todas as casas. A diagonal é zero.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "labbe/_labbe_table.csv",
+     "tipo": "tabela",
+     "titulo": "Palavras por grupo",
+     "descricao": "Conta as ocorrências de cada palavra em cada grupo. Use para ver quais palavras separam dois grupos.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Valor perto de 0 indica vocabulário parecido, e valor maior indica vocabulário diferente. A cor segue a escala desta figura, então compare os números, não as cores, entre estudos."
+   ],
+   "cuidados": [
+    "O método pede grupos com mais de 1.000 palavras e razão de até 10 vezes entre o maior e o menor. A análise avisa e calcula assim mesmo.",
+    "Com um grupo só, a análise é pulada.",
+    "Sem metadata, cada documento vira um grupo. Com muitos grupos, a figura das distâncias fica difícil de ler."
+   ]
+  },
+  {
+   "id": "kwic",
+   "script": "run_kwic.py",
+   "fixas": {},
+   "titulo": "Palavra no contexto (KWIC)",
+   "resumo": "Como os participantes usam esta palavra nas falas?",
+   "grupo": "palavras",
+   "na_analise_completa": true,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": false,
+   "varias": true,
+   "interno": false,
+   "traz_texto_do_corpus": true,
+   "opcoes": [
+    {
+     "nome": "query",
+     "opcao": "--query",
+     "rotulo": "Palavra ou expressão",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": true,
+     "basica": true,
+     "ajuda": "A palavra a procurar, com acento. Expressão composta só é achada se estiver na lista de expressões do estudo."
+    },
+    {
+     "nome": "mode",
+     "opcao": "--mode",
+     "rotulo": "Tipo de busca",
+     "tipo": "escolha",
+     "padrao": "lemma",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "lemma",
+       "rotulo": "Palavra e flexões"
+      },
+      {
+       "valor": "exact",
+       "rotulo": "Forma exata"
+      },
+      {
+       "valor": "regex",
+       "rotulo": "Padrão de busca (regex)"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Palavra e flexões acha todas as formas da palavra. Forma exata acha só o que foi escrito."
+    },
+    {
+     "nome": "window",
+     "opcao": "--window",
+     "rotulo": "Palavras de contexto",
+     "tipo": "inteiro",
+     "padrao": 6,
+     "padrao_texto": null,
+     "minimo": 0,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantas palavras aparecem de cada lado."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--max",
+     "motivo": "Só muda o que aparece no terminal."
+    }
+   ],
+   "manifestos": [
+    "kwic/manifesto_kwic_*.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "kwic/kwic_*_*.csv",
+     "tipo": "tabela",
+     "titulo": "Ocorrências no contexto",
+     "descricao": "Leia a palavra com o que vem antes e depois. É a base para confirmar o sentido das classes, dos tópicos e das palavras típicas.",
+     "principal": true,
+     "tem_texto_do_corpus": true
+    },
+    {
+     "arquivo": "kwic/kwic_*_regex_*.csv",
+     "tipo": "tabela",
+     "titulo": "Ocorrências do padrão de busca",
+     "descricao": "Sai só com o tipo regex. O padrão precisa casar com a palavra inteira.",
+     "principal": false,
+     "tem_texto_do_corpus": true
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Leia a palavra com o que vem antes e depois. É a base para confirmar o sentido das classes, dos tópicos e das palavras típicas."
+   ],
+   "cuidados": [
+    "O arquivo traz texto do corpus. Não o versione nem o compartilhe.",
+    "Zero ocorrência pode ser falta de acento. mae não acha mãe.",
+    "Na análise completa, a busca só roda para as palavras informadas, no tipo lemma.",
+    "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita."
+   ]
+  },
+  {
+   "id": "wordcloud",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "wordcloud"
+   },
+   "titulo": "Nuvem de palavras",
+   "resumo": "Quais palavras aparecem mais no corpus inteiro?",
+   "grupo": "palavras",
+   "na_analise_completa": true,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--top",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-freq",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_wordcloud.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/wordcloud.png",
+     "tipo": "figura",
+     "titulo": "Nuvem de palavras do corpus",
+     "descricao": "O tamanho cresce com a frequência da forma na matriz. A cor e a posição não têm significado, e a nuvem não mostra contexto nem tema.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "O tamanho cresce com a frequência da forma na matriz. A cor e a posição não têm significado, e a nuvem não mostra contexto nem tema."
+   ],
+   "cuidados": [
+    "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
+   ]
+  },
+  {
+   "id": "ngrams",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "ngrams"
+   },
+   "titulo": "Sequências de palavras (n-gramas)",
+   "resumo": "Quais palavras costumam vir em sequência nas falas?",
+   "grupo": "palavras",
+   "na_analise_completa": true,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": true,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "n",
+     "opcao": "--n",
+     "rotulo": "Palavras por sequência",
+     "tipo": "inteiro",
+     "padrao": 2,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": 3,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "2 dá pares de palavras e 3 dá trios."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--top",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-freq",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_ngrams_*.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/bigramas.csv",
+     "tipo": "tabela",
+     "titulo": "Pares mais frequentes",
+     "descricao": "Olhe os pares do topo e a contagem de cada um. As palavras estão na forma de dicionário e as palavras sem valor ativo saíram, então o par pode não ser vizinho na fala.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/trigramas.csv",
+     "tipo": "tabela",
+     "titulo": "Trios mais frequentes",
+     "descricao": "Sai com 3 palavras por sequência. Contagem baixa, de 1 ou 2, não sustenta interpretação.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Olhe os pares do topo e a contagem de cada um. As palavras estão na forma de dicionário e as palavras sem valor ativo saíram, então o par pode não ser vizinho na fala.",
+    "Sai com 3 palavras por sequência. Contagem baixa, de 1 ou 2, não sustenta interpretação."
+   ],
+   "cuidados": [
+    "O arquivo guarda as 200 sequências mais frequentes.",
+    "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita.",
+    "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
+   ]
+  },
+  {
+   "id": "yake",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "yake"
+   },
+   "titulo": "Expressões-chave (YAKE)",
+   "resumo": "Quais termos o algoritmo YAKE aponta como mais relevantes no texto?",
+   "grupo": "palavras",
+   "na_analise_completa": true,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "n",
+     "opcao": "--n",
+     "rotulo": "Tamanho máximo da expressão",
+     "tipo": "inteiro",
+     "padrao": 2,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": 3,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Número máximo de palavras de cada expressão. A análise completa usa 3."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--top",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-freq",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_yake_*.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/yake_keyphrases.csv",
+     "tipo": "tabela",
+     "titulo": "Expressões-chave",
+     "descricao": "Escore menor quer dizer mais relevante. As palavras saem como foram ditas, sem redução à forma de dicionário, e o escore não é significância estatística.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Escore menor quer dizer mais relevante. As palavras saem como foram ditas, sem redução à forma de dicionário, e o escore não é significância estatística."
+   ],
+   "cuidados": [
+    "São sempre 30 expressões, no máximo.",
+    "As expressões do estudo não são fundidas nesta análise.",
+    "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita.",
+    "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
+   ]
+  },
+  {
+   "id": "expressoes",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "expressoes"
+   },
+   "titulo": "Candidatas a expressão composta",
+   "resumo": "Que sequências talvez devam contar como uma palavra só, como plano de saúde?",
+   "grupo": "palavras",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": false,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "top",
+     "opcao": "--top",
+     "rotulo": "Candidatas de cada tamanho",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": "30",
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantas candidatas de 2 e de 3 palavras são gravadas."
+    },
+    {
+     "nome": "min_freq",
+     "opcao": "--min-freq",
+     "rotulo": "Frequência mínima",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": "2",
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "A sequência precisa aparecer pelo menos esse número de vezes."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_expressoes_candidatas.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/expressoes_candidatas.csv",
+     "tipo": "tabela",
+     "titulo": "Candidatas com os índices",
+     "descricao": "Olhe a frequência, o número de trechos e o pmi. São sugestões para a sua revisão, não expressões validadas.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/expressoes_candidatas.txt",
+     "tipo": "outro",
+     "titulo": "Lista para revisar",
+     "descricao": "Copie para fora da pasta de saída, apague o que não é expressão e use numa preparação nova.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Olhe a frequência, o número de trechos e o pmi. São sugestões para a sua revisão, não expressões validadas."
+   ],
+   "cuidados": [
+    "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita.",
+    "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
+   ]
+  },
+  {
+   "id": "wordtree",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "wordtree"
+   },
+   "titulo": "Árvore de palavras",
+   "resumo": "O que os participantes dizem antes e depois de uma palavra?",
+   "grupo": "palavras",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": false,
+   "varias": true,
+   "interno": false,
+   "traz_texto_do_corpus": true,
+   "opcoes": [
+    {
+     "nome": "query",
+     "opcao": "--query",
+     "rotulo": "Palavra ou expressão",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": true,
+     "basica": true,
+     "ajuda": "A palavra a procurar, com acento. Maiúscula e minúscula dão o mesmo resultado."
+    },
+    {
+     "nome": "direction",
+     "opcao": "--direction",
+     "rotulo": "Lado da árvore",
+     "tipo": "escolha",
+     "padrao": "right",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "right",
+       "rotulo": "Depois da palavra"
+      },
+      {
+       "valor": "left",
+       "rotulo": "Antes da palavra"
+      },
+      {
+       "valor": "both",
+       "rotulo": "Os dois lados"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Mostra o que vem depois da palavra, antes dela ou os dois lados."
+    },
+    {
+     "nome": "depth",
+     "opcao": "--depth",
+     "rotulo": "Profundidade",
+     "tipo": "inteiro",
+     "padrao": 2,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Quantas palavras de cada lado entram na árvore."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--top",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-freq",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_wordtree_*.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/wordtree_*_*.txt",
+     "tipo": "outro",
+     "titulo": "Árvore de palavras",
+     "descricao": "Cada nível recuado é a palavra seguinte, com a contagem entre parênteses. Ramo com contagem 1 é uma ocorrência só, não um padrão.",
+     "principal": true,
+     "tem_texto_do_corpus": true
+    },
+    {
+     "arquivo": "extras/wordtree_*_both.csv",
+     "tipo": "tabela",
+     "titulo": "Ramos dos dois lados",
+     "descricao": "Sai só com a opção both. Traz uma linha por ramo, com o lado, a profundidade e a contagem.",
+     "principal": false,
+     "tem_texto_do_corpus": true
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Cada nível recuado é a palavra seguinte, com a contagem entre parênteses. Ramo com contagem 1 é uma ocorrência só, não um padrão."
+   ],
+   "cuidados": [
+    "O arquivo traz texto do corpus. Não o versione nem o compartilhe.",
+    "A consulta precisa do acento e da grafia do corpus.",
+    "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita."
+   ]
+  },
+  {
+   "id": "associacoes",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "associacoes"
+   },
+   "titulo": "Palavras associadas a um termo",
+   "resumo": "Que palavras andam nos mesmos trechos que o termo escolhido?",
+   "grupo": "palavras",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": false,
+   "varias": true,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "query",
+     "opcao": "--query",
+     "rotulo": "Termos",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": true,
+     "basica": true,
+     "ajuda": "De 1 a 6 termos separados por vírgula, com acento."
+    },
+    {
+     "nome": "top",
+     "opcao": "--top",
+     "rotulo": "Palavras por termo",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": "30",
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantas palavras associadas são gravadas para cada termo."
+    },
+    {
+     "nome": "min_freq",
+     "opcao": "--min-freq",
+     "rotulo": "Mínimo de trechos",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": "2",
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "A palavra precisa estar em pelo menos esse número de trechos."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_associacoes_*.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/associacoes_*.csv",
+     "tipo": "tabela",
+     "titulo": "Palavras associadas ao termo",
+     "descricao": "Olhe o g2 junto com o sinal. O sinal + indica presença conjunta acima do esperado e o sinal - indica abaixo. Associação no mesmo trecho não diz o sentido da relação.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Olhe o g2 junto com o sinal. O sinal + indica presença conjunta acima do esperado e o sinal - indica abaixo. Associação no mesmo trecho não diz o sentido da relação."
+   ],
+   "cuidados": [
+    "São feitos muitos testes ao mesmo tempo. Leia o valor de p como ordem de força, não como prova.",
+    "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
+   ]
+  },
+  {
+   "id": "ngram_net",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "ngram_net"
+   },
+   "titulo": "Rede de sequências de palavras",
+   "resumo": "Como as sequências de palavras se ligam entre si?",
+   "grupo": "palavras",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": true,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "n",
+     "opcao": "--n",
+     "rotulo": "Palavras por sequência",
+     "tipo": "inteiro",
+     "padrao": 2,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": 3,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "2 liga pares e 3 liga trios."
+    },
+    {
+     "nome": "indice",
+     "opcao": "--indice",
+     "rotulo": "Medida da ligação",
+     "tipo": "escolha",
+     "padrao": "frequencia",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "frequencia",
+       "rotulo": "Frequência"
+      },
+      {
+       "valor": "pmi",
+       "rotulo": "PMI"
+      },
+      {
+       "valor": "g2",
+       "rotulo": "G2 (só pares)"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "A frequência conta. O PMI destaca pares raros e fiéis. O G2 mede a associação e só vale para pares."
+    },
+    {
+     "nome": "top",
+     "opcao": "--top",
+     "rotulo": "Número de sequências",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": "30",
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantas sequências de maior índice entram na rede."
+    },
+    {
+     "nome": "min_freq",
+     "opcao": "--min-freq",
+     "rotulo": "Frequência mínima",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": "2",
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Sequências com menos ocorrências que isso ficam fora."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_ngram_net_*.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/ngram_net_n*_*.png",
+     "tipo": "figura",
+     "titulo": "Rede de sequências",
+     "descricao": "A seta vai da palavra anterior para a seguinte e a espessura acompanha a medida escolhida. A distância e a posição dos nós não são medida.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/ngram_net_n*_*.csv",
+     "tipo": "tabela",
+     "titulo": "Sequências da rede",
+     "descricao": "Traz a frequência e o valor do índice de cada sequência. Leia o índice junto com a frequência.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "A seta vai da palavra anterior para a seguinte e a espessura acompanha a medida escolhida. A distância e a posição dos nós não são medida."
+   ],
+   "cuidados": [
+    "O pmi favorece sequência rara. Suba a frequência mínima antes de interpretar.",
+    "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita.",
+    "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
+   ]
+  },
+  {
+   "id": "ppmi",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "ppmi"
+   },
+   "titulo": "Pares de palavras que se atraem (PPMI)",
+   "resumo": "Que pares de palavras aparecem juntos mais do que o acaso?",
+   "grupo": "palavras",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "top",
+     "opcao": "--top",
+     "rotulo": "Número de pares",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": "200",
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantos pares de maior valor são gravados."
+    },
+    {
+     "nome": "min_cooc",
+     "opcao": "--min-cooc",
+     "rotulo": "Mínimo de trechos em comum",
+     "tipo": "inteiro",
+     "padrao": 2,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "O par precisa estar junto em pelo menos esse número de trechos."
+    },
+    {
+     "nome": "alpha",
+     "opcao": "--alpha",
+     "rotulo": "Suavização",
+     "tipo": "decimal",
+     "padrao": 0.75,
+     "padrao_texto": null,
+     "minimo": 0.01,
+     "maximo": 1,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Reduz o peso dos pares raros. O valor 1 desliga a suavização."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-freq",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_ppmi_pares.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/ppmi_pares.csv",
+     "tipo": "tabela",
+     "titulo": "Pares por PPMI",
+     "descricao": "Valor maior é atração mais forte dentro do mesmo trecho. Leia junto com a coocorrência, porque par raro pode ter valor alto.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Valor maior é atração mais forte dentro do mesmo trecho. Leia junto com a coocorrência, porque par raro pode ter valor alto."
+   ],
+   "cuidados": [
+    "O PPMI não tem valor de p e não indica o sentido da relação.",
+    "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
+   ]
+  },
+  {
+   "id": "janela",
+   "script": "run_janela.py",
+   "fixas": {},
+   "titulo": "Termos ao longo das falas (janela)",
+   "resumo": "Em que momento de cada entrevista um termo aparece mais?",
+   "grupo": "palavras",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "termos",
+     "opcao": "--termos",
+     "rotulo": "Termos",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": true,
+     "basica": true,
+     "ajuda": "De 1 a 6 palavras separadas por vírgula."
+    },
+    {
+     "nome": "tamanho",
+     "opcao": "--tamanho",
+     "rotulo": "Tamanho da janela",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": true,
+     "basica": true,
+     "ajuda": "Quantas palavras analisadas entram em cada janela. Janela maior dá curva mais lisa."
+    },
+    {
+     "nome": "passo",
+     "opcao": "--passo",
+     "rotulo": "Passo",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": true,
+     "basica": true,
+     "ajuda": "Quantas palavras a janela anda de cada vez. Não pode passar do tamanho."
+    },
+    {
+     "nome": "modo",
+     "opcao": "--modo",
+     "rotulo": "Modo",
+     "tipo": "escolha",
+     "padrao": "por_uci",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "por_uci",
+       "rotulo": "Por documento"
+      },
+      {
+       "valor": "global",
+       "rotulo": "Corpus inteiro"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Por documento, a janela não mistura entrevistas. No corpus inteiro, ela segue a ordem dos arquivos."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    }
+   ],
+   "manifestos": [
+    "janela/manifesto_janela.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "janela/janela_termos.png",
+     "tipo": "figura",
+     "titulo": "Termos ao longo do corpus",
+     "descricao": "Cada linha vertical cinza abre um documento. Olhe os picos dentro de um mesmo documento. A ordem dos documentos é a dos arquivos e não representa tempo.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "janela/janela_termos.csv",
+     "tipo": "tabela",
+     "titulo": "Valores por janela",
+     "descricao": "Traz a contagem e a proporção do termo em cada janela. Janelas vizinhas repetem palavras, então não as conte como observações independentes.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "janela/janela_termos.json",
+     "tipo": "outro",
+     "titulo": "Cobertura das janelas",
+     "descricao": "Mostra quantas palavras ficaram fora de qualquer janela, no fim de cada documento.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [
+    {
+     "chave": "n_janelas",
+     "rotulo": "Janelas",
+     "arquivo": "janela/janela_termos.json",
+     "caminho": "n_janelas",
+     "formato": "inteiro",
+     "ajuda": ""
+    },
+    {
+     "chave": "lemas_nao_cobertos",
+     "rotulo": "Palavras fora das janelas",
+     "arquivo": "janela/janela_termos.json",
+     "caminho": "lemas_nao_cobertos",
+     "formato": "inteiro",
+     "ajuda": ""
+    }
+   ],
+   "como_ler": [
+    "Cada linha vertical cinza abre um documento. Olhe os picos dentro de um mesmo documento. A ordem dos documentos é a dos arquivos e não representa tempo."
+   ],
+   "cuidados": [
+    "A contagem usa as palavras analisadas, sem as ignoradas. O tamanho 50 não equivale a 50 palavras faladas.",
+    "Documento menor que a janela vira uma janela só, e a análise avisa.",
+    "Cada rodada substitui os arquivos da anterior."
+   ]
+  },
+  {
+   "id": "conceitos",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "conceitos"
+   },
+   "titulo": "Conceitos definidos pelo pesquisador",
+   "resumo": "Com que frequência os conceitos do meu dicionário aparecem e quais aparecem juntos?",
+   "grupo": "palavras",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "conceitos",
+     "opcao": "--conceitos",
+     "rotulo": "Dicionário de conceitos",
+     "tipo": "arquivo",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": true,
+     "basica": true,
+     "ajuda": "Arquivo CSV com a primeira linha conceito;termo e um termo por linha, em texto puro UTF-8.",
+     "precisa_existir": true
+    },
+    {
+     "nome": "janela",
+     "opcao": "--janela",
+     "rotulo": "Tamanho da janela",
+     "tipo": "inteiro",
+     "padrao": 10,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Quantas palavras seguidas são olhadas de cada vez para dizer que dois conceitos estão juntos."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--top",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-freq",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_conceitos.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/conceitos_frequencia.csv",
+     "tipo": "tabela",
+     "titulo": "Frequência dos conceitos",
+     "descricao": "Mostra as ocorrências e o número de trechos de cada conceito. O resultado depende dos termos que você listou.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/conceitos_arestas.csv",
+     "tipo": "tabela",
+     "titulo": "Conceitos que aparecem juntos",
+     "descricao": "Conta as janelas com os dois conceitos. As janelas se sobrepõem, então o número não é de ocorrências independentes.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/conceitos.gexf",
+     "tipo": "outro",
+     "titulo": "Rede para o Gephi",
+     "descricao": "A mesma informação em arquivo de rede, para abrir no Gephi.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Mostra as ocorrências e o número de trechos de cada conceito. O resultado depende dos termos que você listou."
+   ],
+   "cuidados": [
+    "Cada palavra entra num conceito só. A análise para quando a mesma palavra está em dois.",
+    "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita."
+   ]
+  },
+  {
+   "id": "heatmap",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "heatmap"
+   },
+   "titulo": "Mapa de calor das palavras por classe",
+   "resumo": "Em quais classes cada palavra frequente aparece?",
+   "grupo": "classes",
+   "na_analise_completa": true,
+   "depende_de": [
+    "prepare",
+    "chd"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "top",
+     "opcao": "--top",
+     "rotulo": "Número de palavras",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": "30",
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantas palavras, das presentes em mais trechos, entram na figura."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-freq",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_heatmap.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/heatmap_forms_classes.png",
+     "tipo": "figura",
+     "titulo": "Presença das palavras por classe",
+     "descricao": "A cor é a proporção de trechos da classe que têm a palavra. Linha com a mesma cor em todas as classes não diferencia classe. A figura não traz teste estatístico.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "A cor é a proporção de trechos da classe que têm a palavra. Linha com a mesma cor em todas as classes não diferencia classe. A figura não traz teste estatístico."
+   ],
+   "cuidados": [
+    "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
+   ]
+  },
+  {
+   "id": "nuvem_classes",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "nuvem_classes"
+   },
+   "titulo": "Nuvem de palavras por classe",
+   "resumo": "Quais palavras caracterizam cada classe da CHD?",
+   "grupo": "classes",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare",
+    "chd"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "tamanho",
+     "opcao": "--tamanho",
+     "rotulo": "O que o tamanho mostra",
+     "tipo": "escolha",
+     "padrao": "qui2",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "qui2",
+       "rotulo": "Qui-quadrado no perfil"
+      },
+      {
+       "valor": "frequencia",
+       "rotulo": "Frequência na classe"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "O qui-quadrado usa a força da palavra no perfil. A frequência usa a contagem na classe."
+    },
+    {
+     "nome": "top",
+     "opcao": "--top",
+     "rotulo": "Palavras por classe",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": "100",
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantas palavras entram em cada nuvem."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-freq",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_nuvem_classes.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/nuvem_classe_*.png",
+     "tipo": "figura",
+     "titulo": "Nuvem da classe",
+     "descricao": "Entram só palavras que a classe usa mais do que o esperado. É figura de apoio. Interprete a classe pelo perfil completo.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/nuvem_classes.csv",
+     "tipo": "tabela",
+     "titulo": "Palavras e tamanhos",
+     "descricao": "Traz a palavra, a classe e o valor que deu o tamanho.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Entram só palavras que a classe usa mais do que o esperado. É figura de apoio. Interprete a classe pelo perfil completo."
+   ],
+   "cuidados": [
+    "O tamanho não se compara entre nuvens de classes diferentes.",
+    "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
+   ]
+  },
+  {
+   "id": "resumo",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "resumo"
+   },
+   "titulo": "Frases que representam cada classe",
+   "resumo": "Que frases do corpus resumem cada classe?",
+   "grupo": "classes",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare",
+    "chd"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": true,
+   "opcoes": [
+    {
+     "nome": "frases",
+     "opcao": "--frases",
+     "rotulo": "Frases por classe",
+     "tipo": "inteiro",
+     "padrao": 3,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantas frases são gravadas em cada classe."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--top",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-freq",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_resumo.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/resumo_classes.csv",
+     "tipo": "tabela",
+     "titulo": "Frases por classe",
+     "descricao": "As frases são cópias do corpus, em ordem de escore dentro da classe. Leia no contexto da entrevista antes de citar. O escore não se compara entre classes.",
+     "principal": true,
+     "tem_texto_do_corpus": true
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "As frases são cópias do corpus, em ordem de escore dentro da classe. Leia no contexto da entrevista antes de citar. O escore não se compara entre classes."
+   ],
+   "cuidados": [
+    "O arquivo traz texto do corpus. Não o versione nem o compartilhe.",
+    "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita."
+   ]
+  },
+  {
+   "id": "corpus_colorido",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "corpus_colorido"
+   },
+   "titulo": "Corpus colorido por classe",
+   "resumo": "Onde, em cada entrevista, aparece cada classe?",
+   "grupo": "classes",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare",
+    "chd"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": true,
+   "opcoes": [],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--top",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-freq",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_corpus_colorido.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/corpus_colorido.html",
+     "tipo": "pagina",
+     "titulo": "Corpus com as classes marcadas",
+     "descricao": "Cada trecho traz o selo da classe dele. Use para ler a classe no contexto e conferir se o rótulo faz sentido. Trecho sem classe não foi classificado pela CHD.",
+     "principal": true,
+     "tem_texto_do_corpus": true
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Cada trecho traz o selo da classe dele. Use para ler a classe no contexto e conferir se o rótulo faz sentido. Trecho sem classe não foi classificado pela CHD."
+   ],
+   "cuidados": [
+    "O arquivo traz texto do corpus. Não o versione nem o compartilhe.",
+    "Se a CHD for de outra preparação, sai um aviso com o número de trechos afetados e as cores não valem. Rode a CHD de novo."
+   ]
+  },
+  {
+   "id": "mapa_topicos",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "mapa_topicos"
+   },
+   "titulo": "Mapa entre os tópicos da LDA",
+   "resumo": "Quais tópicos se parecem e qual o peso de cada um?",
+   "grupo": "topicos",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare",
+    "lda"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": true,
+   "opcoes": [
+    {
+     "nome": "frases",
+     "opcao": "--frases",
+     "rotulo": "Frases por tópico",
+     "tipo": "inteiro",
+     "padrao": 3,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantas frases são gravadas por tópico, quando a LDA foi feita por trecho."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--top",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-freq",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_mapa_topicos.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/mapa_topicos.png",
+     "tipo": "figura",
+     "titulo": "Mapa dos tópicos",
+     "descricao": "Círculos próximos têm vocabulário parecido e a área é a proporção do tópico. Os eixos não têm significado próprio, e a projeção em dois eixos perde parte da distância.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/mapa_topicos.csv",
+     "tipo": "tabela",
+     "titulo": "Posição e proporção dos tópicos",
+     "descricao": "Traz a posição, a proporção e as palavras do rótulo de cada tópico.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/mapa_topicos_distancias.csv",
+     "tipo": "tabela",
+     "titulo": "Distância entre tópicos",
+     "descricao": "É a medida completa entre cada par. Use esta tabela quando a figura deixar dúvida.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/mapa_topicos_frases.csv",
+     "tipo": "tabela",
+     "titulo": "Frases por tópico",
+     "descricao": "Sai só com a LDA feita por trecho (nível uce). Leia a frase no contexto antes de citar.",
+     "principal": false,
+     "tem_texto_do_corpus": true
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Círculos próximos têm vocabulário parecido e a área é a proporção do tópico. Os eixos não têm significado próprio, e a projeção em dois eixos perde parte da distância."
+   ],
+   "cuidados": [
+    "Tópico com proporção perto de zero quase não tem texto e não deve ser interpretado.",
+    "O arquivo das frases traz texto do corpus. Não o versione nem o compartilhe.",
+    "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
+   ]
+  },
+  {
+   "id": "embeddings",
+   "script": "run_embeddings.py",
+   "fixas": {},
+   "titulo": "Tópicos por sentido (embeddings)",
+   "resumo": "Quais trechos têm sentido parecido, mesmo com palavras diferentes?",
+   "grupo": "topicos",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "k",
+     "opcao": "--k",
+     "rotulo": "Número de tópicos",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": 50,
+     "valores": null,
+     "obrigatoria": true,
+     "basica": true,
+     "ajuda": "De 2 até 50, e sempre menor que o número de trechos."
+    },
+    {
+     "nome": "sem_vetores",
+     "opcao": "--sem-vetores",
+     "rotulo": "Não gravar os vetores",
+     "tipo": "marcador",
+     "padrao": false,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Recomendado. Os vetores derivam das falas e são dado sensível."
+    },
+    {
+     "nome": "threads",
+     "opcao": "--threads",
+     "rotulo": "Processadores usados",
+     "tipo": "inteiro",
+     "padrao": 1,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Deixe 1 para repetir o mesmo resultado nesta máquina."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--modelo",
+     "motivo": "Vale a pasta padrão do modelo."
+    }
+   ],
+   "manifestos": [
+    "embeddings/manifesto_embeddings.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "embeddings/topicos_embeddings_rotulos.csv",
+     "tipo": "tabela",
+     "titulo": "Tópicos e palavras típicas",
+     "descricao": "O rótulo junta as palavras mais típicas do tópico e é só uma sugestão. Leia os trechos representativos antes de dar o nome.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "embeddings/topicos_embeddings_representativas.csv",
+     "tipo": "tabela",
+     "titulo": "Trechos mais próximos do centro",
+     "descricao": "Traz só o código do trecho. Procure o código no uce_texts.csv para ler a fala. Trecho central não é o mesmo que trecho mais importante.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "embeddings/topicos_embeddings_termos.csv",
+     "tipo": "tabela",
+     "titulo": "Palavras típicas por tópico",
+     "descricao": "Qui-quadrado alto com sinal positivo marca palavra mais frequente no tópico que no resto do corpus.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "embeddings/topicos_embeddings.csv",
+     "tipo": "tabela",
+     "titulo": "Tópico de cada trecho",
+     "descricao": "A similaridade diz o quanto o trecho está perto do centro do tópico. Valor baixo marca trecho de fronteira.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "embeddings/topicos_embeddings_similaridade.csv",
+     "tipo": "tabela",
+     "titulo": "Semelhança entre tópicos",
+     "descricao": "Cosseno alto entre dois tópicos sugere assuntos próximos. Considere testar um número menor de tópicos.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "embeddings/topicos_embeddings.json",
+     "tipo": "outro",
+     "titulo": "Resumo da rodada",
+     "descricao": "rand_ajustado_chd perto de 1 indica divisão parecida com a das classes da CHD. Fica vazio quando a CHD não foi rodada nesta pasta.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "embeddings/vetores_ids.csv",
+     "tipo": "tabela",
+     "titulo": "Ordem dos vetores",
+     "descricao": "Código do trecho de cada linha do vetores.npy. Não sai quando os vetores não são gravados.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [
+    {
+     "chave": "rand_chd",
+     "rotulo": "Concordância com as classes",
+     "arquivo": "embeddings/topicos_embeddings.json",
+     "caminho": "rand_ajustado_chd",
+     "formato": "decimal",
+     "ajuda": "Vazio quando a CHD não foi rodada."
+    }
+   ],
+   "como_ler": [
+    "O rótulo junta as palavras mais típicas do tópico e é só uma sugestão. Leia os trechos representativos antes de dar o nome."
+   ],
+   "cuidados": [
+    "Sem a opção de não gravar, sai também o embeddings/vetores.npy. É dado sensível: não compartilhe e apague ao terminar.",
+    "O número de tópicos é escolha do pesquisador. A análise não sugere valor.",
+    "Precisa de um ambiente Python separado e do modelo já baixado neste computador. Sem eles, a análise para com a explicação."
+   ]
+  },
+  {
+   "id": "mapa_tematico",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "mapa_tematico"
+   },
+   "titulo": "Mapa temático",
+   "resumo": "Quais temas são centrais e quais são isolados no corpus?",
+   "grupo": "topicos",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "top",
+     "opcao": "--top",
+     "rotulo": "Número de palavras",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": "120",
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Quantas palavras, das mais frequentes, entram no agrupamento."
+    },
+    {
+     "nome": "min_cooc",
+     "opcao": "--min-cooc",
+     "rotulo": "Mínimo de trechos em comum",
+     "tipo": "inteiro",
+     "padrao": 2,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "O par precisa estar junto em pelo menos esse número de trechos."
+    },
+    {
+     "nome": "resolucao",
+     "opcao": "--resolucao",
+     "rotulo": "Resolução do agrupamento",
+     "tipo": "decimal",
+     "padrao": 0.5,
+     "padrao_texto": null,
+     "minimo": 0.01,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Valor maior dá mais temas menores."
+    },
+    {
+     "nome": "max_arestas",
+     "opcao": "--max-arestas",
+     "rotulo": "Número máximo de ligações",
+     "tipo": "inteiro",
+     "padrao": 400,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Só as ligações mais fortes ficam na rede."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-freq",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--classe",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--variavel",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--valor",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--medida",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--correcao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_mapa_tematico.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/mapa_tematico.png",
+     "tipo": "figura",
+     "titulo": "Diagrama estratégico",
+     "descricao": "À direita estão os temas mais ligados aos outros e acima os mais coesos. As linhas são as medianas do próprio corpus, então o quadrante é relativo. Tema em cima da linha não pertence com segurança a nenhum lado.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/mapa_tematico_comunidades.csv",
+     "tipo": "tabela",
+     "titulo": "Temas",
+     "descricao": "Traz as palavras, a centralidade, a densidade e o quadrante de cada tema.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/mapa_tematico_nos.csv",
+     "tipo": "tabela",
+     "titulo": "Tema de cada palavra",
+     "descricao": "Mostra em que tema cada palavra caiu.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/mapa_tematico_arestas.csv",
+     "tipo": "tabela",
+     "titulo": "Ligações entre palavras",
+     "descricao": "Traz as ligações usadas no agrupamento.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "À direita estão os temas mais ligados aos outros e acima os mais coesos. As linhas são as medianas do próprio corpus, então o quadrante é relativo. Tema em cima da linha não pertence com segurança a nenhum lado."
+   ],
+   "cuidados": [
+    "O agrupamento muda com a resolução. Compare com as comunidades da similitude antes de interpretar.",
+    "Com poucos temas, os quadrantes dizem pouco.",
+    "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
+   ]
+  },
+  {
+   "id": "keyness",
+   "script": "run_extras.py",
+   "fixas": {
+    "--what": "keyness"
+   },
+   "titulo": "Palavras típicas de um grupo ou classe",
+   "resumo": "Que palavras um grupo usa mais do que o resto do corpus?",
+   "grupo": "grupos",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": true,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "classe",
+     "opcao": "--classe",
+     "rotulo": "Classe da CHD",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Número da classe a comparar com o resto. Use a classe ou a variável, não as duas."
+    },
+    {
+     "nome": "variavel",
+     "opcao": "--variavel",
+     "rotulo": "Variável",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Nome da variável do metadata.csv que define o grupo."
+    },
+    {
+     "nome": "valor",
+     "opcao": "--valor",
+     "rotulo": "Valor da variável",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "O valor do grupo, escrito como no metadata.csv, com a mesma maiúscula."
+    },
+    {
+     "nome": "min_freq",
+     "opcao": "--min-freq",
+     "rotulo": "Frequência mínima",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": "3",
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Palavras com menos ocorrências no total ficam fora."
+    },
+    {
+     "nome": "medida",
+     "opcao": "--medida",
+     "rotulo": "Medida",
+     "tipo": "escolha",
+     "padrao": "lr",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "lr",
+       "rotulo": "Razão de verossimilhança (G2)"
+      },
+      {
+       "valor": "chi2",
+       "rotulo": "Qui-quadrado"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Conta usada para comparar os grupos."
+    },
+    {
+     "nome": "correcao",
+     "opcao": "--correcao",
+     "rotulo": "Correção",
+     "tipo": "escolha",
+     "padrao": "padrao",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "padrao",
+       "rotulo": "Padrão"
+      },
+      {
+       "valor": "nenhuma",
+       "rotulo": "Nenhuma"
+      },
+      {
+       "valor": "yates",
+       "rotulo": "Yates"
+      },
+      {
+       "valor": "williams",
+       "rotulo": "Williams (só com G2)"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Correção para contagens pequenas. A williams só vale com lr."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--what",
+     "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--n",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--query",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--direction",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--depth",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--top",
+     "motivo": "Só muda o que aparece no terminal."
+    },
+    {
+     "opcao": "--indice",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--frases",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--conceitos",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--janela",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--alpha",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-cooc",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--max-arestas",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--resolucao",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    }
+   ],
+   "manifestos": [
+    "extras/manifesto_extras_keyness_*.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "extras/keyness_classe_*.csv",
+     "tipo": "tabela",
+     "titulo": "Palavras típicas da classe",
+     "descricao": "Valor positivo é palavra mais usada na classe e negativo é mais usada no resto. Como a classe já foi montada pelo vocabulário, valores altos são esperados e não provam nada novo.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/keyness_*_*.csv",
+     "tipo": "tabela",
+     "titulo": "Palavras típicas do grupo",
+     "descricao": "Valor positivo é palavra mais usada no grupo e negativo é mais usada no resto. Confira o KWIC antes de interpretar a diferença.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Valor positivo é palavra mais usada na classe e negativo é mais usada no resto. Como a classe já foi montada pelo vocabulário, valores altos são esperados e não provam nada novo.",
+    "Valor positivo é palavra mais usada no grupo e negativo é mais usada no resto. Confira o KWIC antes de interpretar a diferença."
+   ],
+   "cuidados": [
+    "São feitos muitos testes ao mesmo tempo, e as palavras de uma mesma pessoa não são independentes.",
+    "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita.",
+    "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
+   ]
+  },
+  {
+   "id": "emotions",
+   "script": "run_emotions.py",
+   "fixas": {},
+   "titulo": "Emoções (léxico NRC)",
+   "resumo": "Que emoções as palavras do corpus evocam segundo o léxico NRC?",
+   "grupo": "grupos",
+   "na_analise_completa": true,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "sim",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": true,
+   "opcoes": [
+    {
+     "nome": "variables",
+     "opcao": "--variables",
+     "rotulo": "Variáveis",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Nomes das variáveis a comparar, separados por vírgula. Vazio usa todas."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    }
+   ],
+   "manifestos": [
+    "emotions/manifesto_emotions.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "emotions/emotions_overall.png",
+     "tipo": "figura",
+     "titulo": "Emoções no corpus",
+     "descricao": "Cada barra é a média de ocorrências por documento. Documento mais longo conta mais, porque o número não é dividido pelo tamanho do texto.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "emotions/emotions_by_*.png",
+     "tipo": "figura",
+     "titulo": "Emoções por variável",
+     "descricao": "Compare grupos com documentos de tamanho parecido. A figura não traz n nem teste. Com mais de 10 valores, as cores se repetem.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "emotions/emotions_per_doc.csv",
+     "tipo": "tabela",
+     "titulo": "Contagem de cada documento",
+     "descricao": "Use n_tokens e n_casados para ver quanto do texto o léxico alcançou.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "emotions/emotions_overall.csv",
+     "tipo": "tabela",
+     "titulo": "Médias do corpus",
+     "descricao": "Os números da figura geral.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "emotions/emotions_by_*.csv",
+     "tipo": "tabela",
+     "titulo": "Médias por variável",
+     "descricao": "Os números da figura por variável.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "emotions/emotions_auditoria_tokens.csv",
+     "tipo": "tabela",
+     "titulo": "Conferência palavra a palavra",
+     "descricao": "Mostra que emoção cada palavra recebeu. Use para achar palavra contada fora do sentido da fala.",
+     "principal": false,
+     "tem_texto_do_corpus": true
+    },
+    {
+     "arquivo": "emotions/emotions.json",
+     "tipo": "outro",
+     "titulo": "Versão do léxico e totais",
+     "descricao": "Registro para a seção de métodos.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [
+    {
+     "chave": "n_tokens",
+     "rotulo": "Palavras lidas",
+     "arquivo": "emotions/emotions.json",
+     "caminho": "contagem.n_tokens",
+     "formato": "inteiro",
+     "ajuda": ""
+    },
+    {
+     "chave": "n_casados",
+     "rotulo": "Palavras no léxico",
+     "arquivo": "emotions/emotions.json",
+     "caminho": "contagem.n_casados",
+     "formato": "inteiro",
+     "ajuda": ""
+    }
+   ],
+   "como_ler": [
+    "Cada barra é a média de ocorrências por documento. Documento mais longo conta mais, porque o número não é dividido pelo tamanho do texto.",
+    "Compare grupos com documentos de tamanho parecido. A figura não traz n nem teste. Com mais de 10 valores, as cores se repetem."
+   ],
+   "cuidados": [
+    "O léxico é traduzido automaticamente e não vê negação nem contexto. Trate como exploratório.",
+    "A tabela de conferência traz o texto do corpus, palavra a palavra. Não a compartilhe.",
+    "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita."
+   ]
+  },
+  {
+   "id": "sentiment",
+   "script": "run_sentiment.py",
+   "fixas": {},
+   "titulo": "Sentimento por léxico",
+   "resumo": "As falas usam mais palavras positivas ou negativas?",
+   "grupo": "grupos",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "level",
+     "opcao": "--level",
+     "rotulo": "Unidade",
+     "tipo": "escolha",
+     "padrao": "uci",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "uci",
+       "rotulo": "Documento (UCI)"
+      },
+      {
+       "valor": "uce",
+       "rotulo": "Trecho (UCE)"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Avalia cada documento ou cada trecho."
+    },
+    {
+     "nome": "lexicon",
+     "opcao": "--lexicon",
+     "rotulo": "Léxico próprio",
+     "tipo": "arquivo",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Arquivo CSV com as colunas forma e polaridade. A polaridade é pos, neg ou neu. Escreva expressão composta com sublinhado, como mal_estar.",
+     "precisa_existir": true
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    }
+   ],
+   "manifestos": [
+    "sentiment/manifesto_sentiment.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "sentiment/sentiment_*_geral.png",
+     "tipo": "figura",
+     "titulo": "Sentimento no corpus",
+     "descricao": "Mostra a proporção de documentos ou trechos com saldo positivo, neutro e negativo. Neutro pode ser saldo zero, com palavras dos dois lados.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "sentiment/sentiment_*_por_*.png",
+     "tipo": "figura",
+     "titulo": "Sentimento por variável",
+     "descricao": "Compare as barras olhando o n de cada valor. Diferença com n pequeno não sustenta conclusão, e a figura não traz teste.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "sentiment/sentiment_*.csv",
+     "tipo": "tabela",
+     "titulo": "Escore de cada documento ou trecho",
+     "descricao": "O escore é o número de palavras positivas menos o de negativas. Texto longo tende a ter escore maior em módulo.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "sentiment/sentiment_*_geral.csv",
+     "tipo": "tabela",
+     "titulo": "Proporções do corpus",
+     "descricao": "Os números da figura geral.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "sentiment/sentiment_*_por_*.csv",
+     "tipo": "tabela",
+     "titulo": "Proporções por variável",
+     "descricao": "Os números da figura por variável.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Mostra a proporção de documentos ou trechos com saldo positivo, neutro e negativo. Neutro pode ser saldo zero, com palavras dos dois lados.",
+    "Compare as barras olhando o n de cada valor. Diferença com n pequeno não sustenta conclusão, e a figura não traz teste."
+   ],
+   "cuidados": [
+    "É uma contagem de palavras com léxico pequeno, não validada clinicamente. Não serve para diagnóstico nem para avaliar uma pessoa.",
+    "Variável que identifica o participante fica sem figura, com aviso.",
+    "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita."
+   ]
+  },
+  {
+   "id": "saturation",
+   "script": "run_saturation.py",
+   "fixas": {},
+   "titulo": "Saturação lexical",
+   "resumo": "A partir de quantos grupos o vocabulário e as classes param de mudar?",
+   "grupo": "grupos",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": true,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [
+    {
+     "nome": "variavel",
+     "opcao": "--variavel",
+     "rotulo": "Variável que define os grupos",
+     "tipo": "texto",
+     "padrao": "grupo",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Coluna do metadata.csv com o grupo de cada documento. Se ela não existir, cada documento vira um grupo, com aviso."
+    },
+    {
+     "nome": "n_classes",
+     "opcao": "--n-classes",
+     "rotulo": "Número de classes",
+     "tipo": "inteiro",
+     "padrao": 4,
+     "padrao_texto": null,
+     "minimo": 2,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Use o mesmo número escolhido na CHD do estudo."
+    },
+    {
+     "nome": "ordem",
+     "opcao": "--ordem",
+     "rotulo": "Ordem dos grupos",
+     "tipo": "texto",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Lista de todos os grupos na ordem da coleta, separados por vírgula. Vazio segue os números dos nomes."
+    },
+    {
+     "nome": "thematic_k",
+     "opcao": "--thematic-k",
+     "rotulo": "Grupo da saturação temática",
+     "tipo": "inteiro",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Número de grupos em que a equipe declarou a saturação temática. Só desenha a linha de comparação."
+    },
+    {
+     "nome": "categorias",
+     "opcao": "--categorias",
+     "rotulo": "Arquivo de categorias temáticas",
+     "tipo": "arquivo",
+     "padrao": null,
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Arquivo de texto com as colunas categoria e semente, para medir quando cada tema aparece por completo.",
+     "precisa_existir": true
+    },
+    {
+     "nome": "min_freq",
+     "opcao": "--min-freq",
+     "rotulo": "Frequência mínima da palavra",
+     "tipo": "inteiro",
+     "padrao": 3,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "A palavra conta no vocabulário do passo quando aparece em pelo menos este número de trechos."
+    },
+    {
+     "nome": "runs",
+     "opcao": "--runs",
+     "rotulo": "Ordens aleatórias",
+     "tipo": "inteiro",
+     "padrao": 10,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Quantas ordens sorteadas são testadas para ver se o resultado depende da ordem dos grupos."
+    },
+    {
+     "nome": "topn",
+     "opcao": "--topn",
+     "rotulo": "Palavras características comparadas",
+     "tipo": "inteiro",
+     "padrao": 20,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Quantas palavras de maior qui-quadrado são comparadas entre um passo e o seguinte."
+    },
+    {
+     "nome": "seed",
+     "opcao": "--seed",
+     "rotulo": "Semente do sorteio",
+     "tipo": "inteiro",
+     "padrao": 0,
+     "padrao_texto": null,
+     "minimo": 0,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "Número que fixa o sorteio das ordens. A mesma semente repete o resultado."
+    }
+   ],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    }
+   ],
+   "manifestos": [
+    "saturation/manifesto_saturation.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "saturation/saturation_curve.png",
+     "tipo": "figura",
+     "titulo": "Curva de saturação",
+     "descricao": "Procure o ponto em que as formas novas ficam abaixo de 0,05 e as outras duas curvas ficam em 0,80 ou mais até o fim. A linha verde só aparece quando o critério é atingido.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "saturation/saturation_summary.json",
+     "tipo": "outro",
+     "titulo": "Resumo da saturação",
+     "descricao": "Diz após quantos grupos cada critério se mantém, na ordem dada e em ordens sorteadas. O valor null quer dizer critério não atingido.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "saturation/saturation_chronological.csv",
+     "tipo": "tabela",
+     "titulo": "Valores de cada passo",
+     "descricao": "Uma linha por grupo acrescentado. Campo vazio é passo sem valor, e a coluna chd_erro diz se a CHD falhou no passo.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [
+    {
+     "chave": "saturacao_combinada",
+     "rotulo": "Grupos até a saturação",
+     "arquivo": "saturation/saturation_summary.json",
+     "caminho": "saturacao_combinada",
+     "formato": "inteiro",
+     "ajuda": "Vazio quer dizer critério não atingido."
+    }
+   ],
+   "como_ler": [
+    "Procure o ponto em que as formas novas ficam abaixo de 0,05 e as outras duas curvas ficam em 0,80 ou mais até o fim. A linha verde só aparece quando o critério é atingido.",
+    "Diz após quantos grupos cada critério se mantém, na ordem dada e em ordens sorteadas. O valor null quer dizer critério não atingido."
+   ],
+   "cuidados": [
+    "Mede a estabilidade do vocabulário e das classes, não a saturação temática declarada pela equipe.",
+    "Com um grupo não há comparação. Com dois, há uma só, e o critério atingido no último grupo não tem passo seguinte que o confirme.",
+    "Confira antes a CHD do corpus inteiro. Sem classes, a saturação das classes não tem sentido.",
+    "A mediana das ordens sorteadas usa só as ordens que saturaram. Leia junto o n_saturadas."
+   ]
+  },
+  {
+   "id": "explorador",
+   "script": "run_explorador.py",
+   "fixas": {},
+   "titulo": "Explorador interativo",
+   "resumo": "Como navego pela rede, pelas classes e pelos tópicos no navegador?",
+   "grupo": "relatorio",
+   "na_analise_completa": false,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": false,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": false,
+   "opcoes": [],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    }
+   ],
+   "manifestos": [
+    "explorador/manifesto_explorador.json"
+   ],
+   "saidas": [
+    {
+     "arquivo": "explorador/explorador.html",
+     "tipo": "pagina",
+     "titulo": "Explorador da análise",
+     "descricao": "Clique numa forma para ver os vizinhos e use as abas para as classes e os tópicos. A posição na tela é desenho, não medida, e o rótulo da classe é sugestão.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Clique numa forma para ver os vizinhos e use as abas para as classes e os tópicos. A posição na tela é desenho, não medida, e o rótulo da classe é sugestão."
+   ],
+   "cuidados": [
+    "Traz as formas do corpus, inclusive nome próprio que tenha escapado da anonimização. Não compartilhe.",
+    "Painel de etapa não rodada fica fora, com aviso."
+   ]
+  },
+  {
+   "id": "report",
+   "script": "report.py",
+   "fixas": {},
+   "titulo": "Relatório",
+   "resumo": "Como junto os resultados num arquivo só?",
+   "grupo": "relatorio",
+   "na_analise_completa": true,
+   "depende_de": [
+    "prepare"
+   ],
+   "precisa_de_r": "nao",
+   "congela": false,
+   "varias": false,
+   "interno": false,
+   "traz_texto_do_corpus": true,
+   "opcoes": [],
+   "omitidas": [
+    {
+     "opcao": "--prepared",
+     "motivo": "A interface preenche."
+    }
+   ],
+   "manifestos": [],
+   "saidas": [
+    {
+     "arquivo": "report.html",
+     "tipo": "pagina",
+     "titulo": "Relatório do estudo",
+     "descricao": "Mostra o que está na pasta, por seção. Seção ausente quer dizer arquivo ausente, e seção presente pode ser de rodada anterior.",
+     "principal": true,
+     "tem_texto_do_corpus": true
+    }
+   ],
+   "numeros": [],
+   "como_ler": [
+    "Mostra o que está na pasta, por seção. Seção ausente quer dizer arquivo ausente, e seção presente pode ser de rodada anterior."
+   ],
+   "cuidados": [
+    "As tabelas mostram só o começo: 60 linhas nas palavras características, 40 nas especificidades e nos segmentos, 20 no KWIC."
+   ]
+  }
+ ]
+}
