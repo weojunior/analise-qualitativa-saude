@@ -323,3 +323,15 @@ def test_teste_de_classes_separa_o_resultado_atual_do_proximo() -> None:
     assert "/resultados/chd`" in texto
     assert 'v.k === emUso && h("span", { class: "quando" }, "em uso")' in texto
     assert '"na próxima análise"' in texto
+
+
+def test_situacao_do_item_aberto_usa_a_cor_do_item() -> None:
+    css = (ESTATICO / "estilo.css").read_text(encoding="utf-8")
+    aberta = '.nav a[aria-current="page"] .situacao { color: inherit; }'
+    assert css.index(aberta) > css.index(".nav .situacao.falha {")
+
+
+def test_link_solto_tem_area_de_toque() -> None:
+    css = (ESTATICO / "estilo.css").read_text(encoding="utf-8")
+    assert ".ajuda a { padding-block: 5px; }" in css
+    assert re.search(r"\.recentes li > a \{[^}]*min-height: 44px", css)
