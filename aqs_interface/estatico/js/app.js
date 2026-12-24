@@ -101,8 +101,10 @@ function avisarFim(tarefa) {
     testar_classes: ["Ver a comparação", endereco("testar-classes", { e, r })],
   };
   const [rotulo, destino] = destinos[tarefa.comando] ?? [`Ver ${nomeCurto(tarefa.comando)}`, endereco("analise", { e, r, id: tarefa.comando })];
-  const aqui = location.hash.split("?")[0] === destino;
-  if (aqui && deu) return;
+  const naTela = location.hash.split("?")[0];
+  const aqui = naTela === destino;
+  // a tela Analisar já conta o fim da análise completa
+  if ((aqui && deu) || (tarefa.comando === "run_all" && naTela === endereco("analisar", { e, r }))) return;
   trocar(moldura.avisos, recado(deu ? "certo" : "erro",
     h("p", null, deu ? `${tarefa.titulo} terminou.` : `${tarefa.titulo} falhou. ${tarefa.mensagem ?? ""}`, !aqui && [" ", h("a", { href: destino }, rotulo)]),
     { aoFechar: () => {} }));

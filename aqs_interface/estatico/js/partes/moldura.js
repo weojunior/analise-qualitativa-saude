@@ -188,6 +188,7 @@ function lerCalibrar() {
 }
 
 function lerAnalisar() {
+  if (["rodando", "na_fila"].includes(situacaoDe("run_all"))) return { texto: "rodando" };
   const daCompleta = estado.catalogo.comandos.filter((c) => c.na_analise_completa && c.id !== "prepare" && c.id !== "kwic");
   const feitas = daCompleta.filter((c) => ["pronta", "desatualizada"].includes(situacaoDe(c.id))).length;
   return { texto: feitas ? `${feitas} de ${daCompleta.length}` : "" };
@@ -216,7 +217,7 @@ function lerMais() {
 function lerAmbiente() {
   const { situacao, totais } = estado.geral?.ambiente ?? {};
   if (situacao === "falha") return { texto: plural(totais.FALHA, "problema", "problemas"), tom: "falha" };
-  if (situacao === "aviso") return { texto: plural(totais.AVISO, "aviso", "avisos"), tom: "velha" };
+  if (situacao === "aviso") return { texto: plural(totais.AVISO + (totais["NÃO VERIFICADO"] ?? 0), "aviso", "avisos"), tom: "velha" };
   return { texto: situacao === "ok" ? "tudo certo" : "verificando" };
 }
 
