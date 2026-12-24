@@ -1,0 +1,191 @@
+"""Testes da leitura de resultados, tabelas, formas e comparação."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from aqs_interface import comparacao, listas_da_rodada, resultados, rodadas
+from aqs_interface.erros import NaoEncontrado, RequisicaoInvalida
+from aqs_interface.estudos import Estudo
+from aqs_interface.rodadas import Rodada
+from test_interface_apoio import (
+    DATA_DA_CHD,
+    gravar,
+    gravar_chd,
+    gravar_preparo,
+    montar_estudo,
+)
+
+
+@pytest.fixture
+def estudo(tmp_path: Path) -> Estudo:
+    """Um estudo novo."""
+    return montar_estudo(tmp_path)
+
+
+@pytest.fixture
+def rodada(estudo: Estudo) -> Rodada:
+    """Rodada com preparação e CHD, com um trecho fora das classes."""
+    nova = rodadas.criar(estudo, "Um")
+    gravar_preparo(nova.saida, estudo.corpus)
+    gravar_chd(nova.saida)
+    chd = nova.saida / "chd"
+    gravar(chd / "rotulos_classes.csv",
+           "classe;n_uce;rotulo;termos\n1;3;dor / perna;dor\n2;1;medo;medo\n")
+    gravar(chd / "chd_classes.csv",
+           "uce_id;uci_id;sexo;n_tokens;n_active;classe_py;classe_r\n"
+           "a0;A1;F;9;4;1;1\na1;A1;F;9;4;1;1\na2;A1;F;9;4;1;1\n"
+           "b0;A2;M;9;4;2;2\nb1;A2;M;9;4;0;0\n")
+    gravar(chd / "characteristic_terms.csv",
+           "classe;forma;qui2;sinal;n_classe;n_total\n"
+           "1;dor;9.5;+;3;3\n1;medo;4.0;-;0;1\n2;medo;5.0;+;1;1\n")
+    gravar(chd / "typical_segments.csv",
+           'classe;rank;uce_id;score;texto\n1;1;a0;9.5;"dor; na perna"\n')
+    return nova
+
+
+def test_montar_chd_joins_everything_of_a_class(rodada: Rodada) -> None:
+    """A classe traz palavras, trecho com as variáveis e o nome dado."""
+    rodadas.atualizar(rodada, {"nomes_classes": {"1": {"nome": "Dor", "nota": "x"}}})
+    ficha = resultados.montar(rodada, "chd")
+    um, dois = ficha["classes"]
+    assert (um["n_uce"], um["percentual"], um["nome"], um["nota"]) == (
+        3, 75.0, "Dor", "x")
+    assert um["termos"] == [
+        {"forma": "dor", "qui2": 9.5, "n_classe": 3, "n_total": 3}]
+    assert um["antiperfil"][0]["forma"] == "medo"
+    assert um["trechos"] == [{
+        "rank": 1, "uce_id": "a0", "uci_id": "A1", "texto": "dor; na perna",
+        "score": 9.5, "variaveis": {"sexo": "F"}}]
+    assert dois["nome"] is None
+    assert (ficha["n_total"], ficha["n_sem_classe"]) == (5, 1)
+    assert (ficha["rand"], ficha["estabilidade"]) == (1.0, 0.5)
+    assert ficha["avisos"] == ["Classe 2 pequena."]
+    assert ficha["figuras"][0]["arquivo"] == "chd/dendrogram.png"
+
+
+def test_montar_analysis_not_run_is_empty(estudo: Estudo) -> None:
+    """Análise não rodada responde com listas vazias, sem erro."""
+    vazia = rodadas.criar(estudo, "Vazia")
+    for analise in ("chd", "simi", "kwic"):
+        ficha = resultados.montar(vazia, analise)
+        assert ficha["situacao"] == "nao_rodada"
+        assert ficha["figuras"] == ficha["tabelas"] == ficha["numeros"] == []
+
+
+@pytest.mark.parametrize("analise", ["nada", "testar_classes"])
+def test_montar_unknown_analysis(rodada: Rodada, analise: str) -> None:
+    """Análise fora do catálogo dá 404."""
+    with pytest.raises(NaoEncontrado):
+        resultados.montar(rodada, analise)
+
+
+def test_montar_assigns_each_file_to_the_most_specific_output(
+    rodada: Rodada,
+) -> None:
+    """A tabela do R não entra como a do Python."""
+    for nome in ("specificities_sexo.csv", "specificities_sexo_r.csv"):
+        gravar(rodada.saida / "afc_spec" / nome, "forma;score\n")
+    tabelas = resultados.montar(rodada, "afc_spec")["tabelas"]
+    titulos = {t["arquivo"]: t["titulo"] for t in tabelas}
+    assert len(titulos) == len(tabelas) == 2
+    assert titulos["afc_spec/specificities_sexo_r.csv"] == "Especificidades pelo R"
+
+
+def test_montar_flags_files_older_than_the_preparation(rodada: Rodada) -> None:
+    """Arquivo que sobrou de antes da preparação sai marcado."""
+    figura = rodada.saida / "chd" / "dendrogram.png"
+    assert not resultados.montar(rodada, "chd")["figuras"][0]["desatualizado"]
+    os.utime(figura, (0, 0))
+    assert resultados.montar(rodada, "chd")["figuras"][0]["desatualizado"]
+
+
+def test_montar_lists_kwic_variants(rodada: Rodada) -> None:
+    """Cada busca guardada é uma variante com o arquivo dela."""
+    pasta = rodada.saida / "kwic"
+    for termo in ("dor", "medo"):
+        gravar(pasta / f"manifesto_kwic_{termo}_lemma.json",
+               {"data": DATA_DA_CHD, "parametros": {"query": termo}})
+        gravar(pasta / f"kwic_{termo}_lemma.csv", "uci_id\n")
+    variantes = resultados.montar(rodada, "kwic")["variantes"]
+    assert {v["variante"]: v["arquivos"] for v in variantes} == {
+        "dor_lemma": ["kwic/kwic_dor_lemma.csv"],
+        "medo_lemma": ["kwic/kwic_medo_lemma.csv"]}
+
+
+def test_descrever_formas_tells_the_lists(rodada: Rodada) -> None:
+    """A forma diz em quais listas da rodada ela está."""
+    (rodada.pasta / "listas" / "synonyms.csv").write_text(
+        "variante,canonico\nmedos,medo\n", encoding="utf-8")
+    formas = resultados.descrever_formas(rodada)
+    assert formas["total"] == 2
+    assert {f["forma"]: f["listas"] for f in formas["formas"]} == {
+        "dor": [], "medo": ["sinonimos"]}
+
+
+def test_ler_tabela_pages_and_types(rodada: Rodada) -> None:
+    """A tabela sai em partes, com o total e o tipo de cada coluna."""
+    tabela = resultados.ler_tabela(
+        rodada, "chd/characteristic_terms.csv", inicio=1, limite=1)
+    assert tabela["linhas"] == [["1", "medo", "4.0", "-", "0", "1"]]
+    assert tabela["total"] == 3
+    assert tabela["tipos"] == ["numero", "texto", "numero", "texto", "numero",
+                               "numero"]
+
+
+@pytest.mark.parametrize(("arquivo", "erro"), [
+    ("../rodada.json", RequisicaoInvalida),
+    ("../listas/synonyms.csv", NaoEncontrado),
+    ("/etc/hosts.csv", NaoEncontrado),
+    ("nada.csv", NaoEncontrado),
+    ("chd", RequisicaoInvalida),
+])
+def test_ler_tabela_stays_inside_the_output(
+    rodada: Rodada, arquivo: str, erro: type[Exception],
+) -> None:
+    """Só CSV de dentro da saída abre."""
+    with pytest.raises(erro):
+        resultados.ler_tabela(rodada, arquivo)
+
+
+@pytest.mark.parametrize(("inicio", "limite"), [(-1, 5), (0, 0), (0, 10**6)])
+def test_ler_tabela_refuses_bad_page(
+    rodada: Rodada, inicio: int, limite: int,
+) -> None:
+    """Página fora dos limites é recusada."""
+    with pytest.raises(RequisicaoInvalida):
+        resultados.ler_tabela(rodada, "forms.csv", inicio, limite)
+
+
+def test_comparar_shows_only_what_differs(rodada: Rodada, estudo: Estudo) -> None:
+    """Números, opções, listas e formas lado a lado."""
+    # Arrange
+    outra = rodadas.criar(estudo, "Dois")
+    listas_da_rodada.gravar(outra, "stopwords", [{"palavra": "medo"}])
+    listas_da_rodada.gravar(outra, "sinonimos",
+                            [{"variante": "dores", "canonico": "dor"}])
+    gravar_preparo(outra.saida, estudo.corpus, formas=(("dor", 9, 4),),
+                   min_token_len=3)
+
+    # Act
+    lado = comparacao.comparar([rodada, outra])
+
+    # Assert
+    formas = next(n for n in lado["numeros"] if n["chave"] == "n_active_forms")
+    assert formas["valores"] == [2, 1]
+    assert [(o["comando"], o["nome"], o["valores"]) for o in lado["opcoes"]
+            if o["comando"] == "prepare"] == [("prepare", "min_token_len", [1, 3])]
+    assert not lado["listas"]["stopwords"]["iguais"]
+    assert lado["listas"]["sinonimos"]["so_em_cada"] == [[], ["dores → dor"]]
+    assert lado["listas"]["expressoes"]["iguais"]
+    assert lado["formas"] == {"so_em_cada": [["medo"], []], "em_comum": 1}
+
+
+def test_comparar_needs_different_rounds(rodada: Rodada) -> None:
+    """Uma rodada só, ou a mesma duas vezes, não se compara."""
+    for escolhidas in ([rodada], [rodada, rodada]):
+        with pytest.raises(RequisicaoInvalida):
+            comparacao.comparar(escolhidas)
