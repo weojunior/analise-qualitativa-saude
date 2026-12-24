@@ -1,7 +1,7 @@
 import { pedir, rota } from "../api.js";
 import { h, trocar } from "../dom.js";
 import { acharComando, estado, situacaoDe } from "../estado.js";
-import { enumerar } from "../formato.js";
+import { enumerar, numero } from "../formato.js";
 import { endereco } from "../rotas.js";
 import { rodar } from "../tarefas.js";
 import { botao, botaoDeIr, desligar } from "./acao.js";
@@ -108,6 +108,23 @@ async function conferirR(alvo, sinal) {
   const { itens } = await pedir("/api/ambiente", { sinal }).catch(() => ({ itens: [] }));
   const falhas = itens.filter((i) => i.grupo === "R" && i.nivel === "FALHA").map((i) => i.mensagem);
   if (falhas.length) alvo.append(recado("aviso", `Esta análise só roda com o R. ${falhas.join(" ")}`, { acoes: [botaoDeIr("Ver o ambiente", endereco("ambiente"), "pequeno")] }));
+}
+
+/**
+ * Antes de refazer as classes num computador sem o R, avisa que a concordância já
+ * medida não vai sair de novo. Fica vazio quando nada se perde.
+ */
+export function perdaDaConcordancia({ rand }, sinal) {
+  const alvo = h("div", { class: "impedimento" });
+  if (typeof rand !== "number") return alvo;
+  pedir("/api/ambiente", { sinal }).then(({ itens, caminhos }) => {
+    const pronto = caminhos?.rscripts?.ok && !itens.some((i) => i.grupo === "R" && i.nivel === "FALHA");
+    if (pronto) return;
+    trocar(alvo, recado("aviso", `O R ou os Rscripts do IRaMuTeQ não estão prontos neste computador. Refeita agora, a análise fica sem a concordância com o R, que hoje é ${numero(rand, 2)}.`, {
+      acoes: [botaoDeIr("Ver o ambiente", endereco("ambiente"), "pequeno")],
+    }));
+  }).catch(() => {}); // sem a resposta, o painel funciona do mesmo jeito
+  return alvo;
 }
 
 function recadoDaBase(faltam) {

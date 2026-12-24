@@ -251,6 +251,10 @@
   .numeros dt { font-size: var(--t-mini); color: var(--tinta-2); order: 2; }
   .numeros dd { font-size: var(--t-grande); font-weight: 650; letter-spacing: -0.01em; }
   .numeros .alerta dd, .numeros .alerta dt { color: var(--aviso); }
+  .numeros .explicacao { order: 3; font-size: var(--t-mini); font-weight: 400; letter-spacing: 0; color: var(--tinta-2); }
+  .explicacao summary { width: fit-content; min-height: 24px; list-style: none; text-decoration: underline; text-decoration-color: var(--linha-forte); text-underline-offset: 0.18em; }
+  .explicacao summary::-webkit-details-marker { display: none; }
+  .explicacao summary:hover { text-decoration-color: currentcolor; }
   :is(.topo-tela + .numeros, .tela > div > .numeros) { margin-top: var(--e5); }
 
   /* marca-texto */
@@ -337,9 +341,16 @@
     border-radius: var(--r1); background: var(--c); color: var(--sobre-marca);
     font: 600 var(--t-mini)/1 var(--sans); text-decoration: none; font-variant-numeric: tabular-nums;
   }
+  .faixa:not(.baixa) > * { container-type: inline-size; }
+  @container (max-width: 28px) { .faixa span { display: none; } }
   .faixa > :is(a, button) { cursor: pointer; }
   .faixa.baixa { height: 14px; margin-top: 0; }
   .faixa.baixa > * { padding: 0; border-radius: 3px; }
+
+  /* o número fica no começo de cada pedaço: mesma largura e mesmo respiro da barra */
+  .numeros-da-faixa { display: flex; gap: 2px; margin-top: 2px; }
+  .numeros-da-faixa > * { flex: var(--n) 1 0; min-width: 6px; padding-right: calc(2 * var(--e2)); font-size: var(--t-mini); line-height: 1.4; color: var(--tinta-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .faixa-numerada .faixa { margin-top: 0; }
 
   .classes { display: grid; grid-template-columns: repeat(auto-fit, minmax(212px, 1fr)); gap: var(--e6) var(--e5); margin-top: var(--e5); }
   .classe { display: grid; align-content: start; gap: var(--e3); }
@@ -368,7 +379,7 @@
   }
   .termo > * { position: relative; }
   .termo .forma { overflow-wrap: anywhere; }
-  .termo small { margin-left: var(--e2); font-size: var(--t-mini); color: var(--tinta-2); }
+  .termo .ressalva { margin-left: 3px; font-weight: 650; }
   div.termo { cursor: default; }
   .bloco-de-termos > .botao { margin: var(--e1) 0 0 calc(-1 * var(--e2) + 6px); }
   .termo .valor { width: 40px; text-align: right; font-size: var(--t-mini); color: var(--tinta-2); font-variant-numeric: tabular-nums; }
@@ -537,6 +548,11 @@
   .resultado > * + * { margin-top: var(--e5); }
   .resultado > :is(.secao, .como-ler, .figuras) { margin-top: var(--e6); }
   .resultado > .recados + * { margin-top: 0; }
+  /* os números numa grade: o que passa para a segunda linha cai embaixo de outro */
+  .resultado .numeros { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: var(--e4) var(--e5); max-width: 800px; }
+  .resultado .numeros > div { align-content: start; }
+  .nomes-no-relatorio { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e1) var(--e3); }
+  .nomes-no-relatorio:empty { display: none; }
   .interpretacao { display: grid; gap: var(--e2); max-width: 75ch; }
   .interpretacao .cautela strong { font-weight: 600; }
   .origem-do-texto { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e1) var(--e4); }
@@ -565,7 +581,6 @@
   /* cabe "1.096,0", que o qui-quadrado alcança num corpus grande */
   .termo .valor { width: 52px; }
   .termo::before { width: calc((100% - 56px) * var(--v)); }
-  .classe .termo small { color: inherit; }
   .leitura textarea { min-height: 168px; }
   .leitura .descricao { margin-top: var(--e4); }
   .nomes-antigos { display: grid; gap: var(--e2); margin-top: var(--e2); }
