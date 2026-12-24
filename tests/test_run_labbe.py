@@ -773,6 +773,42 @@ def test_main_aceita_variavel_que_comeca_com_n(
     assert (prepared / "labbe" / "labbe_distance.csv").is_file()
 
 
+def test_main_sem_by_deixa_as_variaveis_n_por_ultimo(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-09 A escolha automática segue em hospital, com n_sessao antes dele."""
+    # Arrange
+    meta = ("uce_id;uci_id;n_sessao;hospital;n_tokens;n_active\n"
+            "1;1;1;A;9;1\n2;2;2;B;9;1\n3;3;2;B;9;1\n")
+    prepared = _write_prepared(tmp_path / "prepared", meta)
+
+    # Act
+    _run_main(monkeypatch, prepared)
+
+    # Assert
+    assert "detectada automaticamente: 'hospital'" in capsys.readouterr().out
+
+
+def test_main_sem_by_usa_a_variavel_n_quando_so_ha_ela(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-09 Sem outra variável, a que começa com n_ serve."""
+    # Arrange
+    meta = ("uce_id;uci_id;n_sessao;n_tokens;n_active\n"
+            "1;1;1;9;1\n2;2;2;9;1\n3;3;2;9;1\n")
+    prepared = _write_prepared(tmp_path / "prepared", meta)
+
+    # Act
+    _run_main(monkeypatch, prepared)
+
+    # Assert
+    assert "detectada automaticamente: 'n_sessao'" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("contagem", ["n_tokens", "n_active"])
 def test_main_recusa_as_contagens_da_preparacao_como_grupo(
     monkeypatch: pytest.MonkeyPatch,

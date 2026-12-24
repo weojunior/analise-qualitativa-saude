@@ -82,6 +82,11 @@ NOME_META = "uce_meta.csv"
 #: nome exato, e não o prefixo n_, porque n_sessao é variável do pesquisador.
 COLUNAS_NAO_VARIAVEIS = {"uce_id", "uci_id", "n_tokens", "n_active"}
 
+#: Sem o --by, vale a variável com este nome, se existir. As que começam com o
+#: prefixo só são escolhidas quando não há outra.
+VARIAVEL_PADRAO = "grupo"
+PREFIXO_POR_ULTIMO = "n_"
+
 #: O texto mais curto precisa passar de 1.000 palavras ("la taille du plus
 #: court doit dépasser 1 000 mots", Labbé e Labbé 2003, parágrafo 24,
 #: https://doi.org/10.4000/corpus.31). Por isso 1.000 exatos já geram aviso.
@@ -286,6 +291,23 @@ def _variaveis_disponiveis(prepared: Path) -> list[str]:
             if c not in COLUNAS_NAO_VARIAVEIS]
 
 
+def _escolher_variavel(disponiveis: list[str]) -> str | None:
+    """Escolhe a variável de grupo quando o ``--by`` não vem.
+
+    Args:
+        disponiveis: variáveis do metadata, na ordem do arquivo.
+
+    Returns:
+        ``grupo``, se existe. Senão, a primeira que não começa com ``n_`` e,
+        na falta dela, a primeira. None sem variável.
+    """
+    if VARIAVEL_PADRAO in disponiveis:
+        return VARIAVEL_PADRAO
+    # as n_ antes eram ignoradas; por último, não mudam a escolha já feita
+    ordem = sorted(disponiveis, key=lambda c: c.startswith(PREFIXO_POR_ULTIMO))
+    return ordem[0] if ordem else None
+
+
 def _avisar_sem_valor(prepared: Path, by: str, avisos: list[str]) -> None:
     """Avisa quantas UCEs ficam fora por não ter valor na variável.
 
@@ -426,14 +448,14 @@ def _calcular(
     if pedida:
         by = pedida if pedida in disponiveis else None
     else:
-        by = "grupo" if "grupo" in disponiveis else (disponiveis[0] if disponiveis else None)
+        by = _escolher_variavel(disponiveis)
     if by is None:
         alvo = f"'{pedida}'" if pedida else "de grupo"
         disp = ", ".join(disponiveis) or "nenhuma"
         print(f"[pulado] distância de Labbé: variável {alvo} não encontrada no "
               f"metadata (disponíveis: {disp}). Informe --by NOME.")
         return 0, registro
-    if not pedida and by != "grupo":
+    if not pedida and by != VARIAVEL_PADRAO:
         print(f"Variável de grupo detectada automaticamente: '{by}'")
 
     matriz, motivo = escolher_matriz(prepared)
