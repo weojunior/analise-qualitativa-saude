@@ -57,6 +57,8 @@ DEPENDENCIAS_DA_ETAPA: dict[str, tuple[str, ...]] = {"afc_spec": ("chd",)}
 #: painel omitido sai como null.
 PAINEL_DO_EXPLORADOR = {"simi": "similitude", "chd": "chd", "lda": "lda"}
 NOME_HTML_DO_EXPLORADOR = "explorador.html"
+#: Único arquivo da raiz da pasta que não é da preparação nem da rodada.
+NOME_RELATORIO = "report.html"
 PAINEL_OMITIDO = '"{painel}":null'
 #: Resultado dos embeddings e a chave preenchida quando a CHD foi usada.
 NOME_RESULTADO_DOS_EMBEDDINGS = "topicos_embeddings.json"
@@ -258,32 +260,38 @@ def data_do_manifesto(manifesto: dict[str, Any] | None) -> datetime | None:
 
 
 def e_de_preparacao_anterior(caminho: str | Path, pasta: str | Path) -> bool:
-    """Diz se um arquivo é de uma variável que não está na preparação atual.
+    """Diz se um arquivo que está na pasta é de outra preparação.
 
     Serve para o arquivo que sobra na pasta de uma etapa atual, como o gráfico
-    de uma variável que saiu do estudo. Vale o conteúdo da pasta (o cabeçalho
-    do ``uce_meta.csv``), e não a data do arquivo, que a cópia da pasta muda.
+    de uma variável que saiu do estudo ou o dendrograma do corpus anterior.
+    Basta um dos dois sinais: a variável do arquivo não está no cabeçalho do
+    ``uce_meta.csv``, que vale também na pasta copiada, ou o arquivo é mais
+    antigo que a preparação.
 
     Args:
         caminho: arquivo a conferir.
         pasta: pasta de saída do estudo.
 
     Returns:
-        True se o arquivo é de variável fora do ``uce_meta.csv`` atual. False
-        para o arquivo que não é de variável e quando não dá para saber.
+        True se o arquivo é de outra preparação. False quando não dá para saber
+        e para os arquivos da própria preparação, que ficam na raiz da pasta e
+        são gravados antes do manifesto dela.
     """
-    return e_de_variavel_ausente(caminho, pasta)
+    caminho = Path(caminho)
+    if caminho.parent == Path(pasta) and caminho.name != NOME_RELATORIO:
+        return False
+    return (e_de_variavel_ausente(caminho, pasta)
+            or e_mais_antigo_que_a_preparacao(caminho, pasta))
 
 
 def e_mais_antigo_que_a_preparacao(caminho: str | Path, pasta: str | Path) -> bool:
     """Diz se um arquivo é de antes da preparação atual, pela data dele.
 
-    Serve para a rede de uma palavra da similitude, que não tem manifesto
-    próprio nem nome de variável. O arquivo só é dado como antigo quando é mais
-    velho que o ``manifesto_prepare.json`` no disco e que a data escrita nele.
-    As duas condições evitam o engano na pasta copiada, em que o disco guarda a
-    hora da cópia, e na extraída de um zip em outro fuso, em que todos os
-    arquivos mudam de hora juntos.
+    O arquivo só é dado como antigo quando é mais velho que o
+    ``manifesto_prepare.json`` no disco e que a data escrita nele. As duas
+    condições evitam o engano na pasta copiada, em que o disco guarda a hora da
+    cópia, e na extraída de um zip em outro fuso, em que todos os arquivos mudam
+    de hora juntos.
 
     Args:
         caminho: arquivo a conferir.

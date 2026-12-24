@@ -382,10 +382,10 @@ def test_e_mais_antigo_que_a_preparacao_without_manifest_or_file_is_false(
     assert not situacao_etapas.e_mais_antigo_que_a_preparacao(outra / "a.png", outra)
 
 
-def test_e_de_preparacao_anterior_goes_by_the_variable_and_not_by_the_date(
+def test_e_de_preparacao_anterior_finds_the_missing_variable_in_a_copied_folder(
     pasta: Path,
 ) -> None:
-    """Na pasta copiada, a data do arquivo é a da cópia."""
+    """R1-02 Na pasta copiada, a data do arquivo é a da cópia."""
     # Arrange
     (pasta / "uce_meta.csv").write_text(
         "uce_id;uci_id;turno;n_tokens;n_active\n", encoding="utf-8")
@@ -394,8 +394,31 @@ def test_e_de_preparacao_anterior_goes_by_the_variable_and_not_by_the_date(
     atual = pasta / "emotions" / "emotions_by_turno.png"
     for caminho in (sobra, atual):
         caminho.write_bytes(b"x")
-    _datar(atual, 0.0)
 
     # Act and assert
     assert situacao_etapas.e_de_preparacao_anterior(sobra, pasta)
     assert not situacao_etapas.e_de_preparacao_anterior(atual, pasta)
+
+
+@pytest.mark.parametrize(("relativo", "esperado"), [
+    ("emotions/emotions_by_turno.png", True),    # a variável continua no estudo
+    ("chd/dendrogram.png", True),                # arquivo que não é de variável
+    ("report.html", True),
+    ("dtm.csv", False),    # a preparação grava os arquivos antes do manifesto
+    ("uce_meta.csv", False),
+])
+def test_e_de_preparacao_anterior_with_a_file_older_than_the_preparation(
+    pasta: Path, relativo: str, esperado: bool,
+) -> None:
+    """R2-01 A data só acrescenta exclusão, e não vale para a preparação."""
+    # Arrange
+    (pasta / "uce_meta.csv").write_text(
+        "uce_id;uci_id;turno;n_tokens;n_active\n", encoding="utf-8")
+    arquivo = pasta / relativo
+    arquivo.parent.mkdir(exist_ok=True)
+    if not arquivo.exists():
+        arquivo.write_bytes(b"x")
+    _datar(arquivo, 0.0)
+
+    # Act and assert
+    assert situacao_etapas.e_de_preparacao_anterior(arquivo, pasta) is esperado

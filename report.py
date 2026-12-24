@@ -807,9 +807,6 @@ def _paragrafo_fora(situacao: SituacaoEtapa) -> str:
 def _sobras(out_dir: Path, pasta: Path) -> frozenset[Path]:
     """Arquivos de outra preparação na pasta de uma etapa atual.
 
-    São os de variável que não está no ``uce_meta.csv`` e, na similitude, os
-    das redes de uma palavra mais antigas que a preparação.
-
     Args:
         out_dir: pasta de saída do estudo.
         pasta: pasta da etapa.
@@ -821,10 +818,8 @@ def _sobras(out_dir: Path, pasta: Path) -> frozenset[Path]:
         return frozenset()
     return frozenset(
         caminho for caminho in pasta.iterdir()
-        if caminho.is_file() and (
-            situacao_etapas.e_mais_antigo_que_a_preparacao(caminho, out_dir)
-            if caminho.name.startswith(PREFIXO_ARQUIVO)
-            else situacao_etapas.e_de_preparacao_anterior(caminho, out_dir)))
+        if caminho.is_file() and not caminho.name.startswith(".")
+        and situacao_etapas.e_de_preparacao_anterior(caminho, out_dir))
 
 
 def _especificidades_por_variavel(
@@ -1058,6 +1053,8 @@ def build_report(out_dir: Path) -> Path:
     cmp = None if fora("chd") else _read_json(chd / "comparison.json")
     if cmp:
         parts.append(f"<h2>{TITULO_CHD}</h2>")
+        sobras = _sobras(out_dir, chd)
+        parts.append(_nota_das_sobras(chd, sobras))
         py = cmp.get("python", {})
         if cmp.get("selecao"):
             line = _selection_line(cmp["selecao"], py.get("n_classes", "?"))
@@ -1079,10 +1076,12 @@ def build_report(out_dir: Path) -> Path:
             parts.append(f"<p class='warn'>Aviso: {_texto(w)}</p>")
         parts.append(avisos("chd", vistos={str(w) for w in cmp.get("warnings", [])}))
         dendrogram = chd / "dendrogram.png"
-        if dendrogram.exists():
+        if dendrogram.exists() and dendrogram not in sobras:
             parts.append("<h3>Dendrograma da CHD</h3>")
             parts.append(_img(dendrogram, "árvore de divisões"))
-        parts.append(_class_labels(chd / "rotulos_classes.csv"))
+        labels = chd / "rotulos_classes.csv"
+        if labels not in sobras:
+            parts.append(_class_labels(labels))
         parts.append("<h3>Palavras características</h3>")
         parts.append(_table(chd / "characteristic_terms.csv",
                             maxrows=TERMOS_POR_CLASSE,
@@ -1214,17 +1213,20 @@ def build_report(out_dir: Path) -> Path:
     heatmap = labbe / "labbe_heatmap.png"
     if not fora("labbe") and heatmap.exists():
         parts.append(f"<h2>{TITULO_LABBE}</h2>")
+        sobras = _sobras(out_dir, labbe)
+        parts.append(_nota_das_sobras(labbe, sobras))
         parts.append(avisos("labbe"))
         variavel, de_outra_rodada = _conferir_labbe(out_dir)
-        if de_outra_rodada:
+        if de_outra_rodada or heatmap in sobras:
             parts.append(f"<p class='warn'>{LABBE_SKIPPED_MSG}</p>")
         else:
             if variavel is not None:
                 variable_line = LABBE_VARIABLE_MSG.format(variavel=variavel)
                 parts.append(f"<p class='muted'>{_texto(variable_line)}</p>")
             parts.append(_img(heatmap, "distância de Labbé"))
-            parts.append(_img(labbe / "labbe_clusters.png",
-                              "agrupamento dos grupos"))
+            clusters = labbe / "labbe_clusters.png"
+            if clusters not in sobras:
+                parts.append(_img(clusters, "agrupamento dos grupos"))
 
     # --- emoções ---
     emo = out_dir / "emotions"

@@ -201,6 +201,80 @@ def test_report_in_a_copied_folder_leaves_out_the_variables_of_the_old_study(
     assert "1 arquivo de antes da preparação atual ficou de fora (emotions/)" in html
 
 
+def test_report_leaves_out_the_old_file_of_a_variable_still_in_the_study(
+    pasta: Path,
+) -> None:
+    """R2-01 AFC e emoções refeitas só com --variables papel.
+
+    O hospital A virou hospital Z no metadata.csv, e o arquivo antigo dele
+    ainda está na pasta.
+    """
+    # Arrange
+    _gravar(pasta, "uce_meta.csv", META.format("hospital;papel")
+            + "u1;d1;hospital Z;mãe;1;1\n")
+    _gravar_afc_da_variavel(pasta, "papel", "papel")
+    antigos = [
+        _gravar(pasta, "afc_spec/specificities_hospital.csv",
+                "form;part;score\ndor;hospital A;2.5\n"),
+        _gravar(pasta, "emotions/emotions_by_hospital.png", b"antigo")]
+    _gravar(pasta, "emotions/emotions_by_papel.png", b"novo")
+    for antigo in antigos:
+        os.utime(antigo, (0, 0))
+    for etapa in ("chd", "afc_spec", "emotions"):
+        _manifesto(pasta, etapa)
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert "Especificidades: papel" in html
+    assert "hospital" not in html
+    assert html.count("<img") == 1
+    assert "1 arquivo de antes da preparação atual ficou de fora (afc_spec/)" in html
+    assert "1 arquivo de antes da preparação atual ficou de fora (emotions/)" in html
+
+
+def test_report_leaves_out_the_dendrogram_of_the_previous_corpus(
+    pasta: Path,
+) -> None:
+    """R2-01 Com --n-classes 1, a CHD não grava dendrograma."""
+    # Arrange
+    _gravar_chd(pasta)
+    _manifesto(pasta, "chd")
+    for nome in ("dendrogram.png", "rotulos_classes.csv"):
+        os.utime(_gravar(pasta, f"chd/{nome}", "classe;rotulo\n1;antigo\n"), (0, 0))
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert "Palavras características" in html
+    assert "Dendrograma" not in html and "antigo" not in html
+    assert "2 arquivos de antes da preparação atual ficaram de fora (chd/)" in html
+
+
+@pytest.mark.parametrize(("antigas", "figuras"), [
+    (("labbe_clusters.png",), 1),
+    (("labbe_heatmap.png", "labbe_clusters.png"), 0),
+])
+def test_report_leaves_out_the_labbe_figures_older_than_the_preparation(
+    pasta: Path, antigas: tuple[str, ...], figuras: int,
+) -> None:
+    """Os grupos podem ter o mesmo nome nos dois estudos."""
+    # Arrange
+    _gravar_labbe(pasta)
+    _manifesto(pasta, "labbe", by="papel")
+    for nome in antigas:
+        os.utime(pasta / "labbe" / nome, (0, 0))
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert html.count("<img") == figuras
+    assert ("foi pulada" in html) is (figuras == 0)
+
+
 def test_report_reads_the_file_names_that_the_afc_registered(pasta: Path) -> None:
     """G1 Cada variável com a sua tabela, e o título com o nome dela."""
     # Arrange
@@ -231,7 +305,7 @@ def test_report_reads_the_file_names_that_the_afc_registered(pasta: Path) -> Non
 def test_report_leaves_out_the_word_network_older_than_the_preparation(
     pasta: Path,
 ) -> None:
-    """A rede da palavra não tem manifesto nem variável: segue pela data."""
+    """A rede da palavra não tem manifesto nem variável: vale a data."""
     # Arrange
     _gravar(pasta, "simi/simi_nodes.csv", "forma;frequencia;comunidade\ndor;1;0\n")
     _manifesto(pasta, "simi")

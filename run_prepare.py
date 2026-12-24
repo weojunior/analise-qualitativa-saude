@@ -102,7 +102,7 @@ OPCOES_DE_LISTA = ("stopwords", "synonyms", "expressions")
 #: Arquivos da preparação que as etapas seguintes leem.
 ARQUIVOS_DA_MATRIZ = (NOME_DTM, NOME_DTM_CONTAGENS, "uce_meta.csv", "uce_texts.csv")
 #: Relatório que o report.py grava na raiz da saída.
-NOME_RELATORIO = "report.html"
+NOME_RELATORIO = situacao_etapas.NOME_RELATORIO
 MSG_ETAPAS_ANTIGAS = (
     "a pasta de saída tem análises de outra preparação, ou que não dá para "
     "conferir: {etapas}. Elas não valem para a matriz de agora. Rode essas etapas "
