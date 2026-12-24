@@ -78,3 +78,63 @@ def test_html_aponta_para_arquivos_que_existem() -> None:
     citados = re.findall(r'(?:src|href)="/estatico/([^"]+)"', html)
     assert citados
     assert all((ESTATICO / c).is_file() for c in citados)
+
+
+# telas de resultado
+IMPORTACAO_NOMEADA = re.compile(
+    r"""^import\s*\{([^}]+)\}\s*from\s*["']([^"']+)["']""", re.MULTILINE)
+EXPORTACAO = re.compile(
+    r"^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+(\w+)", re.MULTILINE)
+SAIDA_NO_CONSOLE = re.compile(r"\bconsole\.\w+\(")
+VARIAVEL_DE_CLASSE = re.compile(r"--(c\d+):")
+CORES_DE_CLASSE = 10
+
+
+def _nomes_importados(texto: str) -> list[tuple[str, str, str]]:
+    """Cada nome importado, como ``(nome no módulo de origem, nome local, origem)``."""
+    achados = []
+    for nomes, origem in IMPORTACAO_NOMEADA.findall(texto):
+        for nome in filter(None, (n.strip() for n in nomes.split(","))):
+            fonte, _, local = nome.partition(" as ")
+            achados.append((fonte.strip(), (local or fonte).strip(), origem))
+    return achados
+
+
+@pytest.mark.parametrize("modulo", MODULOS, ids=_nome)
+def test_nome_importado_e_exportado_pela_origem(modulo: Path) -> None:
+    texto = modulo.read_text(encoding="utf-8")
+    faltam = [
+        (nome, origem) for nome, _, origem in _nomes_importados(texto)
+        if nome not in EXPORTACAO.findall(
+            (modulo.parent / origem).resolve().read_text(encoding="utf-8"))]
+    assert not faltam
+
+
+@pytest.mark.parametrize("modulo", MODULOS, ids=_nome)
+def test_nome_importado_e_usado(modulo: Path) -> None:
+    texto = modulo.read_text(encoding="utf-8")
+    corpo = IMPORTACAO_NOMEADA.sub("", texto)
+    sobram = [local for _, local, _ in _nomes_importados(texto)
+              if not re.search(rf"\b{re.escape(local)}\b", corpo)]
+    assert not sobram
+
+
+def test_so_o_erro_de_programa_vai_para_o_console() -> None:
+    achados = {_nome(m): SAIDA_NO_CONSOLE.findall(m.read_text(encoding="utf-8"))
+               for m in MODULOS}
+    assert {n: a for n, a in achados.items() if a} == {"js/app.js": ["console.error("]}
+
+
+def test_cor_de_classe_existe_no_claro_e_no_escuro() -> None:
+    css = (ESTATICO / "estilo.css").read_text(encoding="utf-8")
+    vezes = [VARIAVEL_DE_CLASSE.findall(css).count(f"c{n}")
+             for n in range(CORES_DE_CLASSE + 1)]
+    assert vezes == [2] * (CORES_DE_CLASSE + 1)
+
+
+def test_impressao_esconde_lateral_e_botoes() -> None:
+    css = (ESTATICO / "estilo.css").read_text(encoding="utf-8")
+    escondidos = re.search(
+        r"@media print \{.*?\n\s*(\.lateral[^{]*)\{ display: none; \}", css, re.DOTALL)
+    assert escondidos
+    assert ".molde .botao" in escondidos.group(1)
