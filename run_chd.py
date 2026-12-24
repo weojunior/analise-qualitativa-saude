@@ -68,8 +68,8 @@ from labiialex_pipeline.rotulos import (  # noqa: E402
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.saida_etapa import (  # noqa: E402
-    apagar_saidas_anteriores, aviso_de_apagados, ler_tabela_do_r, motivo_sem_r,
-    texto_json,
+    apagar_saidas_anteriores, avisar, aviso_de_apagados, ler_tabela_do_r,
+    motivo_sem_r, texto_json,
 )
 
 #: Rscripts do IRaMuTeQ (CHD.R e anacor.R). Não redistribuídos; defina o caminho
@@ -399,30 +399,32 @@ def main() -> int:
         parser.error("--mincl precisa ser 0 (automático) ou positivo")
 
     try:
-        codigo = _executar(args)
+        codigo, avisos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "chd", args, Path(args.prepared),
-            le_dicionario=False,
+            le_dicionario=False, avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Roda a CHD sobre a pasta preparada.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos dela, sem o marcador. O manifesto
+        só é gravado com código 0.
     """
     iramuteq = args.selecao == SELECTION_IRAMUTEQ
+    avisos: list[str] = []
 
     prepared = Path(args.prepared)
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
@@ -437,7 +439,7 @@ def _executar(args: argparse.Namespace) -> int:
     meta = pd.read_csv(meta_path, sep=";", dtype=str, encoding="utf-8")
     n_uce_total = len(meta)
     if aviso := aviso_de_apagados(out_dir, apagar_saidas_anteriores(out_dir, SAIDAS)):
-        print(aviso)
+        avisar(avisos, aviso)
     out_dir.mkdir(parents=True, exist_ok=True)
     relocation = ", sem realocação" if args.no_relocate else ""
 
@@ -453,7 +455,7 @@ def _executar(args: argparse.Namespace) -> int:
             )
         except ChdError as exc:
             print(f"[erro] {exc}")
-            return 1
+            return 1, avisos
         result = selection.result
         summary = selection_summary(n_uce_total, result.assignments,
                                     selection.phase1.assignments)
@@ -485,6 +487,9 @@ def _executar(args: argparse.Namespace) -> int:
         if r_mincl is not None:
             r_args.append(r_mincl)
         r_map = run_r_reference(*r_args)
+        if r_map is None:
+            # o motivo e o caminho do log já saíram no console
+            avisos.append(R_FAILED_WARNING)
 
     # ----- tabela de classes (join com metadados) -----
     py_map = {uid: int(c) for uid, c in zip(result.uce_ids, result.assignments)}
@@ -521,8 +526,9 @@ def _executar(args: argparse.Namespace) -> int:
         result.characteristic_terms, result.n_classes, meta["classe_py"], out_dir)
     for rotulo in rotulos:
         if not rotulo.rotulo:
-            print(f"\n>>> AVISO: classe {rotulo.classe} sem forma positiva que "
-                  "entre no rótulo; o rótulo ficou vazio.")
+            print()
+            avisar(avisos, f"classe {rotulo.classe} sem forma positiva que entre no "
+                           "rótulo; o rótulo ficou vazio.")
 
     # ----- segmentos típicos por classe (trechos reais para interpretar) -----
     texts_path = prepared / "uce_texts.csv"
@@ -635,7 +641,7 @@ def _executar(args: argparse.Namespace) -> int:
     for class_id in sorted(result.characteristic_terms):
         top = [t.form for t in result.characteristic_terms[class_id] if t.sign == "+"][:8]
         print(f"  Classe {class_id} (n={result.class_sizes[class_id]}): {', '.join(top)}")
-    return 0
+    return 0, avisos
 
 
 if __name__ == "__main__":

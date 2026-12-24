@@ -73,7 +73,7 @@ from labiialex_pipeline.pasta_preparada import (  # noqa: E402
 )
 from labiialex_pipeline.preprocess import ler_pares_de_config  # noqa: E402
 from labiialex_pipeline.reinert import run_chd  # noqa: E402
-from labiialex_pipeline.saida_etapa import texto_json  # noqa: E402
+from labiialex_pipeline.saida_etapa import avisar, texto_json  # noqa: E402
 from labiialex_pipeline.variaveis import uces_com_valor  # noqa: E402
 
 #: Variável do ``uce_meta.csv`` que define o grupo, quando ``--variavel`` não vem.
@@ -464,9 +464,11 @@ def saturation_point(rows: list[dict]) -> int | None:
 
 def _avisar_sementes_ausentes(
     categorias: dict[str, list[str]], matrix: np.ndarray, forms: np.ndarray,
-    groups: np.ndarray, grupos: list[str], min_freq: int,
+    groups: np.ndarray, grupos: list[str], min_freq: int, avisos: list[str],
 ) -> None:
     """Imprime uma linha ``>>> AVISO`` com as sementes que a cobertura não vê.
+
+    O manifesto recebe só a contagem, porque a semente pode ser palavra do corpus.
 
     Args:
         categorias: sementes de cada categoria.
@@ -475,6 +477,7 @@ def _avisar_sementes_ausentes(
         groups: grupo de cada UCE.
         grupos: grupos válidos (os do último passo).
         min_freq: frequência mínima do vocabulário de cada passo.
+        avisos: avisos da etapa, que recebem a contagem.
     """
     contagem = matrix[np.isin(groups, grupos)].sum(axis=0)
     retidas = set(forms[contagem >= min_freq].tolist())
@@ -489,19 +492,23 @@ def _avisar_sementes_ausentes(
         print(">>> AVISO: sementes fora do vocabulário do corpus inteiro "
               "(comparadas como escritas com as formas da matriz). "
               f"{' | '.join(partes)}")
+        n = sum(len(s) for por_categoria in (fora, abaixo)
+                for s in por_categoria.values())
+        avisos.append(f"{n} {'semente' if n == 1 else 'sementes'} de --categorias "
+                      "fora do vocabulário do corpus inteiro. A lista saiu no console.")
 
 
 def _avisos_da_chd(rows: list[dict]) -> list[str]:
-    """Linhas de aviso, uma por passo em que a CHD falhou.
+    """Avisos, um por passo em que a CHD falhou, sem o rótulo dos grupos.
 
     Args:
         rows: métricas por passo, com a coluna ``chd_erro``.
 
     Returns:
-        As linhas, com o marcador ``>>> AVISO``, na ordem dos passos.
+        As frases, sem o marcador, na ordem dos passos.
     """
     return [
-        f">>> AVISO: a CHD falhou no passo {r['k']} ({r['grupos']}): "
+        f"a CHD falhou no passo {r['k']}: "
         f"{r['chd_erro']}. O passo quebra a sustentação do critério."
         for r in rows if _chd_falhou(r)
     ]
@@ -618,14 +625,14 @@ def main() -> int:
     args = p.parse_args()
 
     try:
-        codigo = _executar(args)
+        codigo, avisos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "saturation", args, Path(args.prepared),
-            le_dicionario=False,
+            le_dicionario=False, avisos_da_etapa=avisos,
             arquivos={"categorias": args.categorias or None},
         )
         for linha in linhas:
@@ -633,14 +640,15 @@ def main() -> int:
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Mede a saturação lexical incremental.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos dela, sem o marcador. O manifesto
+        só é gravado com código 0.
 
     Raises:
         ConfigError: se a variável do grupo não tem nenhum rótulo válido, se
@@ -648,6 +656,7 @@ def _executar(args: argparse.Namespace) -> int:
             grupos ou se o arquivo de ``--categorias`` é inválido.
         PastaPreparadaError: se o ``--prepared`` não é uma pasta preparada.
     """
+    avisos: list[str] = []
     prepared = Path(args.prepared)
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
     categorias = load_categorias(args.categorias) if args.categorias else None
@@ -655,8 +664,9 @@ def _executar(args: argparse.Namespace) -> int:
     out.mkdir(parents=True, exist_ok=True)
     matrix, forms, uce_ids, groups, gcol = load(prepared, args.variavel)
     if gcol != args.variavel:
-        print(f">>> AVISO: a variável '{args.variavel}' não está no uce_meta.csv; "
-              f"o grupo passa a ser o {COLUNA_UCI}, e cada documento vira um grupo.")
+        avisar(avisos,
+               f"a variável '{args.variavel}' não está no uce_meta.csv; o grupo passa "
+               f"a ser o {COLUNA_UCI}, e cada documento vira um grupo.")
     # ignora as UCEs sem valor na variável e as de fora do uce_meta.csv
     por_rotulo = Counter(groups.tolist())
     validos = {g for g in por_rotulo if g not in ROTULOS_INVALIDOS}
@@ -673,12 +683,12 @@ def _executar(args: argparse.Namespace) -> int:
           f"{f' ({n_sem_grupo} sem grupo, ignoradas)' if n_sem_grupo else ''}"
           f", {matrix.shape[1]} formas")
     if n_sem_valor:
-        print(f">>> AVISO: {n_sem_valor} de {matrix.shape[0]} UCEs sem valor em "
-              f"{gcol} ficam fora da curva de saturação.")
+        avisar(avisos, f"{n_sem_valor} de {matrix.shape[0]} UCEs sem valor em {gcol} "
+                       "ficam fora da curva de saturação.")
 
     if categorias:
         _avisar_sementes_ausentes(categorias, matrix, forms, groups, uniq,
-                                  args.min_freq)
+                                  args.min_freq, avisos)
 
     if args.thematic_k is not None and args.thematic_k > len(uniq):
         raise ConfigError(
@@ -692,8 +702,8 @@ def _executar(args: argparse.Namespace) -> int:
     bd = saturation_breakdown(chrono)
     pd.DataFrame(chrono).to_csv(out / "saturation_chronological.csv", sep=";", index=False, encoding="utf-8")
     plot(chrono, bd, args.thematic_k, out / "saturation_curve.png")
-    for linha in _avisos_da_chd(chrono):
-        print(linha)
+    for aviso in _avisos_da_chd(chrono):
+        avisar(avisos, aviso)
 
     print("\nOrdem dos grupos "
           "(k | grupos | vocab | new_ratio | CHD_ARI | char_Jaccard):")
@@ -728,9 +738,10 @@ def _executar(args: argparse.Namespace) -> int:
         if sp is not None:
             sat_points.append(sp)
     if falhas_aleatorias:
-        print(f">>> AVISO: a CHD falhou em {falhas_aleatorias} passo(s) das "
-              f"{args.runs} ordens aleatórias; cada passo com falha quebra a "
-              "sustentação do critério estrutural naquela ordem.")
+        avisar(avisos,
+               f"a CHD falhou em {falhas_aleatorias} passo(s) das {args.runs} ordens "
+               "aleatórias; cada passo com falha quebra a sustentação do critério "
+               "estrutural naquela ordem.")
     rand_summary = {}
     if sat_points:
         arr = np.array(sat_points)
@@ -762,7 +773,7 @@ def _executar(args: argparse.Namespace) -> int:
     (out / "saturation_summary.json").write_text(
         texto_json(summary), encoding="utf-8")
     print(f"\nResultados em {out}/")
-    return 0
+    return 0, avisos
 
 
 if __name__ == "__main__":

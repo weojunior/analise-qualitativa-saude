@@ -12,6 +12,7 @@ import pytest
 from labiialex_pipeline.errors import SaidaError
 from labiialex_pipeline.saida_etapa import (
     apagar_saidas_anteriores,
+    avisar,
     aviso_de_apagados,
     ler_tabela_do_r,
     texto_json,
@@ -70,7 +71,21 @@ def test_aviso_de_apagados_counts_the_files(
         assert aviso is None
     else:
         assert aviso is not None
-        assert aviso.startswith(">>> AVISO: ") and trecho in aviso
+        assert aviso.startswith(trecho)
+
+
+def test_avisar_prints_the_marker_and_keeps_the_sentence(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    avisos: list[str] = []
+
+    # Act
+    avisar(avisos, "algo ficou de fora.")
+
+    # Assert
+    assert avisos == ["algo ficou de fora."]
+    assert capsys.readouterr().out == ">>> AVISO: algo ficou de fora.\n"
 
 
 def test_texto_json_writes_null_where_the_number_is_missing() -> None:

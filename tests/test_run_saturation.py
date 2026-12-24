@@ -1493,3 +1493,39 @@ def test_main_figure_has_integer_steps_and_the_legend_outside(
     assert all(float(t).is_integer() for t in ax.get_xticks())
     assert not any(t.get_parse_math() for t in ax.get_legend().get_texts())
     assert ax.get_legend().get_window_extent().y1 < ax.get_window_extent().y0
+
+
+def test_main_records_its_warnings_in_the_manifest_without_labels(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06 Os avisos vão ao manifesto, sem nome de grupo e sem semente."""
+    # Arrange: uma UCE sem valor, uma semente de fora e a CHD que falha no passo 5
+    prepared = _write_prepared(tmp_path / "prep", [f"g{i:02d}" for i in range(1, 8)])
+    meta = pd.read_csv(prepared / "uce_meta.csv", sep=";", dtype=str)
+    meta.loc[len(meta) - 1, "grupo"] = ""
+    meta.to_csv(prepared / "uce_meta.csv", sep=";", index=False)
+    path = _write_categories(tmp_path, ["tema;fantasma"])
+    monkeypatch.setattr(run_saturation, "run_chd", _chd_que_falha_com(20))
+    options: dict = {}
+
+    def registrar(*args: object, **kwargs: object) -> tuple[int, list[str]]:
+        options.update(kwargs)
+        return 0, []
+
+    monkeypatch.setattr(run_saturation.manifesto, "registrar_etapa_cli", registrar)
+
+    # Act
+    code = _saturar(rodar, prepared, "--categorias", str(path))
+
+    # Assert
+    warnings = options["avisos_da_etapa"]
+    printed = [line for line in capsys.readouterr().out.splitlines()
+               if line.startswith(">>> AVISO: ")]
+    assert code == 0
+    assert len(warnings) == len(printed) == 4
+    for part, warning in zip(("UCEs sem valor em grupo", "1 semente", "no passo 5",
+                              "ordens aleatórias"), warnings):
+        assert part in warning
+    assert not any("g0" in w or "fantasma" in w for w in warnings)
+    assert not any("g0" in line for line in printed)

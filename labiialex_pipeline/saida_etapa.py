@@ -27,10 +27,22 @@ from .saida_r import r_gravou_dados
 
 MSG_NAO_APAGOU = "não deu para apagar {caminho}, de uma rodada anterior: {erro}"
 #: Aviso do console depois de apagar as saídas da rodada anterior.
-AVISO_APAGADOS_UM = (">>> AVISO: 1 arquivo de uma rodada anterior foi apagado de "
+AVISO_APAGADOS_UM = ("1 arquivo de uma rodada anterior foi apagado de "
                      "{pasta}/ antes desta rodada.")
-AVISO_APAGADOS = (">>> AVISO: {n} arquivos de uma rodada anterior foram apagados de "
+AVISO_APAGADOS = ("{n} arquivos de uma rodada anterior foram apagados de "
                   "{pasta}/ antes desta rodada.")
+
+
+def avisar(avisos: list[str], aviso: str) -> None:
+    """Escreve o aviso no console e o guarda para o manifesto da etapa.
+
+    Args:
+        avisos: avisos da etapa, que recebe mais um.
+        aviso: frase sem o marcador, sem valor de variável e sem texto do corpus.
+    """
+    # o marcador >>> faz o run_all repassar o aviso ao console
+    print(f">>> AVISO: {aviso}")
+    avisos.append(aviso)
 
 
 def apagar_saidas_anteriores(pasta: Path, nomes: Iterable[str]) -> list[str]:
@@ -63,14 +75,14 @@ def apagar_saidas_anteriores(pasta: Path, nomes: Iterable[str]) -> list[str]:
 
 
 def aviso_de_apagados(pasta: Path, apagados: list[str]) -> str | None:
-    """Monta a linha de aviso do console, ou None quando nada foi apagado.
+    """Monta o aviso dos arquivos apagados, ou None quando nada foi apagado.
 
     Args:
         pasta: pasta de saída da etapa. O aviso traz só o nome dela.
         apagados: resultado do ``apagar_saidas_anteriores``.
 
     Returns:
-        A linha com ``>>> AVISO`` e a contagem, ou None.
+        A frase com a contagem, sem o marcador, ou None.
     """
     if not apagados:
         return None

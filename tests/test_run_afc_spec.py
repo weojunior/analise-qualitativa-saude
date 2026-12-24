@@ -1916,3 +1916,29 @@ def test_star_colors_do_not_change_with_the_number_of_columns() -> None:
     assert all(run_afc_spec._star_colors(n) == full[:n] for n in range(1, 11))
     gray = run_afc_spec.plt.cm.tab10(7)
     assert full[-1] == gray
+
+
+def test_main_records_its_warnings_in_the_manifest(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06 Toda linha >>> AVISO da etapa está no manifesto, sem o marcador."""
+    # Arrange: arquivo antigo, variável com troca de nome e sem valor, sem o R
+    _write_prepared_vars(tmp_path, {"a/b": [""] + VAR_TEMAS[1:], "tema": VAR_TEMAS})
+    _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r_spec_and_ca)
+    capsys.readouterr()
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r)
+
+    # Assert
+    manifest = json.loads((tmp_path / "afc_spec" / "manifesto_afc_spec.json").read_text(
+        encoding="utf-8"))
+    printed = [line.removeprefix(">>> AVISO: ")
+               for line in capsys.readouterr().out.splitlines()
+               if line.startswith(">>> AVISO: ")]
+    assert code == 0
+    assert manifest["avisos"] == printed
+    for part in ("rodada anterior", "saem com o nome a_b", "sem valor em a/b",
+                 "com o R ficou de fora"):
+        assert any(part in warning for warning in printed)
