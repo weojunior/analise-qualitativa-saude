@@ -241,7 +241,7 @@ def _filtrar(text: str) -> readers.FiltroDeTurnos:
 ])
 @pytest.mark.parametrize("gap", ["\n", " "], ids=["sozinho", "com-fala"])
 def test_clear_listed_label_opens_a_dropped_turn(label: str, gap: str) -> None:
-    """RN-46 Tabela, linha 1: falante da lista com rótulo claro."""
+    """RN-47 Tabela, linha 1: falante da lista com rótulo claro."""
     # Act
     filtro = _filtrar(f"Foi bom.\n{label}:{gap}Como foi?\nMãe: Melhorou.")
 
@@ -255,7 +255,7 @@ def test_clear_listed_label_opens_a_dropped_turn(label: str, gap: str) -> None:
     "COORDENADORA DO SETOR FALOU:", "Moderador da:",
 ])
 def test_listed_word_in_a_sentence_alone_stays(line: str) -> None:
-    """RN-46 Tabela, linha 2: a frase que termina em dois-pontos fica (G2)."""
+    """RN-47 Tabela, linha 2: a frase que termina em dois-pontos fica (G2)."""
     # Arrange
     text = f"Mãe: Cheguei e a\n{line}\nnão pode entrar.\nEu chorei."
 
@@ -269,7 +269,7 @@ def test_listed_word_in_a_sentence_alone_stays(line: str) -> None:
 
 
 def test_listed_word_in_a_sentence_does_not_close_a_dropped_turn() -> None:
-    """RN-46 Tabela, linha 2: dentro do turno retirado, a linha sai com ele."""
+    """RN-47 Tabela, linha 2: dentro do turno retirado, a linha sai com ele."""
     # Act
     filtro = _filtrar("Moderador:\nE a\ncoordenadora do setor:\nfoi bem?\nMãe:\nFoi.")
 
@@ -279,7 +279,7 @@ def test_listed_word_in_a_sentence_does_not_close_a_dropped_turn() -> None:
 
 
 def test_listed_word_with_speech_and_capital_opens_a_doubtful_turn() -> None:
-    """RN-46 Tabela, linha 3: sai como antes, e entra na contagem de dúvida."""
+    """RN-47 Tabela, linha 3: sai como antes, e entra na contagem de dúvida."""
     # Act
     filtro = _filtrar("Mãe: Oi.\nCoordenadora do setor: Como foi?\nPai: Bem.")
 
@@ -289,7 +289,7 @@ def test_listed_word_with_speech_and_capital_opens_a_doubtful_turn() -> None:
 
 
 def test_listed_word_with_speech_and_lowercase_stays() -> None:
-    """RN-46 Tabela, linha 4: a frase que começa com minúscula fica."""
+    """RN-47 Tabela, linha 4: a frase que começa com minúscula fica."""
     # Act
     filtro = _filtrar("Mãe: Veio a\ncoordenadora do setor e falou: não pode.\nChorei.")
 
@@ -304,7 +304,7 @@ def test_listed_word_with_speech_and_lowercase_stays() -> None:
     "Participante 3 Ana", "Dona Maria 2",
 ])
 def test_clear_label_of_another_speaker_closes_a_dropped_turn(label: str) -> None:
-    """RN-46 Tabela, linha 5: o rótulo claro fecha o turno e sai do texto."""
+    """RN-47 Tabela, linha 5: o rótulo claro fecha o turno e sai do texto."""
     # Act
     filtro = _filtrar(f"Moderador:\nComo foi?\n{label}:\nFoi bom.")
 
@@ -314,7 +314,7 @@ def test_clear_label_of_another_speaker_closes_a_dropped_turn(label: str) -> Non
 
 @pytest.mark.parametrize("gap", ["\n", " "], ids=["sozinho", "com-fala"])
 def test_number_in_the_middle_closes_and_stays_in_the_text(gap: str) -> None:
-    """RN-46 Tabela, linha 6: a frase com número fecha o turno e fica inteira."""
+    """RN-47 Tabela, linha 6: a frase com número fecha o turno e fica inteira."""
     # Arrange
     line = "Ela vomitou 3 vezes depois: manhã."
 
@@ -332,7 +332,7 @@ def test_number_in_the_middle_closes_and_stays_in_the_text(gap: str) -> None:
 def test_short_line_with_colon_closes_a_turn_opened_by_a_lone_label(
     line: str,
 ) -> None:
-    """RN-46 Tabela, linha 7: fecha, fica no texto e é contada (G1)."""
+    """RN-47 Tabela, linha 7: fecha, fica no texto e é contada (G1)."""
     # Act
     filtro = _filtrar(f"Moderador:\nComo foi?\n{line}\nO enjoo atrapalha.")
 
@@ -342,7 +342,7 @@ def test_short_line_with_colon_closes_a_turn_opened_by_a_lone_label(
 
 
 def test_short_line_with_colon_does_not_close_a_turn_with_speech_beside() -> None:
-    """RN-46 Tabela, linha 7: com a fala ao lado, o turno fecha como antes."""
+    """RN-47 Tabela, linha 7: com a fala ao lado, o turno fecha como antes."""
     # Act
     filtro = _filtrar("Moderador: Como foi?\nQueria saber disto:\nO sono.\nMãe: Bem.")
 
@@ -355,7 +355,7 @@ def test_short_line_with_colon_does_not_close_a_turn_with_speech_beside() -> Non
     "Ela vomitou 3 vezes depois do remédio:", "comida:", "Comi assim:",
 ])
 def test_short_line_with_colon_stays_without_any_dropped_turn(line: str) -> None:
-    """RN-46 Tabela, linha 7: sem moderador, nada sai do texto (G3)."""
+    """RN-47 Tabela, linha 7: sem moderador, nada sai do texto (G3)."""
     # Arrange
     text = f"Foi assim.\n{line}\nmanhã, tarde e noite."
 
@@ -372,7 +372,7 @@ def test_short_line_with_colon_stays_without_any_dropped_turn(line: str) -> None
     "[00:02] Pai: Foi bom.", "P1 - Foi bom.",
 ])
 def test_any_other_label_closes_a_turn_opened_by_a_lone_label(line: str) -> None:
-    """RN-46 O turno aberto por rótulo sozinho fecha pelo critério largo."""
+    """RN-47 O turno aberto por rótulo sozinho fecha pelo critério largo."""
     # Act
     filtro = _filtrar(f"Moderador:\nComo foi?\n{line}\nO enjoo atrapalha.")
 

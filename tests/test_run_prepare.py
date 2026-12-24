@@ -1417,7 +1417,7 @@ def test_run_prepare_repete_o_aviso_enquanto_a_etapa_for_velha(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-46 A segunda preparação igual não esconde a CHD da matriz antiga."""
+    """RN-47 A segunda preparação igual não esconde a CHD da matriz antiga."""
     # Arrange
     saida = _rodar(tmp_path, monkeypatch)
     _gravar_analise(saida)
@@ -1439,7 +1439,7 @@ def test_run_prepare_igual_diz_em_linha_comum_que_a_etapa_precisa_rodar(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-46 A matriz igual não gera aviso, só a linha do que rodar de novo."""
+    """RN-47 A matriz igual não gera aviso, só a linha do que rodar de novo."""
     # Arrange
     _gravar_analise(_rodar(tmp_path, monkeypatch))
     capsys.readouterr()
@@ -1571,7 +1571,7 @@ def test_run_prepare_guarda_a_fala_depois_da_frase_com_dois_pontos(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-46 A fala do participante fica, com aviso e contagem na auditoria."""
+    """RN-47 A fala do participante fica, com aviso e contagem na auditoria."""
     # Arrange
     texto = ("Moderador:\nComo foi?\nMãe do paciente:\nO enjoo atrapalha.\n"
              "Coordenadora do setor: E a comida?\nMãe: A comida é boa.\n")
@@ -1598,7 +1598,7 @@ def test_run_prepare_avisa_o_documento_que_perde_mais_da_metade(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-46 A parte das palavras retiradas sai no console, com o limite."""
+    """RN-47 A parte das palavras retiradas sai no console, com o limite."""
     # Arrange: metade exata das palavras não passa do limite
     meio = "Moderador: um dois três quatro\nMãe: a comida é boa.\n"
     muito = "Moderador: um dois três quatro cinco seis\nMãe: comida boa.\n"

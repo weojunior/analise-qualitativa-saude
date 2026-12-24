@@ -235,7 +235,7 @@ def _abrir_turno(
     line: str, current: _Turno, drop_re: re.Pattern[str] | None,
     listed_re: re.Pattern[str] | None,
 ) -> _Turno | None:
-    """Diz se a linha abre um turno, pela tabela de rótulos (RN-46).
+    """Diz se a linha abre um turno, pela tabela de rótulos (RN-47).
 
     Para tirar texto, o critério é estrito. Para fechar um turno retirado e
     voltar a guardar, é largo, mais ainda quando o turno foi aberto por um
