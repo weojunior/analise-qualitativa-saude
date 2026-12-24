@@ -215,7 +215,7 @@ class Aplicacao:
 
     def procurar_pastas(self, _: Pedido) -> dict[str, Any]:
         """Procura as pastas do IRaMuTeQ no computador."""
-        return procurar_no_computador()
+        return procurar_no_computador(dicionario=self.ambiente.achar_dicionario())
 
     def escolher_pasta(self, pedido: Pedido) -> dict[str, Any]:
         """Abre o diálogo do Finder."""

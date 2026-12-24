@@ -93,8 +93,29 @@ def test_procurar_pastas_finds_and_limits(
         (funda / "CHD.R").write_text("x", encoding="utf-8")
     assert ambiente.procurar_pastas([tmp_path / "base"]) == {
         "dicionarios": [str(pastas[0])], "rscripts": [str(pastas[1])],
-        "completa": True}
+        "completa": True, "rscripts_ao_lado": None}
     assert not ambiente.procurar_pastas([tmp_path / "base"], tempo=-1)["completa"]
+
+
+def test_procurar_pastas_puts_the_neighbour_first(
+    tmp_path: Path, pastas: tuple[Path, Path],
+) -> None:
+    """Os Rscripts da mesma instalação do dicionário vêm primeiro."""
+    outra = tmp_path / "base" / "a_copia" / "Rscripts"
+    outra.mkdir(parents=True)
+    (outra / "CHD.R").write_text("x", encoding="utf-8")
+    base = [tmp_path / "base"]
+    assert ambiente.procurar_pastas(base)["rscripts"][0] == str(outra)
+    achadas = ambiente.procurar_pastas(base, dicionario=pastas[0])
+    assert achadas["rscripts"] == [str(pastas[1]), str(outra)]
+    assert achadas["rscripts_ao_lado"] == str(pastas[1])
+    # fora das pastas procuradas também vale
+    longe = ambiente.procurar_pastas([tmp_path / "nada"], dicionario=pastas[0])
+    assert longe["rscripts"] == [str(pastas[1])]
+    # dicionário que não está mais lá não indica nada
+    (pastas[0] / "lexique_pt.txt").unlink()
+    assert ambiente.procurar_pastas(
+        base, dicionario=pastas[0])["rscripts_ao_lado"] is None
 
 
 def test_ler_versao_reads_the_citation_file() -> None:
