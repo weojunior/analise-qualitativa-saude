@@ -1,0 +1,146 @@
+"""Busca no texto fora da fila: roda o KWIC e devolve as linhas."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from typing import Any
+
+from labiialex_pipeline.errors import PipelineError
+from labiialex_pipeline.kwic import kwic_file_name, validar_consulta
+
+from . import catalogo, preparo, processos
+from .ambiente import Ambiente
+from .corpus import montar_problema
+from .erros import Conflito, DadosInvalidos, ErroInterface
+from .estudos import RAIZ
+from .resultados import ler_csv, separar_variaveis
+from .rodadas import Rodada
+
+MAX_LINHAS = 2000
+TEMPO_MAXIMO = 120
+MODO_PADRAO = "lemma"
+JANELA_PADRAO = 6
+PREFIXO_DO_ERRO = "ERRO: "
+COLUNAS_DO_CONTEXTO = ("uci_id", "esquerda", "palavra", "direita")
+ARQUIVOS_DO_PREPARO = (preparo.PREPARADO, preparo.MANIFESTO_DO_PREPARO)
+MSG_FALHOU = "A busca não terminou. Prepare o corpus de novo e repita a busca."
+MSG_DEMOROU = "A busca passou de {tempo} segundos e foi encerrada."
+MSG_ENCERRADA = "A interface está sendo encerrada."
+
+
+class Buscador:
+    """Roda uma busca por vez, sem esperar a fila de tarefas."""
+
+    def __init__(self, ambiente: Ambiente) -> None:
+        """Prepara a pista de busca.
+
+        Args:
+            ambiente: ambiente com as pastas em uso.
+        """
+        self.ambiente = ambiente
+        self._pista = threading.Lock()
+        self._estado = threading.Lock()
+        self._processo: subprocess.Popen[str] | None = None
+        self._encerrado = False
+
+    def buscar(
+        self, rodada: Rodada, consulta: Any, modo: Any = MODO_PADRAO,
+        janela: Any = JANELA_PADRAO,
+    ) -> dict[str, Any]:
+        """Busca uma palavra nas falas de uma rodada preparada.
+
+        Em rodada do terminal, a busca grava numa pasta temporária, apagada no
+        fim, para não escrever na pasta dela.
+
+        Args:
+            rodada: rodada.
+            consulta: palavra, expressão ou padrão.
+            modo: ``lemma``, ``exact`` ou ``regex``.
+            janela: palavras de cada lado.
+
+        Returns:
+            ``total``, ``documentos``, ``linhas`` (até 2000) e ``arquivo``.
+
+        Raises:
+            Conflito: se a rodada não foi preparada.
+            DadosInvalidos: se a consulta é inválida.
+            ErroInterface: se a busca não terminou.
+        """
+        comando = catalogo.obter_comando(catalogo.KWIC)
+        opcoes = catalogo.validar_opcoes(
+            comando, {"query": consulta, "mode": modo, "window": janela})
+        modo = opcoes.get("mode", MODO_PADRAO)
+        try:
+            validar_consulta(opcoes["query"], modo)
+        except PipelineError as erro:
+            raise DadosInvalidos(str(erro), [montar_problema(str(erro))]) from erro
+        if not rodada.preparada:
+            raise Conflito(preparo.MSG_SEM_PREPARO)
+        arquivo = f"kwic/{kwic_file_name(opcoes['query'], modo)}"
+        with self._pista:
+            if rodada.do_terminal:
+                with tempfile.TemporaryDirectory(prefix="aqs_busca_") as pasta:
+                    for nome in ARQUIVOS_DO_PREPARO:
+                        if (rodada.saida / nome).is_file():
+                            shutil.copyfile(rodada.saida / nome, Path(pasta) / nome)
+                    linhas = self._rodar(comando, opcoes, Path(pasta), arquivo)
+            else:
+                linhas = self._rodar(comando, opcoes, rodada.saida, arquivo)
+        return {
+            "consulta": opcoes["query"], "modo": modo,
+            "janela": opcoes.get("window", JANELA_PADRAO),
+            "total": len(linhas),
+            "documentos": len({linha["uci_id"] for linha in linhas}),
+            "linhas": [_montar_linha(linha) for linha in linhas[:MAX_LINHAS]],
+            "arquivo": None if rodada.do_terminal else arquivo,
+        }
+
+    def encerrar(self) -> None:
+        """Encerra a busca em curso e recusa as seguintes."""
+        with self._estado:
+            self._encerrado = True
+            processo = self._processo
+        if processo is not None:
+            processos.encerrar_grupo(processo)
+
+    def _rodar(
+        self, comando: catalogo.Comando, opcoes: dict[str, Any], saida: Path,
+        arquivo: str,
+    ) -> list[dict[str, str]]:
+        """Roda o script e lê o CSV gravado."""
+        argumentos = [
+            sys.executable, str(RAIZ / comando["script"]), "--prepared", str(saida),
+            *catalogo.montar_argumentos(comando, opcoes), "--max", "0"]
+        with self._estado:
+            if self._encerrado:
+                raise ErroInterface(MSG_ENCERRADA)
+            processo = self._processo = processos.abrir(
+                argumentos, RAIZ, self.ambiente.montar_variaveis())
+        try:
+            texto, _ = processo.communicate(timeout=TEMPO_MAXIMO)
+        except subprocess.TimeoutExpired as erro:
+            processos.encerrar_grupo(processo)
+            processo.communicate()
+            raise ErroInterface(MSG_DEMOROU.format(tempo=TEMPO_MAXIMO)) from erro
+        finally:
+            with self._estado:
+                self._processo = None
+        if processo.returncode != 0:
+            do_pipeline = [linha.removeprefix(PREFIXO_DO_ERRO)
+                           for linha in texto.splitlines()
+                           if linha.startswith(PREFIXO_DO_ERRO)]
+            raise ErroInterface(do_pipeline[-1] if do_pipeline else MSG_FALHOU)
+        return ler_csv(saida / arquivo)
+
+
+def _montar_linha(linha: dict[str, str]) -> dict[str, Any]:
+    """Separa o contexto das variáveis do documento."""
+    variaveis = {c: v for c, v in separar_variaveis(linha).items()
+                 if c not in COLUNAS_DO_CONTEXTO}
+    return {"uci_id": linha["uci_id"], "variaveis": variaveis,
+            **{c: linha[c] for c in COLUNAS_DO_CONTEXTO[1:]}}

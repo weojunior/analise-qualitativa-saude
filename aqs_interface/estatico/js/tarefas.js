@@ -1,0 +1,91 @@
+import { pedir, rota } from "./api.js";
+import { carregarEstudo, carregarGeral, carregarRodada, estado, mudar, tarefaDaRodada } from "./estado.js";
+
+const INTERVALO = 700;
+const INTERVALO_ESCONDIDA = 3000;
+const MAXIMO_DE_LINHAS = 4000;
+const VIVAS = new Set(["na_fila", "rodando"]);
+const aoFim = new Set();
+let relogio = 0;
+let seguida = null;
+
+/** Diz se a tarefa ainda está na fila ou rodando. */
+export const estaViva = (tarefa) => Boolean(tarefa) && VIVAS.has(tarefa.situacao);
+
+/** Põe um comando na fila da rodada aberta e passa a acompanhar. */
+export async function rodar(comando, opcoes = {}) {
+  const { estudo, rodada } = estado;
+  const tarefa = await pedir(rota`/api/estudos/${estudo.id}/rodadas/${rodada.id}/tarefas`, { corpo: { comando, opcoes } });
+  if (estaViva(estado.tarefa)) await carregarGeral();
+  else acompanhar(tarefa);
+  return tarefa;
+}
+
+/** Cancela uma tarefa. O fim dela chega pelo acompanhamento. */
+export async function cancelar(tarefa) {
+  await pedir(rota`/api/tarefas/${tarefa.id}/cancelar`, { corpo: {} });
+  if (seguida === tarefa.id) await perguntar();
+}
+
+/** Lê uma tarefa inteira, com todas as linhas do registro. */
+export const lerTarefa = (id, sinal) => pedir(rota`/api/tarefas/${id}?desde=0`, { sinal });
+
+/** Segue a tarefa em `estado.tarefa` até o fim. As linhas novas se juntam às antigas. */
+export function acompanhar(tarefa) {
+  if (seguida === tarefa.id) return;
+  seguida = tarefa.id;
+  mudar({ tarefa: { passos: [], avisos: [], linhas: [], proxima: 0, ...tarefa } });
+  perguntar();
+}
+
+/** Chama `aoTerminar(tarefa)` depois que a rodada já foi relida. */
+export function quandoTerminar(aoTerminar, sinal) {
+  aoFim.add(aoTerminar);
+  sinal?.addEventListener("abort", () => aoFim.delete(aoTerminar), { once: true });
+}
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden && seguida) perguntar(); });
+
+let emCurso = null;
+function perguntar() {
+  emCurso ??= perguntarAgora().finally(() => { emCurso = null; });
+  return emCurso;
+}
+
+async function perguntarAgora() {
+  clearTimeout(relogio);
+  const id = seguida;
+  if (!id) return;
+  let resposta;
+  try {
+    resposta = await pedir(rota`/api/tarefas/${id}?desde=${estado.tarefa?.proxima ?? 0}`);
+  } catch (erro) {
+    if (erro.status === 404) { seguida = null; mudar({ tarefa: null }); return; }
+    relogio = setTimeout(perguntar, INTERVALO_ESCONDIDA);
+    return;
+  }
+  const linhas = [...(estado.tarefa?.linhas ?? []), ...resposta.linhas].slice(-MAXIMO_DE_LINHAS);
+  const tarefa = { ...resposta, linhas };
+  if (estaViva(tarefa)) {
+    const andou = estado.tarefa?.passo_atual > 0 && tarefa.passo_atual > estado.tarefa.passo_atual;
+    mudar({ tarefa });
+    // um passo da análise completa terminou: a lateral e a tela já podem mostrar o resultado
+    if (andou && tarefaDaRodada()) carregarRodada(tarefa.estudo, tarefa.rodada, { denovo: true }).catch(() => {});
+    relogio = setTimeout(perguntar, document.hidden ? INTERVALO_ESCONDIDA : INTERVALO);
+    return;
+  }
+  seguida = null;
+  await terminar(tarefa);
+}
+
+async function terminar(tarefa) {
+  const aberta = tarefa.estudo === estado.estudo?.id;
+  try {
+    if (aberta) await carregarEstudo(tarefa.estudo, { denovo: true });
+    if (aberta && estado.rodada?.id === tarefa.rodada) await carregarRodada(tarefa.estudo, tarefa.rodada, { denovo: true });
+  } catch { /* a tela mostra o erro quando pedir de novo */ }
+  mudar({ tarefa: null });
+  for (const aoTerminar of [...aoFim]) aoTerminar(tarefa);
+  const geral = await carregarGeral().catch(() => null);
+  if (geral?.tarefa) acompanhar(geral.tarefa);
+}

@@ -1,0 +1,43 @@
+import { enderecoDoArquivo, pedir, rota } from "../api.js";
+import { h } from "../dom.js";
+import { estado } from "../estado.js";
+import { botao } from "./acao.js";
+
+/** Mostra no Finder um arquivo da rodada aberta, ou a pasta de saída sem `arquivo`. */
+export function mostrarNoFinder(arquivo) {
+  return pedir(rota`/api/estudos/${estado.estudo.id}/rodadas/${estado.rodada.id}/revelar`, { corpo: arquivo ? { arquivo } : {} });
+}
+
+/**
+ * Figura do pipeline, na folha branca. Clique amplia. `ficha` é o item de
+ * `figuras` da rota de resultados, e `versao` (a data da análise) evita a
+ * figura antiga guardada no navegador.
+ */
+export function figura(ficha, { alt = ficha.titulo, largura, versao } = {}) {
+  const src = enderecoDoArquivo(estado.estudo.id, estado.rodada.id, ficha.arquivo, { versao });
+  return h("figure", { class: "figura" },
+    h("button", { type: "button", class: "ampliar", "aria-label": `Ampliar a figura: ${ficha.titulo}`, onclick: () => ampliar(ficha, src, alt) },
+      h("img", { src, alt, width: largura, loading: "lazy", decoding: "async" })),
+    h("figcaption", null, ficha.descricao || ficha.titulo));
+}
+
+function ampliar(ficha, src, alt) {
+  const dialogo = h("dialog", { class: "folha", "aria-label": ficha.titulo });
+  const fechar = () => dialogo.close();
+  dialogo.append(
+    h("header", null, h("h2", null, ficha.titulo), h("div", { class: "acoes" },
+      navigator.clipboard?.write && botao("Copiar imagem", { emCurso: "Copiando", aoClicar: () => copiarImagem(src) }),
+      botao("Mostrar no Finder", { aoClicar: () => mostrarNoFinder(ficha.arquivo) }),
+      botao("Fechar", { aoClicar: fechar }))),
+    h("img", { src, alt }));
+  dialogo.addEventListener("close", () => dialogo.remove());
+  dialogo.addEventListener("click", (evento) => { if (evento.target === dialogo) fechar(); });
+  document.body.append(dialogo);
+  dialogo.showModal();
+}
+
+async function copiarImagem(src) {
+  // o Safari exige a promessa dentro do ClipboardItem, no mesmo clique
+  const imagem = fetch(src).then((resposta) => resposta.blob());
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": imagem })]);
+}
