@@ -754,12 +754,13 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     # a comparação antiga não fica ao lado do grafo novo, se a etapa quebrar
     (out_dir / COMPARISON_NAME).unlink(missing_ok=True)
     # nós e arestas do grafo desenhado (sem as formas que o limiar tirou)
+    # a comunidade fica vazia sem o igraph ou sem ligação
     pd.DataFrame({
         "forma": [graph.forms[i] for i in graph.nodes],
         "frequencia": graph.frequency[graph.nodes].astype(int),
         "comunidade": (graph.communities[graph.nodes]
                        if graph.communities is not None
-                       else [None] * len(graph.nodes)),   # vazia sem igraph ou sem ligação
+                       else [None] * len(graph.nodes)),
     }).to_csv(out_dir / "simi_nodes.csv", sep=";", index=False, encoding="utf-8")
     edge_rows = [
         {"forma_i": graph.forms[i], "forma_j": graph.forms[j],
