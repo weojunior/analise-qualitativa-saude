@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import base64
 import html
-import json
 import re
 import sys
 from pathlib import Path
@@ -68,6 +67,7 @@ from labiialex_pipeline.preflight import (  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
     ConfigError,
+    PastaPreparadaError,
     PipelineError,
 )
 from labiialex_pipeline.kwic import (  # noqa: E402
@@ -115,6 +115,10 @@ code{background:#f4f4f4;padding:1px 4px;border-radius:3px}
 EMPTY_TABLE_MSG = "Tabela sem linhas."
 #: Aviso no lugar do KWIC de um termo que não aparece no corpus.
 EMPTY_KWIC_MSG = "Nenhuma ocorrência do termo no corpus."
+#: Erro do JSON de resultado que não dá para ler.
+UNREADABLE_JSON_MSG = (
+    "{arquivo} não é um objeto JSON legível. Rode de novo o {script} e depois o "
+    "report.py.")
 #: Valor ausente (ARI indefinido entre partições triviais) nas tabelas.
 UNDEFINED_VALUE = "indefinido"
 #: Formas instáveis listadas na sensibilidade e vizinhos na rede da palavra.
@@ -239,8 +243,37 @@ KWIC_REGEX_LABEL = "{consulta} (expressão regular)"
 KWIC_REGEX_LABEL_SEM_MANIFESTO = "{stem} (expressão regular {hash})"
 
 
-def _read_json(path: Path):
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+def _read_json(path: Path) -> dict | None:
+    """Lê um JSON de resultado, que precisa ser um objeto.
+
+    Args:
+        path: arquivo na raiz da saída ou na pasta de uma etapa.
+
+    Returns:
+        O objeto, ou None sem o arquivo.
+
+    Raises:
+        PastaPreparadaError: o arquivo existe e não é um objeto JSON legível.
+            A mensagem diz o arquivo e o script que o grava.
+    """
+    if not path.exists():
+        return None
+    dados = manifesto.ler_json(path)
+    if dados is None:
+        raise PastaPreparadaError(UNREADABLE_JSON_MSG.format(
+            arquivo=path, script=_script_que_grava(path)))
+    return dados
+
+
+def _script_que_grava(path: Path) -> str:
+    """Script que grava um JSON do estudo, pela pasta em que ele está."""
+    if path.name == RECORD_NAME:
+        return "run_all.py"
+    etapa = manifesto.ETAPA_PREPARACAO
+    if not (path.parent / manifesto.NOME_PREPARED).exists():
+        etapas = {pasta: nome for nome, pasta in manifesto.PASTA_DA_ETAPA.items()}
+        etapa = etapas.get(path.parent.name, etapa)
+    return situacao_etapas.SCRIPT_DA_ETAPA[etapa]
 
 
 def _texto(valor: object) -> str:
@@ -900,7 +933,10 @@ def _etapas_que_falharam(
     if rodada is None or (data and preparacao and data < preparacao):
         return []
     falharam = []
-    for passo in rodada.get("etapas") or []:
+    etapas = rodada.get("etapas")
+    for passo in etapas if isinstance(etapas, list) else []:
+        if not isinstance(passo, dict):
+            continue
         nome = str(passo.get("etapa"))
         if passo.get("ok") or nome == PASSO_DO_RELATORIO:
             continue
@@ -962,7 +998,8 @@ def build_report(out_dir: Path) -> Path:
         parts.append(f"<p class='{css}'>"
                      f"{html.escape(describe_record(check), quote=False)}</p>")
     # o manifesto da preparação aponta o dicionário usado (RNF-06)
-    prepared_manifest = _read_json(out_dir / manifesto.NOME_MANIFESTO_PREPARACAO)
+    prepared_manifest = manifesto.ler_json(
+        out_dir / manifesto.NOME_MANIFESTO_PREPARACAO)
     if prepared_manifest:
         sentence = manifesto.descrever_manifesto(prepared_manifest)
         parts.append(f"<p class='muted'>{html.escape(sentence, quote=False)}</p>")
@@ -1032,13 +1069,15 @@ def build_report(out_dir: Path) -> Path:
     specs = _especificidades_por_variavel(out_dir, sobras)
     nomes_na_afc = ler_nomes_da_afc(out_dir)
     variaveis = ler_variaveis(out_dir)
-    afc_cmp = _read_json(afc / "afc_spec_comparison.json") or {}
+    afc_fora = fora("afc_spec")
+    afc_cmp = ({} if afc_fora
+               else _read_json(afc / "afc_spec_comparison.json") or {})
     afc_skip = afc_cmp.get("afc", {}).get("motivo")
     var_afcs = {var: c for var, c in afc_cmp.get("afc_por_variavel", {}).items()
                 if not c.get("pulada")
                 and (variaveis is None or var in variaveis)}
     has_afc = (afc / "afc_inertia.csv").exists() or specs or var_afcs
-    if not fora("afc_spec") and has_afc:
+    if not afc_fora and has_afc:
         parts.append(f"<h2>{TITULO_AFC}</h2>")
         parts.append(_nota_das_sobras(afc, sobras))
         parts.append(avisos("afc_spec"))

@@ -319,6 +319,23 @@ def test_report_ignores_the_round_manifest_of_another_preparation(
     assert "não terminaram" not in _html(pasta)
 
 
+@pytest.mark.parametrize("etapas", [3, ["a"], None, {"etapa": "lda"}])
+def test_report_accepts_only_a_list_of_steps_in_the_round_manifest(
+    pasta: Path, etapas: object,
+) -> None:
+    """R1-06 O manifesto mexido à mão não para o relatório."""
+    _gravar(pasta, "manifesto.json", json.dumps({"data": DEPOIS, "etapas": etapas}))
+    assert "não terminaram" not in _html(pasta)
+
+
+@pytest.mark.parametrize("nome", ["manifesto_prepare.json", "manifesto.json"])
+def test_report_with_an_unreadable_manifest_is_still_written(
+    pasta: Path, nome: str,
+) -> None:
+    _gravar(pasta, nome, '{"data": 3')
+    assert "Relatório de análise textual" in _html(pasta)
+
+
 # ------------------------------------------------------- F5-02: cortes por grupo
 
 
@@ -606,6 +623,40 @@ def test_main_with_a_wrong_folder_stops_with_code_2(
     assert codigo == 2
     assert capsys.readouterr().err.startswith("ERRO: ")
     assert not (alvo / "report.html").exists()
+
+
+@pytest.mark.parametrize(("arquivo", "script"), [
+    ("prepared_diagnostics.json", "run_prepare.py"),
+    ("auditoria_preparo.json", "run_prepare.py"),
+    ("checagem_ambiente.json", "run_all.py"),
+    ("chd/comparison.json", "run_chd.py"),
+    ("afc_spec/afc_spec_comparison.json", "run_afc_spec.py"),
+    ("simi/simi_comparison.json", "run_simi.py"),
+    ("lda/lda_comparison.json", "run_lda.py"),
+    ("emotions/emotions.json", "run_emotions.py"),
+])
+@pytest.mark.parametrize("conteudo", ['{"a": 3', "[1]"])
+def test_main_with_an_unreadable_result_says_the_file_and_the_script(
+    pasta: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], arquivo: str, script: str, conteudo: str,
+) -> None:
+    """R1-06 O JSON de resultado ilegível para com ERRO e código 2."""
+    # Arrange
+    _gravar(pasta, "prepared_diagnostics.json", '{"n_uce": 3}')
+    _gravar(pasta, "simi/simi_nodes.csv", "forma;frequencia;comunidade\ndor;1;0\n")
+    _gravar(pasta, "lda/lda_topics_py.csv", "topico;rank;forma;peso\n1;1;dor;2\n")
+    _gravar(pasta, arquivo, conteudo)
+    for etapa in ("chd", "afc_spec", "simi", "lda", "emotions"):
+        _manifesto(pasta, etapa)
+    monkeypatch.setattr(sys, "argv", ["report.py", "--prepared", str(pasta)])
+
+    # Act
+    codigo = report.main()
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert codigo == 2
+    assert erro.startswith("ERRO: ") and arquivo in erro and script in erro
 
 
 def test_main_with_a_report_that_cannot_be_written_stops_with_code_2(
