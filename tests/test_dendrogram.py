@@ -318,3 +318,21 @@ def test_render_dendrogram_long_forms_do_not_touch_the_next_leaf(
                     if t.get_text().startswith("Classe")), key=lambda b: b.x0)
     assert len(boxes) == 4
     assert all(a.x1 < b.x0 for a, b in zip(boxes, boxes[1:]))
+
+
+def test_render_dendrogram_writes_the_dollar_sign_as_text(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-03 Duas formas com cifrão na folha não viram fórmula."""
+    # Arrange
+    result = _three_splits()
+    result.characteristic_terms = {
+        c: [_term("r$_10"), _term("r$_20")] for c in range(1, 5)}
+
+    # Act
+    dendrogram.render_dendrogram(result, tmp_path / "d.png")
+
+    # Assert
+    leaves = [t for t in figures[0].axes[0].texts if t.get_text().startswith("Classe")]
+    assert len(leaves) == 4
+    assert not any(t.get_parse_math() for t in leaves)

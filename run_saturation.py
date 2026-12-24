@@ -48,6 +48,8 @@ from sklearn.metrics import adjusted_rand_score
 
 import matplotlib
 matplotlib.use("Agg")
+# o texto da figura é literal: dois cifrões num nome não viram fórmula
+matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.ticker import MaxNLocator  # noqa: E402
 

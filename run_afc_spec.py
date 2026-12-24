@@ -63,6 +63,8 @@ from scipy import sparse
 
 import matplotlib
 matplotlib.use("Agg")
+# o texto da figura é literal: dois cifrões num nome não viram fórmula
+matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

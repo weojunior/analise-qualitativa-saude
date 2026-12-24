@@ -1491,4 +1491,5 @@ def test_main_figure_has_integer_steps_and_the_legend_outside(
     fig.canvas.draw()
     ax = fig.axes[0]
     assert all(float(t).is_integer() for t in ax.get_xticks())
+    assert not any(t.get_parse_math() for t in ax.get_legend().get_texts())
     assert ax.get_legend().get_window_extent().y1 < ax.get_window_extent().y0

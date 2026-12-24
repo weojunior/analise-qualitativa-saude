@@ -1863,3 +1863,19 @@ def test_plot_plane_breaks_the_title_of_a_long_question(
     box = fig.axes[0].title.get_window_extent()
     assert 0 <= box.x0 and box.x1 <= fig.bbox.x1
     assert 0 <= box.y0 and box.y1 <= fig.bbox.y1
+
+
+def test_plot_plane_writes_the_dollar_sign_as_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 "R$ 1.000 a R$ 2.000" sai como está, não como fórmula."""
+    # Act
+    fig = _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 3),
+                 [f"p{i}" for i in range(9)], ["R$ 1.000 a R$ 2.000", "b", "c"],
+                 title="Renda de R$ 1 a R$ 2")
+
+    # Assert
+    ax = fig.axes[0]
+    name = next(t for t in ax.texts if "1.000" in t.get_text())
+    assert not name.get_parse_math()
+    assert not ax.title.get_parse_math()
