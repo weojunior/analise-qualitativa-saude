@@ -88,7 +88,10 @@ from labiialex_pipeline.kwic import (  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
 from labiialex_pipeline.argtypes import finite_float, positive_int  # noqa: E402
-from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
+from labiialex_pipeline.pasta_preparada import (  # noqa: E402
+    exigir_chd_atual,
+    ler_pasta_preparada,
+)
 from labiialex_pipeline.reinert import CharacteristicTerm  # noqa: E402
 from labiialex_pipeline.preprocess import (  # noqa: E402
     Preprocessor,
@@ -591,6 +594,7 @@ def do_heatmap(prepared, out_dir, top):
     chd = prepared / "chd" / "chd_classes.csv"
     if not chd.exists():
         raise ChdError(f"o heatmap requer a Parte 2 (run_chd.py): falta {chd}")
+    exigir_chd_atual(prepared)
     frame = pd.read_csv(prepared / "dtm.csv", sep=";", dtype=str, encoding="utf-8")
     forms = list(frame.columns[1:])
     dtm = frame.iloc[:, 1:].to_numpy(dtype=float)
@@ -1088,6 +1092,7 @@ def _ler_insumos_do_resumo(
     Raises:
         ChdError: sem o ``chd/chd_classes.csv`` ou o
             ``chd/characteristic_terms.csv``.
+        PastaPreparadaError: a CHD é de outra preparação.
         CorpusImportError: sem o ``uce_texts.csv``, com coluna faltando, com
             célula não numérica onde se espera número ou com UCE de classe
             sem texto. A mensagem dá só a contagem, a coluna ou o arquivo.
@@ -1100,6 +1105,7 @@ def _ler_insumos_do_resumo(
     textos = prepared / ARQUIVO_DOS_TEXTOS
     if not textos.is_file():
         raise CorpusImportError(f"o resumo requer a preparação: falta {textos}")
+    exigir_chd_atual(prepared)
     caminho_classes = chd / ARQUIVO_DAS_CLASSES
     classes = {
         linha["uce_id"]: int(_numero(linha, COLUNA_DA_CLASSE, caminho_classes))
@@ -1373,7 +1379,7 @@ def _ler_uces_e_formas_da_matriz(prepared: Path) -> tuple[list[str], list[str]]:
 
 def _partes_por_classe(
     prepared: Path, classe: int, uces: list[str],
-) -> tuple[set[str], set[str], list[str]]:
+) -> tuple[set[str], set[str]]:
     """Alvo (UCEs da classe) e referência (as outras, classe 0 inclusive).
 
     Args:
@@ -1382,30 +1388,24 @@ def _partes_por_classe(
         uces: UCEs da matriz.
 
     Returns:
-        O alvo, a referência e os avisos, sem o marcador ``>>>``. UCE da
-        matriz sem linha no ``chd_classes.csv`` fica fora das duas partes.
+        O alvo e a referência.
 
     Raises:
         ChdError: sem o ``chd/chd_classes.csv``.
+        PastaPreparadaError: a CHD é de outra preparação.
         CorpusImportError: coluna faltando ou classe não numérica.
     """
     caminho = prepared / "chd" / ARQUIVO_DAS_CLASSES
     if not caminho.is_file():
         raise ChdError(f"o keyness por classe requer a Parte 2 (run_chd.py): "
                        f"falta {caminho}")
+    exigir_chd_atual(prepared)
     classes = {
         linha["uce_id"]: int(_numero(linha, COLUNA_DA_CLASSE, caminho))
         for linha in _ler_tabela(caminho, ("uce_id", COLUNA_DA_CLASSE))
     }
-    alvo = {u for u in uces if classes.get(u) == classe}
-    referencia = {u for u in uces if u in classes and classes[u] != classe}
-    sem_classe = sum(u not in classes for u in uces)
-    avisos = []
-    if sem_classe:
-        avisos.append(f"{sem_classe} UCEs da matriz sem linha no "
-                      f"chd/{ARQUIVO_DAS_CLASSES} ficaram fora do alvo e da "
-                      "referência. A CHD pode ser de outra preparação.")
-    return alvo, referencia, avisos
+    alvo = {u for u in uces if classes[u] == classe}
+    return alvo, set(uces) - alvo
 
 
 def _partes_por_variavel(
@@ -1544,7 +1544,8 @@ def do_keyness(prepared: Path, out_dir: Path, args: argparse.Namespace) -> list[
     keyness.validar_opcoes(args.medida, args.correcao, args.min_freq)
     uces, formas = _ler_uces_e_formas_da_matriz(prepared)
     if args.classe is not None:
-        alvo, referencia, avisos = _partes_por_classe(prepared, args.classe, uces)
+        alvo, referencia = _partes_por_classe(prepared, args.classe, uces)
+        avisos: list[str] = []
     else:
         alvo, referencia, avisos = _partes_por_variavel(
             prepared, args.variavel, args.valor, uces)
@@ -1787,6 +1788,71 @@ def _ler_insumos_do_mapa(
     return phi, theta, tokens, str(comparacao["level"])
 
 
+def _exigir_lda_atual(prepared: Path, nivel: str) -> None:
+    """Para o mapa quando a LDA da pasta não é da preparação atual.
+
+    Compara a matriz que a LDA recebeu (``lda/_counts.csv``) com a da
+    preparação (``dtm.csv``): as formas, os documentos com alguma forma e a
+    presença de cada forma em cada documento. No nível do documento, as UCEs
+    do ``dtm.csv`` são somadas pelo ``uci_id`` do ``uce_meta.csv``.
+
+    Args:
+        prepared: pasta preparada, com a LDA já conferida por
+            ``_ler_insumos_do_mapa``.
+        nivel: nível da LDA, ``uce`` ou ``uci``.
+
+    Raises:
+        CorpusImportError: sem o ``dtm.csv`` ou o ``uce_meta.csv``.
+        MatrixError: a LDA é de outra preparação. A mensagem não traz forma
+            nem documento.
+    """
+    dtm = _presencas(prepared / ARQUIVO_DA_MATRIZ)
+    if nivel != NIVEL_DAS_FRASES:
+        meta = prepared / ARQUIVO_DO_META
+        if not meta.is_file():
+            raise CorpusImportError(f"o mapa requer a preparação: falta {meta}")
+        documento = {linha["uce_id"]: linha["uci_id"]
+                     for linha in _ler_tabela(meta, ("uce_id", "uci_id"))}
+        dtm = dtm.groupby(lambda uce: documento.get(uce, "")).any()
+    lda = _presencas(prepared / PASTA_DA_LDA / ARQUIVO_DAS_CONTAGENS_DA_LDA)
+    dtm, lda = dtm[dtm.any(axis=1)], lda[lda.any(axis=1)]
+    if set(lda.columns) != set(dtm.columns):
+        motivo = "as formas não são as da matriz"
+    elif set(lda.index) != set(dtm.index):
+        motivo = "os documentos não são os da matriz"
+    elif not lda.equals(dtm.loc[lda.index, lda.columns]):
+        motivo = "os documentos não têm as formas que têm na matriz"
+    else:
+        return
+    raise MatrixError(f"a LDA é de outra preparação ({motivo}). Rode de novo o "
+                      "run_lda.py e depois o mapa")
+
+
+def _presencas(caminho: Path) -> pd.DataFrame:
+    """Presença de cada forma (coluna, em NFC) em cada linha de uma matriz.
+
+    Args:
+        caminho: CSV com o identificador na primeira coluna.
+
+    Returns:
+        True onde a célula é diferente de "0".
+
+    Raises:
+        CorpusImportError: arquivo ausente, vazio ou ilegível.
+    """
+    if not caminho.is_file():
+        raise CorpusImportError(f"o mapa requer a preparação: falta {caminho}")
+    try:
+        quadro = pd.read_csv(caminho, sep=";", dtype=str, encoding="utf-8",
+                             header=None, keep_default_na=False)
+    except ValueError as erro:
+        raise CorpusImportError(
+            f"{caminho} está vazio ou não é um CSV legível") from erro
+    return pd.DataFrame(quadro.iloc[1:, 1:].to_numpy() != "0",
+                        index=list(quadro.iloc[1:, 0]),
+                        columns=[_nfc(forma) for forma in quadro.iloc[0, 1:]])
+
+
 def _uces_por_topico(
     prepared: Path, theta: lda_mapa.Theta,
 ) -> dict[int, list[tuple[str, str]]]:
@@ -1915,10 +1981,11 @@ def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> bool:
 
     Raises:
         CorpusImportError: LDA ausente ou ilegível, ou preparação incompleta.
-        MatrixError: LDA degenerada ou de outra rodada.
+        MatrixError: LDA degenerada, de outra rodada ou de outra preparação.
         ConfigError: o caminho do arquivo de frases é uma pasta.
     """
     phi, theta, tokens, nivel = _ler_insumos_do_mapa(prepared)
+    _exigir_lda_atual(prepared, nivel)
     frases = out_dir / ARQUIVO_DAS_FRASES_DO_MAPA
     if frases.exists() and not frases.is_file():
         raise ConfigError(
@@ -2237,6 +2304,7 @@ def do_nuvem_classes(
             0, com classe do perfil fora da CHD, sem nenhuma forma que entre,
             com forma repetida, com tamanho inválido ou sem espaço para
             desenhar uma nuvem.
+        PastaPreparadaError: a CHD é de outra preparação.
         CorpusImportError: coluna faltando ou célula não numérica no perfil.
     """
     nuvem_classes.validar_opcoes(top, tamanho)
@@ -2245,6 +2313,7 @@ def do_nuvem_classes(
         if not (chd / nome).is_file():
             raise ChdError(f"a nuvem por classe requer a Parte 2 (run_chd.py): "
                            f"falta {chd / nome}")
+    exigir_chd_atual(prepared)
     nuvens = nuvem_classes.montar_nuvens(
         _ler_perfis_da_chd(chd / ARQUIVO_DOS_TERMOS), top, tamanho,
         classes=_ler_classes_da_chd(chd / ARQUIVO_DAS_CLASSES))
