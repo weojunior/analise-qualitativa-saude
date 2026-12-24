@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import csv
 import json
+import unicodedata
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -37,6 +38,7 @@ from labiialex_pipeline.corpus import (
 from labiialex_pipeline.errors import CorpusImportError
 from labiialex_pipeline.lexique import Lexique
 from labiialex_pipeline.preprocess import PreprocessConfig, Preprocessor
+from labiialex_pipeline.relato_importacao import RelatoDaImportacao
 from labiialex_pipeline.tokenize import tokenize
 
 #: Folga do IRaMuTeQ acima do tamanho-alvo da UCE (max_len = ucesize + 15).
@@ -289,23 +291,109 @@ def test_import_directory_assigns_metadata_variables(
     ]
 
 
-def test_import_directory_metadata_matches_exact_file_name(tmp_path: Path) -> None:
-    # Arrange: caixa diferente e nome sem extensão não casam
-    meta = "file;grupo\nA.txt;G1\nb;G2\nc.txt;G3\n"
+def test_import_directory_metadata_matches_case_and_missing_suffix(
+    tmp_path: Path,
+) -> None:
+    # Arrange: caixa diferente, nome sem extensão e nome exato
+    meta = "file;grupo\nA.TXT;G1\nb;G2\nc.txt;G3\n"
     folder = _corpus(
         tmp_path / "c",
         {"a.txt": "Um.", "b.txt": "Dois.", "c.txt": "Três.", "metadata.csv": meta},
     )
+    relato = RelatoDaImportacao()
 
     # Act
-    ucis = import_directory(folder)
+    ucis = import_directory(folder, relato=relato)
 
     # Assert
-    assert [uci.variables for uci in ucis] == [
-        {"source": "a"},
-        {"source": "b"},
-        {"grupo": "G3"},
-    ]
+    assert [uci.variables["grupo"] for uci in ucis] == ["G1", "G2", "G3"]
+    assert relato.avisos() == []
+
+
+@pytest.mark.parametrize("form", ["NFC", "NFD"])
+def test_import_directory_metadata_matches_accents_in_any_unicode_form(
+    tmp_path: Path, form: str,
+) -> None:
+    """O arquivo do Mac em NFD casa com o metadata.csv em NFC."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {
+        unicodedata.normalize(form, "mãe.txt"): "Um.",
+        "metadata.csv": "file;grupo\nmãe.txt;G1\n",
+    })
+
+    # Act / Assert
+    assert import_directory(folder)[0].variables == {"grupo": "G1"}
+
+
+def test_import_directory_reports_metadata_rows_and_documents_without_a_pair(
+    tmp_path: Path,
+) -> None:
+    """RN-30 Linha sem arquivo e documento sem linha saem com as contagens."""
+    # Arrange: o nome sem extensão serve a dois arquivos, então não casa
+    folder = _corpus(tmp_path / "c", {
+        "a.txt": "Um.", "b.txt": "Dois.", "g.txt": "Três.",
+        "metadata.csv": "file;grupo\na.txt;G1\nzq1.docx;G2\nzq2.docx;G3\nG;G4\n",
+    })
+    _zip(folder / "lote.zip", {"G.md": "Quatro."})
+    relato = RelatoDaImportacao()
+
+    # Act
+    import_directory(folder, relato=relato)
+
+    # Assert
+    sem_arquivo, sem_linha = relato.avisos()
+    assert "3 linhas do metadata.csv sem arquivo" in sem_arquivo
+    assert "3 de 4 documentos sem linha no metadata.csv" in sem_linha
+    assert "zq" not in sem_arquivo + sem_linha
+
+
+@pytest.mark.parametrize("second", ["a.txt", "A.txt", "a"],
+                         ids=["igual", "caixa", "sem-extensao"])
+def test_import_directory_metadata_repeated_row_with_other_values_raises(
+    tmp_path: Path, second: str,
+) -> None:
+    """RNF-08 A linha repetida com outro valor para, com o número das linhas."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {
+        "a.txt": "Um.", "metadata.csv": f"file;grupo\na.txt;G1\n{second};G2\n"})
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="linhas 2 e 3"):
+        import_directory(folder)
+
+
+def test_import_directory_metadata_identical_repeated_row_is_a_warning(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    folder = _corpus(tmp_path / "c", {
+        "a.txt": "Um.", "metadata.csv": "file;grupo\na.txt;G1\nA.txt;G1\n"})
+    relato = RelatoDaImportacao()
+
+    # Act
+    ucis = import_directory(folder, relato=relato)
+
+    # Assert
+    assert ucis[0].variables == {"grupo": "G1"}
+    (aviso,) = relato.avisos()
+    assert "1 linha repetida no metadata.csv" in aviso
+
+
+@pytest.mark.parametrize("name", ["metadata.xlsx", "metadata_v2.csv"])
+def test_import_directory_reports_metadata_that_is_not_read(
+    tmp_path: Path, name: str,
+) -> None:
+    """RN-30 Só o metadata.csv é lido, e o outro arquivo de variáveis é avisado."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"a.txt": "Um.", name: b"x"})
+    relato = RelatoDaImportacao()
+
+    # Act
+    import_directory(folder, relato=relato)
+
+    # Assert
+    (aviso,) = relato.avisos()
+    assert "salve como CSV" in aviso
 
 
 def test_import_directory_metadata_without_file_column_raises(

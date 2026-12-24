@@ -29,6 +29,22 @@ MSG_ROTULOS_NA_PLANILHA = (
     "{linhas} em {docs} de planilha {comeca} com um rótulo do filtro de turnos. O "
     "filtro não se aplica a planilha, e a fala ficou na análise."
 )
+MSG_METADATA_SEM_ARQUIVO = (
+    "{linhas} do metadata.csv sem arquivo no corpus. As variáveis não entraram. "
+    "Confira a coluna file, com a extensão que o arquivo tem na pasta."
+)
+MSG_DOCS_SEM_METADATA = (
+    "{docs} de {total} documentos sem linha no metadata.csv. Eles ficam sem as "
+    "variáveis do estudo."
+)
+MSG_METADATA_REPETIDA = (
+    "{linhas} no metadata.csv, com os mesmos valores. Vale a primeira."
+)
+MSG_METADATA_NAO_LIDO = (
+    "{arquivos} de variáveis (nome começado por metadata) fora da análise. Só o "
+    "metadata.csv é lido. Abra a planilha de variáveis e salve como CSV, com "
+    "esse nome."
+)
 
 
 def quantos(n: int, singular: str, plural: str) -> str:
@@ -63,6 +79,10 @@ class RelatoDaImportacao:
         docs_com_rotulo_que_saiu: documentos com essas linhas.
         rotulos_na_planilha: linhas de célula que começam com rótulo da lista.
         docs_com_rotulo_na_planilha: linhas de planilha com esses rótulos.
+        metadata_sem_arquivo: linhas do metadata.csv sem documento.
+        docs_sem_metadata: documentos de arquivo sem linha no metadata.csv.
+        metadata_repetidas: linhas idênticas de um arquivo que já tinha linha.
+        metadata_nao_lidos: arquivos ``metadata*`` que não são o metadata.csv.
     """
 
     filtro_ativo: bool = False
@@ -76,6 +96,10 @@ class RelatoDaImportacao:
     docs_com_rotulo_que_saiu: int = 0
     rotulos_na_planilha: int = 0
     docs_com_rotulo_na_planilha: int = 0
+    metadata_sem_arquivo: int = 0
+    docs_sem_metadata: int = 0
+    metadata_repetidas: int = 0
+    metadata_nao_lidos: int = 0
 
     def linhas(self) -> list[str]:
         """Linhas informativas do console, sem marcador de aviso.
@@ -101,7 +125,7 @@ class RelatoDaImportacao:
         Returns:
             Um texto por problema encontrado, ou a lista vazia.
         """
-        return self._avisos_de_turnos()
+        return [*self._avisos_de_turnos(), *self._avisos_do_metadata()]
 
     def _avisos_de_turnos(self) -> list[str]:
         """Avisos do filtro de turnos."""
@@ -123,3 +147,20 @@ class RelatoDaImportacao:
             )
             if linhas
         ]
+
+    def _avisos_do_metadata(self) -> list[str]:
+        """Avisos do casamento do metadata.csv com os documentos."""
+        avisos: list[str] = []
+        if self.metadata_sem_arquivo:
+            avisos.append(MSG_METADATA_SEM_ARQUIVO.format(
+                linhas=quantos(self.metadata_sem_arquivo, "linha", "linhas")))
+        if self.docs_sem_metadata:
+            avisos.append(MSG_DOCS_SEM_METADATA.format(
+                docs=self.docs_sem_metadata, total=self.docs_de_texto))
+        if self.metadata_repetidas:
+            avisos.append(MSG_METADATA_REPETIDA.format(linhas=quantos(
+                self.metadata_repetidas, "linha repetida", "linhas repetidas")))
+        if self.metadata_nao_lidos:
+            avisos.append(MSG_METADATA_NAO_LIDO.format(
+                arquivos=quantos(self.metadata_nao_lidos, "arquivo", "arquivos")))
+        return avisos

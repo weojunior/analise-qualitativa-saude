@@ -16,6 +16,7 @@ import csv
 import re
 import shutil
 import tempfile
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Mapping
@@ -52,6 +53,9 @@ from .tokenize import normalize_text, tokenize
 #: Chave do ``prepared.json`` com a coluna de texto das planilhas escolhida na
 #: preparação (None quando a escolha foi automática).
 PREPARED_TEXT_COLUMN: str = "text_column"
+
+#: Arquivo de variáveis lido no topo da pasta, sem diferenciar caixa.
+METADATA_FILE: str = "metadata.csv"
 
 #: Tamanho-alvo de uma UCE em número de unidades (padrão do IRaMuTeQ/config).
 DEFAULT_UCE_SIZE: int = 40
@@ -133,37 +137,110 @@ class Uci:
     uces: list[Uce] = field(default_factory=list)
 
 
-def _load_metadata(corpus_dir: Path) -> dict[str, dict[str, str]]:
-    """Lê metadata.csv tolerando o que apps de planilha costumam fazer:
+class LinhaDoMetadata(NamedTuple):
+    """Linha do metadata.csv: posição no arquivo, nome e variáveis."""
+
+    numero: int
+    arquivo: str
+    variaveis: dict[str, str]
+
+
+def _load_metadata(meta_path: Path) -> list[LinhaDoMetadata]:
+    """Lê o metadata.csv tolerando o que apps de planilha costumam fazer:
     separador vírgula ou ponto e vírgula, linhas-lixo antes do cabeçalho e as
     codificações dos .txt (cp1252 do Excel no Windows, UTF-16 com BOM)."""
-    meta_path = corpus_dir / "metadata.csv"
-    if not meta_path.exists():
-        return {}
     text = decode_text(meta_path.read_bytes(), meta_path.name)
     delimiter = ";" if text.count(";") >= text.count(",") else ","
-    rows = [r for r in csv.reader(text.splitlines(), delimiter=delimiter)]
+    reader = csv.reader(text.splitlines(), delimiter=delimiter)
+    rows = [(reader.line_num, r) for r in reader]
     header_idx = next(
-        (i for i, r in enumerate(rows) if any(c.strip().lower() == "file" for c in r)),
+        (i for i, (_, r) in enumerate(rows)
+         if any(c.strip().lower() == "file" for c in r)),
         None,
     )
     if header_idx is None:
         raise CorpusImportError("metadata.csv precisa de uma coluna 'file'")
-    header = [c.strip() for c in rows[header_idx]]
+    header = [c.strip() for c in rows[header_idx][1]]
     file_col = next(j for j, c in enumerate(header) if c.lower() == "file")
-    out: dict[str, dict[str, str]] = {}
-    for r in rows[header_idx + 1:]:
-        if len(r) <= file_col:
+    out: list[LinhaDoMetadata] = []
+    for number, r in rows[header_idx + 1:]:
+        if len(r) <= file_col or not r[file_col].strip():
             continue
-        key = r[file_col].strip()
-        if not key:
-            continue
-        out[key] = {
+        out.append(LinhaDoMetadata(number, r[file_col].strip(), {
             header[j]: r[j].strip()
             for j in range(len(header))
             if j != file_col and j < len(r) and header[j]
-        }
+        }))
     return out
+
+
+def _normalizar_nome(nome: str) -> str:
+    """Nome de arquivo em NFC e sem diferença de caixa, para comparar."""
+    return unicodedata.normalize("NFC", nome).casefold()
+
+
+def _achar_documento(arquivo: str, nomes: list[str]) -> str | None:
+    """Acha o documento que uma linha do metadata.csv cita.
+
+    Vale o nome exato, depois o nome em NFC sem diferenciar caixa e, por fim, o
+    nome sem extensão. Nos dois últimos, só quando um documento serve.
+
+    Args:
+        arquivo: valor da coluna ``file``.
+        nomes: nome de cada documento do corpus.
+
+    Returns:
+        O nome do documento, ou None.
+    """
+    if arquivo in nomes:
+        return arquivo
+    procurado = _normalizar_nome(arquivo)
+    for candidatos in (
+        [n for n in nomes if _normalizar_nome(n) == procurado],
+        [n for n in nomes if _normalizar_nome(Path(n).stem) == procurado],
+    ):
+        if candidatos:
+            return candidatos[0] if len(candidatos) == 1 else None
+    return None
+
+
+def _casar_metadata(
+    linhas: list[LinhaDoMetadata], nomes: list[str], relato: RelatoDaImportacao,
+) -> dict[str, dict[str, str]]:
+    """Liga cada documento às variáveis da linha dele no metadata.csv.
+
+    Args:
+        linhas: linhas do metadata.csv.
+        nomes: nome de cada documento de arquivo do corpus.
+        relato: recebe as contagens do que ficou sem par.
+
+    Returns:
+        As variáveis de cada documento que tem linha, pelo nome do arquivo.
+
+    Raises:
+        CorpusImportError: se duas linhas do mesmo arquivo têm valores
+            diferentes. A mensagem dá o número das linhas.
+    """
+    vistas: dict[str, LinhaDoMetadata] = {}
+    casadas: dict[str, dict[str, str]] = {}
+    for linha in linhas:
+        nome = _achar_documento(linha.arquivo, nomes)
+        chave = nome if nome is not None else _normalizar_nome(linha.arquivo)
+        anterior = vistas.setdefault(chave, linha)
+        if anterior is not linha:
+            if anterior.variaveis != linha.variaveis:
+                raise CorpusImportError(
+                    f"metadata.csv: as linhas {anterior.numero} e {linha.numero} "
+                    "são do mesmo arquivo e têm valores diferentes. Deixe uma "
+                    "linha por arquivo."
+                )
+            relato.metadata_repetidas += 1
+        elif nome is None:
+            relato.metadata_sem_arquivo += 1
+        else:
+            casadas[nome] = linha.variaveis
+    relato.docs_sem_metadata = sum(nome not in casadas for nome in nomes)
+    return casadas
 
 
 def _check_document_ids(ids_and_sources: list[tuple[str, str]]) -> None:
@@ -213,7 +290,8 @@ def import_directory(
     Cada .txt/.md/.pdf/.docx/.odt vira uma UCI; cada linha de planilha
     (.csv/.xlsx/.tsv) vira uma UCI; arquivos .zip são extraídos e seu conteúdo
     incorporado. O ``metadata.csv`` (se houver) atribui variáveis aos arquivos
-    de documento único pelo nome de arquivo. Arquivos ``metadata*`` e os do
+    de documento único pelo nome de arquivo, em NFC, sem diferenciar caixa, com
+    ou sem a extensão. Arquivos ``metadata*`` e os do
     sistema (ocultos, ``._nome`` do macOS, trava ``~$`` do Word) ficam fora, no
     topo e dentro do .zip.
 
@@ -284,8 +362,16 @@ def _importar(
     relato = relato if relato is not None else RelatoDaImportacao()
     relato.filtro_ativo = bool(drop_speakers)
 
-    metadata = _load_metadata(corpus_dir)
     visible = _listar_o_topo(corpus_dir)
+    meta_path = next(
+        (p for p in visible if p.name.lower() == METADATA_FILE), None,
+    )
+    relato.metadata_nao_lidos = sum(
+        is_metadata_file(p.name) and p != meta_path for p in visible
+    )
+    # lido antes dos documentos, para o erro dele sair primeiro
+    metadata_rows = _load_metadata(meta_path) if meta_path is not None else None
+    metadata: dict[str, dict[str, str]] = {}
     top_files = [p for p in visible if not is_metadata_file(p.name)]
     for path in top_files:
         recusar_excel_antigo(path.name)
@@ -323,6 +409,13 @@ def _importar(
             else:
                 worklist.append((path, path.name, codes.get(path.name)))
 
+        if metadata_rows is not None:
+            metadata = _casar_metadata(
+                metadata_rows,
+                [path.name for path, _, _ in worklist
+                 if path.suffix.lower() in SINGLE_DOC_SUFFIXES],
+                relato,
+            )
         for path, source, code in worklist:
             suffix = path.suffix.lower()
             if suffix in SPREADSHEET_SUFFIXES:
