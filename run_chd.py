@@ -91,6 +91,9 @@ SAIDAS = ("chd_classes.csv", "chd_classes_r.csv", "chd_reference_R.log",
           "comparison.json")
 #: A estabilidade compara pares de UCEs de classes diferentes: precisa de 2.
 MIN_CLASSES_STABILITY = 2
+#: Menor matriz em que 85% das UCEs chegam ao piso da subamostra
+#: (``MIN_SUBSAMPLE_UCES`` do motor, 11).
+MIN_UCES_STABILITY = 13
 #: Modos de escolha das classes: K pedido ou seleção do padrão do IRaMuTeQ.
 SELECTION_K = "k"
 SELECTION_IRAMUTEQ = "iramuteq"
@@ -261,20 +264,25 @@ def r_reference_skip_reason(n_classes: int) -> str | None:
             f"em pelo menos {MIN_CLASSES_R_REFERENCE}")
 
 
-def stability_skip_reason(n_classes: int) -> str | None:
+def stability_skip_reason(n_classes: int, n_uces: int) -> str | None:
     """Diz por que a estabilidade da CHD não pode ser medida.
 
     Args:
         n_classes: número de classes que a CHD em Python formou.
+        n_uces: número de UCEs da matriz.
 
     Returns:
-        O motivo, quando há menos de ``MIN_CLASSES_STABILITY`` classes;
-        senão None.
+        O motivo, quando há menos de ``MIN_CLASSES_STABILITY`` classes ou menos
+        de ``MIN_UCES_STABILITY`` UCEs; senão None.
     """
-    if n_classes >= MIN_CLASSES_STABILITY:
-        return None
-    return (f"a CHD tem {n_classes} classe, e a estabilidade compara pares de "
-            f"classes diferentes, o que pede pelo menos {MIN_CLASSES_STABILITY}")
+    if n_classes < MIN_CLASSES_STABILITY:
+        return (f"a CHD tem {n_classes} classe, e a estabilidade compara pares de "
+                f"classes diferentes, o que pede pelo menos {MIN_CLASSES_STABILITY}")
+    if n_uces < MIN_UCES_STABILITY:
+        return (f"a matriz tem {n_uces} UCEs, e a subamostra de 85% pede pelo menos "
+                f"{MIN_UCES_STABILITY}. Com menos, ela é quase o corpus inteiro, e o "
+                "índice sai alto por construção")
+    return None
 
 
 def selection_summary(
@@ -559,7 +567,8 @@ def _executar(args: argparse.Namespace) -> int:
         warnings.append(f"Referência R pulada: {r_skip}.")
     elif r_map is None:
         warnings.append(R_FAILED_WARNING)
-    stab_skip = stability_skip_reason(result.n_classes) if args.stability else None
+    stab_skip = (stability_skip_reason(result.n_classes, dtm.shape[0])
+                 if args.stability else None)
     if stab_skip is not None:
         warnings.append(f"Estabilidade pulada: {stab_skip}.")
     if not iramuteq and result.n_classes < args.n_classes:
@@ -605,7 +614,8 @@ def _executar(args: argparse.Namespace) -> int:
         print("[Python] Estimando estabilidade das classes por subamostragem ...")
         stab = chd_stability(dtm, forms, uce_ids, result.assignments,
                              n_classes=args.n_classes, selection=iramuteq,
-                             nbcl_p1=args.nbcl_p1, mincl=args.mincl)
+                             nbcl_p1=args.nbcl_p1, mincl=args.mincl,
+                             relocate=not args.no_relocate)
         comparison["stability"] = stab
         print(f">>> Estabilidade: within={stab['within_class_coassoc']} "
               f"between={stab['between_class_coassoc']} (índice {stab['stability']}; "

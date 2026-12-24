@@ -266,7 +266,7 @@ def test_main_with_one_class_and_stability_writes_strict_json(
 
 def test_stability_skip_reason_with_one_class_returns_reason() -> None:
     # Act
-    reason = run_chd.stability_skip_reason(1)
+    reason = run_chd.stability_skip_reason(1, 71)
 
     # Assert
     assert reason is not None
@@ -275,7 +275,7 @@ def test_stability_skip_reason_with_one_class_returns_reason() -> None:
 
 def test_stability_skip_reason_with_two_classes_returns_none() -> None:
     # Act
-    reason = run_chd.stability_skip_reason(2)
+    reason = run_chd.stability_skip_reason(2, 71)
 
     # Assert
     assert reason is None
@@ -978,3 +978,42 @@ def test_main_without_texts_leaves_no_previous_typical_segments(
     # Assert
     assert not (tmp_path / "uce_texts.csv").exists()
     assert not antigo.exists()
+
+
+# ------------------------------------------------ estabilidade em corpus pequeno
+
+
+@pytest.mark.parametrize(("n_uces", "pulada"), [(8, True), (12, True), (13, False)])
+def test_stability_skip_reason_with_few_uces(n_uces: int, pulada: bool) -> None:
+    """RN-03 Até 12 UCEs a subamostra não chega a 85% e a medida é pulada."""
+    # Act
+    reason = run_chd.stability_skip_reason(3, n_uces)
+
+    # Assert
+    assert (reason is not None) == pulada
+    if reason:
+        assert f"{n_uces} UCEs" in reason
+
+
+@pytest.mark.parametrize(("extra", "relocate"), [([], True),
+                                                  (["--no-relocate"], False)])
+def test_main_measures_the_stability_of_the_requested_method(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, extra: list[str],
+    relocate: bool,
+) -> None:
+    """RN-03 Com --no-relocate, as subamostras também rodam sem realocação."""
+    # Arrange
+    seen: list[bool] = []
+
+    def espiar(*args: object, **kwargs: object) -> dict:
+        seen.append(bool(kwargs["relocate"]))
+        return {"within_class_coassoc": 1.0, "between_class_coassoc": 0.0,
+                "stability": 1.0}
+
+    monkeypatch.setattr(run_chd, "chd_stability", espiar)
+
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3", "--stability", *extra)
+
+    # Assert
+    assert seen == [relocate]
