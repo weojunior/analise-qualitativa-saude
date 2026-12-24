@@ -25,6 +25,7 @@ from .base import (
     escrever_porcento,
     figura,
     juntar,
+    juntar_ate,
     ler_inteiro,
     ler_real,
     ler_texto,
@@ -37,10 +38,13 @@ ARQUIVO_COMPARACAO = "chd/comparison.json"
 ARQUIVO_CLASSES = "chd/chd_classes.csv"
 ARQUIVO_ROTULOS = "chd/rotulos_classes.csv"
 ARQUIVO_DIVISOES = "chd/divisoes.csv"
+ARQUIVO_PARES = "chd/estabilidade_pares.csv"
 MANIFESTO_CHD = "chd/manifesto_chd.json"
 ARQUIVO_AFC = "afc_spec/afc_spec_comparison.json"
 ARQUIVO_AFC_CLASSES = "afc_spec/afc_coords_classes.csv"
 
+#: Modo em que o número de classes sai da seleção, e não do pedido.
+MODO_DO_ALGORITMO = "iramuteq"
 #: Classe da UCE que ficou fora da classificação.
 SEM_CLASSE = 0
 #: Mínimo de trechos por classe do ``run_chd.py`` quando o manifesto não traz.
@@ -49,9 +53,10 @@ MINIMO_PADRAO_DA_CLASSE = 5
 MULTIPLO_DA_CLASSE_PEQUENA = 2
 #: Documentos a partir dos quais "veio de um só" quer dizer alguma coisa.
 MIN_DOCUMENTOS = 3
-#: Abaixo disto, menos da metade da variação do ponto aparece no mapa.
+#: Corte da qualidade no mapa e da proporção de vezes na estabilidade.
 METADE = 0.5
 MAX_VARIAVEIS = 3
+COLUNAS_DAS_ESPECIFICIDADES = ("form", "part", "score", "sign")
 MAX_GRUPOS = 4
 
 #: O que tirou a palavra da análise, na chave do ``auditoria_preparo.json``.
@@ -106,7 +111,7 @@ def _palavras_por_trecho(ctx: Contexto) -> str:
         ctx.ler_objeto(ARQUIVO_DIAGNOSTICO)["mediana_formas_retidas_por_uce"])
     nome = "palavra diferente" if mediana == 1 else "palavras diferentes"
     return (f"Na mediana, cada trecho guarda {escrever_decimal(mediana, 1)} {nome} "
-            "da análise. Quanto menos, mais difícil separar classes.")
+            "da análise, e quanto menos, mais difícil separar classes.")
 
 
 def _tamanho_dos_trechos(ctx: Contexto) -> str:
@@ -154,19 +159,27 @@ def _tamanhos(ctx: Contexto) -> dict[int, int]:
 def _divisao(ctx: Contexto) -> str:
     comparacao = ctx.ler_objeto(ARQUIVO_COMPARACAO)
     tamanhos = ler_tamanhos(comparacao)
+    selecao = comparacao.get("selecao") or {}
+    pedido = selecao.get("n_classes_pedido")
     if len(tamanhos) == 1:
         frase = "O corpus não se dividiu: todos os trechos ficaram numa classe só."
-        if (comparacao.get("selecao") or {}).get("n_classes_pedido") == 1:
+        if pedido == 1:
             return frase
         return (f"{frase} Isso acontece quando há poucas palavras por trecho ou "
                 "quando o vocabulário dos trechos é muito parecido.")
     dentro, total = sum(tamanhos.values()), ler_inteiro(comparacao["n_uce"])
+    trechos = (f"Os {contar(total, 'trecho')} foram divididos" if dentro == total else
+               f"Dos {contar(total, 'trecho')}, {escrever_inteiro(dentro)} foram "
+               "divididos")
     classes = contar(len(tamanhos), "classe")
-    if dentro < total:
-        return (f"Dos {contar(total, 'trecho')}, {escrever_inteiro(dentro)} foram "
-                f"classificados e se dividem em {classes}, pelo vocabulário.")
-    return (f"Os {contar(total, 'trecho')} se dividem em {classes}, "
-            "pelo vocabulário.")
+    if selecao.get("modo") == MODO_DO_ALGORITMO:
+        return f"{trechos} pelo vocabulário, e o algoritmo ficou com {classes}."
+    if pedido is None:
+        return f"{trechos} em {classes}, pelo vocabulário."
+    if pedido == len(tamanhos):
+        return f"{trechos} em {classes}, o número pedido."
+    return (f"{trechos} em {classes}, e não nas {ler_inteiro(pedido)} pedidas, porque "
+            "as outras não puderam ser divididas.")
 
 
 def _termos_da_classe(ctx: Contexto, classe: int) -> str:
@@ -179,6 +192,16 @@ def _termos_da_classe(ctx: Contexto, classe: int) -> str:
         return ""
 
 
+def _dizer_extremo(
+    ctx: Contexto, classes: list[int], parte: str, singular: str, plural: str,
+) -> str:
+    """Diz as classes de um extremo, com o percentual e as palavras da única."""
+    if len(classes) == 1:
+        return (f"{singular} {ctx.citar_classes(classes)} ({parte})"
+                f"{_termos_da_classe(ctx, classes[0])}")
+    return f"{plural} {ctx.citar_classes(classes)} ({parte} cada)"
+
+
 def _maior_e_menor(ctx: Contexto) -> str | None:
     tamanhos = _tamanhos(ctx)
     if len(tamanhos) == 1:
@@ -189,18 +212,15 @@ def _maior_e_menor(ctx: Contexto) -> str | None:
     if maior == menor:
         trechos = contar(int(maior), "trecho")
         return f"As classes têm o mesmo tamanho: {trechos} cada uma."
+    # o percentual é dos classificados, e a frase diz isso quando sobra trecho
+    todos = total == ler_inteiro(ctx.ler_objeto(ARQUIVO_COMPARACAO)["n_uce"])
+    de_que = "dos trechos" if todos else "dos trechos classificados"
     parte, sobra = (escrever_porcento(100 * n / total) for n in (maior, menor))
-    if len(maiores) == 1:
-        inicio = (f"A maior é {ctx.citar_classes(maiores)}, com {parte} dos trechos"
-                  f"{_termos_da_classe(ctx, maiores[0])}.")
-    else:
-        inicio = (f"As maiores são {ctx.citar_classes(maiores)}, empatadas, com "
-                  f"{parte} dos trechos cada uma.")
-    if len(menores) == 1:
-        return (f"{inicio} A menor é {ctx.citar_classes(menores)}, com {sobra}"
-                f"{_termos_da_classe(ctx, menores[0])}.")
-    return (f"{inicio} As menores são {ctx.citar_classes(menores)}, empatadas, com "
-            f"{sobra} cada uma.")
+    inicio = _dizer_extremo(ctx, maiores, f"{parte} {de_que}", "A maior é",
+                            "As maiores, empatadas, são")
+    fim = _dizer_extremo(ctx, menores, sobra, "a menor,",
+                         "as menores, empatadas,")
+    return f"{inicio}, e {fim}."
 
 
 def _estabilidade(ctx: Contexto) -> str | None:
@@ -210,10 +230,54 @@ def _estabilidade(ctx: Contexto) -> str | None:
     dentro = escrever_porcento(100 * ler_real(medida["within_class_coassoc"]))
     entre = escrever_porcento(100 * ler_real(medida["between_class_coassoc"]))
     repeticoes = contar(ler_inteiro(medida["n_runs"]), "repetição", "repetições")
-    return (f"Em {repeticoes} com parte dos trechos, dois trechos da mesma classe "
-            f"caíram juntos em {dentro} das vezes, em média. Dois de classes "
-            f"diferentes, em {entre}. Quanto maior a diferença, mais firme é a "
-            "divisão.")
+    return (f"Em {repeticoes} com parte dos trechos, os da mesma classe caíram juntos "
+            f"em {dentro} das vezes, em média, e os de classes diferentes, em {entre}.")
+
+
+def _ler_pares(ctx: Contexto) -> dict[tuple[int, int], float]:
+    """Proporção das vezes em que trechos de cada par de classes caíram juntos."""
+    return {(ler_inteiro(li["classe_a"]), ler_inteiro(li["classe_b"])):
+            ler_real(li["proporcao"]) for li in
+            ctx.ler_tabela(ARQUIVO_PARES, "classe_a", "classe_b", "proporcao")
+            if not e_ausente(li["proporcao"])}
+
+
+def _ponto_fraco(ctx: Contexto) -> str | None:
+    """Diz que classes a média da estabilidade esconde.
+
+    São as que se misturam em mais da metade das vezes e as que se repetem em
+    menos da metade.
+    """
+    if len(_tamanhos(ctx)) == 1 or not ctx.ler_objeto(ARQUIVO_COMPARACAO)["stability"]:
+        return None
+    try:
+        pares = _ler_pares(ctx)
+    except OSError:
+        return ("É uma média de todas as classes, e uma delas pode se repetir menos do "
+                "que as outras.")
+    juntas = sorted((p for p in pares.items() if p[0][0] != p[0][1] and p[1] > METADE),
+                    key=lambda par: -par[1])
+    soltas = [(a, v) for (a, b), v in pares.items() if a == b and v < METADE]
+    partes = []
+    if juntas:
+        (classes, valor), *outros = juntas
+        frase = (f"trechos d{ctx.citar_classes(sorted(classes))} caíram juntos em "
+                 f"{escrever_porcento(100 * valor)} das vezes")
+        if outros:
+            frase += f" (e há mais {contar(len(outros), 'par')} assim)"
+        partes.append(frase)
+    if soltas:
+        classe, valor = min(soltas, key=lambda par: par[1])
+        frase = (f"{'os' if juntas else 'trechos'} da {ctx.citar_classe(classe)} só "
+                 f"ficaram juntos em {escrever_porcento(100 * valor)}")
+        if len(soltas) > 1:
+            frase += f" (e há mais {contar(len(soltas) - 1, 'classe')} assim)"
+        partes.append(frase)
+    if not partes:
+        return None
+    fim = ("a separação entre elas se repete pouco" if not soltas
+           else "essa parte da divisão se repete pouco")
+    return f"{', e '.join(partes)}: {fim}."
 
 
 def ler_classe_e_documento(ctx: Contexto) -> list[tuple[int, str]]:
@@ -241,7 +305,7 @@ def _espalhamento(ctx: Contexto) -> str | None:
         return None
     menos, n = achar_extremos(list(espalhadas.items()), menor=True)
     if n == total:
-        return f"Todas as classes aparecem em todos os {total} documentos."
+        return f"Todas as classes aparecem em {dizer_alcance(total, total)}."
     if len(menos) == len(espalhadas):
         return f"Cada classe aparece em {int(n)} dos {total} documentos."
     if len(menos) == 1:
@@ -310,8 +374,8 @@ def _diferenca_do_r(ctx: Contexto) -> str | None:
                     ["adjusted_rand_index_vs_python"])
     if rand >= 1:
         return None
-    return ("O cálculo do IRaMuTeQ em R deu uma divisão diferente em parte "
-            f"(concordância {escrever_decimal(rand)}, em que 1 é igual).")
+    return ("O cálculo do IRaMuTeQ em R não deu a mesma divisão: o Rand ajustado foi "
+            f"{escrever_decimal(rand)}, em que 1 é a mesma divisão e 0 é o acaso.")
 
 
 def _ler_divisoes(ctx: Contexto) -> list[tuple[int, list[int], list[int]]]:
@@ -345,7 +409,7 @@ def _ultimo_par(ctx: Contexto) -> str | None:
 def interpretar_chd(ctx: Contexto) -> Interpretacao:
     """Interpreta a divisão em classes."""
     return montar(
-        ctx, [_divisao, _maior_e_menor, _estabilidade, _espalhamento],
+        ctx, [_divisao, _maior_e_menor, _estabilidade, _ponto_fraco, _espalhamento],
         [_classe_de_um_documento, _classe_pequena, _trechos_fora, _sem_estabilidade,
          _diferenca_do_r],
         [figura("chd/dendrogram.png", _primeira_divisao, _ultimo_par)])
@@ -392,7 +456,8 @@ def _palavras_por_grupo(linhas: Sequence[Linha]) -> list[tuple[str, list[str]]]:
 
 
 def _palavras_da_variavel(ctx: Contexto, variavel: str, trecho: str) -> str:
-    linhas = ctx.ler_tabela(f"afc_spec/specificities_{trecho}.csv")
+    linhas = ctx.ler_tabela(f"afc_spec/specificities_{trecho}.csv",
+                            *COLUNAS_DAS_ESPECIFICIDADES)
     nome = _nome_da_variavel(variavel)
     grupos = _palavras_por_grupo(linhas)
     if not grupos:
@@ -573,29 +638,34 @@ def frases_do_teste(linhas: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
     """
     valores: list[tuple[int, float]] = []
     menores: dict[int, int] = {}
+    obtidas: dict[int, int] = {}
     frases: list[str] = []
     for linha in linhas:
         try:
             if linha.get("desatualizado"):
                 continue
             k = ler_inteiro(linha["k"])
+            if linha.get("n_classes") is not None:
+                obtidas[k] = ler_inteiro(linha["n_classes"])
             valores.append((k, ler_real(linha["estabilidade"])))
             menores[k] = ler_inteiro(linha["menor_classe"])
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
     if not valores:
         return ()
-    melhores, maior = achar_extremos(valores)
-    numeros = juntar([str(k) for k in melhores])
+    # empate é o que a pessoa vê igual, e não a igualdade na última casa
+    vistos = [(k, float(escrever_decimal(v).replace(",", "."))) for k, v in valores]
+    melhores, _ = achar_extremos(vistos)
+    maior = escrever_decimal(max(v for _, v in valores))
     if len(valores) == 1:
         frases.append(f"Com {contar(melhores[0], 'classe')}, a estabilidade foi "
-                      f"{escrever_decimal(maior)}, em que 1 é a mais firme.")
+                      f"{maior}, em que 1 é a mais firme.")
     elif len(melhores) == 1:
         frases.append(f"A maior estabilidade foi com {contar(melhores[0], 'classe')} "
-                      f"({escrever_decimal(maior)}, em que 1 é a mais firme).")
+                      f"({maior}, em que 1 é a mais firme).")
     else:
-        frases.append(f"A maior estabilidade ({escrever_decimal(maior)}, em que 1 é a "
-                      f"mais firme) empatou entre {numeros} classes.")
+        frases.append(f"A maior estabilidade ({maior}, em que 1 é a mais firme) "
+                      f"empatou entre {juntar([str(k) for k in melhores])} classes.")
     com_menor = [k for k in melhores[:MAX_ITENS] if k in menores]
     if len(com_menor) == 1:
         frases.append(f"Com {com_menor[0]}, a menor classe tem "
@@ -603,4 +673,9 @@ def frases_do_teste(linhas: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
     elif com_menor:
         partes = [f"{contar(menores[k], 'trecho')} com {k}" for k in com_menor]
         frases.append(f"A menor classe tem {juntar(partes)}.")
+    faltou = [f"com {k} pedidas, {'saiu' if n == 1 else 'saíram'} {n}"
+              for k, n in obtidas.items() if n != k]
+    if faltou:
+        frases.append(f"O corpus não chegou ao número pedido em todos os testes: "
+                      f"{juntar_ate(faltou)}.")
     return tuple(frases)

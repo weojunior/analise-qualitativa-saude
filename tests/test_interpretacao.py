@@ -125,6 +125,9 @@ def rodada(tmp_path: Path) -> Path:
         "classe;n_uce;rotulo;termos", "1;16;x;fome, prato, sal, sopa",
         "2;12;x;febre, dor", "3;8;x;casa, irmão", "4;4;x;fé, bem_estar, amor"))
     _gravar(p, "chd/manifesto_chd.json", {"parametros": {"min_class_size": 5}})
+    # a média dos pares: nenhuma classe se repete em menos da metade das vezes
+    _gravar(p, "chd/estabilidade_pares.csv", _linhas(
+        "classe_a;classe_b;proporcao", "1;1;0.7", "1;2;0.05", "2;2;0.9"))
     _gravar(p, "chd/divisoes.csv", _linhas(
         "ordem;qui2;lado_a;lado_b;n_a;n_b", "1;90.0;1 3;2 4;24;16",
         "2;50.0;1;3;16;8", "3;30.0;2;4;12;4"))
@@ -322,7 +325,7 @@ def test_preparacao_diz_tamanho_palavras_e_trechos_vazios(rodada: Path) -> None:
         "De cada 100 palavras do texto, 40 entram na análise. Entre as que ficam de "
         "fora, o motivo mais comum é ser palavra gramatical, como artigo ou "
         "preposição (50% delas).",
-        "Na mediana, cada trecho guarda 12 palavras diferentes da análise. Quanto "
+        "Na mediana, cada trecho guarda 12 palavras diferentes da análise, e quanto "
         "menos, mais difícil separar classes.")
     # 40 - 38 = 2 trechos, 5% de 40
     assert lida.cautela == ("2 trechos (5%) ficaram sem nenhuma palavra da análise e "
@@ -350,13 +353,65 @@ def test_preparacao_sem_a_auditoria_perde_so_a_frase_dela(rodada: Path) -> None:
 
 def test_chd_diz_divisao_tamanhos_estabilidade_e_espalhamento(rodada: Path) -> None:
     assert interpretar(rodada, "chd").frases == (
-        "Os 40 trechos se dividem em 4 classes, pelo vocabulário.",
-        'A maior é a classe 1, com 40% dos trechos, em torno de "fome", "prato" e '
-        '"sal". A menor é a classe 4, com 10%, em torno de "fé", "bem estar" e "amor".',
-        "Em 8 repetições com parte dos trechos, dois trechos da mesma classe caíram "
-        "juntos em 80% das vezes, em média. Dois de classes diferentes, em 5%. Quanto "
-        "maior a diferença, mais firme é a divisão.",
+        "Os 40 trechos foram divididos em 4 classes, o número pedido.",
+        'A maior é a classe 1 (40% dos trechos), em torno de "fome", "prato" e "sal", '
+        'e a menor, a classe 4 (10%), em torno de "fé", "bem estar" e "amor".',
+        "Em 8 repetições com parte dos trechos, os da mesma classe caíram juntos em "
+        "80% das vezes, em média, e os de classes diferentes, em 5%.",
         "A classe menos espalhada é a classe 4, que aparece em 1 dos 4 documentos.")
+
+
+@pytest.mark.parametrize(("pares", "frase"), [
+    # nenhum par de classes diferentes passa da metade: 0,5 exato não entra
+    ({(1, 1): 0.9, (2, 2): 0.8, (1, 2): 0.5}, None),
+    ({(1, 1): 0.66, (3, 3): 1.0, (3, 4): 0.75, (4, 4): 0.92, (1, 2): 0.0},
+     "Trechos das classes 3 e 4 caíram juntos em 75% das vezes: a separação entre elas "
+     "se repete pouco."),
+    ({(1, 1): 0.4, (2, 2): 0.45, (1, 2): 0.1},
+     "Trechos da classe 1 só ficaram juntos em 40% (e há mais 1 classe assim): essa "
+     "parte da divisão se repete pouco."),
+    ({(1, 1): 0.4, (2, 2): 0.9, (1, 2): 0.6, (2, 3): 0.55},
+     "Trechos das classes 1 e 2 caíram juntos em 60% das vezes (e há mais 1 par "
+     "assim), e os da classe 1 só ficaram juntos em 40%: essa parte da divisão se repete "
+     "pouco.")])
+def test_chd_diz_a_classe_que_a_media_da_estabilidade_esconde(
+    rodada: Path, pares: dict[tuple[int, int], float], frase: str | None,
+) -> None:
+    _gravar(rodada, "chd/estabilidade_pares.csv", _linhas(
+        "classe_a;classe_b;proporcao", *[f"{a};{b};{v}" for (a, b), v in pares.items()],
+        "4;5;"))
+    frases = interpretar(rodada, "chd").frases
+    assert frases[3] == (frase or (
+        "A classe menos espalhada é a classe 4, que aparece em 1 dos 4 documentos."))
+
+
+def test_chd_sem_a_tabela_dos_pares_diz_que_e_media(rodada: Path) -> None:
+    (rodada / "chd/estabilidade_pares.csv").unlink()
+    assert interpretar(rodada, "chd").frases[3] == (
+        "É uma média de todas as classes, e uma delas pode se repetir menos do que as "
+        "outras.")
+
+
+def test_chd_percentual_e_dos_classificados(rodada: Path) -> None:
+    # 24 de 44 = 55% dos classificados, e 24% dos 100 trechos
+    _gravar(rodada, "chd/comparison.json", _comparacao({1: 24, 2: 20}, n_uce=100))
+    assert ("A maior é a classe 1 (55% dos trechos classificados)"
+            in interpretar(rodada, "chd").frases[1])
+
+
+@pytest.mark.parametrize(("selecao", "frase"), [
+    ({"modo": "k", "n_classes_pedido": 6},
+     "Os 40 trechos foram divididos em 4 classes, e não nas 6 pedidas, porque as "
+     "outras não puderam ser divididas."),
+    ({"modo": "iramuteq"},
+     "Os 40 trechos foram divididos pelo vocabulário, e o algoritmo ficou com 4 "
+     "classes."),
+    ({}, "Os 40 trechos foram divididos em 4 classes, pelo vocabulário.")])
+def test_chd_diz_de_onde_veio_o_numero_de_classes(
+    rodada: Path, selecao: dict[str, Any], frase: str,
+) -> None:
+    _atualizar(rodada, "chd/comparison.json", selecao=selecao)
+    assert interpretar(rodada, "chd").frases[0] == frase
 
 
 def test_chd_cautela_fica_nas_duas_primeiras(rodada: Path) -> None:
@@ -384,31 +439,35 @@ def test_chd_demais_cautelas(rodada: Path) -> None:
     # 90 de 100 classificadas; 80 e 10 trechos, e 10 não é menor que 10
     _gravar(rodada, "chd/comparison.json", _comparacao(
         {1: 80, 2: 10}, n_uce=100, stability=None,
-        selecao={"n_uce_total": 100, "classificadas": 90}))
+        selecao={"modo": "iramuteq", "n_uce_total": 100, "classificadas": 90}))
     lida = interpretar(rodada, "chd")
     assert lida.cautela == (
         "10 trechos (10%) ficaram fora das classes. A estabilidade das classes não foi "
         "medida nesta rodada, então não se sabe se a divisão se repete.")
-    assert lida.frases[0] == ("Dos 100 trechos, 90 foram classificados e se dividem em "
-                              "2 classes, pelo vocabulário.")
+    assert lida.frases[0] == ("Dos 100 trechos, 90 foram divididos pelo vocabulário, e "
+                              "o algoritmo ficou com 2 classes.")
     assert not any("repetições" in frase for frase in lida.frases)
 
 
-def test_chd_rand_quase_um_nao_vira_um(rodada: Path) -> None:
+@pytest.mark.parametrize(("rand", "texto"), [(0.9994, "0,999"), (0.01, "0,01")])
+def test_chd_rand_menor_que_um_nao_diz_em_parte(
+    rodada: Path, rand: float, texto: str,
+) -> None:
     (rodada / "chd/chd_classes.csv").unlink()
     _gravar(rodada, "chd/comparison.json", _comparacao(
-        {1: 20, 2: 20}, r_reference={"adjusted_rand_index_vs_python": 0.9994}))
+        {1: 20, 2: 20}, r_reference={"adjusted_rand_index_vs_python": rand}))
     lida = interpretar(rodada, "chd")
-    assert lida.cautela == ("O cálculo do IRaMuTeQ em R deu uma divisão diferente em "
-                            "parte (concordância 0,999, em que 1 é igual).")
+    assert lida.cautela == (
+        "O cálculo do IRaMuTeQ em R não deu a mesma divisão: o Rand ajustado foi "
+        f"{texto}, em que 1 é a mesma divisão e 0 é o acaso.")
     assert lida.frases[1] == "As classes têm o mesmo tamanho: 20 trechos cada uma."
 
 
 def test_chd_empate_no_primeiro_lugar_e_dito(rodada: Path) -> None:
     _gravar(rodada, "chd/comparison.json", _comparacao({1: 15, 2: 5, 3: 15, 4: 5}))
     assert interpretar(rodada, "chd").frases[1] == (
-        "As maiores são as classes 1 e 3, empatadas, com 38% dos trechos cada uma. As "
-        "menores são as classes 2 e 4, empatadas, com 13% cada uma.")
+        "As maiores, empatadas, são as classes 1 e 3 (38% dos trechos cada), e as "
+        "menores, empatadas, as classes 2 e 4 (13% cada).")
 
 
 @pytest.mark.parametrize(("pedido", "tem_motivo"), [(4, True), (1, False)])
@@ -429,7 +488,7 @@ def test_chd_de_uma_classe(rodada: Path, pedido: int, tem_motivo: bool) -> None:
 def test_chd_usa_o_nome_dado_a_classe(rodada: Path) -> None:
     lida = interpretar(rodada, "chd", nomes={1: "Rotina do hospital.", "4": "Fé"})
     assert lida.frases[1].startswith(
-        "A maior é a classe 1, Rotina do hospital, com 40% dos trechos, em torno de")
+        "A maior é a classe 1, Rotina do hospital (40% dos trechos), em torno de")
     assert "A classe menos espalhada é a classe 4, Fé, que aparece" in lida.frases[3]
     assert "As classes 3 e 4 (Fé) têm menos de 10" in (lida.cautela or "")
     assert ",," not in " ".join(_frases(lida)) and ",." not in " ".join(_frases(lida))
@@ -1027,6 +1086,23 @@ def test_teste_de_classes_diz_o_empate() -> None:
         "A maior estabilidade (0,8, em que 1 é a mais firme) empatou entre 3 e 4 "
         "classes.",
         "A menor classe tem 20 trechos com 3 e 1 trecho com 4.")
+
+
+def test_teste_de_classes_iguais_na_precisao_mostrada_empatam() -> None:
+    lida = interpretar_teste_de_classes([
+        _linha_do_teste(3, 0.8301, 20), _linha_do_teste(4, 0.8299, 9)])
+    assert lida.frases[0] == ("A maior estabilidade (0,83, em que 1 é a mais firme) "
+                              "empatou entre 3 e 4 classes.")
+
+
+def test_teste_de_classes_diz_quando_saiu_menos_do_que_o_pedido() -> None:
+    lida = interpretar_teste_de_classes([
+        _linha_do_teste(4, 0.7, 20), _linha_do_teste(5, 0.9, 12, n_classes=4)])
+    assert lida.frases == (
+        "A maior estabilidade foi com 5 classes (0,9, em que 1 é a mais firme).",
+        "Com 5, a menor classe tem 12 trechos.",
+        "O corpus não chegou ao número pedido em todos os testes: com 5 pedidas, "
+        "saíram 4.")
 
 
 @pytest.mark.parametrize("linhas", [[], [{}], [None], [{"k": "x"}], None])
