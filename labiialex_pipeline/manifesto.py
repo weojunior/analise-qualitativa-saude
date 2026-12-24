@@ -972,15 +972,16 @@ def registrar_etapa(
             ``{"lexicon": caminho}``), descritos por nome e hash.
         pacotes_extras: distribuições cuja versão entra só no manifesto desta
             etapa (ver ``versoes_pacotes``).
-        avisos_da_etapa: avisos que a própria etapa já mostrou no console. Vão
-            só para o campo ``avisos`` do arquivo, antes dos demais.
+        avisos_da_etapa: frases que a própria etapa já escreveu no console.
+            Ficam no campo ``avisos`` do arquivo, depois das conferências
+            daqui, e não voltam no retorno, para não sair duas vezes.
         raiz: pasta do pipeline, onde o Git é consultado.
         agora: instante do registro, ou None para o relógio.
 
     Returns:
-        O caminho do manifesto e os avisos da etapa, que também ficam no campo
-        ``avisos`` do arquivo. Sem ``prepared.json`` não há dicionário nem
-        corpus a descrever, e o manifesto sai sem eles e sem aviso.
+        O caminho do manifesto e os avisos das conferências daqui, que também
+        ficam no campo ``avisos`` do arquivo. Sem ``prepared.json`` não há
+        dicionário nem corpus a descrever, e o manifesto sai sem eles e sem aviso.
 
     Raises:
         ManifestoError: se um arquivo não pode ser lido ou o manifesto não pode
@@ -1021,7 +1022,7 @@ def registrar_etapa(
         corpus=corpus,
         dicionario=dicionario,
         configuracao=_configuracao(info, arquivos or {}),
-        avisos=[*avisos_da_etapa, *avisos],
+        avisos=[*avisos, *avisos_da_etapa],
     )
     caminho = gravar_manifesto(
         pasta / PASTA_DA_ETAPA[etapa], nome_manifesto(etapa, variante), dados,

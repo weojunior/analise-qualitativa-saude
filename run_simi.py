@@ -34,7 +34,8 @@ Uso:
     índice sai com "ERRO: ..." e código 2.
 
 Saídas em OUT_DIR/simi/:
-    simi_nodes.csv     forma, frequência, comunidade (vazia sem o python-igraph)
+    simi_nodes.csv     forma, frequência, comunidade (vazia sem o python-igraph
+                       ou sem nenhuma ligação)
     simi_edges.csv     forma_i, forma_j, coocorrência, phi
     simi_graph.png     árvore máxima de similitude (cor = comunidade)
     simi_graph.gexf    a mesma árvore para o Gephi, com as posições do PNG e sem
@@ -75,10 +76,13 @@ Saídas em OUT_DIR/simi/:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import io
 import json
 import re
 import sys
+from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -87,6 +91,7 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.colors import to_rgba  # noqa: E402
 import networkx as nx  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -104,6 +109,8 @@ from labiialex_pipeline.corpus import DEFAULT_UCE_SIZE, import_prepared  # noqa:
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline import similitude_sensibilidade  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
+from labiialex_pipeline.matrix import NOME_DTM  # noqa: E402
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.similitude import (  # noqa: E402
     COMMUNITY_ALGORITHM,
     COMMUNITY_ALGORITHMS,
@@ -111,6 +118,8 @@ from labiialex_pipeline.similitude import (  # noqa: E402
     GRAPH_COMPLETE,
     GRAPH_TREE,
     GRAPHS,
+    NO_COMMUNITY_ALGORITHM,
+    TREE_INVERSE_INDEX,
     SimilitudeGraph,
     build_similitude,
     top_form_indices,
@@ -120,6 +129,7 @@ from labiialex_pipeline.similitude_indices import (  # noqa: E402
     validar_indice,
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.saida_r import r_gravou_dados  # noqa: E402
 from labiialex_pipeline.argtypes import finite_float, positive_int  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
@@ -140,6 +150,20 @@ GEXF_POSITION_DECIMALS = 2
 #: Aviso quando o ForceAtlas2 para no teto de iterações sem convergir.
 LAYOUT_WARNING = ("ForceAtlas2 não convergiu em {iterations} iterações; "
                   "o simi_graph.png pode mudar entre máquinas")
+#: Árvore do R para a conferência. A de uma rodada anterior sai antes.
+R_EDGES_NAME = "simi_edges_r.csv"
+#: Colunas do simi_edges.csv, gravadas também quando não há ligação.
+EDGE_COLUMNS = ("forma_i", "forma_j", "peso", "coocorrencia")
+#: Comparação com o R, gravada no fim. A de uma rodada anterior sai antes.
+COMPARISON_NAME = "simi_comparison.json"
+#: Aviso quando o R falha ou não grava a saída: a etapa segue só com o Python.
+R_MISSING_WARNING = (
+    "o R não gravou {saida} ou terminou com erro (código {codigo}). A "
+    "comparação com o R fica de fora desta rodada.")
+#: Aviso da rede sem nenhuma ligação (o Fager pode dar essa rede).
+NO_EDGES_WARNING = (
+    "nenhum par de formas teve índice '{index}' positivo. A rede sai sem "
+    "ligações e sem comunidades, e a comparação com o R fica de fora.")
 #: Padrão das opções de seleção. Com o padrão, a opção fica fora do
 #: simi_comparison.json e do manifesto, e o run_all grava os mesmos arquivos.
 SELECTION_DEFAULTS: dict[str, object] = {
@@ -158,6 +182,22 @@ WORD_GRAPH_SUFFIXES = ("_arestas.csv", "_nos.csv", ".png", ".gexf")
 #: Título da figura da rede padrão e da rede da palavra.
 PLOT_HEADING = "Análise de similitude"
 WORD_PLOT_HEADING = "Rede da palavra '{forma}'"
+#: Até 10 comunidades a figura usa a tab10, e até 20 a tab20. Acima disso, só as
+#: 20 maiores têm cor.
+MAX_TAB10 = 10
+MAX_COLORED = 20
+#: Cinza das comunidades sem cor. Os dois cinzas da tab20 (posições 14 e 15) dão
+#: lugar a duas cores, para não se confundirem com ele.
+OTHER_COMMUNITIES_COLOR = "darkgray"
+TAB20_GRAY_REPLACEMENTS = {14: "gold", 15: "springgreen"}
+#: Aviso das comunidades sem cor própria na figura.
+GRAY_WARNING = (
+    "a rede tem {total} comunidades, e a figura {figura} só tem cor para as "
+    "{coloridas} maiores. {resto} em cinza. O arquivo de nós "
+    "traz a comunidade de cada forma.")
+#: Espessura da ligação na figura: mínima, e o que a mais forte soma a ela.
+EDGE_WIDTH_BASE = 1
+EDGE_WIDTH_RANGE = 2
 #: Título da figura por tipo de grafo.
 PLOT_TITLES = {GRAPH_TREE: "árvore máxima", GRAPH_COMPLETE: "grafo completo"}
 
@@ -217,20 +257,86 @@ def compute_positions(graph, g, layout: str):
     return nx.spring_layout(g, weight="weight", seed=42, k=0.6), info
 
 
+def gray_communities(communities: np.ndarray) -> int:
+    """Conta as comunidades que ficam em cinza na figura.
+
+    Args:
+        communities: comunidade por forma, numeradas de 0 em diante.
+
+    Returns:
+        O que passa de ``MAX_COLORED``, ou 0.
+    """
+    return max(0, int(max(communities)) + 1 - MAX_COLORED)
+
+
+def community_colors(
+    communities: np.ndarray, nodes: Sequence[int],
+) -> list[object]:
+    """Escolhe a cor de cada nó pela comunidade, sem repetir cor.
+
+    Args:
+        communities: comunidade por forma, numeradas de 0 em diante.
+        nodes: índices das formas desenhadas, na ordem do desenho.
+
+    Returns:
+        Uma cor por nó. Acima de ``MAX_COLORED`` comunidades, as maiores em
+        número de formas têm cor (no empate, a de menor número) e as demais
+        ficam em cinza.
+    """
+    total = int(max(communities)) + 1
+    if total <= MAX_TAB10:
+        palette = plt.cm.tab10(np.linspace(0, 1, total))
+        return [palette[communities[n]] for n in nodes]
+    if total <= MAX_COLORED:
+        return [plt.cm.tab20(int(communities[n])) for n in nodes]
+    sizes = Counter(int(communities[n]) for n in nodes)
+    largest = sorted(sizes, key=lambda c: (-sizes[c], c))[:MAX_COLORED]
+    color_of = {
+        community: to_rgba(TAB20_GRAY_REPLACEMENTS.get(k, plt.cm.tab20(k)))
+        for k, community in enumerate(largest)
+    }
+    gray = to_rgba(OTHER_COMMUNITIES_COLOR)
+    return [color_of.get(int(communities[n]), gray) for n in nodes]
+
+
+def edge_widths(
+    weights: Sequence[float], index: str, max_frequency: float,
+) -> list[float]:
+    """Espessura de cada ligação da figura.
+
+    Args:
+        weights: peso de cada ligação.
+        index: índice de associação do grafo.
+        max_frequency: maior frequência entre as formas desenhadas.
+
+    Returns:
+        Na coocorrência, a espessura relativa à maior frequência. Nos demais
+        índices, à ligação mais forte, porque um peso de 0 a 1 dividido pela
+        frequência deixaria todas iguais.
+    """
+    if not weights:
+        return []
+    top = (max(1, max_frequency) if index == TREE_INVERSE_INDEX
+           else max(weights))
+    return [EDGE_WIDTH_BASE + EDGE_WIDTH_RANGE * w / top for w in weights]
+
+
 def plot_graph(graph, g, pos, freq, communities, out_path,
                heading: str = PLOT_HEADING):
     """Desenha o grafo; ``freq`` traz a frequência só das formas desenhadas."""
     fig, ax = plt.subplots(figsize=(11, 9))
     sizes = 120 + 700 * (freq / freq.max())
     title = f"{heading} ({PLOT_TITLES[graph.grafo]}"
-    if communities is None:                    # sem igraph: uma cor só
+    if communities is None:           # sem igraph ou sem ligação: uma cor só
         colors = [plt.cm.tab10(0)] * len(g.nodes())
         title += ")"
     else:
-        palette = plt.cm.tab10(np.linspace(0, 1, max(communities) + 1))
-        colors = [palette[communities[n]] for n in g.nodes()]
-        title += "; cor = comunidade)"
-    nx.draw_networkx_edges(g, pos, ax=ax, width=[1 + 2 * g[u][v]["weight"] / max(1, freq.max()) for u, v in g.edges()], edge_color="lightgray")
+        colors = community_colors(communities, list(g.nodes()))
+        title += ("; cor = comunidade)" if not gray_communities(communities)
+                  else f"; cor = {MAX_COLORED} maiores comunidades)")
+    widths = edge_widths([g[u][v]["weight"] for u, v in g.edges()], graph.index,
+                         freq.max())
+    nx.draw_networkx_edges(g, pos, ax=ax, width=widths, edge_color="lightgray")
     nx.draw_networkx_nodes(g, pos, ax=ax, node_size=sizes, node_color=colors)
     nx.draw_networkx_labels(g, pos, ax=ax,
                             labels={i: graph.forms[i] for i in g.nodes()}, font_size=8)
@@ -313,7 +419,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        codigo = _executar(args)
+        codigo, avisos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
@@ -321,7 +427,7 @@ def main() -> int:
         # só a janela relê o corpus com o dicionário
         codigo, linhas = manifesto.registrar_etapa_cli(
             "simi", manifest_parameters(args), Path(args.prepared),
-            le_dicionario=args.janela is not None,
+            le_dicionario=args.janela is not None, avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
@@ -484,6 +590,7 @@ def write_sensitivity(graph: SimilitudeGraph, out_dir: Path) -> None:
 
 def write_word_network(
     graph: SimilitudeGraph, args: argparse.Namespace, out_dir: Path,
+    avisos: list[str],
 ) -> None:
     """Grava a rede da palavra do ``--palavra`` em arquivos próprios (RN-20).
 
@@ -491,6 +598,7 @@ def write_word_network(
         graph: resultado da similitude da rede inteira.
         args: argumentos da linha de comando, com ``palavra`` preenchido.
         out_dir: pasta simi/.
+        avisos: avisos da etapa, que recebe o das comunidades em cinza.
 
     Raises:
         SimilitudeError: limiar que não deixa nenhuma forma na rede da palavra.
@@ -532,6 +640,7 @@ def write_word_network(
     plot_graph(rede, g, pos, rede.frequency[rede.nodes], rede.communities,
                graph_files[".png"],
                heading=WORD_PLOT_HEADING.format(forma=rede.forma))
+    _avisar_cinza(avisos, rede.communities, "da rede da palavra")
     nx.set_node_attributes(g, gexf_positions(pos), "viz")
     write_gexf_without_date(g, graph_files[".gexf"])
     _write_json(out_dir / f"{stem}.json", {**summary, **layout_info})
@@ -553,21 +662,59 @@ def _write_json(path: Path, content: dict[str, object]) -> None:
                     encoding="utf-8")
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _avisar(avisos: list[str], aviso: str) -> None:
+    """Escreve o aviso no console e o guarda para o manifesto da etapa.
+
+    Args:
+        avisos: avisos da etapa, que recebe mais um.
+        aviso: frase sem o marcador.
+    """
+    # o marcador >>> faz o run_all repassar o aviso ao console
+    print(f">>> AVISO: {aviso}")
+    avisos.append(aviso)
+
+
+def _avisar_cinza(
+    avisos: list[str], communities: np.ndarray | None, figura: str,
+) -> None:
+    """Avisa quando a figura deixa comunidades em cinza.
+
+    Args:
+        avisos: avisos da etapa.
+        communities: comunidade por forma, ou None sem o igraph.
+        figura: nome da figura no aviso.
+    """
+    cinza = 0 if communities is None else gray_communities(communities)
+    if cinza:
+        resto = "A outra está" if cinza == 1 else f"As outras {cinza} estão"
+        _avisar(avisos, GRAY_WARNING.format(
+            total=cinza + MAX_COLORED, figura=figura, coloridas=MAX_COLORED,
+            resto=resto))
+
+
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Roda a análise de similitude.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos que vão ao manifesto, já
+        escritos no console. O manifesto só é gravado com código 0.
+
+    Raises:
+        PastaPreparadaError: pasta inexistente, sem ``prepared.json`` ou sem
+            ``dtm.csv``, conferida antes de criar a subpasta ``simi/``.
+        PipelineError: opção ou insumo que a etapa não aceita.
     """
     validar_indice(args.index)
     similitude_janela.validar_janela(args.janela, args.index)
     prepared = Path(args.prepared)
+    ler_pasta_preparada(prepared, exigidos=(NOME_DTM,))
     out_dir = prepared / "simi"
+    avisos: list[str] = []
 
-    values, forms = load_dtm(prepared / "dtm.csv")
+    values, forms = load_dtm(prepared / NOME_DTM)
     n_uce = values.shape[0]
     freq_all = (values > 0).sum(axis=0)
     keep = top_form_indices(freq_all, forms, args.top)
@@ -598,13 +745,22 @@ def _executar(args: argparse.Namespace) -> int:
         print(f"Limiar {graph.seuil}: {len(graph.removed_forms)} formas fora do "
               f"grafo ({', '.join(graph.removed_forms)}).")
 
+    # sem ligação, a detecção põe tudo na comunidade 0, que não é um achado
+    n_communities = graph.detection.n_communities
+    if graph.detection.algorithm == NO_COMMUNITY_ALGORITHM:
+        graph = dataclasses.replace(graph, communities=None)
+        n_communities = 0
+
+    # a comparação antiga não fica ao lado do grafo novo, se a etapa quebrar
+    (out_dir / COMPARISON_NAME).unlink(missing_ok=True)
     # nós e arestas do grafo desenhado (sem as formas que o limiar tirou)
+    # a comunidade fica vazia sem o igraph ou sem ligação
     pd.DataFrame({
         "forma": [graph.forms[i] for i in graph.nodes],
         "frequencia": graph.frequency[graph.nodes].astype(int),
         "comunidade": (graph.communities[graph.nodes]
                        if graph.communities is not None
-                       else [None] * len(graph.nodes)),   # vazia sem igraph
+                       else [None] * len(graph.nodes)),
     }).to_csv(out_dir / "simi_nodes.csv", sep=";", index=False, encoding="utf-8")
     edge_rows = [
         {"forma_i": graph.forms[i], "forma_j": graph.forms[j],
@@ -612,7 +768,8 @@ def _executar(args: argparse.Namespace) -> int:
          "coocorrencia": int(graph.cooccurrence[i, j])}
         for i, j, w in graph.edges
     ]
-    pd.DataFrame(edge_rows).to_csv(out_dir / "simi_edges.csv", sep=";", index=False, encoding="utf-8")
+    pd.DataFrame(edge_rows, columns=list(EDGE_COLUMNS)).to_csv(
+        out_dir / "simi_edges.csv", sep=";", index=False, encoding="utf-8")
     write_centralities(graph, out_dir)
 
     g = build_nx_graph(graph)
@@ -622,6 +779,7 @@ def _executar(args: argparse.Namespace) -> int:
         print(f"\n>>> AVISO: {layout_info['layout_warning']}")
     plot_graph(graph, g, pos, graph.frequency[graph.nodes], graph.communities,
                out_dir / "simi_graph.png")
+    _avisar_cinza(avisos, graph.communities, "simi_graph.png")
     # GEXF para abrir no Gephi (atributos: forma, frequência, comunidade; peso
     # nas arestas; posição do PNG em viz)
     nx.set_node_attributes(g, gexf_positions(pos), "viz")
@@ -634,13 +792,22 @@ def _executar(args: argparse.Namespace) -> int:
     sim_path = out_dir / "_sim_matrix.csv"
     pd.DataFrame(graph.similarity, index=graph.forms, columns=graph.forms).to_csv(
         sim_path, sep=";", encoding="utf-8")
-    r_edges = out_dir / "simi_edges_r.csv"
-    proc = run_rscript(R_DIR / "simi_reference.R", sim_path, r_edges)
-    print(proc.stdout.strip() or proc.stderr.strip()[:300])
+    r_edges = out_dir / R_EDGES_NAME
+    r_edges.unlink(missing_ok=True)  # nunca ler a árvore de uma rodada anterior
+    r_ok = False
+    if graph.mst_edges:
+        proc = run_rscript(R_DIR / "simi_reference.R", sim_path, r_edges)
+        print(proc.stdout.strip() or proc.stderr.strip()[:300])
+        r_ok = r_gravou_dados(proc, r_edges)
+        if not r_ok:
+            _avisar(avisos, R_MISSING_WARNING.format(
+                saida=r_edges.name, codigo=proc.returncode))
+    else:
+        _avisar(avisos, NO_EDGES_WARNING.format(index=args.index))
 
     comparison = {"n_forms": len(sub_forms), "n_uce": int(n_uce),
                   "index": args.index,
-                  "n_communities": graph.detection.n_communities,
+                  "n_communities": n_communities,
                   **graph.detection.summary(), **layout_info}
     if graph.index_warning is not None:
         # só no binomial e no binomial_z: o json do índice padrão não muda
@@ -653,8 +820,10 @@ def _executar(args: argparse.Namespace) -> int:
     comparison.update(selection_summary(graph, args.janela))
     py_w = sum(w for _, _, w in graph.mst_edges)
     comparison["python_mst_total_weight"] = round(float(py_w), 4)
-    if r_edges.exists():
-        r_df = pd.read_csv(r_edges, sep=";")
+    if r_ok:
+        # a forma é texto: "nan" e "null" não são valor ausente
+        r_df = pd.read_csv(r_edges, sep=";", keep_default_na=False,
+                           dtype={"forma_i": str, "forma_j": str})
         comparison["r_mst_total_weight"] = round(float(r_df["peso"].sum()), 4)
         py_set = {frozenset((graph.forms[i], graph.forms[j])) for i, j, _ in graph.mst_edges}
         r_set = {frozenset((str(a), str(b))) for a, b in zip(r_df["forma_i"], r_df["forma_j"])}
@@ -664,16 +833,19 @@ def _executar(args: argparse.Namespace) -> int:
         print(f"\n>>> Árvore máxima: peso total Python={py_w:.2f} vs R={r_df['peso'].sum():.2f}; "
               f"arestas em comum (Jaccard) = {comparison['mst_edge_jaccard_py_vs_r']}")
 
-    (out_dir / "simi_comparison.json").write_text(
+    (out_dir / COMPARISON_NAME).write_text(
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
     write_sensitivity(graph, out_dir)
     if args.palavra is not None:
-        write_word_network(graph, args, out_dir)
+        write_word_network(graph, args, out_dir, avisos)
     if comparison["community_warning"]:
         # o marcador >>> faz o run_all repassar o aviso ao console
         print(f"\n>>> AVISO: {comparison['community_warning']}")
         print(f"\nResultados em {out_dir}/")
-        return 0
+        return 0, avisos
+    if not graph.mst_edges:      # sem ligação não há comunidade a listar
+        print(f"\nResultados em {out_dir}/")
+        return 0, avisos
     print(f"\nComunidades encontradas: {comparison['n_communities']}")
     if graph.detection.restarts:
         print(f"  Louvain, melhor de {graph.detection.restarts} reinícios: "
@@ -682,12 +854,13 @@ def _executar(args: argparse.Namespace) -> int:
     elif graph.detection.algorithm == EDGE_BETWEENNESS_ALGORITHM:
         print(f"  Edge betweenness: modularidade "
               f"{comparison['community_modularity']}")
-    nodes = pd.read_csv(out_dir / "simi_nodes.csv", sep=";")
+    nodes = pd.read_csv(out_dir / "simi_nodes.csv", sep=";",
+                        dtype={"forma": str}, keep_default_na=False)
     for com in sorted(nodes["comunidade"].unique()):
         top = nodes[nodes["comunidade"] == com].nlargest(8, "frequencia")["forma"].tolist()
         print(f"  Comunidade {com}: {', '.join(top)}")
     print(f"\nResultados em {out_dir}/")
-    return 0
+    return 0, avisos
 
 
 if __name__ == "__main__":

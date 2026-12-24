@@ -39,6 +39,10 @@ CAMINHOS = {"corpus", "out", "prepared", "dictionaries", "stopwords", "synonyms"
             "expressions", "rscripts", "lexicon"}
 
 
+#: A fixture ``preparada`` tira o Rscript do caminho, e a etapa avisa.
+AVISO_SEM_R = "comparação com o R fica de fora"
+
+
 def _rodar(modulo: ModuleType, monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
     monkeypatch.setattr(sys, "argv", [modulo.__name__ + ".py", *args])
     return modulo.main()
@@ -48,13 +52,19 @@ def _ler(caminho: Path) -> dict:
     return json.loads(caminho.read_text(encoding="utf-8"))
 
 
-def _conferir(caminho: Path, etapa: str, esperados: dict[str, object]) -> dict:
-    """Confere o que todo manifesto de etapa traz e devolve o conteúdo."""
+def _conferir(
+    caminho: Path, etapa: str, esperados: dict[str, object], aviso: str = "",
+) -> dict:
+    """Confere o que todo manifesto de etapa traz e devolve o conteúdo.
+
+    ``aviso`` é o trecho do único aviso esperado; vazio pede nenhum aviso.
+    """
     assert caminho.is_file()
     texto = caminho.read_text(encoding="utf-8")
     dados = json.loads(texto)
     assert dados["etapa"] == etapa
-    assert dados["avisos"] == []
+    assert len(dados["avisos"]) == (1 if aviso else 0)
+    assert all(aviso in frase for frase in dados["avisos"])
     assert dados["dicionario"]["lexique"]["sha256_normalizado"]
     assert dados["corpus"]["n_arquivos"] > 0
     assert not CAMINHOS & set(dados["parametros"])
@@ -113,7 +123,8 @@ def test_simi_grava_o_manifesto(
 
     assert codigo == 0
     dados = _conferir(preparada / "simi" / "manifesto_simi.json", "simi",
-                      {"top": 20, "layout": "spring", "index": "cooccurrence"})
+                      {"top": 20, "layout": "spring", "index": "cooccurrence"},
+                      aviso=AVISO_SEM_R)
     # RN-19 e RN-20: com os padrões, as opções não entram (hash igual)
     assert not {"grafo", "comunidades", "seuil", "palavra"} & set(
         dados["parametros"])
@@ -132,7 +143,7 @@ def test_simi_grava_no_manifesto_as_opcoes_fora_do_padrao(
     assert codigo == 0
     _conferir(preparada / "simi" / "manifesto_simi.json", "simi",
               {"grafo": "completo", "comunidades": "edge_betweenness",
-               "seuil": 0.0})
+               "seuil": 0.0}, aviso=AVISO_SEM_R)
 
 
 def test_simi_grava_no_manifesto_a_palavra_pedida(
@@ -152,7 +163,7 @@ def test_simi_grava_no_manifesto_a_palavra_pedida(
     # Assert
     assert codigo == 0
     _conferir(preparada / "simi" / "manifesto_simi.json", "simi",
-              {"palavra": forma})
+              {"palavra": forma}, aviso=AVISO_SEM_R)
 
 
 def test_lda_grava_o_manifesto(
@@ -163,7 +174,7 @@ def test_lda_grava_o_manifesto(
 
     assert codigo == 0
     _conferir(preparada / "lda" / "manifesto_lda.json", "lda",
-              {"k": 2, "level": "uce", "seed": 0})
+              {"k": 2, "level": "uce", "seed": 0}, aviso=AVISO_SEM_R)
 
 
 def test_labbe_grava_o_manifesto(
@@ -172,7 +183,8 @@ def test_labbe_grava_o_manifesto(
     codigo = _rodar(run_labbe, monkeypatch, "--prepared", str(preparada))
 
     assert codigo == 0
-    _conferir(preparada / "labbe" / "manifesto_labbe.json", "labbe", {"by": None})
+    _conferir(preparada / "labbe" / "manifesto_labbe.json", "labbe", {"by": None},
+              aviso="menor grupo passe de 1000 palavras")
 
 
 def test_emotions_grava_o_manifesto(
@@ -460,7 +472,7 @@ def test_etapa_que_nao_le_o_lexique_registra_o_da_preparacao_sem_aviso(
     assert codigo == 0
     arquivo = next((preparada / pasta).glob("manifesto_*.json"))
     dados = _ler(arquivo)
-    assert dados["avisos"] == []
+    assert not [a for a in dados["avisos"] if "lexique" in a or "dicion" in a]
     assert dados["dicionario"]["fonte"] == "preparação"
     assert dados["dicionario"]["lexique"]["sha256_normalizado"] == esperado
     avisos_do_dicionario = [
