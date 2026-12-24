@@ -277,3 +277,44 @@ def test_render_dendrogram_puts_the_root_split_above_the_others(
 
     # Assert
     assert screen_height[1] > screen_height[2] > screen_height[3]
+
+
+# ------------------------------------------------ forma longa na folha
+
+
+@pytest.mark.parametrize(("form", "expected"), [
+    ("nutrição", "nutrição"),
+    ("terapia_nutricional_enteral", "terapia_nutricional_\nenteral"),
+    ("x" * 45, "\n".join(["x" * 20, "x" * 20, "x" * 5])),
+    ("a" * 19 + "_b", "a" * 19 + "_\nb"),
+    ("_ctx", "_ctx"),
+])
+def test_wrap_form_breaks_only_the_long_form(form: str, expected: str) -> None:
+    # Act
+    wrapped = dendrogram.wrap_form(form)
+
+    # Assert
+    assert wrapped == expected
+    assert wrapped.replace("\n", "") == form
+
+
+def test_render_dendrogram_long_forms_do_not_touch_the_next_leaf(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-03 Expressões de 40 caracteres em folhas vizinhas ficam separadas."""
+    # Arrange
+    result = _three_splits()
+    result.characteristic_terms = {
+        c: [_term("acompanhamento_multiprofissional_ambulatorial")]
+        for c in range(1, 5)}
+
+    # Act
+    dendrogram.render_dendrogram(result, tmp_path / "d.png")
+
+    # Assert
+    fig = figures[0]
+    fig.canvas.draw()
+    boxes = sorted((t.get_window_extent() for t in fig.axes[0].texts
+                    if t.get_text().startswith("Classe")), key=lambda b: b.x0)
+    assert len(boxes) == 4
+    assert all(a.x1 < b.x0 for a, b in zip(boxes, boxes[1:]))
