@@ -238,6 +238,7 @@ def _write_prepared(
                 line[name] = values[g]
             meta.append({**line, "n_tokens": 8, "n_active": 6})
     root.mkdir(parents=True)
+    (root / "prepared.json").write_text("{}", encoding="utf-8")
     pd.DataFrame(rows, columns=["uce_id", *forms]).to_csv(
         root / "dtm.csv", sep=";", index=False, encoding="utf-8")
     pd.DataFrame(meta).to_csv(
@@ -498,7 +499,7 @@ def test_main_invalid_ordem_stops_with_config_error(
     assert err.startswith("ERRO: ")
     assert mensagem in err
     assert "Traceback" not in err
-    assert not (prepared / "saturation" / "saturation_summary.json").exists()
+    assert not (prepared / "saturation").exists()
 
 
 @pytest.mark.parametrize(
@@ -581,6 +582,7 @@ def test_main_thematic_k_beyond_the_groups_stops_with_config_error(
     err = capsys.readouterr().err
     assert code == errors.EXIT_PIPELINE_ERROR
     assert "--thematic-k 7 passa do número de grupos (6)" in err
+    assert not (prepared / "saturation").exists()
 
 
 def test_main_thematic_k_zero_stops_in_argparse(
@@ -975,7 +977,7 @@ def test_main_without_a_valid_group_stops_with_config_error(
     assert code == errors.EXIT_PIPELINE_ERROR
     assert "nenhum grupo válido na variável 'tema'" in err
     assert "Traceback" not in err
-    assert not (prepared / "saturation" / "saturation_summary.json").exists()
+    assert not (prepared / "saturation").exists()
 
 
 def test_main_warns_when_the_chosen_variable_is_missing(
@@ -1267,7 +1269,7 @@ def test_main_variable_without_any_value_stops_with_config_error(
     assert "nenhum grupo válido na variável 'grupo'" in err
     assert "(todas as UCEs estão sem valor ou com o rótulo ?)" in err
     assert "Traceback" not in err
-    assert not (prepared / "saturation" / "saturation_summary.json").exists()
+    assert not (prepared / "saturation").exists()
 
 
 def test_main_literal_question_mark_stays_out_without_the_warning(
@@ -1309,3 +1311,222 @@ def test_main_fallback_to_the_uci_id_counts_no_uce_without_value(
     assert _avisos_sem_valor(out) == []
     assert _summary(prepared)["ordem_dos_grupos"] == LABELS
     assert _summary(prepared)["uces_sem_valor"] == 0
+
+
+def test_main_without_a_prepared_folder_stops_before_writing(
+    rodar: Callable[..., int], tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 pasta inexistente para com ERRO: e código 2, e não é criada."""
+    # Arrange
+    prepared = tmp_path / "nao_existe"
+
+    # Act
+    code = rodar(run_saturation, "--prepared", str(prepared))
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "prepared.json" in err
+    assert not prepared.exists()
+
+
+# ------------------------------------------- CHD que não divide o corpus
+
+
+def test_step_state_with_one_class_records_the_reason() -> None:
+    """RN-13 CHD com 1 classe não é estrutura: o passo sai sem partição."""
+    # Arrange: 12 UCEs iguais, que a CHD não divide
+    matrix = np.ones((12, 3), dtype=int)
+    ids = np.array([f"u{i}" for i in range(12)])
+    groups = np.array(["g1"] * 12)
+
+    # Act
+    vocab, assign, charset, erro = run_saturation.step_state(
+        matrix, np.array(["a", "b", "c"]), ids, groups, ["g1"], 1, 3, 10)
+
+    # Assert
+    assert vocab == {"a", "b", "c"}
+    assert assign == {} and charset == set()
+    assert "não dividiu" in erro
+
+
+def test_metrics_with_undivided_chd_never_claim_saturation() -> None:
+    """RN-13 Sem classes em nenhum passo, só o vocabulário pode saturar."""
+    # Arrange: 4 grupos de 12 UCEs iguais
+    matrix = np.ones((48, 3), dtype=int)
+    ids = np.array([f"u{i}" for i in range(48)])
+    order = ["g1", "g2", "g3", "g4"]
+    groups = np.repeat(np.array(order), 12)
+
+    # Act
+    rows = run_saturation.metrics_for_ordering(
+        matrix, np.array(["a", "b", "c"]), ids, groups, order, 1, 3, 10)
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert all(np.isnan(r["chd_ari"]) for r in rows)
+    assert all(r["chd_erro"] for r in rows)
+    assert result == {"vocabulario": 2, "chd_estabilidade": None,
+                      "formas_caracteristicas": None, "estrutural": None,
+                      "combinada": None}
+
+
+def test_metrics_with_empty_vocabulary_have_no_new_ratio() -> None:
+    """RN-13 Vocabulário vazio não é vocabulário saturado."""
+    # Arrange
+    matrix = np.ones((24, 2), dtype=int)
+    ids = np.array([f"u{i}" for i in range(24)])
+    groups = np.repeat(np.array(["g1", "g2"]), 12)
+
+    # Act
+    rows = run_saturation.metrics_for_ordering(
+        matrix, np.array(["a", "b"]), ids, groups, ["g1", "g2"], 9999, 3, 10)
+
+    # Assert
+    assert np.isnan(rows[1]["new_ratio"])
+    assert run_saturation.saturation_breakdown(rows)["vocabulario"] is None
+
+
+@pytest.mark.parametrize("ausente", ["new_ratio", "chd_ari", "char_jaccard"])
+def test_saturation_breakdown_combined_needs_the_three_criteria(ausente: str) -> None:
+    """RN-13 Critério sem valor em nenhum passo deixa a combinada não atingida."""
+    # Arrange
+    rows = _breakdown_rows(new=[NAN, 0.02, 0.02], ari=[NAN, 0.90, 0.90],
+                           jac=[NAN, 0.90, 0.90])
+    for row in rows:
+        row[ausente] = NAN
+
+    # Act / Assert
+    assert run_saturation.saturation_breakdown(rows)["combinada"] is None
+
+
+def test_saturation_breakdown_combined_is_never_before_the_structural() -> None:
+    """RN-13 O Jaccard só tem valor no passo 4, e a combinada espera por ele."""
+    # Arrange
+    rows = _breakdown_rows(new=[NAN, 0.02, 0.02, 0.02], ari=[NAN, 0.90, 0.90, 0.90],
+                           jac=[NAN, NAN, NAN, 0.90])
+
+    # Act
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert result["estrutural"] == 4
+    assert result["combinada"] == 4
+
+
+# ------------------------------------------- faixa dos números e grupo com vírgula
+
+
+@pytest.mark.parametrize(("opcao", "valor"), [
+    ("--n-classes", "1"), ("--n-classes", "-3"), ("--min-freq", "0"),
+    ("--min-freq", "-1"), ("--topn", "0"), ("--topn", "-5"), ("--runs", "-5"),
+    ("--runs", "x"),
+])
+def test_main_refuses_number_out_of_range(
+    rodar: Callable[..., int], tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    opcao: str, valor: str,
+) -> None:
+    """RNF-08 Número fora da faixa para no argparse, com o nome da opção."""
+    # Act
+    with pytest.raises(SystemExit) as saida:
+        rodar(run_saturation, "--prepared", str(tmp_path), f"{opcao}={valor}")
+
+    # Assert
+    assert saida.value.code == 2
+    assert opcao in capsys.readouterr().err
+
+
+def test_ordenar_grupos_accepts_a_quoted_label_with_comma() -> None:
+    """RN-13 Entre aspas, a vírgula faz parte do nome do grupo."""
+    # Arrange
+    grupos = ["Pronto-socorro, noite", "UTI", 'Sala "B"']
+
+    # Act
+    ordem = run_saturation.ordenar_grupos(
+        grupos, 'UTI, "Pronto-socorro, noite", Sala "B"')
+
+    # Assert
+    assert ordem == ["UTI", "Pronto-socorro, noite", 'Sala "B"']
+
+
+def test_ordenar_grupos_without_quotes_explains_the_comma() -> None:
+    """RN-13 O erro diz que o grupo com vírgula no nome vai entre aspas."""
+    with pytest.raises(errors.ConfigError, match="entre aspas"):
+        run_saturation.ordenar_grupos(["Pronto, noite", "UTI"], "UTI,Pronto, noite")
+
+
+def test_main_prints_the_median_with_one_decimal(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-13 O console e o json dizem a mesma mediana."""
+    # Arrange: duas ordens aleatórias, saturadas nos passos 2 e 3
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    pontos = iter([2, 2, 3])
+    original = run_saturation.saturation_breakdown
+    monkeypatch.setattr(run_saturation, "saturation_breakdown",
+                        lambda rows: {**original(rows), "estrutural": next(pontos)})
+
+    # Act
+    code = rodar(run_saturation, "--prepared", str(prepared), "--runs", "2")
+
+    # Assert
+    assert code == 0
+    assert "mediana de 2.5 grupos acumulados" in capsys.readouterr().out
+
+
+def test_main_figure_has_integer_steps_and_the_legend_outside(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    figures: list[Figure],
+) -> None:
+    """RN-13 O eixo só tem número inteiro de grupos, e a legenda não cobre ponto."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", ["1", "2", "3"], per_group=6)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    fig = figures[0]
+    fig.canvas.draw()
+    ax = fig.axes[0]
+    assert all(float(t).is_integer() for t in ax.get_xticks())
+    assert not any(t.get_parse_math() for t in ax.get_legend().get_texts())
+    assert ax.get_legend().get_window_extent().y1 < ax.get_window_extent().y0
+
+
+def test_main_records_its_warnings_in_the_manifest_without_labels(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06 Os avisos vão ao manifesto, sem nome de grupo e sem semente."""
+    # Arrange: uma UCE sem valor, uma semente de fora e a CHD que falha no passo 5
+    prepared = _write_prepared(tmp_path / "prep", [f"g{i:02d}" for i in range(1, 8)])
+    meta = pd.read_csv(prepared / "uce_meta.csv", sep=";", dtype=str)
+    meta.loc[len(meta) - 1, "grupo"] = ""
+    meta.to_csv(prepared / "uce_meta.csv", sep=";", index=False)
+    path = _write_categories(tmp_path, ["tema;fantasma"])
+    monkeypatch.setattr(run_saturation, "run_chd", _chd_que_falha_com(20))
+    options: dict = {}
+
+    def registrar(*args: object, **kwargs: object) -> tuple[int, list[str]]:
+        options.update(kwargs)
+        return 0, []
+
+    monkeypatch.setattr(run_saturation.manifesto, "registrar_etapa_cli", registrar)
+
+    # Act
+    code = _saturar(rodar, prepared, "--categorias", str(path))
+
+    # Assert
+    warnings = options["avisos_da_etapa"]
+    printed = [line for line in capsys.readouterr().out.splitlines()
+               if line.startswith(">>> AVISO: ")]
+    assert code == 0
+    assert len(warnings) == len(printed) == 4
+    for part, warning in zip(("UCEs sem valor em grupo", "1 semente", "no passo 5",
+                              "ordens aleatórias"), warnings):
+        assert part in warning
+    assert not any("g0" in w or "fantasma" in w for w in warnings)
+    assert not any("g0" in line for line in printed)

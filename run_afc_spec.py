@@ -30,21 +30,32 @@ contagem dessas UCEs por variável vai para o json (``uces_sem_valor``) e, quand
 passa de zero, para o console. A variável sem nenhuma UCE com valor é pulada
 com motivo, sem chamar o R.
 
-Quando uma variável é pulada, os arquivos dela de uma rodada anterior na mesma
-pasta (especificidades ou AFC por variável) são apagados, com um aviso no
-console. Só saem os nomes exatos que a etapa gravaria para aquela variável, e
-nunca um nome que é saída de uma variável do estudo que não foi pulada.
+Os arquivos por variável levam o nome dela em <var>, com /, : e barra invertida
+trocados por _ e cortado em 120 bytes. A variável cujo arquivo teria o nome do de
+outra (tema e Tema no macOS, tema e tema_r) ganha _2 no nome. O console avisa e o
+json traz a correspondência em ``nomes_de_arquivo``.
+
+A etapa confere antes se a CHD da pasta é da preparação atual e para com erro
+quando não é. As saídas de uma rodada anterior são apagadas antes do cálculo, com
+um aviso no console, inclusive as de uma variável que saiu do estudo (pelo json
+anterior) e as da variável do estudo que está fora desta rodada (--variables).
+Depois da rodada, a pasta só tem o que ela gravou. Só saem os nomes exatos que a
+etapa grava.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
-from collections.abc import Callable
+import textwrap
+import unicodedata
+from collections.abc import Callable, Sequence
 from dataclasses import fields
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -52,12 +63,33 @@ from scipy import sparse
 
 import matplotlib
 matplotlib.use("Agg")
+# o texto da figura é literal: dois cifrões num nome não viram fórmula
+matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.afc import class_form_table, correspondence_analysis  # noqa: E402
+from labiialex_pipeline.pasta_preparada import (  # noqa: E402
+    NOME_DTM,
+    NOME_UCE_META,
+    exigir_chd_atual,
+    ler_pasta_preparada,
+)
+from labiialex_pipeline.rotulos_plano import (  # noqa: E402
+    Caixa,
+    achar_lugar,
+    tem_linha,
+)
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.saida_etapa import (  # noqa: E402
+    apagar_saidas_anteriores,
+    avisar,
+    aviso_de_apagados,
+    ler_tabela_do_r,
+    motivo_sem_r,
+    texto_json,
+)
 from labiialex_pipeline.variaveis import (  # noqa: E402
     contar_uces_sem_valor,
     uces_com_valor,
@@ -71,6 +103,7 @@ from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
     AfcError,
+    ConfigError,
     PipelineError,
 )
 
@@ -86,12 +119,65 @@ FULL_PLANE_WARNING = (f"o plano explica 100% por construção "
                       f"({FULL_PLANE_MODALITIES} modalidades)")
 #: Motivo de pular a variável em que nenhuma UCE tem valor.
 ALL_MISSING_REASON = "nenhuma UCE tem valor na variável"
+#: Motivo de pular a tabela sem inércia, em que a AFC não tem eixo.
+NO_AXIS_REASON = ("as formas se distribuem nas mesmas proporções em todas as "
+                  "colunas da tabela, e a AFC não tem eixo")
+#: Colunas das tabelas gravadas pelo ``afc_reference.R`` e o ``specif_reference.R``.
+R_EIG_COLUMNS = ("eixo", "autovalor", "inercia_pct")
+R_SPEC_COLUMNS = ("forma", "parte", "score")
+#: Menor número de pares para comparar os escores com os do R.
+MIN_PAIRS_R = 3
+#: Motivo de não haver correlação com pares suficientes.
+CONSTANT_SCORES_REASON = ("os escores do Python ou do R são todos iguais ou não "
+                          "são finitos, e a correlação não existe")
+#: Eixos do plano fatorial.
+PLANE_AXES = 2
+#: Cor de cada coluna na paleta ``tab10``. O cinza fica por último, como na
+#: ``PALETA_DAS_CLASSES`` do corpus colorido, para a classe ter a mesma cor em tudo.
+ORDEM_DAS_CORES = (0, 1, 2, 3, 4, 5, 6, 8, 9, 7)
+#: Formas no plano, no máximo: as de maior contribuição aos dois eixos.
+MAX_PLANE_FORMS = 30
+#: Margem em volta dos pontos, para caberem os rótulos dos que estão na borda.
+PLANE_MARGIN = 0.18
+#: Largura, em caracteres, em que o nome da coluna quebra de linha no plano.
+PLANE_NAME_WIDTH = 24
+#: Largura, em caracteres, em que o título do plano quebra de linha.
+PLANE_TITLE_WIDTH = 64
+#: Resolução do plano. O lugar dos rótulos é medido nela, a mesma do arquivo.
+PLANE_DPI = 300
+#: Lado, em pixels, do espaço reservado à estrela e ao ponto da forma.
+STAR_PIXELS = 54
+DOT_PIXELS = 12
+#: Espaço, em pixels, entre um rótulo e o vizinho.
+LABEL_PADDING = 6
+#: Menor distância, em pixels, entre a linha de um rótulo e o ponto de outro.
+LEADER_CLEARANCE = 12
 #: As especificidades comparam pelo menos 2 modalidades.
 MIN_MODALITIES_SPEC = 2
 #: Aviso da limpeza dos arquivos de rodada anterior de uma variável pulada.
-REMOVED_WARNING = (">>> AVISO: {n} {noun} {analysis} de {var} de uma rodada "
-                   "anterior foram apagados, porque a variável foi pulada nesta "
-                   "rodada.")
+REMOVED_WARNING = ("{n} {noun} {analysis} de {var} de uma rodada anterior foram "
+                   "apagados, porque a variável foi pulada nesta rodada.")
+#: Caracteres que o nome de um arquivo não aceita no macOS, no Linux ou no Windows.
+FILE_NAME_FORBIDDEN = re.compile(r"[/:\\]")
+#: Maior nome de variável num arquivo, em bytes UTF-8. O disco aceita 255 no nome
+#: inteiro, e a pergunta de um formulário no cabeçalho da planilha passa disso.
+FILE_STEM_MAX_BYTES = 120
+#: Prefixo e nome das colunas nos arquivos da AFC das classes.
+CLASS_PREFIX = "afc"
+CLASS_COL_KIND = "classes"
+#: Manifesto da etapa, na pasta de saída.
+MANIFEST_FILE = "manifesto_afc_spec.json"
+#: Cruzamento Python x R da etapa.
+COMPARISON_FILE = "afc_spec_comparison.json"
+#: Chave do json com o nome nos arquivos de cada variável que não usa o próprio.
+#: Só existe quando há alguma.
+STEMS_KEY = "nomes_de_arquivo"
+#: Aviso da variável cujos arquivos não levam o nome dela.
+RENAMED_WARNING = ("os arquivos de {var} saem com o nome {stem}, "
+                   "porque o nome da variável tem /, : ou barra invertida, é "
+                   "longo demais ou se confunde com o arquivo de outra variável.")
+#: Fim do aviso da limpeza quando saem arquivos de variáveis fora da rodada.
+OTHER_VARIABLES_HINT = " Para ter as outras variáveis, rode de novo sem --variables."
 #: Nome de cada análise por variável no aviso da limpeza.
 SPEC_ANALYSIS = "das especificidades"
 AFC_VAR_ANALYSIS = "da AFC por variável"
@@ -208,71 +294,161 @@ def afc_var_output_names(var: str) -> list[str]:
     return afc_output_names(f"afc_var_{var}", "modalidades")
 
 
-def remove_previous_outputs(
-    out_dir: Path,
-    skipped: list[str],
-    study_variables: list[str],
-    output_names: Callable[[str], list[str]],
-) -> dict[str, list[str]]:
-    """Apaga os arquivos de rodada anterior das variáveis puladas.
+def _file_stem(var: str) -> str:
+    """Nome da variável sem os caracteres proibidos e cortado no limite.
 
-    Só apaga os nomes exatos de ``output_names`` das variáveis puladas. Fica o
-    nome que ``output_names`` também dá a uma variável do estudo que não foi
-    pulada, mesmo fora desta rodada (ex.: com ``--variables tema``, o
-    ``specificities_tema_r.csv`` é das especificidades de ``tema_r``). O nome
-    de duas variáveis puladas é contado na que o tem mais cedo na lista dos
-    seus nomes (a saída principal antes da do R), e no empate na primeira.
+    O corte não parte uma letra, nem a acentuada escrita em dois caracteres.
+    """
+    stem = FILE_NAME_FORBIDDEN.sub("_", var)
+    cut = stem.encode("utf-8")[:FILE_STEM_MAX_BYTES].decode("utf-8", errors="ignore")
+    while len(cut) < len(stem) and unicodedata.combining(stem[len(cut)]):
+        cut = cut[:-1]
+    return cut
+
+
+def output_stems(variables: list[str]) -> dict[str, str]:
+    """Dá a cada variável o nome que ela leva nos arquivos.
+
+    É o nome da variável, com ``/``, ``:`` e barra invertida trocados por
+    ``_`` e cortado em ``FILE_STEM_MAX_BYTES``. Se um arquivo dela teria o nome
+    de um arquivo de outra variável, o nome ganha ``_2``, ``_3`` e assim por
+    diante. Isso vale para duas que ficam iguais depois da troca ou do corte,
+    para duas que só diferem na caixa ou na forma de acentuar (o disco do macOS
+    as trata como o mesmo arquivo) e para ``tema`` e ``tema_r``, porque a saída
+    do R de ``tema`` termina em ``_r``. Os nomes próprios são dados antes dos
+    trocados, na ordem das variáveis.
+
+    Args:
+        variables: variáveis do estudo, na ordem do ``chd_classes.csv``.
+
+    Returns:
+        O nome de cada variável nos arquivos, na ordem de ``variables``.
+    """
+    clean = {var: _file_stem(var) for var in variables}
+    stems: dict[str, str] = {}
+    used: set[str] = set()
+    for var in clean:
+        if clean[var] == var and not used & _file_keys(var):
+            stems[var] = var
+            used |= _file_keys(var)
+    for var in (v for v in clean if v not in stems):
+        stem, n = clean[var], 1
+        while used & _file_keys(stem):
+            n += 1
+            stem = f"{clean[var]}_{n}"
+        stems[var] = stem
+        used |= _file_keys(stem)
+    return {var: stems[var] for var in clean}
+
+
+def _file_key(name: str) -> str:
+    """Forma do nome em que o disco do macOS compara dois arquivos."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def _file_keys(stem: str) -> set[str]:
+    """Nomes, em forma de comparação, de todos os arquivos de uma variável."""
+    return {_file_key(n) for n in spec_output_names(stem) + afc_var_output_names(stem)}
+
+
+def _previous_stems(out_dir: Path) -> dict[str, str]:
+    """Lê do json da rodada anterior o nome de cada variável nos arquivos.
 
     Args:
         out_dir: pasta de saída da etapa.
-        skipped: variáveis puladas nesta rodada, na ordem da rodada.
-        study_variables: todas as variáveis do estudo (do ``chd_classes.csv``).
-        output_names: função que dá os nomes dos arquivos de uma variável.
 
     Returns:
-        Por variável pulada que tinha arquivo antigo, os nomes apagados, na
-        ordem de ``output_names``.
-
-    Raises:
-        AfcError: quando um arquivo antigo não pôde ser apagado.
+        Por variável da rodada anterior, o nome nos arquivos. Vazio sem o json
+        ou com ele ilegível.
     """
-    skipped_set = set(skipped)
-    protected = {name for var in study_variables if var not in skipped_set
-                 for name in output_names(var)}
-    owner: dict[str, tuple[int, int, str]] = {}
-    for order, var in enumerate(skipped):
-        for position, name in enumerate(output_names(var)):
-            candidate = (position, order, var)
-            if name not in owner or candidate < owner[name]:
-                owner[name] = candidate
-    removed: dict[str, list[str]] = {}
-    for var in skipped:
-        for name in output_names(var):
-            if owner[name][2] != var or name in protected:
-                continue
-            path = out_dir / name
-            if not path.is_file():
-                continue
-            try:
-                path.unlink()
-            except OSError as erro:
-                raise AfcError(f"não deu para apagar {path}, de uma rodada "
-                               f"anterior: {erro}") from erro
-            removed.setdefault(var, []).append(name)
+    try:
+        previous = json.loads((out_dir / COMPARISON_FILE).read_text(encoding="utf-8"))
+        variables = [*previous.get("specificities", {}),
+                     *previous.get("afc_por_variavel", {})]
+        renamed = previous.get(STEMS_KEY, {})
+        return {var: FILE_NAME_FORBIDDEN.sub("_", renamed.get(var, var))
+                for var in dict.fromkeys(variables)}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def previous_output_names(out_dir: Path, stems: dict[str, str]) -> list[str]:
+    """Diz os arquivos de rodada anterior que esta rodada tem de apagar.
+
+    Entram os da AFC das classes, os de todas as variáveis do estudo, também as
+    que estão fora desta rodada (``--variables``), os de cada variável do json
+    anterior, o manifesto e, por último, o próprio json.
+
+    Args:
+        out_dir: pasta de saída da etapa.
+        stems: nome nos arquivos de cada variável do estudo (``output_stems``).
+
+    Returns:
+        Os nomes exatos, sem repetição, na ordem em que devem ser apagados.
+    """
+    names = [name for stem in [*stems.values(), *_previous_stems(out_dir).values()]
+             for name in spec_output_names(stem) + afc_var_output_names(stem)]
+    names += afc_output_names(CLASS_PREFIX, CLASS_COL_KIND)
+    return list(dict.fromkeys([*names, MANIFEST_FILE, COMPARISON_FILE]))
+
+
+def _clean_previous_run(
+    out_dir: Path, variables: list[str], stems: dict[str, str], avisos: list[str],
+) -> list[str]:
+    """Apaga as saídas da rodada anterior, avisa e devolve os nomes apagados.
+
+    Args:
+        out_dir: pasta de saída da etapa.
+        variables: variáveis desta rodada.
+        stems: nome nos arquivos de cada variável do estudo.
+        avisos: avisos da etapa, que recebem o da limpeza.
+
+    Returns:
+        Os nomes apagados.
+    """
+    removed = apagar_saidas_anteriores(out_dir, previous_output_names(out_dir, stems))
+    others = {name for var, stem in stems.items() if var not in variables
+              for name in spec_output_names(stem) + afc_var_output_names(stem)}
+    if warning := aviso_de_apagados(out_dir, removed):
+        avisar(avisos,
+               warning + (OTHER_VARIABLES_HINT if others & set(removed) else ""))
     return removed
 
 
-def _print_removed(removed: dict[str, list[str]], analysis: str) -> None:
+def _removed_by_variable(
+    removed: list[str], skipped: list[str], stems: dict[str, str],
+    output_names: Callable[[str], list[str]],
+) -> dict[str, list[str]]:
+    """Separa, dos arquivos apagados, os das variáveis puladas nesta rodada.
+
+    Args:
+        removed: nomes apagados no começo da rodada.
+        skipped: variáveis puladas nesta rodada, na ordem da rodada.
+        stems: nome nos arquivos de cada variável do estudo.
+        output_names: função que dá os nomes dos arquivos de uma variável.
+
+    Returns:
+        Por variável pulada que tinha arquivo antigo, os nomes apagados.
+    """
+    by_variable = {var: [name for name in output_names(stems[var]) if name in removed]
+                   for var in skipped}
+    return {var: names for var, names in by_variable.items() if names}
+
+
+def _print_removed(
+    removed: dict[str, list[str]], analysis: str, avisos: list[str],
+) -> None:
     """Mostra uma linha de aviso por variável com arquivo antigo apagado.
 
     Args:
-        removed: resultado do ``remove_previous_outputs``.
+        removed: resultado do ``_removed_by_variable``.
         analysis: nome da análise no aviso (ex.: ``SPEC_ANALYSIS``).
+        avisos: avisos da etapa, que recebem os de cada variável.
     """
     for var, names in removed.items():
         noun = "arquivo" if len(names) == 1 else "arquivos"
-        print(REMOVED_WARNING.format(n=len(names), noun=noun,
-                                     analysis=analysis, var=var))
+        avisar(avisos, REMOVED_WARNING.format(n=len(names), noun=noun,
+                                              analysis=analysis, var=var))
 
 
 def _skipped(cmp: dict[str, dict]) -> list[str]:
@@ -285,6 +461,36 @@ def _skipped(cmp: dict[str, dict]) -> list[str]:
         As variáveis com ``pulada``, na ordem do resultado.
     """
     return [var for var, c in cmp.items() if c.get("pulada")]
+
+
+def variaveis_da_rodada(
+    pedido: str, study_vars: list[str], columns: list[str],
+) -> list[str]:
+    """Diz as variáveis a analisar, pela opção ``--variables``.
+
+    Args:
+        pedido: valor da opção, nomes separados por vírgula, ou vazio para
+            todas as variáveis do estudo.
+        study_vars: variáveis do estudo, na ordem do ``chd_classes.csv``.
+        columns: todas as colunas do ``chd_classes.csv``. Uma coluna que não é
+            variável do estudo, como o ``uci_id``, também pode ser pedida.
+
+    Returns:
+        As variáveis, sem repetição.
+
+    Raises:
+        ConfigError: quando um nome pedido não é coluna do estudo.
+    """
+    pedidas = list(dict.fromkeys(v.strip() for v in pedido.split(",") if v.strip()))
+    if not pedidas:
+        return study_vars
+    fora = [v for v in pedidas if v not in columns]
+    if fora:
+        existentes = ", ".join(study_vars) or "nenhuma"
+        raise ConfigError(
+            f"--variables traz nome que não é variável do estudo: "
+            f"{', '.join(fora)}. Variáveis do estudo: {existentes}")
+    return pedidas
 
 
 def load_dtm(path: Path):
@@ -304,11 +510,48 @@ def run_r(script: str, *script_args: str) -> subprocess.CompletedProcess:
     return run_rscript(R_DIR / script, *script_args)
 
 
-def do_afc(dtm, forms, assignments, n_classes, out_dir) -> dict:
+def _rodar_referencia(
+    script: str, table_path: Path, r_out: Path, analysis: str, avisos: list[str],
+    columns: Sequence[str], numeric: Sequence[str] = (), **reading: Any,
+) -> tuple[pd.DataFrame | None, str | None]:
+    """Roda um script de referência do R sem deixar saída de outra rodada.
+
+    A saída do R é apagada antes da chamada, e a de uma chamada que falhou
+    também. O arquivo só fica na pasta quando o R terminou com código 0 nesta
+    rodada e gravou a tabela esperada.
+
+    Args:
+        script: nome do script em ``r/``.
+        table_path: tabela enviada ao R.
+        r_out: arquivo que o script grava.
+        analysis: nome da análise no aviso (ex.: ``das especificidades de tema``).
+        avisos: avisos da etapa, que recebem o do R que falhou.
+        columns: colunas que a tabela do R tem de trazer.
+        numeric: as que só podem ter número.
+        **reading: opções da leitura da tabela.
+
+    Returns:
+        A tabela do R e None, ou None e o motivo de a conferência ter ficado de
+        fora, que também sai no console.
+    """
+    r_out.unlink(missing_ok=True)
+    proc = run_r(script, table_path, r_out)
+    print(proc.stdout.strip() or proc.stderr.strip()[:300])
+    r_table = ler_tabela_do_r(proc, r_out, columns, numeric, **reading)
+    if r_table is not None:
+        return r_table, None
+    r_out.unlink(missing_ok=True)
+    reason = motivo_sem_r(proc)
+    avisar(avisos, f"a conferência {analysis} com o R ficou de fora. {reason}")
+    return None, reason
+
+
+def do_afc(dtm, forms, assignments, n_classes, out_dir, avisos=None) -> dict:
     table, row_labels = class_form_table(dtm.astype(float), assignments, forms, n_classes)
     col_labels = [f"classe{c}" for c in range(1, n_classes + 1)]
-    return _run_afc(table, row_labels, col_labels, out_dir, prefix="afc",
-                    col_kind="classes", title="AFC das classes (formas + classes)")
+    return _run_afc(table, row_labels, col_labels, out_dir, prefix=CLASS_PREFIX,
+                    col_kind=CLASS_COL_KIND, title="AFC das classes (formas + classes)",
+                    analysis="da AFC das classes", avisos=avisos)
 
 
 def do_afc_by_variable(
@@ -317,6 +560,8 @@ def do_afc_by_variable(
     meta: pd.DataFrame,
     variables: list[str],
     out_dir: Path,
+    stems: dict[str, str] | None = None,
+    avisos: list[str] | None = None,
 ) -> dict:
     """Roda a AFC formas x modalidades de cada variável.
 
@@ -331,6 +576,9 @@ def do_afc_by_variable(
         meta: uma coluna por variável, com as UCEs na ordem das linhas da ``dtm``.
         variables: variáveis a analisar.
         out_dir: pasta de saída.
+        stems: nome da variável nos arquivos (``output_stems``). Sem ele, o
+            próprio nome.
+        avisos: avisos da etapa, que recebem os do R que falhou.
 
     Returns:
         Por variável, a inércia conferida com o R, o número de modalidades e
@@ -344,14 +592,19 @@ def do_afc_by_variable(
             cmp[var] = {"pulada": True, "motivo": skip_reason}
             continue
         table, parts = build_form_part_table(dtm[mask].astype(float), labels, forms)
-        var_cmp = _run_afc(table, forms, parts, out_dir, prefix=f"afc_var_{var}",
+        prefix = f"afc_var_{(stems or {}).get(var, var)}"
+        var_cmp = _run_afc(table, forms, parts, out_dir, prefix=prefix,
                            col_kind="modalidades",
-                           title=f"AFC por variável: {var} (formas + modalidades)")
+                           title=f"AFC por variável: {var} (formas + modalidades)",
+                           analysis=f"da AFC por variável de {var}",
+                           avisos=avisos)
+        cmp[var] = var_cmp
+        if var_cmp.get("pulada"):
+            continue
         var_cmp["n_modalidades"] = len(parts)
         warning = afc_var_warning(len(parts))
-        if warning:
+        if warning and len(var_cmp["inertia_pct_py"]) >= PLANE_AXES:
             var_cmp["aviso"] = warning
-        cmp[var] = var_cmp
     return cmp
 
 
@@ -363,6 +616,8 @@ def _run_afc(
     prefix: str,
     col_kind: str,
     title: str,
+    analysis: str,
+    avisos: list[str] | None = None,
 ) -> dict:
     """Roda a AFC de uma tabela formas x colunas e grava as saídas.
 
@@ -378,14 +633,22 @@ def _run_afc(
         prefix: início do nome dos arquivos (ex.: ``afc``).
         col_kind: nome das colunas no arquivo de coordenadas (ex.: ``classes``).
         title: título do plano fatorial.
+        analysis: nome da análise no aviso de R que falhou.
+        avisos: avisos da etapa, que recebem esse.
 
     Returns:
+        A tabela sem eixo dá só ``pulada`` e ``motivo``, sem gravar nada.
         A inércia total e o % por eixo do Python e, quando o R roda, o % do R
-        e a maior diferença entre os dois.
+        e a maior diferença entre os dois. Sem o R, ``sem_conferencia_r`` com o
+        motivo.
     """
     keep = table.sum(axis=1) > 0
     table, row_labels = table[keep], [f for f, k in zip(row_labels, keep) if k]
+    if not keep.any():
+        return {"pulada": True, "motivo": NO_AXIS_REASON}
     res = correspondence_analysis(table, row_labels, col_labels)
+    if res.n_axes == 0:
+        return {"pulada": True, "motivo": NO_AXIS_REASON}
 
     _points_table(res, row_labels, res.row_coords, res.row_cor, res.row_contrib,
                   res.row_mass).to_csv(out_dir / f"{prefix}_coords_forms.csv",
@@ -394,7 +657,8 @@ def _run_afc(
                   res.col_mass).to_csv(out_dir / f"{prefix}_coords_{col_kind}.csv",
                                        sep=";", encoding="utf-8")
 
-    afc_cmp = _compare_inertia_with_r(res, table, out_dir, prefix)
+    afc_cmp = _compare_inertia_with_r(res, table, out_dir, prefix, analysis,
+                                      [] if avisos is None else avisos)
     _plot_plane(res, out_dir / f"{prefix}_plane.png", title)
     return afc_cmp
 
@@ -414,13 +678,17 @@ def _points_table(res, labels, coords, cor, ctr, mass) -> pd.DataFrame:
     return pd.DataFrame(data, index=labels)
 
 
-def _compare_inertia_with_r(res, table: np.ndarray, out_dir: Path, prefix: str) -> dict:
+def _compare_inertia_with_r(
+    res, table: np.ndarray, out_dir: Path, prefix: str, analysis: str,
+    avisos: list[str],
+) -> dict:
     """Grava a inércia do Python ao lado da do pacote ``ca`` do R."""
     table_path = out_dir / f"_{prefix}_table.csv"
     write_table_csv(table, res.row_labels, res.col_labels, table_path)
     eig_r_path = out_dir / f"{prefix}_inertia_r.csv"
-    proc = run_r("afc_reference.R", table_path, eig_r_path)
-    print(proc.stdout.strip() or proc.stderr.strip()[:300])
+    r_eig, r_missing = _rodar_referencia(
+        "afc_reference.R", table_path, eig_r_path, analysis, avisos,
+        columns=R_EIG_COLUMNS, numeric=R_EIG_COLUMNS)
 
     inertia = pd.DataFrame({
         "eixo": np.arange(1, res.n_axes + 1),
@@ -429,8 +697,9 @@ def _compare_inertia_with_r(res, table: np.ndarray, out_dir: Path, prefix: str) 
     })
     afc_cmp = {"total_inertia_py": round(res.total_inertia, 6),
                "inertia_pct_py": [round(float(x), 3) for x in res.inertia_pct]}
-    if eig_r_path.exists():
-        r_eig = pd.read_csv(eig_r_path, sep=";")
+    if r_eig is None:
+        afc_cmp["sem_conferencia_r"] = r_missing
+    else:
         inertia = inertia.merge(
             r_eig.rename(columns={"autovalor": "autovalor_r", "inercia_pct": "inercia_pct_r"}),
             on="eixo", how="left",
@@ -445,32 +714,123 @@ def _compare_inertia_with_r(res, table: np.ndarray, out_dir: Path, prefix: str) 
 
 
 def _plot_plane(res, path: Path, title: str) -> None:
-    """Desenha o plano dos eixos 1 e 2: formas em cinza, colunas em estrela."""
-    if res.n_axes < 2:
+    """Desenha o plano dos eixos 1 e 2: formas em cinza, colunas em estrela.
+
+    O nome de cada coluna fica ao lado da estrela. Entram até ``MAX_PLANE_FORMS``
+    formas, as de maior contribuição aos dois eixos, e o desenho para na primeira
+    que não couber sem cobrir outro rótulo. O título diz quantas entraram.
+
+    Args:
+        res: resultado da AFC.
+        path: arquivo da figura.
+        title: título, sem a contagem.
+    """
+    if res.n_axes < PLANE_AXES:
         return
-    fig, ax = plt.subplots(figsize=(8, 7))
-    # formas: top 10 por contribuição em cada eixo
+    title = textwrap.fill(title, PLANE_TITLE_WIDTH)
+    fig, ax = plt.subplots(figsize=(8, 7), dpi=PLANE_DPI)
+    # formas: as de maior contribuição somada nos dois eixos
     contrib = res.row_contrib[:, 0] + res.row_contrib[:, 1]
-    top = np.argsort(contrib)[::-1][:30]
-    ax.scatter(res.row_coords[top, 0], res.row_coords[top, 1], s=8, c="gray", alpha=0.6)
-    for i in top:
-        ax.annotate(res.row_labels[i], (res.row_coords[i, 0], res.row_coords[i, 1]),
-                    fontsize=7, color="dimgray")
-    n_cols = len(res.col_labels)
-    colors = plt.cm.tab10(np.linspace(0, 1, n_cols))
-    for c in range(n_cols):
-        ax.scatter(res.col_coords[c, 0], res.col_coords[c, 1], s=180,
-                   marker="*", color=colors[c], edgecolor="black", zorder=5,
-                   label=res.col_labels[c])
+    top = np.argsort(contrib)[::-1][:MAX_PLANE_FORMS]
+    cols, rows = res.col_coords[:, :2], res.row_coords[top, :2]
+    ax.scatter(cols[:, 0], cols[:, 1], s=180, marker="*",
+               color=_star_colors(len(cols)), edgecolor="black", zorder=5)
+    ax.update_datalim(rows)
+    ax.margins(PLANE_MARGIN)
+    ax.autoscale_view()
+    ax.autoscale(False)   # os rótulos são medidos com estes limites
     ax.axhline(0, color="black", lw=0.5); ax.axvline(0, color="black", lw=0.5)
     ax.set_xlabel(f"Eixo 1 ({res.inertia_pct[0]:.1f}%)")
     ax.set_ylabel(f"Eixo 2 ({res.inertia_pct[1]:.1f}%)")
-    ax.set_title(title)
-    ax.legend(loc="best", fontsize=8)
-    fig.tight_layout(); fig.savefig(path, dpi=300); plt.close(fig)
+    ax.set_title(f"{title}\n")   # a segunda linha é a contagem, no fim
+    fig.tight_layout()
+
+    occupied = [_square(xy, STAR_PIXELS) for xy in ax.transData.transform(cols)]
+    names = [textwrap.fill(str(label), PLANE_NAME_WIDTH) for label in res.col_labels]
+    points = [tuple(p) for p in ax.transData.transform(np.vstack([cols, rows]))]
+    n_names = sum(
+        _place_label(ax, name, xy, occupied, (STAR_PIXELS + DOT_PIXELS) / 2,
+                     points, fontsize=8, fontweight="bold", color="black", zorder=6)
+        for name, xy in zip(names, cols))
+    occupied += [_square(xy, DOT_PIXELS) for xy in ax.transData.transform(rows)]
+    n_forms = 0
+    for i, xy in zip(top, rows):
+        if not _place_label(ax, res.row_labels[i], xy, occupied, DOT_PIXELS, points,
+                            fontsize=7, color="dimgray", zorder=4):
+            break
+        n_forms += 1
+    ax.scatter(rows[:n_forms, 0], rows[:n_forms, 1], s=8, c="gray", alpha=0.6)
+    count = (f"todas as {n_forms} formas" if n_forms == len(res.row_labels) else
+             f"{n_forms} de {len(res.row_labels)} formas, as de maior contribuição "
+             "aos dois eixos")
+    if n_names < len(names):
+        count += f" | {len(names) - n_names} nomes de coluna não couberam"
+    ax.set_title(f"{title}\n{count}")
+    fig.savefig(path, dpi=PLANE_DPI); plt.close(fig)
 
 
-def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
+def _star_colors(n: int) -> list:
+    """Uma cor por coluna, ou a mesma para todas quando a paleta não chega.
+
+    A cor da coluna k é sempre a mesma, seja qual for o número de colunas. Acima
+    de 10, a paleta se repetiria, e duas colunas com a mesma cor pareceriam a
+    mesma. Aí quem identifica é só o nome ao lado da estrela.
+    """
+    palette = plt.cm.tab10
+    if n > len(ORDEM_DAS_CORES):
+        return [palette(0)] * n
+    return [palette(i) for i in ORDEM_DAS_CORES[:n]]
+
+
+def _square(center: np.ndarray, side: float) -> Caixa:
+    """Quadrado em pixels em volta de um ponto do plano."""
+    x, y = center
+    return Caixa(x - side / 2, y - side / 2, x + side / 2, y + side / 2)
+
+
+def _place_label(
+    ax, text: str, xy: np.ndarray, occupied: list[Caixa], gap: float,
+    others: list[tuple[float, float]], **style,
+) -> bool:
+    """Escreve o rótulo no lugar livre mais próximo do ponto.
+
+    Args:
+        ax: eixos do plano, com os limites já fixados.
+        text: rótulo.
+        xy: ponto, nas coordenadas do plano.
+        occupied: caixas já ocupadas. A do rótulo entra nela.
+        gap: distância mínima entre o ponto e o rótulo, em pixels.
+        others: pontos do plano, em pixels, de que a linha do rótulo se afasta.
+        **style: opções do texto.
+
+    Returns:
+        False quando não há lugar livre, e nada é escrito.
+    """
+    point = ax.transData.transform(xy)
+    artist = ax.text(0, 0, text, transform=None, ha="left", va="bottom",
+                     linespacing=1.0, **style)
+    extent = artist.get_window_extent()
+    size = (extent.width + LABEL_PADDING, extent.height + LABEL_PADDING)
+    place = achar_lugar(tuple(point), size, occupied, Caixa(*ax.bbox.extents), gap,
+                        evitar=others, raio=LEADER_CLEARANCE)
+    if place is None:
+        artist.remove()
+        return False
+    to_data = ax.transData.inverted().transform
+    artist.set_transform(ax.transData)
+    artist.set_position(to_data((place.x0 + LABEL_PADDING / 2,
+                                  place.y0 + LABEL_PADDING / 2)))
+    if tem_linha(tuple(point), place, gap):
+        start, end = to_data(point), to_data(place.mais_perto_de(tuple(point)))
+        ax.plot([start[0], end[0]], [start[1], end[1]], color="silver", lw=0.4,
+                zorder=1)
+    occupied.append(place)
+    return True
+
+
+def do_specificities(
+    dtm, forms, meta, variables, out_dir, stems=None, avisos=None,
+) -> dict:
     """Calcula as especificidades de cada variável e cruza com o textometry.
 
     Só entram as UCEs com valor na variável (``uces_com_valor``), e o R recebe
@@ -484,10 +844,13 @@ def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
         meta: uma coluna por variável, com as UCEs na ordem das linhas da ``dtm``.
         variables: variáveis a analisar.
         out_dir: pasta de saída.
+        stems: nome da variável nos arquivos (``output_stems``). Sem ele, o
+            próprio nome.
+        avisos: avisos da etapa, que recebem os do R que falhou.
 
     Returns:
-        Por variável, a concordância Python x R, ou o motivo de a variável ter
-        sido pulada.
+        Por variável, a concordância Python x R, ou o motivo de não haver
+        comparação ou de a variável ter sido pulada.
     """
     cmp: dict = {}
     for var in variables:
@@ -498,32 +861,60 @@ def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
             continue
         table, parts = build_form_part_table(dtm[mask].astype(float), labels, forms)
         sp = specificities(table, forms, parts, min_score=2.0)
+        spec_path, table_path, r_out = (
+            out_dir / name for name in spec_output_names((stems or {}).get(var, var)))
         # Colunas do Specificity: sem forma acima do corte, o CSV mantém o cabeçalho.
         spec_columns = [f.name for f in fields(Specificity)]
         pd.DataFrame([s.__dict__ for s in sp], columns=spec_columns).to_csv(
-            out_dir / f"specificities_{var}.csv", sep=";", index=False, encoding="utf-8"
+            spec_path, sep=";", index=False, encoding="utf-8"
         )
         # cruzamento com textometry
-        table_path = out_dir / f"_spec_table_{var}.csv"
         write_table_csv(table, forms, parts, table_path)
-        r_out = out_dir / f"specificities_{var}_r.csv"
-        proc = run_r("specif_reference.R", table_path, r_out)
-        print(proc.stdout.strip() or proc.stderr.strip()[:300])
-        if r_out.exists():
-            py_long = {(s.form, s.part): (s.score if s.sign == "+" else -s.score) for s in sp}
-            r_df = pd.read_csv(r_out, sep=";")
-            pairs = []
-            for _, row in r_df.iterrows():
-                key = (str(row["forma"]), str(row["parte"]))
-                if key in py_long:
-                    pairs.append((py_long[key], float(row["score"])))
-            if len(pairs) >= 3:
-                arr = np.array(pairs)
-                corr = float(np.corrcoef(arr[:, 0], arr[:, 1])[0, 1])
-                sign_agree = float(np.mean(np.sign(arr[:, 0]) == np.sign(arr[:, 1])))
-                cmp[var] = {"n_compared": len(pairs),
-                            "pearson_py_vs_r": round(corr, 4),
-                            "sign_agreement": round(sign_agree, 4)}
+        # lida como texto, para a modalidade 01 não virar 1
+        r_scores, r_missing = _rodar_referencia(
+            "specif_reference.R", table_path, r_out, f"das especificidades de {var}",
+            [] if avisos is None else avisos,
+            columns=R_SPEC_COLUMNS, dtype=str, keep_default_na=False)
+        if r_scores is None:
+            cmp[var] = {"n_compared": 0, "pearson_py_vs_r": None,
+                        "sign_agreement": None, "motivo": r_missing}
+        else:
+            cmp[var] = _compare_scores_with_r(sp, r_scores)
+    return cmp
+
+
+def _compare_scores_with_r(sp: list[Specificity], r_df: pd.DataFrame) -> dict:
+    """Compara os escores do Python com os do ``textometry``, par a par.
+
+    Args:
+        sp: especificidades do Python acima do corte.
+        r_df: tabela do R como texto, com ``forma``, ``parte`` e ``score``.
+
+    Returns:
+        O número de pares, a correlação e a concordância de sinal. Sem uma das
+        medidas, ela sai None e ``motivo`` diz por quê.
+    """
+    py_long = {(s.form, s.part): (s.score if s.sign == "+" else -s.score) for s in sp}
+    r_scores = pd.to_numeric(r_df["score"], errors="coerce")
+    pairs = np.array([
+        (py_long[key], score)
+        for key, score in zip(zip(r_df["forma"], r_df["parte"]), r_scores)
+        if key in py_long
+    ]).reshape(-1, 2)
+    cmp = {"n_compared": len(pairs), "pearson_py_vs_r": None, "sign_agreement": None}
+    if len(pairs) < MIN_PAIRS_R:
+        noun = "par" if len(pairs) == 1 else "pares"
+        cmp["motivo"] = (f"{len(pairs)} {noun} de forma e modalidade acima do corte, "
+                         f"e a comparação pede pelo menos {MIN_PAIRS_R}")
+        return cmp
+    cmp["sign_agreement"] = round(
+        float(np.mean(np.sign(pairs[:, 0]) == np.sign(pairs[:, 1]))), 4)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        corr = float(np.corrcoef(pairs[:, 0], pairs[:, 1])[0, 1])
+    if np.isfinite(corr) and np.ptp(pairs, axis=0).all():
+        cmp["pearson_py_vs_r"] = round(corr, 4)
+    else:
+        cmp["motivo"] = CONSTANT_SCORES_REASON
     return cmp
 
 
@@ -554,95 +945,121 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="AFC + especificidades (Python x R)")
     parser.add_argument("--prepared", required=True)
     parser.add_argument("--n-classes", type=non_negative_int, default=0,
-                        help="0 = inferir do CHD")
-    parser.add_argument("--variables", default="", help="lista separada por vírgula; vazio = todas")
+                        help="0 = o número de classes da CHD, o único aceito")
+    parser.add_argument("--variables", default="",
+                        help="lista separada por vírgula (vazio = todas). Os "
+                             "resultados das variáveis fora da lista saem da pasta")
     args = parser.parse_args()
 
     try:
-        codigo = _executar(args)
+        codigo, avisos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "afc_spec", args, Path(args.prepared),
-            le_dicionario=False,
+            le_dicionario=False, avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Roda a AFC e as especificidades.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos dela, sem o marcador. O manifesto
+        só é gravado com código 0.
     """
+    avisos: list[str] = []
     prepared = Path(args.prepared)
-    out_dir = prepared / "afc_spec"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    dtm_vals, forms, uce_ids = load_dtm(prepared / "dtm.csv")
+    ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
     chd_path = prepared / "chd" / "chd_classes.csv"
-    if not chd_path.exists():
-        print("Erro: rode a Parte 2 (run_chd.py) antes."); return 2
+    out_dir = prepared / "afc_spec"
+    try:
+        exigir_chd_atual(prepared)
+    except PipelineError:
+        # a AFC da pasta veio de uma CHD que não é a da preparação atual
+        _clean_previous_run(out_dir, [], {}, avisos)
+        raise
+    dtm_vals, forms, uce_ids = load_dtm(prepared / NOME_DTM)
     meta = pd.read_csv(chd_path, sep=";", dtype=str, encoding="utf-8")
     meta = meta.set_index("uce_id").reindex(uce_ids).reset_index()
+    study_vars = [c for c in meta.columns if c not in META_NON_VARS]
+    var_cols = variaveis_da_rodada(args.variables, study_vars, list(meta.columns))
     assignments = meta["classe_py"].astype(int).to_numpy()
-    n_classes = args.n_classes or int(assignments.max())
+    n_classes = int(assignments.max())
+    if args.n_classes not in (0, n_classes):
+        raise AfcError(
+            f"--n-classes {args.n_classes} não é o número de classes da CHD da "
+            f"pasta ({n_classes} {'classe' if n_classes == 1 else 'classes'}). Tire "
+            "a opção ou rode de novo o run_chd.py com o número de classes que quer")
+    study_vars = list(dict.fromkeys([*study_vars, *var_cols]))
+    stems = output_stems(study_vars)
+    removed = _clean_previous_run(out_dir, var_cols, stems, avisos)
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     skip_reason = afc_skip_reason(assignments)
     if skip_reason:
-        print(f">>> AFC pulada: {skip_reason}. Seguindo para as especificidades.")
         afc_cmp = {"pulada": True, "motivo": skip_reason}
     else:
         print(f"AFC sobre {dtm_vals.shape[1]} formas x {n_classes} classes ...")
-        afc_cmp = do_afc(dtm_vals, forms, assignments, n_classes, out_dir)
+        afc_cmp = do_afc(dtm_vals, forms, assignments, n_classes, out_dir, avisos)
+    if afc_cmp.get("pulada"):
+        print(f">>> AFC pulada: {afc_cmp['motivo']}. "
+              "Seguindo para as especificidades.")
     if "inertia_pct_r" in afc_cmp:
         print(f"  Inércia % Python: {afc_cmp['inertia_pct_py']}")
         print(f"  Inércia % R(ca): {afc_cmp['inertia_pct_r']}  "
               f"(maior diferença {afc_cmp['max_abs_diff_inertia_pct']} pp)")
 
-    var_cols = [c for c in meta.columns if c not in META_NON_VARS]
-    study_vars = list(dict.fromkeys(var_cols))
-    if args.variables:
-        var_cols = [v.strip() for v in args.variables.split(",") if v.strip()]
+    renamed = {var: stem for var, stem in stems.items() if stem != var}
     print(f"Especificidades por variável: {var_cols}")
+    for var in var_cols:
+        if var in renamed:
+            avisar(avisos, RENAMED_WARNING.format(var=var, stem=renamed[var]))
     uces_sem_valor = contar_uces_sem_valor(meta, var_cols)
     for var, n_missing in uces_sem_valor.items():
         if n_missing:
-            print(f">>> AVISO: {n_missing} de {len(meta)} UCEs sem valor em {var} "
-                  f"ficam fora das especificidades e da AFC dessa variável.")
-    spec_cmp = do_specificities(dtm_vals, forms, meta, var_cols, out_dir)
+            avisar(avisos,
+                   f"{n_missing} de {len(meta)} UCEs sem valor em {var} ficam fora "
+                   "das especificidades e da AFC dessa variável.")
+    spec_cmp = do_specificities(dtm_vals, forms, meta, var_cols, out_dir, stems,
+                                avisos)
     for var, c in spec_cmp.items():
         if c.get("pulada"):
             print(f">>> Especificidades puladas em {var}: {c['motivo']}.")
             continue
+        if "motivo" in c:
+            print(f"  {var}: sem correlação com o R (n={c['n_compared']}): "
+                  f"{c['motivo']}")
+            continue
         print(f"  {var}: correlação Py x R = {c['pearson_py_vs_r']}, "
               f"concordância de sinal = {c['sign_agreement']} (n={c['n_compared']})")
-    study_vars = list(dict.fromkeys([*study_vars, *var_cols]))
-    _print_removed(remove_previous_outputs(out_dir, _skipped(spec_cmp), study_vars,
-                                           spec_output_names), SPEC_ANALYSIS)
+    _print_removed(_removed_by_variable(
+        removed, _skipped(spec_cmp), stems, spec_output_names), SPEC_ANALYSIS, avisos)
 
     print(f"AFC por variável (formas x modalidades): {var_cols}")
-    var_afc_cmp = do_afc_by_variable(dtm_vals, forms, meta, var_cols, out_dir)
+    var_afc_cmp = do_afc_by_variable(dtm_vals, forms, meta, var_cols, out_dir, stems,
+                                     avisos)
     _print_afc_by_variable(var_afc_cmp, spec_cmp)
-    _print_removed(remove_previous_outputs(out_dir, _skipped(var_afc_cmp),
-                                           study_vars, afc_var_output_names),
-                   AFC_VAR_ANALYSIS)
+    _print_removed(_removed_by_variable(
+        removed, _skipped(var_afc_cmp), stems, afc_var_output_names),
+        AFC_VAR_ANALYSIS, avisos)
 
-    (out_dir / "afc_spec_comparison.json").write_text(
-        json.dumps({"afc": afc_cmp, "specificities": spec_cmp,
-                    "afc_por_variavel": var_afc_cmp,
-                    "uces_sem_valor": uces_sem_valor}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    comparison = {"afc": afc_cmp, "specificities": spec_cmp,
+                  "afc_por_variavel": var_afc_cmp, "uces_sem_valor": uces_sem_valor}
+    if renamed:
+        comparison[STEMS_KEY] = renamed
+    (out_dir / COMPARISON_FILE).write_text(
+        texto_json(comparison), encoding="utf-8")
     print(f"\nResultados em {out_dir}/")
-    return 0
+    return 0, avisos
 
 
 if __name__ == "__main__":

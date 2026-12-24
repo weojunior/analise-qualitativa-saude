@@ -689,7 +689,7 @@ def test_passos_do_estudo_keeps_the_arguments_of_each_step() -> None:
         "--prepared", "o", "--what", "ngrams", "--n", "3",
     ])
     assert passos["kwic_comida"] == ("run_kwic.py", [
-        "--prepared", "o", "--query", "comida",
+        "--prepared", "o", "--query", "comida", "--sem-trechos",
     ])
     assert passos["relatorio"] == ("report.py", ["--prepared", "o"])
 
