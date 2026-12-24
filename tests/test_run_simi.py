@@ -1716,6 +1716,14 @@ def test_main_without_any_edge_warns_and_skips_r_and_communities(
     calls: list[tuple[object, ...]] = []
     monkeypatch.setattr(run_simi, "run_rscript",
                         lambda *args: calls.append(args))
+    titles: list[str] = []
+    close = run_simi.plt.close
+
+    def keep_title(fig: object) -> None:
+        titles.append(fig.axes[0].get_title())  # type: ignore[attr-defined]
+        close(fig)
+
+    monkeypatch.setattr(run_simi.plt, "close", keep_title)
     monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path)])
 
     # Act
@@ -1733,6 +1741,12 @@ def test_main_without_any_edge_warns_and_skips_r_and_communities(
     assert not (tmp_path / "simi" / "simi_edges_r.csv").exists()
     assert any("nenhum par de formas" in aviso
                for aviso in _manifest_warnings(tmp_path))
+    nodes = pd.read_csv(tmp_path / "simi" / "simi_nodes.csv", sep=";")
+    assert nodes["comunidade"].isna().all()
+    assert _read_comparison(tmp_path / "simi")["n_communities"] == 0
+    assert "comunidade" not in (tmp_path / "simi" / "simi_graph.gexf").read_text(
+        encoding="utf-8")
+    assert titles == ["Análise de similitude (árvore máxima)"]
 
 
 # ------------------------------------------- cores e espessura da figura

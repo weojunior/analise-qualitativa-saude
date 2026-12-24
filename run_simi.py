@@ -34,7 +34,8 @@ Uso:
     índice sai com "ERRO: ..." e código 2.
 
 Saídas em OUT_DIR/simi/:
-    simi_nodes.csv     forma, frequência, comunidade (vazia sem o python-igraph)
+    simi_nodes.csv     forma, frequência, comunidade (vazia sem o python-igraph
+                       ou sem nenhuma ligação)
     simi_edges.csv     forma_i, forma_j, coocorrência, phi
     simi_graph.png     árvore máxima de similitude (cor = comunidade)
     simi_graph.gexf    a mesma árvore para o Gephi, com as posições do PNG e sem
@@ -75,6 +76,7 @@ Saídas em OUT_DIR/simi/:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import io
 import json
 import re
@@ -116,6 +118,7 @@ from labiialex_pipeline.similitude import (  # noqa: E402
     GRAPH_COMPLETE,
     GRAPH_TREE,
     GRAPHS,
+    NO_COMMUNITY_ALGORITHM,
     TREE_INVERSE_INDEX,
     SimilitudeGraph,
     build_similitude,
@@ -324,7 +327,7 @@ def plot_graph(graph, g, pos, freq, communities, out_path,
     fig, ax = plt.subplots(figsize=(11, 9))
     sizes = 120 + 700 * (freq / freq.max())
     title = f"{heading} ({PLOT_TITLES[graph.grafo]}"
-    if communities is None:                    # sem igraph: uma cor só
+    if communities is None:           # sem igraph ou sem ligação: uma cor só
         colors = [plt.cm.tab10(0)] * len(g.nodes())
         title += ")"
     else:
@@ -742,6 +745,12 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         print(f"Limiar {graph.seuil}: {len(graph.removed_forms)} formas fora do "
               f"grafo ({', '.join(graph.removed_forms)}).")
 
+    # sem ligação, a detecção põe tudo na comunidade 0, que não é um achado
+    n_communities = graph.detection.n_communities
+    if graph.detection.algorithm == NO_COMMUNITY_ALGORITHM:
+        graph = dataclasses.replace(graph, communities=None)
+        n_communities = 0
+
     # a comparação antiga não fica ao lado do grafo novo, se a etapa quebrar
     (out_dir / COMPARISON_NAME).unlink(missing_ok=True)
     # nós e arestas do grafo desenhado (sem as formas que o limiar tirou)
@@ -750,7 +759,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         "frequencia": graph.frequency[graph.nodes].astype(int),
         "comunidade": (graph.communities[graph.nodes]
                        if graph.communities is not None
-                       else [None] * len(graph.nodes)),   # vazia sem igraph
+                       else [None] * len(graph.nodes)),   # vazia sem igraph ou sem ligação
     }).to_csv(out_dir / "simi_nodes.csv", sep=";", index=False, encoding="utf-8")
     edge_rows = [
         {"forma_i": graph.forms[i], "forma_j": graph.forms[j],
@@ -797,7 +806,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
 
     comparison = {"n_forms": len(sub_forms), "n_uce": int(n_uce),
                   "index": args.index,
-                  "n_communities": graph.detection.n_communities,
+                  "n_communities": n_communities,
                   **graph.detection.summary(), **layout_info}
     if graph.index_warning is not None:
         # só no binomial e no binomial_z: o json do índice padrão não muda
