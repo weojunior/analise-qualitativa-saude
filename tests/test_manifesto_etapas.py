@@ -174,7 +174,7 @@ def test_lda_grava_o_manifesto(
 
     assert codigo == 0
     _conferir(preparada / "lda" / "manifesto_lda.json", "lda",
-              {"k": 2, "level": "uce", "seed": 0})
+              {"k": 2, "level": "uce", "seed": 0}, aviso=AVISO_SEM_R)
 
 
 def test_labbe_grava_o_manifesto(
