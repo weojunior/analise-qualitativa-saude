@@ -485,6 +485,33 @@
   .linhas-de-analise .situacao.velha { margin: 0; color: var(--aviso); }
   .linhas-de-analise .situacao.falha { display: block; color: var(--erro); }
 
+  /* buscar: a palavra buscada cai sempre na mesma coluna */
+  .busca { display: grid; grid-template-columns: minmax(280px, 1fr) 248px 200px; align-items: end; gap: var(--e3) var(--e4); margin-top: var(--e5); }
+  .busca > .campo:first-child { grid-column: auto; }
+  .busca input[type="search"] { font-size: var(--t-medio); }
+  .atalhos { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e1) var(--e2); }
+  .atalhos:empty { display: none; }
+  .resultado-da-busca { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e4); margin-top: var(--e5); }
+  .resultado-da-busca[aria-busy="true"] { opacity: 0.6; }
+  .barra-da-busca { display: flex; flex-wrap: wrap; align-items: end; gap: var(--e3) var(--e4); padding-top: var(--e4); border-top: 1px solid var(--linha); }
+  .barra-da-busca > div:first-child { flex: 1 1 280px; }
+  .barra-da-busca .conta { font-size: var(--t-grande); font-weight: 650; }
+  .barra-da-busca select { width: auto; max-width: 240px; }
+  .sem-achado { display: grid; justify-items: start; gap: var(--e3); }
+  .concordancia > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 224px; align-items: baseline; gap: 0 var(--e2); padding: var(--e1) 0; border-top: 1px solid var(--linha); }
+  .concordancia .fala { max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .concordancia .antes { display: flex; justify-content: flex-end; }
+  .concordancia .antes span { flex: none; }
+  .concordancia .origem { padding-left: var(--e3); font-size: var(--t-mini); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .concordancia .origem small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: inherit; color: var(--tinta-2); }
+  @container (max-width: 860px) {
+    .concordancia > li { display: block; padding: var(--e3) 0; }
+    .concordancia :is(.fala, .antes span) { display: inline; white-space: normal; }
+    .concordancia .antes::after { content: " "; }
+    .concordancia .origem { padding: var(--e1) 0 0; white-space: normal; }
+    .concordancia .origem small { display: inline; margin-left: var(--e2); white-space: normal; }
+  }
+
   @media (max-width: 1240px) {
     .busca { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .busca > .campo:first-child { grid-column: 1 / -1; }
