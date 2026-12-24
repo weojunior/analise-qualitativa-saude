@@ -12,6 +12,7 @@ from aqs_interface import analises, registros, rodadas
 from aqs_interface.estudos import Estudo
 from aqs_interface.rodadas import Rodada
 from labiialex_pipeline.manifesto import hashes_do_corpus
+from labiialex_pipeline.situacao_etapas import situar_etapas
 from test_interface_apoio import (
     DATA_DA_CHD,
     gravar,
@@ -140,6 +141,96 @@ def test_corpus_mudou(rodada: Rodada, estudo: Estudo) -> None:
     info = json.loads(caminho.read_text(encoding="utf-8"))
     info["corpus_sha256"] = hashes_do_corpus(estudo.corpus)
     gravar(caminho, info)
-    assert not analises.conferir_corpus_mudou(rodada)
+    assert analises.conferir_corpus(rodada) == (False, None)
     (estudo.corpus / "A1.txt").write_text("outra", encoding="utf-8")
-    assert analises.conferir_corpus_mudou(rodada)
+    assert analises.conferir_corpus(rodada) == (True, None)
+
+
+# ------------------------------------------- a mesma resposta do relatório
+
+ANTES = "2026-12-24T09:00:00-03:00"
+#: Manifesto, comando do catálogo e data. A do preparo é 10:00, a da CHD 10:01.
+ETAPAS = (
+    ("afc_spec/manifesto_afc_spec.json", "afc_spec"),
+    ("lda/manifesto_lda.json", "lda"),
+    ("extras/manifesto_extras_mapa_topicos.json", "mapa_topicos"),
+    ("extras/manifesto_extras_heatmap.json", "heatmap"),
+    ("extras/manifesto_extras_ngrams_n2.json", "ngrams"),
+    ("kwic/manifesto_kwic_dor_lemma.json", "kwic"),
+)
+
+
+def _gravar_etapas(saida: Path, data: str = "2026-12-24T10:05:00-03:00") -> None:
+    for manifesto, _ in ETAPAS:
+        gravar(saida / manifesto, {"data": data, "parametros": {}})
+
+
+def _fora(rodada: Rodada) -> set[str]:
+    """Análises desatualizadas, conferidas contra a função do pipeline."""
+    situacoes = analises.calcular_situacoes(rodada)
+    do_pipeline = {s.etapa if s.etapa != "extras" else s.variante
+                   for s in situar_etapas(rodada.saida)
+                   if s.situacao in ("desatualizada", "incompleta")}
+    da_tela = {a for a, s in situacoes.items()
+               if s.situacao == "desatualizada" and s.variantes}
+    assert da_tela == {n.replace("ngrams_n2", "ngrams") for n in do_pipeline}
+    assert all(situacoes[a].motivo for a in da_tela)
+    return da_tela
+
+
+def test_equivalence_all_current(rodada: Rodada) -> None:
+    """Tudo depois da preparação: nada fora, e sem aviso."""
+    _gravar_etapas(rodada.saida)
+    assert _fora(rodada) == set()
+    assert _situacao(rodada, "kwic").motivo is None
+
+
+def test_equivalence_prepared_again(rodada: Rodada, estudo: Estudo) -> None:
+    """Preparação refeita: tudo fora."""
+    _gravar_etapas(rodada.saida)
+    gravar_preparo(rodada.saida, estudo.corpus, data=DEPOIS)
+    assert _fora(rodada) == {"chd", *(analise for _, analise in ETAPAS)}
+
+
+def test_equivalence_chd_again(rodada: Rodada) -> None:
+    """CHD refeita sem a AFC: saem a AFC e o mapa de calor."""
+    _gravar_etapas(rodada.saida)
+    gravar_chd(rodada.saida, data=DEPOIS)
+    assert _fora(rodada) == {"afc_spec", "heatmap"}
+
+
+def test_equivalence_topics_again(rodada: Rodada) -> None:
+    """Tópicos refeitos sem o mapa entre tópicos."""
+    _gravar_etapas(rodada.saida)
+    gravar(rodada.saida / "lda" / "manifesto_lda.json", {"data": DEPOIS})
+    assert _fora(rodada) == {"mapa_topicos"}
+
+
+def test_equivalence_without_preparation_manifest(rodada: Rodada) -> None:
+    """Sem a data da preparação, tudo pronto, com o aviso."""
+    _gravar_etapas(rodada.saida)
+    (rodada.saida / "manifesto_prepare.json").unlink()
+    assert _fora(rodada) == set()
+    afc = _situacao(rodada, "afc_spec")
+    assert afc.situacao == "pronta" and "não traz a data" in afc.motivo
+
+
+def test_incomplete_step_with_and_without_task(rodada: Rodada) -> None:
+    """Arquivos sem manifesto: desatualizada, em curso ou com falha."""
+    gravar(rodada.saida / "simi" / "simi_nodes.csv", "a;b\n")
+    assert _fora(rodada) == {"simi"}
+    _registrar(rodada, "t1", "simi", "rodando")
+    em_curso = _situacao(rodada, "simi", ("t1",))
+    assert em_curso.situacao == "nao_rodada" and "em curso" in em_curso.motivo
+    _registrar(rodada, "t1", "simi", "falhou")
+    assert _situacao(rodada, "simi").situacao == "falhou"
+
+
+def test_one_old_search_does_not_spoil_the_new_one(rodada: Rodada) -> None:
+    """Uma busca antiga vira aviso, e a atual segue pronta."""
+    _gravar_etapas(rodada.saida)
+    gravar(rodada.saida / "kwic" / "manifesto_kwic_medo_lemma.json", {"data": ANTES})
+    kwic = _situacao(rodada, "kwic")
+    assert kwic.situacao == "pronta" and "1 de 2" in kwic.motivo
+    assert {v.nome: v.situacao for v in kwic.variantes} == {
+        "dor_lemma": "pronta", "medo_lemma": "desatualizada"}

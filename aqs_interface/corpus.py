@@ -23,6 +23,7 @@ from labiialex_pipeline.readers import (
     is_system_file,
 )
 
+from . import nuvem
 from .arquivos import copiar_para_seguranca, gravar_atomico
 from .erros import DadosInvalidos, NaoEncontrado
 
@@ -201,6 +202,8 @@ def _problemas_dos_arquivos(
         problemas.append(montar_problema(
             "Nenhum documento no corpus. Copie os arquivos (.txt, .docx, .pdf, "
             ".odt, .md, .csv ou .xlsx) para a pasta."))
+    if aviso := nuvem.descrever(pasta):
+        problemas.append(montar_problema(aviso, NIVEL_AVISO))
     nomes = {p.name for p in documentos}
     for p in _visiveis(pasta):
         if p.name not in nomes and not is_metadata_file(p.name):

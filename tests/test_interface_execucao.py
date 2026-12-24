@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from aqs_interface import (
+    analises,
     busca,
     execucao,
     listas_da_rodada,
@@ -70,6 +71,9 @@ SCRIPTS = {
     """,
     "run_all.py": """
         saida = Path(opcao("--out"))
+        print("  [AVISO] A pasta já tem 11 item(ns).")
+        print("  [AVISO] Falta um pacote.")
+        print("  Diagnóstico: 0 FALHA, 2 AVISO")
         for nome in ("checagem do ambiente", "preparacao", "chd", "lda"):
             print(f"\\n=== {nome} ===", flush=True)
             if nome == "preparacao":
@@ -284,6 +288,7 @@ def test_run_all_follows_each_step(
     """Os passos seguem a saída, e o que falhou traz a mensagem dele."""
     feita = _terminar(executor, executor.enfileirar(
         estudo, rodada, "run_all", {"kwic": "dor"}))
+    assert feita["avisos"] == ["Falta um pacote."]
     passos = {p["nome"]: p for p in feita["passos"]}
     assert passos["checagem do ambiente"]["situacao"] == "concluido"
     assert passos["chd"]["situacao"] == "concluido"
@@ -371,6 +376,34 @@ def test_study_moved_during_the_queue(
     feita = _terminar(executor, dois)
     assert feita["situacao"] == "falhou"
     assert executor.descrever_fila()["tarefa"] is None
+
+
+def test_clock_going_back_does_not_block(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Com o relógio atrasado, a última tarefa ainda é a que vale."""
+    falha = _terminar(executor, executor.enfileirar(
+        estudo, rodada, "chd", {"n_classes": 9}))
+    monkeypatch.setattr(execucao, "agora_iso", lambda: "2020-01-01T00:00:00-03:00")
+    monkeypatch.setattr(execucao, "_criar_id", lambda comando: f"2020-{comando}")
+    certa = _terminar(executor, executor.enfileirar(estudo, rodada, "chd", {}))
+    assert certa["situacao"] == "concluida" and certa["ordem"] > falha["ordem"]
+    chd = analises.calcular_situacoes(rodada)["chd"]
+    assert (chd.situacao, chd.ultima_falha) == ("pronta", None)
+
+
+def test_preparation_in_the_future_asks_for_a_new_one(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Preparação com data no futuro tem saída, que é preparar de novo."""
+    gravar_preparo(rodada.saida, estudo.corpus, data="2999-01-01T00:00:00-03:00")
+    with pytest.raises(Conflito, match="relógio"):
+        executor.enfileirar(estudo, rodada, "chd", {})
+    feita = _terminar(executor, executor.enfileirar(estudo, rodada, "prepare", {}))
+    assert feita["situacao"] == "concluida", feita["mensagem"]
+    assert _terminar(executor, executor.enfileirar(
+        estudo, rodada, "chd", {}))["situacao"] == "concluida"
 
 
 def test_comando_equivalente_is_ready_to_paste(
