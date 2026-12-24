@@ -1412,3 +1412,64 @@ def test_saturation_breakdown_combined_is_never_before_the_structural() -> None:
     # Assert
     assert result["estrutural"] == 4
     assert result["combinada"] == 4
+
+
+# ------------------------------------------- faixa dos números e grupo com vírgula
+
+
+@pytest.mark.parametrize(("opcao", "valor"), [
+    ("--n-classes", "1"), ("--n-classes", "-3"), ("--min-freq", "0"),
+    ("--min-freq", "-1"), ("--topn", "0"), ("--topn", "-5"), ("--runs", "-5"),
+    ("--runs", "x"),
+])
+def test_main_refuses_number_out_of_range(
+    rodar: Callable[..., int], tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    opcao: str, valor: str,
+) -> None:
+    """RNF-08 Número fora da faixa para no argparse, com o nome da opção."""
+    # Act
+    with pytest.raises(SystemExit) as saida:
+        rodar(run_saturation, "--prepared", str(tmp_path), f"{opcao}={valor}")
+
+    # Assert
+    assert saida.value.code == 2
+    assert opcao in capsys.readouterr().err
+
+
+def test_ordenar_grupos_accepts_a_quoted_label_with_comma() -> None:
+    """RN-13 Entre aspas, a vírgula faz parte do nome do grupo."""
+    # Arrange
+    grupos = ["Pronto-socorro, noite", "UTI", 'Sala "B"']
+
+    # Act
+    ordem = run_saturation.ordenar_grupos(
+        grupos, 'UTI, "Pronto-socorro, noite", Sala "B"')
+
+    # Assert
+    assert ordem == ["UTI", "Pronto-socorro, noite", 'Sala "B"']
+
+
+def test_ordenar_grupos_without_quotes_explains_the_comma() -> None:
+    """RN-13 O erro diz que o grupo com vírgula no nome vai entre aspas."""
+    with pytest.raises(errors.ConfigError, match="entre aspas"):
+        run_saturation.ordenar_grupos(["Pronto, noite", "UTI"], "UTI,Pronto, noite")
+
+
+def test_main_prints_the_median_with_one_decimal(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-13 O console e o json dizem a mesma mediana."""
+    # Arrange: duas ordens aleatórias, saturadas nos passos 2 e 3
+    prepared = _write_prepared(tmp_path / "prep", LABELS)
+    pontos = iter([2, 2, 3])
+    original = run_saturation.saturation_breakdown
+    monkeypatch.setattr(run_saturation, "saturation_breakdown",
+                        lambda rows: {**original(rows), "estrutural": next(pontos)})
+
+    # Act
+    code = rodar(run_saturation, "--prepared", str(prepared), "--runs", "2")
+
+    # Assert
+    assert code == 0
+    assert "mediana de 2.5 grupos acumulados" in capsys.readouterr().out

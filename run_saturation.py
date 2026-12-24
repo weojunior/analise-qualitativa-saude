@@ -35,6 +35,7 @@ no JSON em ``uces_sem_valor``, zero incluído. A UCE fora do ``uce_meta.csv``
 from __future__ import annotations
 
 import argparse
+import csv
 import random
 import re
 from collections import Counter
@@ -52,7 +53,10 @@ import matplotlib.pyplot as plt  # noqa: E402
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
-from labiialex_pipeline.argtypes import positive_int  # noqa: E402
+from labiialex_pipeline.argtypes import (  # noqa: E402
+    non_negative_int,
+    positive_int,
+)
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
     ChdError,
@@ -235,6 +239,7 @@ def ordenar_grupos(grupos: list[str], ordem: str = "") -> list[str]:
     Args:
         grupos: rótulos válidos dos grupos, sem repetição.
         ordem: rótulos separados por vírgula, ou vazio para a ordem natural.
+            O rótulo com vírgula no nome vai entre aspas duplas.
 
     Returns:
         Os rótulos na ordem dos passos.
@@ -245,7 +250,12 @@ def ordenar_grupos(grupos: list[str], ordem: str = "") -> list[str]:
     """
     if not ordem.strip():
         return sorted(grupos, key=_natural_key)
-    rotulos = [r.strip() for r in ordem.split(SEPARADOR_ORDEM)]
+    try:
+        campos = next(csv.reader([ordem], delimiter=SEPARADOR_ORDEM,
+                                 skipinitialspace=True))
+    except csv.Error as erro:
+        raise ConfigError(f"--ordem ilegível: {erro}") from erro
+    rotulos = [r.strip() for r in campos]
     if any(not r for r in rotulos):
         raise ConfigError(f"--ordem tem rótulo vazio: {ordem!r}")
     repetidos = sorted({r for r in rotulos if rotulos.count(r) > 1}, key=_natural_key)
@@ -253,10 +263,12 @@ def ordenar_grupos(grupos: list[str], ordem: str = "") -> list[str]:
         raise ConfigError(f"--ordem repete o rótulo: {', '.join(repetidos)}")
     desconhecidos = [r for r in rotulos if r not in grupos]
     if desconhecidos:
+        dica = ("" if not any(SEPARADOR_ORDEM in g for g in grupos) else
+                ". O grupo com vírgula no nome vai entre aspas duplas")
         raise ConfigError(
             f"--ordem traz rótulo que não é grupo do corpus: "
             f"{', '.join(desconhecidos)} (grupos: "
-            f"{', '.join(sorted(grupos, key=_natural_key))})"
+            f"{', '.join(sorted(grupos, key=_natural_key))}){dica}"
         )
     faltam = sorted(set(grupos) - set(rotulos), key=_natural_key)
     if faltam:
@@ -549,6 +561,27 @@ def plot(
     fig.tight_layout(); fig.savefig(path, dpi=300); plt.close(fig)
 
 
+def _numero_de_classes(texto: str) -> int:
+    """Tipo do ``--n-classes``: inteiro a partir de ``MIN_CLASSES_DO_PASSO``.
+
+    Args:
+        texto: valor da opção, como veio da linha de comando.
+
+    Returns:
+        O inteiro.
+
+    Raises:
+        argparse.ArgumentTypeError: se o texto não é inteiro ou é menor que
+            ``MIN_CLASSES_DO_PASSO``.
+    """
+    valor = positive_int(texto)
+    if valor < MIN_CLASSES_DO_PASSO:
+        raise argparse.ArgumentTypeError(
+            f"deve ser pelo menos {MIN_CLASSES_DO_PASSO}, para haver classes a "
+            f"comparar entre os passos: {texto!r}")
+    return valor
+
+
 def main() -> int:
     """Lê a linha de comando, mede a saturação e grava o manifesto.
 
@@ -559,16 +592,18 @@ def main() -> int:
     """
     p = argparse.ArgumentParser(description="Saturação lexical incremental")
     p.add_argument("--prepared", required=True)
-    p.add_argument("--n-classes", type=int, default=4)
-    p.add_argument("--min-freq", type=int, default=3)
-    p.add_argument("--runs", type=int, default=10, help="ordens aleatórias")
-    p.add_argument("--topn", type=int, default=20)
+    p.add_argument("--n-classes", type=_numero_de_classes, default=4)
+    p.add_argument("--min-freq", type=positive_int, default=3)
+    p.add_argument("--runs", type=non_negative_int, default=10,
+                   help="ordens aleatórias")
+    p.add_argument("--topn", type=positive_int, default=20)
     p.add_argument("--thematic-k", type=positive_int, default=None,
                    help="nº de grupos acumulados em que a saturação temática foi "
                         "declarada (sem padrão; sem ele, a temática não entra)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--ordem", default="",
-                   help="ordem explícita dos grupos, rótulos separados por vírgula "
+                   help="ordem explícita dos grupos, rótulos separados por vírgula, "
+                        "entre aspas duplas o que tem vírgula no nome "
                         "(padrão: ordem natural pelos números do rótulo)")
     p.add_argument("--categorias", default="",
                    help="arquivo de categorias temáticas (colunas categoria e "
@@ -698,7 +733,7 @@ def _executar(args: argparse.Namespace) -> int:
                         "n_saturadas": len(sat_points), "mediana": float(np.median(arr)),
                         "min": int(arr.min()), "max": int(arr.max())}
         print(f"\n>>> Saturação ESTRUTURAL em {args.runs} ordens aleatórias "
-              f"({len(sat_points)} saturaram): mediana de {np.median(arr):.0f} "
+              f"({len(sat_points)} saturaram): mediana de {np.median(arr):.1f} "
               f"grupos acumulados (intervalo {arr.min()}-{arr.max()})")
     else:
         print(f"\n>>> Saturação estrutural em ordens aleatórias: nenhuma das {args.runs} saturou")
