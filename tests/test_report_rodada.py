@@ -222,6 +222,12 @@ def test_report_keeps_the_leading_zeros_of_an_identifier(pasta: Path) -> None:
 # ------------------------------------------------------------- F5-11 e escape
 
 
+def test_report_shows_the_emotions_by_number_of_participants(pasta: Path) -> None:
+    _gravar(pasta, "emotions/emotions_by_n_participantes.png", PNG)
+    _manifesto(pasta, "emotions")
+    assert _html(pasta).count("<img") == 1
+
+
 def test_report_escapes_the_text_of_the_study(pasta: Path) -> None:
     # Arrange: a marca aparece como nome de variável, forma, opção e aviso
     marca = "<b>x</b>"
@@ -261,3 +267,36 @@ def test_report_escapes_the_text_of_the_study(pasta: Path) -> None:
 
 
 # -------------------------------------------------------- F5-10: caminho errado
+
+
+@pytest.mark.parametrize("caso", ["nao_existe", "vazia", "arquivo"])
+def test_main_with_a_wrong_folder_stops_with_code_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], caso: str,
+) -> None:
+    """RNF-08 Caminho errado para com ERRO e código 2, sem gravar relatório."""
+    # Arrange
+    alvo = tmp_path / caso
+    if caso == "vazia":
+        alvo.mkdir()
+    elif caso == "arquivo":
+        alvo.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["report.py", "--prepared", str(alvo)])
+
+    # Act
+    codigo = report.main()
+
+    # Assert
+    assert codigo == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert not (alvo / "report.html").exists()
+
+
+def test_main_with_a_report_that_cannot_be_written_stops_with_code_2(
+    pasta: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (pasta / "report.html").mkdir()
+    monkeypatch.setattr(sys, "argv", ["report.py", "--prepared", str(pasta)])
+    assert report.main() == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")

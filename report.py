@@ -55,10 +55,15 @@ from labiialex_pipeline.preflight import (  # noqa: E402
     describe_record,
     record_is_clean,
 )
-from labiialex_pipeline.errors import ConfigError  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    ConfigError,
+    PipelineError,
+)
 from labiialex_pipeline.kwic import (  # noqa: E402
     KWIC_FILE_PREFIX, MODO_REGEX, forma_regex, kwic_variant,
 )
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.similitude import (  # noqa: E402
     COMMUNITY_ALGORITHM,
     EDGE_BETWEENNESS_ALGORITHM,
@@ -827,10 +832,7 @@ def build_report(out_dir: Path) -> Path:
         overall = emo / "emotions_overall.png"
         if overall.exists():
             parts.append(_img(overall, "emoções médias no corpus"))
-        # por variável, exceto n_participantes (só 2 níveis: 4 vs 6)
-        imgs = [im for im in sorted(emo.glob("emotions_by_*.png"))
-                if im.stem != "emotions_by_n_participantes"]
-        for im in imgs:
+        for im in sorted(emo.glob("emotions_by_*.png")):
             parts.append(_img(im, "emoções"))
 
     # --- extras ---
@@ -935,10 +937,22 @@ def _variante_regex(consulta: str) -> str | None:
 
 
 def main() -> int:
+    """Gera o relatório da pasta.
+
+    Returns:
+        0, ou 2 com "ERRO: ..." quando a pasta não é de saída do pipeline ou o
+        ``report.html`` não pode ser gravado.
+    """
     parser = argparse.ArgumentParser(description="Relatório HTML consolidado")
     parser.add_argument("--prepared", required=True)
     args = parser.parse_args()
-    path = build_report(Path(args.prepared))
+    prepared = Path(args.prepared)
+    try:
+        ler_pasta_preparada(prepared)
+        path = build_report(prepared)
+    except (PipelineError, OSError) as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
     print(f"Relatório gerado: {path}")
     return 0
 
