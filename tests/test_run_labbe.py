@@ -711,3 +711,168 @@ def test_main_recusa_as_contagens_da_preparacao_como_grupo(
     # Assert
     assert code == 0
     assert "[pulado]" in capsys.readouterr().out
+
+
+# ------------------------------------------- saídas de uma rodada anterior
+
+#: Início do aviso das saídas antigas que saíram da pasta.
+TRECHO_AVISO_APAGADAS = "de uma rodada anterior"
+
+
+def _saidas(prepared: Path) -> set[str]:
+    """Nomes dos arquivos da ``labbe/``, sem o manifesto."""
+    return {p.name for p in (prepared / "labbe").iterdir()
+            if p.name != "manifesto_labbe.json"}
+
+
+def test_main_pulado_apaga_as_saidas_da_rodada_anterior_e_avisa(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-09 A variável ausente não deixa o resultado de outra na pasta."""
+    # Arrange: rodada completa e um arquivo que a etapa não grava
+    prepared = _write_prepared(tmp_path / "prepared")
+    _run_main(monkeypatch, prepared)
+    assert _saidas(prepared) == set(run_labbe.SAIDAS)
+    (prepared / "labbe" / "anotacao.txt").write_text("minha", encoding="utf-8")
+    capsys.readouterr()
+
+    # Act
+    code = _run_main(monkeypatch, prepared, "--by", "setor")
+
+    # Assert
+    linhas = [ln for ln in capsys.readouterr().out.splitlines()
+              if TRECHO_AVISO_APAGADAS in ln]
+    assert code == 0
+    assert _saidas(prepared) == {"anotacao.txt"}
+    assert len(linhas) == 1
+    assert linhas[0].startswith(">>> AVISO: ")
+    assert "setor" not in linhas[0]
+    assert linhas[0].removeprefix(">>> AVISO: ") in _manifesto(prepared)["avisos"]
+
+
+def test_main_com_dois_grupos_apaga_o_dendrograma_da_rodada_anterior(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-09 Com dois grupos não há dendrograma, e o antigo sai com aviso."""
+    # Arrange
+    meta = ("uce_id;uci_id;grupo;sexo\n1;1;grupo_a;F\n2;2;grupo_b;M\n"
+            "3;3;grupo_c;M\n")
+    prepared = _write_prepared(tmp_path / "prepared", meta)
+    _run_main(monkeypatch, prepared)
+    capsys.readouterr()
+
+    # Act
+    _run_main(monkeypatch, prepared, "--by", "sexo")
+
+    # Assert
+    linhas = [ln for ln in capsys.readouterr().out.splitlines()
+              if TRECHO_AVISO_APAGADAS in ln]
+    assert _saidas(prepared) == set(run_labbe.SAIDAS) - {"labbe_clusters.png"}
+    assert len(linhas) == 1
+    assert "labbe_clusters.png" in linhas[0]
+    assert "labbe_heatmap.png" not in linhas[0]
+
+
+def test_main_que_falha_nao_deixa_as_saidas_da_rodada_anterior(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-09 Na falha do cálculo (código 3), a distância antiga também sai."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prepared")
+    _run_main(monkeypatch, prepared)
+    for nome in (NOME_DTM, NOME_DTM_CONTAGENS):
+        (prepared / nome).write_text(DTM_TOTAL_ZERO_CSV, encoding="utf-8")
+    (prepared / "uce_meta.csv").write_text(META_TOTAL_ZERO_CSV, encoding="utf-8")
+
+    # Act
+    code = _run_main(monkeypatch, prepared)
+
+    # Assert
+    assert code == 3
+    assert not {"labbe_distance.csv", "labbe_heatmap.png",
+                "labbe_clusters.png"} & _saidas(prepared)
+
+
+def test_main_repetido_com_a_mesma_variavel_nao_avisa_de_arquivo_antigo(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A rodada que regrava as quatro saídas não tem o que avisar."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prepared")
+    _run_main(monkeypatch, prepared)
+    capsys.readouterr()
+
+    # Act
+    _run_main(monkeypatch, prepared)
+
+    # Assert
+    assert TRECHO_AVISO_APAGADAS not in capsys.readouterr().out
+
+
+def test_main_escreve_a_variavel_no_titulo_das_duas_figuras(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-09 As figuras dizem de qual variável são os grupos."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prepared")
+    titulos: list[str] = []
+    fechar = run_labbe.plt.close
+
+    def _guardar(fig: object) -> None:
+        titulos.append(fig.axes[0].get_title())  # type: ignore[attr-defined]
+        fechar(fig)
+
+    monkeypatch.setattr(run_labbe.plt, "close", _guardar)
+
+    # Act
+    _run_main(monkeypatch, prepared)
+
+    # Assert
+    assert len(titulos) == 2
+    assert all("variável: grupo" in titulo for titulo in titulos)
+
+
+# ------------------------------------------- cautela no manifesto
+
+
+def test_main_grava_a_cautela_de_tamanho_no_manifesto_sem_nome_de_grupo(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-09 O campo avisos traz a cautela só com contagens (F5-08)."""
+    # Arrange
+    prepared = _write_repetida(
+        tmp_path / "prepared", meta_csv=_meta_com_tokens(786, 2000, 3000))
+
+    # Act
+    _run_main(monkeypatch, prepared)
+
+    # Assert
+    avisos = _manifesto(prepared)["avisos"]
+    assert len(avisos) == 1
+    assert "menor tamanho é 786" in avisos[0]
+    assert "cautela" in avisos[0]
+    assert "grupo_" not in avisos[0]
+    assert len(_avisos_de_tamanho(capsys.readouterr().out)) == 1
+
+
+def test_main_sem_cautela_grava_o_manifesto_sem_avisos(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Com grupos dentro dos limites, o campo avisos fica vazio."""
+    # Arrange
+    prepared = _write_repetida(
+        tmp_path / "prepared", meta_csv=_meta_com_tokens(1001, 2000, 3000))
+
+    # Act
+    _run_main(monkeypatch, prepared)
+
+    # Assert
+    assert _manifesto(prepared)["avisos"] == []

@@ -43,6 +43,20 @@ from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 #: Código de saída quando a distância não pode ser calculada.
 CODIGO_FALHA = 3
 
+#: Arquivos que a etapa grava na labbe/, fora o manifesto. Os de uma rodada
+#: anterior saem antes do cálculo, para o relatório não mostrar outra variável.
+NOME_TABELA = "_labbe_table.csv"
+NOME_DISTANCIA = "labbe_distance.csv"
+NOME_HEATMAP = "labbe_heatmap.png"
+NOME_DENDROGRAMA = "labbe_clusters.png"
+SAIDAS = (NOME_TABELA, NOME_DISTANCIA, NOME_HEATMAP, NOME_DENDROGRAMA)
+
+#: Aviso das saídas antigas que esta rodada apagou e não gravou de novo.
+MSG_SAIDAS_APAGADAS = (
+    "a pasta labbe/ tinha saídas de uma rodada anterior que esta rodada não "
+    "grava, e elas foram apagadas: {nomes}"
+)
+
 #: Metadados das UCEs na pasta preparada.
 NOME_META = "uce_meta.csv"
 
@@ -162,15 +176,19 @@ def medir_grupos(
     return somas.reindex(table.columns, fill_value=0), True
 
 
-def aviso_de_tamanho(tamanhos: pd.Series, grandeza: str) -> str | None:
+def aviso_de_tamanho(
+    tamanhos: pd.Series, grandeza: str, com_grupos: bool = True,
+) -> str | None:
     """Confere as condições de uso de Labbé e Labbé (2003, parágrafo 24).
 
     Args:
         tamanhos: tamanho de cada grupo.
         grandeza: o que o tamanho mede, dito no aviso.
+        com_grupos: se lista o nome e o tamanho de cada grupo. O manifesto
+            passa False, porque só recebe contagens.
 
     Returns:
-        O texto do aviso, com os tamanhos, quando o menor não passa de
+        O texto do aviso, com o tamanho dos grupos, quando o menor não passa de
         ``MIN_PALAVRAS_POR_GRUPO`` ou a razão entre o maior e o menor passa de
         ``MAX_RAZAO_ENTRE_TAMANHOS``. None quando as duas condições valem.
     """
@@ -179,14 +197,17 @@ def aviso_de_tamanho(tamanhos: pd.Series, grandeza: str) -> str | None:
     razao = maior / menor if menor > 0 else float("inf")
     if menor > MIN_PALAVRAS_POR_GRUPO and razao <= MAX_RAZAO_ENTRE_TAMANHOS:
         return None
-    lista = ", ".join(f"{grupo}={int(valor)}" for grupo, valor in tamanhos.items())
+    if com_grupos:
+        lista = ", ".join(f"{g}={int(valor)}" for g, valor in tamanhos.items())
+        fecho = f"Tamanhos por grupo: {lista}."
+    else:
+        fecho = f"São {len(tamanhos)} grupos."
     return (
         f"a distância de Labbé pede que o menor grupo passe de "
         f"{MIN_PALAVRAS_POR_GRUPO} palavras e que o maior não passe de "
         f"{MAX_RAZAO_ENTRE_TAMANHOS} vezes o menor (Labbé e Labbé 2003, "
         f"parágrafo 24). Tamanho medido em {grandeza}. O menor tamanho é "
-        f"{menor} e a razão é {razao:.3f} (maior sobre menor). Tamanhos por "
-        f"grupo: {lista}."
+        f"{menor} e a razão é {razao:.3f} (maior sobre menor). {fecho}"
     )
 
 
@@ -240,31 +261,32 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        codigo, registro = _executar(args)
+        codigo, registro, avisos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "labbe", {**vars(args), **registro}, Path(args.prepared),
-            le_dicionario=False,
+            le_dicionario=False, avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> tuple[int, dict[str, str | None]]:
-    """Calcula a distância de Labbé entre grupos.
+def _executar(
+    args: argparse.Namespace,
+) -> tuple[int, dict[str, str | None], list[str]]:
+    """Apaga as saídas antigas e calcula a distância de Labbé entre grupos.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa e o que o manifesto registra além dos
-        argumentos: ``matriz`` (o arquivo somado, ou None se a etapa foi
-        pulada antes de ler) e ``matriz_motivo`` (por que voltou ao
-        ``dtm.csv``, ou None). O manifesto só é gravado com código 0.
+        O código de saída da etapa, o que o manifesto registra além dos
+        argumentos (ver ``_calcular``) e os avisos do manifesto, já escritos
+        no console. O manifesto só é gravado com código 0.
 
     Raises:
         PastaPreparadaError: pasta inexistente ou sem um dos arquivos que a
@@ -274,20 +296,48 @@ def _executar(args: argparse.Namespace) -> tuple[int, dict[str, str | None]]:
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_META))
     out_dir = prepared / "labbe"
     out_dir.mkdir(parents=True, exist_ok=True)
+    antigas = [nome for nome in SAIDAS if (out_dir / nome).exists()]
+    for nome in antigas:
+        (out_dir / nome).unlink()
+    avisos: list[str] = []
+    codigo, registro = _calcular(args.by, prepared, out_dir, avisos)
+    apagadas = [nome for nome in antigas if not (out_dir / nome).exists()]
+    if apagadas:
+        avisos.append(MSG_SAIDAS_APAGADAS.format(nomes=", ".join(apagadas)))
+        print(f">>> AVISO: {avisos[-1]}")
+    return codigo, registro, avisos
+
+
+def _calcular(
+    pedida: str | None, prepared: Path, out_dir: Path, avisos: list[str],
+) -> tuple[int, dict[str, str | None]]:
+    """Calcula e grava a distância, ou pula quando não há par de grupos.
+
+    Args:
+        pedida: variável do ``--by``, ou None para escolher uma do metadata.
+        prepared: pasta preparada, já conferida.
+        out_dir: pasta ``labbe/``, sem as saídas de uma rodada anterior.
+        avisos: recebe as frases que vão ao manifesto, sem nome de grupo.
+
+    Returns:
+        O código de saída e o registro do manifesto: ``matriz`` (o arquivo
+        somado, ou None se a etapa foi pulada antes de ler) e
+        ``matriz_motivo`` (por que voltou ao ``dtm.csv``, ou None).
+    """
     registro: dict[str, str | None] = {"matriz": None, "matriz_motivo": None}
 
     disponiveis = _variaveis_disponiveis(prepared)
-    if args.by:
-        by = args.by if args.by in disponiveis else None
+    if pedida:
+        by = pedida if pedida in disponiveis else None
     else:
         by = "grupo" if "grupo" in disponiveis else (disponiveis[0] if disponiveis else None)
     if by is None:
-        alvo = f"'{args.by}'" if args.by else "de grupo"
+        alvo = f"'{pedida}'" if pedida else "de grupo"
         disp = ", ".join(disponiveis) or "nenhuma"
         print(f"[pulado] distância de Labbé: variável {alvo} não encontrada no "
               f"metadata (disponíveis: {disp}). Informe --by NOME.")
         return 0, registro
-    if not args.by and by != "grupo":
+    if not pedida and by != "grupo":
         print(f"Variável de grupo detectada automaticamente: '{by}'")
 
     matriz, motivo = escolher_matriz(prepared)
@@ -301,7 +351,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, dict[str, str | None]]:
               f"{table.shape[1]} grupo(s) ({grupos}); são precisos pelo menos "
               f"{MIN_TEXTOS} para haver um par.")
         return 0, registro
-    table_path = out_dir / "_labbe_table.csv"
+    table_path = out_dir / NOME_TABELA
     table.to_csv(table_path, sep=";", encoding="utf-8")
     print(f"Tabela forma × {by}: {table.shape[0]} formas × {table.shape[1]} grupos")
     tamanhos, em_palavras = medir_grupos(prepared, by, table)
@@ -311,7 +361,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, dict[str, str | None]]:
         grandeza = GRANDEZA_OCORRENCIAS if motivo is None else GRANDEZA_UCES
     aviso = aviso_de_tamanho(tamanhos, grandeza)
 
-    out_csv = out_dir / "labbe_distance.csv"
+    out_csv = out_dir / NOME_DISTANCIA
     try:
         sym = distancia_labbe(table)  # simétrica, diagonal zero
     except LabbeError as exc:
@@ -321,6 +371,8 @@ def _executar(args: argparse.Namespace) -> tuple[int, dict[str, str | None]]:
         return CODIGO_FALHA, registro
     if aviso is not None:
         print(f">>> AVISO: {aviso} {FECHO_AVISO_TAMANHO}")
+        sem_grupos = aviso_de_tamanho(tamanhos, grandeza, com_grupos=False)
+        avisos.append(f"{sem_grupos} {FECHO_AVISO_TAMANHO}")
     sym.to_csv(out_csv, sep=";", encoding="utf-8")
     m = sym.to_numpy(dtype=float)
     labels = [str(c) for c in sym.columns]
@@ -335,6 +387,8 @@ def _executar(args: argparse.Namespace) -> tuple[int, dict[str, str | None]]:
     for d, a, b in pairs[-3:]:
         print(f"  {a} ~ {b}: {d:.4f}")
 
+    # as figuras dizem a variável, porque o relatório pode vir depois
+    subtitulo = f"\nvariável: {by}"
     # heatmap
     fig, ax = plt.subplots(figsize=(7, 6))
     im = ax.imshow(m, cmap="viridis")
@@ -344,18 +398,20 @@ def _executar(args: argparse.Namespace) -> tuple[int, dict[str, str | None]]:
         for j in range(len(labels)):
             ax.text(j, i, f"{m[i, j]:.2f}", ha="center", va="center",
                     color="white" if m[i, j] < m.max() * 0.6 else "black", fontsize=8)
-    ax.set_title("Distância intertextual de Labbé entre grupos")
+    ax.set_title("Distância intertextual de Labbé entre grupos" + subtitulo,
+                 parse_math=False)
     fig.colorbar(im, ax=ax, shrink=0.8, label="distância")
-    fig.tight_layout(); fig.savefig(out_dir / "labbe_heatmap.png", dpi=300); plt.close(fig)
+    fig.tight_layout(); fig.savefig(out_dir / NOME_HEATMAP, dpi=300); plt.close(fig)
 
     # agrupamento hierárquico dos grupos por proximidade lexical
     if len(labels) >= 3:
         link = linkage(squareform(m, checks=False), method="average")
         fig, ax = plt.subplots(figsize=(8, 4))
         dendrogram(link, labels=labels, ax=ax)
-        ax.set_title("Agrupamento dos grupos (distância de Labbé, ligação média)")
+        ax.set_title("Agrupamento dos grupos (distância de Labbé, ligação média)"
+                     + subtitulo, parse_math=False)
         ax.set_ylabel("distância")
-        fig.tight_layout(); fig.savefig(out_dir / "labbe_clusters.png", dpi=300); plt.close(fig)
+        fig.tight_layout(); fig.savefig(out_dir / NOME_DENDROGRAMA, dpi=300); plt.close(fig)
 
     print(f"\nResultados em {out_dir}/")
     return 0, registro
