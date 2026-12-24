@@ -33,7 +33,8 @@ VARIAVEIS_DE_LINGUA = ("LC_ALL", "LC_CTYPE", "LANG")
 PASTAS_DA_BUSCA = ("Documents", "Downloads")
 NIVEIS_DA_BUSCA = 6
 TEMPO_DA_BUSCA = 20.0
-FORA_DA_BUSCA = frozenset({"node_modules", "site-packages", "__pycache__"})
+#: ``tests`` tem cópias do dicionário com poucas palavras, que mudam a análise.
+FORA_DA_BUSCA = frozenset({"node_modules", "site-packages", "__pycache__", "tests"})
 SUFIXO_DE_PROGRAMA = ".app"
 
 VERIFICANDO = "verificando"

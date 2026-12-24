@@ -175,14 +175,15 @@ def resumir(saida: Path) -> dict[str, Any] | None:
         saida: pasta de saída.
 
     Returns:
-        ``em``, ``numeros`` e ``formas``, ou None sem preparação.
+        ``em``, ``numeros``, ``formas`` e ``opcoes`` (as usadas, sem as que têm
+        o valor padrão), ou None sem preparação.
     """
     if not (saida / PREPARADO).is_file() or not (saida / FORMAS).is_file():
         return None
     formas = [{c: f[c] for c in ("forma", "vezes", "trechos")}
               for f in ler_formas(saida)[:MAX_FORMAS_GUARDADAS]]
     return {"em": ler_data(saida), "numeros": resumir_numeros(saida),
-            "formas": formas}
+            "formas": formas, "opcoes": ler_opcoes(saida)}
 
 
 def comparar(

@@ -279,6 +279,7 @@ def test_prepare_keeps_before_and_applied_lists(
     assert not listas_da_rodada.conferir_mudanca(rodada)
     lado = rodadas.ler_preparacao(rodada)
     assert (lado["entraram"], lado["sairam"]) == (["novo"], ["medo"])
+    assert "opcoes" in lado["atual"] and "opcoes" in lado["anterior"]
     assert rodada.ficha()["opcoes"]["run_all"] == {"min_freq": 2}
 
 
@@ -292,6 +293,7 @@ def test_run_all_follows_each_step(
     passos = {p["nome"]: p for p in feita["passos"]}
     assert passos["checagem do ambiente"]["situacao"] == "concluido"
     assert passos["chd"]["situacao"] == "concluido"
+    assert passos["chd"]["inicio"] and passos["labbe"]["inicio"] is None
     assert passos["lda"]["mensagem"] == "Tópicos demais."
     assert passos["labbe"]["situacao"] == "nao_rodou"
     assert passos["kwic_dor"]["analise"] == "kwic"

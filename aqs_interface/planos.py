@@ -188,7 +188,7 @@ def achar_impedimento(
 def _montar_passo(nome: str, titulo: str, analise: str | None) -> dict[str, Any]:
     """Um passo ainda não rodado."""
     return {"nome": nome, "titulo": titulo, "analise": analise,
-            "situacao": PASSO_PENDENTE, "mensagem": None}
+            "situacao": PASSO_PENDENTE, "inicio": None, "mensagem": None}
 
 
 def _listar_passos(argumentos: list[str], saida: str) -> list[dict[str, Any]]:

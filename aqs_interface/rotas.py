@@ -31,7 +31,7 @@ from .ambiente import procurar_pastas as procurar_no_computador
 from .arquivos import ler_json, resolver_arquivo
 from .busca import JANELA_PADRAO, MODO_PADRAO, Buscador
 from .configuracao import Configuracao
-from .erros import NaoEncontrado, RequisicaoInvalida
+from .erros import ErroInterface, NaoEncontrado, RequisicaoInvalida
 from .estudos import Estudo
 from .execucao import Executor, ler_linhas, resumir
 from .rodadas import Rodada
@@ -171,6 +171,17 @@ class Aplicacao:
                         "existe": self.exemplo.is_dir()},
             **self.executor.descrever_fila(),
         }
+
+    def tirar_recente(self, pedido: Pedido) -> dict[str, Any]:
+        """Tira um estudo dos recentes, sem mexer na pasta dele."""
+        identificador = pedido.ler("id", str)
+        achados = [c for c in self.configuracao.recentes
+                   if estudos.identificar(Path(c)) == identificador]
+        if not achados:
+            raise NaoEncontrado("Este estudo não está nos recentes.")
+        for caminho in achados:
+            self.configuracao.tirar_recente(caminho)
+        return self.ver_estado(pedido)
 
     def ver_catalogo(self, _: Pedido) -> dict[str, Any]:
         """O catálogo de comandos."""
@@ -418,7 +429,8 @@ class Aplicacao:
         nome = ficha.get("nome") if isinstance(ficha, dict) else None
         return {"id": estudos.identificar(pasta), "nome": nome or pasta.name,
                 "caminho": str(pasta), "existe": pasta.is_dir(),
-                "exemplo": pasta == self.exemplo.resolve()}
+                "exemplo": pasta == self.exemplo.resolve(),
+                "ultima_rodada": _achar_ultima(Estudo(pasta, pasta.name, pasta))}
 
     def _descrever_estudo(self, estudo: Estudo) -> dict[str, Any]:
         """O estudo com o cartão de cada rodada."""
@@ -474,6 +486,7 @@ _RODADA = (*_ESTUDO, "rodadas", "{r}")
 #: Trecho entre chaves é variável. ``{caminho*}`` pega todo o resto.
 ROTAS: tuple[Rota, ...] = (
     ("GET", ("estado",), Aplicacao.ver_estado),
+    ("POST", ("recentes", "tirar"), Aplicacao.tirar_recente),
     ("GET", ("catalogo",), Aplicacao.ver_catalogo),
     ("GET", ("ambiente",), Aplicacao.ver_ambiente),
     ("PUT", ("ambiente",), Aplicacao.mudar_ambiente),
@@ -504,6 +517,20 @@ ROTAS: tuple[Rota, ...] = (
     ("GET", ("tarefas", "{t}"), Aplicacao.ver_tarefa),
     ("POST", ("tarefas", "{t}", "cancelar"), Aplicacao.cancelar_tarefa),
 )
+
+
+def _achar_ultima(estudo: Estudo) -> dict[str, Any] | None:
+    """Rodada mexida por último num estudo recente, que pode não abrir mais."""
+    try:
+        cartoes = [rodadas.descrever(r) for r in rodadas.listar(estudo)]
+    except (ErroInterface, OSError):
+        # pasta movida ou sem permissão: o recente aparece sem a rodada
+        return None
+    datas = [(c["preparada_em"] or c["criada_em"] or "", c["nome"]) for c in cartoes]
+    if not datas:
+        return None
+    em, nome = max(datas)
+    return {"nome": nome, "em": em or None}
 
 
 def _casar(modelo: tuple[str, ...], segmentos: list[str]) -> dict[str, str] | None:

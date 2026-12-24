@@ -254,6 +254,9 @@ def test_example_opens_and_is_recent(cliente: Cliente) -> None:
     assert len(resposta["estudo"]["rodadas"]) == 1
     recente = cliente.api("GET", "estado")[1]["recentes"][0]
     assert recente["exemplo"] and recente["id"] == resposta["estudo"]["id"]
+    rodada = resposta["estudo"]["rodadas"][0]
+    assert recente["ultima_rodada"] == {
+        "nome": rodada["nome"], "em": rodada["criada_em"]}
     corpus = cliente.api("GET", f"estudos/{recente['id']}/corpus")[1]
     assert corpus["documentos"]
 
@@ -373,7 +376,12 @@ def test_study_deleted_while_open(cliente: Cliente, estudo: dict[str, Any]) -> N
     pasta.rename(pasta.with_name("Mudou"))
     for rota in (f"estudos/{estudo['id']}", _rota(estudo)):
         assert cliente.api("GET", rota)[0] == 404
-    assert not cliente.api("GET", "estado")[1]["recentes"][0]["existe"]
+    recente = cliente.api("GET", "estado")[1]["recentes"][0]
+    assert not recente["existe"] and recente["ultima_rodada"] is None
+    status, estado = cliente.api("POST", "recentes/tirar", {"id": recente["id"]})
+    assert (status, estado["recentes"]) == (200, [])
+    assert pasta.with_name("Mudou").is_dir()
+    assert cliente.api("POST", "recentes/tirar", {"id": recente["id"]})[0] == 404
 
 
 def test_study_reopens_after_restart(
@@ -526,9 +534,47 @@ def test_run_interface_opens_once_and_stops(tmp_path: Path, sinal: int) -> None:
         programa.send_signal(sinal)
         resto, _ = programa.communicate(timeout=30)
         assert (programa.returncode, resto) == (0, "")
+        # o que o programa gravou é o que o atalho vai ler
+        em_uso = Path(sys.executable)
+        if em_uso.parent != RAIZ / ".venv" / "bin":
+            gravado = json.loads((tmp_path / "c.json").read_text())["python"]
+            assert gravado == str(em_uso)
     finally:
         if programa.poll() is None:
             programa.kill()
+
+
+@pytest.mark.parametrize("antes", [None, "/nao/existe/python", 3])
+def test_python_is_saved_when_missing_or_gone(tmp_path: Path, antes: Any) -> None:
+    """Chave ausente, morta ou estranha recebe o Python, sem resolver o link."""
+    config = tmp_path / "c.json"
+    if antes is not None:
+        gravar(config, {"python": antes, "recentes": ["/a"]})
+    link = tmp_path / "venv" / "bin" / "python"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(sys.executable)
+    assert Configuracao(config).guardar_python(str(link), tmp_path / "clone")
+    lido = json.loads(config.read_text())
+    assert lido["python"] == str(link)
+    assert lido.get("recentes") == (["/a"] if antes is not None else None)
+
+
+def test_valid_python_is_kept(tmp_path: Path) -> None:
+    """Uma chave que aponta para arquivo existente não é trocada."""
+    config = tmp_path / "c.json"
+    outro = tmp_path / "outro_python"
+    gravar(outro, "x")
+    gravar(config, {"python": str(outro)})
+    assert not Configuracao(config).guardar_python(sys.executable, tmp_path / "clone")
+    assert json.loads(config.read_text())["python"] == str(outro)
+
+
+def test_python_of_the_program_folder_is_not_saved(tmp_path: Path) -> None:
+    """O .venv da pasta do programa já é o primeiro que o atalho procura."""
+    config = tmp_path / "c.json"
+    proprio = tmp_path / "clone" / ".venv" / "bin" / "python3"
+    assert not Configuracao(config).guardar_python(str(proprio), tmp_path / "clone")
+    assert not config.exists()
 
 
 @pytest.mark.skipif(shutil.which("zsh") is None or sys.platform != "darwin",
@@ -548,6 +594,7 @@ def test_atalho_finds_python(tmp_path: Path) -> None:
 
     falta = rodar()
     assert falta.returncode == 1 and "não achou o Python" in falta.stdout
+    assert falta.stdout.index("run_interface.py") < falta.stdout.index("-m venv")
     falso = tmp_path / "python falso"
     falso.write_text('#!/bin/sh\necho "rodou $1"\n')
     falso.chmod(0o755)
