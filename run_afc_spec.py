@@ -76,7 +76,11 @@ from labiialex_pipeline.pasta_preparada import (  # noqa: E402
     exigir_chd_atual,
     ler_pasta_preparada,
 )
-from labiialex_pipeline.rotulos_plano import Caixa, achar_lugar  # noqa: E402
+from labiialex_pipeline.rotulos_plano import (  # noqa: E402
+    Caixa,
+    achar_lugar,
+    tem_linha,
+)
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.saida_etapa import (  # noqa: E402
     apagar_saidas_anteriores,
@@ -146,8 +150,8 @@ STAR_PIXELS = 54
 DOT_PIXELS = 12
 #: Espaço, em pixels, entre um rótulo e o vizinho.
 LABEL_PADDING = 6
-#: O rótulo mais longe que isto, em folgas, ganha uma linha até o ponto.
-LEADER_FACTOR = 1.5
+#: Menor distância, em pixels, entre a linha de um rótulo e o ponto de outro.
+LEADER_CLEARANCE = 12
 #: As especificidades comparam pelo menos 2 modalidades.
 MIN_MODALITIES_SPEC = 2
 #: Aviso da limpeza dos arquivos de rodada anterior de uma variável pulada.
@@ -742,14 +746,15 @@ def _plot_plane(res, path: Path, title: str) -> None:
 
     occupied = [_square(xy, STAR_PIXELS) for xy in ax.transData.transform(cols)]
     names = [textwrap.fill(str(label), PLANE_NAME_WIDTH) for label in res.col_labels]
+    points = [tuple(p) for p in ax.transData.transform(np.vstack([cols, rows]))]
     n_names = sum(
         _place_label(ax, name, xy, occupied, (STAR_PIXELS + DOT_PIXELS) / 2,
-                     fontsize=8, fontweight="bold", color="black", zorder=6)
+                     points, fontsize=8, fontweight="bold", color="black", zorder=6)
         for name, xy in zip(names, cols))
     occupied += [_square(xy, DOT_PIXELS) for xy in ax.transData.transform(rows)]
     n_forms = 0
     for i, xy in zip(top, rows):
-        if not _place_label(ax, res.row_labels[i], xy, occupied, DOT_PIXELS,
+        if not _place_label(ax, res.row_labels[i], xy, occupied, DOT_PIXELS, points,
                             fontsize=7, color="dimgray", zorder=4):
             break
         n_forms += 1
@@ -783,7 +788,8 @@ def _square(center: np.ndarray, side: float) -> Caixa:
 
 
 def _place_label(
-    ax, text: str, xy: np.ndarray, occupied: list[Caixa], gap: float, **style,
+    ax, text: str, xy: np.ndarray, occupied: list[Caixa], gap: float,
+    others: list[tuple[float, float]], **style,
 ) -> bool:
     """Escreve o rótulo no lugar livre mais próximo do ponto.
 
@@ -793,6 +799,7 @@ def _place_label(
         xy: ponto, nas coordenadas do plano.
         occupied: caixas já ocupadas. A do rótulo entra nela.
         gap: distância mínima entre o ponto e o rótulo, em pixels.
+        others: pontos do plano, em pixels, de que a linha do rótulo se afasta.
         **style: opções do texto.
 
     Returns:
@@ -803,7 +810,8 @@ def _place_label(
                      linespacing=1.0, **style)
     extent = artist.get_window_extent()
     size = (extent.width + LABEL_PADDING, extent.height + LABEL_PADDING)
-    place = achar_lugar(tuple(point), size, occupied, Caixa(*ax.bbox.extents), gap)
+    place = achar_lugar(tuple(point), size, occupied, Caixa(*ax.bbox.extents), gap,
+                        evitar=others, raio=LEADER_CLEARANCE)
     if place is None:
         artist.remove()
         return False
@@ -811,10 +819,8 @@ def _place_label(
     artist.set_transform(ax.transData)
     artist.set_position(to_data((place.x0 + LABEL_PADDING / 2,
                                   place.y0 + LABEL_PADDING / 2)))
-    near = (min(max(point[0], place.x0), place.x1),
-            min(max(point[1], place.y0), place.y1))
-    if np.hypot(*(np.array(near) - point)) > gap * LEADER_FACTOR:
-        start, end = to_data(point), to_data(near)
+    if tem_linha(tuple(point), place, gap):
+        start, end = to_data(point), to_data(place.mais_perto_de(tuple(point)))
         ax.plot([start[0], end[0]], [start[1], end[1]], color="silver", lw=0.4,
                 zorder=1)
     occupied.append(place)
