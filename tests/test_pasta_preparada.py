@@ -12,6 +12,8 @@ pode seguir quando a CHD foi feita sobre a preparação que está na pasta.
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -259,3 +261,17 @@ def test_exigir_chd_atual_with_a_table_out_of_utf8_stops_with_error(
 
     # Assert
     assert "chd_classes.csv" in str(info.value)
+
+
+def test_module_imports_without_pandas() -> None:
+    """O ``run_embeddings.py`` usa o módulo num ambiente sem o pandas."""
+    # Act
+    process = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; sys.modules['pandas'] = None; "
+         "import labiialex_pipeline.pasta_preparada"],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True, text=True, check=False)
+
+    # Assert
+    assert process.returncode == 0, process.stderr
