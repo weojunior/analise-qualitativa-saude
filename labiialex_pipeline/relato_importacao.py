@@ -17,7 +17,18 @@ CHAVES_DA_LIMPEZA: tuple[str, ...] = (
     "marcas_de_transcricao", "rotulos_no_texto",
 )
 
-MSG_TURNOS = "turnos retirados: {turnos}, em {docs} de {total} documentos."
+#: Parte das palavras de um documento que pode sair com os turnos sem aviso.
+LIMITE_DA_PERDA: float = 0.5
+
+MSG_TURNOS = (
+    "turnos retirados: {turnos}, em {docs} de {total} documentos ({parte} das "
+    "palavras)."
+)
+MSG_PERDA_GRANDE = (
+    "{docs} de {total} documentos {perde} mais da metade das palavras com os "
+    "turnos retirados. Confira neles os rótulos de fala: a fala de participante "
+    "sem rótulo reconhecido sai junto com o turno de cima."
+)
 MSG_PLANILHA_SEM_FILTRO = (
     "o filtro de turnos não se aplica às linhas de planilha ({docs})."
 )
@@ -118,6 +129,10 @@ class RelatoDaImportacao:
         docs_de_planilha: linhas de planilha, por onde ele não passa.
         turnos_retirados: turnos dos falantes da lista que saíram.
         docs_com_turno_retirado: documentos com turno retirado.
+        palavras_do_texto: palavras dos documentos de texto.
+        palavras_retiradas: palavras que saíram com os turnos.
+        docs_com_perda_grande: documentos que perderam mais do que o
+            ``LIMITE_DA_PERDA`` das palavras.
         rotulos_que_ficaram: linhas com rótulo da lista em formato não
             reconhecido, que ficaram no texto.
         docs_com_rotulo_que_ficou: documentos com essas linhas.
@@ -152,6 +167,9 @@ class RelatoDaImportacao:
     docs_de_planilha: int = 0
     turnos_retirados: int = 0
     docs_com_turno_retirado: int = 0
+    palavras_do_texto: int = 0
+    palavras_retiradas: int = 0
+    docs_com_perda_grande: int = 0
     rotulos_que_ficaram: int = 0
     docs_com_rotulo_que_ficou: int = 0
     rotulos_que_sairam: int = 0
@@ -186,6 +204,9 @@ class RelatoDaImportacao:
         return {
             "documentos_de_texto": self.docs_de_texto,
             "turnos_retirados": self.turnos_retirados,
+            "palavras_do_texto": self.palavras_do_texto,
+            "palavras_retiradas": self.palavras_retiradas,
+            "documentos_com_perda_grande": self.docs_com_perda_grande,
             "rotulos_que_ficaram": self.rotulos_que_ficaram,
             "rotulos_que_sairam": self.rotulos_que_sairam,
             "rotulos_em_duvida": self.rotulos_em_duvida,
@@ -203,7 +224,7 @@ class RelatoDaImportacao:
         if self.filtro_ativo and self.docs_de_texto:
             linhas.append(MSG_TURNOS.format(
                 turnos=self.turnos_retirados, docs=self.docs_com_turno_retirado,
-                total=self.docs_de_texto,
+                total=self.docs_de_texto, parte=self._parte_retirada(),
             ))
         if self.filtro_ativo and self.docs_de_planilha:
             linhas.append(MSG_PLANILHA_SEM_FILTRO.format(
@@ -247,9 +268,18 @@ class RelatoDaImportacao:
                 linhas=quantos(self.linhas_curtas, "linha", "linhas")))
         return avisos
 
+    def _parte_retirada(self) -> str:
+        """Parte das palavras que saiu com os turnos, em porcentagem."""
+        parte = 100 * self.palavras_retiradas / max(self.palavras_do_texto, 1)
+        return "menos de 1%" if 0 < parte < 1 else f"{parte:.0f}%"
+
     def _avisos_de_turnos(self) -> list[str]:
         """Avisos do filtro de turnos."""
-        return [
+        perda = [MSG_PERDA_GRANDE.format(
+            docs=self.docs_com_perda_grande, total=self.docs_de_texto,
+            perde="perde" if self.docs_com_perda_grande == 1 else "perdem",
+        )] if self.docs_com_perda_grande else []
+        return perda + [
             modelo.format(
                 linhas=quantos(linhas, "linha", "linhas"),
                 turnos=quantos(linhas, "turno", "turnos"),

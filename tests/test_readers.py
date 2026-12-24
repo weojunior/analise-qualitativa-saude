@@ -381,6 +381,14 @@ def test_any_other_label_closes_a_turn_opened_by_a_lone_label(line: str) -> None
     assert filtro.retirados == 1
 
 
+def test_filtrar_turnos_counts_the_words_that_left() -> None:
+    # Act
+    filtro = _filtrar("Moderador 2: Como foi?\nMãe: Foi bom sim.")
+
+    # Assert: os rótulos não contam
+    assert (filtro.palavras, filtro.palavras_retiradas) == (5, 2)
+
+
 def test_filtrar_turnos_does_not_read_the_time_as_a_label() -> None:
     # Act
     filtro = _filtrar("Mãe: Oi.\nCoordenadora chega às 10:30 todo dia.")

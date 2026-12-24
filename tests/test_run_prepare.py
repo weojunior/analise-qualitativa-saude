@@ -299,7 +299,7 @@ LINHA_DAS_CONTAGENS: str = (
 #: Linha do console da base antes da qual entra a contagem dos turnos.
 LINHA_DAS_UCIS: str = "      12 UCIs (documentos)."
 #: Contagem dos turnos retirados, que o corpus_synth não tem.
-LINHA_DOS_TURNOS: str = "      turnos retirados: 0, em 0 de 12 documentos."
+LINHA_DOS_TURNOS: str = "      turnos retirados: 0, em 0 de 12 documentos (0% das palavras)."
 
 
 #: Linha do léxico, depois da qual entra o resumo de cada lista do estudo.
@@ -1318,10 +1318,11 @@ def test_run_prepare_avisa_o_documento_sem_texto(
     _preparar(tmp_path, monkeypatch, corpus)
 
     # Assert
-    (aviso,) = _avisos_do_console(capsys.readouterr().out)
+    perda, aviso = _avisos_do_console(capsys.readouterr().out)
+    assert "metade" in perda
     assert "2 de 6 documentos" in aviso
-    assert "zq" not in aviso
-    assert _avisos_do_manifesto(tmp_path) == [aviso]
+    assert "zq" not in perda + aviso
+    assert _avisos_do_manifesto(tmp_path) == [perda, aviso]
 
 
 def test_run_prepare_grava_a_coluna_detectada_so_com_planilha(
@@ -1366,6 +1367,8 @@ def test_run_prepare_conta_a_limpeza_na_auditoria(
     auditoria = _json(tmp_path / "saida" / auditoria_preparo.NOME_ARQUIVO_AUDITORIA)
     assert auditoria["limpeza"] == {
         "documentos_de_texto": 4, "turnos_retirados": 4,
+        "palavras_do_texto": 36, "palavras_retiradas": 4,
+        "documentos_com_perda_grande": 0,
         "rotulos_que_ficaram": 0, "rotulos_que_sairam": 0,
         "rotulos_em_duvida": 0, "linhas_curtas_que_ficaram": 0,
         "trechos_entre_parenteses": 4, "palavras_entre_parenteses": 8,
@@ -1547,3 +1550,24 @@ def test_run_prepare_guarda_a_fala_depois_da_frase_com_dois_pontos(
     assert limpeza["linhas_curtas_que_ficaram"] == 4
     assert limpeza["rotulos_em_duvida"] == 4
     assert "enjoo" in (tmp_path / "saida" / "uce_texts.csv").read_text("utf-8")
+
+
+def test_run_prepare_avisa_o_documento_que_perde_mais_da_metade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-46 A parte das palavras retiradas sai no console, com o limite."""
+    # Arrange: metade exata das palavras não passa do limite
+    meio = "Moderador: um dois três quatro\nMãe: a comida é boa.\n"
+    muito = "Moderador: um dois três quatro cinco seis\nMãe: comida boa.\n"
+    corpus = _corpus_de_textos(
+        tmp_path, {"a.txt": meio, "b.txt": meio, "c.txt": meio, "d.txt": muito})
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert: 18 de 32 palavras, sem contar os rótulos
+    console = capsys.readouterr().out
+    assert "turnos retirados: 4, em 4 de 4 documentos (56% das palavras)." in console
+    (aviso,) = _avisos_do_console(console)
+    assert "1 de 4 documentos" in aviso and "metade" in aviso

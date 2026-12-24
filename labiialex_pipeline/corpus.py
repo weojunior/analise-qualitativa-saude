@@ -49,7 +49,11 @@ from .readers import (
     read_single_document,
     recusar_excel_antigo,
 )
-from .relato_importacao import MSG_VARIAVEIS_IGUAIS, RelatoDaImportacao
+from .relato_importacao import (
+    LIMITE_DA_PERDA,
+    MSG_VARIAVEIS_IGUAIS,
+    RelatoDaImportacao,
+)
 from .tokenize import normalize_text, tokenize
 
 #: Chave do ``prepared.json`` com a coluna de texto das planilhas escolhida na
@@ -522,6 +526,11 @@ def _tirar_turnos(
     relato.docs_com_rotulo_que_ficou += filtro.rotulos_que_ficaram > 0
     relato.rotulos_que_sairam += filtro.rotulos_que_sairam
     relato.docs_com_rotulo_que_saiu += filtro.rotulos_que_sairam > 0
+    relato.palavras_do_texto += filtro.palavras
+    relato.palavras_retiradas += filtro.palavras_retiradas
+    relato.docs_com_perda_grande += (
+        filtro.palavras_retiradas > LIMITE_DA_PERDA * filtro.palavras
+    )
     relato.rotulos_em_duvida += filtro.rotulos_em_duvida
     relato.docs_com_rotulo_em_duvida += filtro.rotulos_em_duvida > 0
     relato.linhas_curtas_que_ficaram += filtro.linhas_curtas_que_ficaram

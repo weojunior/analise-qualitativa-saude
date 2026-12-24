@@ -354,6 +354,8 @@ class FiltroDeTurnos:
             palavras em minúscula ("Coordenadora do setor: ...").
         linhas_curtas_que_ficaram: Linhas do texto que ficou que terminam em
             dois-pontos e não são rótulo claro ("Mãe do paciente:").
+        palavras: Palavras das falas, sem os rótulos.
+        palavras_retiradas: Palavras das falas dos turnos retirados.
     """
 
     texto: str
@@ -362,6 +364,8 @@ class FiltroDeTurnos:
     rotulos_que_sairam: int = 0
     rotulos_em_duvida: int = 0
     linhas_curtas_que_ficaram: int = 0
+    palavras: int = 0
+    palavras_retiradas: int = 0
 
 
 def _listed_line_regex(
@@ -395,6 +399,11 @@ def contar_rotulos_parecidos(
         return 0
     lines = unicodedata.normalize("NFC", text).splitlines()
     return sum(1 for line in lines if listed_re.match(line))
+
+
+def _count_words(text: str) -> int:
+    """Número de palavras, como sequências de letras."""
+    return len(re.findall(r"[^\W\d_]+", unicodedata.normalize("NFC", text)))
 
 
 def _label_words(line: str) -> list[str]:
@@ -441,7 +450,7 @@ def filtrar_turnos(
     """
     listed_re = _listed_line_regex(drop_patterns)
     if listed_re is None:
-        return FiltroDeTurnos(text)
+        return FiltroDeTurnos(text, palavras=_count_words(text))
     turns = _ler_turnos(text, drop_patterns)
     dropped = [turn for turn in turns if turn.retirado]
     kept = text
@@ -450,8 +459,11 @@ def filtrar_turnos(
             "\n".join(turn.linhas) for turn in turns if not turn.retirado
         )
     kept_lines = unicodedata.normalize("NFC", kept).splitlines()
+    removed = sum(_count_words("\n".join(turn.linhas)) for turn in dropped)
     return FiltroDeTurnos(
         texto=kept,
+        palavras=_count_words(kept) + removed,
+        palavras_retiradas=removed,
         retirados=len(dropped),
         rotulos_que_ficaram=contar_rotulos_parecidos(kept, drop_patterns),
         rotulos_que_sairam=sum(
