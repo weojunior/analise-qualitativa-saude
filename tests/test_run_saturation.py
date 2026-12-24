@@ -1473,3 +1473,22 @@ def test_main_prints_the_median_with_one_decimal(
     # Assert
     assert code == 0
     assert "mediana de 2.5 grupos acumulados" in capsys.readouterr().out
+
+
+def test_main_figure_has_integer_steps_and_the_legend_outside(
+    tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
+    figures: list[Figure],
+) -> None:
+    """RN-13 O eixo só tem número inteiro de grupos, e a legenda não cobre ponto."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", ["1", "2", "3"], per_group=6)
+
+    # Act
+    _saturar(rodar, prepared)
+
+    # Assert
+    fig = figures[0]
+    fig.canvas.draw()
+    ax = fig.axes[0]
+    assert all(float(t).is_integer() for t in ax.get_xticks())
+    assert ax.get_legend().get_window_extent().y1 < ax.get_window_extent().y0

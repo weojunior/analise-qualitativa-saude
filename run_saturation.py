@@ -49,6 +49,7 @@ from sklearn.metrics import adjusted_rand_score
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.ticker import MaxNLocator  # noqa: E402
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -532,7 +533,7 @@ def plot(
     """Desenha a curva da saturação na ordem dos grupos.
 
     A linha verde marca a saturação estrutural. Sem ela, marca a combinada,
-    com o nome dela na legenda.
+    com o nome dela na legenda, que fica embaixo do gráfico.
 
     Args:
         rows: métricas por passo.
@@ -557,7 +558,9 @@ def plot(
                    label=f"saturação {nome} ({_grupos_acumulados(k_sat)})")
     ax.set_xlabel("nº de grupos acumulados"); ax.set_ylabel("valor")
     ax.set_title("Saturação lexical incremental (ordem dos grupos)")
-    ax.legend(fontsize=8, loc="center right")
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
+    # embaixo do gráfico, para não cobrir nenhum ponto da curva
+    ax.legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=2)
     fig.tight_layout(); fig.savefig(path, dpi=300); plt.close(fig)
 
 
