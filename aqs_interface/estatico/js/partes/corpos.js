@@ -15,6 +15,7 @@ import { emCurso, repetir } from "./rodar.js";
 import { tabela } from "./tabela.js";
 import { listaDeTermos } from "./termos.js";
 import { secao } from "./topo.js";
+import { nomeDaVariavel, variavelDoArquivo } from "./variaveis.js";
 
 const ESPECIFICIDADES = /^afc_spec\/specificities_(.+)$/;
 const PLANO_DA_VARIAVEL = /^afc_spec\/afc_var_(.+)_plane\.png$/;
@@ -58,10 +59,10 @@ export async function corpoDoMapa(resultado, { sinal }) {
     .map((ficha) => ({ ficha, nome: ficha.arquivo.match(ESPECIFICIDADES)[1].replace(/\.csv$/, "") }));
   return [
     figurasDo({ figuras: figuras.filter((f) => !PLANO_DA_VARIAVEL.test(f.arquivo)), rodada_em: versao }),
-    ...variaveis.map(({ ficha, nome }, i) => secao(`Palavras de cada grupo, ${nome.replaceAll("_", " ")}`,
+    ...variaveis.map(({ ficha, nome }, i) => secao(`Palavras de cada grupo, ${variavelDoArquivo(ficha, nome)}`,
       i === 0 && h("p", { class: "ajuda descricao" }, "O traço é o escore de especificidade: 2 equivale a uma probabilidade de 0,01. Clique numa forma para ver onde ela aparece."),
-      daTabela(ficha, sinal, "colunas", (linhas) => gruposDaVariavel(linhas, nome)),
-      planos.has(nome) && figura(planos.get(nome), { versao, alt: `${planos.get(nome).titulo}, ${nome}` }))),
+      daTabela(ficha, sinal, "colunas", (linhas) => gruposDaVariavel(linhas, variavelDoArquivo(ficha, nome))),
+      planos.has(nome) && figura(planos.get(nome), { versao, alt: `${planos.get(nome).titulo}, ${variavelDoArquivo(ficha, nome)}` }))),
     ...variaveisPuladas(lido?.specificities),
   ];
 }
@@ -69,7 +70,7 @@ export async function corpoDoMapa(resultado, { sinal }) {
 /** Uma frase por variável que a análise deixou de fora, com o motivo que ela gravou. */
 function variaveisPuladas(porVariavel = {}) {
   return Object.entries(porVariavel).filter(([, dados]) => dados.pulada)
-    .map(([nome, { motivo }]) => limite(`${nome.replaceAll("_", " ")} ficou de fora: ${motivo}.`));
+    .map(([nome, { motivo }]) => limite(`${nomeDaVariavel(nome)} ficou de fora: ${motivo}.`));
 }
 
 /** O resumo em JSON que a análise grava, ou null quando não há. A tela vive sem ele. */
@@ -131,10 +132,11 @@ export function corpoDasEmocoes(resultado, { sinal }) {
         linhas.map((l) => ({ forma: l[""], valor: Number(l.media_corpus) })), { medida: "média por documento" })))),
     ...porVariavel.map((ficha) => {
       const nome = ficha.arquivo.match(EMOCOES_POR_VARIAVEL)[1];
+      const variavel = variavelDoArquivo(ficha, nome);
       const desenho = figuras.find((f) => f.arquivo === `emotions/emotions_by_${nome}.png`);
-      return secao(`Por ${nome.replaceAll("_", " ")}`,
-        desenho && figura(desenho, { versao, alt: `${desenho.titulo}, ${nome}` }),
-        daTabela(ficha, sinal, "linhas", (_, dados) => tabelaDeMedias(dados, nome)));
+      return secao(`Por ${variavel}`,
+        desenho && figura(desenho, { versao, alt: `${desenho.titulo}, ${variavel}` }),
+        daTabela(ficha, sinal, "linhas", (_, dados) => tabelaDeMedias(dados, variavel)));
     }),
     porDocumento && secao("Por documento", tabelaDoArquivo(porDocumento, { analise: "emotions", sinal })),
   ];
@@ -162,7 +164,7 @@ function agrupar(linhas, coluna) {
 
 function gruposDaVariavel(linhas, variavel) {
   const termos = (itens, sinal) => itens.filter((i) => i.sign === sinal).map((i) => ({
-    forma: i.form, valor: Number(i.score), detalhe: `observado ${i.observed}, esperado ${numero(i.expected, 1)}`,
+    forma: i.form, valor: Number(i.score), detalhe: `em ${plural(i.observed, "trecho", "trechos")}, esperado ${numero(i.expected, 1)}`,
   }));
   return colunasDeTermos(agrupar(linhas, "part").map(([grupo, itens]) => ({
     titulo: SO_NUMERO.test(grupo) ? `${variavel} ${grupo}` : grupo, termos: termos(itens, "+"), raras: termos(itens, "-"),

@@ -1,9 +1,9 @@
 import { pedir, rota } from "../api.js";
 import { h } from "../dom.js";
 import { estado } from "../estado.js";
-import { plural } from "../formato.js";
+import { numero, plural } from "../formato.js";
 import { endereco } from "../rotas.js";
-import { contarEscritas, ocorrenciaCorrida } from "./contexto.js";
+import { escritasNoTexto, ocorrenciaCorrida } from "./contexto.js";
 import { listaCrescente } from "./crescente.js";
 import { preencher } from "./esqueleto.js";
 import { abrirGaveta } from "./gaveta.js";
@@ -31,7 +31,8 @@ function mostrarLinhas(resposta, classe) {
   return [
     h("div", { class: "resumo-da-gaveta" },
       h("p", { role: "status" }, `${plural(total, "vez", "vezes")} em ${plural(documentos, "documento", "documentos")}, no corpus inteiro.`),
-      h("p", { class: "ajuda" }, `No texto: ${contarEscritas(linhas)}.`),
+      h("p", { class: "ajuda" }, escritasNoTexto(linhas, total)),
+      total > linhas.length && h("p", { class: "ajuda" }, `Aqui estão só as primeiras ${numero(linhas.length)} de ${plural(total, "ocorrência", "ocorrências")}.`),
       h("p", null, h("a", { href: endereco("buscar", { busca: { q: consulta } }) }, "Abrir em Buscar no texto"))),
     listaCrescente(linhas, (linha) => ocorrenciaCorrida(linha, corDaClasse(classe)), { passo: POR_VEZ, rotulo: `Ocorrências de ${consulta}` }).elemento,
   ];

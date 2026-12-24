@@ -53,6 +53,14 @@ class Elemento extends No {
   removeAttribute(nome) { this.atributos.delete(nome); }
   focus() { globalThis.document.focado = this; }
   blur() { this.dispatchEvent(new Event("blur")); globalThis.document.focado = null; }
+  get value() {
+    if (this.valor !== undefined) return this.valor;
+    const opcoes = this.localName === "select" ? this.querySelectorAll("option") : [];
+    return (opcoes.find((o) => o.selected) ?? opcoes[0])?.value ?? "";
+  }
+  set value(valor) { this.valor = String(valor); }
+  show() { this.open = true; }
+  close() { this.open = false; this.dispatchEvent(new Event("close")); }
   click() { this.dispatchEvent(new Event("click")); }
   after(no) { const { pai } = this; no.remove(); no.pai = pai; pai.filhos.splice(pai.filhos.indexOf(this) + 1, 0, no); }
   get nextElementSibling() { const irmaos = this.pai?.children ?? []; return irmaos[irmaos.indexOf(this) + 1] ?? null; }

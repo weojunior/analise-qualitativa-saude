@@ -1,12 +1,14 @@
 import { h } from "../dom.js";
 import { enumerar, numero } from "../formato.js";
+import { nomeDaVariavel } from "./variaveis.js";
 
 const MAXIMO_DE_ESCRITAS = 4;
 
 /** De onde veio a fala: "entrevista_02, papel: pai, momento: diagnóstico". */
 export function fonteDaFala({ uci_id: documento, variaveis = {} }) {
-  const partes = Object.entries(variaveis).filter(([, valor]) => valor !== "" && valor !== null)
-    .map(([nome, valor]) => `${nome.replaceAll("_", " ")}: ${valor}`);
+  // a variável que só repete o nome do documento não diz nada a mais
+  const partes = Object.entries(variaveis).filter(([, valor]) => valor !== "" && valor !== null && valor !== documento)
+    .map(([nome, valor]) => `${nomeDaVariavel(nome)}: ${valor}`);
   return [documento, ...partes].filter(Boolean).join(", ");
 }
 
@@ -22,6 +24,15 @@ export function contarEscritas(linhas) {
   const restantes = ordenadas.length - MAXIMO_DE_ESCRITAS;
   if (restantes > 0) textos.push(restantes === 1 ? "mais uma escrita" : `mais ${numero(restantes)} escritas`);
   return enumerar(textos);
+}
+
+/**
+ * "No texto: inflamou (60) e inflamada (25)". Com mais ocorrências do que a tela recebe,
+ * a contagem é só das primeiras, e a frase diz isso.
+ */
+export function escritasNoTexto(linhas, total) {
+  const escritas = contarEscritas(linhas);
+  return total > linhas.length ? `Nas primeiras ${numero(linhas.length)}, no texto: ${escritas}.` : `No texto: ${escritas}.`;
 }
 
 /** Uma ocorrência em texto corrido, com a palavra marcada e a fonte embaixo. */
