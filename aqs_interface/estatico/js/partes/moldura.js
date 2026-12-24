@@ -1,6 +1,6 @@
 import { aoMudarConexao } from "../api.js";
 import { escrever, h, novoId, trocar } from "../dom.js";
-import { plural } from "../formato.js";
+import { numero, plural } from "../formato.js";
 import { assinar, carregarGeral, criarRodada, estado, nomeDaRodada, situacaoDe, sugerirNome } from "../estado.js";
 import { endereco, ir } from "../rotas.js";
 import { cancelar, estaViva } from "../tarefas.js";
@@ -217,7 +217,8 @@ function lerMais() {
 function lerAmbiente() {
   const { situacao, totais } = estado.geral?.ambiente ?? {};
   if (situacao === "falha") return { texto: plural(totais.FALHA, "problema", "problemas"), tom: "falha" };
-  if (situacao === "aviso") return { texto: plural(totais.AVISO + (totais["NÃO VERIFICADO"] ?? 0), "aviso", "avisos"), tom: "velha" };
+  if (situacao === "aviso" && totais.AVISO) return { texto: plural(totais.AVISO, "aviso", "avisos"), tom: "velha" };
+  if (situacao === "aviso") return { texto: `${numero(totais["NÃO VERIFICADO"] ?? 0)} a conferir` };
   return { texto: situacao === "ok" ? "tudo certo" : "verificando" };
 }
 
