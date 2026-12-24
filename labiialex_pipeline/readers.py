@@ -95,7 +95,7 @@ _SPEAKER_RE = re.compile(
 _BEFORE_LABEL = r"^[\W\d_]*"
 #: O que vem depois do rótulo em formato não reconhecido: dois-pontos perto, ou
 #: tabulação, traço, barra, parêntese ou o fim da linha logo em seguida.
-_AFTER_LABEL = r"\w*(?:[^:,\n]{0,38}:|\s*\d*\s*(?:\t|[-–—|/(\[]|$))"
+_AFTER_LABEL = r"\w*(?:[^:,\n]{0,38}:|\s*\d*\s*(?:\t|[-\u2013\u2014|/(\[]|$))"
 #: Começo de linha com cara de rótulo de qualquer falante ("Dona Maria:",
 #: "[00:02] Pai:", "Mãe (Ana):").
 _ANY_LABEL_RE = re.compile(_BEFORE_LABEL + r"([^\W\d_][^:\n]{0,38}):")

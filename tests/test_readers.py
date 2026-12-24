@@ -173,7 +173,7 @@ def test_filter_speaker_turns_reads_the_label_alone_on_the_line() -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        "Moderador:sem espaço", "[00:01:02] Moderador: oi", "– Moderador: oi",
+        "Moderador:sem espaço", "[00:01:02] Moderador: oi", "\u2013 Moderador: oi",
         "Moderador (Ana): oi", "Moderadora 2\toi", "MODERADOR", "Moderador - oi",
     ],
     ids=["sem-espaco", "horario", "traco", "parenteses", "tabulacao", "sozinho",
