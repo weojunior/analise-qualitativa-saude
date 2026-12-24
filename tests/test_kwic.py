@@ -230,10 +230,10 @@ def test_concordance_matches_the_multiword_expression_as_one_form(
 
 
 @pytest.mark.parametrize("mode", ["exact", "lemma"])
-def test_concordance_multiword_query_without_expression_finds_nothing(
+def test_concordance_finds_the_phrase_that_is_not_an_expression(
     mode: str,
 ) -> None:
-    """RN-15 Consulta multipalavra que não forma expressão não casa, como antes."""
+    """RN-15 A consulta de várias palavras acha a sequência no texto."""
     # Arrange
     config = PreprocessConfig(
         user_expressions={("plano", "de", "saúde"): "plano_de_saúde"},
@@ -245,7 +245,101 @@ def test_concordance_multiword_query_without_expression_finds_nothing(
     lines = concordance(ucis, processor, "plano é", mode=mode)
 
     # Assert
-    assert lines == []
+    assert [(line.left, line.keyword, line.right, line.position)
+            for line in lines] == [("o", "plano é", "bom", 1)]
+
+
+def _expressao() -> Preprocessor:
+    """Pré-processador com ``plano de saúde`` entre as expressões do estudo."""
+    config = PreprocessConfig(
+        user_expressions={("plano", "de", "saúde"): "plano_de_saúde"},
+    )
+    return Preprocessor(Lexique(dict(FORMS), dict(KEYS), {}), config)
+
+
+#: Três documentos para a contagem à mão. "tomou o remédio" aparece no começo
+#: e no meio do D1 e no fim do D2, "tomou os remédios" no D2, e o D3 só a tem
+#: partida por ponto final, vírgula ou número.
+TRES_DOCUMENTOS = [
+    Uci("D1", {}, "tomou o remédio cedo e tomou o remédio tarde"),
+    Uci("D2", {}, "ela tomou os remédios. o filho\ntomou o remédio"),
+    Uci("D3", {}, "ela tomou. o remédio ficou, tomou, o remédio, tomou 2 o "
+                  "remédio"),
+]
+
+
+@pytest.mark.parametrize(
+    ("mode", "esperado"),
+    [
+        ("exact", [("D1", "", "tomou o remédio", "cedo e", 0),
+                   ("D1", "cedo e", "tomou o remédio", "tarde", 5),
+                   ("D2", "o filho", "tomou o remédio", "", 6)]),
+        ("lemma", [("D1", "", "tomou o remédio", "cedo e", 0),
+                   ("D1", "cedo e", "tomou o remédio", "tarde", 5),
+                   ("D2", "ela", "tomou os remédios", "o filho", 1),
+                   ("D2", "o filho", "tomou o remédio", "", 6)]),
+    ],
+)
+def test_concordance_counts_the_phrase_in_three_documents(
+    mode: str, esperado: list[tuple[str, str, str, str, int]],
+) -> None:
+    """RN-15 Começo, meio, fim, flexão e pontuação, com a contagem à mão."""
+    # Arrange
+    formas = {**FORMS, "os": ("o", "art_def")}
+    processor = Preprocessor(Lexique(formas, dict(KEYS), {}))
+    query = unicodedata.normalize("NFD", "Tomou o remédio")
+
+    # Act
+    lines = concordance(TRES_DOCUMENTOS, processor, query, window=2, mode=mode)
+
+    # Assert
+    assert [(li.uci_id, li.left, li.keyword, li.right, li.position)
+            for li in lines] == esperado
+
+
+@pytest.mark.parametrize(
+    ("texto", "query", "esperado"),
+    [
+        pytest.param("usar o plano de saúde", "usar o plano de saúde",
+                     ["usar o plano_de_saúde"], id="com-expressao-dentro"),
+        pytest.param("usar o plano de saúde", "o plano", [],
+                     id="palavra-de-dentro-da-expressao"),
+        pytest.param("bem bem bem bem bem", "bem bem", ["bem bem", "bem bem"],
+                     id="sem-sobreposicao"),
+        pytest.param("senti mal-estar e mal estar", "mal-estar",
+                     ["mal estar", "mal estar"], id="hifen"),
+        pytest.param("tomou... o remédio", "tomou o remédio",
+                     ["tomou o remédio"], id="reticencias-como-nas-expressoes"),
+        pytest.param("dor medo", "dor, medo", [], id="virgula-na-consulta"),
+        pytest.param("dor medo. dor", "medo dor", [], id="ponto-final"),
+    ],
+)
+@pytest.mark.parametrize("mode", ["exact", "lemma"])
+def test_concordance_phrase_follows_the_rule_of_the_expressions(
+    mode: str, texto: str, query: str, esperado: list[str],
+) -> None:
+    """RN-15 A sequência segue as expressões do estudo e não se sobrepõe."""
+    # Arrange
+    ucis = [Uci("ENT01", {}, texto)]
+
+    # Act
+    lines = concordance(ucis, _expressao(), query, mode=mode)
+
+    # Assert
+    assert [line.keyword for line in lines] == esperado
+
+
+def test_aviso_sem_ocorrencia_says_what_breaks_the_phrase() -> None:
+    """RN-15 Só a consulta de várias palavras fala da pontuação."""
+    # Arrange
+    processor = _expressao()
+
+    # Act
+    frase = kwic_module.aviso_sem_ocorrencia(TRES_DOCUMENTOS, processor, "dor o")
+    palavra = kwic_module.aviso_sem_ocorrencia(TRES_DOCUMENTOS, processor, "dor")
+
+    # Assert
+    assert "pontuação" in frase and "pontuação" not in palavra
 
 
 def test_concordance_context_shows_the_expression_as_one_token() -> None:

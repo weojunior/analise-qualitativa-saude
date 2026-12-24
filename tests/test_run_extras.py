@@ -6321,3 +6321,23 @@ def test_main_mapa_topicos_with_another_vocabulary_returns_2(
     assert code == 2
     assert "outra preparação" in erro
     assert "zzoutra" not in erro
+
+
+@pytest.mark.parametrize("direcao", ["right", "both"])
+def test_main_wordtree_with_a_phrase_says_that_it_needs_the_expression(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], direcao: str,
+) -> None:
+    """RN-15 A frase está no corpus, e o aviso não diz que ela não ocorre."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["a mãe chegou cedo"])
+
+    # Act
+    code = _rodar_arvore(rodar, preparada, "mãe chegou", direcao)
+
+    # Assert
+    avisos = [li for li in capsys.readouterr().out.splitlines()
+              if li.startswith(">>> AVISO")]
+    assert code == 0
+    assert sum("--expressions" in aviso for aviso in avisos) == 1
+    assert not any("não ocorre" in aviso for aviso in avisos)

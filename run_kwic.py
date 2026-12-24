@@ -69,7 +69,10 @@ def _variable_column(name: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Concordâncias KWIC")
     parser.add_argument("--prepared", required=True)
-    parser.add_argument("--query", required=True)
+    parser.add_argument("--query", required=True,
+                        help="palavra, expressão ou frase. Fora do modo "
+                             "regex, a frase acha as palavras seguidas no "
+                             "texto, sem atravessar pontuação nem número")
     parser.add_argument("--mode", choices=KWIC_MODES, default=DEFAULT_KWIC_MODE,
                         help="lemma (padrão), exact ou regex (expressão "
                              "regular casada com a forma inteira)")
@@ -141,7 +144,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         for kl in [] if args.sem_trechos else lines[: args.max]:
             print(f"  [{kl.uci_id}] ...{kl.left:>40s} [ {kl.keyword} ] {kl.right}")
     avisos = [AVISO_CONTEXTO.format(nome=out_path.name) if lines
-              else aviso_sem_ocorrencia(ucis, processor, args.query)]
+              else aviso_sem_ocorrencia(ucis, processor, args.query, args.mode)]
     for linha in manifesto.formatar_avisos(avisos):
         print(linha)
     if args.mode == MODO_REGEX and lines and not args.sem_trechos:

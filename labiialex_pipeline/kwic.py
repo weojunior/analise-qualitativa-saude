@@ -6,7 +6,8 @@ acento (preserva pares mínimos do pt-BR), com modos alternativos explícitos.
 
 O texto e a consulta passam pelas expressões do estudo (usuário e léxico), como
 na matriz: "plano de saúde" e "plano_de_saúde" acham a expressão, e "plano" não
-conta as ocorrências de dentro dela.
+conta as ocorrências de dentro dela. A consulta de várias palavras que não é
+expressão acha a sequência de palavras seguidas no texto.
 """
 
 from __future__ import annotations
@@ -17,11 +18,12 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .corpus import Uci, text_tokens
+from .corpus import Uci, text_tokens, text_tokens_by_clause
 from .errors import ConfigError
+from .expressoes import NUMERO, SEPARADORES_DE_TRECHO
 from .lexique import Lexique
 from .preprocess import Preprocessor
-from .tokenize import normalize_text, strip_accents
+from .tokenize import normalize_text, strip_accents, tokenize
 
 #: Prefixo do nome do CSV da concordância.
 KWIC_FILE_PREFIX: str = "kwic_"
@@ -63,6 +65,18 @@ MSG_CONSULTA_VAZIA = (
 )
 #: Aviso da consulta sem ocorrência. Não cita a consulta nem forma do corpus.
 AVISO_SEM_OCORRENCIA = "a consulta não ocorre no corpus. Confira a grafia e o lema."
+#: Complemento do aviso quando a consulta tem várias palavras.
+AVISO_FRASE = " A frase não atravessa pontuação nem número."
+#: Aviso do modo ``regex`` quando a consulta tem espaço.
+AVISO_FRASE_NO_REGEX = (
+    "a consulta não foi achada. O modo regex compara com uma palavra ou "
+    "expressão por vez: para achar uma frase, use o modo lemma ou o exact."
+)
+#: Aviso da árvore de palavras quando a consulta tem várias palavras.
+AVISO_FRASE_NA_ARVORE = (
+    "a consulta não foi achada. Com várias palavras, a árvore só acha a "
+    "expressão que está no --expressions da preparação."
+)
 AVISO_OUTRO_ACENTO = (
     " O corpus tem palavra que só difere no acento: confira o acento da "
     "consulta."
@@ -249,8 +263,14 @@ def ocorre_com_outro_acento(
                for forma in formas)
 
 
+def _palavras_da_consulta(processor: Preprocessor, query: str) -> list[str]:
+    """Tokens da consulta, com as expressões da preparação fundidas."""
+    return text_tokens(processor.query_form(query), processor)
+
+
 def aviso_sem_ocorrencia(
     ucis: list[Uci], processor: Preprocessor, query: str,
+    mode: str = DEFAULT_KWIC_MODE, arvore: bool = False,
 ) -> str:
     """Texto do aviso da consulta que não ocorre no corpus.
 
@@ -258,14 +278,23 @@ def aviso_sem_ocorrencia(
         ucis: Documentos do corpus.
         processor: Pré-processador da preparação.
         query: Consulta como veio da linha de comando.
+        mode: Modo de casamento, um de ``KWIC_MODES``.
+        arvore: Verdadeiro na árvore de palavras, que não acha frase.
 
     Returns:
         O aviso, com a sugestão de conferir o acento quando há forma parecida.
         Não traz a consulta nem forma do corpus.
     """
+    aviso = AVISO_SEM_OCORRENCIA
+    if mode == MODO_REGEX:
+        # em "mãe|pai" cada lado é uma palavra: só o espaço indica frase
+        if len(query.split()) > 1:
+            aviso = AVISO_FRASE_NO_REGEX
+    elif len(_palavras_da_consulta(processor, query)) > 1:
+        aviso = AVISO_FRASE_NA_ARVORE if arvore else aviso + AVISO_FRASE
     if ocorre_com_outro_acento(ucis, processor, query):
-        return AVISO_SEM_OCORRENCIA + AVISO_OUTRO_ACENTO
-    return AVISO_SEM_OCORRENCIA
+        aviso += AVISO_OUTRO_ACENTO
+    return aviso
 
 
 @dataclass
@@ -276,6 +305,69 @@ class KwicLine:
     keyword: str
     right: str
     position: int
+
+
+def _concordancia_da_frase(
+    ucis: list[Uci], pre: Preprocessor, query: str, window: int,
+    chave: Callable[[str], str],
+) -> list[KwicLine]:
+    """Linhas KWIC da consulta de várias palavras, como sequência no texto.
+
+    A sequência segue as expressões do estudo: pontuação (``.?!:;,``) e número
+    a interrompem, e quebra de linha, hífen, aspas e reticências não. As
+    ocorrências não se sobrepõem.
+
+    Args:
+        ucis: Documentos do corpus.
+        pre: Pré-processador da preparação.
+        query: Consulta de duas ou mais palavras.
+        window: Tokens de contexto de cada lado, contados das pontas.
+        chave: O que se compara em cada token (o lema ou a própria forma).
+
+    Returns:
+        As linhas da concordância, na ordem dos documentos e do texto.
+        Nenhuma quando a consulta traz pontuação ou número entre as palavras.
+    """
+    palavras, trechos_da_consulta = _tokens_com_trecho(pre.query_form(query), pre)
+    if len(set(trechos_da_consulta)) > 1:
+        return []
+    alvo = [chave(palavra) for palavra in palavras]
+    n = len(alvo)
+    lines: list[KwicLine] = []
+    for uci in ucis:
+        tokens, trechos = _tokens_com_trecho(uci.text, pre)
+        chaves = [chave(token) for token in tokens]
+        pos = 0
+        while pos + n <= len(tokens):
+            fim = pos + n
+            if chaves[pos:fim] != alvo or trechos[pos] != trechos[fim - 1]:
+                pos += 1
+                continue
+            lines.append(
+                KwicLine(
+                    uci_id=uci.uci_id, variables=dict(uci.variables),
+                    left=" ".join(tokens[max(0, pos - window): pos]),
+                    keyword=" ".join(tokens[pos:fim]),
+                    right=" ".join(tokens[fim: fim + window]), position=pos,
+                )
+            )
+            pos = fim
+    return lines
+
+
+def _tokens_com_trecho(
+    text: str, pre: Preprocessor,
+) -> tuple[list[str], list[int]]:
+    """Tokens do ``text_tokens`` e o trecho de cada um, entre pontuação e número."""
+    tokens: list[str] = []
+    trechos: list[int] = []
+    primeiro = 0
+    for parte in NUMERO.split(normalize_text(text)):
+        novos, numeros = text_tokens_by_clause(parte, pre, SEPARADORES_DE_TRECHO)
+        tokens.extend(novos)
+        trechos.extend(primeiro + numero for numero in numeros)
+        primeiro += max(numeros, default=0) + 1
+    return tokens, trechos
 
 
 def concordance(
@@ -297,12 +389,15 @@ def concordance(
 
     O texto e a consulta passam pelas expressões do estudo, como na matriz
     (``corpus.text_tokens`` e ``Preprocessor.query_form``). A expressão conta
-    como um token só no contexto e na posição.
+    como um token só no contexto e na posição. A consulta de duas ou mais
+    palavras que não é expressão acha a sequência delas no texto, pela regra
+    do ``_concordancia_da_frase``.
 
     Args:
         ucis: Documentos do corpus.
         processor: Pré-processador da preparação, ou só o léxico.
-        query: Consulta, uma palavra ou uma expressão com espaço ou sublinhado.
+        query: Consulta: uma palavra, uma expressão com espaço ou sublinhado,
+            ou uma frase.
         window: Tokens de contexto de cada lado.
         mode: Modo de casamento, um de ``KWIC_MODES``.
 
@@ -321,11 +416,16 @@ def concordance(
         casa = _casador_regex(_compilar_regex(query))
     else:
         query_norm = pre.query_form(query)
-        target = pre.lemma(query_norm) if mode == "lemma" else query_norm
+
+        def chave(token: str) -> str:
+            return pre.lemma(token) if mode == "lemma" else token
+
+        if len(_palavras_da_consulta(pre, query)) > 1:
+            return _concordancia_da_frase(ucis, pre, query, window, chave)
+        target = chave(query_norm)
 
         def casa(token: str) -> bool:
-            key = pre.lemma(token) if mode == "lemma" else token
-            return key == target
+            return chave(token) == target
 
     lines: list[KwicLine] = []
     for uci in ucis:

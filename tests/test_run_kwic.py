@@ -730,3 +730,22 @@ def test_main_sem_trechos_shows_only_the_counts_and_the_path(
     for palavra in ("zz", "chegou", "frias", "[ ", "ALI01", "  comida"):
         assert palavra not in console
     assert csv_path.read_bytes() == com_trechos
+
+
+def test_main_regex_with_a_phrase_says_that_it_reads_one_form_at_a_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-15 O regex não acha frase, e o aviso não diz que ela não ocorre."""
+    # Arrange
+    out = _make_study(monkeypatch, tmp_path, "a comida chegou fria")
+
+    # Act
+    code = _run_args(monkeypatch, out, "--query", "comida chegou",
+                     "--mode", "regex")
+
+    # Assert
+    avisos = _avisos(capsys.readouterr().out)
+    assert code == 0
+    assert sum("uma palavra ou expressão por vez" in a for a in avisos) == 1
+    assert not any("não ocorre" in a for a in avisos)

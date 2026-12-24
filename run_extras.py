@@ -472,7 +472,7 @@ def do_wordtree(prepared, out_dir, processor, ucis, query, direction, depth,
                         "palavras de contexto). Não o versione nem o "
                         "compartilhe.")
     else:
-        _avisar(avisos, aviso_sem_ocorrencia(ucis, processor, query))
+        _avisar(avisos, aviso_sem_ocorrencia(ucis, processor, query, arvore=True))
 
 
 def _conferir_saidas_da_arvore(out_dir: Path, caminhos: tuple[Path, ...]) -> None:
@@ -514,8 +514,9 @@ def _avisos_das_arvores(
         mesmo.
     """
     if all(tree.count == 0 for tree in trees.values()):
-        return [f"{aviso_sem_ocorrencia(ucis, processor, query)} O TXT traz só "
-                "as raízes, com contagem 0, e o CSV só o cabeçalho."]
+        aviso = aviso_sem_ocorrencia(ucis, processor, query, arvore=True)
+        return [f"{aviso} O TXT traz só as raízes, com contagem 0, e o CSV só o "
+                "cabeçalho."]
     return [f"a consulta não tem contexto à {lado} em nenhuma ocorrência (fica "
             f"na borda do documento em todas); o lado {lado} traz só a raiz e "
             "nenhuma linha no CSV"
