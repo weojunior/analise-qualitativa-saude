@@ -265,7 +265,9 @@ def _listar_variantes(
     return variantes
 
 
-def _ler_classes(rodada: Rodada, comparacao: Any) -> dict[str, Any]:
+def _ler_classes(
+    rodada: Rodada, comparacao: Any, nomes: dict[str, Any],
+) -> dict[str, Any]:
     """Monta as classes da CHD, com palavras, trechos típicos e nomes.
 
     Raises:
@@ -279,7 +281,6 @@ def _ler_classes(rodada: Rodada, comparacao: Any) -> dict[str, Any]:
     with conferir_valores(CLASSES, REFAZER):
         tamanhos = Counter(int(t["classe_py"]) for t in trechos.values())
     classificados = sum(n for c, n in tamanhos.items() if c != SEM_CLASSE)
-    nomes = ler_nomes(rodada)["nomes_classes"]
     rotulos = ler_csv(saida, ROTULOS, COLUNAS_DOS_ROTULOS, REFAZER,
                       _contar_classes(comparacao))
     termos = _ler_termos(saida, rotulos, tamanhos)
@@ -323,13 +324,14 @@ def _descrever_classes(rodada: Rodada, em_curso: bool) -> dict[str, Any]:
             comparacao, "r_reference.adjusted_rand_index_vs_python"),
         "estabilidade": preparo.ler_caminho(comparacao, "stability.stability"),
         "reamostras": preparo.ler_caminho(comparacao, "stability.n_runs"),
+        "divisao": nomes["divisao"],
         "nomes_de_outra_analise": nomes["nomes_de_outra_analise"],
         "nomes_antigos": nomes["nomes_antigos"],
     }
     try:
         if (rodada.saida / COMPARACAO).is_file() and not isinstance(comparacao, dict):
             raise ArquivoDanificado(COMPARACAO, REFAZER)
-        ficha.update(_ler_classes(rodada, comparacao))
+        ficha.update(_ler_classes(rodada, comparacao, nomes["nomes_classes"]))
     except ArquivoDanificado as erro:
         ficha |= {"situacao": DESATUALIZADA, "motivo": MSG_EM_CURSO} if em_curso else {
             "danificado": erro.arquivo, "situacao": DESATUALIZADA,

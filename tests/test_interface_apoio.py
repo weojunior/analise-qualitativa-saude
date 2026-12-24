@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from aqs_interface import estudos, listas_da_rodada
+from aqs_interface import estudos, listas_da_rodada, rodadas
 from aqs_interface.estudos import Estudo
 from aqs_interface.rodadas import Rodada
 from labiialex_pipeline.manifesto import descrever_arquivo, hashes_do_corpus
@@ -67,6 +67,12 @@ def preparar(rodada: Rodada, estudo: Estudo, **resto: Any) -> None:
                    **{chave: str(c.caminho) for chave, c in copias.items()})
 
 
+def dar_nomes(rodada: Rodada, nomes: Any) -> None:
+    """Dá nomes às classes da divisão atual."""
+    rodadas.atualizar(rodada, {
+        "nomes_classes": nomes, "divisao": rodadas.identificar_divisao(rodada)})
+
+
 def gravar_chd(saida: Path, data: str = DATA_DA_CHD, classes: int = 2) -> None:
     """Grava uma CHD de mentira na pasta de saída."""
     gravar(saida / "chd" / "manifesto_chd.json", {
@@ -79,6 +85,9 @@ def gravar_chd(saida: Path, data: str = DATA_DA_CHD, classes: int = 2) -> None:
         "warnings": ["Classe 2 pequena."],
         "r_reference": {"adjusted_rand_index_vs_python": 1.0},
         "stability": {"stability": 0.5, "n_runs": 8}})
+    gravar(saida / "chd" / "chd_classes.csv",
+           "uce_id;uci_id;classe_py\n" + "".join(
+               f"t{i};A1;{min(i + 1, classes)}\n" for i in range(4)))
     gravar(saida / "chd" / "dendrogram.png", "png")
     gravar(saida / "chd" / "rotulos_classes.csv",
            "classe;rotulo_sugerido;n_uce\n1;dor / perna;3\n2;medo;1\n")

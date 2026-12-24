@@ -36,6 +36,17 @@ PASTA_DA_SAIDA = "saida"
 PASTA_DOS_REGISTROS = "registros"
 PASTA_DO_TESTE = "teste_classes"
 ARQUIVO_ANTERIOR = "preparacao_anterior.json"
+CLASSES_DA_CHD = "chd/chd_classes.csv"
+LETRAS_DA_DIVISAO = 12
+#: Quantos dos ``nomes_guardados`` a pessoa já mandou tirar da tela.
+CHAVE_DOS_DISPENSADOS = "nomes_dispensados"
+CAMPOS_QUE_MUDAM = frozenset({
+    "nome", "notas", "opcoes", "nomes_classes", "divisao",
+    "dispensar_nomes_antigos",
+})
+MSG_DIVISAO_MUDOU = (
+    "As classes mudaram depois que esta tela abriu. Recarregue para ver as novas."
+)
 MANIFESTO_DA_CHD = "chd/manifesto_chd.json"
 
 PREFIXO_DO_TERMINAL = "ext:"
@@ -228,15 +239,18 @@ def atualizar(rodada: Rodada, mudancas: dict[str, Any]) -> None:
 
     Args:
         rodada: rodada da interface.
-        mudancas: só os campos que mudam.
+        mudancas: só os campos que mudam. ``nomes_classes`` vem com a
+            ``divisao`` que a tela mostrava, e ``dispensar_nomes_antigos``
+            tira da tela os nomes da divisão anterior, sem apagar.
 
     Raises:
-        Conflito: se a rodada é do terminal, ou se há nome de classe sem CHD.
+        Conflito: se a rodada é do terminal, ou se há nome de classe sem CHD ou
+            de outra divisão.
         RequisicaoInvalida: se um campo é desconhecido ou tem o tipo errado.
         DadosInvalidos: se uma opção tem valor inválido.
     """
     rodada.exigir_editavel()
-    estranhos = set(mudancas) - {"nome", "notas", "opcoes", "nomes_classes"}
+    estranhos = set(mudancas) - CAMPOS_QUE_MUDAM
     if estranhos:
         raise RequisicaoInvalida(f"A rodada não tem o campo {min(estranhos)!r}.")
     with TRAVA:
@@ -248,7 +262,11 @@ def atualizar(rodada: Rodada, mudancas: dict[str, Any]) -> None:
         if "opcoes" in mudancas:
             ficha["opcoes"] = _juntar_opcoes(ficha.get("opcoes"), mudancas["opcoes"])
         if "nomes_classes" in mudancas:
-            _trocar_nomes(rodada, ficha, mudancas["nomes_classes"])
+            _trocar_nomes(rodada, ficha, mudancas["nomes_classes"],
+                          mudancas.get("divisao"))
+        if mudancas.get("dispensar_nomes_antigos") is True:
+            _guardar_antigos(rodada, ficha)
+            ficha[CHAVE_DOS_DISPENSADOS] = len(_ler_guardados(ficha))
         gravar_ficha(rodada, ficha)
 
 
@@ -287,23 +305,50 @@ def descrever_ficha(rodada: Rodada) -> str | None:
 
 
 def ler_nomes(rodada: Rodada) -> dict[str, Any]:
-    """Lê os nomes das classes e diz se eles são da CHD atual.
+    """Lê os nomes das classes e diz se eles são da divisão atual.
 
     Args:
         rodada: rodada.
 
     Returns:
-        ``nomes_classes``, ``nomes_de_outra_analise`` e ``nomes_antigos``.
+        ``divisao``, ``nomes_classes``, ``nomes_de_outra_analise`` e
+        ``nomes_antigos``, os da última divisão que mudou, até a pessoa
+        dispensar.
     """
-    gravado = rodada.ficha().get("nomes_classes")
-    nomes = preparo.ler_caminho(gravado, "nomes")
-    nomes = nomes if isinstance(nomes, dict) else {}
-    outra = bool(nomes) and gravado.get("em") != ler_data_da_chd(rodada)
+    divisao = identificar_divisao(rodada)
+    ficha = rodada.ficha()
+    nomes = _ler_dicionario(preparo.ler_caminho(ficha.get("nomes_classes"), "nomes"))
+    outra = bool(nomes) and not _conferir_divisao(rodada, ficha, divisao)
+    guardados = _ler_guardados(ficha)
+    if outra:
+        antigos = nomes
+    elif len(guardados) > _contar_dispensados(ficha):
+        antigos = _ler_dicionario(preparo.ler_caminho(guardados[-1], "nomes"))
+    else:
+        antigos = {}
     return {
+        "divisao": divisao,
         "nomes_classes": {} if outra else nomes,
         "nomes_de_outra_analise": outra,
-        "nomes_antigos": nomes if outra else {},
+        "nomes_antigos": antigos,
     }
+
+
+def identificar_divisao(rodada: Rodada) -> str | None:
+    """Identifica a divisão em classes pelo conteúdo, e não pela data.
+
+    Args:
+        rodada: rodada.
+
+    Returns:
+        As primeiras letras do SHA-256 do ``chd_classes.csv``, ou None sem CHD.
+    """
+    if ler_data_da_chd(rodada) is None:
+        return None
+    try:
+        return sha256_arquivo(rodada.saida / CLASSES_DA_CHD)[:LETRAS_DA_DIVISAO]
+    except (PipelineError, OSError):
+        return None
 
 
 def ler_data_da_chd(rodada: Rodada) -> str | None:
@@ -605,15 +650,54 @@ def _juntar_opcoes(atuais: Any, novas: Any) -> dict[str, dict[str, Any]]:
     return juntas
 
 
-def _trocar_nomes(rodada: Rodada, ficha: dict[str, Any], nomes: Any) -> None:
-    """Grava os nomes das classes, presos à CHD atual.
+def _ler_dicionario(valor: Any) -> dict[str, Any]:
+    """O valor, ou um dicionário vazio se ele é de outro tipo."""
+    return valor if isinstance(valor, dict) else {}
 
-    Os nomes dados a outra CHD vão para ``nomes_guardados``, para não se perder
-    o que o pesquisador escreveu.
+
+def _ler_guardados(ficha: dict[str, Any]) -> list[Any]:
+    """Nomes dados às divisões anteriores, do mais antigo ao mais novo."""
+    guardados = ficha.get("nomes_guardados")
+    return guardados if isinstance(guardados, list) else []
+
+
+def _contar_dispensados(ficha: dict[str, Any]) -> int:
+    """Quantos dos nomes guardados a pessoa já dispensou."""
+    dispensados = ficha.get(CHAVE_DOS_DISPENSADOS)
+    return dispensados if isinstance(dispensados, int) else 0
+
+
+def _conferir_divisao(
+    rodada: Rodada, ficha: dict[str, Any], divisao: str | None,
+) -> bool:
+    """Se os nomes gravados são da divisão atual.
+
+    Ficha gravada antes de existir a ``divisao`` só tem a data da CHD.
     """
-    em = ler_data_da_chd(rodada)
-    if em is None:
+    gravado = _ler_dicionario(ficha.get("nomes_classes"))
+    if "divisao" in gravado:
+        return gravado["divisao"] == divisao
+    return gravado.get("em") == ler_data_da_chd(rodada)
+
+
+def _guardar_antigos(rodada: Rodada, ficha: dict[str, Any]) -> None:
+    """Passa os nomes de outra divisão para os guardados. Nada se apaga."""
+    gravado = _ler_dicionario(ficha.get("nomes_classes"))
+    if gravado.get("nomes") and not _conferir_divisao(
+            rodada, ficha, identificar_divisao(rodada)):
+        ficha["nomes_guardados"] = [*_ler_guardados(ficha), gravado]
+        ficha["nomes_classes"] = {}
+
+
+def _trocar_nomes(
+    rodada: Rodada, ficha: dict[str, Any], nomes: Any, divisao: Any,
+) -> None:
+    """Grava os nomes das classes, presos à divisão que a pessoa via."""
+    atual = identificar_divisao(rodada)
+    if atual is None:
         raise Conflito("Rode as classes (CHD) antes de dar nome a elas.")
+    if divisao != atual:
+        raise Conflito(MSG_DIVISAO_MUDOU)
     if not isinstance(nomes, dict):
         raise RequisicaoInvalida("Os nomes precisam vir por número de classe.")
     limpos = {}
@@ -625,7 +709,6 @@ def _trocar_nomes(rodada: Rodada, ficha: dict[str, Any], nomes: Any) -> None:
         nota = _conferir_texto(dado.get("nota") or "", "As notas").strip()
         if nome or nota:
             limpos[str(classe)] = {"nome": nome, "nota": nota}
-    anterior = ficha.get("nomes_classes") or {}
-    if anterior.get("nomes") and anterior.get("em") != em:
-        ficha.setdefault("nomes_guardados", []).append(anterior)
-    ficha["nomes_classes"] = {"em": em, "nomes": limpos}
+    _guardar_antigos(rodada, ficha)
+    ficha["nomes_classes"] = {
+        "em": ler_data_da_chd(rodada), "divisao": atual, "nomes": limpos}

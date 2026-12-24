@@ -23,6 +23,7 @@ from labiialex_pipeline import reinert
 from run_chd import fragile_counts
 from test_interface_apoio import (
     DATA_DA_CHD,
+    dar_nomes,
     gravar,
     gravar_chd,
     gravar_preparo,
@@ -59,7 +60,7 @@ def rodada(estudo: Estudo) -> Rodada:
 
 def test_montar_chd_joins_everything_of_a_class(rodada: Rodada) -> None:
     """A classe traz palavras, trecho com as variáveis e o nome dado."""
-    rodadas.atualizar(rodada, {"nomes_classes": {"1": {"nome": "Dor", "nota": "x"}}})
+    dar_nomes(rodada, {"1": {"nome": "Dor", "nota": "x"}})
     ficha = resultados.montar(rodada, "chd")
     um, dois = ficha["classes"]
     assert (um["n_uce"], um["percentual"], um["nome"], um["nota"]) == (
@@ -73,6 +74,7 @@ def test_montar_chd_joins_everything_of_a_class(rodada: Rodada) -> None:
         "rank": 1, "uce_id": "a0", "uci_id": "A1", "texto": "dor; na perna",
         "score": 9.5, "variaveis": {"sexo": "F"}, "palavras": None}]
     assert dois["nome"] is None
+    assert ficha["divisao"] == rodadas.identificar_divisao(rodada)
     assert (ficha["n_total"], ficha["n_sem_classe"]) == (5, 1)
     assert (ficha["rand"], ficha["estabilidade"], ficha["reamostras"]) == (
         1.0, 0.5, 8)

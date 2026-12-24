@@ -17,6 +17,8 @@ from aqs_interface.erros import (
 )
 from aqs_interface.estudos import Estudo
 from test_interface_apoio import (
+    DATA_DA_CHD,
+    dar_nomes,
     gravar,
     gravar_chd,
     gravar_preparo,
@@ -242,26 +244,82 @@ def test_class_names_belong_to_one_chd(estudo: Estudo) -> None:
     rodada = rodadas.criar(estudo, "Um")
     nomes = {"1": {"nome": "Dor", "nota": "ler A1"}}
     with pytest.raises(Conflito):
-        rodadas.atualizar(rodada, {"nomes_classes": nomes})
+        dar_nomes(rodada, nomes)
     gravar_preparo(rodada.saida, estudo.corpus)
     gravar_chd(rodada.saida)
-    rodadas.atualizar(rodada, {"nomes_classes": nomes})
+    dar_nomes(rodada, nomes)
+    um = rodadas.identificar_divisao(rodada)
     assert rodadas.ler_nomes(rodada) == {
-        "nomes_classes": nomes, "nomes_de_outra_analise": False,
+        "divisao": um, "nomes_classes": nomes, "nomes_de_outra_analise": False,
         "nomes_antigos": {}}
 
     # Act
-    gravar_chd(rodada.saida, data="2026-12-24T11:00:00-03:00")
+    gravar_chd(rodada.saida, data="2026-12-24T11:00:00-03:00", classes=3)
 
     # Assert
-    assert rodadas.ler_nomes(rodada) == {
-        "nomes_classes": {}, "nomes_de_outra_analise": True,
-        "nomes_antigos": nomes}
-    rodadas.atualizar(rodada, {"nomes_classes": {"2": {"nome": "Medo"}}})
+    assert rodadas.identificar_divisao(rodada) != um
+    lidos = rodadas.ler_nomes(rodada)
+    assert (lidos["nomes_classes"], lidos["nomes_de_outra_analise"]) == ({}, True)
+    assert lidos["nomes_antigos"] == nomes
+    dar_nomes(rodada, {"2": {"nome": "Medo"}})
     lidos = rodadas.ler_nomes(rodada)
     assert lidos["nomes_classes"] == {"2": {"nome": "Medo", "nota": ""}}
     assert not lidos["nomes_de_outra_analise"]
+    # os antigos continuam à mão até a pessoa dispensar
+    assert lidos["nomes_antigos"] == nomes
+    rodadas.atualizar(rodada, {"dispensar_nomes_antigos": True})
+    lidos = rodadas.ler_nomes(rodada)
+    assert lidos["nomes_antigos"] == {} and lidos["nomes_classes"]
     assert rodada.ficha()["nomes_guardados"][0]["nomes"] == nomes
+
+
+def test_same_division_keeps_the_names(estudo: Estudo) -> None:
+    """Rodar de novo com o mesmo resultado não tira os nomes."""
+    rodada = rodadas.criar(estudo, "Um")
+    gravar_chd(rodada.saida)
+    dar_nomes(rodada, {"1": {"nome": "Dor"}})
+    gravar_chd(rodada.saida, data="2026-12-24T11:00:00-03:00")
+    assert not rodadas.ler_nomes(rodada)["nomes_de_outra_analise"]
+
+
+def test_dismissed_before_naming_again(estudo: Estudo) -> None:
+    """Dispensar antes do primeiro nome novo guarda, e a próxima troca avisa."""
+    rodada = rodadas.criar(estudo, "Um")
+    gravar_chd(rodada.saida)
+    dar_nomes(rodada, {"1": {"nome": "Dor"}})
+    gravar_chd(rodada.saida, classes=3)
+    rodadas.atualizar(rodada, {"dispensar_nomes_antigos": True})
+    lidos = rodadas.ler_nomes(rodada)
+    assert not lidos["nomes_antigos"] and not lidos["nomes_de_outra_analise"]
+    assert rodada.ficha()["nomes_guardados"][0]["nomes"]["1"]["nome"] == "Dor"
+    dar_nomes(rodada, {"1": {"nome": "Medo"}})
+    gravar_chd(rodada.saida, classes=4)
+    dar_nomes(rodada, {"1": {"nome": "Casa"}})
+    assert rodadas.ler_nomes(rodada)["nomes_antigos"]["1"]["nome"] == "Medo"
+
+
+@pytest.mark.parametrize("divisao", [None, "", "0" * 12, 3])
+def test_names_of_another_division_are_refused(estudo: Estudo, divisao: Any) -> None:
+    """Tela aberta antes de as classes mudarem não grava nada."""
+    rodada = rodadas.criar(estudo, "Um")
+    gravar_chd(rodada.saida)
+    dar_nomes(rodada, {"1": {"nome": "Dor"}})
+    antes = (rodada.pasta / "rodada.json").read_bytes()
+    with pytest.raises(Conflito, match="As classes mudaram"):
+        rodadas.atualizar(rodada, {
+            "nome": "Outro", "nomes_classes": {"1": {"nome": "Medo"}},
+            "divisao": divisao})
+    assert (rodada.pasta / "rodada.json").read_bytes() == antes
+
+
+def test_names_saved_before_the_division_existed(estudo: Estudo) -> None:
+    """Ficha antiga, só com a data da CHD, continua valendo."""
+    rodada = rodadas.criar(estudo, "Um")
+    gravar_chd(rodada.saida)
+    nomes = {"1": {"nome": "Dor", "nota": ""}}
+    rodadas.gravar_ficha(rodada, {
+        **rodada.ficha(), "nomes_classes": {"em": DATA_DA_CHD, "nomes": nomes}})
+    assert rodadas.ler_nomes(rodada)["nomes_classes"] == nomes
 
 
 @pytest.mark.parametrize("nomes", [[], {"um": {}}, {"1": "Dor"}, {"1": {"nome": 3}}])
@@ -270,7 +328,7 @@ def test_class_names_refuse_wrong_shape(estudo: Estudo, nomes: Any) -> None:
     rodada = rodadas.criar(estudo, "Um")
     gravar_chd(rodada.saida)
     with pytest.raises(RequisicaoInvalida):
-        rodadas.atualizar(rodada, {"nomes_classes": nomes})
+        dar_nomes(rodada, nomes)
 
 
 def test_descrever_lista_marks_pending_changes(estudo: Estudo) -> None:
