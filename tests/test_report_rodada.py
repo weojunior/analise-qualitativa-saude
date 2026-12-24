@@ -445,8 +445,54 @@ def test_report_keeps_the_leading_zeros_of_an_identifier(pasta: Path) -> None:
 # ------------------------------------------------ F5-08: avisos do manifesto
 
 
+def _gravar_labbe(pasta: Path) -> None:
+    """Figura do Labbé da variável papel, com o uce_meta.csv de três variáveis."""
+    _gravar(pasta, "labbe/labbe_distance.csv", ";mae;pai\nmae;0;0.2\npai;0.2;0\n")
+    _gravar(pasta, "labbe/labbe_heatmap.png", PNG)
+    _gravar(pasta, "labbe/labbe_clusters.png", PNG)
+    _gravar(pasta, "uce_meta.csv", META.format("servico;papel;n_sessao")
+            + "u1;d1;A;mae;1;9;9\nu2;d2;A;pai;2;9;9\nu3;d3;A;;3;9;9\n")
+
+
+@pytest.mark.parametrize("pedida", ["hopsital", "servico", None])
+def test_report_leaves_out_the_labbe_figure_of_another_variable(
+    pasta: Path, pedida: str | None,
+) -> None:
+    """R1-03 A última rodada foi pulada e deixou a figura de papel.
+
+    Sem o --by, a etapa escolhe servico, que tem um grupo só.
+    """
+    # Arrange
+    _gravar_labbe(pasta)
+    _manifesto(pasta, "labbe", by=pedida)
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert report.LABBE_SKIPPED_MSG in html
+    assert "<img" not in html and "Grupos da variável" not in html
+
+
+def test_report_shows_the_labbe_figure_of_the_variable_asked(pasta: Path) -> None:
+    _gravar_labbe(pasta)
+    _manifesto(pasta, "labbe", by="papel")
+    html = _html(pasta)
+    assert "Grupos da variável 'papel'." in html
+    assert html.count("<img") == 2
+
+
+def test_report_without_the_labbe_manifest_goes_by_the_groups(tmp_path: Path) -> None:
+    """Pasta de versão antiga do programa, sem manifesto nenhum."""
+    _gravar(tmp_path, "prepared.json", "{}")
+    _gravar_labbe(tmp_path)
+    assert "Grupos da variável 'papel'." in _html(tmp_path)
+
+
 def test_report_shows_the_labbe_caution_and_the_variable(pasta: Path) -> None:
     # Arrange
+    _gravar(pasta, "labbe/labbe_distance.csv", ";a;b\na;0;0.2\nb;0.2;0\n")
+    _gravar(pasta, "uce_meta.csv", META.format("tema") + "u1;d1;a;1;1\nu2;d2;b;1;1\n")
     _gravar(pasta, "labbe/labbe_heatmap.png", PNG)
     _manifesto(pasta, "labbe", avisos=("o menor tem <786 palavras",), by="tema")
 
@@ -459,12 +505,12 @@ def test_report_shows_the_labbe_caution_and_the_variable(pasta: Path) -> None:
 
 
 def test_report_finds_the_labbe_variable_chosen_by_the_program(pasta: Path) -> None:
-    """Sem o --by, o manifesto traz by nulo, e os grupos dizem a variável."""
+    """Sem o --by, o manifesto traz by nulo, e vale a primeira variável."""
     # Arrange
     _gravar(pasta, "labbe/labbe_heatmap.png", PNG)
     _gravar(pasta, "labbe/labbe_distance.csv", ";dor;nan\ndor;0;0.2\nnan;0.2;0\n")
-    _gravar(pasta, "uce_meta.csv", "uce_id;uci_id;turno;tema\nu1;d1;a;dor\n"
-            "u2;d2;b;nan\nu3;d3;c;\n")
+    _gravar(pasta, "uce_meta.csv", "uce_id;uci_id;tema;turno\nu1;d1;dor;a\n"
+            "u2;d2;nan;b\nu3;d3;;c\n")
     _manifesto(pasta, "labbe", by=None)
 
     # Act and assert

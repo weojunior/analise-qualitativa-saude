@@ -30,6 +30,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto, situacao_etapas  # noqa: E402
 from labiialex_pipeline.arquivos_de_variavel import (  # noqa: E402
+    NOME_UCE_META,
     PREFIXO_AFC_DA_VARIAVEL,
     PREFIXO_ESPECIFICIDADES,
     achar_variavel,
@@ -162,8 +163,12 @@ PASSO_DO_RELATORIO = "relatorio"
 SUFIXO_DO_R = "_r"
 #: Linha da variável dos grupos na seção do Labbé.
 LABBE_VARIABLE_MSG = "Grupos da variável '{variavel}'."
-#: Colunas do uce_meta.csv que o run_labbe.py não toma por variável.
-COLUNAS_DE_IDENTIFICACAO = frozenset({"uce_id", "uci_id"})
+#: Frase no lugar da figura do Labbé que é de outra rodada da etapa.
+LABBE_SKIPPED_MSG = (
+    "Fora deste relatório: a última rodada do run_labbe.py foi pulada, e a figura "
+    "que está na pasta é de outra rodada. Rode de novo o run_labbe.py com uma "
+    "variável de dois ou mais grupos.")
+#: Sem o --by, o run_labbe.py usa "grupo" ou a primeira variável.
 PREFIXO_DE_CONTAGEM = "n_"
 VARIAVEL_DE_GRUPO_PADRAO = "grupo"
 #: Título de cada seção de etapa.
@@ -836,38 +841,42 @@ def _avisos_do_manifesto(caminho: Path, vistos: set[str]) -> str:
     return "".join(parts)
 
 
-def _variavel_do_labbe(out_dir: Path) -> str | None:
-    """Variável dos grupos da distância de Labbé.
+def _conferir_labbe(out_dir: Path) -> tuple[str | None, bool]:
+    """Diz de que variável é a figura da distância de Labbé que está na pasta.
 
-    O manifesto traz o ``--by`` pedido. Sem ele, o ``run_labbe.py`` escolhe
-    "grupo" ou a primeira variável, e o nome sai aqui da comparação dos grupos
-    do ``labbe_distance.csv`` com os valores do ``uce_meta.csv``.
+    A etapa que é pulada (variável inexistente ou com um grupo só) termina bem
+    e, em versão anterior, deixa a figura da rodada de antes. Por isso a
+    variável do manifesto só vale quando os grupos do ``labbe_distance.csv``
+    estão entre os valores dela no ``uce_meta.csv``.
 
     Args:
         out_dir: pasta de saída do estudo.
 
     Returns:
-        O nome da variável, ou None quando não dá para saber.
+        O nome da variável, ou None quando não dá para saber, e True quando a
+        figura não é da última rodada da etapa.
     """
+    distancia, meta = out_dir / "labbe/labbe_distance.csv", out_dir / NOME_UCE_META
+    variaveis = ler_variaveis(out_dir)
+    if variaveis is None or not distancia.exists():
+        return None, False
+    grupos = set(_ler_csv(distancia).columns[1:])
+    valores = _ler_csv(meta)
+    candidatas = [v for v in variaveis if grupos <= set(valores[v])]
+    # sem o --by, o run_labbe.py deixa as que começam com n_ por último
+    ordem = sorted(variaveis, key=lambda v: v.startswith(PREFIXO_DE_CONTAGEM))
     registrado = manifesto.ler_json(
         out_dir / manifesto.caminho_relativo_manifesto("labbe"))
     parametros = (registrado or {}).get("parametros")
-    pedida = parametros.get("by") if isinstance(parametros, dict) else None
-    if pedida:
-        return str(pedida)
-    distancia, meta = out_dir / "labbe/labbe_distance.csv", out_dir / "uce_meta.csv"
-    if not (distancia.exists() and meta.exists()):
-        return None
-    grupos = set(_ler_csv(distancia).columns[1:])
-    valores = _ler_csv(meta)
-    candidatas = [
-        coluna for coluna in valores.columns
-        if coluna not in COLUNAS_DE_IDENTIFICACAO
-        and not coluna.startswith(PREFIXO_DE_CONTAGEM)
-        and grupos <= set(valores[coluna])]
-    if VARIAVEL_DE_GRUPO_PADRAO in candidatas:
-        return VARIAVEL_DE_GRUPO_PADRAO
-    return candidatas[0] if candidatas else None
+    if not isinstance(parametros, dict):   # sem manifesto, só os grupos dizem
+        ordem = [v for v in ordem if v in candidatas]
+        parametros = {}
+    padrao = (VARIAVEL_DE_GRUPO_PADRAO if VARIAVEL_DE_GRUPO_PADRAO in ordem
+              else next(iter(ordem), None))
+    usada = parametros.get("by") or padrao
+    if usada in candidatas:
+        return str(usada), False
+    return None, registrado is not None
 
 
 def _etapas_que_falharam(
@@ -1133,20 +1142,20 @@ def build_report(out_dir: Path) -> Path:
 
     # --- distância de Labbé ---
     labbe = out_dir / "labbe"
-    sobras = _sobras(out_dir, labbe)
-    heatmap, clusters = labbe / "labbe_heatmap.png", labbe / "labbe_clusters.png"
-    # o run_labbe.py sem variável de grupo termina bem e não refaz o gráfico
-    if not fora("labbe") and heatmap.exists() and heatmap not in sobras:
+    heatmap = labbe / "labbe_heatmap.png"
+    if not fora("labbe") and heatmap.exists():
         parts.append(f"<h2>{TITULO_LABBE}</h2>")
-        parts.append(_nota_das_sobras(labbe, sobras))
         parts.append(avisos("labbe"))
-        variavel = _variavel_do_labbe(out_dir)
-        if variavel is not None:
-            variable_line = LABBE_VARIABLE_MSG.format(variavel=variavel)
-            parts.append(f"<p class='muted'>{_texto(variable_line)}</p>")
-        parts.append(_img(heatmap, "distância de Labbé"))
-        if clusters.exists() and clusters not in sobras:
-            parts.append(_img(clusters, "agrupamento dos grupos"))
+        variavel, de_outra_rodada = _conferir_labbe(out_dir)
+        if de_outra_rodada:
+            parts.append(f"<p class='warn'>{LABBE_SKIPPED_MSG}</p>")
+        else:
+            if variavel is not None:
+                variable_line = LABBE_VARIABLE_MSG.format(variavel=variavel)
+                parts.append(f"<p class='muted'>{_texto(variable_line)}</p>")
+            parts.append(_img(heatmap, "distância de Labbé"))
+            parts.append(_img(labbe / "labbe_clusters.png",
+                              "agrupamento dos grupos"))
 
     # --- emoções ---
     emo = out_dir / "emotions"
