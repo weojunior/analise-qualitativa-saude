@@ -1,4 +1,4 @@
-# Requisitos: RN-09
+# Requisitos: RN-09, RNF-08
 """Testes da etapa de Labbé (run_labbe.py), que roda em Python, sem o R.
 
 O ``prepared`` dos testes é sintético e mínimo: a matriz de ocorrências

@@ -183,7 +183,7 @@ MAX_TAB10 = 10
 MAX_COLORED = 20
 #: Cinza das comunidades sem cor. Os dois cinzas da tab20 (posições 14 e 15) dão
 #: lugar a duas cores, para não se confundirem com ele.
-OTHER_COMMUNITIES_COLOR = "gainsboro"
+OTHER_COMMUNITIES_COLOR = "darkgray"
 TAB20_GRAY_REPLACEMENTS = {14: "gold", 15: "springgreen"}
 #: Aviso das comunidades sem cor própria na figura.
 GRAY_WARNING = (

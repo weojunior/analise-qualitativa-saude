@@ -1,4 +1,4 @@
-# Requisitos: RN-18, RN-19, RN-20, RN-21, RN-22, RN-23, RN-24, RNF-01,
+# Requisitos: RN-07, RN-18, RN-19, RN-20, RN-21, RN-22, RN-23, RN-24, RNF-01,
 # RNF-08
 """Testes do run_simi.py: comunidades sem o igraph, GEXF do Gephi e layout.
 
