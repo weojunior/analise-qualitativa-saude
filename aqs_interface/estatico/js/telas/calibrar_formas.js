@@ -7,10 +7,11 @@ const PASSO = 100;
 const COLUNAS = [["forma", "forma"], ["vezes", "vezes"], ["trechos", "trechos (UCE)"]];
 
 /**
- * Tabela das formas da última preparação, com Tirar, Unir a e Ver.
- * `razaoDaTrava()`: por que não dá para mudar agora, ou "".
+ * Tabela das formas da última preparação, com Tirar, Unir a e Ver no texto.
+ * `razaoDaTrava()`: por que não dá para mudar agora, ou "". `aoFalhar(erro)`: mostra
+ * o erro na tela, porque a linha é redesenhada antes de a resposta chegar.
  */
-export function tabelaDeFormas({ listas, razaoDaTrava }) {
+export function tabelaDeFormas({ listas, razaoDaTrava, aoFalhar }) {
   let formas = [];
   let maior = 1;
   let ordem = { coluna: "vezes", desce: true };
@@ -99,10 +100,10 @@ export function tabelaDeFormas({ listas, razaoDaTrava }) {
       saiu && h("small", null, destino ? `vai para ${destino}` : "sai")),
     h("td", { class: "num" }, numero(f.vezes)), h("td", { class: "num" }, numero(f.trechos)));
     linha.append(h("td", { class: "acoes-da-linha" }, h("div", { class: uniao === f.forma && "guardado" },
-      saiu ? botao("Voltar", { ...daMudanca, aoClicar: () => trocarForma(f.forma) }) : [
-        botao("Tirar", { ...daMudanca, aoClicar: () => trocarForma(f.forma) }),
+      saiu ? botao("Voltar", { ...daMudanca, aoFalhar, aoClicar: () => trocarForma(f.forma) }) : [
+        botao("Tirar", { ...daMudanca, aoFalhar, aoClicar: () => trocarForma(f.forma) }),
         botao("Unir a", { ...daMudanca, aoClicar: () => abrirUniao(f.forma) })],
-      botao("Ver", { ...daLinha, "aria-label": `Ver ${f.forma} no texto`, aoClicar: () => { verOcorrencias(f.forma, { abridor: acharLinha(f.forma) }); } }))));
+      botao("Ver no texto", { ...daLinha, "aria-label": `Ver no texto, ${f.forma}`, aoClicar: () => { verOcorrencias(f.forma, { abridor: acharLinha(f.forma) }); } }))));
     return linha;
   }
 
@@ -121,14 +122,12 @@ export function tabelaDeFormas({ listas, razaoDaTrava }) {
       } catch (falha) {
         uniao = forma;
         redesenhar(forma);
-        const outra = acharLinha(forma);
-        const outroCampo = outra?.querySelector("input");
+        aoFalhar(falha);
+        const outroCampo = acharLinha(forma)?.querySelector("input");
         if (!outroCampo) return;
         outroCampo.value = destino;
+        outroCampo.setAttribute("aria-invalid", "true");
         outroCampo.focus();
-        const aviso = outra.querySelector(".erro-da-acao");
-        aviso.textContent = falha.problemas?.map((p) => p.mensagem).join(" ") || falha.message;
-        aviso.hidden = false;
       }
     };
     const mostrar = (texto) => { erro.textContent = texto; erro.hidden = false; };
@@ -191,7 +190,6 @@ export function tabelaDeFormas({ listas, razaoDaTrava }) {
     const letra = evento.key.toLowerCase();
     if (letra === "v") verOcorrencias(forma, { abridor: linha });
     else if ((letra === "t" || letra === "u") && razaoDaTrava()) return;
-    // o recado de erro da gravação sai pela tela, em `aoFalhar`
     else if (letra === "t") trocarForma(forma).catch(aoFalhar);
     else if (letra === "u" && !linha.classList.contains("saiu")) abrirUniao(forma);
     else return;
@@ -203,11 +201,9 @@ export function tabelaDeFormas({ listas, razaoDaTrava }) {
     desenhar();
   }
 
-  let aoFalhar = () => {};
   return {
     elemento,
     atualizar,
-    aoFalhar: (fn) => { aoFalhar = fn; },
     /** Troca as formas sem perder procura, ordem, linha ativa e rolagem. */
     trocarFormas(novas) {
       const lugar = escolhidas().findIndex((f) => f.forma === ativa);

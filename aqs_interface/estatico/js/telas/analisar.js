@@ -5,6 +5,7 @@ import { data, duracao, enumerar, plural, segundosEntre } from "../formato.js";
 import { botao, botaoDeIr, desligar } from "../partes/acao.js";
 import { andamento } from "../partes/andamento.js";
 import { formularioDeOpcoes } from "../partes/opcoes.js";
+import { razaoDoPreparo } from "../partes/preparo.js";
 import { frasearProblema, recado } from "../partes/recado.js";
 import { comandoDoTerminal } from "../partes/terminal.js";
 import { secao, topoDaTela } from "../partes/topo.js";
@@ -76,11 +77,19 @@ export async function mostrar({ alvo, e, r, sinal }) {
     }
     vivo = null;
     iniciar.textContent = ultima ? "Rodar de novo" : "Rodar a análise completa";
-    trocar(corpo, ultima ? contarUltima(ultima) : h("p", null, `Prepara o corpus, roda as ${contarAnalises()} análises principais e monta o relatório. O exemplo, com 12 documentos, leva cerca de 1 minuto.`),
+    trocar(corpo, avisarPreparo(), ultima ? contarUltima(ultima) : h("p", null, `Prepara o corpus, roda as ${contarAnalises()} análises principais e monta o relatório. O exemplo, com 12 documentos, leva cerca de 1 minuto.`),
       h("div", { class: "opcoes-da-tela" }, ultima && h("h3", null, "Opções para rodar de novo"), formulario.elemento, h("p", { class: "ajuda" }, contarPreparo(doPreparo()), " ",
         h("a", { href: endereco("calibrar") }, "Mudar em Calibrar")),
       h("div", { class: "acoes" }, iniciar), razao, terminal));
     conferir();
+  }
+
+  /** A preparação que não terminou, com o botão que refaz só ela. */
+  function avisarPreparo() {
+    const parado = razaoDoPreparo();
+    return parado && recado("aviso", parado, { acoes: [botao("Preparar de novo", {
+      tipo: "pequeno", emCurso: "Pondo na fila", aoClicar: () => rodar(PREPARO, estado.rodada.opcoes[PREPARO] ?? {}),
+    })] });
   }
 
   await lerUltima();
@@ -90,12 +99,14 @@ export async function mostrar({ alvo, e, r, sinal }) {
       h("div", { class: "acoes" }, botaoDeIr("Testar números de classes", endereco("testar-classes")))));
   montar();
 
+  let vista = tarefaDaRodada()?.id;
   assinar((_, campos) => {
     if (!campos.includes("tarefa")) return;
     const tarefa = tarefaDaRodada();
     const daqui = tarefa?.comando === COMPLETA;
     if (daqui && vivo) vivo.atualizar(tarefa);
-    else if (daqui) montar();
+    else if (daqui || (tarefa?.comando === PREPARO && tarefa.id !== vista)) montar();
+    vista = tarefa?.id;
   }, sinal);
   quandoTerminar(async (tarefa) => {
     if (tarefa.rodada !== r) return;
@@ -108,9 +119,11 @@ export async function mostrar({ alvo, e, r, sinal }) {
 function contarUltima(tarefa) {
   const falhas = tarefa.passos.filter((p) => p.situacao === "falhou");
   const tempo = tarefa.inicio && tarefa.fim ? `, em ${duracao(segundosEntre(tarefa.inicio, tarefa.fim))}` : "";
+  // sem a preparação inteira, os resultados de antes não valem
+  const noPreparo = tarefa.passos.some((p) => p.analise === PREPARO && p.situacao === "cancelado");
   const frase = {
     concluida: `Terminou ${data(tarefa.fim)}${tempo}.`,
-    cancelada: `Foi cancelada ${data(tarefa.fim)}. O que já estava pronto continua valendo.`,
+    cancelada: `Foi cancelada ${data(tarefa.fim)}${noPreparo ? ", na preparação do corpus." : ". O que já estava pronto continua valendo."}`,
   }[tarefa.situacao] ?? `${tarefa.passos.some((p) => p.situacao === "nao_rodou") ? "Parou com erro" : "Terminou"} ${data(tarefa.fim)}${tempo}.`;
   const usadas = descrever(tarefa.opcoes);
   const passos = andamento(tarefa).elemento;
@@ -128,7 +141,7 @@ function contarPreparo(opcoes) {
   return `${mudou || ""}A preparação usa ${usadas.length ? enumerar(usadas) : "as opções padrão"}.`;
 }
 
-/** "tamanho do segmento 30", na ordem do catálogo, só o que difere do padrão. */
+/** "tamanho do trecho 30", na ordem do catálogo, só o que difere do padrão. */
 function descrever(opcoes = {}) {
   return acharComando(COMPLETA).opcoes
     .filter((o) => o.nome in opcoes && opcoes[o.nome] !== o.padrao && opcoes[o.nome] !== null)

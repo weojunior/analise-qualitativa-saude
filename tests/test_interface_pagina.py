@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -138,3 +142,196 @@ def test_impressao_esconde_lateral_e_botoes() -> None:
         r"@media print \{.*?\n\s*(\.lateral[^{]*)\{ display: none; \}", css, re.DOTALL)
     assert escondidos
     assert ".molde .botao" in escondidos.group(1)
+
+
+# telas de trabalho
+JS = ESTATICO / "js"
+NODE = shutil.which("node")
+DADOS_DE_CALIBRAR = (JS / "telas" / "calibrar_dados.js").as_uri()
+precisa_do_node = pytest.mark.skipif(NODE is None, reason="sem o Node")
+# imita o servidor: guarda a palavra repetida uma vez só e recusa a de duas palavras
+SERVIDOR_DE_LISTAS = """
+let guardada = ["achar", "acontecer", "ai", "ainda"].map((palavra) => ({ palavra }));
+const montar = () => ({ lista: "stopwords", itens: guardada, total: guardada.length,
+  preparada: false, pendentes: { incluir: [], retirar: [] } });
+globalThis.fetch = async (endereco, { method, body }) => {
+  if (method === "PUT") {
+    const itens = JSON.parse(body).itens;
+    if (itens.some((i) => i.palavra.includes(" "))) {
+      return { ok: false, status: 422, json: async () => ({ erro: "Nada foi gravado.",
+        problemas: [{ linha: 1, mensagem: "Há mais de uma palavra na linha." }] }),
+      };
+    }
+    guardada = [...new Set(itens.map((i) => i.palavra))]
+      .map((palavra) => ({ palavra }));
+  }
+  return { ok: true, status: 200, json: async () => montar() };
+};
+"""
+
+
+def _rodar_no_node(codigo: str) -> Any:
+    """Roda um módulo no Node e devolve o JSON que ele escreve."""
+    feito = subprocess.run(
+        [str(NODE), "--input-type=module", "-e", codigo],
+        capture_output=True, text=True, timeout=30, check=False)
+    assert feito.returncode == 0, feito.stderr
+    return json.loads(feito.stdout)
+
+
+@precisa_do_node
+def test_editar_a_lista_acha_a_palavra_depois_que_a_repetida_sai() -> None:
+    palavras = _rodar_no_node(SERVIDOR_DE_LISTAS + f"""
+const {{ abrirListas, acharItem }} = await import("{DADOS_DE_CALIBRAR}");
+const listas = await abrirListas("e", "r");
+const trocar = (visto, palavra) => {{
+  const n = acharItem("stopwords", listas.ver("stopwords").itens, {{ palavra: visto }});
+  return listas.mudar("stopwords",
+    (itens) => itens.map((i, m) => (m === n ? {{ palavra }} : i)));
+}};
+await trocar("achar", "acontecer");
+await trocar("ai", "xisto");
+console.log(JSON.stringify(listas.ver("stopwords").itens.map((i) => i.palavra)));
+""")
+    assert palavras == ["acontecer", "xisto", "ainda"]
+
+
+def test_editor_da_lista_nao_guarda_a_posicao_da_linha() -> None:
+    texto = (JS / "telas/calibrar_listas.js").read_text(encoding="utf-8")
+    assert "acharItem(lista, itens, visto)" in texto
+    assert not re.search(r"montarLinha\(item, posicao", texto)
+
+
+@precisa_do_node
+def test_gravacao_recusada_volta_a_lista_e_traz_a_frase_do_servidor() -> None:
+    fim = _rodar_no_node(SERVIDOR_DE_LISTAS + f"""
+const {{ abrirListas }} = await import("{DADOS_DE_CALIBRAR}");
+const listas = await abrirListas("e", "r");
+const erro = await listas.incluir("stopwords", [{{ palavra: "duas palavras" }}])
+  .catch((e) => e);
+console.log(JSON.stringify({{ total: listas.ver("stopwords").itens.length,
+  mensagem: erro.message, problema: erro.problemas[0].mensagem }}));
+""")
+    assert fim == {"total": 4, "mensagem": "Nada foi gravado.",
+                   "problema": "Há mais de uma palavra na linha."}
+
+
+@pytest.mark.parametrize("arquivo, botoes", [
+    ("calibrar_bandeja.js", ["Desfazer"]),
+    ("calibrar_formas.js", ["Tirar", "Voltar"]),
+    ("calibrar_listas.js", ["textos.tirar"]),
+])
+def test_botao_que_some_ao_ser_clicado_manda_o_erro_para_a_tela(
+    arquivo: str, botoes: list[str],
+) -> None:
+    linhas = (JS / "telas" / arquivo).read_text(encoding="utf-8").splitlines()
+    for rotulo in botoes:
+        achadas = [t for t in linhas if re.search(rf'botao\("?{rotulo}"?,', t)]
+        assert achadas
+        assert all("aoFalhar" in t for t in achadas)
+
+
+@precisa_do_node
+@pytest.mark.parametrize("situacao, frase", [
+    ("pronta", ""),
+    ("nao_rodada", ""),
+    ("falhou", "A última preparação não terminou. Prepare o corpus de novo."),
+    ("desatualizada", "A pasta do estudo mudou de lugar. Prepare de novo."),
+])
+def test_preparacao_que_nao_vale_diz_por_que(situacao: str, frase: str) -> None:
+    estado, preparo = ((JS / m).as_uri() for m in ("estado.js", "partes/preparo.js"))
+    assert frase == _rodar_no_node(f"""
+const {{ estado }} = await import("{estado}");
+const {{ razaoDoPreparo }} = await import("{preparo}");
+estado.rodada = {{ analises: [{{ analise: "prepare", situacao: "{situacao}",
+  motivo: "A pasta do estudo mudou de lugar. Prepare de novo." }}] }};
+console.log(JSON.stringify(razaoDoPreparo()));
+""")
+
+
+@pytest.mark.parametrize("arquivo", [
+    "partes/moldura.js", "telas/calibrar.js", "telas/analisar.js",
+    "telas/testar_classes.js"])
+def test_quem_depende_da_preparacao_conhece_a_que_nao_terminou(arquivo: str) -> None:
+    assert "razaoDoPreparo()" in (JS / arquivo).read_text(encoding="utf-8")
+
+
+def test_calibrar_mostra_um_botao_de_preparar_por_vez() -> None:
+    css = (ESTATICO / "estilo.css").read_text(encoding="utf-8")
+    assert re.search(
+        r"min-width: 721px\) \{\s*\.topo-tela:has\(~ \.calibrar \.bandeja > "
+        r"\.acoes:not\(\[hidden\]\)\) > \.acoes \{ display: none; \}", css)
+    estreita = css.split("@media (max-width: 720px) {")[1].split("\n}")[0]
+    assert ".bandeja > .acoes { display: none; }" in estreita
+
+
+@pytest.mark.parametrize("modulo", MODULOS, ids=_nome)
+def test_botao_usa_o_vocabulario_da_casa(modulo: Path) -> None:
+    texto = modulo.read_text(encoding="utf-8")
+    assert not re.search(r'botao\("(?:Desistir|Ver)"', texto)
+
+
+def test_seletor_volta_para_a_rodada_aberta_ate_a_outra_abrir() -> None:
+    texto = (JS / "partes/moldura.js").read_text(encoding="utf-8")
+    escolher = texto.split("function aoEscolher() {")[1].split("\n  }\n")[0]
+    assert escolher.index("seletor.value = estado.rodada?.id") < escolher.index("ir(")
+
+
+@precisa_do_node
+@pytest.mark.parametrize("escolhidas, frase", [
+    ("{}", "A análise completa usa 4."),
+    ("{ run_all: { n_classes: 5 } }", "Nesta rodada, a análise completa usa 5."),
+])
+def test_ajuda_do_campo_diz_o_numero_escolhido_na_rodada(
+    escolhidas: str, frase: str,
+) -> None:
+    opcoes, estado = ((JS / m).as_uri() for m in ("partes/opcoes.js", "estado.js"))
+    ajuda = _rodar_no_node(f"""
+const {{ estado }} = await import("{estado}");
+const {{ escreverAjuda }} = await import("{opcoes}");
+estado.catalogo = {{ comandos: [{{ id: "run_all",
+  opcoes: [{{ nome: "n_classes", padrao: 4 }}] }}] }};
+estado.rodada = {{ opcoes: {escolhidas} }};
+console.log(JSON.stringify(escreverAjuda({{ nome: "n_classes", tipo: "inteiro",
+  padrao: 3, ajuda: "Quantas classes formar. A análise completa usa 4." }})));
+""")
+    assert ajuda == f"Quantas classes formar. {frase} Padrão: 3."
+
+
+NOME_ACESSIVEL = re.compile(
+    r'botao\("([^"]+)",[^\n]*?"aria-label": `([^`]*)`')
+
+
+@pytest.mark.parametrize("arquivo", [
+    "ambiente.js", "calibrar_bandeja.js", "calibrar_formas.js", "corpus_grade.js",
+    "estudos.js", "testar_classes.js"])
+def test_nome_acessivel_comeca_pelo_texto_do_botao(arquivo: str) -> None:
+    pares = NOME_ACESSIVEL.findall((JS / "telas" / arquivo).read_text(encoding="utf-8"))
+    assert pares
+    assert not [(texto, nome) for texto, nome in pares if not nome.startswith(texto)]
+
+
+def test_ambiente_poe_na_frente_os_rscripts_ao_lado_do_dicionario() -> None:
+    texto = (JS / "telas/ambiente.js").read_text(encoding="utf-8")
+    assert "resposta.rscripts_ao_lado" in texto
+    assert "ordenarAchadas(resposta[nome], vizinha)" in texto
+    assert "ao lado do dicionário escolhido" in texto
+
+
+def test_teste_de_classes_separa_o_resultado_atual_do_proximo() -> None:
+    texto = (JS / "telas/testar_classes.js").read_text(encoding="utf-8")
+    assert "/resultados/chd`" in texto
+    assert 'v.k === emUso && h("span", { class: "quando" }, "em uso")' in texto
+    assert '"na próxima análise"' in texto
+
+
+def test_situacao_do_item_aberto_usa_a_cor_do_item() -> None:
+    css = (ESTATICO / "estilo.css").read_text(encoding="utf-8")
+    aberta = '.nav a[aria-current="page"] .situacao { color: inherit; }'
+    assert css.index(aberta) > css.index(".nav .situacao.falha {")
+
+
+def test_link_solto_tem_area_de_toque() -> None:
+    css = (ESTATICO / "estilo.css").read_text(encoding="utf-8")
+    assert ".ajuda a { padding-block: 5px; }" in css
+    assert re.search(r"\.recentes li > a \{[^}]*min-height: 44px", css)

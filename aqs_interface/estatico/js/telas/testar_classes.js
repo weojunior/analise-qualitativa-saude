@@ -1,10 +1,11 @@
 import { pedir, rota } from "../api.js";
 import { h, novoId, trocar } from "../dom.js";
-import { acharComando, assinar, estado, gravarRodada, tarefaDaRodada } from "../estado.js";
+import { acharComando, assinar, estado, gravarRodada, situacaoDe, tarefaDaRodada } from "../estado.js";
 import { numero, percentual, plural } from "../formato.js";
 import { botao, botaoDeIr, desligar } from "../partes/acao.js";
 import { faixa } from "../partes/faixa.js";
 import { formularioDeOpcoes } from "../partes/opcoes.js";
+import { razaoDoPreparo } from "../partes/preparo.js";
 import { frasearProblema, recado } from "../partes/recado.js";
 import { corDaClasse } from "../partes/termos.js";
 import { secao, topoDaTela } from "../partes/topo.js";
@@ -18,7 +19,13 @@ const COLUNAS = 7;
 /** Compara a CHD com vários números de classes, sem mexer nos resultados da rodada. */
 export async function mostrar({ alvo, e, r, sinal }) {
   const lerTeste = () => pedir(rota`/api/estudos/${e}/rodadas/${r}/teste-classes`, { sinal });
-  let teste = await lerTeste();
+  // as classes que a tela Classes mostra agora, com o número pedido e não o formado
+  const lerEmUso = async () => {
+    if (["nao_rodada", "falhou"].includes(situacaoDe("chd"))) return null;
+    const { parametros } = await pedir(rota`/api/estudos/${e}/rodadas/${r}/resultados/chd`, { sinal });
+    return parametros?.n_classes ?? null;
+  };
+  let [teste, emUso] = await Promise.all([lerTeste(), lerEmUso().catch(() => null)]);
   let feitos = 0;
   let recemUsado = null;
   const abertas = new Set();
@@ -47,7 +54,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
     const tarefa = tarefaDaRodada();
     const daqui = tarefa?.comando === TESTE;
     const { preparacao, do_terminal: doTerminal, motivo_congelada: motivo } = estado.rodada;
-    const razao = doTerminal ? motivo : !preparacao.atual ? "Prepare o corpus antes, em Calibrar." : daqui ? "O teste está rodando." : "";
+    const razao = doTerminal ? motivo : !preparacao.atual ? "Prepare o corpus antes, em Calibrar." : daqui ? "O teste está rodando." : tarefa ? "" : razaoDoPreparo();
     desligar(testar, razao);
     formulario.travar(daqui || doTerminal);
     cancelarTeste.hidden = !daqui;
@@ -58,9 +65,8 @@ export async function mostrar({ alvo, e, r, sinal }) {
   }
 
   /** O número que a próxima análise completa vai usar. */
-  function numeroEmUso() {
-    const { opcoes } = estado.rodada;
-    return opcoes.run_all?.n_classes ?? opcoes.chd?.n_classes ?? acharComando("run_all").opcoes.find((o) => o.nome === "n_classes").padrao;
+  function lerProximo() {
+    return estado.rodada.opcoes.run_all?.n_classes ?? acharComando("run_all").opcoes.find((o) => o.nome === "n_classes").padrao;
   }
 
   async function usar(k) {
@@ -77,7 +83,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
       trocar(resultado, h("p", null, "Nenhum número testado nesta rodada."));
       return;
     }
-    const emUso = numeroEmUso();
+    const proximo = lerProximo();
     const velhos = valores.filter((v) => v.desatualizado).length;
     trocar(resultado,
       recemUsado !== null && recado("certo", `A próxima análise usa ${recemUsado} classes. Os resultados mudam quando você rodar de novo.`, { acoes: [botaoDeIr("Rodar a análise completa", endereco("analisar"), "pequeno")] }),
@@ -85,11 +91,11 @@ export async function mostrar({ alvo, e, r, sinal }) {
       h("div", { class: "tabela-rolo" }, h("table", { class: "teste" }, h("caption", { class: "so-leitor" }, "Comparação dos números de classes"),
         h("thead", null, h("tr", null, ["classes", "tamanho das classes"].map((t) => h("th", { scope: "col" }, t)),
           ["menor classe", "trechos (UCE) classificados", "concordância com o R", "estabilidade"].map((t) => h("th", { scope: "col", class: "num" }, t)), h("th", null, h("span", { class: "so-leitor" }, "Ações")))),
-        h("tbody", null, valores.map((v) => linhas(v, v.k === emUso))))),
+        h("tbody", null, valores.map((v) => linhas(v, proximo))))),
       h("p", { class: "ajuda" }, "Concordância e estabilidade vão de 0 a 1, e perto de 1 é melhor. A concordância compara a divisão com a do R. A estabilidade mede quanto a divisão se repete quando parte dos trechos muda."));
   }
 
-  function linhas(v, emUso) {
+  function linhas(v, proximo) {
     const id = novoId("formas");
     const aberta = abertas.has(v.k);
     const detalhe = h("tr", { id, class: "formas-do-teste", hidden: !aberta }, h("td", { colspan: COLUNAS },
@@ -111,8 +117,8 @@ export async function mostrar({ alvo, e, r, sinal }) {
       h("td", { class: "da-faixa" }, faixa(v.tamanhos.map((n, i) => ({ classe: i + 1, n })), { rotulo: `Tamanho das ${v.n_classes} classes`, baixa: true })),
       h("td", { class: "num" }, numero(v.menor_classe)), h("td", { class: "num" }, percentual(v.percentual_classificado)),
       h("td", { class: "num" }, v.rand === null ? "sem o R" : numero(v.rand, 2)), h("td", { class: "num" }, numero(v.estabilidade, 2)),
-      h("td", { class: "acao-da-linha" }, emUso ? h("span", { class: "quando" }, "em uso")
-        : botao("Usar este número", { tipo: "pequeno", emCurso: "Gravando", "aria-label": `Usar ${v.k} classes`, aoClicar: () => usar(v.k) }))), detalhe];
+      h("td", { class: "acao-da-linha" }, v.k === emUso && h("span", { class: "quando" }, "em uso"),
+        v.k === proximo ? v.k !== emUso && h("span", { class: "quando" }, "na próxima análise") : botao("Usar este número", { tipo: "pequeno", emCurso: "Gravando", "aria-label": `Usar este número, ${v.k} classes`, aoClicar: () => usar(v.k) }))), detalhe];
   }
 
   trocar(alvo,
@@ -136,7 +142,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
   }, sinal);
   quandoTerminar(async (tarefa) => {
     if (tarefa.rodada !== r) return;
-    teste = await lerTeste().catch(() => teste);
+    [teste, emUso] = await Promise.all([lerTeste().catch(() => teste), lerEmUso().catch(() => null)]);
     if (sinal.aborted) return;
     atualizarAndamento();
     if (tarefa.comando === TESTE && tarefa.situacao === "falhou") trocar(aviso, recado("erro", tarefa.mensagem ?? "O teste parou com erro."));

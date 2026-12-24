@@ -5,6 +5,7 @@ import { assinar, carregarGeral, criarRodada, estado, nomeDaRodada, situacaoDe, 
 import { endereco, ir } from "../rotas.js";
 import { cancelar, estaViva } from "../tarefas.js";
 import { botao } from "./acao.js";
+import { razaoDoPreparo } from "./preparo.js";
 import { recado } from "./recado.js";
 import { DE_PALAVRAS, listarMais, PROPRIAS } from "./secoes.js";
 
@@ -134,6 +135,8 @@ function montarLateral() {
     if (seletor.value !== NOVA_RODADA) {
       const lido = { ...atual, r: seletor.value };
       const tela = COM_RODADA.has(atual?.tela) ? atual.tela : "calibrar";
+      // a tela pode segurar a saída: o seletor só muda quando a rodada abrir
+      seletor.value = estado.rodada?.id ?? "";
       ir(endereco(tela, lido));
       return;
     }
@@ -151,7 +154,7 @@ function montarLateral() {
     campo.addEventListener("keydown", (evento) => { if (evento.key === "Enter") confirmar.click(); });
     trocar(nova, h("div", { class: "campo" }, h("label", { for: id }, "Nome da rodada nova"), campo,
       rodada && h("p", { class: "ajuda" }, `Copia as listas e as opções de ${nomeDaRodada(rodada)}.`)),
-    h("div", { class: "acoes" }, confirmar, botao("Desistir", { tipo: "discreto pequeno", aoClicar: () => { fecharNova(); seletor.focus(); } })));
+    h("div", { class: "acoes" }, confirmar, botao("Cancelar", { tipo: "discreto pequeno", aoClicar: () => { fecharNova(); seletor.focus(); } })));
     nova.hidden = false;
     campo.focus();
     campo.select();
@@ -167,7 +170,7 @@ function montarLateral() {
 
 /** Numa rodada sem resultado, "não rodada" em cada linha seria só ruído. */
 function temResultado() {
-  return estado.rodada.analises.some((a) => a.analise !== "prepare" && a.situacao !== "nao_rodada");
+  return estado.rodada.analises.some((a) => !["prepare", "run_all"].includes(a.analise) && a.situacao !== "nao_rodada");
 }
 
 function escreverSituacao(situacao) {
@@ -182,6 +185,8 @@ function lerCalibrar() {
   if (situacaoDe("prepare") === "rodando") return { texto: "rodando" };
   const { rodada } = estado;
   if (!rodada.preparacao.atual) return { texto: "não preparado" };
+  if (situacaoDe("prepare") === "falhou") return { texto: "não terminou", tom: "falha" };
+  if (razaoDoPreparo()) return { texto: "preparar de novo", tom: "velha" };
   if (rodada.listas_mudaram) return { texto: "listas mudaram", tom: "velha" };
   if (rodada.corpus_mudou) return { texto: "corpus mudou", tom: "velha" };
   return { texto: plural(rodada.numeros.n_active_forms, "forma", "formas") };
