@@ -1247,7 +1247,7 @@ def test_build_report_lists_positive_terms_before_negative_in_csv_order(
     ]
 
 
-def test_build_report_caps_characteristic_terms_after_positive_first(
+def test_build_report_caps_the_terms_of_each_class_after_positive_first(
     tmp_path: Path,
 ) -> None:
     # Arrange: uma linha - no topo do CSV e 60 linhas + depois dela
@@ -1257,9 +1257,9 @@ def test_build_report_caps_characteristic_terms_after_positive_first(
     # Act
     section = _chd_section_with_files(tmp_path, {"characteristic_terms.csv": terms})
 
-    # Assert: o teto de 60 linhas corta a linha -
+    # Assert: o teto da classe corta a linha -
     rows = _terms_table_rows(section)
-    assert len(rows) == report.CHARACTERISTIC_TERMS_MAXROWS
+    assert len(rows) == report.TERMOS_POR_CLASSE
     assert {sign for _, _, sign in rows} == {"+"}
 
 
@@ -1357,6 +1357,7 @@ def test_build_report_emotions_without_json_shows_only_the_figures(
 ) -> None:
     # Arrange
     (tmp_path / "emotions").mkdir()
+    (tmp_path / "emotions" / "emotions_overall.png").write_bytes(b"x")
 
     # Act
     html = report.build_report(tmp_path).read_text(encoding="utf-8")

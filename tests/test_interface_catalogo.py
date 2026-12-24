@@ -38,6 +38,16 @@ class _Parou(Exception):
     """Interrompe o ``main`` do script com o parser já montado."""
 
 
+def _tipo_do_parser(conversor: Any) -> str:
+    """Tipo do catálogo que corresponde ao conversor da opção.
+
+    O script pode ter conversor próprio, como o que recusa um tópico só.
+    """
+    if conversor in TIPO_DO_PARSER:
+        return TIPO_DO_PARSER[conversor]
+    return {int: "inteiro", float: "decimal"}[type(conversor("5"))]
+
+
 def _montar_parser(script: str, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Opções do script, pelo nome longo."""
     def parar(self: argparse.ArgumentParser, *_: Any, **__: Any) -> None:
@@ -78,9 +88,22 @@ def test_catalogo_matches_the_parser(
         if acao.choices:
             assert [v["valor"] for v in opcao["valores"]] == list(acao.choices)
         elif opcao["tipo"] not in ("escolha", "arquivo"):
-            assert opcao["tipo"] == TIPO_DO_PARSER[acao.type], nome
+            assert opcao["tipo"] == _tipo_do_parser(acao.type), nome
         if acao.type is positive_int:
             assert opcao["minimo"] >= 1
+
+
+def test_catalogo_minimum_is_accepted_by_the_parser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O menor número que a tela deixa escolher não é recusado pelo script."""
+    for comando in COM_PARSER:
+        with monkeypatch.context() as troca:
+            acoes = _montar_parser(comando["script"], troca)
+        for opcao in comando["opcoes"]:
+            if opcao["tipo"] == "inteiro" and opcao["minimo"] is not None:
+                minimo = opcao["minimo"]
+                assert acoes[opcao["opcao"]].type(str(minimo)) == minimo
 
 
 def test_catalogo_required_options_are_marked(monkeypatch: pytest.MonkeyPatch) -> None:

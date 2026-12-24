@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import situacao_etapas
 from .errors import ExploradorError
 
 #: Codificação de todos os arquivos lidos e gravados.
@@ -73,6 +74,8 @@ NOME_DO_PAINEL: dict[str, str] = {
     "chd": "classes da CHD",
     "lda": "tópicos da LDA",
 }
+#: Etapa que grava os arquivos de cada painel.
+ETAPA_DO_PAINEL: dict[str, str] = {"similitude": "simi", "chd": "chd", "lda": "lda"}
 #: Métricas do ``simi_centralidades.csv``.
 CENTRALIDADES = ("grau", "forca", "intermediacao", "proximidade", "autovetor")
 #: Elementos do GEXF, sem o espaço de nomes.
@@ -83,6 +86,7 @@ MSG_PAINEL_OMITIDO = (
     "painel de {painel} omitido: falta o {arquivo} (etapa não rodada nesta "
     "pasta)"
 )
+MSG_PAINEL_DESATUALIZADO = "painel de {painel} omitido: {descricao}"
 MSG_SEM_CENTRALIDADES = (
     "similitude sem centralidades: falta o {arquivo}; o tamanho dos nós só "
     "pode seguir a frequência"
@@ -91,6 +95,9 @@ MSG_NENHUMA_ETAPA = (
     "nenhuma etapa gravou o que o explorador lê em {pasta} (similitude, CHD ou "
     "LDA); rode antes o run_all.py ou um dos run_simi.py, run_chd.py e "
     "run_lda.py"
+)
+MSG_NENHUMA_ATUAL = (
+    "nenhuma etapa que o explorador lê em {pasta} é da preparação atual. {avisos}"
 )
 
 
@@ -153,19 +160,27 @@ def montar_dados(pasta: str | Path) -> dict[str, Any]:
 
     Returns:
         Dicionário com ``similitude``, ``chd`` e ``lda`` (None quando o painel
-        fica fora), ``avisos`` (painéis omitidos e centralidades ausentes) e
+        fica fora), ``avisos`` (painéis omitidos, por falta de arquivo ou por
+        serem de outra preparação, e centralidades ausentes) e
         ``fontes`` (SHA-256 de cada arquivo lido, pelo caminho relativo).
 
     Raises:
-        ExploradorError: nenhuma etapa gravada, ou arquivo de um painel fora
+        ExploradorError: nenhuma etapa da preparação atual, ou arquivo de um painel fora
             do UTF-8, com cabeçalho, célula ou GEXF inválido, ou com formas que
             não batem entre os arquivos.
     """
     pasta = Path(pasta)
     avisos: list[str] = []
     fontes: dict[str, str] = {}
+    situacoes = situacao_etapas.situar_etapas(pasta)
     presentes = {painel: _arquivos_presentes(pasta, painel, avisos)
                  for painel in EXIGIDOS}
+    havia_arquivos = any(presentes.values())
+    presentes = {painel: presente and _e_atual(situacoes, painel, avisos)
+                 for painel, presente in presentes.items()}
+    if havia_arquivos and not any(presentes.values()):
+        raise ExploradorError(MSG_NENHUMA_ATUAL.format(
+            pasta=pasta, avisos=" ".join(avisos)))
     if not any(presentes.values()):
         raise ExploradorError(MSG_NENHUMA_ETAPA.format(pasta=pasta))
     leitores = {"similitude": _montar_similitude, "chd": _montar_chd,
@@ -196,6 +211,28 @@ def _arquivos_presentes(pasta: Path, painel: str, avisos: list[str]) -> bool:
                 painel=NOME_DO_PAINEL[painel], arquivo=relativo))
             return False
     return True
+
+
+def _e_atual(
+    situacoes: list[situacao_etapas.SituacaoEtapa], painel: str, avisos: list[str],
+) -> bool:
+    """Diz se a etapa do painel é da preparação atual, ou se não deu para conferir.
+
+    Args:
+        situacoes: lista de ``situacao_etapas.situar_etapas``.
+        painel: chave de ``EXIGIDOS``.
+        avisos: lista que recebe o motivo quando a etapa fica de fora.
+
+    Returns:
+        False quando a etapa é de outra preparação ou não terminou.
+    """
+    situacao = situacao_etapas.procurar(situacoes, ETAPA_DO_PAINEL[painel])
+    if situacao is None or situacao.situacao not in situacao_etapas.FORA_DO_RELATORIO:
+        return True
+    avisos.append(MSG_PAINEL_DESATUALIZADO.format(
+        painel=NOME_DO_PAINEL[painel],
+        descricao=situacao_etapas.descrever(situacao)))
+    return False
 
 
 def _montar_similitude(

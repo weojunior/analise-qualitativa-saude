@@ -787,6 +787,24 @@ def test_registrar_etapa_sem_prepared_json_grava_sem_dicionario_nem_corpus(
 
 
 # ------------------------------------------------------------ aviso do dicionário
+def test_registrar_etapa_grava_os_avisos_da_etapa_sem_devolver(
+    tmp_path: Path,
+) -> None:
+    """RNF-06 As frases da etapa vão ao arquivo, e o console não as repete."""
+    # Arrange
+    preparada = _preparar(tmp_path)
+
+    # Act
+    caminho, avisos = _registrar(
+        preparada, "chd", comparar=False,
+        avisos_da_etapa=("menor grupo com 786 palavras",))
+
+    # Assert
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert dados["avisos"] == ["menor grupo com 786 palavras"]
+    assert avisos == []
+
+
 def test_avisos_dicionario_sem_manifesto_da_preparacao_avisa_que_nao_ha(
     tmp_path: Path,
 ) -> None:

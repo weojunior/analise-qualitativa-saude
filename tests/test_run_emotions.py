@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
@@ -234,19 +235,42 @@ def test_main_writes_the_mean_of_each_emotion_per_variable_value(
     assert (preparada / "emotions" / "emotions_by_tema.png").is_file()
 
 
-def test_main_with_variables_option_restricts_the_variables_of_the_means(
+def test_main_with_unknown_variable_returns_2_and_lists_the_existing_ones(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """RNF-08 O nome errado no --variables para antes do R e de gravar."""
     # Arrange
     _r_falso(monkeypatch)
 
     # Act
     code = rodar(run_emotions, "--prepared", str(preparada),
-                 "--variables", "inexistente")
+                 "--variables", "tema,gruppo")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "'gruppo'" in erro
+    assert "'tema'" in erro
+    assert not (preparada / "emotions").exists()
+
+
+def test_main_with_variables_option_restricts_the_variables_of_the_means(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _r_falso(monkeypatch)
+    prepared = _preparada_minima(tmp_path, "frase. ", {
+        "sexo": ["f", "m", "f", "m"], "turno": ["d", "d", "n", "n"]})
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared),
+                 "--variables", "sexo")
 
     # Assert
     assert code == 0
-    assert not (preparada / "emotions" / "emotions_by_tema.csv").exists()
+    assert _figuras_por_variavel(prepared) == ["emotions_by_sexo.png"]
 
 
 # ------------------------------------------------------------ falha do R
@@ -416,12 +440,38 @@ def test_main_writes_the_variants_block_in_the_json(
 # ---------------------------------------------------- D1: palavras acentuadas
 
 
-def _preparada_minima(tmp_path: Path, frase: str) -> Path:
-    """Pasta preparada mínima: 4 documentos com a frase repetida."""
+def _figuras_por_variavel(preparada: Path) -> list[str]:
+    """Nomes das figuras por variável na pasta das emoções."""
+    return sorted(p.name for p in (preparada / "emotions").glob(
+        "emotions_by_*.png"))
+
+
+def _preparada_minima(
+    tmp_path: Path, frase: str, variaveis: dict[str, list[str]] | None = None,
+    n_documentos: int = 4,
+) -> Path:
+    """Pasta preparada mínima: documentos com a frase repetida.
+
+    Args:
+        tmp_path: pasta do teste.
+        frase: texto repetido em cada documento.
+        variaveis: valor de cada variável por documento, ou None para um
+            corpus sem ``metadata.csv``.
+        n_documentos: quantos documentos o corpus tem.
+
+    Returns:
+        A pasta preparada.
+    """
     corpus = tmp_path / "corpus"
     corpus.mkdir()
-    for i in range(1, 5):
+    for i in range(1, n_documentos + 1):
         (corpus / f"A{i}.txt").write_text(frase * 6, encoding="utf-8")
+    if variaveis:
+        linhas = [",".join(["file", *variaveis])]
+        linhas += [",".join([f"A{i}.txt", *valores]) for i, valores
+                   in enumerate(zip(*variaveis.values()), start=1)]
+        (corpus / "metadata.csv").write_text("\n".join(linhas) + "\n",
+                                             encoding="utf-8")
     prepared = tmp_path / "saida"
     prepared.mkdir()
     (prepared / "prepared.json").write_text(
@@ -462,3 +512,236 @@ def test_main_counts_the_nrc_words_with_accents(
     assert code == 0
     assert (frame["alegria"] > 0).all()
     assert (frame["confiança"] > 0).all()
+
+
+# ----------------------------------------------- F4-09: pasta preparada errada
+
+
+def test_main_with_missing_prepared_folder_returns_2_and_creates_nothing(
+    tmp_path: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 A pasta inexistente dá ERRO, sem traceback e sem criar pasta."""
+    # Act
+    code = rodar(run_emotions, "--prepared", str(tmp_path / "nada"))
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "run_prepare.py" in erro
+    assert not (tmp_path / "nada").exists()
+
+
+# --------------------------- F4-01 e F4-03: variável com nome de chave da etapa
+
+
+def test_main_with_a_variable_named_texto_counts_the_document_text(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-12 A contagem é do texto do documento, não da variável ``texto``."""
+    # Arrange
+    _r_falso(monkeypatch)
+    prepared = _preparada_minima(
+        tmp_path, "náusea forte. ", {"texto": ["n1", "n2", "n1", "n2"]})
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    frame = _por_doc(prepared)
+    assert code == 0
+    assert (frame["n_tokens"] == 12).all()
+    assert (frame["nojo"] == 6).all()
+    assert list(frame["texto"]) == ["n1", "n2", "n1", "n2"]
+    assert _figuras_por_variavel(prepared) == ["emotions_by_texto.png"]
+
+
+@pytest.mark.parametrize(
+    "nome", ["doc_id", *SENTIMENTOS_PT, "n_tokens", "n_casados"])
+def test_main_with_a_variable_named_like_a_column_returns_2_before_writing(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], nome: str,
+) -> None:
+    """RNF-08 A colisão para com ERRO, sem gravar e sem citar valor."""
+    # Arrange
+    _r_falso(monkeypatch)
+    prepared = _preparada_minima(
+        tmp_path, "frase. ", {nome: ["valor1", "valor2", "valor1", "valor2"]})
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    captura = capsys.readouterr()
+    assert code == 2
+    assert captura.err.startswith("ERRO: ")
+    assert f"'{nome}'" in captura.err
+    assert "valor1" not in captura.err + captura.out
+    assert not (prepared / "emotions").exists()
+
+
+def test_main_variable_name_becomes_a_safe_file_name(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Só barra e dois-pontos viram sublinhado, e o nome repetido ganha sufixo."""
+    # Arrange
+    _r_falso(monkeypatch)
+    valores = ["a", "b", "a", "b"]
+    prepared = _preparada_minima(
+        tmp_path, "frase. ", {"sexo/idade": valores, "sexo_idade": valores,
+                              "Sexo:idade": valores, "faixa etária": valores,
+                              "a\\b": valores,
+                              unicodedata.normalize("NFD", "região"): valores})
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    assert code == 0
+    assert _figuras_por_variavel(prepared) == sorted([
+        "emotions_by_a_b.png", "emotions_by_faixa etária.png",
+        "emotions_by_região.png", "emotions_by_sexo_idade.png",
+        "emotions_by_sexo_idade_2.png", "emotions_by_Sexo_idade_3.png"])
+
+
+# ----------------------- R1 (revisão B8-1d): figura que esta rodada não gravou
+
+
+def test_main_removes_the_files_of_a_variable_that_left_the_study(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 Sai a sobra da rodada anterior, com aviso, e só esse nome."""
+    # Arrange: duas variáveis, e depois só a primeira no metadata.csv
+    _r_falso(monkeypatch)
+    prepared = _preparada_minima(
+        tmp_path, "frase. ", {"região": ["n", "s", "n", "s"],
+                              "função": ["a", "b", "a", "b"]})
+    assert rodar(run_emotions, "--prepared", str(prepared)) == 0
+    pasta = prepared / "emotions"
+    (pasta / "emotions_by_regi_o.png").write_bytes(b"x")
+    (pasta / "notas_emotions_by_x.csv").write_text("x", encoding="utf-8")
+    corpus = Path(json.loads((prepared / "prepared.json").read_text(
+        encoding="utf-8"))["corpus_dir"])
+    (corpus / "metadata.csv").write_text(
+        "file,região\n" + "".join(
+            f"A{i}.txt,{v}\n" for i, v in enumerate("nssn", start=1)),
+        encoding="utf-8")
+    capsys.readouterr()
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    avisos = [linha.removeprefix(">>> AVISO: ")
+              for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO") and "emotions_by_" in linha]
+    manifesto_ = json.loads((pasta / "manifesto_emotions.json").read_text(
+        encoding="utf-8"))
+    assert code == 0
+    assert _figuras_por_variavel(prepared) == ["emotions_by_região.png"]
+    assert sorted(p.name for p in pasta.glob("emotions_by_*.csv")) == [
+        "emotions_by_região.csv"]
+    assert (pasta / "notas_emotions_by_x.csv").exists()
+    assert len(avisos) == 1 and avisos[0].endswith("apagados: 3.")
+    assert avisos[0] in manifesto_["avisos"]
+
+
+def test_main_that_fails_keeps_the_files_of_the_previous_run(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _r_falso(monkeypatch)
+    prepared = _preparada_minima(
+        tmp_path, "frase. ", {"sexo": ["f", "m", "f", "m"]})
+    rodar(run_emotions, "--prepared", str(prepared))
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared),
+                 "--variables", "inexistente")
+
+    # Assert
+    assert code == 2
+    assert _figuras_por_variavel(prepared) == ["emotions_by_sexo.png"]
+
+
+# --------------------------------------------- F4-04: legenda com muitos valores
+
+
+@pytest.mark.parametrize(("n", "fora"), [(10, False), (12, True)])
+def test_main_puts_the_legend_outside_the_axes_with_more_than_10_values(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    n: int, fora: bool,
+) -> None:
+    # Arrange: guarda as figuras que a etapa fecharia
+    _r_falso(monkeypatch)
+    prepared = _preparada_minima(tmp_path, "frase. ", n_documentos=n)
+    fechar = run_emotions.plt.close
+    figuras = []
+    monkeypatch.setattr(run_emotions.plt, "close",
+                        lambda: figuras.append(run_emotions.plt.gcf()))
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    eixo = figuras[-1].axes[0]
+    legenda = eixo.get_legend().get_window_extent()
+    assert code == 0
+    assert len(eixo.get_legend().get_texts()) == n
+    assert bool(legenda.x0 >= eixo.get_window_extent().x1) == fora
+    for figura in set(figuras):
+        fechar(figura)
+
+
+def test_main_with_40_values_keeps_the_plot_width_and_the_whole_title(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A figura cresce com a legenda, sem espremer o gráfico."""
+    # Arrange
+    _r_falso(monkeypatch)
+    prepared = _preparada_minima(tmp_path, "frase. ", n_documentos=40)
+    fechar = run_emotions.plt.close
+    figuras = []
+    monkeypatch.setattr(run_emotions.plt, "close",
+                        lambda: figuras.append(run_emotions.plt.gcf()))
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    figura = figuras[-1]
+    area = figura.axes[0].get_window_extent()
+    caminho = prepared / "emotions" / "emotions_by_source.png"
+    gravada = run_emotions.plt.imread(caminho).shape[1]
+    assert code == 0
+    assert area.width > 0.7 * figura.bbox.width
+    assert area.height > 0.6 * figura.bbox.height
+    assert gravada > figura.get_size_inches()[0] * 130
+    for aberta in set(figuras):
+        fechar(aberta)
+
+
+def test_main_keeps_the_new_figure_over_an_old_name_in_another_case(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-12 No disco que não separa caixa, o nome antigo é o arquivo novo."""
+    # Arrange
+    _r_falso(monkeypatch)
+    prepared = _preparada_minima(
+        tmp_path, "frase. ", {"Região": ["n", "s", "n", "s"]})
+    pasta = prepared / "emotions"
+    pasta.mkdir()
+    for extensao in ("csv", "png"):
+        (pasta / f"emotions_by_REGIÃO.{extensao}").write_bytes(b"velha")
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    assert code == 0
+    for extensao in ("csv", "png"):
+        nova = pasta / f"emotions_by_Região.{extensao}"
+        assert nova.exists() and nova.read_bytes() != b"velha"
+    assert len(list(pasta.glob("emotions_by_*"))) == 2

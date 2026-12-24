@@ -8,7 +8,9 @@ palavras características, segmentos típicos), AFC, especificidades, AFC por
 variável, similitude (com as formas de maior intermediação, a sensibilidade das
 comunidades e as redes de uma palavra do --palavra), LDA, emoções, nuvem,
 n-gramas, YAKE e KWIC, com as figuras embutidas (base64). Seções sem arquivos
-são omitidas.
+são omitidas. A etapa que não é da preparação atual fica de fora, com uma frase
+no lugar (labiialex_pipeline/situacao_etapas.py), e as etapas que falharam na
+rodada do run_all.py saem no alto.
 
 Uso: python report.py --prepared OUT_DIR
 """
@@ -18,7 +20,6 @@ from __future__ import annotations
 import argparse
 import base64
 import html
-import json
 import re
 import sys
 from pathlib import Path
@@ -26,7 +27,16 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline import manifesto, situacao_etapas  # noqa: E402
+from labiialex_pipeline.arquivos_de_variavel import (  # noqa: E402
+    NOME_UCE_META,
+    PREFIXO_AFC_DA_VARIAVEL,
+    PREFIXO_ESPECIFICIDADES,
+    achar_variavel,
+    ler_nomes_da_afc,
+    ler_colunas,
+    ler_variaveis,
+)
 from labiialex_pipeline.auditoria_preparo import (  # noqa: E402
     CHAVE_ATIVOS,
     CHAVE_EXPRESSOES,
@@ -55,10 +65,16 @@ from labiialex_pipeline.preflight import (  # noqa: E402
     describe_record,
     record_is_clean,
 )
-from labiialex_pipeline.errors import ConfigError  # noqa: E402
+from labiialex_pipeline.errors import (  # noqa: E402
+    EXIT_PIPELINE_ERROR,
+    ConfigError,
+    PastaPreparadaError,
+    PipelineError,
+)
 from labiialex_pipeline.kwic import (  # noqa: E402
     KWIC_FILE_PREFIX, MODO_REGEX, forma_regex, kwic_variant,
 )
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.similitude import (  # noqa: E402
     COMMUNITY_ALGORITHM,
     EDGE_BETWEENNESS_ALGORITHM,
@@ -72,6 +88,17 @@ from labiialex_pipeline.similitude_palavra import PREFIXO_ARQUIVO  # noqa: E402
 from labiialex_pipeline.similitude_sensibilidade import (  # noqa: E402
     ARQUIVO_FORMAS,
     ARQUIVO_JSON,
+)
+from labiialex_pipeline.situacao_etapas import (  # noqa: E402
+    ATUAL,
+    FORA_DO_RELATORIO,
+    VARIANTE_DO_YAKE,
+    SituacaoEtapa,
+)
+from run_all import (  # noqa: E402
+    MANIFESTO_DO_PASSO,
+    PREFIXO_KWIC,
+    manifesto_da_etapa,
 )
 
 CSS = """
@@ -93,8 +120,14 @@ code{background:#f4f4f4;padding:1px 4px;border-radius:3px}
 EMPTY_TABLE_MSG = "Tabela sem linhas."
 #: Aviso no lugar do KWIC de um termo que não aparece no corpus.
 EMPTY_KWIC_MSG = "Nenhuma ocorrência do termo no corpus."
+#: Erro do JSON de resultado que não dá para ler.
+UNREADABLE_JSON_MSG = (
+    "{arquivo} não é um objeto JSON legível. Rode de novo o {script} e depois o "
+    "report.py.")
 #: Valor ausente (ARI indefinido entre partições triviais) nas tabelas.
 UNDEFINED_VALUE = "indefinido"
+#: Contagem de comunidades da rede sem ligação.
+NO_COMMUNITIES = "Sem comunidades"
 #: Formas instáveis listadas na sensibilidade e vizinhos na rede da palavra.
 MAX_UNSTABLE_FORMS = 10
 MAX_WORD_NEIGHBORS = 20
@@ -120,9 +153,75 @@ BETWEENNESS_DECIMALS = 4
 CLASS_LABELS_NOTE = ("Sugestão automática pelas formas de sinal + de maior "
                      "qui-quadrado de cada classe, sem marcadores nem números. "
                      "Revise antes de dar nome à classe.")
-#: Teto de linhas da tabela de palavras características, contado depois de pôr
-#: as de sinal + antes das de sinal -.
-CHARACTERISTIC_TERMS_MAXROWS = 60
+#: Frase no lugar da etapa que não é da preparação atual (F5-01), no relatório
+#: e no console.
+OUTSIDE_MSG = "Fora deste relatório: {descricao}"
+OUTSIDE_CONSOLE_MSG = ">>> AVISO: {titulo} fica fora do relatório: {descricao}"
+#: Linha da pasta sem um manifesto da preparação que dê para ler.
+SEM_CONFERENCIA_MSG = (
+    "Esta pasta não tem um manifesto da preparação legível. A preparação é de "
+    "versão antiga do programa, foi interrompida ou está com o arquivo "
+    "estragado. O relatório não conferiu se as etapas são todas da mesma "
+    "preparação. Para conferir, rode o estudo de novo.")
+#: Arquivos de rodada anterior que sobraram na pasta de uma etapa atual.
+LEFTOVER_MSG = "{n} arquivos de antes da preparação atual ficaram de fora ({pasta}/)."
+LEFTOVER_ONE_MSG = "1 arquivo de antes da preparação atual ficou de fora ({pasta}/)."
+#: Lista das etapas que falharam, no alto do relatório.
+FAILED_STEPS_MSG = (
+    "Etapas que não terminaram nesta rodada: {etapas}. O motivo de cada uma está "
+    "na pasta logs/.")
+#: Etapas depois da que foi interrompida, embaixo da lista das que falharam.
+NOT_RUN_STEPS_MSG = (
+    "A rodada do run_all.py parou antes do fim, e estas etapas não rodaram: "
+    "{etapas}.")
+PASSO_DO_RELATORIO = "relatorio"
+#: Fim do nome das especificidades calculadas pelo R, que não vão ao relatório.
+SUFIXO_DO_R = "_r"
+#: Linha da variável dos grupos na seção do Labbé.
+LABBE_VARIABLE_MSG = "Grupos da variável '{variavel}'."
+#: Frase no lugar da figura do Labbé que é de outra rodada da etapa.
+LABBE_SKIPPED_MSG = (
+    "Fora deste relatório: a última rodada do run_labbe.py foi pulada, e a figura "
+    "que está na pasta é de outra rodada. Rode de novo o run_labbe.py com uma "
+    "variável de dois ou mais grupos.")
+#: Sem o --by, o run_labbe.py usa "grupo" ou a primeira variável.
+PREFIXO_DE_CONTAGEM = "n_"
+VARIAVEL_DE_GRUPO_PADRAO = "grupo"
+#: Título de cada seção de etapa.
+TITULO_CHD = "2. Classificação Hierárquica Descendente (Reinert)"
+TITULO_AFC = "3. Análise Fatorial de Correspondência e especificidades"
+TITULO_SIMI = "4. Análise de similitude"
+TITULO_LDA = "5. Modelagem de tópicos (LDA)"
+TITULO_LABBE = "6. Distância intertextual de Labbé (entre grupos)"
+TITULO_EMOCOES = "7. Emoções (NRC)"
+TITULO_EXTRAS = "8. Análises complementares"
+TITULO_DA_ETAPA = {
+    "chd": TITULO_CHD, "afc_spec": TITULO_AFC, "simi": TITULO_SIMI,
+    "lda": TITULO_LDA, "labbe": TITULO_LABBE, "emotions": TITULO_EMOCOES,
+}
+#: Título de cada variante do run_extras.py que o relatório mostra.
+TITULO_DO_EXTRA = {
+    "wordcloud": "Nuvem de palavras",
+    "heatmap": "Heatmap das formas por classe",
+    "ngrams_n2": "Bigramas",
+    "ngrams_n3": "Trigramas",
+    VARIANTE_DO_YAKE: "YAKE (termos-chave)",
+}
+#: Teto de linhas de cada classe ou modalidade. Nas palavras características,
+#: as de sinal + vêm antes das de sinal -. Todo grupo aparece no relatório.
+TERMOS_POR_CLASSE = 15
+SEGMENTOS_POR_CLASSE = 10
+FORMAS_POR_MODALIDADE = 10
+#: Colunas de grupo dos CSV e o nome do grupo na nota do corte.
+COLUNA_DA_CLASSE = "classe"
+COLUNA_DA_MODALIDADE = "part"
+NOME_DO_GRUPO = {COLUNA_DA_CLASSE: "classe", COLUNA_DA_MODALIDADE: "modalidade"}
+#: Teto de linhas das tabelas sem grupo.
+NGRAMAS_MAXROWS = 15
+TABELA_MAXROWS = 20
+#: Nota embaixo da tabela cortada.
+CUT_NOTE = ("Mostrando as {n} primeiras{escopo}, de {total}. Tabela completa "
+            "em <code>{arquivo}</code>.")
 #: Sinal da forma sobre-representada na classe no characteristic_terms.csv.
 POSITIVE_SIGN = "+"
 #: Nome de cada motivo de ficar fora da matriz na tabela da auditoria (RN-11).
@@ -157,16 +256,106 @@ KWIC_REGEX_LABEL = "{consulta} (expressão regular)"
 KWIC_REGEX_LABEL_SEM_MANIFESTO = "{stem} (expressão regular {hash})"
 
 
-def _read_json(path: Path):
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+def _read_json(path: Path) -> dict | None:
+    """Lê um JSON de resultado, que precisa ser um objeto.
+
+    Args:
+        path: arquivo na raiz da saída ou na pasta de uma etapa.
+
+    Returns:
+        O objeto, ou None sem o arquivo.
+
+    Raises:
+        PastaPreparadaError: o arquivo existe e não é um objeto JSON legível.
+            A mensagem diz o arquivo e o script que o grava.
+    """
+    if not path.exists():
+        return None
+    dados = manifesto.ler_json(path)
+    if dados is None:
+        raise PastaPreparadaError(UNREADABLE_JSON_MSG.format(
+            arquivo=path, script=_script_que_grava(path)))
+    return dados
 
 
-def _table(path: Path, sep: str = ";", maxrows: int | None = None,
-           query=None, empty_msg: str = EMPTY_TABLE_MSG) -> str:
+def _script_que_grava(path: Path) -> str:
+    """Script que grava um JSON do estudo, pela pasta em que ele está."""
+    if path.name == RECORD_NAME:
+        return "run_all.py"
+    etapa = manifesto.ETAPA_PREPARACAO
+    if not (path.parent / manifesto.NOME_PREPARED).exists():
+        etapas = {pasta: nome for nome, pasta in manifesto.PASTA_DA_ETAPA.items()}
+        etapa = etapas.get(path.parent.name, etapa)
+    return situacao_etapas.SCRIPT_DA_ETAPA[etapa]
+
+
+def _texto(valor: object) -> str:
+    """Escapa um texto do estudo (variável, forma, opção, aviso) para o HTML."""
+    return html.escape(str(valor), quote=False)
+
+
+def _ler_csv(path: Path, numericas: tuple[str, ...] = ()) -> pd.DataFrame:
+    """Lê um CSV do pipeline como texto, sem trocar "nan" e "null" por vazio.
+
+    Args:
+        path: CSV separado por ponto e vírgula, em UTF-8.
+        numericas: colunas convertidas em número. A célula que não é número
+            vira NaN.
+
+    Returns:
+        A tabela, com texto em todas as colunas fora de ``numericas``.
+
+    Raises:
+        pd.errors.EmptyDataError: arquivo sem cabeçalho.
+    """
+    df = pd.read_csv(path, sep=";", dtype=str, keep_default_na=False,
+                     encoding="utf-8")
+    for coluna in numericas:
+        if coluna in df.columns:
+            df[coluna] = pd.to_numeric(df[coluna], errors="coerce")
+    return df
+
+
+def _nota_do_corte(path: Path, n: int, total: int, grupo: str | None) -> str:
+    """Diz quantas linhas a tabela mostra e onde está a tabela completa.
+
+    Args:
+        path: CSV de origem, na pasta da etapa.
+        n: teto de linhas, por grupo quando há grupo.
+        total: linhas do CSV.
+        grupo: coluna do grupo, ou None.
+
+    Returns:
+        O parágrafo da nota.
+    """
+    if grupo is None:
+        escopo, linhas = " linhas", _inteiro(total)
+    else:
+        escopo = f" de cada {NOME_DO_GRUPO[grupo]}"
+        linhas = f"{_inteiro(total)} linhas"
+    nota = CUT_NOTE.format(n=n, escopo=escopo, total=linhas,
+                           arquivo=_texto(f"{path.parent.name}/{path.name}"))
+    return f"<p class='muted'>{nota}</p>"
+
+
+def _table(path: Path, maxrows: int | None = None, query=None,
+           empty_msg: str = EMPTY_TABLE_MSG, grupo: str | None = None) -> str:
+    """Tabela de um CSV do pipeline, com a nota do corte quando ela é cortada.
+
+    Args:
+        path: CSV de origem.
+        maxrows: teto de linhas, por grupo quando ``grupo`` é uma coluna.
+        query: função que reordena ou renomeia a tabela antes do corte.
+        empty_msg: frase no lugar da tabela sem linhas.
+        grupo: coluna do grupo, ou None para o corte da tabela inteira.
+
+    Returns:
+        O HTML, ou texto vazio sem o arquivo.
+    """
     if not path.exists():
         return ""
     try:
-        df = pd.read_csv(path, sep=sep, encoding="utf-8")
+        df = _ler_csv(path)
     except pd.errors.EmptyDataError:
         # CSV gravado sem cabeçalho a partir de uma lista vazia de linhas.
         df = pd.DataFrame()
@@ -174,16 +363,21 @@ def _table(path: Path, sep: str = ";", maxrows: int | None = None,
         return f"<p class='muted'>{empty_msg}</p>"
     if query is not None:
         df = query(df)
+    total = len(df)
+    if grupo not in df.columns:
+        grupo = None
     if maxrows:
-        df = df.head(maxrows)
-    return df.to_html(index=False, border=0)
+        df = (df.head(maxrows) if grupo is None
+              else df.groupby(grupo, sort=False).head(maxrows))
+    note = _nota_do_corte(path, maxrows, total, grupo) if len(df) < total else ""
+    return df.to_html(index=False, border=0) + note
 
 
 def _img(path: Path, alt: str = "") -> str:
     if not path.exists():
         return ""
     data = base64.b64encode(path.read_bytes()).decode("ascii")
-    return f'<img src="data:image/png;base64,{data}" alt="{alt}">'
+    return f'<img src="data:image/png;base64,{data}" alt="{html.escape(alt)}">'
 
 
 def _decimal(value: float) -> str:
@@ -254,7 +448,7 @@ def _simi_sensitivity(simi: Path) -> str:
     parts.append(table.to_html(index=False, border=0))
     forms_path = simi / ARQUIVO_FORMAS
     if forms_path.exists():
-        forms = pd.read_csv(forms_path, sep=";")
+        forms = _ler_csv(forms_path, ("fracao_mesma_comunidade",))
         unstable = forms[forms["fracao_mesma_comunidade"] < 1].sort_values(
             "fracao_mesma_comunidade", kind="stable").head(MAX_UNSTABLE_FORMS)
         if unstable.empty:
@@ -310,7 +504,7 @@ def _simi_betweenness(simi: Path) -> str:
     path = simi / ARQUIVO_CENTRALIDADES
     if not path.exists():
         return ""
-    table = pd.read_csv(path, sep=";", encoding="utf-8", dtype={"forma": str})
+    table = _ler_csv(path, ("intermediacao",))
     top = table[table["intermediacao"] > 0].sort_values(
         "intermediacao", ascending=False, kind="stable").head(MAX_BETWEENNESS_FORMS)
     if top.empty:
@@ -334,8 +528,7 @@ def _word_form_outside(info: dict, scmp: dict, simi: Path) -> bool:
         Verdadeiro quando a forma não está no simi_nodes.csv nem entre as
         formas que o limiar da rede padrão tirou.
     """
-    nodes = pd.read_csv(simi / "simi_nodes.csv", sep=";")
-    present = set(nodes["forma"].astype(str))
+    present = set(_ler_csv(simi / "simi_nodes.csv")["forma"])
     present |= set(scmp.get("seuil_removed_forms") or [])
     return str(info.get("forma")) not in present
 
@@ -355,7 +548,9 @@ def _word_option_mismatch(info: dict, scmp: dict) -> list[str]:
             if info.get(key, default) != scmp.get(key, default)]
 
 
-def _simi_word_networks(simi: Path, scmp: dict) -> str:
+def _simi_word_networks(
+    simi: Path, scmp: dict, sobras: frozenset[Path] = frozenset(),
+) -> str:
     """Redes de uma palavra pedidas pelo --palavra (simi_palavra_*.json).
 
     Cada subseção mostra as opções da rede da palavra por extenso, e avisa
@@ -366,17 +561,18 @@ def _simi_word_networks(simi: Path, scmp: dict) -> str:
     Args:
         simi: pasta simi/ da saída.
         scmp: conteúdo do simi_comparison.json da rede padrão.
+        sobras: arquivos de antes da preparação atual, que ficam de fora.
 
     Returns:
         Uma subseção por palavra, em ordem de nome de arquivo, ou texto vazio.
     """
     parts = []
-    for path in sorted(simi.glob(f"{PREFIXO_ARQUIVO}*.json")):
+    for path in sorted(set(simi.glob(f"{PREFIXO_ARQUIVO}*.json")) - sobras):
         info = _read_json(path) or {}
         form = html.escape(str(info.get("forma", "?")), quote=False)
         parts.append(f"<h3>Rede da palavra '{form}'</h3>")
         parts.append(f"<p class='muted'>Opções da rede da palavra: "
-                     f"{_word_options(info)}.</p>")
+                     f"{_texto(_word_options(info))}.</p>")
         mismatch = _word_option_mismatch(info, scmp)
         if mismatch:
             warning = WORD_OTHER_RUN_WARNING.format(fields=", ".join(mismatch))
@@ -390,7 +586,8 @@ def _simi_word_networks(simi: Path, scmp: dict) -> str:
             continue
         parts.append(f"<p class='muted'>{info.get('n_vizinhos', 0)} vizinhos, "
                      f"força {_decimal(info.get('forca', 0.0))}.</p>")
-        parts.append(_img(path.with_suffix(".png"), f"rede da palavra {form}"))
+        parts.append(_img(path.with_suffix(".png"),
+                          f"rede da palavra {info.get('forma', '?')}"))
         neighbors = pd.DataFrame(info.get("vizinhos", []))
         if not neighbors.empty:
             neighbors = neighbors.head(MAX_WORD_NEIGHBORS)
@@ -494,9 +691,7 @@ def _class_labels(path: Path) -> str:
     """
     if not path.exists():
         return ""
-    # Texto puro: rótulo vazio fica vazio, e forma como "na" não vira NaN.
-    frame = pd.read_csv(path, sep=";", dtype=str, keep_default_na=False,
-                        encoding="utf-8")
+    frame = _ler_csv(path)
     table = (frame.to_html(index=False, border=0) if not frame.empty
              else f"<p class='muted'>{EMPTY_TABLE_MSG}</p>")
     return ("<h3>Rótulos sugeridos das classes</h3>"
@@ -555,27 +750,291 @@ def _audit_table(audit: dict) -> str:
             f"{body}</table>")
 
 
+def _situacao_do_extra(
+    situacoes: list[SituacaoEtapa], variante: str,
+) -> SituacaoEtapa | None:
+    """Situação de uma variante do extras que o relatório mostra.
+
+    O YAKE grava o mesmo CSV para qualquer n, e o manifesto leva o n no nome.
+    Vale o manifesto mais recente, que é o do CSV que está na pasta.
+
+    Args:
+        situacoes: lista de ``situacao_etapas.situar_etapas``.
+        variante: chave de ``TITULO_DO_EXTRA``.
+
+    Returns:
+        A situação, ou None quando a variante não tem arquivo na pasta.
+    """
+    if variante != VARIANTE_DO_YAKE:
+        return situacao_etapas.procurar(situacoes, "extras", variante)
+    candidatas = [s for s in situacoes if s.etapa == "extras"
+                  and str(s.variante).split("_")[0] == VARIANTE_DO_YAKE]
+
+    def instante(situacao: SituacaoEtapa) -> float:
+        data = situacao_etapas.data_do_manifesto({"data": situacao.data})
+        return data.timestamp() if data else float("-inf")
+
+    return max(candidatas, key=instante, default=None)
+
+
+def etapas_fora(out_dir: Path) -> list[tuple[str, SituacaoEtapa]]:
+    """Etapas que o relatório deixa de fora por não serem da preparação atual.
+
+    Args:
+        out_dir: pasta de saída do estudo.
+
+    Returns:
+        O título da seção, em texto puro, e a situação de cada etapa, na ordem
+        do relatório. As etapas que o relatório nunca mostra não entram.
+    """
+    situacoes = situacao_etapas.situar_etapas(out_dir)
+    achadas = [(titulo, situacao_etapas.procurar(situacoes, etapa))
+               for etapa, titulo in TITULO_DA_ETAPA.items()]
+    achadas += [(titulo, _situacao_do_extra(situacoes, variante))
+                for variante, titulo in TITULO_DO_EXTRA.items()]
+    achadas += [
+        ("KWIC " + html.unescape(_kwic_title(
+            f"{KWIC_FILE_PREFIX}{s.variante}", Path(out_dir) / "kwic")), s)
+        for s in situacoes if s.etapa == "kwic"]
+    return [(titulo, s) for titulo, s in achadas
+            if s is not None and s.situacao in FORA_DO_RELATORIO]
+
+
+def _paragrafo_fora(situacao: SituacaoEtapa) -> str:
+    """Parágrafo no lugar da etapa que não é da preparação atual."""
+    frase = OUTSIDE_MSG.format(descricao=situacao_etapas.descrever(situacao))
+    return f"<p class='warn'>{_texto(frase)}</p>"
+
+
+def _sobras(out_dir: Path, pasta: Path) -> frozenset[Path]:
+    """Arquivos de outra preparação na pasta de uma etapa atual.
+
+    Args:
+        out_dir: pasta de saída do estudo.
+        pasta: pasta da etapa.
+
+    Returns:
+        Os caminhos, ou vazio quando a pasta não existe.
+    """
+    if not pasta.is_dir():
+        return frozenset()
+    return frozenset(
+        caminho for caminho in pasta.iterdir()
+        if caminho.is_file() and not caminho.name.startswith(".")
+        and situacao_etapas.e_de_preparacao_anterior(caminho, out_dir))
+
+
+def _especificidades_por_variavel(
+    out_dir: Path, sobras: frozenset[Path],
+) -> list[tuple[str, Path]]:
+    """Especificidades de cada variável, com o nome dela e não o do arquivo.
+
+    Args:
+        out_dir: pasta de saída do estudo.
+        sobras: arquivos que ficam de fora.
+
+    Returns:
+        A variável e o CSV, em ordem de nome de arquivo, sem as saídas do R.
+        Sem ``uce_meta.csv``, vale o nome que está no arquivo.
+    """
+    nomes = ler_nomes_da_afc(out_dir)
+    variaveis = ler_colunas(out_dir)
+    if variaveis is None:
+        variaveis = list(nomes)
+    achadas = []
+    for caminho in sorted(out_dir.glob(f"afc_spec/{PREFIXO_ESPECIFICIDADES}*.csv")):
+        nome = caminho.stem.removeprefix(PREFIXO_ESPECIFICIDADES)
+        variavel = achar_variavel(nome, variaveis, nomes)
+        if nome.endswith(SUFIXO_DO_R) and (
+                variavel is None
+                or achar_variavel(nome.removesuffix(SUFIXO_DO_R), variaveis, nomes)):
+            continue   # saída do R de outra variável
+        if caminho not in sobras:
+            achadas.append((variavel or nome, caminho))
+    return achadas
+
+
+def _nota_das_sobras(pasta: Path, sobras: frozenset[Path]) -> str:
+    """Conta os arquivos de rodada anterior deixados de fora, ou texto vazio."""
+    if not sobras:
+        return ""
+    modelo = LEFTOVER_ONE_MSG if len(sobras) == 1 else LEFTOVER_MSG
+    return (f"<p class='warn'>Aviso: "
+            f"{modelo.format(n=len(sobras), pasta=pasta.name)}</p>")
+
+
+def _avisos_do_manifesto(caminho: Path, vistos: set[str]) -> str:
+    """Avisos do campo ``avisos`` do manifesto de uma etapa.
+
+    Args:
+        caminho: manifesto da etapa.
+        vistos: avisos que a seção já mostrou. Recebe os novos.
+
+    Returns:
+        Um parágrafo por aviso novo, ou texto vazio.
+    """
+    avisos = (manifesto.ler_json(caminho) or {}).get("avisos")
+    parts = []
+    for aviso in avisos if isinstance(avisos, list) else []:
+        if str(aviso) not in vistos:
+            vistos.add(str(aviso))
+            parts.append(f"<p class='warn'>Aviso: {_texto(aviso)}</p>")
+    return "".join(parts)
+
+
+def _conferir_labbe(out_dir: Path) -> tuple[str | None, bool]:
+    """Diz de que variável é a figura da distância de Labbé que está na pasta.
+
+    A etapa que é pulada (variável inexistente ou com um grupo só) termina bem
+    e, em versão anterior, deixa a figura da rodada de antes. Por isso a
+    variável do manifesto só vale quando os grupos do ``labbe_distance.csv``
+    estão entre os valores dela no ``uce_meta.csv``.
+
+    Args:
+        out_dir: pasta de saída do estudo.
+
+    Returns:
+        O nome da variável, ou None quando não dá para saber, e True quando a
+        figura não é da última rodada da etapa.
+    """
+    distancia, meta = out_dir / "labbe/labbe_distance.csv", out_dir / NOME_UCE_META
+    variaveis = ler_variaveis(out_dir)
+    if variaveis is None or not distancia.exists():
+        return None, False
+    grupos = set(_ler_csv(distancia).columns[1:])
+    valores = _ler_csv(meta)
+    candidatas = [v for v in variaveis if grupos <= set(valores[v])]
+    # sem o --by, o run_labbe.py deixa as que começam com n_ por último
+    ordem = sorted(variaveis, key=lambda v: v.startswith(PREFIXO_DE_CONTAGEM))
+    registrado = manifesto.ler_json(
+        out_dir / manifesto.caminho_relativo_manifesto("labbe"))
+    parametros = (registrado or {}).get("parametros")
+    if not isinstance(parametros, dict):   # sem manifesto, só os grupos dizem
+        ordem = [v for v in ordem if v in candidatas]
+        parametros = {}
+    padrao = (VARIAVEL_DE_GRUPO_PADRAO if VARIAVEL_DE_GRUPO_PADRAO in ordem
+              else next(iter(ordem), None))
+    usada = parametros.get("by") or padrao
+    if usada in candidatas:
+        return str(usada), False
+    return None, registrado is not None
+
+
+def _etapas_da_rodada(
+    out_dir: Path, situacoes: list[SituacaoEtapa],
+) -> tuple[list[str], list[str]]:
+    """Passos que faltam na rodada do run_all, pelo ``manifesto.json``.
+
+    A rodada de antes da preparação atual não conta, nem o passo que depois foi
+    rodado de novo com sucesso. A rodada que chegou ao fim tem o relatório na
+    lista ou, enquanto ele é gerado, todos os outros passos.
+
+    Args:
+        out_dir: pasta de saída do estudo.
+        situacoes: lista de ``situacao_etapas.situar_etapas``.
+
+    Returns:
+        Os nomes dos passos que falharam e os dos que não chegaram a rodar,
+        cada lista na ordem da rodada.
+    """
+    rodada = manifesto.ler_json(out_dir / manifesto.NOME_MANIFESTO_RODADA)
+    data = situacao_etapas.data_do_manifesto(rodada)
+    preparacao = situacao_etapas.data_da_preparacao(out_dir)
+    etapas = (rodada or {}).get("etapas")
+    if not isinstance(etapas, list) or (data and preparacao and data < preparacao):
+        return [], []
+    passos = {str(passo.get("etapa")): bool(passo.get("ok"))
+              for passo in etapas if isinstance(passo, dict)}
+
+    def falta(nome: str) -> bool:
+        """Diz se o passo não tem resultado atual na pasta."""
+        try:
+            destino = manifesto_da_etapa(nome)
+        except ConfigError:
+            destino = None
+        achada = situacao_etapas.procurar(situacoes, *destino) if destino else None
+        return achada is None or achada.situacao != ATUAL
+
+    falharam = [nome for nome, ok in passos.items()
+                if not ok and nome != PASSO_DO_RELATORIO and falta(nome)]
+    if not passos or PASSO_DO_RELATORIO in passos:
+        return falharam, []
+    previstos = [*MANIFESTO_DO_PASSO, *_passos_do_kwic(rodada or {})]
+    return falharam, [nome for nome in previstos
+                      if nome not in passos and falta(nome)]
+
+
+def _passos_do_kwic(rodada: dict) -> list[str]:
+    """Passos do KWIC pedidos na rodada, pelo parâmetro do ``manifesto.json``."""
+    parametros = rodada.get("parametros")
+    termos = parametros.get("kwic") if isinstance(parametros, dict) else None
+    if not isinstance(termos, str):
+        return []
+    return [f"{PREFIXO_KWIC}{termo.strip()}" for termo in termos.split(",")
+            if termo.strip()]
+
+
 def build_report(out_dir: Path) -> Path:
+    """Grava o ``report.html`` da pasta de saída de um estudo.
+
+    A etapa que não é da preparação atual fica de fora, com uma frase no lugar
+    (ver ``labiialex_pipeline/situacao_etapas.py``).
+
+    Args:
+        out_dir: pasta de saída do estudo.
+
+    Returns:
+        O caminho do ``report.html``.
+    """
     out_dir = Path(out_dir)
+    situacoes = situacao_etapas.situar_etapas(out_dir)
     parts: list[str] = ["<html><head><meta charset='utf-8'>",
                         f"<style>{CSS}</style></head><body>"]
+
+    def fora(etapa: str) -> bool:
+        """Diz se a etapa fica de fora e, se fica, escreve o título e a frase."""
+        situacao = situacao_etapas.procurar(situacoes, etapa)
+        if situacao is None or situacao.situacao not in FORA_DO_RELATORIO:
+            return False
+        parts.append(f"<h2>{TITULO_DA_ETAPA[etapa]}</h2>")
+        parts.append(_paragrafo_fora(situacao))
+        return True
+
+    def avisos(etapa: str, variante: str | None = None,
+               vistos: set[str] | None = None) -> str:
+        """Avisos do manifesto da etapa que ainda não estão na seção."""
+        relativo = manifesto.caminho_relativo_manifesto(etapa, variante)
+        return _avisos_do_manifesto(
+            out_dir / relativo, set() if vistos is None else vistos)
+
     info = _read_json(out_dir / "prepared.json") or {}
     diag = _read_json(out_dir / "prepared_diagnostics.json") or {}
 
     parts.append("<h1>Relatório de análise textual</h1>")
-    parts.append(f"<p class='muted'>Corpus: {info.get('n_uci','?')} documentos, "
-                 f"{diag.get('n_uce','?')} UCE, {info.get('n_active_forms','?')} formas ativas. "
-                 f"Língua: {info.get('lang','?')}.</p>")
+    corpus_line = (
+        f"Corpus: {info.get('n_uci', '?')} documentos, {diag.get('n_uce', '?')} "
+        f"UCE, {info.get('n_active_forms', '?')} formas ativas. Língua: "
+        f"{info.get('lang', '?')}.")
+    parts.append(f"<p class='muted'>{_texto(corpus_line)}</p>")
     check = _read_json(out_dir / RECORD_NAME)
     if check:
         css = "muted" if record_is_clean(check) else "warn"
         parts.append(f"<p class='{css}'>"
                      f"{html.escape(describe_record(check), quote=False)}</p>")
     # o manifesto da preparação aponta o dicionário usado (RNF-06)
-    prepared_manifest = _read_json(out_dir / manifesto.NOME_MANIFESTO_PREPARACAO)
+    prepared_manifest = manifesto.ler_json(
+        out_dir / manifesto.NOME_MANIFESTO_PREPARACAO)
     if prepared_manifest:
         sentence = manifesto.descrever_manifesto(prepared_manifest)
         parts.append(f"<p class='muted'>{html.escape(sentence, quote=False)}</p>")
+    if situacao_etapas.data_da_preparacao(out_dir) is None:
+        parts.append(f"<p class='warn'>{SEM_CONFERENCIA_MSG}</p>")
+    failed, not_run = _etapas_da_rodada(out_dir, situacoes)
+    for names, message in ((failed, FAILED_STEPS_MSG), (not_run, NOT_RUN_STEPS_MSG)):
+        if names:
+            line = message.format(etapas=", ".join(names))
+            parts.append(f"<p class='warn'>{_texto(line)}</p>")
+    parts.append(avisos(manifesto.ETAPA_PREPARACAO))
 
     # --- diagnóstico ---
     if diag:
@@ -585,22 +1044,25 @@ def build_report(out_dir: Path) -> Path:
                 "uces_retidas_pct", "mediana_formas_retidas_por_uce")
                 if k in diag}
         parts.append("<table>" + "".join(
-            f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows.items()) + "</table>")
+            f"<tr><th>{k}</th><td>{_texto(v)}</td></tr>"
+            for k, v in rows.items()) + "</table>")
         audit = _read_json(out_dir / NOME_ARQUIVO_AUDITORIA)
         if audit:
             parts.append(_audit_table(audit))
 
     # --- CHD ---
     chd = out_dir / "chd"
-    cmp = _read_json(chd / "comparison.json")
+    cmp = None if fora("chd") else _read_json(chd / "comparison.json")
     if cmp:
-        parts.append("<h2>2. Classificação Hierárquica Descendente (Reinert)</h2>")
+        parts.append(f"<h2>{TITULO_CHD}</h2>")
+        sobras = _sobras(out_dir, chd)
+        parts.append(_nota_das_sobras(chd, sobras))
         py = cmp.get("python", {})
         if cmp.get("selecao"):
             line = _selection_line(cmp["selecao"], py.get("n_classes", "?"))
-            parts.append(f"<p>{line}</p>")
-        parts.append(f"<p>{py.get('n_classes','?')} classes, tamanhos "
-                     f"{py.get('class_sizes',{})}.</p>")
+            parts.append(f"<p>{_texto(line)}</p>")
+        parts.append(f"<p>{py.get('n_classes', '?')} classes, tamanhos "
+                     f"{_texto(py.get('class_sizes', {}))}.</p>")
         if cmp.get("r_reference"):
             parts.append(f"<p class='muted'>Concordância Python x R (Rand ajustado): "
                          f"{cmp['r_reference'].get('adjusted_rand_index_vs_python','?')}.</p>")
@@ -613,74 +1075,98 @@ def build_report(out_dir: Path) -> Path:
                          f"(within {s.get('within_class_coassoc','?')}, "
                          f"between {s.get('between_class_coassoc','?')}).{runs}</p>")
         for w in cmp.get("warnings", []):
-            parts.append(f"<p class='warn'>Aviso: {w}</p>")
-        if (chd / "dendrogram.png").exists():
+            parts.append(f"<p class='warn'>Aviso: {_texto(w)}</p>")
+        parts.append(avisos("chd", vistos={str(w) for w in cmp.get("warnings", [])}))
+        dendrogram = chd / "dendrogram.png"
+        if dendrogram.exists() and dendrogram not in sobras:
             parts.append("<h3>Dendrograma da CHD</h3>")
-            parts.append(_img(chd / "dendrogram.png", "árvore de divisões"))
-        parts.append(_class_labels(chd / "rotulos_classes.csv"))
+            parts.append(_img(dendrogram, "árvore de divisões"))
+        labels = chd / "rotulos_classes.csv"
+        if labels not in sobras:
+            parts.append(_class_labels(labels))
         parts.append("<h3>Palavras características</h3>")
         parts.append(_table(chd / "characteristic_terms.csv",
-                            maxrows=CHARACTERISTIC_TERMS_MAXROWS,
-                            query=_positive_terms_first))
+                            maxrows=TERMOS_POR_CLASSE,
+                            query=_positive_terms_first, grupo=COLUNA_DA_CLASSE))
         parts.append("<h3>Segmentos típicos</h3>")
-        parts.append(_table(chd / "typical_segments.csv", maxrows=40))
+        parts.append(_table(chd / "typical_segments.csv",
+                            maxrows=SEGMENTOS_POR_CLASSE, grupo=COLUNA_DA_CLASSE))
 
     # --- AFC + especificidades ---
     afc = out_dir / "afc_spec"
-    specs = [s for s in sorted(afc.glob("specificities_*.csv"))
-             if not s.name.endswith("_r.csv")]
-    afc_cmp = _read_json(afc / "afc_spec_comparison.json") or {}
+    sobras = _sobras(out_dir, afc)
+    specs = _especificidades_por_variavel(out_dir, sobras)
+    nomes_na_afc = ler_nomes_da_afc(out_dir)
+    colunas = ler_colunas(out_dir)
+    afc_fora = fora("afc_spec")
+    afc_cmp = ({} if afc_fora
+               else _read_json(afc / "afc_spec_comparison.json") or {})
     afc_skip = afc_cmp.get("afc", {}).get("motivo")
     var_afcs = {var: c for var, c in afc_cmp.get("afc_por_variavel", {}).items()
-                if not c.get("pulada")}
-    if (afc / "afc_inertia.csv").exists() or specs or var_afcs:
-        parts.append("<h2>3. Análise Fatorial de Correspondência e especificidades</h2>")
+                if not c.get("pulada")
+                and (colunas is None or var in colunas)}
+    has_afc = (afc / "afc_inertia.csv").exists() or specs or var_afcs
+    if not afc_fora and has_afc:
+        parts.append(f"<h2>{TITULO_AFC}</h2>")
+        parts.append(_nota_das_sobras(afc, sobras))
+        parts.append(avisos("afc_spec"))
         if afc_skip:
-            parts.append(f"<p class='warn'>AFC não calculada: {afc_skip}.</p>")
-        parts.append(_table(afc / "afc_inertia.csv"))
-        parts.append(_img(afc / "afc_plane.png", "plano fatorial"))
-        if (afc / "afc_coords_classes.csv").exists():
+            parts.append(
+                f"<p class='warn'>AFC não calculada: {_texto(afc_skip)}.</p>")
+        else:   # com a AFC pulada, o plano que está na pasta é de outra rodada
+            parts.append(_table(afc / "afc_inertia.csv"))
+            parts.append(_img(afc / "afc_plane.png", "plano fatorial"))
+        if (afc / "afc_coords_classes.csv").exists() and not afc_skip:
             parts.append("<h3>Classes no plano (coordenadas, COR=qualidade, CTR=contribuição)</h3>")
             parts.append(_table(
-                afc / "afc_coords_classes.csv", maxrows=20,
+                afc / "afc_coords_classes.csv", maxrows=TABELA_MAXROWS,
                 query=lambda df: df.rename(columns={df.columns[0]: "classe"})))
         # antes das análises por variável, longe da AFC das classes
         parts.append(_missing_values_lines(afc_cmp.get("uces_sem_valor")))
-        for spec in specs:
-            parts.append(f"<h3>Especificidades: {spec.stem.replace('specificities_','')}</h3>")
-            parts.append(_table(spec, maxrows=40))
+        for var, spec in specs:
+            parts.append(f"<h3>Especificidades: {_texto(var)}</h3>")
+            parts.append(_table(spec, maxrows=FORMAS_POR_MODALIDADE,
+                                grupo=COLUNA_DA_MODALIDADE))
         for var, c in var_afcs.items():
-            prefix = f"afc_var_{var}"
-            parts.append(f"<h3>AFC por variável: {var}</h3>")
+            prefix = f"{PREFIXO_AFC_DA_VARIAVEL}{nomes_na_afc.get(var, var)}"
+            parts.append(f"<h3>AFC por variável: {_texto(var)}</h3>")
             if c.get("aviso"):
-                parts.append(f"<p class='warn'>Aviso: {c['aviso']}.</p>")
+                parts.append(f"<p class='warn'>Aviso: {_texto(c['aviso'])}.</p>")
             parts.append(_table(afc / f"{prefix}_inertia.csv"))
             parts.append(_img(afc / f"{prefix}_plane.png", f"plano fatorial de {var}"))
             parts.append(_table(
-                afc / f"{prefix}_coords_modalidades.csv", maxrows=20,
+                afc / f"{prefix}_coords_modalidades.csv", maxrows=TABELA_MAXROWS,
                 query=lambda df: df.rename(columns={df.columns[0]: "modalidade"})))
 
     # --- similitude ---
     simi = out_dir / "simi"
-    if (simi / "simi_nodes.csv").exists():
-        parts.append("<h2>4. Análise de similitude</h2>")
+    if not fora("simi") and (simi / "simi_nodes.csv").exists():
+        parts.append(f"<h2>{TITULO_SIMI}</h2>")
+        sobras = _sobras(out_dir, simi)
+        parts.append(_nota_das_sobras(simi, sobras))
+        parts.append(avisos("simi"))
         scmp = _read_json(simi / "simi_comparison.json") or {}
+        index = _texto(scmp.get("index", "?"))
         warning = scmp.get("community_warning")   # igraph ausente
         if warning:
-            parts.append(f"<p class='warn'>Aviso: {warning}.</p>")
-            parts.append(f"<p class='muted'>Índice '{scmp.get('index','?')}'.</p>")
+            parts.append(f"<p class='warn'>Aviso: {_texto(warning)}.</p>")
+            parts.append(f"<p class='muted'>Índice '{index}'.</p>")
         else:
-            parts.append(f"<p class='muted'>{scmp.get('n_communities','?')} "
-                         f"comunidades; índice '{scmp.get('index','?')}'.</p>")
+            total = scmp.get("n_communities", "?")
+            contagem = NO_COMMUNITIES if total == 0 else f"{total} comunidades"
+            parts.append(f"<p class='muted'>{contagem}; índice '{index}'.</p>")
         index_warning = scmp.get("index_warning")   # só binomial e binomial_z
         if index_warning:
-            parts.append(f"<p class='warn'>Aviso do índice: {index_warning}.</p>")
+            parts.append(
+                f"<p class='warn'>Aviso do índice: {_texto(index_warning)}.</p>")
         options = _simi_options(scmp)   # só fora do padrão
         if options:
-            parts.append(f"<p class='muted'>Opções da similitude: {options}.</p>")
+            parts.append(
+                f"<p class='muted'>Opções da similitude: {_texto(options)}.</p>")
         if scmp.get("seuil_warning"):
             parts.append(
-                f"<p class='warn'>Aviso do limiar: {scmp['seuil_warning']}.</p>")
+                f"<p class='warn'>Aviso do limiar: "
+                f"{_texto(scmp['seuil_warning'])}.</p>")
         # sem arestas ("nenhum") e sem igraph ("ausente") não há modularidade
         if scmp.get("community_algorithm") == COMMUNITY_ALGORITHM:
             restarts = scmp["community_restarts"]
@@ -695,21 +1181,23 @@ def build_report(out_dir: Path) -> Path:
                 f"{_decimal(scmp['community_modularity'])}.</p>")
         parts.append(_img(simi / "simi_graph.png", "rede de similitude"))
         nodes = simi / "simi_nodes.csv"
-        if nodes.exists() and not warning:
-            df = pd.read_csv(nodes, sep=";")
+        # a rede sem ligação não tem comunidade a listar
+        if not warning and scmp.get("n_communities") != 0:
+            df = _ler_csv(nodes, ("comunidade",))
             comm = df.groupby("comunidade")["forma"].apply(
                 lambda s: ", ".join(s.head(10))).reset_index()
             comm.columns = ["comunidade", "formas (top)"]
             parts.append(comm.to_html(index=False, border=0))
         parts.append(_simi_betweenness(simi))     # só com o arquivo
         parts.append(_simi_sensitivity(simi))     # só com comunidades
-        parts.append(_simi_word_networks(simi, scmp))   # só com --palavra
+        parts.append(_simi_word_networks(simi, scmp, sobras))   # --palavra
 
     # --- LDA ---
     lda = out_dir / "lda"
-    if (lda / "lda_topics_py.csv").exists():
-        parts.append("<h2>5. Modelagem de tópicos (LDA)</h2>")
-        df = pd.read_csv(lda / "lda_topics_py.csv", sep=";")
+    if not fora("lda") and (lda / "lda_topics_py.csv").exists():
+        parts.append(f"<h2>{TITULO_LDA}</h2>")
+        parts.append(avisos("lda"))
+        df = _ler_csv(lda / "lda_topics_py.csv", ("topico",))
         topics = df.groupby("topico")["forma"].apply(
             lambda s: ", ".join(s.head(10))).reset_index()
         topics.columns = ["tópico", "formas (top)"]
@@ -724,40 +1212,51 @@ def build_report(out_dir: Path) -> Path:
 
     # --- distância de Labbé ---
     labbe = out_dir / "labbe"
-    if (labbe / "labbe_heatmap.png").exists():
-        parts.append("<h2>6. Distância intertextual de Labbé (entre grupos)</h2>")
-        parts.append(_img(labbe / "labbe_heatmap.png", "distância de Labbé"))
-        if (labbe / "labbe_clusters.png").exists():
-            parts.append(_img(labbe / "labbe_clusters.png", "agrupamento dos grupos"))
+    heatmap = labbe / "labbe_heatmap.png"
+    if not fora("labbe") and heatmap.exists():
+        parts.append(f"<h2>{TITULO_LABBE}</h2>")
+        sobras = _sobras(out_dir, labbe)
+        parts.append(_nota_das_sobras(labbe, sobras))
+        parts.append(avisos("labbe"))
+        variavel, de_outra_rodada = _conferir_labbe(out_dir)
+        if de_outra_rodada or heatmap in sobras:
+            parts.append(f"<p class='warn'>{LABBE_SKIPPED_MSG}</p>")
+        else:
+            if variavel is not None:
+                variable_line = LABBE_VARIABLE_MSG.format(variavel=variavel)
+                parts.append(f"<p class='muted'>{_texto(variable_line)}</p>")
+            parts.append(_img(heatmap, "distância de Labbé"))
+            clusters = labbe / "labbe_clusters.png"
+            if clusters not in sobras:
+                parts.append(_img(clusters, "agrupamento dos grupos"))
 
     # --- emoções ---
     emo = out_dir / "emotions"
-    if emo.exists():
-        parts.append("<h2>7. Emoções (NRC)</h2>")
+    if not fora("emotions"):
+        sobras = _sobras(out_dir, emo)
+        secao = [_nota_das_sobras(emo, sobras), avisos("emotions")]
         emo_info = _read_json(emo / "emotions.json")
         if emo_info:
-            parts.append(f"<p class='muted'>{_emotions_line(emo_info)}</p>")
-        overall = emo / "emotions_overall.png"
-        if overall.exists():
-            parts.append(_img(overall, "emoções médias no corpus"))
-        # por variável, exceto n_participantes (só 2 níveis: 4 vs 6)
-        imgs = [im for im in sorted(emo.glob("emotions_by_*.png"))
-                if im.stem != "emotions_by_n_participantes"]
-        for im in imgs:
-            parts.append(_img(im, "emoções"))
+            secao.append(f"<p class='muted'>{_emotions_line(emo_info)}</p>")
+        secao.append(_img(emo / "emotions_overall.png", "emoções médias no corpus"))
+        for im in sorted(set(emo.glob("emotions_by_*.png")) - sobras):
+            secao.append(_img(im, "emoções"))
+        parts += _com_titulo(TITULO_EMOCOES, secao)
 
     # --- extras ---
     extras = out_dir / "extras"
-    if extras.exists():
-        parts.append("<h2>8. Análises complementares</h2>")
-        parts.append(_img(extras / "wordcloud.png", "nuvem de palavras"))
-        parts.append(_img(extras / "heatmap_forms_classes.png", "heatmap"))
-        if (extras / "bigramas.csv").exists():
-            parts.append("<h3>Bigramas</h3>")
-            parts.append(_table(extras / "bigramas.csv", maxrows=15))
-        if (extras / "yake_keyphrases.csv").exists():
-            parts.append("<h3>YAKE (termos-chave)</h3>")
-            parts.append(_table(extras / "yake_keyphrases.csv", maxrows=20))
+    secao = []
+    vistos: set[str] = set()
+    for variante, titulo in TITULO_DO_EXTRA.items():
+        situacao = _situacao_do_extra(situacoes, variante)
+        if situacao is not None and situacao.situacao in FORA_DO_RELATORIO:
+            secao.append(f"<h3>{titulo}</h3>")
+            secao.append(_paragrafo_fora(situacao))
+            continue
+        if situacao is not None:
+            secao.append(avisos("extras", situacao.variante, vistos))
+        secao.append(_conteudo_do_extra(extras, variante))
+    parts += _com_titulo(TITULO_EXTRAS, secao)
 
     # --- KWIC ---
     kwic = out_dir / "kwic"
@@ -765,9 +1264,17 @@ def build_report(out_dir: Path) -> Path:
         kfiles = sorted(kwic.glob("kwic_*.csv"))
         if kfiles:
             parts.append("<h2>9. Concordâncias (KWIC)</h2>")
+            vistos = set()
             for kf in kfiles:
                 parts.append(f"<h3>{_kwic_title(kf.stem, kwic)}</h3>")
-                parts.append(_table(kf, maxrows=20, empty_msg=EMPTY_KWIC_MSG))
+                variante = kf.stem.removeprefix(KWIC_FILE_PREFIX)
+                situacao = situacao_etapas.procurar(situacoes, "kwic", variante)
+                if situacao is not None and situacao.situacao in FORA_DO_RELATORIO:
+                    parts.append(_paragrafo_fora(situacao))
+                    continue
+                parts.append(avisos("kwic", variante, vistos))
+                parts.append(_table(kf, maxrows=TABELA_MAXROWS,
+                                    empty_msg=EMPTY_KWIC_MSG))
 
     parts.append("<p class='muted'>Gerado pelo pipeline análise-qualitativa-saúde. "
                  "Resultados de análise textual automatizada. Interpretar com o "
@@ -776,6 +1283,36 @@ def build_report(out_dir: Path) -> Path:
     report = out_dir / "report.html"
     report.write_text("\n".join(p for p in parts if p), encoding="utf-8")
     return report
+
+
+def _com_titulo(titulo: str, secao: list[str]) -> list[str]:
+    """Põe o título na seção, ou devolve vazio quando ela não tem conteúdo."""
+    return [f"<h2>{titulo}</h2>", *secao] if any(secao) else []
+
+
+def _conteudo_do_extra(extras: Path, variante: str) -> str:
+    """Imagem ou tabela de uma variante do extras, ou vazio sem o arquivo.
+
+    Args:
+        extras: pasta ``extras`` da saída.
+        variante: chave de ``TITULO_DO_EXTRA``.
+
+    Returns:
+        O HTML, com o título nas tabelas.
+    """
+    if variante == "wordcloud":
+        return _img(extras / "wordcloud.png", "nuvem de palavras")
+    if variante == "heatmap":
+        return _img(extras / "heatmap_forms_classes.png", "heatmap")
+    nome, maxrows = {
+        "ngrams_n2": ("bigramas.csv", NGRAMAS_MAXROWS),
+        "ngrams_n3": ("trigramas.csv", NGRAMAS_MAXROWS),
+        VARIANTE_DO_YAKE: ("yake_keyphrases.csv", TABELA_MAXROWS),
+    }[variante]
+    if not (extras / nome).exists():
+        return ""
+    return (f"<h3>{TITULO_DO_EXTRA[variante]}</h3>\n"
+            + _table(extras / nome, maxrows=maxrows))
 
 
 def _kwic_title(stem: str, pasta: Path | None = None) -> str:
@@ -801,8 +1338,8 @@ def _kwic_title(stem: str, pasta: Path | None = None) -> str:
         return _kwic_regex_title(query, regex.group(1), pasta)
     for mode, label in KWIC_MODE_LABELS.items():
         if query.endswith(f"_{mode}"):
-            return f"{query.removesuffix(f'_{mode}')}{label}"
-    return query
+            return f"{_texto(query.removesuffix(f'_{mode}'))}{label}"
+    return _texto(query)
 
 
 def _kwic_regex_title(variante: str, digest: str, pasta: Path | None) -> str:
@@ -843,10 +1380,25 @@ def _variante_regex(consulta: str) -> str | None:
 
 
 def main() -> int:
+    """Gera o relatório da pasta e avisa cada etapa que fica de fora.
+
+    Returns:
+        0, ou 2 com "ERRO: ..." quando a pasta não é de saída do pipeline ou o
+        ``report.html`` não pode ser gravado.
+    """
     parser = argparse.ArgumentParser(description="Relatório HTML consolidado")
     parser.add_argument("--prepared", required=True)
     args = parser.parse_args()
-    path = build_report(Path(args.prepared))
+    prepared = Path(args.prepared)
+    try:
+        ler_pasta_preparada(prepared)
+        path = build_report(prepared)
+    except (PipelineError, OSError) as erro:
+        print(f"ERRO: {erro}", file=sys.stderr)
+        return EXIT_PIPELINE_ERROR
+    for titulo, situacao in etapas_fora(prepared):
+        print(OUTSIDE_CONSOLE_MSG.format(
+            titulo=titulo, descricao=situacao_etapas.descrever(situacao)))
     print(f"Relatório gerado: {path}")
     return 0
 

@@ -524,10 +524,11 @@ def test_check_config_looks_for_cycles_only_in_synonyms_file() -> None:
         "variante;canonico\nmedicamento;remédio\n",
         "medicamento,remédio\r\nremédio,medicamento\r\n",
         "",
+        "# nota, v2\n\nmedicamento;remédio\n",
     ],
     ids=["virgula", "canonico-acentuado", "from-to", "bom-com-cabecalho", "tab",
          "linhas-incompletas", "nfd", "bom-sem-cabecalho", "ponto-e-virgula",
-         "crlf-com-ciclo", "vazio"],
+         "crlf-com-ciclo", "vazio", "comentario"],
 )
 def test_parse_synonyms_matches_preprocess(tmp_path: Path, content: str) -> None:
     # Arrange
@@ -593,6 +594,22 @@ def test_check_corpus_system_files_will_be_ignored(tmp_path: Path) -> None:
     assert len(warned) == 1
     assert "2 arquivo(s) do sistema" in warned[0]
     assert "serão ignorados" in warned[0]
+
+
+def test_check_corpus_old_excel_file_fails(tmp_path: Path) -> None:
+    """RNF-08 A preparação para no .xls, então o diagnóstico dá FALHA."""
+    # Arrange
+    for name in ("a.txt", "r.XLS", "b.doc"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+
+    # Act
+    checks = doctor.check_corpus(doctor._collect_corpus(tmp_path))
+
+    # Assert
+    (failed,) = [c.message for c in checks if c.level is Level.FAIL]
+    assert "1 arquivo(s) .xls" in failed and ".xlsx" in failed
+    (warned,) = [c.message for c in checks if c.level is Level.WARN]
+    assert "1 arquivo(s) em formato não aceito" in warned
 
 
 def test_check_corpus_without_accepted_files_fails(tmp_path: Path) -> None:
@@ -1142,5 +1159,188 @@ def test_check_study_config_looks_for_cycles_only_in_the_synonyms_option(
     as_synonyms = doctor.check_study_config({"synonyms": path})
 
     # Assert
-    assert [c.level for c in as_stopwords] == [Level.OK]
+    assert not any("ciclo" in c.message for c in as_stopwords)
     assert [c.level for c in as_synonyms] == [Level.OK, Level.WARN]
+
+
+# --------------------------------------- mapa, evidência e o que fazer (F5-12)
+
+
+@pytest.mark.parametrize(("pacote", "etapas"), [
+    ("networkx", ("similitude", "extras_wordcloud", "extras_ngrams",
+                  "extras_ngrams3", "extras_heatmap", "extras_yake")),
+    ("scipy", ALL_STEPS),
+])
+def test_check_requirements_names_every_step_that_stops(
+    pacote: str, etapas: tuple[str, ...],
+) -> None:
+    checks = doctor.check_requirements([(pacote, "1.0")], {pacote: None})
+    assert checks[0].steps == etapas
+
+
+@pytest.mark.parametrize(("pacote", "contagem", "prepara_sem"), [
+    ("pandas", {".txt": 3}, True),
+    ("pandas", {".txt": 3, ".csv": 1}, False),
+    ("pandas", {".zip": 1}, False),
+    ("pandas", None, False),
+    ("python-docx", {".txt": 3, ".xlsx": 1}, True),
+    ("python-docx", {".docx": 1}, False),
+])
+def test_check_requirements_preparation_depends_on_the_corpus_format(
+    pacote: str, contagem: dict[str, int] | None, prepara_sem: bool,
+) -> None:
+    """Num corpus só de .txt, a preparação roda sem o pandas e o python-docx."""
+    checks = doctor.check_requirements([(pacote, "1.0")], {pacote: None}, contagem)
+    assert checks[0].level is Level.FAIL
+    assert ("preparacao" not in checks[0].steps) is prepara_sem
+
+
+def test_doctor_cites_no_line_number_of_code() -> None:
+    """A linha citada vence na edição seguinte. O nome da função, não."""
+    fonte = Path(doctor.__file__).read_text(encoding="utf-8")
+    assert re.findall(r"\w+\.(?:py|R):\d+", fonte) == []
+
+
+@pytest.mark.parametrize(("checks", "o_que_fazer"), [
+    (doctor.check_python((3, 9, 0), "python3", True), "Instale o Python 3.12"),
+    (doctor.check_requirements([("yake", "0.4")], {"yake": None}),
+     "./.venv/bin/pip install -r requirements.txt"),
+    (doctor.check_readers({".xlsx": 1}, {}), "./.venv/bin/pip install openpyxl"),
+    (doctor.check_corpus(CorpusFacts(Path("x"), True, True, {".txt": 1}, old_excel=1)),
+     "Salve como .xlsx"),
+    (doctor.check_r(RFacts(None, None, None)), "Instale o R 4.4"),
+    (doctor.check_r(RFacts(RSCRIPT, R_OK_VERSION, {})),
+     "install.packages(\"syuzhet\")"),
+    (doctor.check_config({"a.txt": b"\xff"}), "Salve em UTF-8"),
+    (doctor.check_config({"a.txt": b"{\\rtf1"}), "texto puro"),
+    (doctor.check_study_config({"stopwords": Path("nao_existe.txt")}),
+     "Confira o caminho"),
+    (doctor.check_corpus(CorpusFacts(Path("x"), False, False)), "Confira o caminho"),
+    (doctor.check_corpus(CorpusFacts(Path("x"), True, False)), "Informe a pasta"),
+    (doctor.check_corpus(CorpusFacts(Path("x"), True, True)), ".docx"),
+    (doctor.check_output(OutputFacts(Path("x"), True, False, 0, False, None)),
+     "Escolha outra pasta"),
+    (doctor.check_output(OutputFacts(Path("x"), False, False, 0, True, False)),
+     "Escolha uma pasta fora do repositório"),
+])
+def test_every_failure_says_what_to_do(
+    checks: list[Check], o_que_fazer: str,
+) -> None:
+    falhas = [c.message for c in checks if c.level is Level.FAIL]
+    assert falhas
+    assert all(o_que_fazer in mensagem for mensagem in falhas)
+
+
+def test_every_missing_dictionary_failure_points_to_the_setup_guide() -> None:
+    falhas = [d for d in doctor.DICT_RESOURCES if d.level_if_missing is Level.FAIL]
+    assert falhas
+    assert all("SETUP_DICIONARIOS.md" in d.consequence for d in falhas)
+
+
+# ------------------------------------------ metadata fora do padrão (F5-06)
+
+
+@pytest.mark.parametrize(("nome", "vale"), [
+    ("metadata.csv", True), ("Metadata.csv", True), ("metadata.xlsx", False),
+    ("metadata (1).csv", False),
+])
+def test_check_corpus_says_yes_only_for_metadata_csv(
+    tmp_path: Path, nome: str, vale: bool,
+) -> None:
+    # Arrange
+    (tmp_path / "a.txt").write_text("x", encoding="utf-8")
+    (tmp_path / nome).write_bytes(b"")
+
+    # Act
+    checks = doctor.check_corpus(doctor._collect_corpus(tmp_path))
+
+    # Assert
+    assert f"metadata: {'sim' if vale else 'não'}." in checks[0].message
+    avisos = [c.message for c in checks if c.level is Level.WARN]
+    assert len(avisos) == (0 if vale else 1)
+    assert all("metadata.csv" in aviso for aviso in avisos)
+
+
+# --------------------------------------------- saída e corpus juntos (F5-03)
+
+
+def test_comparar_saida_com_corpus_compares_the_real_folders(tmp_path: Path) -> None:
+    # Arrange
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (tmp_path / "atalho").symlink_to(corpus)
+
+    # Act and assert
+    comparar = doctor.comparar_saida_com_corpus
+    assert comparar(corpus, corpus) == doctor.SAIDA_E_O_CORPUS
+    assert comparar(corpus, corpus / "x" / "..") == doctor.SAIDA_E_O_CORPUS
+    assert comparar(corpus, tmp_path / "atalho") == doctor.SAIDA_E_O_CORPUS
+    assert comparar(corpus, corpus / "out" / "a") == doctor.SAIDA_NO_CORPUS
+    assert comparar(corpus, tmp_path / "atalho" / "out") == doctor.SAIDA_NO_CORPUS
+    assert comparar(corpus, tmp_path / "out") is None
+    assert comparar(corpus, tmp_path) is None
+    assert comparar(tmp_path / "nao_existe", tmp_path / "out") is None
+
+
+@pytest.mark.parametrize(("saida", "nivel"), [
+    ("corpus", Level.FAIL), ("corpus/out", Level.WARN), ("out", None),
+])
+def test_run_checks_reports_the_output_inside_the_corpus(
+    tmp_path: Path, saida: str, nivel: Level | None,
+) -> None:
+    # Arrange
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "a.txt").write_text("x", encoding="utf-8")
+
+    # Act
+    checks = doctor.check_output(doctor._collect_output(tmp_path / saida, corpus))
+
+    # Assert
+    achados = [c.level for c in checks if "pasta do corpus" in c.message]
+    assert achados == ([] if nivel is None else [nivel])
+
+
+# ------------------------------------------------- lista sem efeito
+
+
+@pytest.mark.parametrize(
+    ("option", "content", "level"),
+    [
+        ("synonyms", "variante,canonico\nmedicamento;remédio\n", Level.WARN),
+        ("synonyms", "variante;canonico\nzqa zqb;cólica\n", Level.WARN),
+        ("synonyms", 'variante,canonico\nmedicamento,"remédio;droga"\n', Level.FAIL),
+        ("stopwords", "remédio, medicamento\n", Level.WARN),
+        ("stopwords", "por exemplo\ncasa\n", Level.WARN),
+        ("synonyms", "variante;canonico\nb12;vitamina\n", Level.WARN),
+        ("expressions", "uma\n", Level.WARN),
+        ("synonyms", "# nota, v2\nmedicamento;remédio\n", None),
+        ("expressions", "dor abdominal\n", None),
+    ],
+    ids=["separador-trocado", "variante-com-espaco", "canonico-com-separador",
+         "stopword-com-virgula", "stopword-com-espaco", "variante-com-numero",
+         "sem-expressao", "comentario", "expressao"],
+)
+def test_check_study_config_reports_a_list_without_effect(
+    tmp_path: Path, option: str, content: str, level: Level | None,
+) -> None:
+    """RN-30 O diagnóstico concorda com o que a preparação avisa ou recusa."""
+    # Arrange
+    from labiialex_pipeline.errors import ConfigError
+    from labiialex_pipeline.preprocess import resumir_lista
+
+    path = tmp_path / "lista.csv"
+    path.write_text(content, encoding="utf-8")
+
+    # Act
+    found = [c for c in doctor.check_study_config({option: path})
+             if c.level is not Level.OK]
+
+    # Assert
+    assert {c.level for c in found} == ({level} if level else set())
+    assert not any("zqa" in c.message for c in found)
+    if level is Level.FAIL:
+        with pytest.raises(ConfigError):
+            resumir_lista(option, path)
+    else:
+        assert bool(resumir_lista(option, path).avisos) is (level is not None)

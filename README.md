@@ -457,10 +457,11 @@ Na preparação (`run_prepare.py`):
   `--keep-all-speakers` desliga o filtro. Um começo de linha "Nome: " só é
   rótulo quando tem uma palavra ("Mãe:"), tem número ("Participante 6:") ou
   casa com um falante da lista ("Pesquisadora Ana:"). A fala relatada ("Ela me
-  disse: come tudo.") fica no texto. O rótulo de várias palavras sem número e
-  fora da lista ("Dona Maria:") também não abre turno, então a linha fica no
-  turno anterior e sai junto com ele quando esse turno é de um falante a
-  descartar. Numere esses rótulos ("Dona Maria 1:") ou ponha-os na lista.
+  disse: come tudo.") fica no texto. Depois da fala de um falante a descartar, o
+  rótulo só de nomes com maiúscula ("Dona Maria:", "Mãe do João:") também abre
+  turno, e a fala fica. O rótulo com palavra comum em minúscula ("Mãe do
+  paciente:") não abre, e a linha sai junto com o turno anterior, com aviso.
+  Numere esses rótulos ("Mãe do paciente 1:").
 - Segmenta cada documento em UCEs como o IRaMuTeQ (ver "Segmentação em UCEs
   (Parte 1)").
 - Imprime um **diagnóstico** (nº de UCEs, % de formas ativas, hapax, % retido,
