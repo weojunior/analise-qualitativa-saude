@@ -27,6 +27,7 @@ from . import (
 )
 from .ambiente import Ambiente
 from .arquivos import gravar_json
+from .conferencia import montar_conflito
 from .erros import Conflito, NaoEncontrado
 from .estudos import RAIZ, Estudo
 from .planos import Plano
@@ -173,7 +174,7 @@ class Executor:
                 estudo, rodada, plano, self.ambiente,
                 [t.plano.comando["id"] for t in vivas], [t.id for t in vivas])
             if motivo:
-                raise Conflito(motivo)
+                raise montar_conflito(motivo)
             if any(t.plano.comando["id"] == comando
                    and t.plano.opcoes == plano.opcoes for t in vivas):
                 raise Conflito(MSG_REPETIDA)

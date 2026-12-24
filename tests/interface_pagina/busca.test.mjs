@@ -7,8 +7,8 @@ const { verOcorrencias } = await import(modulo("partes/ocorrencias.js"));
 const { mudar } = await import(modulo("estado.js"));
 const { h } = await import(modulo("dom.js"));
 
-const MUDOU = { status: 409, dados: { erro: "A pasta do estudo mudou de lugar. Prepare de novo." } };
-const SUMIU = { status: 400, dados: { erro: "Diretório de corpus inexistente: /pasta/corpus" } };
+const MUDOU = { status: 409, dados: { erro: "A pasta do estudo mudou de lugar. Prepare de novo.", motivo: "estudo_mudou" } };
+const SUMIU = { status: 404, dados: { erro: "A pasta do corpus não existe mais em /pasta/corpus.", motivo: "corpus_ausente" } };
 
 async function buscar(resposta) {
   globalThis.history = { replaceState() {} };

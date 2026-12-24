@@ -13,7 +13,7 @@ from labiialex_pipeline.manifesto import sha256_arquivo
 
 from . import listas
 from .arquivos import ler_json
-from .erros import ArquivoDanificado, NaoEncontrado
+from .erros import ArquivoDanificado, Conflito, EstudoMudou, NaoEncontrado
 from .preparo import (
     MANIFESTO_DO_PREPARO,
     PREPARADO,
@@ -81,6 +81,18 @@ def conferir_lugar(rodada: Rodada) -> str | None:
         if not citada.is_file() or (usado and sha256_arquivo(citada) != usado):
             return MSG_COPIA_PERDIDA.format(arquivo=citada.name)
     return None
+
+
+def montar_conflito(frase: str) -> Conflito:
+    """Monta o erro de um pedido impedido, com o código da causa conhecida.
+
+    Args:
+        frase: por que o pedido não pode ser atendido.
+
+    Returns:
+        ``EstudoMudou`` quando a pasta mudou de lugar, senão ``Conflito``.
+    """
+    return EstudoMudou(frase) if frase == MSG_MUDOU_DE_LUGAR else Conflito(frase)
 
 
 def _conferir_mesmo(um: Path, outro: Path) -> bool:

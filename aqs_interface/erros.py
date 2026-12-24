@@ -12,17 +12,20 @@ class ErroInterface(PipelineError):
 
     Attributes:
         status: código HTTP da resposta.
+        motivo: código da causa, para a tela saber o que oferecer, ou None.
     """
 
     status = 400
+    motivo: str | None = None
 
     def para_json(self) -> dict[str, Any]:
         """Monta o corpo da resposta de erro.
 
         Returns:
-            ``{"erro": mensagem}``, com os campos extras da subclasse.
+            ``erro`` (a mensagem) e ``motivo``, com os campos extras da
+            subclasse.
         """
-        return {"erro": str(self)}
+        return {"erro": str(self), "motivo": self.motivo}
 
 
 class RequisicaoInvalida(ErroInterface):
@@ -41,6 +44,12 @@ class NaoEncontrado(ErroInterface):
     status = 404
 
 
+class CorpusAusente(NaoEncontrado):
+    """A pasta do corpus não está no lugar."""
+
+    motivo = "corpus_ausente"
+
+
 class MetodoRecusado(ErroInterface):
     """Endereço que existe e não aceita este tipo de pedido."""
 
@@ -51,6 +60,12 @@ class Conflito(ErroInterface):
     """Pedido válido que o estado atual do estudo não permite."""
 
     status = 409
+
+
+class EstudoMudou(Conflito):
+    """A pasta do estudo mudou de lugar depois da preparação."""
+
+    motivo = "estudo_mudou"
 
 
 class ArquivoDanificado(ErroInterface):
@@ -96,4 +111,4 @@ class DadosInvalidos(ErroInterface):
 
     def para_json(self) -> dict[str, Any]:
         """Monta o corpo da resposta, com a lista de problemas."""
-        return {"erro": str(self), "problemas": self.problemas}
+        return {**super().para_json(), "problemas": self.problemas}

@@ -26,7 +26,7 @@ from .analises import (
     conferir_corpus,
 )
 from .conferencia import MSG_DOCUMENTO_MUDOU, conferir_danos, conferir_lugar
-from .corpus import listar_documentos
+from .corpus import MSG_CORPUS_SUMIU, listar_documentos
 from .estudos import RAIZ, Estudo
 from .registros import PASSO_PENDENTE
 from .rodadas import MSG_TERMINAL, Rodada, ler_motivo_congelada
@@ -301,9 +301,11 @@ def _impedir_analise(
         if (comando["id"] not in SEM_CONFERIR_LISTAS
                 and listas_da_rodada.conferir_mudanca(rodada)):
             return MSG_LISTAS_MUDARAM
-        if (_conferir_releitura(plano, catalogo.QUE_RELEEM_O_CORPUS)
-                and conferir_corpus(rodada)[0]):
-            return MSG_DOCUMENTO_MUDOU
+        if _conferir_releitura(plano, catalogo.QUE_RELEEM_O_CORPUS):
+            if not rodada.corpus.is_dir():
+                return MSG_CORPUS_SUMIU.format(pasta=rodada.corpus)
+            if conferir_corpus(rodada)[0]:
+                return MSG_DOCUMENTO_MUDOU
     for base in comando["depende_de"]:
         if base in na_frente or base == catalogo.PREPARACAO:
             continue

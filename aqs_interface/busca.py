@@ -21,8 +21,8 @@ from labiialex_pipeline.kwic import (
 from . import catalogo, listas, preparo, processos
 from .ambiente import Ambiente
 from .analises import conferir_corpus
-from .conferencia import MSG_DOCUMENTO_MUDOU, conferir_lugar
-from .corpus import montar_problema
+from .conferencia import MSG_DOCUMENTO_MUDOU, conferir_lugar, montar_conflito
+from .corpus import conferir_pasta, montar_problema
 from .erros import Conflito, DadosInvalidos, ErroInterface
 from .estudos import RAIZ
 from .resultados import separar_variaveis
@@ -95,6 +95,7 @@ class Buscador:
         Raises:
             Conflito: se a rodada não foi preparada, ou se é da interface e o
                 corpus mudou depois.
+            CorpusAusente: se a pasta do corpus não está no lugar.
             DadosInvalidos: se a consulta é inválida.
             ErroInterface: se a busca não terminou.
         """
@@ -183,8 +184,10 @@ def _conferir_preparacao(rodada: Rodada) -> list[str]:
     A rodada do terminal é só de leitura, e pedir que se prepare de novo não
     adiantaria nada.
     """
+    lido = preparo.ler_caminho(preparo.ler_preparado(rodada.saida), "corpus_dir")
+    conferir_pasta(Path(lido) if rodada.do_terminal and lido else rodada.corpus)
     if motivo := conferir_lugar(rodada):
-        raise Conflito(motivo)
+        raise montar_conflito(motivo)
     mudou, aviso = conferir_corpus(rodada)
     if mudou and not rodada.do_terminal:
         raise Conflito(MSG_DOCUMENTO_MUDOU)

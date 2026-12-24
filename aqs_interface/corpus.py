@@ -29,7 +29,7 @@ from labiialex_pipeline.readers import (
 
 from . import nuvem
 from .arquivos import copiar_para_seguranca, gravar_atomico
-from .erros import DadosInvalidos, NaoEncontrado
+from .erros import CorpusAusente, DadosInvalidos
 
 if TYPE_CHECKING:
     from .estudos import Estudo
@@ -44,6 +44,10 @@ PROIBIDOS_NA_CELULA = ("\n", "\r", "\0")
 #: A linha 1 do arquivo é o cabeçalho.
 PRIMEIRA_LINHA = 2
 
+MSG_CORPUS_SUMIU = (
+    "A pasta do corpus não existe mais em {pasta}. Devolva a pasta ao lugar ou abra "
+    "o estudo de novo."
+)
 MSG_METADATA_ILEGIVEL = (
     "O metadata.csv está danificado e não pode ser lido. Abra na planilha e salve "
     "de novo como CSV em UTF-8."
@@ -89,6 +93,19 @@ def listar_documentos(pasta: Path) -> list[Path]:
             if not is_metadata_file(p.name) and p.suffix.lower() in FORMATOS]
 
 
+def conferir_pasta(pasta: Path) -> None:
+    """Confere se a pasta do corpus está no lugar.
+
+    Args:
+        pasta: pasta do corpus.
+
+    Raises:
+        CorpusAusente: se ela não existe mais.
+    """
+    if not pasta.is_dir():
+        raise CorpusAusente(MSG_CORPUS_SUMIU.format(pasta=pasta))
+
+
 def descrever(pasta: Path) -> dict[str, Any]:
     """Descreve o corpus para a tela: documentos, variáveis e problemas.
 
@@ -99,13 +116,9 @@ def descrever(pasta: Path) -> dict[str, Any]:
         ``pasta``, ``documentos``, ``metadata`` e ``problemas``.
 
     Raises:
-        NaoEncontrado: se a pasta não existe.
+        CorpusAusente: se a pasta não existe.
     """
-    if not pasta.is_dir():
-        raise NaoEncontrado(
-            f"A pasta do corpus não existe mais em {pasta}. Devolva a pasta ao "
-            "lugar ou abra o estudo de novo."
-        )
+    conferir_pasta(pasta)
     documentos = listar_documentos(pasta)
     metadata, do_metadata = _descrever_metadata(pasta, documentos)
     return {

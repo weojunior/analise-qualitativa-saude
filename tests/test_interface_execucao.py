@@ -299,6 +299,18 @@ def test_prepare_keeps_before_and_applied_lists(
     assert rodada.ficha()["opcoes"]["run_all"] == {"min_freq": 2}
 
 
+def test_missing_corpus_folder_has_its_own_code(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """A busca diz que o corpus sumiu, e a análise que o relê não começa."""
+    estudo.corpus.rename(estudo.pasta / "outra")
+    with pytest.raises(NaoEncontrado) as erro:
+        busca.Buscador(executor.ambiente).buscar(rodada, "dor")
+    assert erro.value.para_json()["motivo"] == "corpus_ausente"
+    with pytest.raises(Conflito, match="não existe mais"):
+        executor.enfileirar(estudo, rodada, "kwic", {"query": "dor"})
+
+
 def test_task_record_has_no_line_of_the_corpus(
     executor: Executor, estudo: Estudo, rodada: Rodada,
 ) -> None:
@@ -366,8 +378,9 @@ def test_copied_study_asks_for_a_new_preparation(
     assert (antes.situacao, antes.motivo) == ("desatualizada", MSG_MUDOU_DE_LUGAR)
     with pytest.raises(Conflito, match="mudou de lugar"):
         executor.enfileirar(copia, outra, "kwic", {"query": "dor"})
-    with pytest.raises(Conflito, match="mudou de lugar"):
+    with pytest.raises(Conflito, match="mudou de lugar") as erro:
         buscador.buscar(outra, "dor")
+    assert erro.value.para_json()["motivo"] == "estudo_mudou"
     # a matriz está na própria pasta, então as classes continuam valendo
     assert executor.descrever_comando(copia, outra, "chd", {})["impedimento"] is None
 
