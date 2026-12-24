@@ -378,6 +378,26 @@ def test_aviso_sem_ocorrencia_does_not_say_that_the_text_lacks_the_query(
     assert ("busque só a palavra" in aviso) is fala_de_numero
 
 
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [("ajudou com o exame", ["ajudou com o exame"]),
+     ("ajudou_com_o_exame e ajudou com o exame", ["ajudou_com_o_exame"])],
+    ids=["frase", "palavra-escrita-assim-no-corpus"],
+)
+def test_concordance_reads_the_underscore_as_space_when_no_word_has_it(
+    texto: str, esperado: list[str],
+) -> None:
+    """RN-15 A palavra com sublinhado do corpus vem antes da frase."""
+    # Arrange
+    ucis = [Uci("ENT01", {}, texto)]
+
+    # Act
+    lines = concordance(ucis, _expressao(), "ajudou_com_o_exame", mode="exact")
+
+    # Assert
+    assert [line.keyword for line in lines] == esperado
+
+
 def test_aviso_sem_ocorrencia_says_what_breaks_the_phrase() -> None:
     """RN-15 Só a consulta de várias palavras fala da pontuação."""
     # Arrange

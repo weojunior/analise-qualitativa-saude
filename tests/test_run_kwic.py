@@ -749,3 +749,25 @@ def test_main_regex_with_a_phrase_says_that_it_reads_one_form_at_a_time(
     assert code == 0
     assert sum("uma palavra ou expressão por vez" in a for a in avisos) == 1
     assert not any("não ocorre" in a for a in avisos)
+
+
+@pytest.mark.parametrize("mode", ["lemma", "exact"])
+@pytest.mark.parametrize("outra", ["comida_chegou_fria", "comida, chegou fria",
+                                   "comida. chegou fria"])
+def test_main_does_not_replace_the_csv_of_the_phrase_with_an_empty_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str, outra: str,
+) -> None:
+    """RN-15 Só a mesma consulta troca o CSV da frase."""
+    # Arrange
+    out = _make_study(monkeypatch, tmp_path, "a comida chegou fria")
+    _run_args(monkeypatch, out, "--query", "comida chegou fria", "--mode", mode)
+    csv_da_frase = out / "kwic" / f"kwic_comida_chegou_fria_{mode}.csv"
+    antes = csv_da_frase.read_bytes()
+
+    # Act
+    code = _run_args(monkeypatch, out, "--query", outra, "--mode", mode)
+
+    # Assert
+    assert code == 0
+    assert b"comida chegou fria" in antes
+    assert csv_da_frase.read_bytes() == antes

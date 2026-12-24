@@ -63,6 +63,9 @@ STEM_MAX_BYTES: int = 200
 MSG_CONSULTA_VAZIA = (
     "a consulta do --query está vazia. Informe uma palavra ou expressão."
 )
+#: Pontuação que separa duas palavras da consulta ("dor, medo").
+_PONTUACAO_ENTRE_PALAVRAS = re.compile(
+    rf"\w\W*[{re.escape(SEPARADORES_DE_TRECHO)}]\W*\w")
 #: Aviso da consulta sem ocorrência. Não cita a consulta nem forma do corpus.
 AVISO_SEM_OCORRENCIA = "a consulta não foi achada. Confira a grafia e o lema."
 #: Complemento do aviso quando a consulta tem várias palavras.
@@ -155,10 +158,18 @@ def kwic_variant(query: str, mode: str) -> str:
 
     Returns:
         A consulta em NFC, como em ``query_file_stem``, seguida do modo, e no
-        modo ``regex`` também do hash.
+        modo ``regex`` também do hash. Nos outros modos, a consulta com
+        pontuação entre as palavras também leva o hash, porque não é a mesma
+        consulta da frase sem pontuação.
     """
     if mode != MODO_REGEX:
-        return f"{query_file_stem(query)}_{mode}"
+        stem = query_file_stem(query)
+        if _PONTUACAO_ENTRE_PALAVRAS.search(query):
+            nfc = unicodedata.normalize(QUERY_FILE_FORM, query)
+            digest = hashlib.sha256(
+                nfc.encode("utf-8", "surrogatepass")).hexdigest()
+            stem = f"{stem[:REGEX_STEM_MAX]}_{digest[:REGEX_HASH_CHARS]}"
+        return f"{stem}_{mode}"
     pattern = forma_regex(query)
     stem = query_file_stem(pattern)[:REGEX_STEM_MAX]
     digest = hashlib.sha256(_utf8_regex(pattern)).hexdigest()
@@ -401,7 +412,8 @@ def concordance(
     (``corpus.text_tokens`` e ``Preprocessor.query_form``). A expressão conta
     como um token só no contexto e na posição. A consulta de duas ou mais
     palavras que não é expressão acha a sequência delas no texto, pela regra
-    do ``_concordancia_da_frase``.
+    do ``_concordancia_da_frase``. A consulta com sublinhado que nenhuma
+    palavra do corpus tem é lida com espaço no lugar dele.
 
     Args:
         ucis: Documentos do corpus.
@@ -451,6 +463,8 @@ def concordance(
                     left=left, keyword=token, right=right, position=pos,
                 )
             )
+    if not lines and mode != MODO_REGEX and "_" in query:
+        return concordance(ucis, pre, query.replace("_", " "), window, mode)
     return lines
 
 
