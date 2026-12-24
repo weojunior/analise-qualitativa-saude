@@ -590,3 +590,43 @@ def test_aviso_de_tamanho_com_grupo_vazio_nao_divide_por_zero() -> None:
     # Assert
     assert aviso is not None
     assert "menor tamanho é 0" in aviso
+
+
+# ------------------------------------------- forma com o nome da variável
+
+
+def test_aggregate_form_by_group_mantem_a_forma_com_o_nome_da_variavel(
+    tmp_path: Path,
+) -> None:
+    """RN-09 A forma "grupo" soma as ocorrências dela com --by grupo."""
+    # Arrange
+    prepared = _write_repetida(
+        tmp_path / "prepared", DTM_REPETIDA_CSV.replace("forma_b", "grupo"))
+    (prepared / NOME_DTM).write_text(
+        DTM_REPETIDA_BINARIA_CSV.replace("forma_b", "grupo"), encoding="utf-8")
+
+    # Act
+    tabela = run_labbe.aggregate_form_by_group(prepared, "grupo")
+
+    # Assert
+    assert list(tabela.index) == ["forma_a", "grupo"]
+    assert tabela.loc["grupo"].tolist() == [1, 4, 2]
+
+
+def test_aggregate_form_by_group_mantem_as_formas_que_o_pandas_le_como_na(
+    tmp_path: Path,
+) -> None:
+    """RN-09 As formas "nan", "null" e "na" são texto, não valor ausente."""
+    # Arrange
+    cabecalho = "uce_id;na;nan;null\n"
+    prepared = _write_repetida(
+        tmp_path / "prepared", cabecalho + "1;5;1;2\n2;1;4;2\n3;2;2;2\n")
+    (prepared / NOME_DTM).write_text(
+        cabecalho + "1;1;1;1\n2;1;1;1\n3;1;1;1\n", encoding="utf-8")
+
+    # Act
+    tabela = run_labbe.aggregate_form_by_group(prepared, "grupo")
+
+    # Assert
+    assert list(tabela.index) == ["na", "nan", "null"]
+    assert tabela.loc["nan"].tolist() == [1, 4, 2]

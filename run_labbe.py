@@ -212,8 +212,8 @@ def aggregate_form_by_group(
     values, groups = values[valid.to_numpy()], groups[valid]
 
     table = pd.DataFrame(values, columns=forms)
-    table[by] = groups.to_numpy()
-    grouped = table.groupby(by).sum().T            # forma × grupo
+    # os grupos ficam fora da tabela: a forma pode ter o nome da variável
+    grouped = table.groupby(groups.to_numpy()).sum().T  # forma × grupo
     grouped = grouped.loc[grouped.sum(axis=1) > 0]  # descarta formas zeradas
     grouped.columns = [str(c) for c in grouped.columns]
     return grouped
