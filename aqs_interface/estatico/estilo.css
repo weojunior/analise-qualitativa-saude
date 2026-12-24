@@ -468,6 +468,23 @@
   .outro-arquivo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e2) var(--e4); padding: var(--e2) 0; overflow-wrap: anywhere; }
   .outro-arquivo small { font-size: var(--t-mini); color: var(--tinta-2); }
 
+  /* palavras e expressões, mais análises */
+  .parte-da-tela { margin-top: var(--e7); }
+  .topo-da-parte { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: var(--e2) var(--e4); padding-top: var(--e4); border-top: 1px solid var(--linha); }
+  .topo-da-parte + .molde { margin-top: var(--e4); }
+  .parte-da-tela .figura img { max-height: max(56vh, 360px); }
+  .tabela-principal { display: grid; gap: var(--e3); min-width: 0; }
+  .escolha-de-variante { max-width: 480px; }
+  .linhas-de-analise > li { display: grid; grid-template-columns: minmax(0, 1fr) 176px 152px; align-items: start; gap: var(--e1) var(--e4); padding: var(--e3) 0; border-top: 1px solid var(--linha); }
+  .linhas-de-analise h3 a { text-decoration: none; }
+  .linhas-de-analise h3 a:hover { text-decoration: underline; }
+  .linhas-de-analise li > div > p { color: var(--tinta-2); max-width: 75ch; }
+  .linhas-de-analise .acoes { justify-content: end; }
+  .linhas-de-analise .situacao { font-size: var(--t-mini); line-height: 1.6; color: var(--tinta-2); }
+  .linhas-de-analise .situacao small { display: block; font-size: inherit; }
+  .linhas-de-analise .situacao.velha { margin: 0; color: var(--aviso); }
+  .linhas-de-analise .situacao.falha { display: block; color: var(--erro); }
+
   @media (max-width: 1240px) {
     .busca { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .busca > .campo:first-child { grid-column: 1 / -1; }
