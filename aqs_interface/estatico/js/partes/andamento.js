@@ -6,6 +6,10 @@ import { endereco } from "../rotas.js";
 const PALAVRAS = { pendente: "na fila", rodando: "rodando", concluido: "concluído", falhou: "falhou", cancelado: "cancelado", nao_rodou: "não rodou" };
 const LINHAS_DO_FIM = 12;
 const FOLGA = 24;
+const CHECAGEM = "checagem do ambiente";
+const REPETIR = " Para repetir";
+const PREFIXO_DO_ERRO = "ERRO:";
+const MENSAGEM_GENERICA = "A análise parou com erro.";
 // o catálogo dá o mesmo título às duas passagens
 const COMPLEMENTOS = { extras_ngrams: ", 2 palavras", extras_ngrams3: ", 3 palavras" };
 const TELAS = { prepare: "calibrar", kwic: "buscar", report: "relatorio" };
@@ -32,7 +36,7 @@ export function andamento(tarefa) {
   bloco.addEventListener("toggle", () => { registro.scrollTop = registro.scrollHeight; });
 
   function atualizar(nova) {
-    const avisos = separarAvisos(nova.linhas ?? []);
+    const avisos = separarAvisos(nova.linhas ?? [], new Set(nova.avisos));
     // ao abrir a página com a tarefa em curso, os passos chegam depois
     if (pecas.length !== nova.passos.length) {
       pecas = montarPecas(nova.passos.length);
@@ -70,31 +74,58 @@ function escreverEstado(tarefa, { nome, situacao }) {
   return `rodando há ${duracao(segundosEntre(comecos.get(chave)))}`;
 }
 
-/** Avisos do pipeline (linhas com ">>>") por passo, sem o sinal. */
-function separarAvisos(linhas) {
+/** Avisos por passo. O servidor já tirou de `avisos` as linhas ">>>" que só informam. */
+function separarAvisos(linhas, avisos) {
   const porPasso = new Map();
   let passo = null;
   for (const linha of linhas) {
     const cabeca = linha.match(/^=== (.+?)(?:: pulada.*)? ===$/);
     if (cabeca) passo = cabeca[1];
-    else if (linha.includes(">>>")) porPasso.set(passo, [...(porPasso.get(passo) ?? []), linha.replace(/^.*>>>\s*/, "")]);
+    else if (avisos.has(limparAviso(linha))) porPasso.set(passo, [...(porPasso.get(passo) ?? []), limparAviso(linha)]);
   }
   return porPasso;
 }
 
-/** O que fazer e as últimas linhas do registro do passo. Sem o arquivo, o bloco não aparece. */
+const limparAviso = (linha) => linha.trim().replace(/^>>>\s*/, "");
+
+/** A frase do erro, o que fazer e as últimas linhas do registro do passo. */
 function explicarFalha(tarefa, passo) {
-  const elemento = h("div", { class: "detalhe-do-passo" },
-    h("p", { class: "erro-da-acao" }, passo.mensagem ?? "Este passo parou com erro."),
-    h("p", null, "Os outros resultados valem. Depois de corrigir, ", passo.analise ? ["rode só esta análise na ", h("a", { href: enderecoDe(tarefa, passo.analise) }, "tela dela"), "."] : "rode de novo."));
-  const arquivo = `logs/${passo.nome.replaceAll(" ", "_").toLowerCase()}.log`;
-  fetch(enderecoDoArquivo(tarefa.estudo, tarefa.rodada, arquivo, { versao: tarefa.id })).then(async (resposta) => {
-    const linhas = resposta.ok ? tirarRastro((await resposta.text()).trimEnd().split("\n")) : [];
-    if (!linhas.length) { elemento.append(h("p", { class: "ajuda" }, "Veja o registro completo, embaixo.")); return; }
+  const frase = h("p", { class: "erro-da-acao" }, passo.mensagem ?? "Este passo parou com erro.");
+  const naoRodou = tarefa.passos.some((p) => p.situacao === "nao_rodou");
+  const elemento = h("div", { class: "detalhe-do-passo" }, frase,
+    h("p", null, naoRodou ? "Os passos seguintes não rodaram. " : "Os outros passos terminaram e podem ser lidos. ",
+      passo.nome === CHECAGEM ? [h("a", { href: endereco("ambiente") }, "Ver o que falta no Ambiente"), "."]
+        : passo.analise && !naoRodou ? ["Depois de corrigir, rode só esta análise na ", h("a", { href: enderecoDe(tarefa, passo.analise) }, "tela dela"), "."] : "Depois de corrigir, rode de novo."));
+  const mostrar = (linhas) => {
+    const uteis = tirarRastro(linhas);
+    if (!uteis.length) return;
+    if (!passo.mensagem || passo.mensagem.startsWith(MENSAGEM_GENERICA)) frase.textContent = acharFrase(uteis) ?? frase.textContent;
     elemento.append(h("details", { class: "recolhido" }, h("summary", null, "Fim do registro"),
-      h("pre", { class: "registro", tabindex: "0" }, linhas.slice(-LINHAS_DO_FIM).join("\n"))));
-  }).catch(() => { /* sem conexão: o aviso geral já aparece no alto */ });
+      h("pre", { class: "registro", tabindex: "0" }, uteis.slice(-LINHAS_DO_FIM).join("\n"))));
+  };
+  // a checagem não tem arquivo próprio: o que ela disse está no registro da tarefa
+  if (passo.nome === CHECAGEM) { mostrar(cortarPasso(tarefa.linhas ?? [], passo.nome)); return elemento; }
+  const arquivo = `logs/${passo.nome.replaceAll(" ", "_").toLowerCase()}.log`;
+  fetch(enderecoDoArquivo(tarefa.estudo, tarefa.rodada, arquivo, { versao: tarefa.id }))
+    .then((resposta) => (resposta.ok ? resposta.text() : ""))
+    .then((texto) => mostrar(texto.trim() ? texto.trimEnd().split("\n") : cortarPasso(tarefa.linhas ?? [], passo.nome)))
+    .catch(() => { /* sem conexão: o aviso geral já aparece no alto */ });
   return elemento;
+}
+
+/** Linhas do registro da tarefa entre o título do passo e o do próximo. */
+function cortarPasso(linhas, nome) {
+  const inicio = linhas.findIndex((linha) => linha.startsWith(`=== ${nome} ===`));
+  if (inicio < 0) return [];
+  const resto = linhas.slice(inicio + 1);
+  const fim = resto.findIndex((linha) => linha.startsWith("=== "));
+  return (fim < 0 ? resto : resto.slice(0, fim)).filter((linha) => linha.trim());
+}
+
+/** A linha "ERRO:" do pipeline, ou a primeira que não é comando nem item recuado. */
+function acharFrase(linhas) {
+  const erro = linhas.findLast((linha) => linha.trim().startsWith(PREFIXO_DO_ERRO));
+  return erro ? erro.trim().slice(PREFIXO_DO_ERRO.length).trim() : linhas.findLast((linha) => /^[A-ZÀ-Ú]/.test(linha))?.split(REPETIR)[0];
 }
 
 /** Tira o rastro do Python, que não ajuda quem lê, e deixa a linha do erro. */
