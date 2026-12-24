@@ -312,10 +312,11 @@ def output_stems(variables: list[str]) -> dict[str, str]:
     É o nome da variável, com ``/``, ``:`` e barra invertida trocados por
     ``_`` e cortado em ``FILE_STEM_MAX_BYTES``. Se um arquivo dela teria o nome
     de um arquivo de outra variável, o nome ganha ``_2``, ``_3`` e assim por
-    diante. Isso vale para duas que ficam iguais depois da troca, para duas que só diferem na caixa ou na forma de
-    acentuar (o disco do macOS as trata como o mesmo arquivo) e para ``tema`` e
-    ``tema_r``, porque a saída do R de ``tema`` termina em ``_r``. Os nomes
-    próprios são dados antes dos trocados, na ordem das variáveis.
+    diante. Isso vale para duas que ficam iguais depois da troca ou do corte,
+    para duas que só diferem na caixa ou na forma de acentuar (o disco do macOS
+    as trata como o mesmo arquivo) e para ``tema`` e ``tema_r``, porque a saída
+    do R de ``tema`` termina em ``_r``. Os nomes próprios são dados antes dos
+    trocados, na ordem das variáveis.
 
     Args:
         variables: variáveis do estudo, na ordem do ``chd_classes.csv``.
