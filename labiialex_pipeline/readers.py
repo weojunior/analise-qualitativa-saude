@@ -207,8 +207,9 @@ def _is_clear_label(label: str, drop_re: re.Pattern[str] | None) -> bool:
 
     É uma palavra com maiúscula ("Mãe"), uma palavra e um número ("P1") ou só
     nomes com maiúscula ("Dona Maria", "Participante 3 Ana"). O falante da lista
-    vale como a primeira palavra em qualquer caixa. Várias palavras todas em
-    maiúsculas não bastam, porque a frase em caixa alta tem a mesma cara.
+    vale como a primeira palavra. Em minúscula ("moderador:"), ele só abre turno
+    com a fala ao lado, o que o ``_abrir_turno`` confere. Várias palavras todas
+    em maiúsculas não bastam, porque a frase em caixa alta tem a mesma cara.
 
     Args:
         label: Rótulo, sem os dois-pontos.
@@ -277,7 +278,8 @@ def _abrir_turno(
     clear = bool(label) and _is_clear_label(label, drop_re)
 
     if label and drop_re is not None and drop_re.match(label):
-        if clear or (not alone and label[0].isupper()):
+        # em minúscula e sozinho, é a palavra solta pela quebra de linha
+        if (clear and not alone) or (label[0].isupper() and (clear or not alone)):
             return _Turno(label, [speech], True, alone, not clear)
         if current.so_rotulo and _closes_lone_label(nfc, drop_re, listed_re):
             return _Turno(None, [line])

@@ -237,7 +237,7 @@ def _filtrar(text: str) -> readers.FiltroDeTurnos:
 
 
 @pytest.mark.parametrize("label", [
-    "Moderador", "moderador", "MODERADORA 2", "Pesquisadora Ana",
+    "Moderador", "MODERADORA 2", "Pesquisadora Ana",
     "Coordenadora da Silva", "Moderador 3 Ana",
 ])
 @pytest.mark.parametrize("gap", ["\n", " "], ids=["sozinho", "com-fala"])
@@ -328,6 +328,20 @@ def test_line_continues_the_turn_opened_by_a_lone_label(line: str) -> None:
 
     # Assert
     assert filtro.texto == "\nBem."
+
+
+@pytest.mark.parametrize("label", ["coordenadora", "moderador", "moderador 2"])
+def test_lowercase_listed_label_alone_stays(label: str) -> None:
+    """RN-47 A palavra solta pela quebra de linha não abre turno."""
+    # Arrange
+    text = f"Fui perguntar para a\n{label}:\nposso entrar?\nEu chorei."
+
+    # Act
+    filtro = _filtrar(text)
+
+    # Assert
+    assert (filtro.texto, filtro.retirados) == (text, 0)
+    assert filtro.rotulos_que_ficaram == 1
 
 
 def test_label_above_the_limit_leaves_and_is_counted() -> None:
