@@ -32,6 +32,16 @@ MSG_ROTULOS_QUE_SAIRAM = (
     "de participante. O rótulo aceito tem uma palavra ou um número, com "
     "dois-pontos seguidos de espaço ou de quebra de linha."
 )
+MSG_ROTULOS_EM_DUVIDA = (
+    "{turnos} em {docs} {saiu} por um rótulo do filtro de turnos seguido de "
+    "palavras em minúscula, que pode ser frase de participante. Confira e, se for "
+    "fala, tire os dois-pontos da frase."
+)
+MSG_LINHAS_CURTAS_QUE_FICARAM = (
+    "{linhas} em {docs} {termina} em dois-pontos sem ser rótulo reconhecido e "
+    "{ficou} no texto, com a fala que vem depois. Se for rótulo de quem fala, "
+    "escreva uma palavra com maiúscula ou uma palavra e um número (Mãe 2:)."
+)
 MSG_ROTULOS_NA_PLANILHA = (
     "{linhas} em {docs} de planilha {comeca} com um rótulo do filtro de turnos. O "
     "filtro não se aplica a planilha, e a fala ficou na análise."
@@ -114,6 +124,12 @@ class RelatoDaImportacao:
         rotulos_que_sairam: linhas com cara de rótulo de outro falante dentro
             de turno retirado.
         docs_com_rotulo_que_saiu: documentos com essas linhas.
+        rotulos_em_duvida: turnos retirados por rótulo da lista com outras
+            palavras em minúscula.
+        docs_com_rotulo_em_duvida: documentos com esses turnos.
+        linhas_curtas_que_ficaram: linhas que terminam em dois-pontos sem ser
+            rótulo claro e ficaram no texto.
+        docs_com_linha_curta: documentos com essas linhas.
         rotulos_na_planilha: linhas de célula que começam com rótulo da lista.
         docs_com_rotulo_na_planilha: linhas de planilha com esses rótulos.
         metadata_sem_arquivo: linhas do metadata.csv sem documento.
@@ -140,6 +156,10 @@ class RelatoDaImportacao:
     docs_com_rotulo_que_ficou: int = 0
     rotulos_que_sairam: int = 0
     docs_com_rotulo_que_saiu: int = 0
+    rotulos_em_duvida: int = 0
+    docs_com_rotulo_em_duvida: int = 0
+    linhas_curtas_que_ficaram: int = 0
+    docs_com_linha_curta: int = 0
     rotulos_na_planilha: int = 0
     docs_com_rotulo_na_planilha: int = 0
     metadata_sem_arquivo: int = 0
@@ -160,11 +180,16 @@ class RelatoDaImportacao:
         """Bloco ``limpeza`` do ``auditoria_preparo.json``.
 
         Returns:
-            Os documentos de texto, os turnos retirados e o que a limpeza tirou.
+            Os documentos de texto, os turnos retirados, as linhas em dúvida e o
+            que a limpeza tirou.
         """
         return {
             "documentos_de_texto": self.docs_de_texto,
             "turnos_retirados": self.turnos_retirados,
+            "rotulos_que_ficaram": self.rotulos_que_ficaram,
+            "rotulos_que_sairam": self.rotulos_que_sairam,
+            "rotulos_em_duvida": self.rotulos_em_duvida,
+            "linhas_curtas_que_ficaram": self.linhas_curtas_que_ficaram,
             **self.limpeza,
         }
 
@@ -227,16 +252,23 @@ class RelatoDaImportacao:
         return [
             modelo.format(
                 linhas=quantos(linhas, "linha", "linhas"),
+                turnos=quantos(linhas, "turno", "turnos"),
                 docs=quantos(docs, "documento", "documentos"),
                 comeca="começa" if linhas == 1 else "começam",
                 parece="parece" if linhas == 1 else "parecem",
                 saiu="saiu" if linhas == 1 else "saíram",
+                termina="termina" if linhas == 1 else "terminam",
+                ficou="ficou" if linhas == 1 else "ficaram",
             )
             for modelo, linhas, docs in (
                 (MSG_ROTULOS_QUE_FICARAM, self.rotulos_que_ficaram,
                  self.docs_com_rotulo_que_ficou),
                 (MSG_ROTULOS_QUE_SAIRAM, self.rotulos_que_sairam,
                  self.docs_com_rotulo_que_saiu),
+                (MSG_ROTULOS_EM_DUVIDA, self.rotulos_em_duvida,
+                 self.docs_com_rotulo_em_duvida),
+                (MSG_LINHAS_CURTAS_QUE_FICARAM, self.linhas_curtas_que_ficaram,
+                 self.docs_com_linha_curta),
                 (MSG_ROTULOS_NA_PLANILHA, self.rotulos_na_planilha,
                  self.docs_com_rotulo_na_planilha),
             )

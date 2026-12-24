@@ -1366,6 +1366,8 @@ def test_run_prepare_conta_a_limpeza_na_auditoria(
     auditoria = _json(tmp_path / "saida" / auditoria_preparo.NOME_ARQUIVO_AUDITORIA)
     assert auditoria["limpeza"] == {
         "documentos_de_texto": 4, "turnos_retirados": 4,
+        "rotulos_que_ficaram": 0, "rotulos_que_sairam": 0,
+        "rotulos_em_duvida": 0, "linhas_curtas_que_ficaram": 0,
         "trechos_entre_parenteses": 4, "palavras_entre_parenteses": 8,
         "marcas_de_transcricao": 0, "rotulos_no_texto": 4,
     }
@@ -1518,3 +1520,30 @@ def test_run_prepare_grava_o_prefixo_em_minusculas(
     saida = _rodar(tmp_path, monkeypatch, "--anon-prefix", "ANON")
 
     assert _json(saida / "prepared.json")["preprocess"]["anon_prefix"] == "anon"
+
+
+def test_run_prepare_guarda_a_fala_depois_da_frase_com_dois_pontos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-46 A fala do participante fica, com aviso e contagem na auditoria."""
+    # Arrange
+    texto = ("Moderador:\nComo foi?\nMãe do paciente:\nO enjoo atrapalha.\n"
+             "Coordenadora do setor: E a comida?\nMãe: A comida é boa.\n")
+    corpus = _corpus_de_textos(tmp_path, {f"e{i}.txt": texto for i in range(4)})
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    avisos = _avisos_do_console(capsys.readouterr().out)
+    assert any("4 linhas em 4 documentos" in a and "ficaram no texto" in a
+               for a in avisos)
+    assert any("4 turnos em 4 documentos" in a for a in avisos)
+    assert not any("paciente" in a or "setor" in a for a in avisos)
+    assert avisos == _avisos_do_manifesto(tmp_path)
+    limpeza = _json(
+        tmp_path / "saida" / auditoria_preparo.NOME_ARQUIVO_AUDITORIA)["limpeza"]
+    assert limpeza["linhas_curtas_que_ficaram"] == 4
+    assert limpeza["rotulos_em_duvida"] == 4
+    assert "enjoo" in (tmp_path / "saida" / "uce_texts.csv").read_text("utf-8")

@@ -83,24 +83,36 @@ DEFAULT_DROP_SPEAKERS: tuple[str, ...] = (
     "facilitador", "pesquisador", "coordenador", "apresentador",
 )
 
-#: Candidato a rótulo de falante no início de um parágrafo ("Participante 6:",
-#: "Moderador:", ...). Só vira rótulo pelo critério de ``_is_speaker_label``. O
-#: rótulo pode estar sozinho na linha, com a fala na linha seguinte.
+#: Rótulo de falante no início de um parágrafo ("Participante 6:", "Moderador:"),
+#: com a fala ao lado ou na linha seguinte. O critério é do ``_ler_turnos``.
 _SPEAKER_RE = re.compile(
     r"^\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ.\d ]{0,38}?)\s*:(?:\s|$)", re.UNICODE
 )
 
+#: Dois-pontos que não separam hora e minuto ("às 10:30").
+_COLON = r"(?:(?<!\d):|:(?!\d))"
 #: O que pode vir antes do rótulo em formato não reconhecido (horário, traço,
 #: colchete, número de linha): tudo o que não é letra.
 _BEFORE_LABEL = r"^[\W\d_]*"
 #: O que vem depois do rótulo em formato não reconhecido: dois-pontos perto, ou
 #: tabulação, traço, barra, parêntese ou o fim da linha logo em seguida.
-_AFTER_LABEL = r"\w*(?:[^:,\n]{0,38}:|\s*\d*\s*(?:\t|[-\u2013\u2014|/(\[]|$))"
+_AFTER_LABEL = (
+    r"\w*(?:[^:,\n]{0,38}" + _COLON
+    + r"|\s*\d*\s*(?:\t|[-\u2013\u2014|/(\[]|$))"
+)
 #: Começo de linha com cara de rótulo de qualquer falante ("Dona Maria:",
 #: "[00:02] Pai:", "Mãe (Ana):").
-_ANY_LABEL_RE = re.compile(_BEFORE_LABEL + r"([^\W\d_][^:\n]{0,38}):")
+_ANY_LABEL_RE = re.compile(_BEFORE_LABEL + r"([^\W\d_][^:\n]{0,38})" + _COLON)
+#: Rótulo com número e traço, sem dois-pontos ("P1 - Foi bom.").
+_DASH_LABEL_RE = re.compile(r"^\s*[^\W\d_]+\s*\d+\s*[-\u2013\u2014]\s")
+#: Linha curta que termina em dois-pontos.
+_SHORT_COLON_LINE_RE = re.compile(r"^(?=.*[^\W\d_])\s*\S.{0,38}:\s*$")
+#: Uma palavra e um número ("participante 6", "P1").
+_WORD_AND_NUMBER_RE = re.compile(r"[^\W\d_]+\.?\s*\d+")
 #: Palavra curta que pode ficar em minúscula num nome ("Maria da Silva").
 _SHORT_WORD_LEN = 3
+#: Ligações aceitas entre os nomes de um rótulo claro.
+_NAME_CONNECTORS = frozenset({"de", "da", "do", "das", "dos", "e"})
 
 
 #: Anotações do transcritor entre parênteses ou colchetes (ex.: "(inaudível)").
@@ -163,40 +175,155 @@ def _is_speaker_label(label: str, drop_re: re.Pattern[str] | None) -> bool:
     )
 
 
+def _only_names(words: list[str]) -> bool:
+    """Só nomes com maiúscula e números, com ``de``, ``da`` ou ``e`` no meio."""
+    return all(
+        word[0].isupper() or word[0].isdigit()
+        or (word in _NAME_CONNECTORS and position < len(words) - 1)
+        for position, word in enumerate(words)
+    )
+
+
+def _is_clear_label(label: str, drop_re: re.Pattern[str] | None) -> bool:
+    """Rótulo claro, o único que tira texto quando está sozinho na linha.
+
+    É uma palavra com maiúscula ("Mãe"), uma palavra e um número ("P1") ou só
+    nomes com maiúscula ("Dona Maria", "Participante 3 Ana"). O falante da lista
+    vale como a primeira palavra em qualquer caixa. Várias palavras todas em
+    maiúsculas não bastam, porque a frase em caixa alta tem a mesma cara.
+
+    Args:
+        label: Rótulo, sem os dois-pontos.
+        drop_re: Falantes a descartar.
+
+    Returns:
+        True quando o rótulo é claro.
+    """
+    listed = drop_re.match(label) if drop_re is not None else None
+    if listed:
+        rest = re.sub(r"^\w*\.?", "", label[listed.end():]).split()
+    elif _WORD_AND_NUMBER_RE.fullmatch(label):
+        return True
+    else:
+        first, *rest = label.split()
+        if not first[0].isupper():
+            return False
+    has_names = any(word[0].isalpha() for word in rest)
+    return _only_names(rest) and not (has_names and label.isupper())
+
+
+@dataclass
+class _Turno:
+    """Turno em leitura.
+
+    Attributes:
+        falante: Rótulo, ou None no trecho sem rótulo.
+        linhas: Linhas da fala.
+        retirado: Se o falante está na lista.
+        so_rotulo: Se o rótulo estava sozinho na linha.
+        em_duvida: Se o rótulo da lista tem outras palavras em minúscula.
+    """
+
+    falante: str | None
+    linhas: list[str]
+    retirado: bool = False
+    so_rotulo: bool = False
+    em_duvida: bool = False
+
+
+def _abrir_turno(
+    line: str, current: _Turno, drop_re: re.Pattern[str] | None,
+    listed_re: re.Pattern[str] | None,
+) -> _Turno | None:
+    """Diz se a linha abre um turno, pela tabela de rótulos (RN-46).
+
+    Para tirar texto, o critério é estrito. Para fechar um turno retirado e
+    voltar a guardar, é largo, mais ainda quando o turno foi aberto por um
+    rótulo sozinho na linha.
+
+    Args:
+        line: Linha do texto.
+        current: Turno em curso.
+        drop_re: Falantes a descartar.
+        listed_re: Começo de linha com um deles, em qualquer formato.
+
+    Returns:
+        O turno novo, ou None quando a linha continua o turno em curso.
+    """
+    nfc = unicodedata.normalize("NFC", line)
+    raw = _SPEAKER_RE.match(line)
+    match = raw or _SPEAKER_RE.match(nfc)
+    label = match.group(1).strip() if match else ""
+    speech = match.string[match.end():] if match else ""
+    alone = bool(_SHORT_COLON_LINE_RE.match(nfc)) and not speech.strip()
+    clear = bool(label) and _is_clear_label(label, drop_re)
+
+    if label and drop_re is not None and drop_re.match(label):
+        if clear or (not alone and label[0].isupper()):
+            return _Turno(label, [speech], True, alone, not clear)
+        return None
+    if alone and clear:
+        return _Turno(label, [speech])
+    # o que já era rótulo quando só valia o seguido de espaço
+    known = (
+        raw is not None and line[raw.end() - 1] != ":"
+        and _is_speaker_label(label, drop_re)
+    )
+    if known and not alone and (clear or " " not in label):
+        return _Turno(label, [speech])
+    if not current.retirado or (listed_re is not None and listed_re.match(nfc)):
+        return None
+    if known or (alone and label and _only_names(label.split())):
+        return _Turno(None, [line])
+    if current.so_rotulo:
+        if clear:
+            return _Turno(label, [speech])
+        if alone or _DASH_LABEL_RE.match(nfc) or _looks_like_name(nfc):
+            return _Turno(None, [line])
+    return None
+
+
+def _ler_turnos(
+    text: str, drop_patterns: list[str] | tuple[str, ...] | None
+) -> list[_Turno]:
+    """Divide o texto em turnos, na ordem, com o que decidiu cada um."""
+    drop_re = _speaker_regex(drop_patterns)
+    listed_re = _listed_line_regex(drop_patterns)
+    current = _Turno(None, [])
+    turns = [current]
+    for line in text.splitlines():
+        opened = _abrir_turno(line, current, drop_re, listed_re)
+        if opened is None:
+            current.linhas.append(line)
+        else:
+            current = opened
+            turns.append(current)
+    return turns if turns[0].linhas else turns[1:]
+
+
 def split_turns(
     text: str, drop_patterns: list[str] | tuple[str, ...] | None = None
 ) -> list[tuple[str | None, str]]:
     """Divide um texto em turnos (falante, fala) pelos rótulos no início de linha.
 
-    Um começo de linha "Nome: " só é rótulo quando tem uma palavra
-    ("Moderador:", "Mãe:"), tem número ("Participante 6:") ou casa com um dos
-    ``drop_patterns`` ("Pesquisadora Ana:" com "pesquisador"). Assim a fala
-    relatada ("Ela me disse: come tudo.") fica inteira no texto.
+    Com a fala ao lado, "Nome: " é rótulo quando tem uma palavra ("Mãe:"), um
+    número no fim ou entre nomes ("Participante 6:") ou casa com um dos
+    ``drop_patterns`` ("Pesquisadora Ana:" com "pesquisador"). Sozinho na linha,
+    só o rótulo claro vale. Assim a fala relatada ("Ela me disse: come tudo.")
+    fica inteira no texto.
 
     Args:
         text: Texto do documento.
         drop_patterns: Falantes a descartar, como em ``filter_speaker_turns``.
 
     Returns:
-        Os turnos na ordem do texto. O trecho antes do primeiro rótulo vem com
-        falante None.
+        Os turnos na ordem do texto. O trecho antes do primeiro rótulo e o que
+        fecha um turno retirado sem ser rótulo vêm com falante None.
     """
-    drop_re = _speaker_regex(drop_patterns)
-    turns: list[tuple[str | None, str]] = []
-    speaker: str | None = None
-    buf: list[str] = []
-    for line in text.splitlines():
-        match = _SPEAKER_RE.match(line)
-        if match and _is_speaker_label(match.group(1).strip(), drop_re):
-            if buf or speaker is not None:
-                turns.append((speaker, "\n".join(buf)))
-            speaker = match.group(1).strip()
-            buf = [line[match.end():]]
-        else:
-            buf.append(line)
-    if buf or speaker is not None:
-        turns.append((speaker, "\n".join(buf)))
-    return turns
+    return [
+        (turn.falante, "\n".join(turn.linhas))
+        for turn in _ler_turnos(text, drop_patterns)
+    ]
 
 
 def filter_speaker_turns(
@@ -223,12 +350,30 @@ class FiltroDeTurnos:
             falante da lista em formato que o filtro não reconhece.
         rotulos_que_sairam: Linhas dos turnos retirados com cara de rótulo de
             outro falante, que o filtro não reconheceu e tirou junto.
+        rotulos_em_duvida: Turnos retirados por rótulo da lista com outras
+            palavras em minúscula ("Coordenadora do setor: ...").
+        linhas_curtas_que_ficaram: Linhas do texto que ficou que terminam em
+            dois-pontos e não são rótulo claro ("Mãe do paciente:").
     """
 
     texto: str
-    retirados: int
-    rotulos_que_ficaram: int
-    rotulos_que_sairam: int
+    retirados: int = 0
+    rotulos_que_ficaram: int = 0
+    rotulos_que_sairam: int = 0
+    rotulos_em_duvida: int = 0
+    linhas_curtas_que_ficaram: int = 0
+
+
+def _listed_line_regex(
+    patterns: list[str] | tuple[str, ...] | None,
+) -> re.Pattern[str] | None:
+    """Expressão da linha que começa com um dos falantes, em qualquer formato."""
+    if not patterns:
+        return None
+    alternatives = "|".join(
+        re.escape(unicodedata.normalize("NFC", p)) for p in patterns
+    )
+    return re.compile(rf"(?i){_BEFORE_LABEL}(?:{alternatives}){_AFTER_LABEL}")
 
 
 def contar_rotulos_parecidos(
@@ -245,26 +390,38 @@ def contar_rotulos_parecidos(
         "[00:01:02] Moderador:", "Moderador" sozinho). A fala que só cita o
         falante ("Pesquisador veio aqui") não conta.
     """
-    if not drop_patterns:
+    listed_re = _listed_line_regex(drop_patterns)
+    if listed_re is None:
         return 0
-    alternatives = "|".join(
-        re.escape(unicodedata.normalize("NFC", p)) for p in drop_patterns
-    )
-    similar = re.compile(
-        rf"(?i){_BEFORE_LABEL}(?:{alternatives}){_AFTER_LABEL}"
-    )
     lines = unicodedata.normalize("NFC", text).splitlines()
-    return sum(1 for line in lines if similar.match(line))
+    return sum(1 for line in lines if listed_re.match(line))
 
 
-def _looks_like_other_label(line: str, drop_re: re.Pattern[str]) -> bool:
-    """Linha com cara de rótulo de um falante fora da lista ("Dona Maria:")."""
+def _label_words(line: str) -> list[str]:
+    """Palavras do começo da linha até os dois-pontos, ou a lista vazia."""
     match = _ANY_LABEL_RE.match(line)
-    if match is None or drop_re.match(match.group(1)):
-        return False
-    words = re.findall(r"[^\W\d_]+", match.group(1))
-    return words[0][0].isupper() and all(
+    return re.findall(r"[^\W\d_]+", match.group(1)) if match else []
+
+
+def _looks_like_name(line: str) -> bool:
+    """Linha com cara de rótulo em que as palavras têm maiúscula ("Mãe (Ana):")."""
+    words = _label_words(line)
+    return bool(words) and words[0][0].isupper() and all(
         word[0].isupper() or len(word) <= _SHORT_WORD_LEN for word in words
+    )
+
+
+def _left_with_the_turn(line: str, listed_re: re.Pattern[str]) -> bool:
+    """Linha de turno retirado que pode ser rótulo de outro falante."""
+    if listed_re.match(line):
+        # da lista, só a frase: "coordenadora do setor me falou:"
+        words = _label_words(line)
+        return not _only_names(words[1:]) if words else False
+    words = _label_words(line)
+    return (
+        _SHORT_COLON_LINE_RE.match(line) is not None
+        or _DASH_LABEL_RE.match(line) is not None
+        or (bool(words) and words[0][0].isupper())
     )
 
 
@@ -282,24 +439,32 @@ def filtrar_turnos(
         O texto filtrado e as contagens. Sem nenhum rótulo reconhecido, o texto
         é o original.
     """
-    drop_re = _speaker_regex(drop_patterns)
-    if drop_re is None:
-        return FiltroDeTurnos(text, 0, 0, 0)
-    turns = split_turns(text, drop_patterns)
-    dropped = [body for spk, body in turns if spk and drop_re.match(spk)]
+    listed_re = _listed_line_regex(drop_patterns)
+    if listed_re is None:
+        return FiltroDeTurnos(text)
+    turns = _ler_turnos(text, drop_patterns)
+    dropped = [turn for turn in turns if turn.retirado]
     kept = text
-    if any(spk for spk, _ in turns):
+    if any(turn.falante for turn in turns):
         kept = "\n".join(
-            body for spk, body in turns if not (spk and drop_re.match(spk))
+            "\n".join(turn.linhas) for turn in turns if not turn.retirado
         )
-    taken = sum(
-        _looks_like_other_label(line, drop_re)
-        for body in dropped
-        # a primeira linha é a fala que segue o próprio rótulo
-        for line in unicodedata.normalize("NFC", body).splitlines()[1:]
-    )
+    kept_lines = unicodedata.normalize("NFC", kept).splitlines()
     return FiltroDeTurnos(
-        kept, len(dropped), contar_rotulos_parecidos(kept, drop_patterns), taken,
+        texto=kept,
+        retirados=len(dropped),
+        rotulos_que_ficaram=contar_rotulos_parecidos(kept, drop_patterns),
+        rotulos_que_sairam=sum(
+            _left_with_the_turn(unicodedata.normalize("NFC", line), listed_re)
+            # a primeira linha é a fala que segue o próprio rótulo
+            for turn in dropped for line in turn.linhas[1:]
+        ),
+        rotulos_em_duvida=sum(turn.em_duvida for turn in dropped),
+        linhas_curtas_que_ficaram=sum(
+            _SHORT_COLON_LINE_RE.match(line) is not None
+            and listed_re.match(line) is None
+            for line in kept_lines
+        ),
     )
 
 

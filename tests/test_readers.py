@@ -207,11 +207,15 @@ def test_filtrar_turnos_does_not_count_plain_speech_as_a_label() -> None:
     [
         ("Dona Maria: Foi bom.", 1), ("Mãe (Ana): Foi bom.", 1),
         ("Ma\u0303e: Foi bom.", 1), ("[00:02] Pai: Foi bom.", 1),
-        ("Ela me disse: come tudo.", 0), ("Moderador:sem espaço", 0),
+        ("Mãe do paciente:", 1), ("Avó materna: Foi bom.", 1),
+        ("P1 - Foi bom.", 1), ("P1 \u2013 Foi bom.", 1),
+        ("Ela me disse: come tudo.", 1), ("moderadora do grupo:", 1),
+        ("Moderador:sem espaço", 0), ("Chegou às 10:30 e saiu.", 0),
         ("Foi bom.", 0),
     ],
-    ids=["duas-palavras", "parenteses", "nfd", "horario", "fala-relatada",
-         "outro-rotulo-da-lista", "sem-rotulo"],
+    ids=["duas-palavras", "parenteses", "nfd", "horario", "sozinho",
+         "minuscula", "hifen", "meia-risca", "fala-relatada",
+         "lista-em-minuscula", "outro-rotulo-da-lista", "hora", "sem-rotulo"],
 )
 def test_filtrar_turnos_counts_other_labels_that_left_with_a_dropped_turn(
     line: str, expected: int,
@@ -224,6 +228,174 @@ def test_filtrar_turnos_counts_other_labels_that_left_with_a_dropped_turn(
     # Assert
     assert filtro.texto == "Ótimo."
     assert filtro.rotulos_que_sairam == expected
+
+
+def _filtrar(text: str) -> readers.FiltroDeTurnos:
+    """Filtro de turnos com a lista padrão."""
+    return readers.filtrar_turnos(text, readers.DEFAULT_DROP_SPEAKERS)
+
+
+@pytest.mark.parametrize("label", [
+    "Moderador", "moderador", "MODERADORA 2", "Pesquisadora Ana",
+    "Coordenadora da Silva", "Moderador 3 Ana",
+])
+@pytest.mark.parametrize("gap", ["\n", " "], ids=["sozinho", "com-fala"])
+def test_clear_listed_label_opens_a_dropped_turn(label: str, gap: str) -> None:
+    """RN-46 Tabela, linha 1: falante da lista com rótulo claro."""
+    # Act
+    filtro = _filtrar(f"Foi bom.\n{label}:{gap}Como foi?\nMãe: Melhorou.")
+
+    # Assert
+    assert (filtro.texto, filtro.retirados) == ("Foi bom.\nMelhorou.", 1)
+    assert filtro.rotulos_em_duvida == filtro.rotulos_que_ficaram == 0
+
+
+@pytest.mark.parametrize("line", [
+    "coordenadora do setor me falou:", "Coordenadora do setor me falou:",
+    "COORDENADORA DO SETOR FALOU:", "Moderador da:",
+])
+def test_listed_word_in_a_sentence_alone_stays(line: str) -> None:
+    """RN-46 Tabela, linha 2: a frase que termina em dois-pontos fica (G2)."""
+    # Arrange
+    text = f"Mãe: Cheguei e a\n{line}\nnão pode entrar.\nEu chorei."
+
+    # Act
+    filtro = _filtrar(text)
+
+    # Assert
+    assert filtro.texto == text.removeprefix("Mãe: ")
+    assert (filtro.retirados, filtro.rotulos_que_ficaram) == (0, 1)
+    assert filtro.linhas_curtas_que_ficaram == 0
+
+
+def test_listed_word_in_a_sentence_does_not_close_a_dropped_turn() -> None:
+    """RN-46 Tabela, linha 2: dentro do turno retirado, a linha sai com ele."""
+    # Act
+    filtro = _filtrar("Moderador:\nE a\ncoordenadora do setor:\nfoi bem?\nMãe:\nFoi.")
+
+    # Assert
+    assert (filtro.texto, filtro.retirados) == ("\nFoi.", 1)
+    assert filtro.rotulos_que_sairam == 1
+
+
+def test_listed_word_with_speech_and_capital_opens_a_doubtful_turn() -> None:
+    """RN-46 Tabela, linha 3: sai como antes, e entra na contagem de dúvida."""
+    # Act
+    filtro = _filtrar("Mãe: Oi.\nCoordenadora do setor: Como foi?\nPai: Bem.")
+
+    # Assert
+    assert (filtro.texto, filtro.retirados) == ("Oi.\nBem.", 1)
+    assert filtro.rotulos_em_duvida == 1
+
+
+def test_listed_word_with_speech_and_lowercase_stays() -> None:
+    """RN-46 Tabela, linha 4: a frase que começa com minúscula fica."""
+    # Act
+    filtro = _filtrar("Mãe: Veio a\ncoordenadora do setor e falou: não pode.\nChorei.")
+
+    # Assert
+    assert filtro.texto == (
+        "Veio a\ncoordenadora do setor e falou: não pode.\nChorei.")
+    assert (filtro.retirados, filtro.rotulos_que_ficaram) == (0, 1)
+
+
+@pytest.mark.parametrize("label", [
+    "Mãe", "PAI", "participante 6", "P1", "Dona Maria", "Maria da Silva",
+    "Participante 3 Ana", "Dona Maria 2",
+])
+def test_clear_label_of_another_speaker_closes_a_dropped_turn(label: str) -> None:
+    """RN-46 Tabela, linha 5: o rótulo claro fecha o turno e sai do texto."""
+    # Act
+    filtro = _filtrar(f"Moderador:\nComo foi?\n{label}:\nFoi bom.")
+
+    # Assert
+    assert (filtro.texto, filtro.retirados) == ("\nFoi bom.", 1)
+
+
+@pytest.mark.parametrize("gap", ["\n", " "], ids=["sozinho", "com-fala"])
+def test_number_in_the_middle_closes_and_stays_in_the_text(gap: str) -> None:
+    """RN-46 Tabela, linha 6: a frase com número fecha o turno e fica inteira."""
+    # Arrange
+    line = "Ela vomitou 3 vezes depois: manhã."
+
+    # Act
+    filtro = _filtrar(f"Moderador:{gap}Como foi?\n{line}\nMelhorou.")
+
+    # Assert
+    assert (filtro.texto, filtro.retirados) == (f"{line}\nMelhorou.", 1)
+
+
+@pytest.mark.parametrize("line", [
+    "Mãe do paciente:", "Avó materna:", "Participante (avó do menino):",
+    "[00:02] Pai:", "Ela vomitou 3 vezes depois:", "mãe:", "DONA MARIA:",
+])
+def test_short_line_with_colon_closes_a_turn_opened_by_a_lone_label(
+    line: str,
+) -> None:
+    """RN-46 Tabela, linha 7: fecha, fica no texto e é contada (G1)."""
+    # Act
+    filtro = _filtrar(f"Moderador:\nComo foi?\n{line}\nO enjoo atrapalha.")
+
+    # Assert
+    assert filtro.texto == f"{line}\nO enjoo atrapalha."
+    assert (filtro.retirados, filtro.linhas_curtas_que_ficaram) == (1, 1)
+
+
+def test_short_line_with_colon_does_not_close_a_turn_with_speech_beside() -> None:
+    """RN-46 Tabela, linha 7: com a fala ao lado, o turno fecha como antes."""
+    # Act
+    filtro = _filtrar("Moderador: Como foi?\nQueria saber disto:\nO sono.\nMãe: Bem.")
+
+    # Assert
+    assert filtro.texto == "Bem."
+    assert (filtro.rotulos_que_sairam, filtro.linhas_curtas_que_ficaram) == (1, 0)
+
+
+@pytest.mark.parametrize("line", [
+    "Ela vomitou 3 vezes depois do remédio:", "comida:", "Comi assim:",
+])
+def test_short_line_with_colon_stays_without_any_dropped_turn(line: str) -> None:
+    """RN-46 Tabela, linha 7: sem moderador, nada sai do texto (G3)."""
+    # Arrange
+    text = f"Foi assim.\n{line}\nmanhã, tarde e noite."
+
+    # Act
+    filtro = _filtrar(text)
+
+    # Assert
+    assert (filtro.texto, filtro.retirados) == (text, 0)
+    assert filtro.linhas_curtas_que_ficaram == 1
+
+
+@pytest.mark.parametrize("line", [
+    "Dona Maria: Foi bom.", "Ma\u0303e: Foi bom.", "Mãe (Ana): Foi bom.",
+    "[00:02] Pai: Foi bom.", "P1 - Foi bom.",
+])
+def test_any_other_label_closes_a_turn_opened_by_a_lone_label(line: str) -> None:
+    """RN-46 O turno aberto por rótulo sozinho fecha pelo critério largo."""
+    # Act
+    filtro = _filtrar(f"Moderador:\nComo foi?\n{line}\nO enjoo atrapalha.")
+
+    # Assert
+    assert filtro.texto.endswith("Foi bom.\nO enjoo atrapalha.")
+    assert filtro.retirados == 1
+
+
+def test_filtrar_turnos_does_not_read_the_time_as_a_label() -> None:
+    # Act
+    filtro = _filtrar("Mãe: Oi.\nCoordenadora chega às 10:30 todo dia.")
+
+    # Assert
+    assert filtro.rotulos_que_ficaram == 0
+
+
+def test_lowercase_label_with_trailing_space_still_closes_the_turn() -> None:
+    """O espaço depois dos dois-pontos já fechava o turno na versão anterior."""
+    # Act
+    filtro = _filtrar("Moderador: Como foi?\nmãe: \nFoi bom.")
+
+    # Assert
+    assert filtro.texto == "mãe: \nFoi bom."
 
 
 def test_filter_speaker_turns_drops_multiword_speaker_to_drop() -> None:

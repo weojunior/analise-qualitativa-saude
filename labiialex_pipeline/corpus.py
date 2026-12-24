@@ -522,6 +522,10 @@ def _tirar_turnos(
     relato.docs_com_rotulo_que_ficou += filtro.rotulos_que_ficaram > 0
     relato.rotulos_que_sairam += filtro.rotulos_que_sairam
     relato.docs_com_rotulo_que_saiu += filtro.rotulos_que_sairam > 0
+    relato.rotulos_em_duvida += filtro.rotulos_em_duvida
+    relato.docs_com_rotulo_em_duvida += filtro.rotulos_em_duvida > 0
+    relato.linhas_curtas_que_ficaram += filtro.linhas_curtas_que_ficaram
+    relato.docs_com_linha_curta += filtro.linhas_curtas_que_ficaram > 0
     return filtro.texto
 
 
