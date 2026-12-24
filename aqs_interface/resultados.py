@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import re
 from collections import Counter
 from collections.abc import Collection
 from fnmatch import fnmatchcase
@@ -12,12 +13,13 @@ from typing import Any
 from labiialex_pipeline.readers import decode_text
 from labiialex_pipeline.situacao_etapas import e_de_preparacao_anterior
 
-from . import catalogo, listas, preparo
+from . import catalogo, listas, preparo, registros
 from .analises import (
     DESATUALIZADA,
     PREFIXO_DO_MANIFESTO,
     Situacao,
     calcular_situacoes,
+    conferir_anterior,
 )
 from .arquivos import ler_json, resolver_arquivo
 from .corpus import COLUNAS_RESERVADAS
@@ -25,6 +27,8 @@ from .erros import NaoEncontrado, RequisicaoInvalida
 from .rodadas import Rodada, ler_lista, ler_nomes
 
 SEPARADORES = ";,\t"
+#: Começo da linha de aviso no terminal, que o manifesto não tem.
+MARCA_DE_AVISO = re.compile(r"^(>+\s*)?(AVISO|Aviso):\s*")
 LIMITE_PADRAO = 500
 LIMITE_MAXIMO = 5000
 SEM_CLASSE = 0
@@ -68,7 +72,7 @@ def montar(
     ficha = {
         **situacao.para_json(),
         "parametros": ultimo.get("parametros") or {},
-        "avisos": _reunir_avisos(rodada.saida, analise, ultimo),
+        "avisos": _reunir_avisos(rodada, situacao, ultimo),
         "numeros": _ler_numeros(rodada.saida, comando),
         **_listar_arquivos(rodada.saida, comando,
                            situacao.situacao == DESATUALIZADA),
@@ -169,14 +173,30 @@ def separar_variaveis(linha: Linha) -> Linha:
 
 
 def _reunir_avisos(
-    saida: Path, analise: str, manifesto: dict[str, Any],
+    rodada: Rodada, situacao: Situacao, manifesto: dict[str, Any],
 ) -> list[str]:
-    """Junta os avisos do manifesto e os dos JSON da análise."""
+    """Junta os avisos do manifesto, dos JSON e da tarefa que fez o resultado."""
     avisos = list(manifesto.get("avisos") or [])
-    for arquivo, caminho in AVISOS_NOS_JSON.get(analise, ()):
-        valor = preparo.ler_caminho(ler_json(saida / arquivo), caminho)
+    for arquivo, caminho in AVISOS_NOS_JSON.get(situacao.analise, ()):
+        valor = preparo.ler_caminho(ler_json(rodada.saida / arquivo), caminho)
         avisos += valor if isinstance(valor, list) else [valor] if valor else []
-    return list(dict.fromkeys(map(str, avisos)))
+    avisos += _ler_avisos_da_tarefa(rodada, situacao)
+    limpos = (MARCA_DE_AVISO.sub("", str(aviso)).strip() for aviso in avisos)
+    return list(dict.fromkeys(limpos))
+
+
+def _ler_avisos_da_tarefa(rodada: Rodada, situacao: Situacao) -> list[str]:
+    """Avisos da última tarefa concluída, se foi ela que fez o resultado."""
+    if rodada.do_terminal:
+        return []
+    for registro in registros.listar(rodada.registros):
+        if (registro["comando"] == situacao.analise
+                and registro["situacao"] == registros.CONCLUIDA):
+            de_outra = (
+                conferir_anterior(situacao.rodada_em, registro.get("inicio"))
+                or conferir_anterior(registro.get("fim"), situacao.rodada_em))
+            return [] if de_outra else registro.get("avisos") or []
+    return []
 
 
 def _ler_numeros(saida: Path, comando: catalogo.Comando) -> list[dict[str, Any]]:

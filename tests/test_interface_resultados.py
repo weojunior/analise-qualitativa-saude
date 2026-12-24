@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from aqs_interface import comparacao, listas_da_rodada, resultados, rodadas
+from aqs_interface import (
+    comparacao,
+    listas_da_rodada,
+    registros,
+    resultados,
+    rodadas,
+)
 from aqs_interface.erros import NaoEncontrado, RequisicaoInvalida
 from aqs_interface.estudos import Estudo
 from aqs_interface.rodadas import Rodada
@@ -65,6 +71,23 @@ def test_montar_chd_joins_everything_of_a_class(rodada: Rodada) -> None:
     assert (ficha["rand"], ficha["estabilidade"]) == (1.0, 0.5)
     assert ficha["avisos"] == ["Classe 2 pequena."]
     assert ficha["figuras"][0]["arquivo"] == "chd/dendrogram.png"
+
+
+def test_montar_joins_the_warnings_of_the_task(rodada: Rodada) -> None:
+    """O aviso que só saiu no registro da tarefa aparece, sem repetir."""
+    pasta = rodada.saida / "extras"
+    gravar(pasta / "manifesto_extras_ngrams_n2.json", {
+        "data": DATA_DA_CHD, "avisos": ["Poucas UCEs."]})
+    comum = {"comando": "ngrams", "criada_em": DATA_DA_CHD, "fim": DATA_DA_CHD,
+             "passos": []}
+    registros.gravar(rodada.registros, {
+        **comum, "id": "t1", "ordem": 1, "situacao": "concluida",
+        "avisos": [">>> AVISO: Poucas UCEs.", ">>> AVISO: O corpus mudou."]})
+    registros.gravar(rodada.registros, {
+        **comum, "id": "t2", "ordem": 2, "situacao": "cancelada",
+        "avisos": ["AVISO: de outra tentativa."]})
+    assert resultados.montar(rodada, "ngrams")["avisos"] == [
+        "Poucas UCEs.", "O corpus mudou."]
 
 
 def test_montar_analysis_not_run_is_empty(estudo: Estudo) -> None:

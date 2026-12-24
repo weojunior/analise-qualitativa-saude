@@ -17,6 +17,7 @@ from .preparo import MANIFESTO_DO_PREPARO, PREPARADO, ler_caminho
 from .rodadas import CHAVE_DA_LISTA, Rodada, achar_citada
 
 MSG_MUDOU_DE_LUGAR = "A pasta do estudo mudou de lugar. Prepare de novo."
+MSG_DOCUMENTO_MUDOU = "Um documento mudou depois da preparação. Prepare de novo."
 MSG_COPIA_PERDIDA = (
     "A cópia de {arquivo} que a preparação usou sumiu ou foi mexida. Prepare de novo."
 )

@@ -586,6 +586,34 @@ def test_buscar_in_terminal_round_writes_nothing(
     assert sorted(antiga.pasta.rglob("*")) == antes
 
 
+def test_changed_document_blocks_what_reads_the_corpus(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Quem relê o corpus espera a preparação, e quem lê a matriz segue."""
+    # Arrange
+    preparar(rodada, estudo, com_hashes=True)
+    gravar_preparo(estudo.pasta / "run_1", estudo.corpus, com_hashes=True)
+    antiga = rodadas.obter(estudo, "ext:run_1")
+    buscador = busca.Buscador(executor.ambiente)
+    assert buscador.buscar(rodada, "dor")["avisos"] == []
+
+    # Act
+    (estudo.corpus / "A1.txt").write_text("outra", encoding="utf-8")
+
+    # Assert
+    for comando, opcoes in (("ngrams", {}), ("lda", {}), ("simi", {"janela": 5}),
+                            ("kwic", {"query": "dor"})):
+        with pytest.raises(Conflito, match="Um documento mudou"):
+            executor.enfileirar(estudo, rodada, comando, opcoes)
+    for comando in ("chd", "simi"):
+        visto = executor.descrever_comando(estudo, rodada, comando, {})
+        assert visto["impedimento"] is None
+    with pytest.raises(Conflito, match="Um documento mudou"):
+        buscador.buscar(rodada, "dor")
+    achado = buscador.buscar(antiga, "dor")
+    assert achado["total"] == 1 and "documento mudou" in achado["avisos"][0]
+
+
 def test_buscar_errors(
     clone: Path, ambiente: Ambiente, estudo: Estudo, rodada: Rodada,
 ) -> None:

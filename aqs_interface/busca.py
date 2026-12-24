@@ -13,14 +13,15 @@ from typing import Any
 from labiialex_pipeline.errors import PipelineError
 from labiialex_pipeline.kwic import kwic_file_name, validar_consulta
 
-from . import catalogo, preparo, processos
+from . import catalogo, listas, preparo, processos
 from .ambiente import Ambiente
-from .conferencia import conferir_lugar
+from .analises import conferir_corpus
+from .conferencia import MSG_DOCUMENTO_MUDOU, conferir_lugar
 from .corpus import montar_problema
 from .erros import Conflito, DadosInvalidos, ErroInterface
 from .estudos import RAIZ
 from .resultados import ler_csv, separar_variaveis
-from .rodadas import Rodada
+from .rodadas import MSG_LISTA_PERDIDA, Rodada, conferir_perdida
 
 MAX_LINHAS = 2000
 TEMPO_MAXIMO = 120
@@ -31,6 +32,9 @@ COLUNAS_DO_CONTEXTO = ("uci_id", "esquerda", "palavra", "direita")
 ARQUIVOS_DO_PREPARO = (preparo.PREPARADO, preparo.MANIFESTO_DO_PREPARO)
 MSG_FALHOU = "A busca não terminou. Prepare o corpus de novo e repita a busca."
 MSG_DEMOROU = "A busca passou de {tempo} segundos e foi encerrada."
+MSG_TEXTO_DE_AGORA = (
+    "Um documento mudou depois da preparação. A busca mostra o texto de agora."
+)
 MSG_ENCERRADA = "A interface está sendo encerrada."
 
 
@@ -65,10 +69,12 @@ class Buscador:
             janela: palavras de cada lado.
 
         Returns:
-            ``total``, ``documentos``, ``linhas`` (até 2000) e ``arquivo``.
+            ``total``, ``documentos``, ``linhas`` (até 2000), ``arquivo`` e
+            ``avisos``.
 
         Raises:
-            Conflito: se a rodada não foi preparada.
+            Conflito: se a rodada não foi preparada, ou se é da interface e o
+                corpus mudou depois.
             DadosInvalidos: se a consulta é inválida.
             ErroInterface: se a busca não terminou.
         """
@@ -82,8 +88,7 @@ class Buscador:
             raise DadosInvalidos(str(erro), [montar_problema(str(erro))]) from erro
         if not rodada.preparada:
             raise Conflito(preparo.MSG_SEM_PREPARO)
-        if motivo := conferir_lugar(rodada):
-            raise Conflito(motivo)
+        avisos = _conferir_preparacao(rodada)
         arquivo = f"kwic/{kwic_file_name(opcoes['query'], modo)}"
         with self._pista:
             if rodada.do_terminal:
@@ -101,6 +106,7 @@ class Buscador:
             "documentos": len({linha["uci_id"] for linha in linhas}),
             "linhas": [_montar_linha(linha) for linha in linhas[:MAX_LINHAS]],
             "arquivo": None if rodada.do_terminal else arquivo,
+            "avisos": avisos,
         }
 
     def encerrar(self) -> None:
@@ -139,6 +145,23 @@ class Buscador:
                            if linha.startswith(PREFIXO_DO_ERRO)]
             raise ErroInterface(do_pipeline[-1] if do_pipeline else MSG_FALHOU)
         return ler_csv(saida / arquivo)
+
+
+def _conferir_preparacao(rodada: Rodada) -> list[str]:
+    """Recusa a busca que leria outro corpus, ou avisa na rodada do terminal.
+
+    A rodada do terminal é só de leitura, e pedir que se prepare de novo não
+    adiantaria nada.
+    """
+    if motivo := conferir_lugar(rodada):
+        raise Conflito(motivo)
+    mudou, aviso = conferir_corpus(rodada)
+    if mudou and not rodada.do_terminal:
+        raise Conflito(MSG_DOCUMENTO_MUDOU)
+    avisos = [MSG_TEXTO_DE_AGORA] if mudou else [aviso] if aviso else []
+    if any(conferir_perdida(rodada, lista) for lista in listas.ARQUIVOS):
+        avisos.append(MSG_LISTA_PERDIDA)
+    return avisos
 
 
 def _montar_linha(linha: dict[str, str]) -> dict[str, Any]:

@@ -25,7 +25,7 @@ from .analises import (
     calcular_situacoes,
     conferir_corpus,
 )
-from .conferencia import conferir_lugar
+from .conferencia import MSG_DOCUMENTO_MUDOU, conferir_lugar
 from .corpus import listar_documentos
 from .estudos import RAIZ, Estudo
 from .registros import PASSO_PENDENTE
@@ -33,6 +33,8 @@ from .rodadas import MSG_TERMINAL, Rodada, ler_motivo_congelada
 
 PYTHON_DOS_EMBEDDINGS = RAIZ / ".venv-embeddings" / "bin" / "python"
 EMBEDDINGS = "embeddings"
+SIMILITUDE = "simi"
+OPCAO_DA_JANELA = "janela"
 SCRIPT_DOS_EXTRAS = "extras"
 LINGUA_DO_DICIONARIO = "pt"
 #: Etapas do manifesto cujo id no catálogo tem outro nome.
@@ -187,7 +189,7 @@ def achar_impedimento(
         return MSG_TERMINAL
     if plano.comando["id"] in catalogo.QUE_PREPARAM:
         return _impedir_preparacao(estudo, rodada, plano, ambiente)
-    return _impedir_analise(rodada, plano.comando, set(na_frente), vivas)
+    return _impedir_analise(rodada, plano, set(na_frente), vivas)
 
 
 def _montar_passo(nome: str, titulo: str, analise: str | None) -> dict[str, Any]:
@@ -267,10 +269,10 @@ def _impedir_outra_preparacao(
 
 
 def _impedir_analise(
-    rodada: Rodada, comando: catalogo.Comando, na_frente: set[str],
-    vivas: Collection[str],
+    rodada: Rodada, plano: Plano, na_frente: set[str], vivas: Collection[str],
 ) -> str | None:
     """Impedimentos de quem lê a preparação."""
+    comando = plano.comando
     if catalogo.ANALISE_COMPLETA in na_frente:
         na_frente |= {c["id"] for c in catalogo.listar_comandos()
                       if c["na_analise_completa"]}
@@ -280,7 +282,7 @@ def _impedir_analise(
         if not rodada.preparada:
             return MSG_SEM_PREPARO
         fora = conferir_lugar(rodada)
-        if fora and comando["id"] in catalogo.QUE_RELEEM_AS_LISTAS:
+        if fora and _conferir_releitura(plano, catalogo.QUE_RELEEM_AS_LISTAS):
             return fora
         preparacao = situacoes[catalogo.PREPARACAO]
         if preparacao.situacao != PRONTA and (
@@ -294,6 +296,9 @@ def _impedir_analise(
         if (comando["id"] not in SEM_CONFERIR_LISTAS
                 and listas_da_rodada.conferir_mudanca(rodada)):
             return MSG_LISTAS_MUDARAM
+        if (_conferir_releitura(plano, catalogo.QUE_RELEEM_O_CORPUS)
+                and conferir_corpus(rodada)[0]):
+            return MSG_DOCUMENTO_MUDOU
     for base in comando["depende_de"]:
         if base in na_frente or base == catalogo.PREPARACAO:
             continue
@@ -307,6 +312,14 @@ def _impedir_analise(
             for base in catalogo.BASES_DO_EXPLORADOR):
         return MSG_SEM_EXPLORADOR
     return None
+
+
+def _conferir_releitura(plano: Plano, comandos: Collection[str]) -> bool:
+    """Diz se o plano relê a entrada. A similitude só relê com a janela."""
+    identificador = plano.comando["id"]
+    if identificador == SIMILITUDE and OPCAO_DA_JANELA not in plano.opcoes:
+        return False
+    return identificador in comandos
 
 
 def _escrever_rotulos(nomes: Collection[str]) -> str:
