@@ -2,6 +2,64 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.58, 2026-12-24
+Origem: interface local do AQS, etapa B8-2 do Bloco 8.
+Criados: RF-01 (abrir a interface), RF-02 (estudo, documentos, variáveis, listas e preparação), RF-03 (rodar, acompanhar e cancelar), RF-04 (testar classes, ler, buscar, comparar e relatar), RN-48 (pastas do estudo e da rodada), RN-49 (rodada congelada), RN-50 (rodada do terminal só para leitura), RN-51 (situação das análises), RNF-09 (escuta só em 127.0.0.1). Alterados: nenhum. Substituídos: nenhum.
+Impacto: nenhum. A interface chama os mesmos scripts, e nenhum número muda. A verificação desses requisitos está como `manual` porque os testes `tests/test_interface_*.py` ainda não citam os IDs.
+
+## v1.57, 2026-12-24
+Origem: revisão do Bloco 8, frente E (execução, relatório, diagnóstico e explorador). Nenhum CSV de resultado muda. O `report.html` muda no que mostra.
+Criados: nenhum. Alterados: RNF-05 (saída na pasta do corpus e `metadata*` que não é o `metadata.csv`), RNF-06 (regra da etapa atual, avisos da etapa e `manifesto.json` antes do relatório), RNF-08 (caminhos errados, JSON ilegível e Ctrl+C), RN-05 (10 linhas por modalidade no relatório e nome da variável pelo `nomes_de_arquivo`), RN-15 (nome do log do KWIC), RN-26 (15 linhas por classe no relatório), RN-43 (painel de outra preparação fora do explorador). Substituídos: nenhum.
+Impacto: nenhum
+
+## v1.56, 2026-12-24
+Origem: revisão do Bloco 8, frente D (KWIC, sentimento, emoções e complementares).
+Criados: nenhum. Alterados: RN-12 (contagem pelo texto, nomes reservados e arquivos de rodada anterior), RN-14 (expressão no `--lexicon` e arquivos de rodada anterior), RN-15 e RN-37 (frase, consulta vazia ou não achada, nome longo e `--sem-trechos`), RN-17, RN-31, RN-33, RN-38 (CHD de outra preparação para a entrada), RN-28 (aviso de troca do CSV), RN-35 (LDA de outra preparação, `--k 1` recusado e formas "nan" e "null", estas da frente C), RN-39 (avisos nos lados `right` e `left`), RNF-02 (avisos sobre a pasta antes da rodada), RNF-08 (erros novos). Substituídos: nenhum.
+Impacto:
+- Fluxos: refazer a preparação obriga a refazer a CHD e a LDA antes dos complementares que partem delas. O `run_all.py` passa a rodar o KWIC com `--sem-trechos`.
+- Estados: nenhum.
+- Telas: avisos novos no console. O log do KWIC no `run_all.py` deixa de trazer trechos.
+- Dados: mudam as emoções do corpus que tem uma variável chamada `texto`, o KWIC da consulta de várias palavras que não é expressão (antes, zero ocorrência) e o sentimento do estudo com expressão escrita com espaço no `--lexicon`. As formas "nan" e "null" passam a contar nos tópicos da LDA. O `corpus_synth` não muda.
+- Testes: `tests/test_kwic.py`, `tests/test_run_kwic.py`, `tests/test_run_sentiment.py`, `tests/test_run_emotions.py`, `tests/test_run_extras.py` e `tests/test_run_lda.py`.
+- IA: nenhum.
+- Requisitos vizinhos: RN-10, de compliance, fica como está. O texto dela pode passar a citar o `turnos_retirados.csv` e o que os logs trazem, e essa mudança espera a aprovação do Dr. Wilson. Até lá, a regra dos arquivos está no RN-47, no RN-15 e no `docs/RUNBOOK.md`. RN-27 (o corpus colorido segue só com aviso).
+
+## v1.55, 2026-12-24
+Origem: revisão do Bloco 8, frente C (similitude, distância de Labbé e LDA).
+Criados: nenhum. Alterados: RN-07 (comparação com o R só da mesma rodada, rede sem ligação e cores), RN-09 (forma com o nome da variável, variáveis aceitas, UCE sem valor e arquivos de rodada anterior), RN-16 (mínimo de 2 e avisos da LDA), RNF-06 (avisos da etapa no manifesto), RNF-08 (pasta preparada na similitude e no Labbé). Substituídos: nenhum.
+Impacto:
+- Fluxos: a similitude, a LDA e o Labbé apagam as saídas de comparação ou de rodada anterior antes de gravar.
+- Estados: nenhum.
+- Telas: avisos novos no console. O título das figuras do Labbé traz a variável.
+- Dados: a distância de Labbé muda no estudo em que o nome da variável de grupo está entre as formas (no máximo 0,0055 nos corpora inventados da revisão, sem mudar a ordem dos pares) e no que tem valor só com espaço na variável. O `corpus_synth` não muda.
+- Testes: `tests/test_run_simi.py`, `tests/test_run_labbe.py` e `tests/test_run_lda.py`.
+- IA: nenhum.
+- Requisitos vizinhos: RN-05 (a regra da UCE sem valor é a mesma).
+
+## v1.54, 2026-12-24
+Origem: revisão do Bloco 8, frente B (CHD, AFC, especificidades e saturação).
+Criados: nenhum. Alterados: RN-03 (arquivos de rodada anterior, comparação com o R e estabilidade), RN-04 (CHD da mesma preparação, tabela sem eixo e desenho do plano), RN-05 (nome de arquivo por variável e limpeza da pasta), RN-13 (passo sem classes e saturação combinada), RNF-06 (avisos no manifesto), RNF-08 (erros novos). Substituídos: nenhum.
+Impacto:
+- Fluxos: a AFC para quando a CHD da pasta é de outra preparação. A CHD e a AFC apagam as saídas da rodada anterior antes de calcular.
+- Estados: nenhum.
+- Telas: avisos novos no console. O plano da AFC traz o nome ao lado da estrela, no máximo 30 formas e a mesma cor por classe.
+- Dados: a saturação deixa de contar como estável o passo em que a CHD não divide o corpus. A estabilidade da CHD muda com `--no-relocate` e deixa de existir com 12 UCEs ou menos. O resto dos números não muda, nem os do `corpus_synth`.
+- Testes: `tests/test_run_chd.py`, `tests/test_run_afc_spec.py` e `tests/test_run_saturation.py`.
+- IA: nenhum.
+- Requisitos vizinhos: RN-27 (a ordem das cores é a do corpus colorido, que não muda).
+
+## v1.53, 2026-12-24
+Origem: revisão do Bloco 8, frente A (leitura do corpus). O RN-46 e as versões v1.51 e v1.52 do catálogo estão reservados à branch de anonimização, ainda não publicada.
+Criados: RN-47 (relato da importação, filtro de turnos, separador do CSV e casamento do `metadata.csv`). Alterados: RN-30 (bloco `limpeza`), RN-45 (pasta usada sem a opção e chave na pasta do corpus), RNF-07 (`text_columns_detected`), RNF-08 (erros novos). Substituídos: nenhum.
+Impacto:
+- Fluxos: a preparação confere a pasta de saída antes de gravar e avisa das análises de outra preparação.
+- Estados: nenhum.
+- Telas: o console da preparação ganha a linha dos turnos retirados e os avisos do que ficou de fora.
+- Dados: o texto analisado muda no corpus com rótulo de falante sozinho na linha, com rótulo só de nomes depois da fala do moderador ou com frase que começa por um falante da lista. Muda também na planilha `.csv` cujo separador era adivinhado errado, na lista de sinônimos com comentário, no `metadata.csv` com o nome do arquivo em outra caixa ou sem extensão e no `--anon-prefix` com maiúscula. A pasta de saída ganha o `turnos_retirados.csv`, com texto do corpus.
+- Testes: `tests/test_readers.py`, `tests/test_corpus.py`, `tests/test_run_prepare.py`, `tests/test_preprocess.py` e `tests/test_doctor.py`.
+- IA: nenhum.
+- Requisitos vizinhos: RN-10 (ver a pendência na entrada v1.56).
+
 ## v1.50, 2026-12-18
 Origem: decisão do Dr. Wilson de 18/12/2026 (lote 2, "Aceito as recomendacoes do lote 2"): manter o cálculo do mapa temático e corrigir o texto sobre a origem das medidas, depois da leitura das páginas 163 e 164 de Callon, Courtial e Laville (1991). Brief v1.0.2 de documentação, PR B.
 Criados: nenhum. Alterados: RN-36 (o texto separa o diagrama e a ideia das medidas, de Callon, Courtial e Laville 1991, das fórmulas e dos fatores, do 1.20.1, diz que os fatores constantes não mudam o quadrante, mas a soma e o divisor podem mudá-lo, e cita o `thematicMap` do bibliometrix só para o que o 1.20.1 atribui a ele). Substituídos: nenhum.

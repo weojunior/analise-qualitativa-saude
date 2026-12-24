@@ -12,6 +12,12 @@ package "Entradas (fora do Git, exceto o corpus sintético)" {
   [Modelo de embeddings\n~/.cache/aqs/modelos (RIA-01)] as modeloemb
 }
 
+package "Interface local (navegador, só em 127.0.0.1)" {
+  [AQS.command e run_interface.py\nRF-01, RNF-09] as abrir
+  [aqs_interface/\nservidor, estudos, rodadas e fila\nRF-02 a RF-04, RN-48 a RN-51] as interface
+  [Pasta do estudo (fora do Git)\ncorpus/, rodadas/, registros/\nRN-48] as estudo
+}
+
 package "Orquestração" {
   [run_all.py\nRNF-02\nchecagem antes do corpus] as runall
   [run_doctor.py\nRNF-05] as rundoctor
@@ -42,6 +48,8 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [afc.py\nRN-04] as afc
   [specificities.py\nRN-05] as spec
   [variaveis.py\nRN-05, RN-13\nUCE sem valor] as variaveis
+  [situacao_etapas.py\nRNF-06, RN-51\netapa da preparação atual] as situacao
+  [relato_importacao.py\nRN-47] as relato
   [similitude.py\nRN-06, RN-07, RN-19, RNF-01] as simil
   [similitude_indices.py\nRN-18] as indices
   [similitude_palavra.py\nRN-20] as palavra
@@ -94,6 +102,15 @@ package "Saídas (--out, fora do Git, RN-10)" {
   [Relatório do report.py] as relatorio
 }
 
+abrir --> interface
+interface --> estudo
+interface --> runall : mesmos scripts do terminal
+interface --> prep
+interface ..> outras : uma análise por vez
+interface --> situacao
+relatorio ..> situacao
+expl --> situacao
+prep --> relato
 corpus --> prep
 config --> prep
 dicts --> prep
