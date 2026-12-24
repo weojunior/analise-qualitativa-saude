@@ -1207,3 +1207,36 @@ def test_main_lexicon_warns_how_many_entries_are_not_in_the_corpus(
     dados = json.loads((preparada / "sentiment" / "manifesto_sentiment.json")
                        .read_text(encoding="utf-8"))
     assert avisos[0].removeprefix(">>> AVISO: ") in dados["avisos"]
+
+
+# ----------------------- R1 (revisão B8-1d): figura que esta rodada não gravou
+
+
+def test_main_removes_the_charts_of_a_variable_that_left_the_study(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-14 A sobra do mesmo nível sai com aviso, e a do outro nível fica."""
+    # Arrange
+    pasta = preparada / "sentiment"
+    pasta.mkdir()
+    for nome in ("sentiment_uci_por_antiga.csv", "sentiment_uci_por_antiga.png",
+                 "sentiment_uce_por_antiga.png", "minhas_notas.csv"):
+        (pasta / nome).write_text("x", encoding="utf-8")
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada))
+
+    # Assert
+    avisos = [linha.removeprefix(">>> AVISO: ")
+              for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO") and "sentiment_uci_por_" in linha]
+    dados = json.loads((pasta / "manifesto_sentiment.json").read_text(
+        encoding="utf-8"))
+    assert code == 0
+    assert sorted(p.name for p in pasta.glob("sentiment_*_por_*")) == [
+        "sentiment_uce_por_antiga.png", "sentiment_uci_por_tema.csv",
+        "sentiment_uci_por_tema.png"]
+    assert (pasta / "minhas_notas.csv").exists()
+    assert len(avisos) == 1 and avisos[0].endswith("apagados: 2.")
+    assert avisos[0] in dados["avisos"]

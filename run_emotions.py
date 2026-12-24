@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+import unicodedata
 from pathlib import Path
 
 import pandas as pd
@@ -58,7 +60,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
 )
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
-from run_sentiment import nomes_de_arquivo  # noqa: E402
+from run_sentiment import apagar_sobras  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 #: Script R que exporta o léxico NRC em português do syuzhet.
@@ -113,6 +115,10 @@ ERRO_VARIAVEL_INEXISTENTE = (
 #: do gráfico, em colunas de até ``VALORES_POR_COLUNA`` valores.
 VALORES_NA_LEGENDA_INTERNA = 10
 VALORES_POR_COLUNA = 25
+#: Começo do nome do CSV e da figura de cada variável.
+PREFIXO_POR_VARIAVEL = "emotions_by_"
+#: O que não cabe em nome de arquivo e vira ``_`` no nome da variável.
+FORA_DO_NOME = re.compile(r"[/:\\]")
 
 
 def main() -> int:
@@ -129,7 +135,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        codigo = _executar(args)
+        codigo, avisos = _executar(args)
     except (RscriptError, EmotionsError) as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return CODIGO_FALHA_R
@@ -139,21 +145,22 @@ def main() -> int:
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "emotions", args, Path(args.prepared),
-            le_dicionario=False,
+            le_dicionario=False, avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Conta as emoções NRC por documento e grava as saídas da etapa.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos já mostrados, que vão para o
+        manifesto. O manifesto só é gravado com código 0.
 
     Raises:
         RscriptError: se o R não exporta o léxico.
@@ -224,11 +231,13 @@ def _executar(args: argparse.Namespace) -> int:
     plt.close()
     print("\nMédia geral -> emotions_overall.csv / emotions_overall.png")
 
-    trechos = nomes_de_arquivo(var_names)
+    trechos = nomes_por_variavel(var_names)
+    gravados: list[str] = []
     for var in variables:
         if emo[var].nunique() > 1:
             grp = emo.groupby(var)[EMOCOES_PT].mean()
-            nome = f"emotions_by_{trechos[var]}"
+            gravados.append(trechos[var])
+            nome = f"{PREFIXO_POR_VARIAVEL}{trechos[var]}"
             grp.to_csv(out_dir / f"{nome}.csv", sep=";", encoding="utf-8")
             # gráfico de barras agrupadas
             ax = grp.T.plot(kind="bar", figsize=(11, 6))
@@ -241,10 +250,42 @@ def _executar(args: argparse.Namespace) -> int:
             plt.close()
             print(f"\nEmoções por '{var}' -> {nome}.csv / .png")
 
+    avisos = apagar_sobras(out_dir, PREFIXO_POR_VARIAVEL, gravados)
+    for linha in manifesto.formatar_avisos(avisos):
+        print(linha)
+
     print(f"\nAuditoria token a token -> {NOME_AUDITORIA}")
     print(f"Resultados em {out_dir}/")
     print("Aviso: NRC é um léxico traduzido automaticamente; trate como exploratório.")
-    return 0
+    return 0, avisos
+
+
+def nomes_por_variavel(variaveis: list[str]) -> dict[str, str]:
+    """Dá a cada variável o nome que ela leva nos arquivos.
+
+    É o nome da variável em NFC, com ``/``, ``:`` e barra invertida trocados
+    por ``_``. O acento e o espaço ficam. O nome que já é de outra variável,
+    sem diferenciar caixa, ganha ``_2``, ``_3`` e assim por diante. Os nomes
+    que não mudam são dados antes dos trocados. É a regra dos arquivos da AFC.
+
+    Args:
+        variaveis: variáveis do corpus, na ordem do ``metadata.csv``.
+
+    Returns:
+        O nome de cada variável nos arquivos, sem repetição.
+    """
+    proprios = {v: unicodedata.normalize("NFC", v) for v in variaveis}
+    limpos = {v: FORA_DO_NOME.sub("_", nome) for v, nome in proprios.items()}
+    usados: set[str] = set()
+    nomes: dict[str, str] = {}
+    for variavel in sorted(variaveis, key=lambda v: limpos[v] != proprios[v]):
+        nome, n = limpos[variavel], 1
+        while nome.casefold() in usados:
+            n += 1
+            nome = f"{limpos[variavel]}_{n}"
+        nomes[variavel] = nome
+        usados.add(nome.casefold())
+    return nomes
 
 
 def _conferir_colunas_fixas(var_names: list[str]) -> None:

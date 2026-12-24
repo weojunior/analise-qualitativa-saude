@@ -30,6 +30,7 @@ import csv
 import re
 import sys
 import unicodedata
+from collections.abc import Iterable
 from pathlib import Path
 
 import pandas as pd
@@ -120,6 +121,12 @@ COL_N = "n"
 COL_PROPORCAO = "proporcao"
 #: O que vira ``_`` no trecho do nome de arquivo tirado do nome da variável.
 PADRAO_FORA_DO_NOME = re.compile(r"[^A-Za-z0-9_-]")
+#: Aviso das figuras de uma rodada anterior que saíram da pasta. Não cita a
+#: variável.
+AVISO_SOBRAS = (
+    "a pasta {pasta} tinha gráficos {prefixo}* de uma rodada anterior, que "
+    "esta rodada não grava. Arquivos apagados: {total}."
+)
 #: Valor do documento sem a variável, sempre no fim da ordem.
 SEM_VALOR = "(sem valor)"
 #: Variável que o import cria quando o corpus não tem metadata.csv.
@@ -297,8 +304,8 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa e os avisos do léxico já mostrados, que
-        vão para o manifesto. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos já mostrados (do léxico e das
+        figuras apagadas), que vão para o manifesto. O manifesto só é gravado com código 0.
     """
     prepared = Path(args.prepared)
     info = ler_pasta_preparada(prepared)
@@ -348,6 +355,12 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         print(linha)
     for linha in gravar_graficos(frame, ucis, out_dir, args.level):
         print(linha)
+    prefixo = f"sentiment_{args.level}_por_"
+    trechos = nomes_de_arquivo(escolher_variaveis(ucis)[0])
+    novos = apagar_sobras(out_dir, prefixo, trechos.values())
+    for linha in manifesto.formatar_avisos(novos):
+        print(linha)
+    avisos = [*avisos, *novos]
     print(f"\nResultados em {out_path}")
     print("Aviso: baseline lexical, não validado clinicamente; amplie o léxico ao seu domínio.")
     return 0, avisos
@@ -628,6 +641,36 @@ def gravar_graficos(
                        out_dir / f"{nome}.png")
         linhas.append(f"Proporção por '{variavel}' -> {nome}.csv / .png")
     return linhas
+
+
+def apagar_sobras(pasta: Path, prefixo: str, trechos: Iterable[str]) -> list[str]:
+    """Apaga os gráficos por variável que esta rodada não gravou.
+
+    São os de uma variável que saiu do estudo ou que tinha outro nome de
+    arquivo. Sem isso, o relatório mostraria a figura antiga ao lado da nova.
+    Só saem CSV e PNG com o prefixo. O arquivo da rodada é reconhecido no
+    disco, porque o macOS não separa caixa nem forma de acentuar.
+
+    Args:
+        pasta: pasta das saídas da etapa.
+        prefixo: começo do nome dos gráficos por variável.
+        trechos: resto do nome dos gráficos desta rodada, sem a extensão.
+
+    Returns:
+        Um aviso com o total apagado, ou nenhum.
+    """
+    atuais = [caminho for trecho in trechos for extensao in (".csv", ".png")
+              if (caminho := pasta / f"{prefixo}{trecho}{extensao}").exists()]
+    sobras = [arquivo for arquivo in sorted(pasta.iterdir())
+              if arquivo.name.startswith(prefixo)
+              and arquivo.suffix in (".csv", ".png") and arquivo.is_file()
+              and not any(arquivo.samefile(atual) for atual in atuais)]
+    for arquivo in sobras:
+        arquivo.unlink()
+    if not sobras:
+        return []
+    return [AVISO_SOBRAS.format(total=len(sobras), prefixo=prefixo,
+                                pasta=pasta.name)]
 
 
 def _trecho_seguro(variavel: str) -> str:

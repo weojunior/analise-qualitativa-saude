@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
@@ -583,22 +584,86 @@ def test_main_with_a_variable_named_like_a_column_returns_2_before_writing(
 def test_main_variable_name_becomes_a_safe_file_name(
     tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A barra vira sublinhado, e dois nomes iguais ganham sufixo."""
+    """Só barra e dois-pontos viram sublinhado, e o nome repetido ganha sufixo."""
     # Arrange
     _r_falso(monkeypatch)
     valores = ["a", "b", "a", "b"]
     prepared = _preparada_minima(
-        tmp_path, "frase. ", {"sexo/idade": valores, "sexo idade": valores,
-                              "faixa_1-2": valores})
+        tmp_path, "frase. ", {"sexo/idade": valores, "sexo_idade": valores,
+                              "Sexo:idade": valores, "faixa etária": valores,
+                              "a\\b": valores,
+                              unicodedata.normalize("NFD", "região"): valores})
 
     # Act
     code = rodar(run_emotions, "--prepared", str(prepared))
 
     # Assert
     assert code == 0
-    assert _figuras_por_variavel(prepared) == [
-        "emotions_by_faixa_1-2.png", "emotions_by_sexo_idade.png",
-        "emotions_by_sexo_idade_2.png"]
+    assert _figuras_por_variavel(prepared) == sorted([
+        "emotions_by_a_b.png", "emotions_by_faixa etária.png",
+        "emotions_by_região.png", "emotions_by_sexo_idade.png",
+        "emotions_by_sexo_idade_2.png", "emotions_by_Sexo_idade_3.png"])
+
+
+# ----------------------- R1 (revisão B8-1d): figura que esta rodada não gravou
+
+
+def test_main_removes_the_files_of_a_variable_that_left_the_study(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 Sai a sobra da rodada anterior, com aviso, e só esse nome."""
+    # Arrange: duas variáveis, e depois só a primeira no metadata.csv
+    _r_falso(monkeypatch)
+    prepared = _preparada_minima(
+        tmp_path, "frase. ", {"região": ["n", "s", "n", "s"],
+                              "função": ["a", "b", "a", "b"]})
+    assert rodar(run_emotions, "--prepared", str(prepared)) == 0
+    pasta = prepared / "emotions"
+    (pasta / "emotions_by_regi_o.png").write_bytes(b"x")
+    (pasta / "notas_emotions_by_x.csv").write_text("x", encoding="utf-8")
+    corpus = Path(json.loads((prepared / "prepared.json").read_text(
+        encoding="utf-8"))["corpus_dir"])
+    (corpus / "metadata.csv").write_text(
+        "file,região\n" + "".join(
+            f"A{i}.txt,{v}\n" for i, v in enumerate("nssn", start=1)),
+        encoding="utf-8")
+    capsys.readouterr()
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared))
+
+    # Assert
+    avisos = [linha.removeprefix(">>> AVISO: ")
+              for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO") and "emotions_by_" in linha]
+    manifesto_ = json.loads((pasta / "manifesto_emotions.json").read_text(
+        encoding="utf-8"))
+    assert code == 0
+    assert _figuras_por_variavel(prepared) == ["emotions_by_região.png"]
+    assert sorted(p.name for p in pasta.glob("emotions_by_*.csv")) == [
+        "emotions_by_região.csv"]
+    assert (pasta / "notas_emotions_by_x.csv").exists()
+    assert len(avisos) == 1 and avisos[0].endswith("apagados: 3.")
+    assert avisos[0] in manifesto_["avisos"]
+
+
+def test_main_that_fails_keeps_the_files_of_the_previous_run(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _r_falso(monkeypatch)
+    prepared = _preparada_minima(
+        tmp_path, "frase. ", {"sexo": ["f", "m", "f", "m"]})
+    rodar(run_emotions, "--prepared", str(prepared))
+
+    # Act
+    code = rodar(run_emotions, "--prepared", str(prepared),
+                 "--variables", "inexistente")
+
+    # Assert
+    assert code == 2
+    assert _figuras_por_variavel(prepared) == ["emotions_by_sexo.png"]
 
 
 # --------------------------------------------- F4-04: legenda com muitos valores
