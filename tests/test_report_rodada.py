@@ -215,6 +215,36 @@ def _rodada(pasta: Path, data: str = DEPOIS, **resultados: bool) -> None:
                    for etapa, ok in resultados.items()]}))
 
 
+def test_report_lists_on_top_the_steps_that_failed(pasta: Path) -> None:
+    # Arrange
+    _rodada(pasta, preparacao=True, emocoes=False, lda=False, relatorio=False)
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    topo = html.split("<h2>", 1)[0]
+    assert "Etapas que não terminaram nesta rodada: emocoes, lda." in topo
+
+
+def test_report_does_not_list_a_failed_step_that_was_run_again(pasta: Path) -> None:
+    # Arrange: as emoções falharam no run_all e depois rodaram sozinhas
+    _rodada(pasta, emocoes=False)
+    _gravar(pasta, "emotions/emotions.json", "{}")
+    _manifesto(pasta, "emotions")
+
+    # Act and assert
+    assert "não terminaram" not in _html(pasta)
+
+
+@pytest.mark.parametrize("resultado", [True, False])
+def test_report_ignores_the_round_manifest_of_another_preparation(
+    pasta: Path, resultado: bool,
+) -> None:
+    _rodada(pasta, ANTES if not resultado else DEPOIS, emocoes=resultado)
+    assert "não terminaram" not in _html(pasta)
+
+
 # ------------------------------------------------------- F5-02: cortes por grupo
 
 
@@ -339,6 +369,50 @@ def test_report_keeps_the_leading_zeros_of_an_identifier(pasta: Path) -> None:
 
 
 # ------------------------------------------------ F5-08: avisos do manifesto
+
+
+def test_report_shows_the_labbe_caution_and_the_variable(pasta: Path) -> None:
+    # Arrange
+    _gravar(pasta, "labbe/labbe_heatmap.png", PNG)
+    _manifesto(pasta, "labbe", avisos=("o menor tem <786 palavras",), by="tema")
+
+    # Act
+    secao = _html(pasta).split("<h2>6. ", 1)[1]
+
+    # Assert
+    assert "Aviso: o menor tem &lt;786 palavras" in secao
+    assert "Grupos da variável 'tema'." in secao
+
+
+def test_report_finds_the_labbe_variable_chosen_by_the_program(pasta: Path) -> None:
+    """Sem o --by, o manifesto traz by nulo, e os grupos dizem a variável."""
+    # Arrange
+    _gravar(pasta, "labbe/labbe_heatmap.png", PNG)
+    _gravar(pasta, "labbe/labbe_distance.csv", ";dor;nan\ndor;0;0.2\nnan;0.2;0\n")
+    _gravar(pasta, "uce_meta.csv", "uce_id;uci_id;turno;tema\nu1;d1;a;dor\n"
+            "u2;d2;b;nan\nu3;d3;c;\n")
+    _manifesto(pasta, "labbe", by=None)
+
+    # Act and assert
+    assert "Grupos da variável 'tema'." in _html(pasta)
+
+
+def test_report_shows_the_manifest_warnings_of_the_other_steps_once(
+    pasta: Path,
+) -> None:
+    # Arrange
+    aviso = "O corpus mudou depois da preparação."
+    for termo in ("dor", "febre"):
+        _gravar(pasta, f"kwic/kwic_{termo}_lemma.csv", "uci_id;palavra\nD1;x\n")
+        _manifesto(pasta, "kwic", DEPOIS, f"{termo}_lemma", (aviso,))
+    _gravar(pasta, "lda/lda_topics_py.csv", "topico;rank;forma;peso\n1;1;dor;2\n")
+    _manifesto(pasta, "lda", avisos=(aviso,))
+
+    # Act
+    html = _html(pasta)
+
+    # Assert: uma vez na LDA e uma no KWIC inteiro
+    assert html.count(aviso) == 2
 
 
 # ------------------------------------------------------------- F5-11 e escape
