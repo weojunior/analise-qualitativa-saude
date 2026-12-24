@@ -1,0 +1,119 @@
+"""Comparação de rodadas: números, opções, listas e formas."""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+from . import catalogo, listas, preparo
+from .arquivos import ler_json
+from .erros import NaoEncontrado, RequisicaoInvalida
+from .rodadas import Rodada, descrever, ler_lista
+
+MIN_RODADAS = 2
+MAX_RODADAS = 4
+
+
+def comparar(rodadas: list[Rodada]) -> dict[str, Any]:
+    """Põe duas a quatro rodadas lado a lado.
+
+    Args:
+        rodadas: rodadas do mesmo estudo.
+
+    Returns:
+        ``numeros`` e ``opcoes`` com um valor por rodada, e em ``listas`` e
+        ``formas`` o que só aparece em cada uma. ``opcoes`` traz só as que
+        diferem, da preparação e da CHD.
+
+    Raises:
+        RequisicaoInvalida: se a quantidade de rodadas não serve.
+    """
+    if (not MIN_RODADAS <= len(rodadas) <= MAX_RODADAS
+            or len({r.id for r in rodadas}) < len(rodadas)):
+        raise RequisicaoInvalida(
+            f"Escolha de {MIN_RODADAS} a {MAX_RODADAS} rodadas diferentes.")
+    return {
+        "rodadas": [{"id": r.id, "nome": descrever(r)["nome"]} for r in rodadas],
+        "numeros": _comparar_numeros(rodadas),
+        "opcoes": _comparar_opcoes(rodadas),
+        "listas": {lista: _comparar_conjuntos(
+            [[_escrever_item(lista, i) for i in ler_lista(r, lista).itens]
+             for r in rodadas], marcar=True) for lista in listas.ARQUIVOS},
+        "formas": _comparar_conjuntos([_ler_formas(r) for r in rodadas]),
+    }
+
+
+def _comparar_numeros(rodadas: list[Rodada]) -> list[dict[str, Any]]:
+    """Uma linha por número da preparação e da CHD, sem as vazias."""
+    linhas = []
+    for comando in (catalogo.PREPARACAO, catalogo.CHD):
+        for numero in catalogo.obter_comando(comando)["numeros"]:
+            valores = [
+                preparo.ler_caminho(ler_json(r.saida / numero["arquivo"]),
+                                    numero["caminho"]) for r in rodadas]
+            if any(v is not None for v in valores):
+                linhas.append({"chave": numero["chave"], "rotulo": numero["rotulo"],
+                               "formato": numero["formato"], "valores": valores})
+    return linhas
+
+
+def _comparar_opcoes(rodadas: list[Rodada]) -> list[dict[str, Any]]:
+    """Opções da preparação e da CHD que mudam entre as rodadas."""
+    linhas = []
+    for identificador in (catalogo.PREPARACAO, catalogo.CHD):
+        comando = catalogo.obter_comando(identificador)
+        usadas = [_ler_usadas(r, comando) for r in rodadas]
+        for opcao in comando["opcoes"]:
+            valores = [None if u is None else u.get(opcao["nome"], opcao["padrao"])
+                       for u in usadas]
+            if any(v != valores[0] for v in valores):
+                linhas.append({
+                    "comando": identificador, "titulo": comando["titulo"],
+                    "nome": opcao["nome"], "rotulo": opcao["rotulo"],
+                    "valores": valores})
+    return linhas
+
+
+def _ler_usadas(rodada: Rodada, comando: catalogo.Comando) -> dict[str, Any] | None:
+    """Opções com que o resultado foi feito, ou None sem resultado."""
+    if comando["id"] == catalogo.PREPARACAO:
+        return preparo.ler_opcoes(rodada.saida) if rodada.preparada else None
+    manifesto = ler_json(rodada.saida / comando["manifestos"][0])
+    return preparo.ler_caminho(manifesto, "parametros")
+
+
+def _ler_formas(rodada: Rodada) -> list[str]:
+    """Formas ativas da rodada, vazio sem preparação."""
+    try:
+        return [f["forma"] for f in preparo.ler_formas(rodada.saida)]
+    except NaoEncontrado:
+        return []
+
+
+def _escrever_item(lista: str, item: listas.Item) -> str:
+    """Escreve um item de lista em uma linha."""
+    if lista == listas.SINONIMOS:
+        return f"{item['variante']} → {item['canonico']}"
+    return item[listas.CAMPOS[lista][0]]
+
+
+def _comparar_conjuntos(
+    conjuntos: list[list[str]], marcar: bool = False,
+) -> dict[str, Any]:
+    """Separa o que só um dos lados tem do que todos têm.
+
+    Args:
+        conjuntos: itens de cada rodada.
+        marcar: se a resposta diz ``iguais``.
+
+    Returns:
+        ``so_em_cada`` (na ordem das rodadas) e ``em_comum`` (quantos).
+    """
+    quantas = Counter(item for conjunto in conjuntos for item in set(conjunto))
+    resposta: dict[str, Any] = {}
+    if marcar:
+        resposta["iguais"] = all(n == len(conjuntos) for n in quantas.values())
+    resposta["so_em_cada"] = [
+        sorted(i for i in set(conjunto) if quantas[i] == 1) for conjunto in conjuntos]
+    resposta["em_comum"] = sum(n == len(conjuntos) for n in quantas.values())
+    return resposta

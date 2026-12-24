@@ -21,10 +21,14 @@ PREPARACAO = "prepare"
 ANALISE_COMPLETA = "run_all"
 CHD = "chd"
 RELATORIO = "report"
+EXPLORADOR = "explorador"
 KWIC = "kwic"
 TESTE_DE_CLASSES = "testar_classes"
 #: Comandos que leem o corpus e gravam a preparação.
 QUE_PREPARAM = (PREPARACAO, ANALISE_COMPLETA)
+
+#: O explorador junta as três sem depender de nenhuma em especial.
+BASES_DO_EXPLORADOR = ("chd", "simi", "lda")
 
 TIPO_INTEIRO = "inteiro"
 TIPO_DECIMAL = "decimal"

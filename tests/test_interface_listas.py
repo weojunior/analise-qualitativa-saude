@@ -56,7 +56,8 @@ def test_gravar_lista_keeps_comments_and_backs_up(tmp_path: Path) -> None:
     caminho.write_text("# do estudo 8\ncasa\n", encoding="utf-8")
 
     # Act
-    listas.gravar_lista(caminho, "stopwords", [{"palavra": " Mãe "}, {"palavra": "casa"},
+    listas.gravar_lista(caminho, "stopwords", [{"palavra": " Mãe "},
+                                               {"palavra": "casa"},
                                                {"palavra": "CASA"}])
 
     # Assert
