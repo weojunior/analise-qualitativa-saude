@@ -19,6 +19,11 @@ const ESPERA = 300;
 /** Tela da análise completa: opções, andamento e o resumo da última execução. */
 export async function mostrar({ alvo, e, r, sinal }) {
   const comando = acharComando(COMPLETA);
+  if (estado.rodada.do_terminal) {
+    trocar(alvo, topoDaTela({ titulo }), secao(comando.titulo, h("p", null, estado.rodada.motivo_congelada), h("p", null, "Os resultados que ela já tem estão na lista de Resultados."),
+      h("div", { class: "acoes" }, botaoDeIr("Criar em Calibrar", endereco("calibrar"), "principal-acao"))));
+    return;
+  }
   // a preparação tem tela própria: aqui as opções dela só são repetidas
   const daPreparacao = acharComando(PREPARO).opcoes.map((o) => o.nome);
   const doPreparo = () => Object.fromEntries(Object.entries(estado.rodada.opcoes[PREPARO] ?? {})

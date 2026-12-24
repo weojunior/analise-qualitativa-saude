@@ -51,7 +51,7 @@ export function andamento(tarefa) {
       peca.linha.className = passo.situacao;
       const titulo = passo.titulo + (COMPLEMENTOS[passo.nome] ?? "");
       trocar(peca.nome, passo.situacao === "concluido" && passo.analise ? h("a", { href: enderecoDe(nova, passo.analise) }, titulo) : titulo);
-      trocar(peca.detalhe, (avisos.get(passo.nome) ?? []).map((a) => h("p", { class: "ajuda" }, a)),
+      trocar(peca.detalhe, (avisos.get(passo.nome) ?? []).map((a) => h("p", { class: "ajuda" }, escreverAviso(a))),
         passo.situacao === "falhou" && explicarFalha(nova, passo));
     });
     const linhas = nova.linhas ?? [];
@@ -86,7 +86,9 @@ function separarAvisos(linhas, avisos) {
   return porPasso;
 }
 
-const limparAviso = (linha) => linha.trim().replace(/^>>>\s*/, "");
+/** O texto da linha como o servidor o guarda em `avisos`. */
+const limparAviso = (linha) => linha.trim().replace(/^\[AVISO\] /, "");
+const escreverAviso = (aviso) => aviso.replace(/^>>>\s*/, "").replace(/^aviso:\s*/i, "");
 
 /** A frase do erro, o que fazer e as últimas linhas do registro do passo. */
 function explicarFalha(tarefa, passo) {

@@ -119,7 +119,9 @@ function variaveis({ e, corpus, sinal }) {
       sobras > 0 && `${plural(sobras, "linha não tem", "linhas não têm")} documento na pasta. ${sobras === 1 ? "Ela está" : "Elas estão"} no fim da tabela.`,
       ...daPrimeira,
     ].filter(Boolean);
-    return frases.length > 0 && recado("aviso", frases.join(" "));
+    if (!frases.length) return null;
+    // documento sem variável é escolha possível, e linha solta ou coluna errada não é
+    return sobras || daPrimeira.length ? recado("aviso", frases.join(" ")) : h("p", null, frases.join(" "));
   }
 
   async function gravar() {

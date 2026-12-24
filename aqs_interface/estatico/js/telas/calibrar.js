@@ -42,7 +42,9 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
   const avisoDaTrava = h("p", { class: "ajuda", role: "status" });
   const linhaDeNumeros = h("div");
   const salvo = h("p", { class: "ajuda", role: "status" });
-  const formulario = formularioDeOpcoes(comando, estado.rodada.opcoes[PREPARO] ?? {}, {
+  // a rodada do terminal não tem ficha própria: as opções dela são as do registro
+  const opcoesUsadas = () => Object.fromEntries(comando.opcoes.map((o) => [o.nome, lerUsada(o, ficha.parametros)]).filter(([, v]) => v !== undefined));
+  const formulario = formularioDeOpcoes(comando, estado.rodada.do_terminal && ficha ? opcoesUsadas() : estado.rodada.opcoes[PREPARO] ?? {}, {
     aoMudar: () => { terminal.atualizar(); salvarOpcoes(); atualizar(); },
   });
   const terminal = comandoDoTerminal(() => ({ comando: PREPARO, opcoes: formulario.ler() }));
