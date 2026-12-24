@@ -499,7 +499,7 @@ def test_main_invalid_ordem_stops_with_config_error(
     assert err.startswith("ERRO: ")
     assert mensagem in err
     assert "Traceback" not in err
-    assert not (prepared / "saturation" / "saturation_summary.json").exists()
+    assert not (prepared / "saturation").exists()
 
 
 @pytest.mark.parametrize(
@@ -582,6 +582,7 @@ def test_main_thematic_k_beyond_the_groups_stops_with_config_error(
     err = capsys.readouterr().err
     assert code == errors.EXIT_PIPELINE_ERROR
     assert "--thematic-k 7 passa do número de grupos (6)" in err
+    assert not (prepared / "saturation").exists()
 
 
 def test_main_thematic_k_zero_stops_in_argparse(
@@ -976,7 +977,7 @@ def test_main_without_a_valid_group_stops_with_config_error(
     assert code == errors.EXIT_PIPELINE_ERROR
     assert "nenhum grupo válido na variável 'tema'" in err
     assert "Traceback" not in err
-    assert not (prepared / "saturation" / "saturation_summary.json").exists()
+    assert not (prepared / "saturation").exists()
 
 
 def test_main_warns_when_the_chosen_variable_is_missing(
@@ -1268,7 +1269,7 @@ def test_main_variable_without_any_value_stops_with_config_error(
     assert "nenhum grupo válido na variável 'grupo'" in err
     assert "(todas as UCEs estão sem valor ou com o rótulo ?)" in err
     assert "Traceback" not in err
-    assert not (prepared / "saturation" / "saturation_summary.json").exists()
+    assert not (prepared / "saturation").exists()
 
 
 def test_main_literal_question_mark_stays_out_without_the_warning(

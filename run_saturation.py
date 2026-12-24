@@ -660,8 +660,6 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     prepared = Path(args.prepared)
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
     categorias = load_categorias(args.categorias) if args.categorias else None
-    out = prepared / "saturation"
-    out.mkdir(parents=True, exist_ok=True)
     matrix, forms, uce_ids, groups, gcol = load(prepared, args.variavel)
     if gcol != args.variavel:
         avisar(avisos,
@@ -694,6 +692,10 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         raise ConfigError(
             f"--thematic-k {args.thematic_k} passa do número de grupos ({len(uniq)})"
         )
+
+    # a pasta só nasce depois das conferências, para a rodada recusada não deixar rastro
+    out = prepared / "saturation"
+    out.mkdir(parents=True, exist_ok=True)
 
     # ordem dos grupos
     chrono = metrics_for_ordering(matrix, forms, uce_ids, groups, uniq,
