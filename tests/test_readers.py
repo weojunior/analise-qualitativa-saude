@@ -990,10 +990,14 @@ def test_read_spreadsheet_keeps_the_whole_answer(
     [
         ("r.csv", "", "Planilha vazia"),
         ("r.csv", "\n\n", "Planilha vazia"),
+        ("r.csv", '""\n', "Planilha vazia"),
+        ("r.csv", 'id;texto\n1;"boa comida\n2;falta sal\n', "aspas"),
+        ("r.csv", 'id;texto\n1;"boa" comida\n2;falta sal\n', "aspas"),
         ("r.csv", "id,texto\n1,a b c\n2,a,b,c,d\n3,x\n", "linha 3"),
         ("r.xls", b"\xd0\xcf\x11\xe0", "xlsx"),
     ],
-    ids=["vazio", "so-linhas-vazias", "separador-solto-no-texto", "xls"],
+    ids=["vazio", "so-linhas-vazias", "so-aspas", "aspas-sem-fechar",
+         "aspas-no-meio", "separador-solto-no-texto", "xls"],
 )
 def test_read_spreadsheet_bad_file_raises_corpus_error(
     tmp_path: Path, name: str, content: str | bytes, message: str,

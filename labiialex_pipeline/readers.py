@@ -759,8 +759,8 @@ def _read_csv(text: str, name: str, delimiter: str | None):
         colunas do que o cabeçalho.
 
     Raises:
-        CorpusImportError: arquivo vazio, ou linha com mais colunas do que o
-            cabeçalho.
+        CorpusImportError: arquivo vazio, aspas sem par, ou linha com mais
+            colunas do que o cabeçalho.
     """
     import pandas as pd
 
@@ -774,6 +774,8 @@ def _read_csv(text: str, name: str, delimiter: str | None):
             f"Não foi possível ler {name} ({exc}). Abra a planilha e salve de "
             "novo como CSV UTF-8 ou .xlsx."
         ) from exc
+    if not records:
+        raise CorpusImportError(f"Planilha vazia: {name}")
     n_columns = len(records[0][1])
     for line, record in records[1:]:
         if any(cell.strip() for cell in record[n_columns:]):
@@ -787,10 +789,18 @@ def _read_csv(text: str, name: str, delimiter: str | None):
         # o aviso é das células a mais, que a conferência acima viu vazias
         warnings.simplefilter("ignore", pd.errors.ParserWarning)
         # index_col=False: a primeira coluna nunca vira índice das linhas
-        frame = pd.read_csv(
-            io.StringIO(text, newline=""), dtype=str, sep=delimiter,
-            engine="python", index_col=False,
-        )
+        try:
+            frame = pd.read_csv(
+                io.StringIO(text, newline=""), dtype=str, sep=delimiter,
+                engine="python", index_col=False,
+            )
+        # EmptyDataError e UnicodeDecodeError são ValueError, como o ParserError
+        except ValueError as exc:
+            raise CorpusImportError(
+                f"Não foi possível ler {name} ({type(exc).__name__}). Confira se "
+                "toda aspa que abre um texto fecha no fim dele, ou abra a planilha "
+                "e salve como .xlsx."
+            ) from exc
     return frame, sum(len(record) < n_columns for _, record in records)
 
 
