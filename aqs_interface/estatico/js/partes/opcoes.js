@@ -8,7 +8,7 @@ const ARQUIVO_NOVO = "chave_dos_codigos.csv";
 /**
  * Campos de um comando do catálogo: os básicos à vista e os demais em "Mais opções".
  * `valores`: os que a rodada guarda. `fora`: nomes que a tela não mostra.
- * Devolve `{elemento, ler(), conferir(), mostrarProblemas(lista), travar(sim)}`.
+ * Devolve `{elemento, ler(), escrever(valores), conferir(), mostrarProblemas(lista), travar(sim)}`.
  * `ler()` traz só o que difere do padrão. `conferir()` marca os campos e diz se dá para rodar.
  */
 export function formularioDeOpcoes(comando, valores = {}, { fora = [], aoMudar } = {}) {
@@ -24,6 +24,7 @@ export function formularioDeOpcoes(comando, valores = {}, { fora = [], aoMudar }
   return {
     elemento,
     ler: () => Object.fromEntries(campos.map((c) => [c.opcao.nome, c.ler()]).filter(([, v]) => v !== undefined)),
+    escrever(novos) { for (const c of campos) if (c.opcao.nome in novos) c.escrever(novos[c.opcao.nome]); },
     conferir() {
       const ruins = campos.filter((c) => !c.conferir());
       const primeiro = ruins[0]?.campo;
@@ -68,7 +69,12 @@ export function campoDaOpcao(opcao, valor, aoMudar) {
     const lido = lerCampo(opcao, campo);
     return lido === null || lido === opcao.padrao ? undefined : lido;
   }
-  return { opcao, elemento, campo, ler, conferir, acusar };
+  function escrever(novo) {
+    if (opcao.tipo === "marcador") campo.checked = Boolean(novo);
+    else campo.value = escreverValor(opcao, novo);
+    conferir();
+  }
+  return { opcao, elemento, campo, ler, escrever, conferir, acusar };
 }
 
 function criarCampo(opcao, inicial, comum) {
@@ -79,11 +85,14 @@ function criarCampo(opcao, inicial, comum) {
   if (opcao.tipo === "inteiro") {
     return h("input", { type: "number", step: "1", min: opcao.minimo, max: opcao.maximo, value: inicial ?? "", class: "curto", ...comum });
   }
-  const texto = opcao.tipo === "decimal" && typeof inicial === "number" ? String(inicial).replace(".", ",") : inicial;
   return h("input", {
-    type: "text", value: texto ?? "", class: opcao.tipo === "decimal" && "curto", inputmode: opcao.tipo === "decimal" && "decimal",
+    type: "text", value: escreverValor(opcao, inicial), class: opcao.tipo === "decimal" && "curto", inputmode: opcao.tipo === "decimal" && "decimal",
     autocomplete: "off", spellcheck: "false", ...comum,
   });
+}
+
+function escreverValor(opcao, valor) {
+  return opcao.tipo === "decimal" && typeof valor === "number" ? String(valor).replace(".", ",") : valor ?? "";
 }
 
 function comEscolha(opcao, campo) {

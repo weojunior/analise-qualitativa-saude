@@ -1,9 +1,223 @@
-import { trocar } from "../dom.js";
-import { topoDaTela } from "../partes/topo.js";
+import { pedir, rota } from "../api.js";
+import { adiar, h, trocar } from "../dom.js";
+import { acharComando, assinar, carregarRodada, criarRodada, estado, gravarRodada, nomeDaRodada, sugerirNome, tarefaDaRodada } from "../estado.js";
+import { numero, percentual } from "../formato.js";
+import { abas } from "../partes/abas.js";
+import { botao, desligar } from "../partes/acao.js";
+import { numeros } from "../partes/numeros.js";
+import { formularioDeOpcoes } from "../partes/opcoes.js";
+import { frasearProblema, recado, recadoDeErro } from "../partes/recado.js";
+import { comandoDoTerminal } from "../partes/terminal.js";
+import { secao, topoDaTela } from "../partes/topo.js";
+import { endereco, guardarNaBusca, ir } from "../rotas.js";
+import { quandoTerminar, rodar } from "../tarefas.js";
+import { bandeja } from "./calibrar_bandeja.js";
+import { abrirListas } from "./calibrar_dados.js";
+import { tabelaDeFormas } from "./calibrar_formas.js";
+import { editorDaLista } from "./calibrar_listas.js";
 
 export const titulo = "Calibrar";
+const RESUMO = "Deixe na análise só as palavras que dizem algo sobre o tema.";
+const POUCOS_TRECHOS = 3;
+const ESPERA_PARA_SALVAR = 400;
+const PREPARO = "prepare";
 
-/** Tela provisória. */
-export function mostrar({ alvo }) {
-  trocar(alvo, topoDaTela({ titulo, resumo: "Esta tela ainda não está pronta." }));
+/** Tela de calibração: formas, listas, opções e o que muda na próxima preparação. */
+export async function mostrar({ alvo, e, r, busca, sinal }) {
+  const listas = await abrirListas(e, r, sinal);
+  const preparada = () => Boolean(estado.rodada.preparacao.atual);
+  let ficha = null;
+  let resposta = null;
+  const ler = async () => {
+    [ficha, resposta] = preparada() ? await Promise.all([
+      pedir(rota`/api/estudos/${e}/rodadas/${r}/resultados/prepare`, { sinal }),
+      pedir(rota`/api/estudos/${e}/rodadas/${r}/formas`, { sinal }),
+    ]) : [null, null];
+  };
+  await ler();
+
+  const comando = acharComando(PREPARO);
+  const avisoDaRodada = h("div");
+  const avisoDoErro = h("div");
+  const avisoDaTrava = h("p", { class: "ajuda", role: "status" });
+  const linhaDeNumeros = h("div");
+  const salvo = h("p", { class: "ajuda", role: "status" });
+  const formulario = formularioDeOpcoes(comando, estado.rodada.opcoes[PREPARO] ?? {}, {
+    aoMudar: () => { terminal.atualizar(); salvarOpcoes(); atualizar(); },
+  });
+  const terminal = comandoDoTerminal(() => ({ comando: PREPARO, opcoes: formulario.ler() }));
+  const salvarOpcoes = adiar(() => gravarOpcoes().catch(mostrarErro), ESPERA_PARA_SALVAR);
+  const preparadores = [];
+  const cria = (rotulo, tipo) => {
+    const b = botao(rotulo, { tipo, aoClicar: preparar, aoFalhar: mostrarErro });
+    preparadores.push([b, rotulo]);
+    return b;
+  };
+
+  async function gravarOpcoes() {
+    await gravarRodada({ opcoes: { [PREPARO]: formulario.ler() } });
+    salvo.textContent = "salvo";
+  }
+
+  async function preparar() {
+    if (!formulario.conferir()) { abasDaTela?.escolher("opcoes"); formulario.conferir(); return; }
+    trocar(avisoDoErro);
+    await listas.assentar();
+    await rodar(PREPARO, formulario.ler());
+  }
+
+  function mostrarErro(erro) {
+    const sobra = formulario.mostrarProblemas(erro.problemas ?? []);
+    if (erro.problemas?.length) abasDaTela?.escolher("opcoes");
+    trocar(avisoDoErro, recado("erro", [erro.message, ...sobra.map(frasearProblema)].join(" "), { aoFechar: () => {} }));
+  }
+
+  /** Por que as listas não mudam agora, ou "". */
+  function razaoDaTrava() {
+    if (tarefaDaRodada()) return "Espere a tarefa em curso terminar.";
+    return estado.rodada.editavel && !estado.rodada.congelada ? "" : "Crie uma rodada para mudar.";
+  }
+
+  function mudancasDeOpcoes() {
+    if (!ficha) return [];
+    const pedidas = formulario.ler();
+    return comando.opcoes.flatMap((o) => {
+      const usada = lerUsada(o, ficha.parametros);
+      const nova = pedidas[o.nome] ?? o.padrao;
+      if (usada === undefined || usada === nova) return [];
+      return [{ nome: o.nome, usada, texto: o.tipo === "marcador" ? `${o.rotulo}: ${nova ? "sim" : "não"}` : `${o.rotulo}: ${escreverValor(nova)}, antes ${escreverValor(usada)}` }];
+    });
+  }
+
+  function desfazerOpcao(nome) {
+    const { usada } = mudancasDeOpcoes().find((m) => m.nome === nome);
+    formulario.escrever({ [nome]: usada });
+    salvarOpcoes();
+    atualizar();
+  }
+
+  const formas = tabelaDeFormas({ listas, razaoDaTrava });
+  formas.aoFalhar(mostrarErro);
+  const lado = bandeja({ listas, mudancasDeOpcoes, desfazerOpcao, razaoDaTrava, botaoDePreparar: cria("Preparar de novo") });
+  const editores = Object.fromEntries(["stopwords", "sinonimos", "expressoes"].map((l) => [l, editorDaLista(l, { listas, razaoDaTrava })]));
+  const abaDaLista = (id, nome) => ({ id, titulo: nome, contagem: listas.ver(id).itens.length, montar: () => editores[id].elemento });
+  const abasDasListas = [abaDaLista("stopwords", "Palavras tiradas"), abaDaLista("sinonimos", "Sinônimos"), abaDaLista("expressoes", "Expressões")];
+  let abasDaTela = null;
+
+  function montar() {
+    preparadores.splice(1);
+    const comecar = cria(ficha ? "Preparar de novo" : "Preparar o corpus", "principal-acao");
+    if (ficha) {
+      abasDaTela = abas({ rotulo: "Calibração", itens: [
+        { id: "formas", titulo: "Formas", contagem: resposta.total, montar: () => formas.elemento }, ...abasDasListas,
+        { id: "opcoes", titulo: "Opções", montar: () => h("div", { class: "opcoes-da-tela" },
+          h("p", null, "Valem na próxima preparação."), formulario.elemento, salvo, terminal) },
+      ] });
+      trocar(alvo, topoDaTela({ titulo, resumo: RESUMO, acoes: [comecar] }), avisoDaTrava, avisoDaRodada, avisoDoErro, linhaDeNumeros,
+        h("div", { class: "calibrar" }, abasDaTela.elemento, lado.elemento));
+      formas.trocarFormas(resposta.formas);
+    } else {
+      abasDaTela = abas({ rotulo: "Listas da rodada", itens: abasDasListas });
+      const falha = estado.rodada.analises.find((a) => a.analise === PREPARO)?.ultima_falha;
+      trocar(alvo, topoDaTela({ titulo, resumo: RESUMO }), avisoDaTrava, avisoDaRodada, avisoDoErro,
+        falha && recado("erro", falha.mensagem, { titulo: "A última preparação não terminou." }),
+        h("div", { class: "primeira-preparacao" },
+          h("p", null, "Preparar é ler os documentos, dividir as falas em trechos (UCE) e reduzir cada palavra à forma do dicionário. Depois disso, as formas aparecem aqui para você escolher o que sai."),
+          formulario.elemento, h("div", { class: "acoes" }, comecar), terminal),
+        secao("Listas que esta preparação usa", abasDaTela.elemento));
+    }
+    atualizar();
+    atualizarAvisoDaRodada();
+  }
+
+  function atualizar() {
+    const trava = razaoDaTrava();
+    const emCurso = tarefaDaRodada();
+    for (const [b, rotulo] of preparadores) {
+      if (b.getAttribute("aria-busy") !== "true") b.textContent = emCurso?.comando === PREPARO ? "Preparando" : rotulo;
+      desligar(b, trava);
+    }
+    formulario.travar(Boolean(trava));
+    avisoDaTrava.textContent = !emCurso ? "" : emCurso.comando === PREPARO ? "As listas voltam a abrir quando a preparação terminar." : "As listas voltam a abrir quando a tarefa em curso terminar.";
+    for (const l of ["stopwords", "sinonimos", "expressoes"]) abasDaTela?.contar(l, listas.ver(l).itens.length);
+    if (!ficha) return;
+    abasDaTela.contar("formas", resposta.total);
+    lado.atualizar();
+    formas.atualizar();
+    trocar(linhaDeNumeros, numeros(contarNumeros(ficha, resposta)));
+  }
+
+  function atualizarAvisoDaRodada() {
+    const { rodada, estudo } = estado;
+    if (rodada.editavel && !rodada.congelada) { trocar(avisoDaRodada); return; }
+    const nome = h("input", { type: "text", "aria-label": "Nome da rodada nova", value: sugerirNome(estudo, rodada), maxlength: 120, autocomplete: "off" });
+    const criar = async () => {
+      if (!nome.value.trim()) { nome.focus(); return; }
+      const nova = await criarRodada(nome.value.trim(), rodada.id);
+      ir(endereco("calibrar", { r: nova.id, busca: { preparar: "1" } }));
+    };
+    const b = botao("Criar rodada e continuar", { emCurso: "Criando", aoClicar: criar });
+    nome.addEventListener("keydown", (evento) => { if (evento.key === "Enter") b.click(); });
+    trocar(avisoDaRodada, h("div", { class: "recado aviso" }, h("div", null, h("p", null, rodada.motivo_congelada),
+      h("p", null, `A nova leva as listas e as opções de ${nomeDaRodada(rodada)}, e o corpus é preparado em seguida.`),
+      h("div", { class: "nova-daqui" }, nome, b))));
+  }
+
+  // a lateral diz "listas mudaram" pela rodada, que só o servidor calcula
+  const relerRodada = adiar(() => carregarRodada(e, r, { denovo: true, sinal }).catch(() => {}), ESPERA_PARA_SALVAR);
+  listas.ouvir(() => { atualizar(); relerRodada(); });
+  let ocupada = Boolean(tarefaDaRodada());
+  assinar((_, campos) => {
+    if (!campos.includes("tarefa") && !campos.includes("rodada")) return;
+    const agora = Boolean(tarefaDaRodada());
+    if (agora === ocupada) return;
+    ocupada = agora;
+    atualizar();
+    for (const editor of Object.values(editores)) editor.atualizar();
+  }, sinal);
+  quandoTerminar(async (tarefa) => {
+    if (tarefa.rodada !== r || ![PREPARO, "run_all"].includes(tarefa.comando)) return;
+    const antes = Boolean(ficha);
+    try {
+      await Promise.all([ler(), listas.reler()]);
+    } catch (erro) {
+      if (!sinal.aborted) trocar(avisoDoErro, recadoDeErro(erro));
+      return;
+    }
+    if (sinal.aborted) return;
+    if (!antes || !ficha) { montar(); return; }
+    formas.trocarFormas(resposta.formas);
+    atualizar();
+    atualizarAvisoDaRodada();
+  }, sinal);
+
+  montar();
+  if (busca.has("preparar")) {
+    guardarNaBusca({});
+    if (!preparada() && !tarefaDaRodada()) preparar().catch(mostrarErro);
+  }
+}
+
+/** Valor que a última preparação usou, ou undefined quando o registro não diz. */
+function lerUsada(opcao, parametros) {
+  if (!(opcao.nome in parametros)) return undefined;
+  const valor = parametros[opcao.nome];
+  // a lista de falantes fica no registro só como quantidade e código
+  if (valor && typeof valor === "object") return undefined;
+  return valor;
+}
+
+const escreverValor = (valor) => (valor === null || valor === "" ? "em branco" : String(valor));
+
+function contarNumeros(ficha, { formas, total }) {
+  const palavras = ficha.numeros.find((n) => n.chave === "tokens_totais")?.valor;
+  const trechos = ficha.numeros.find((n) => n.chave === "n_uce_total")?.valor;
+  const dentro = formas.reduce((soma, f) => soma + f.vezes, 0);
+  const raras = formas.filter((f) => f.trechos < POUCOS_TRECHOS).length;
+  return [
+    { rotulo: "trechos (UCE)", valor: numero(trechos) },
+    { rotulo: "formas na análise", valor: numero(total) },
+    { rotulo: "das palavras entram", valor: palavras ? percentual((100 * dentro) / palavras) : "sem dado", ajuda: "Vezes que as formas aparecem, sobre todas as palavras do corpus." },
+    { rotulo: `${raras === 1 ? "forma aparece" : "formas aparecem"} em menos de ${POUCOS_TRECHOS} trechos`, valor: numero(raras) },
+  ];
 }
