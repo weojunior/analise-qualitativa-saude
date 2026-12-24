@@ -31,9 +31,9 @@ passa de zero, para o console. A variável sem nenhuma UCE com valor é pulada
 com motivo, sem chamar o R.
 
 Os arquivos por variável levam o nome dela em <var>, com /, : e barra invertida
-trocados por _. A variável cujo arquivo teria o nome do de outra (tema e Tema no
-macOS, tema e tema_r) ganha _2 no nome. O console avisa e o json traz a
-correspondência em ``nomes_de_arquivo``.
+trocados por _ e cortado em 120 bytes. A variável cujo arquivo teria o nome do de
+outra (tema e Tema no macOS, tema e tema_r) ganha _2 no nome. O console avisa e o
+json traz a correspondência em ``nomes_de_arquivo``.
 
 A etapa confere antes se a CHD da pasta é da preparação atual e para com erro
 quando não é. As saídas de uma rodada anterior são apagadas antes do cálculo, com
@@ -131,6 +131,8 @@ MAX_PLANE_FORMS = 30
 PLANE_MARGIN = 0.18
 #: Largura, em caracteres, em que o nome da coluna quebra de linha no plano.
 PLANE_NAME_WIDTH = 24
+#: Largura, em caracteres, em que o título do plano quebra de linha.
+PLANE_TITLE_WIDTH = 64
 #: Resolução do plano. O lugar dos rótulos é medido nela, a mesma do arquivo.
 PLANE_DPI = 300
 #: Lado, em pixels, do espaço reservado à estrela e ao ponto da forma.
@@ -148,6 +150,9 @@ REMOVED_WARNING = (">>> AVISO: {n} {noun} {analysis} de {var} de uma rodada "
                    "rodada.")
 #: Caracteres que o nome de um arquivo não aceita no macOS, no Linux ou no Windows.
 FILE_NAME_FORBIDDEN = re.compile(r"[/:\\]")
+#: Maior nome de variável num arquivo, em bytes UTF-8. O disco aceita 255 no nome
+#: inteiro, e a pergunta de um formulário no cabeçalho da planilha passa disso.
+FILE_STEM_MAX_BYTES = 120
 #: Prefixo e nome das colunas nos arquivos da AFC das classes.
 CLASS_PREFIX = "afc"
 CLASS_COL_KIND = "classes"
@@ -160,8 +165,8 @@ COMPARISON_FILE = "afc_spec_comparison.json"
 STEMS_KEY = "nomes_de_arquivo"
 #: Aviso da variável cujos arquivos não levam o nome dela.
 RENAMED_WARNING = (">>> AVISO: os arquivos de {var} saem com o nome {stem}, "
-                   "porque o nome da variável tem /, : ou barra invertida, ou "
-                   "se confunde com o arquivo de outra variável.")
+                   "porque o nome da variável tem /, : ou barra invertida, é "
+                   "longo demais ou se confunde com o arquivo de outra variável.")
 #: Fim do aviso da limpeza quando saem arquivos de variáveis fora da rodada.
 OTHER_VARIABLES_HINT = " Para ter as outras variáveis, rode de novo sem --variables."
 #: Nome de cada análise por variável no aviso da limpeza.
@@ -280,11 +285,23 @@ def afc_var_output_names(var: str) -> list[str]:
     return afc_output_names(f"afc_var_{var}", "modalidades")
 
 
+def _file_stem(var: str) -> str:
+    """Nome da variável sem os caracteres proibidos e cortado no limite.
+
+    O corte não parte uma letra, nem a acentuada escrita em dois caracteres.
+    """
+    stem = FILE_NAME_FORBIDDEN.sub("_", var)
+    cut = stem.encode("utf-8")[:FILE_STEM_MAX_BYTES].decode("utf-8", errors="ignore")
+    while len(cut) < len(stem) and unicodedata.combining(stem[len(cut)]):
+        cut = cut[:-1]
+    return cut
+
+
 def output_stems(variables: list[str]) -> dict[str, str]:
     """Dá a cada variável o nome que ela leva nos arquivos.
 
     É o nome da variável, com ``/``, ``:`` e barra invertida trocados por
-    ``_``. Se um arquivo dela teria o nome de um arquivo de outra variável, o
+    ``_`` e cortado em ``FILE_STEM_MAX_BYTES``. Se um arquivo dela teria o nome de um arquivo de outra variável, o
     nome ganha ``_2``, ``_3`` e assim por diante. Isso vale para duas que ficam
     iguais depois da troca, para duas que só diferem na caixa ou na forma de
     acentuar (o disco do macOS as trata como o mesmo arquivo) e para ``tema`` e
@@ -297,7 +314,7 @@ def output_stems(variables: list[str]) -> dict[str, str]:
     Returns:
         O nome de cada variável nos arquivos, na ordem de ``variables``.
     """
-    clean = {var: FILE_NAME_FORBIDDEN.sub("_", var) for var in variables}
+    clean = {var: _file_stem(var) for var in variables}
     stems: dict[str, str] = {}
     used: set[str] = set()
     for var in clean:
@@ -687,6 +704,7 @@ def _plot_plane(res, path: Path, title: str) -> None:
     """
     if res.n_axes < PLANE_AXES:
         return
+    title = textwrap.fill(title, PLANE_TITLE_WIDTH)
     fig, ax = plt.subplots(figsize=(8, 7), dpi=PLANE_DPI)
     # formas: as de maior contribuição somada nos dois eixos
     contrib = res.row_contrib[:, 0] + res.row_contrib[:, 1]

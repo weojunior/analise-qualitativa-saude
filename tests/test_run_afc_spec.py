@@ -1336,9 +1336,14 @@ def test_main_without_the_r_does_not_read_the_previous_r_output(
         (["regi\u00e3o", "regia\u0303o"], ["regi\u00e3o", "regia\u0303o_2"]),
         (["tema", "tema_r"], ["tema", "tema_r_2"]),
         (["tema_r", "tema"], ["tema_r", "tema_2"]),
+        (["a" * 121, "tema"], ["a" * 120, "tema"]),
+        (["a" * 130 + "x", "a" * 130 + "y"], ["a" * 120, "a" * 120 + "_2"]),
+        (["a" * 119 + "ç" * 5], ["a" * 119]),
+        (["a" * 119 + "a\u0303" * 5], ["a" * 119]),
     ],
     ids=["sem_troca", "proibidos", "iguais_depois_da_troca", "limpo_primeiro",
-         "caixa", "acento_nfd", "sufixo_r", "sufixo_r_antes"],
+         "caixa", "acento_nfd", "sufixo_r", "sufixo_r_antes",
+         "longo", "iguais_ate_o_corte", "nao_parte_letra", "nao_parte_letra_nfd"],
 )
 def test_output_stems_gives_each_variable_its_own_file_name(
     variables: list[str], expected: list[str],
@@ -1373,6 +1378,30 @@ def test_main_with_slash_in_a_variable_name_keeps_the_other_variables(
     assert cmp["nomes_de_arquivo"] == {"sexo/gênero": "sexo_gênero"}
     assert ">>> AVISO: os arquivos de sexo/gênero saem com o nome sexo_gênero" in (
         capsys.readouterr().out)
+
+
+def test_main_with_a_long_question_as_variable_keeps_the_other_variables(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 A pergunta do formulário no cabeçalho não derruba a AFC de tema."""
+    # Arrange: 270 bytes, mais do que o disco aceita num nome de arquivo
+    question = "Por que veio ao serviço hoje? " * 8 + "x" * 22
+    assert len(question.encode()) == 270
+    _write_prepared_vars(tmp_path, {question: VAR_TEMAS, "tema": VAR_TEMAS})
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r_spec_and_ca)
+
+    # Assert
+    out_dir = tmp_path / "afc_spec"
+    cmp = json.loads((out_dir / "afc_spec_comparison.json").read_text(encoding="utf-8"))
+    stem = cmp["nomes_de_arquivo"][question]
+    assert code == 0
+    assert SPEC_FILES | VAR_AFC_FILES <= _names(out_dir)
+    assert len(stem.encode()) <= 120
+    assert (out_dir / f"afc_var_{stem}_plane.png").exists()
+    assert f"saem com o nome {stem}" in capsys.readouterr().out
 
 
 def test_main_without_renamed_variable_records_no_file_names(
@@ -1740,13 +1769,13 @@ def test_main_with_equal_scores_writes_strict_json(
 
 def _plano(
     monkeypatch: pytest.MonkeyPatch, path: Path, table: np.ndarray,
-    rows: list[str], cols: list[str],
+    rows: list[str], cols: list[str], title: str = "AFC",
 ) -> object:
     """Desenha o plano da tabela e devolve a figura, sem fechá-la."""
     figures = []
     monkeypatch.setattr(run_afc_spec.plt, "close", figures.append)
     res = run_afc_spec.correspondence_analysis(table, rows, cols)
-    run_afc_spec._plot_plane(res, path, "AFC")
+    run_afc_spec._plot_plane(res, path, title)
     return figures[0]
 
 
@@ -1818,3 +1847,19 @@ def test_plot_plane_without_room_shows_fewer_forms_and_says_so(
 def test_star_colors_never_repeat_for_some_columns_only(n: int, cores: int) -> None:
     """RN-04 Ou cada coluna tem a sua cor, ou todas têm a mesma."""
     assert len(set(run_afc_spec._star_colors(n))) == cores
+
+
+def test_plot_plane_breaks_the_title_of_a_long_question(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 A pergunta inteira no título não passa da borda da figura."""
+    # Act
+    fig = _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 3),
+                 [f"p{i}" for i in range(9)], ["a", "b", "c"],
+                 title="AFC por variável: " + "qual foi o motivo da vinda " * 10)
+
+    # Assert
+    fig.canvas.draw()
+    box = fig.axes[0].title.get_window_extent()
+    assert 0 <= box.x0 and box.x1 <= fig.bbox.x1
+    assert 0 <= box.y0 and box.y1 <= fig.bbox.y1
