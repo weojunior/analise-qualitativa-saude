@@ -9,6 +9,7 @@ frase dela.
 from __future__ import annotations
 
 import csv
+import io
 import json
 import math
 import re
@@ -35,7 +36,15 @@ VALORES_AUSENTES = frozenset({"", "nan", "none", "null", "inf", "-inf"})
 #: Nome dado que termina em pontuação perde a dela.
 PONTUACAO_DAS_PONTAS = " \t\r\n.,:;"
 #: Vírgula do aposto que sobra antes de outra pontuação.
-_VIRGULA_SOBRANDO = re.compile(r",(?=[.,:)])")
+_VIRGULA_SOBRANDO = re.compile(r",(?=[.,:)]| \()")
+#: Folga do arredondamento na conferência de um percentual.
+FOLGA_DO_PERCENTUAL = 1e-6
+#: Casas de uma distância, e até quantas ela ganha para se distinguir de outra.
+CASAS_DA_DISTANCIA = 2
+MAX_CASAS_DA_DISTANCIA = 6
+#: Corte do p, o mesmo do escore 2 das especificidades (10 elevado a -2).
+CORTE_DO_P = 0.01
+CORTE_DO_P_POR_EXTENSO = "0,01"
 
 Linha = dict[str, str]
 Item = TypeVar("Item")
@@ -81,26 +90,30 @@ class Contexto:
     nomes: Mapping[str, str] = field(default_factory=dict)
     _lidos: dict[str, Any] = field(default_factory=dict, repr=False)
 
-    def ler_tabela(self, relativo: str) -> list[Linha]:
-        """Lê um CSV da rodada.
+    def ler_tabela(self, relativo: str, *colunas: str) -> list[Linha]:
+        """Lê um CSV da rodada, inteiro ou nada.
+
+        O arquivo cortado no meio daria contagem menor, e o de cabeçalho
+        estranho, contagem zero. As duas frases sairiam falsas.
 
         Args:
             relativo: caminho relativo à pasta de saída.
+            *colunas: colunas que o cabeçalho tem de trazer.
 
         Returns:
             As linhas, vazias quando o arquivo só tem o cabeçalho.
 
         Raises:
-            SemDado: se o arquivo não tem nem o cabeçalho.
+            SemDado: se o arquivo está vazio ou cortado, se uma linha tem número
+                errado de colunas ou se falta uma coluna.
             OSError: se o arquivo não existe.
         """
         if relativo not in self._lidos:
-            with open(self.pasta / relativo, encoding=CODIFICACAO, newline="") as f:
-                leitor = csv.DictReader(f, delimiter=SEPARADOR)
-                if not leitor.fieldnames:
-                    raise SemDado(f"{relativo} vazio")
-                self._lidos[relativo] = list(leitor)
-        return self._lidos[relativo]
+            self._lidos[relativo] = _ler_csv_inteiro(self.pasta / relativo)
+        cabecalho, linhas = self._lidos[relativo]
+        if not set(colunas) <= cabecalho:
+            raise SemDado(f"{relativo} sem coluna pedida")
+        return linhas
 
     def ler_objeto(self, relativo: str) -> dict[str, Any]:
         """Lê um JSON de objeto da rodada.
@@ -154,6 +167,23 @@ class Contexto:
         return f"as classes {juntar(partes)}"
 
 
+def _ler_csv_inteiro(caminho: Path) -> tuple[frozenset[str], list[Linha]]:
+    """Lê o cabeçalho e as linhas de um CSV, e recusa o que está cortado."""
+    with open(caminho, encoding=CODIFICACAO, newline="") as arquivo:
+        texto = arquivo.read()
+    if not texto.endswith("\n"):
+        raise SemDado(f"{caminho.name} vazio ou cortado")
+    leitor = csv.DictReader(io.StringIO(texto, newline=""), delimiter=SEPARADOR,
+                            restval=None)
+    linhas = list(leitor)
+    if not leitor.fieldnames:
+        raise SemDado(f"{caminho.name} sem cabeçalho")
+    # sobra de célula fica na chave None, e falta de célula vira valor None
+    if any(None in linha or None in linha.values() for linha in linhas):
+        raise SemDado(f"{caminho.name} com linha de outro tamanho")
+    return frozenset(leitor.fieldnames), linhas
+
+
 Regra = Callable[[Contexto], "str | Iterable[str] | None"]
 RegraDeFiguras = Callable[[Contexto], Mapping[str, Sequence[str]]]
 
@@ -187,14 +217,16 @@ def ler_real(valor: object) -> float:
 
 
 def ler_inteiro(valor: object) -> int:
-    """Devolve o número inteiro de uma célula ou de um campo do JSON.
+    """Devolve o inteiro de uma célula ou de um campo do JSON.
+
+    Tudo o que as frases leem como inteiro é contagem, ordem ou número de classe.
 
     Raises:
-        SemDado: se não é um número inteiro.
+        SemDado: se não é um número inteiro ou se é negativo.
     """
     numero = ler_real(valor)
-    if numero != int(numero):
-        raise SemDado("número que não é inteiro")
+    if numero != int(numero) or numero < 0:
+        raise SemDado("número que não é inteiro a partir de zero")
     return int(numero)
 
 
@@ -250,6 +282,29 @@ def escrever_decimal(numero: float, casas: int = 2) -> str:
     return f"-{texto}" if arredondado < 0 else texto
 
 
+def escrever_distancias(*valores: float) -> list[str]:
+    """Escreve distâncias que a frase compara, todas com as mesmas casas.
+
+    São duas casas fixas. Quando dois valores diferentes ficariam com o mesmo
+    texto, ou quando um deles viraria 0 ou 1 sem ser, todos ganham casas.
+
+    Args:
+        *valores: distâncias da mesma frase.
+
+    Returns:
+        O texto de cada uma, na ordem.
+    """
+    padrao = None
+    for casas in range(CASAS_DA_DISTANCIA, MAX_CASAS_DA_DISTANCIA + 1):
+        redondos = [_arredondar(valor, casas) for valor in valores]
+        textos = [f"{r:.{casas}f}".replace(".", ",") for r in redondos]
+        padrao = padrao or textos
+        if len(set(textos)) == len(set(valores)) and not any(
+                r in (0, 1) and r != v for r, v in zip(redondos, valores)):
+            return textos
+    return padrao or []
+
+
 def escrever_porcento(percentual: float) -> str:
     """Escreve um percentual, de 0 a 100.
 
@@ -261,7 +316,12 @@ def escrever_porcento(percentual: float) -> str:
 
     Returns:
         O percentual em português.
+
+    Raises:
+        SemDado: se o valor não é um percentual.
     """
+    if not 0 <= percentual <= 100 + FOLGA_DO_PERCENTUAL:
+        raise SemDado("percentual impossível")
     if 0 < percentual < 1:
         return "menos de 1%"
     if 99 < percentual < 100:
@@ -271,7 +331,13 @@ def escrever_porcento(percentual: float) -> str:
 
 
 def contar(numero: int, singular: str, plural: str | None = None) -> str:
-    """Escreve a contagem com o nome no número certo ("1 trecho")."""
+    """Escreve a contagem com o nome no número certo ("1 trecho").
+
+    Raises:
+        SemDado: se a contagem é negativa.
+    """
+    if numero < 0:
+        raise SemDado("contagem negativa")
     nome = singular if numero == 1 else plural or f"{singular}s"
     return f"{escrever_inteiro(numero)} {nome}"
 
@@ -313,7 +379,13 @@ def citar_termos(texto: object, separador: str = ",") -> str:
 
 
 def dizer_alcance(parte: int, total: int) -> str:
-    """Diz "4 dos 12 documentos", ou "todos os 12 documentos"."""
+    """Diz "4 dos 12 documentos", ou "todos os 12 documentos".
+
+    Raises:
+        SemDado: se a parte é negativa ou maior que o total.
+    """
+    if not 0 <= parte <= total:
+        raise SemDado("parte maior que o total")
     if total == 1:
         return "1 documento"
     if parte == total:
@@ -321,11 +393,24 @@ def dizer_alcance(parte: int, total: int) -> str:
     return f"{escrever_inteiro(parte)} dos {escrever_inteiro(total)} documentos"
 
 
-def citar_grupos(grupos: Sequence[str]) -> str:
-    """Diz "o grupo mae" ou "os grupos mae e pai"."""
+def nomear_variavel(variavel: object) -> str:
+    """Nome da variável, com espaço no lugar do ``_``."""
+    return ler_texto(variavel).replace("_", " ")
+
+
+def citar_grupos(grupos: Sequence[str], variavel: str | None = None) -> str:
+    """Diz "o grupo mae", "os grupos mae e pai" ou "o grupo de idade 11".
+
+    O grupo que é só um número leva o nome da variável, porque "o grupo 11"
+    parece a ordem do grupo.
+    """
+    qual = ""
+    if variavel and all(grupo.replace(",", "").replace(".", "").isdigit()
+                        for grupo in grupos):
+        qual = f" de {nomear_variavel(variavel)}"
     if len(grupos) == 1:
-        return f"o grupo {grupos[0]}"
-    return f"os grupos {juntar_ate(grupos)}"
+        return f"o grupo{qual} {grupos[0]}"
+    return f"os grupos{qual} {juntar_ate(grupos)}"
 
 
 def achar_extremos(
@@ -437,4 +522,5 @@ def limpar_nomes(nomes: Mapping[Any, Any] | None) -> dict[str, str]:
         return {}
     limpos = {str(classe): " ".join(str(nome).split()).strip(PONTUACAO_DAS_PONTAS)
               for classe, nome in nomes.items() if nome is not None}
-    return {classe: nome for classe, nome in limpos.items() if nome}
+    return {classe: nome for classe, nome in limpos.items()
+            if nome.casefold() not in VALORES_AUSENTES}

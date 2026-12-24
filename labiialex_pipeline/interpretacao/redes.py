@@ -78,7 +78,7 @@ def _citar_pares(pares: Sequence[Par]) -> str:
 # similitude -----------------------------------------------------------------
 
 def _ligadas(ctx: Contexto) -> set[str]:
-    return {linha[lado] for linha in ctx.ler_tabela(ARQUIVO_ARESTAS)
+    return {linha[lado] for linha in ctx.ler_tabela(ARQUIVO_ARESTAS, "forma_i", "forma_j")
             for lado in ("forma_i", "forma_j")}
 
 

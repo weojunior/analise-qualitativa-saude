@@ -87,7 +87,7 @@ def _busca(ctx: Contexto) -> tuple[str, Counter[str], int]:
     artigo = ("pelo padrão" if ctx.ler_parametro(manifesto, "mode") == MODO_REGEX
               else "por")
     ocorrencias = Counter(ler_texto(linha["uci_id"]) for linha in
-                          ctx.ler_tabela(f"kwic/kwic_{variante}.csv"))
+                          ctx.ler_tabela(f"kwic/kwic_{variante}.csv", "uci_id"))
     documentos = ler_inteiro(ctx.ler_objeto(ARQUIVO_PREPARADO)["n_uci"])
     return f'{artigo} "{consulta}"', ocorrencias, documentos
 
@@ -226,7 +226,7 @@ def interpretar_yake(ctx: Contexto) -> Interpretacao:
 
 
 def _expressao_mais_frequente(ctx: Contexto) -> str:
-    linhas = ctx.ler_tabela(ARQUIVO_EXPRESSOES)
+    linhas = ctx.ler_tabela(ARQUIVO_EXPRESSOES, "expressao", "frequencia")
     if not linhas:
         return "Nenhuma sequência passou dos cortes para virar candidata."
     pares = _pares(linhas, "expressao", "frequencia")
@@ -369,7 +369,7 @@ def interpretar_associacoes(ctx: Contexto) -> Interpretacao:
 
 
 def _sequencia_mais_forte(ctx: Contexto) -> str:
-    linhas = ctx.ler_tabela(f"extras/{_ler_variante(ctx)}.csv")
+    linhas = ctx.ler_tabela(f"extras/{_ler_variante(ctx)}.csv", "ngrama", "valor")
     if not linhas:
         return "Nenhuma sequência passou dos cortes, e a rede ficou vazia."
     medida = NOME_DO_INDICE[linhas[0]["indice"]]
@@ -408,7 +408,7 @@ def interpretar_ngram_net(ctx: Contexto) -> Interpretacao:
 
 
 def _par_que_mais_se_atrai(ctx: Contexto) -> str:
-    linhas = ctx.ler_tabela(ARQUIVO_PPMI)
+    linhas = ctx.ler_tabela(ARQUIVO_PPMI, "forma_a", "ppmi")
     if not linhas:
         return "Nenhum par de palavras se atrai mais do que o esperado."
     fortes, _ = achar_extremos(
@@ -465,7 +465,7 @@ def _presenca_dos_conceitos(ctx: Contexto) -> list[str]:
 def _par_de_conceitos(ctx: Contexto) -> str | None:
     if len(ctx.ler_tabela(ARQUIVO_CONCEITOS)) < 2:
         return None
-    linhas = ctx.ler_tabela(ARQUIVO_PARES_DE_CONCEITOS)
+    linhas = ctx.ler_tabela(ARQUIVO_PARES_DE_CONCEITOS, "conceito_a", "janelas")
     if not linhas:
         return "Nenhum par de conceitos apareceu junto na mesma janela."
     pares, n = achar_extremos(
@@ -488,7 +488,7 @@ def interpretar_conceitos(ctx: Contexto) -> Interpretacao:
 # keyness ----------------------------------------------------------------------------
 
 def _lado_do_keyness(ctx: Contexto, lado: str) -> list[Linha]:
-    linhas = ctx.ler_tabela(f"extras/{_ler_variante(ctx)}.csv")
+    linhas = ctx.ler_tabela(f"extras/{_ler_variante(ctx)}.csv", "forma", "lado")
     return [li for li in linhas if li["lado"] == lado]
 
 

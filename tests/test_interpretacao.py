@@ -1051,6 +1051,42 @@ def test_escrever_decimal(valor: float, casas: int, texto: str) -> None:
     assert nucleo.escrever_decimal(valor, casas) == texto
 
 
+@pytest.mark.parametrize("valor", [-1, 100.5, 250])
+def test_percentual_impossivel_e_recusado(valor: float) -> None:
+    with pytest.raises(nucleo.SemDado):
+        nucleo.escrever_porcento(valor)
+
+
+@pytest.mark.parametrize(("valores", "textos"), [
+    ((0.7,), ["0,70"]), ((0.8, 0.784), ["0,80", "0,78"]),
+    # 0,281 e 0,284 dariam 0,28 nos dois
+    ((0.281, 0.284), ["0,281", "0,284"]), ((0.5, 0.5), ["0,50", "0,50"]),
+    ((0.999,), ["0,999"]), ((0.0, 1.0), ["0,00", "1,00"]),
+    # iguais até a sexta casa: ficam as duas
+    ((0.3, 0.30000001), ["0,30", "0,30"])])
+def test_escrever_distancias(valores: tuple[float, ...], textos: list[str]) -> None:
+    assert nucleo.escrever_distancias(*valores) == textos
+
+
+def test_contagem_impossivel_e_recusada() -> None:
+    for errada in (lambda: nucleo.ler_inteiro("-1"), lambda: nucleo.contar(-1, "x"),
+                   lambda: nucleo.dizer_alcance(4, 0),
+                   lambda: nucleo.dizer_alcance(5, 4)):
+        with pytest.raises(nucleo.SemDado):
+            errada()
+
+
+def test_grupo_so_com_numero_leva_o_nome_da_variavel() -> None:
+    assert nucleo.citar_grupos(["11"], "idade") == "o grupo de idade 11"
+    assert nucleo.citar_grupos(["8", "11"], "faixa_etaria") == (
+        "os grupos de faixa etaria 8 e 11")
+    assert nucleo.citar_grupos(["mae", "2"], "papel") == "os grupos mae e 2"
+
+
+def test_nome_de_classe_que_e_marca_de_ausente_e_ignorado() -> None:
+    assert nucleo.limpar_nomes({1: "nan", 2: " Fé. ", 3: None}) == {"2": "Fé"}
+
+
 def test_citar_troca_sublinhado_e_recusa_trecho_longo() -> None:
     assert nucleo.citar("bem_estar") == '"bem estar"'
     with pytest.raises(nucleo.SemDado):
@@ -1091,6 +1127,34 @@ def test_arquivo_estragado_nao_levanta_nem_escreve_vazio(
             for frase in _frases(interpretar(rodada, etapa, variante)):
                 assert not SEM_VALOR.search(frase), (arquivo.name, frase)
         arquivo.write_bytes(original)
+
+
+@pytest.mark.parametrize("conteudo", [
+    "uci_id;esquerda;palavra;direita\nd1;a;fome;b\nd1;a;fo",   # cortado no fim
+    "uci_id;esquerda;palavra;direita\nd1;a;fome;b\nd1;a\n",   # linha curta
+    "uci_id;esquerda;palavra;direita\nd1;a;fome;b;c\n",       # linha comprida
+    "lixo\n", "documento;palavra\n"])
+def test_kwic_cortado_ou_de_outro_cabecalho_nao_vira_contagem(
+    rodada: Path, conteudo: str,
+) -> None:
+    _gravar(rodada, "kwic/kwic_fome_lemma.csv", conteudo)
+    assert interpretar(rodada, "kwic", "fome_lemma") == Interpretacao()
+
+
+@pytest.mark.parametrize(("arquivo", "etapa", "variante"), [
+    ("simi/simi_edges.csv", "simi", None),
+    ("extras/expressoes_candidatas.csv", "extras", "expressoes_candidatas"),
+    ("extras/ppmi_pares.csv", "extras", "ppmi_pares"),
+    ("extras/conceitos_arestas.csv", "extras", "conceitos"),
+    ("afc_spec/specificities_turno.csv", "afc_spec", None),
+    ("extras/ngram_net_n2_frequencia.csv", "extras", "ngram_net_n2_frequencia"),
+    ("extras/keyness_classe_2.csv", "extras", "keyness_classe_2")])
+def test_cabecalho_estranho_nao_vira_nenhum(
+    rodada: Path, arquivo: str, etapa: str, variante: str | None,
+) -> None:
+    _gravar(rodada, arquivo, "lixo\n")
+    assert not [f for f in _frases(interpretar(rodada, etapa, variante))
+                if f.startswith(("Nenhum", "Nenhuma"))]
 
 
 def test_valor_ausente_em_qualquer_coluna_nao_chega_a_frase(rodada: Path) -> None:
