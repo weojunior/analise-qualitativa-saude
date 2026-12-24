@@ -1,0 +1,182 @@
+import { enderecoDoArquivo, pedir, rota } from "../api.js";
+import { h, trocar } from "../dom.js";
+import { assinar, estado, situacaoDe } from "../estado.js";
+import { data, enumerar } from "../formato.js";
+import { lerTarefa } from "../tarefas.js";
+import { botao } from "./acao.js";
+import { listaDeArquivos } from "./arquivos.js";
+import { comoLer } from "./como_ler.js";
+import { preencher } from "./esqueleto.js";
+import { figura, mostrarNoFinder } from "./figura.js";
+import { numeros } from "./numeros.js";
+import { recado } from "./recado.js";
+import { recolhido } from "./recolhido.js";
+import { emCurso, impedimento, opcoesMudadas, painelDeRodar, repetir, valoresGuardados } from "./rodar.js";
+import { nomeCurto } from "./secoes.js";
+import { comandoDoTerminal } from "./terminal.js";
+import { secao } from "./topo.js";
+
+/** Lê o resultado de uma análise da rodada aberta. */
+export const lerResultado = (id, sinal) =>
+  pedir(rota`/api/estudos/${estado.estudo.id}/rodadas/${estado.rodada.id}/resultados/${id}`, { sinal });
+
+/**
+ * Molde de uma análise: recados, números, corpo, "Como ler", tabelas e arquivos, e o
+ * estado de quem ainda não rodou. Redesenha sozinho quando a situação dela muda.
+ * `cabeca`: `{acoes, resumo?}`, os nós do cabeçalho que o resultado completa.
+ * `corpo(resultado, {sinal})` devolve os nós próprios da análise, ou uma promessa.
+ * `proprio`: `{mostrarNumeros?, avisos?(resultado), acoes?(), resumir?(resultado)}`.
+ * Devolve `{elemento, pronto}`. `pronto` termina quando a primeira leitura acaba.
+ */
+export function moldeDaAnalise(id, { sinal, cabeca, corpo = corpoGenerico, proprio = {} }) {
+  const painel = h("div", { class: "lugar-do-painel" });
+  const andamento = h("p", { class: "ajuda andamento", role: "status" });
+  const conteudo = h("div", { class: "resultado" });
+  const elemento = h("div", { class: "molde" }, andamento, painel, conteudo);
+  let marca = marcar();
+
+  function marcar() {
+    const analise = estado.rodada?.analises.find((a) => a.analise === id);
+    return [analise?.situacao, analise?.rodada_em, analise?.ultima_falha?.em].join("|");
+  }
+  function dizerAndamento() {
+    const texto = { rodando: "Rodando agora. O resultado aparece aqui quando terminar.", na_fila: "Na fila. Começa quando a tarefa atual terminar." }[situacaoDe(id)] ?? "";
+    if (andamento.textContent !== texto) andamento.textContent = texto;
+    andamento.hidden = !texto;
+  }
+  async function montar() {
+    const resultado = await lerResultado(id, sinal);
+    const temResultado = resultado.situacao !== "nao_rodada" && Boolean(resultado.rodada_em);
+    trocar(cabeca.acoes, temResultado && acoesDoResultado(resultado));
+    if (!temResultado) return semResultado(resultado);
+    if (proprio.resumir && cabeca.resumo) cabeca.resumo.textContent = proprio.resumir(resultado);
+    return [recadosDo(resultado), await numerosDo(resultado), await corpo(resultado, { sinal }), rodapeDo(resultado)];
+  }
+  const desenhar = () => preencher(conteudo, montar, { forma: "colunas", sinal });
+
+  function acoesDoResultado(resultado) {
+    const abrir = estado.rodada.editavel && botao("Refazer", { "aria-expanded": "false", aoClicar: () => alternarPainel(resultado, abrir) });
+    return [proprio.acoes?.(), abrir, botao("Mostrar no Finder", { aoClicar: () => mostrarNoFinder(primeiroArquivo(resultado)) })];
+  }
+  function alternarPainel(resultado, abridor) {
+    const aberto = painel.childElementCount > 0;
+    trocar(painel);
+    abridor.setAttribute("aria-expanded", String(!aberto));
+    if (aberto) return;
+    const fechar = () => { trocar(painel); abridor.setAttribute("aria-expanded", "false"); abridor.focus(); };
+    const formulario = painelDeRodar(id, {
+      valores: valoresGuardados(id, resultado.parametros), rotulo: "Refazer", aviso: consequencia(id), aoFechar: fechar,
+    });
+    trocar(painel, impedimento(id, opcoesMudadas(id, resultado.parametros), sinal), formulario.elemento);
+    formulario.focar();
+  }
+  function semResultado(resultado) {
+    trocar(painel);
+    if (emCurso(id)) return null;
+    const formulario = painelDeRodar(id, { valores: valoresGuardados(id), aoMudar: () => terminal.atualizar() });
+    const terminal = comandoDoTerminal(() => ({ comando: id, opcoes: formulario.ler() }));
+    const { editavel } = estado.rodada;
+    return h("div", { class: "nao-rodada" },
+      resultado.ultima_falha ? recadoDeFalha(resultado.ultima_falha, sinal) : h("p", null, "Esta análise ainda não rodou nesta rodada."),
+      impedimento(id, opcoesMudadas(id), sinal),
+      editavel && formulario.elemento,
+      comoLer(resultado.como_ler, resultado.cuidados),
+      editavel && terminal);
+  }
+  function recadosDo(resultado) {
+    const avisos = proprio.avisos ? proprio.avisos(resultado) : resultado.avisos;
+    return h("div", { class: "recados" },
+      resultado.ultima_falha && recadoDeFalha(resultado.ultima_falha, sinal),
+      resultado.situacao === "desatualizada" && recadoDeVelha(id, resultado),
+      avisos.length > 0 && recado("aviso", h("ul", { class: "marcadores" }, avisos.map((a) => h("li", null, a))), { titulo: avisos.length === 1 ? "Aviso da análise" : "Avisos da análise" }));
+  }
+  function numerosDo(resultado) {
+    if (proprio.mostrarNumeros) return proprio.mostrarNumeros(resultado, { sinal });
+    const comValor = resultado.numeros.filter((n) => n.valor !== null && n.valor !== undefined);
+    return comValor.length > 0 && numeros(comValor);
+  }
+  function rodapeDo(resultado) {
+    const temArquivo = resultado.tabelas.length + resultado.outros.length > 0;
+    return [
+      comoLer(leiturasSoltas(resultado), resultado.cuidados, id),
+      temArquivo && secao("Tabelas e arquivos", listaDeArquivos(resultado, { analise: id, sinal })),
+      h("div", { class: "pe-do-resultado" },
+        comandoDoTerminal(() => ({ comando: id, opcoes: opcoesMudadas(id, resultado.parametros) })),
+        h("p", { class: "ajuda" }, `Rodada ${data(resultado.rodada_em)}.`)),
+    ];
+  }
+
+  assinar(() => {
+    // a rodada pode já ser outra: a troca de tela vem logo em seguida
+    if (sinal.aborted || !estado.rodada) return;
+    dizerAndamento();
+    const agora = marcar();
+    if (agora === marca) return;
+    marca = agora;
+    desenhar();
+  }, sinal);
+  dizerAndamento();
+  return { elemento, pronto: desenhar() };
+}
+
+/** Corpo de quem não tem desenho próprio: páginas interativas e figuras, na ordem da resposta. */
+export function corpoGenerico(resultado) {
+  return [paginasDo(resultado), figurasDo(resultado)];
+}
+
+/** As figuras de um resultado, uma embaixo da outra. */
+export function figurasDo({ figuras, rodada_em: versao }) {
+  if (!figuras.length) return null;
+  return h("div", { class: "figuras" }, figuras.map((f) => h("div", null, h("h2", null, f.titulo), figura(f, { versao }))));
+}
+
+/** Páginas que o pipeline gera, como o explorador: abrem em outra aba. */
+export function paginasDo({ paginas, rodada_em: versao }) {
+  if (!paginas.length) return null;
+  return h("ul", { class: "paginas" }, paginas.map((p) => h("li", null,
+    linkDaPagina(p, versao, "Abrir em outra aba"), h("p", null, p.titulo), p.descricao && h("p", { class: "ajuda descricao" }, p.descricao))));
+}
+
+/** Link que abre uma página do pipeline em outra aba. */
+export function linkDaPagina(pagina, versao, rotulo) {
+  return h("a", { class: "botao", target: "_blank", rel: "noopener", href: enderecoDoArquivo(estado.estudo.id, estado.rodada.id, pagina.arquivo, { versao }) }, rotulo);
+}
+
+/** Frases de leitura que ainda não aparecem ao lado de uma figura ou tabela da tela. */
+function leiturasSoltas({ como_ler: textos, figuras, tabelas, paginas }) {
+  const ditas = new Set([...figuras, ...tabelas, ...paginas].map((f) => f.descricao));
+  return textos.filter((t) => !ditas.has(t));
+}
+
+function primeiroArquivo({ figuras, tabelas, paginas, outros }) {
+  return [...figuras, ...tabelas, ...paginas, ...outros][0]?.arquivo;
+}
+
+/** O que refazer desatualiza, dito antes do clique. */
+function consequencia(id) {
+  const depois = estado.catalogo.comandos.filter((c) => c.depende_de.includes(id) && situacaoDe(c.id) === "pronta").map((c) => nomeCurto(c.id));
+  const partes = ["O resultado novo entra no lugar do atual."];
+  if (depois.length) partes.push(`Ficam desatualizadas: ${enumerar(depois)}.`);
+  if (id === "chd") partes.push("Os nomes que você deu às classes ficam guardados, mas não passam sozinhos para a divisão nova.");
+  return partes.join(" ");
+}
+
+function recadoDeVelha(id, { motivo, parametros }) {
+  const peloCorpus = !motivo || motivo.startsWith("A preparação");
+  const texto = peloCorpus ? "Esta análise é de antes da última preparação, e os números não são do corpus atual." : motivo;
+  const acoes = estado.rodada.editavel ? [botao("Refazer com as mesmas opções", { tipo: "pequeno", emCurso: "Enviando", aoClicar: () => repetir(id, parametros) })] : [];
+  return recado("aviso", texto, { titulo: "Desatualizada", acoes });
+}
+
+function recadoDeFalha(falha, sinal) {
+  return h("div", { class: "falha" },
+    recado("erro", falha.mensagem, { titulo: `A última tentativa falhou, ${data(falha.em)}` }),
+    falha.tarefa && recolhido("Ver o registro", () => {
+      const alvo = h("div");
+      preencher(alvo, async () => {
+        const { linhas } = await lerTarefa(falha.tarefa, sinal);
+        return h("pre", { class: "registro", tabindex: "0", "aria-label": "Registro da tarefa" }, linhas.join("\n"));
+      }, { sinal });
+      return alvo;
+    }));
+}
