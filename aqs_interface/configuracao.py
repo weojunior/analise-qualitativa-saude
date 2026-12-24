@@ -1,8 +1,7 @@
 """Configuração da interface em ``~/.config/aqs/interface.json``.
 
-Guarda as pastas do dicionário e dos Rscripts e os estudos recentes. A chave
-``python`` é lida pelo ``AQS.command`` e fica como está. Nada do corpus entra
-neste arquivo.
+Guarda as pastas do dicionário e dos Rscripts, os estudos recentes e o Python
+que o ``AQS.command`` usa no duplo clique. Nada do corpus entra neste arquivo.
 """
 
 from __future__ import annotations
@@ -20,6 +19,9 @@ PASTA_DE_COPIAS = "copias"
 CHAVE_DICIONARIOS = "dicionarios"
 CHAVE_RSCRIPTS = "rscripts"
 CHAVE_RECENTES = "recentes"
+CHAVE_PYTHON = "python"
+#: Ambiente dentro da pasta do programa, que o ``AQS.command`` procura primeiro.
+BIN_DO_PROGRAMA = Path(".venv") / "bin"
 MAX_RECENTES = 12
 
 
@@ -87,6 +89,37 @@ class Configuracao:
             caminho = str(estudo)
             lista = [caminho, *(r for r in self.recentes if r != caminho)]
             self._mudar({CHAVE_RECENTES: lista[:MAX_RECENTES]})
+
+    def tirar_recente(self, caminho: str) -> None:
+        """Tira um estudo da lista de recentes. A pasta não muda.
+
+        Args:
+            caminho: caminho como está na lista.
+        """
+        with self._trava:
+            self._mudar({CHAVE_RECENTES: [r for r in self.recentes if r != caminho]})
+
+    def guardar_python(self, executavel: str, programa: Path) -> bool:
+        """Guarda o Python em uso, para o duplo clique achar os pacotes.
+
+        O link não é resolvido, porque o Python do venv é um link para o do
+        sistema, que não tem os pacotes. Uma chave que ainda vale não é trocada.
+
+        Args:
+            executavel: caminho do Python em uso.
+            programa: pasta do programa.
+
+        Returns:
+            True se a chave foi gravada.
+        """
+        if not executavel or Path(executavel).parent == programa / BIN_DO_PROGRAMA:
+            return False
+        with self._trava:
+            atual = self._dados.get(CHAVE_PYTHON)
+            if isinstance(atual, str) and Path(atual).is_file():
+                return False
+            self._mudar({CHAVE_PYTHON: executavel})
+            return True
 
     def _mudar(self, mudancas: dict[str, Any]) -> None:
         """Aplica as mudanças e grava o arquivo."""

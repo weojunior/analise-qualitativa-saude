@@ -359,7 +359,7 @@ class Executor:
                 if tarefa.cancelada:
                     return
                 if por_passo:
-                    passo["situacao"] = registros.PASSO_RODANDO
+                    _comecar_passo(passo)
                 tarefa.processo = processos.abrir(argumentos, RAIZ, variaveis)
             erro = self._acompanhar(tarefa, registro)
             tarefa.codigo = tarefa.processo.wait()
@@ -506,6 +506,11 @@ def _ler_marca(rodada: Rodada) -> int | None:
     return caminho.stat().st_mtime_ns if caminho.is_file() else None
 
 
+def _comecar_passo(passo: dict[str, Any]) -> None:
+    """Marca o passo como em curso, com a hora."""
+    passo["situacao"], passo["inicio"] = registros.PASSO_RODANDO, agora_iso()
+
+
 def _seguir_passo(passos: list[dict[str, Any]], linha: str) -> None:
     """Atualiza os passos da análise completa por uma linha da saída."""
     rodando = next((p for p in passos
@@ -519,7 +524,7 @@ def _seguir_passo(passos: list[dict[str, Any]], linha: str) -> None:
         if seguinte is not None:
             if rodando is not None:
                 rodando["situacao"] = registros.PASSO_CONCLUIDO
-            seguinte["situacao"] = registros.PASSO_RODANDO
+            _comecar_passo(seguinte)
     elif rodando is not None and linha.startswith(PASSO_CERTO):
         rodando["situacao"] = registros.PASSO_CONCLUIDO
     elif rodando is not None and linha.startswith(PASSO_ERRADO):

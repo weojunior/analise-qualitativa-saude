@@ -91,7 +91,9 @@ def main(argumentos: list[str] | None = None) -> int:
     if trava is None:
         return _chamar_a_aberta(arquivo_da_trava, not args.sem_navegador)
     with trava:
-        aplicacao = Aplicacao(Configuracao(caminho))
+        configuracao = Configuracao(caminho)
+        configuracao.guardar_python(sys.executable, Path(__file__).resolve().parent)
+        aplicacao = Aplicacao(configuracao)
         try:
             servidor = Servidor(aplicacao, args.porta)
         except ErroInterface as erro:

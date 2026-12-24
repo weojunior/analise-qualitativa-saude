@@ -191,3 +191,13 @@ def test_obter_comando_unknown() -> None:
     """Comando fora do catálogo dá erro 404."""
     with pytest.raises(NaoEncontrado):
         catalogo.obter_comando("rm")
+
+
+@pytest.mark.parametrize(("comando", "opcao"), [
+    ("lda", "k"), ("lda", "n_terms"), ("run_all", "k")])
+def test_topics_start_at_two(comando: str, opcao: str) -> None:
+    """Um tópico ou uma palavra só não dá comparação."""
+    ficha = catalogo.obter_comando(comando)
+    with pytest.raises(DadosInvalidos):
+        catalogo.validar_opcoes(ficha, {opcao: 1})
+    assert catalogo.validar_opcoes(ficha, {opcao: 2}) == {opcao: 2}
