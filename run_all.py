@@ -112,9 +112,27 @@ MSG_NO_R = (
 )
 
 
+def nome_do_log(passo: str) -> str:
+    """Nome do log de um passo, sem a extensão.
+
+    No KWIC, o termo passa pela mesma função que dá nome ao CSV, para que a
+    barra e o espaço não virem pasta.
+
+    Args:
+        passo: nome do passo, como em ``passos_do_estudo``.
+
+    Returns:
+        O nome, em minúsculas.
+    """
+    if passo.startswith(PREFIXO_KWIC):
+        variante = kwic_variant(passo.removeprefix(PREFIXO_KWIC), DEFAULT_KWIC_MODE)
+        passo = PREFIXO_KWIC + variante.removesuffix(f"_{DEFAULT_KWIC_MODE}")
+    return passo.replace(" ", "_").lower()
+
+
 def run_step(name: str, script: str, script_args: list[str], log_dir: Path) -> bool:
     print(f"\n=== {name} ===", flush=True)
-    log = log_dir / f"{name.replace(' ', '_').lower()}.log"
+    log = log_dir / f"{nome_do_log(name)}.log"
     proc = subprocess.run([PY, str(HERE / script), *script_args],
                           capture_output=True, text=True, encoding="utf-8")
     log.write_text((proc.stdout or "") + "\n--- stderr ---\n" + (proc.stderr or ""),

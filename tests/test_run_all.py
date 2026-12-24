@@ -1052,3 +1052,13 @@ def _interromper_em(etapa: str) -> Callable[[str, str, list[str], Path], bool]:
         return True
 
     return passo
+
+
+@pytest.mark.parametrize(("passo", "log"), [
+    ("chd", "chd"), ("extras_ngrams3", "extras_ngrams3"),
+    ("kwic_comida", "kwic_comida"), ("kwic_comer/beber", "kwic_comer_beber"),
+    ("kwic_Sonda Nasal", "kwic_sonda_nasal"),
+])
+def test_nome_do_log_follows_the_csv_of_the_query(passo: str, log: str) -> None:
+    """RNF-07 A barra do termo não vira pasta no caminho do log."""
+    assert run_all.nome_do_log(passo) == log
