@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from labiialex_pipeline import manifesto, situacao_etapas
+from labiialex_pipeline import explorador, manifesto, situacao_etapas
 from labiialex_pipeline.situacao_etapas import (
     ATUAL,
     DESATUALIZADA,
@@ -195,6 +195,73 @@ def test_situar_keyness_depends_on_the_chd_only_for_a_class(pasta: Path) -> None
     assert _situacao(pasta, "extras", "keyness_classe_1") == (
         DESATUALIZADA, MOTIVO_ANTES_DA_DEPENDENCIA)
     assert _situacao(pasta, "extras", "keyness_tema_dor") == (ATUAL, None)
+
+
+def _gravar_explorador(pasta: Path, *omitidos: str, data: str = DEPOIS) -> None:
+    """Grava o HTML do explorador pelo próprio módulo, com painéis omitidos."""
+    dados = {painel: None if painel in omitidos else {}
+             for painel in ("similitude", "chd", "lda")}
+    _gravar_manifesto(pasta, "explorador", data)
+    (pasta / "explorador" / "explorador.html").write_text(
+        explorador.montar_html({**dados, "avisos": [], "fontes": {}}),
+        encoding="utf-8")
+
+
+@pytest.mark.parametrize("refeita", ["simi", "chd", "lda"])
+def test_situar_explorer_before_one_of_its_steps_is_outdated(
+    pasta: Path, refeita: str,
+) -> None:
+    """R1-07 O HTML mostra as classes da CHD de antes."""
+    # Arrange
+    _gravar_explorador(pasta)
+    for etapa in ("simi", "chd", "lda"):
+        _gravar_manifesto(pasta, etapa, MAIS_TARDE if etapa == refeita else DEPOIS)
+
+    # Act
+    achada = procurar(situar_etapas(pasta), "explorador")
+
+    # Assert
+    assert achada is not None
+    assert (achada.situacao, achada.motivo, achada.depende_de) == (
+        DESATUALIZADA, MOTIVO_ANTES_DA_DEPENDENCIA, refeita)
+
+
+def test_situar_explorer_depends_only_on_the_steps_in_the_folder(
+    pasta: Path,
+) -> None:
+    _gravar_explorador(pasta, "similitude", "chd")
+    _gravar_manifesto(pasta, "lda", DEPOIS)
+    achada = procurar(situar_etapas(pasta), "explorador")
+    assert achada is not None
+    assert (achada.situacao, achada.depende_de) == (ATUAL, "lda")
+
+
+@pytest.mark.parametrize(("omitidos", "data_da_lda", "esperado"), [
+    (("lda",), ANTES, (ATUAL, None)),    # o explorador já a deixou de fora
+    ((), ANTES, (DESATUALIZADA, MOTIVO_DEPENDENCIA_FORA)),
+    (("lda",), MAIS_TARDE, (DESATUALIZADA, MOTIVO_ANTES_DA_DEPENDENCIA)),
+])
+def test_situar_explorer_with_an_omitted_panel(
+    pasta: Path, omitidos: tuple[str, ...], data_da_lda: str,
+    esperado: tuple[str, str | None],
+) -> None:
+    _gravar_manifesto(pasta, "chd", DEPOIS)
+    _gravar_manifesto(pasta, "lda", data_da_lda)
+    _gravar_explorador(pasta, "similitude", *omitidos)
+    assert _situacao(pasta, "explorador") == esperado
+
+
+@pytest.mark.parametrize(("rand", "esperado"), [
+    (0.4, (DESATUALIZADA, MOTIVO_ANTES_DA_DEPENDENCIA)), (None, (ATUAL, None)),
+])
+def test_situar_embeddings_depends_on_the_chd_only_when_it_was_used(
+    pasta: Path, rand: float | None, esperado: tuple[str, str | None],
+) -> None:
+    _gravar_manifesto(pasta, "embeddings", DEPOIS)
+    (pasta / "embeddings" / "topicos_embeddings.json").write_text(
+        json.dumps({"rand_ajustado_chd": rand}), encoding="utf-8")
+    _gravar_manifesto(pasta, "chd", MAIS_TARDE)
+    assert _situacao(pasta, "embeddings") == esperado
 
 
 # ---------------------------------------------------------------- variantes
