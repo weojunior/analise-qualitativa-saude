@@ -1524,6 +1524,41 @@ def test_run_prepare_recusa_lista_na_pasta_do_corpus(
     assert not (tmp_path / "saida").exists()
 
 
+def test_run_prepare_aceita_lista_em_subpasta_do_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-08 A subpasta não é lida, então a lista não vira documento."""
+    # Arrange
+    corpus = tmp_path / "corpus"
+    shutil.copytree(CORPUS_SYNTH, corpus)
+    (corpus / "cfg").mkdir()
+    (corpus / "cfg" / "stop.txt").write_text("muito\n", encoding="utf-8")
+
+    # Act / Assert
+    assert _preparar(
+        tmp_path, monkeypatch, corpus, "--stopwords", str(corpus / "cfg" / "stop.txt"),
+    ) == 0
+
+
+def test_run_prepare_recusa_a_saida_no_corpus_com_outra_caixa(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 No disco sem diferença de caixa, SAIDA e saida são a mesma pasta."""
+    # Arrange
+    corpus = tmp_path / "SAIDA"
+    shutil.copytree(CORPUS_SYNTH, corpus)
+    if not (tmp_path / "saida").exists():
+        pytest.skip("o disco diferencia maiúscula de minúscula")
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    assert codigo == 2
+    assert "ERRO: --out" in capsys.readouterr().err
+
+
 def test_run_prepare_recusa_variavel_com_nome_reservado(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

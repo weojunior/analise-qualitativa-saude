@@ -120,7 +120,7 @@ def _conferir_pasta_do_corpus(args: argparse.Namespace) -> None:
 
     Raises:
         ConfigError: se ``--out`` é a pasta do corpus ou se uma lista passada em
-            opção fica dentro dela.
+            opção está direto nela.
     """
     corpus = Path(args.corpus).expanduser().resolve()
     if not corpus.is_dir():
@@ -137,9 +137,10 @@ def _conferir_pasta_do_corpus(args: argparse.Namespace) -> None:
         )
     for opcao in OPCOES_DE_LISTA:
         lista = getattr(args, opcao)
-        if lista and any(map(e_o_corpus, Path(lista).expanduser().resolve().parents)):
+        # a subpasta não é lida, então só a lista direto na pasta é problema
+        if lista and e_o_corpus(Path(lista).expanduser().resolve().parent):
             raise ConfigError(
-                f"--{opcao} aponta para um arquivo dentro da pasta do corpus, que "
+                f"--{opcao} aponta para um arquivo na pasta do corpus, que "
                 "viraria documento da análise. Mova a lista para outra pasta."
             )
 
