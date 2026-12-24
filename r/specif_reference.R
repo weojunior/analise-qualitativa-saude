@@ -2,7 +2,8 @@
 # Referencia de especificidades: textometry::specificities sobre formas x partes.
 # Uso: Rscript specif_reference.R <table.csv> <out_long.csv>
 # table.csv: ; separado, 1a coluna = formas (row names), colunas = partes.
-# Saida (longo): forma;parte;score   (indice de especificidade do textometry)
+# Saida (longo): forma;parte;score   (indice de especificidade do textometry),
+# com forma e parte entre aspas, porque a modalidade pode trazer ";" ou aspas.
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2) stop("Uso: specif_reference.R <table.csv> <out_long.csv>")
@@ -30,6 +31,6 @@ for (j in seq_along(parts)) {
 }
 out <- do.call(rbind, rows)
 write.table(out, out_path, sep = ";", row.names = FALSE,
-            quote = FALSE, fileEncoding = "UTF-8")
+            quote = 1:2, qmethod = "double", fileEncoding = "UTF-8")
 cat(sprintf("SPECIF_REFERENCE_OK: %d formas x %d partes -> %s\n",
             length(forms), length(parts), out_path))

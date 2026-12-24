@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import unicodedata
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
@@ -39,8 +40,16 @@ CAMINHOS = {"corpus", "out", "prepared", "dictionaries", "stopwords", "synonyms"
             "expressions", "rscripts", "lexicon"}
 
 
+#: Aviso da saturação quando a preparação não tem a variável do padrão.
+AVISO_SEM_GRUPO = "a variável 'grupo' não está no uce_meta.csv"
+#: Avisos da AFC sobre a pasta pronta, de uma variável, no computador sem o R.
+AVISOS_DA_AFC = ("da AFC das classes com o R",
+                 "das especificidades de tema com o R",
+                 "da AFC por variável de tema com o R")
 #: A fixture ``preparada`` tira o Rscript do caminho, e a etapa avisa.
 AVISO_SEM_R = "comparação com o R fica de fora"
+#: Trecho do aviso que o KWIC com ocorrência deixa no próprio manifesto.
+AVISO_DO_KWIC = "com texto do corpus"
 
 
 def _rodar(modulo: ModuleType, monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
@@ -52,25 +61,20 @@ def _ler(caminho: Path) -> dict:
     return json.loads(caminho.read_text(encoding="utf-8"))
 
 
-#: Trecho do aviso que o KWIC com ocorrência deixa no próprio manifesto.
-AVISO_DO_KWIC = "com texto do corpus"
-
-
 def _conferir(
     caminho: Path, etapa: str, esperados: dict[str, object],
-    avisos: tuple[str, ...] = (),
+    avisos: Sequence[str] = (),
 ) -> dict:
     """Confere o que todo manifesto de etapa traz e devolve o conteúdo.
 
-    ``avisos`` traz um trecho de cada aviso que a própria etapa escreve.
+    Os ``avisos`` são trechos, um por aviso esperado, na ordem.
     """
     assert caminho.is_file()
     texto = caminho.read_text(encoding="utf-8")
     dados = json.loads(texto)
     assert dados["etapa"] == etapa
     assert len(dados["avisos"]) == len(avisos)
-    assert all(trecho in aviso
-               for trecho, aviso in zip(avisos, dados["avisos"]))
+    assert all(trecho in a for trecho, a in zip(avisos, dados["avisos"]))
     assert dados["dicionario"]["lexique"]["sha256_normalizado"]
     assert dados["corpus"]["n_arquivos"] > 0
     assert not CAMINHOS & set(dados["parametros"])
@@ -92,6 +96,7 @@ def test_chd_grava_o_manifesto_com_os_parametros_depois_dos_padroes(
     dados = _conferir(
         preparada / "chd" / "manifesto_chd.json", "chd",
         {"n_classes": 3, "no_relocate": True, "selecao": "k", "stability": False},
+        avisos=["de uma rodada anterior", "a concordância não foi medida"],
     )
     assert "min_class_size" in dados["parametros"]
 
@@ -118,7 +123,7 @@ def test_afc_spec_grava_o_manifesto(
 
     assert codigo == 0
     _conferir(preparada / "afc_spec" / "manifesto_afc_spec.json", "afc_spec",
-              {"n_classes": 0, "variables": ""})
+              {"n_classes": 0, "variables": ""}, avisos=AVISOS_DA_AFC)
 
 
 def test_simi_grava_o_manifesto(
@@ -336,7 +341,7 @@ def test_saturation_grava_o_manifesto(
 
     assert codigo == 0
     _conferir(preparada / "saturation" / "manifesto_saturation.json", "saturation",
-              {"runs": 2, "seed": 0})
+              {"runs": 2, "seed": 0}, avisos=[AVISO_SEM_GRUPO])
 
 
 def test_saturation_grava_o_manifesto_com_o_arquivo_de_categorias(
@@ -355,7 +360,7 @@ def test_saturation_grava_o_manifesto_com_o_arquivo_de_categorias(
     assert codigo == 0
     dados = _conferir(
         preparada / "saturation" / "manifesto_saturation.json", "saturation",
-        {"runs": 2, "variavel": "grupo"},
+        {"runs": 2, "variavel": "grupo"}, avisos=[AVISO_SEM_GRUPO],
     )
     assert "categorias" not in dados["parametros"]
     assert dados["configuracao"]["categorias"] == {
@@ -481,13 +486,13 @@ def test_etapa_que_nao_le_o_lexique_registra_o_da_preparacao_sem_aviso(
     assert codigo == 0
     arquivo = next((preparada / pasta).glob("manifesto_*.json"))
     dados = _ler(arquivo)
-    assert not [a for a in dados["avisos"] if "lexique" in a or "dicion" in a]
     assert dados["dicionario"]["fonte"] == "preparação"
     assert dados["dicionario"]["lexique"]["sha256_normalizado"] == esperado
+    linhas = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO")]
     avisos_do_dicionario = [
-        linha for linha in capsys.readouterr().out.splitlines()
-        if linha.startswith(">>> AVISO")
-        and any(chave in linha for chave in ("dicion", "lexique", "manifesto"))
+        linha for linha in linhas + dados["avisos"]
+        if any(chave in linha for chave in ("dicion", "lexique", "manifesto"))
     ]
     assert avisos_do_dicionario == []
 

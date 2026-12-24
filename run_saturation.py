@@ -35,7 +35,7 @@ no JSON em ``uces_sem_valor``, zero incluído. A UCE fora do ``uce_meta.csv``
 from __future__ import annotations
 
 import argparse
-import json
+import csv
 import random
 import re
 from collections import Counter
@@ -48,20 +48,32 @@ from sklearn.metrics import adjusted_rand_score
 
 import matplotlib
 matplotlib.use("Agg")
+# o texto da figura é literal: dois cifrões num nome não viram fórmula
+matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.ticker import MaxNLocator  # noqa: E402
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
-from labiialex_pipeline.argtypes import positive_int  # noqa: E402
+from labiialex_pipeline.argtypes import (  # noqa: E402
+    non_negative_int,
+    positive_int,
+)
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
     ChdError,
     ConfigError,
     PipelineError,
 )
+from labiialex_pipeline.pasta_preparada import (  # noqa: E402
+    NOME_DTM,
+    NOME_UCE_META,
+    ler_pasta_preparada,
+)
 from labiialex_pipeline.preprocess import ler_pares_de_config  # noqa: E402
 from labiialex_pipeline.reinert import run_chd  # noqa: E402
+from labiialex_pipeline.saida_etapa import avisar, texto_json  # noqa: E402
 from labiialex_pipeline.variaveis import uces_com_valor  # noqa: E402
 
 #: Variável do ``uce_meta.csv`` que define o grupo, quando ``--variavel`` não vem.
@@ -79,6 +91,10 @@ THR_ARI = 0.80
 THR_JACCARD = 0.80
 # Menor número de UCEs comuns para o Rand da CHD entre dois passos
 MIN_COMMON_UCES = 5
+#: Com menos classes que isto não há partição a comparar entre dois passos.
+MIN_CLASSES_DO_PASSO = 2
+#: Motivo gravado em ``chd_erro`` quando a CHD do passo não divide o corpus.
+MOTIVO_SEM_DIVISAO = "a CHD não dividiu o corpus (menos de 2 classes)"
 #: Grupo da UCE que não está no ``uce_meta.csv``.
 ROTULO_FORA_DO_META = "?"
 #: Grupo da UCE sem valor na variável, pela regra da AFC (RN-05): NaN, texto
@@ -226,6 +242,7 @@ def ordenar_grupos(grupos: list[str], ordem: str = "") -> list[str]:
     Args:
         grupos: rótulos válidos dos grupos, sem repetição.
         ordem: rótulos separados por vírgula, ou vazio para a ordem natural.
+            O rótulo com vírgula no nome vai entre aspas duplas.
 
     Returns:
         Os rótulos na ordem dos passos.
@@ -236,7 +253,12 @@ def ordenar_grupos(grupos: list[str], ordem: str = "") -> list[str]:
     """
     if not ordem.strip():
         return sorted(grupos, key=_natural_key)
-    rotulos = [r.strip() for r in ordem.split(SEPARADOR_ORDEM)]
+    try:
+        campos = next(csv.reader([ordem], delimiter=SEPARADOR_ORDEM,
+                                 skipinitialspace=True))
+    except csv.Error as erro:
+        raise ConfigError(f"--ordem ilegível: {erro}") from erro
+    rotulos = [r.strip() for r in campos]
     if any(not r for r in rotulos):
         raise ConfigError(f"--ordem tem rótulo vazio: {ordem!r}")
     repetidos = sorted({r for r in rotulos if rotulos.count(r) > 1}, key=_natural_key)
@@ -244,10 +266,12 @@ def ordenar_grupos(grupos: list[str], ordem: str = "") -> list[str]:
         raise ConfigError(f"--ordem repete o rótulo: {', '.join(repetidos)}")
     desconhecidos = [r for r in rotulos if r not in grupos]
     if desconhecidos:
+        dica = ("" if not any(SEPARADOR_ORDEM in g for g in grupos) else
+                ". O grupo com vírgula no nome vai entre aspas duplas")
         raise ConfigError(
             f"--ordem traz rótulo que não é grupo do corpus: "
             f"{', '.join(desconhecidos)} (grupos: "
-            f"{', '.join(sorted(grupos, key=_natural_key))})"
+            f"{', '.join(sorted(grupos, key=_natural_key))}){dica}"
         )
     faltam = sorted(set(grupos) - set(rotulos), key=_natural_key)
     if faltam:
@@ -275,8 +299,10 @@ def step_state(
     Returns:
         O vocabulário retido, a classe de cada UCE na CHD, o conjunto das
         formas características e o motivo da falha da CHD (vazio quando ela
-        rodou ou quando o passo é pequeno demais para rodá-la). Com falha, a
-        partição e as formas características ficam vazias.
+        rodou ou quando o passo é pequeno demais para rodá-la). A CHD que não
+        divide o corpus conta como falha, porque duas partições de uma classe
+        só teriam Rand 1 sem haver estrutura. Com falha, a partição e as formas
+        características ficam vazias.
     """
     mask = np.isin(groups, chosen)
     sub = matrix[mask]
@@ -291,6 +317,8 @@ def step_state(
                           list(ids), n_classes=n_classes)
         except ERROS_DA_CHD as exc:
             return vocab, {}, set(), f"{type(exc).__name__}: {exc}"
+        if res.n_classes < MIN_CLASSES_DO_PASSO:
+            return vocab, {}, set(), MOTIVO_SEM_DIVISAO
         assign = {u: int(c) for u, c in zip(res.uce_ids, res.assignments)}
         terms = [(t.chi2, t.form) for cid in res.characteristic_terms
                  for t in res.characteristic_terms[cid] if t.sign == "+"]
@@ -359,7 +387,8 @@ def metrics_for_ordering(
         if prev is not None:
             new = vocab - prev["vocab_set"]
             rec["novas"] = len(new)
-            rec["new_ratio"] = round(len(new) / max(len(vocab), 1), 4)
+            if vocab:   # sem vocabulário não há proporção de formas novas
+                rec["new_ratio"] = round(len(new) / len(vocab), 4)
             rec["chd_ari"] = _chd_ari(prev["assign"], assign)
             if prev["charset"] and charset:
                 inter = len(prev["charset"] & charset)
@@ -407,29 +436,22 @@ def _first_sustained(
 
 
 def saturation_breakdown(rows: list[dict]) -> dict[str, int | None]:
-    """Saturação por critério + combinada (k a partir do qual tudo se sustenta)."""
+    """Saturação por critério, estrutural e combinada.
+
+    Args:
+        rows: métricas por passo.
+
+    Returns:
+        O k de cada critério, ou None quando ele não foi atingido. A estrutural
+        é o mais tardio entre o Rand e o Jaccard, e a combinada, o mais tardio
+        entre os três. As duas só existem quando todos os seus critérios foram
+        atingidos.
+    """
     sat_vocab = _first_sustained(rows, "new_ratio", THR_NEW_RATIO, "<")
     sat_ari = _first_sustained(rows, "chd_ari", THR_ARI, ">=")
     sat_jac = _first_sustained(rows, "char_jaccard", THR_JACCARD, ">=")
     sat_estrut = max(sat_ari, sat_jac) if (sat_ari and sat_jac) else None
-    # combinada: primeiro k em que as 3 condições valem e se sustentam juntas
-    combinada = None
-    for i, r in enumerate(rows):
-        if r["k"] < 2:
-            continue
-        def all_ok(r2: dict) -> bool:
-            return (
-                not _chd_falhou(r2)
-                and (_is_nan(r2["new_ratio"]) or r2["new_ratio"] < THR_NEW_RATIO)
-                and (_is_nan(r2["chd_ari"]) or r2["chd_ari"] >= THR_ARI)
-                and (_is_nan(r2["char_jaccard"]) or r2["char_jaccard"] >= THR_JACCARD)
-            )
-        # exige sinal real (não só NaN) no passo de início
-        if _is_nan(r["chd_ari"]) and _is_nan(r["char_jaccard"]):
-            continue
-        if all(all_ok(r2) for r2 in rows[i:]):
-            combinada = r["k"]
-            break
+    combinada = max(sat_vocab, sat_estrut) if (sat_vocab and sat_estrut) else None
     return {"vocabulario": sat_vocab, "chd_estabilidade": sat_ari,
             "formas_caracteristicas": sat_jac, "estrutural": sat_estrut,
             "combinada": combinada}
@@ -442,9 +464,11 @@ def saturation_point(rows: list[dict]) -> int | None:
 
 def _avisar_sementes_ausentes(
     categorias: dict[str, list[str]], matrix: np.ndarray, forms: np.ndarray,
-    groups: np.ndarray, grupos: list[str], min_freq: int,
+    groups: np.ndarray, grupos: list[str], min_freq: int, avisos: list[str],
 ) -> None:
     """Imprime uma linha ``>>> AVISO`` com as sementes que a cobertura não vê.
+
+    O manifesto recebe só a contagem, porque a semente pode ser palavra do corpus.
 
     Args:
         categorias: sementes de cada categoria.
@@ -453,6 +477,7 @@ def _avisar_sementes_ausentes(
         groups: grupo de cada UCE.
         grupos: grupos válidos (os do último passo).
         min_freq: frequência mínima do vocabulário de cada passo.
+        avisos: avisos da etapa, que recebem a contagem.
     """
     contagem = matrix[np.isin(groups, grupos)].sum(axis=0)
     retidas = set(forms[contagem >= min_freq].tolist())
@@ -467,19 +492,23 @@ def _avisar_sementes_ausentes(
         print(">>> AVISO: sementes fora do vocabulário do corpus inteiro "
               "(comparadas como escritas com as formas da matriz). "
               f"{' | '.join(partes)}")
+        n = sum(len(s) for por_categoria in (fora, abaixo)
+                for s in por_categoria.values())
+        avisos.append(f"{n} {'semente' if n == 1 else 'sementes'} de --categorias "
+                      "fora do vocabulário do corpus inteiro. A lista saiu no console.")
 
 
 def _avisos_da_chd(rows: list[dict]) -> list[str]:
-    """Linhas de aviso, uma por passo em que a CHD falhou.
+    """Avisos, um por passo em que a CHD falhou, sem o rótulo dos grupos.
 
     Args:
         rows: métricas por passo, com a coluna ``chd_erro``.
 
     Returns:
-        As linhas, com o marcador ``>>> AVISO``, na ordem dos passos.
+        As frases, sem o marcador, na ordem dos passos.
     """
     return [
-        f">>> AVISO: a CHD falhou no passo {r['k']} ({r['grupos']}): "
+        f"a CHD falhou no passo {r['k']}: "
         f"{r['chd_erro']}. O passo quebra a sustentação do critério."
         for r in rows if _chd_falhou(r)
     ]
@@ -513,7 +542,7 @@ def plot(
     """Desenha a curva da saturação na ordem dos grupos.
 
     A linha verde marca a saturação estrutural. Sem ela, marca a combinada,
-    com o nome dela na legenda.
+    com o nome dela na legenda, que fica embaixo do gráfico.
 
     Args:
         rows: métricas por passo.
@@ -538,8 +567,31 @@ def plot(
                    label=f"saturação {nome} ({_grupos_acumulados(k_sat)})")
     ax.set_xlabel("nº de grupos acumulados"); ax.set_ylabel("valor")
     ax.set_title("Saturação lexical incremental (ordem dos grupos)")
-    ax.legend(fontsize=8, loc="center right")
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
+    # embaixo do gráfico, para não cobrir nenhum ponto da curva
+    ax.legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=2)
     fig.tight_layout(); fig.savefig(path, dpi=300); plt.close(fig)
+
+
+def _numero_de_classes(texto: str) -> int:
+    """Tipo do ``--n-classes``: inteiro a partir de ``MIN_CLASSES_DO_PASSO``.
+
+    Args:
+        texto: valor da opção, como veio da linha de comando.
+
+    Returns:
+        O inteiro.
+
+    Raises:
+        argparse.ArgumentTypeError: se o texto não é inteiro ou é menor que
+            ``MIN_CLASSES_DO_PASSO``.
+    """
+    valor = positive_int(texto)
+    if valor < MIN_CLASSES_DO_PASSO:
+        raise argparse.ArgumentTypeError(
+            f"deve ser pelo menos {MIN_CLASSES_DO_PASSO}, para haver classes a "
+            f"comparar entre os passos: {texto!r}")
+    return valor
 
 
 def main() -> int:
@@ -552,16 +604,18 @@ def main() -> int:
     """
     p = argparse.ArgumentParser(description="Saturação lexical incremental")
     p.add_argument("--prepared", required=True)
-    p.add_argument("--n-classes", type=int, default=4)
-    p.add_argument("--min-freq", type=int, default=3)
-    p.add_argument("--runs", type=int, default=10, help="ordens aleatórias")
-    p.add_argument("--topn", type=int, default=20)
+    p.add_argument("--n-classes", type=_numero_de_classes, default=4)
+    p.add_argument("--min-freq", type=positive_int, default=3)
+    p.add_argument("--runs", type=non_negative_int, default=10,
+                   help="ordens aleatórias")
+    p.add_argument("--topn", type=positive_int, default=20)
     p.add_argument("--thematic-k", type=positive_int, default=None,
                    help="nº de grupos acumulados em que a saturação temática foi "
                         "declarada (sem padrão; sem ele, a temática não entra)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--ordem", default="",
-                   help="ordem explícita dos grupos, rótulos separados por vírgula "
+                   help="ordem explícita dos grupos, rótulos separados por vírgula, "
+                        "entre aspas duplas o que tem vírgula no nome "
                         "(padrão: ordem natural pelos números do rótulo)")
     p.add_argument("--categorias", default="",
                    help="arquivo de categorias temáticas (colunas categoria e "
@@ -571,14 +625,14 @@ def main() -> int:
     args = p.parse_args()
 
     try:
-        codigo = _executar(args)
+        codigo, avisos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "saturation", args, Path(args.prepared),
-            le_dicionario=False,
+            le_dicionario=False, avisos_da_etapa=avisos,
             arquivos={"categorias": args.categorias or None},
         )
         for linha in linhas:
@@ -586,28 +640,31 @@ def main() -> int:
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Mede a saturação lexical incremental.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos dela, sem o marcador. O manifesto
+        só é gravado com código 0.
 
     Raises:
         ConfigError: se a variável do grupo não tem nenhum rótulo válido, se
             ``--ordem`` é inválida, se ``--thematic-k`` passa do número de
             grupos ou se o arquivo de ``--categorias`` é inválido.
+        PastaPreparadaError: se o ``--prepared`` não é uma pasta preparada.
     """
+    avisos: list[str] = []
     prepared = Path(args.prepared)
+    ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
     categorias = load_categorias(args.categorias) if args.categorias else None
-    out = prepared / "saturation"
-    out.mkdir(parents=True, exist_ok=True)
     matrix, forms, uce_ids, groups, gcol = load(prepared, args.variavel)
     if gcol != args.variavel:
-        print(f">>> AVISO: a variável '{args.variavel}' não está no uce_meta.csv; "
-              f"o grupo passa a ser o {COLUNA_UCI}, e cada documento vira um grupo.")
+        avisar(avisos,
+               f"a variável '{args.variavel}' não está no uce_meta.csv; o grupo passa "
+               f"a ser o {COLUNA_UCI}, e cada documento vira um grupo.")
     # ignora as UCEs sem valor na variável e as de fora do uce_meta.csv
     por_rotulo = Counter(groups.tolist())
     validos = {g for g in por_rotulo if g not in ROTULOS_INVALIDOS}
@@ -624,17 +681,21 @@ def _executar(args: argparse.Namespace) -> int:
           f"{f' ({n_sem_grupo} sem grupo, ignoradas)' if n_sem_grupo else ''}"
           f", {matrix.shape[1]} formas")
     if n_sem_valor:
-        print(f">>> AVISO: {n_sem_valor} de {matrix.shape[0]} UCEs sem valor em "
-              f"{gcol} ficam fora da curva de saturação.")
+        avisar(avisos, f"{n_sem_valor} de {matrix.shape[0]} UCEs sem valor em {gcol} "
+                       "ficam fora da curva de saturação.")
 
     if categorias:
         _avisar_sementes_ausentes(categorias, matrix, forms, groups, uniq,
-                                  args.min_freq)
+                                  args.min_freq, avisos)
 
     if args.thematic_k is not None and args.thematic_k > len(uniq):
         raise ConfigError(
             f"--thematic-k {args.thematic_k} passa do número de grupos ({len(uniq)})"
         )
+
+    # a pasta só nasce depois das conferências, para a rodada recusada não deixar rastro
+    out = prepared / "saturation"
+    out.mkdir(parents=True, exist_ok=True)
 
     # ordem dos grupos
     chrono = metrics_for_ordering(matrix, forms, uce_ids, groups, uniq,
@@ -643,8 +704,8 @@ def _executar(args: argparse.Namespace) -> int:
     bd = saturation_breakdown(chrono)
     pd.DataFrame(chrono).to_csv(out / "saturation_chronological.csv", sep=";", index=False, encoding="utf-8")
     plot(chrono, bd, args.thematic_k, out / "saturation_curve.png")
-    for linha in _avisos_da_chd(chrono):
-        print(linha)
+    for aviso in _avisos_da_chd(chrono):
+        avisar(avisos, aviso)
 
     print("\nOrdem dos grupos "
           "(k | grupos | vocab | new_ratio | CHD_ARI | char_Jaccard):")
@@ -679,9 +740,10 @@ def _executar(args: argparse.Namespace) -> int:
         if sp is not None:
             sat_points.append(sp)
     if falhas_aleatorias:
-        print(f">>> AVISO: a CHD falhou em {falhas_aleatorias} passo(s) das "
-              f"{args.runs} ordens aleatórias; cada passo com falha quebra a "
-              "sustentação do critério estrutural naquela ordem.")
+        avisar(avisos,
+               f"a CHD falhou em {falhas_aleatorias} passo(s) das {args.runs} ordens "
+               "aleatórias; cada passo com falha quebra a sustentação do critério "
+               "estrutural naquela ordem.")
     rand_summary = {}
     if sat_points:
         arr = np.array(sat_points)
@@ -689,7 +751,7 @@ def _executar(args: argparse.Namespace) -> int:
                         "n_saturadas": len(sat_points), "mediana": float(np.median(arr)),
                         "min": int(arr.min()), "max": int(arr.max())}
         print(f"\n>>> Saturação ESTRUTURAL em {args.runs} ordens aleatórias "
-              f"({len(sat_points)} saturaram): mediana de {np.median(arr):.0f} "
+              f"({len(sat_points)} saturaram): mediana de {np.median(arr):.1f} "
               f"grupos acumulados (intervalo {arr.min()}-{arr.max()})")
     else:
         print(f"\n>>> Saturação estrutural em ordens aleatórias: nenhuma das {args.runs} saturou")
@@ -711,9 +773,9 @@ def _executar(args: argparse.Namespace) -> int:
         "uces_sem_valor": n_sem_valor,
     }
     (out / "saturation_summary.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        texto_json(summary), encoding="utf-8")
     print(f"\nResultados em {out}/")
-    return 0
+    return 0, avisos
 
 
 if __name__ == "__main__":

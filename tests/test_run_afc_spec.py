@@ -11,6 +11,8 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -60,6 +62,25 @@ def _fake_run_r_ca_one_class(
     return subprocess.CompletedProcess([script], 127, "", "")
 
 
+def _completar_pasta(prepared: Path) -> None:
+    """Grava o que falta para o chd_classes.csv ser da preparação da pasta.
+
+    O uce_meta.csv sai do chd_classes.csv, sem as colunas da classe, e o
+    comparison.json traz o número de formas do dtm.csv.
+
+    Args:
+        prepared: pasta com o ``dtm.csv`` e o ``chd/chd_classes.csv``.
+    """
+    meta = pd.read_csv(prepared / "chd" / "chd_classes.csv", sep=";", dtype=str,
+                       keep_default_na=False)
+    meta.drop(columns=["classe_py", "classe_r"]).to_csv(
+        prepared / "uce_meta.csv", sep=";", index=False, encoding="utf-8")
+    header = (prepared / "dtm.csv").read_text(encoding="utf-8").splitlines()[0]
+    (prepared / "chd" / "comparison.json").write_text(
+        json.dumps({"n_forms": header.count(";")}), encoding="utf-8")
+    (prepared / "prepared.json").write_text("{}", encoding="utf-8")
+
+
 def _write_prepared(
     prepared: Path,
     classes: list[int],
@@ -73,11 +94,12 @@ def _write_prepared(
     lines += [";".join([u, *map(str, row)]) for u, row in zip(uce_ids, rows)]
     (prepared / "dtm.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
     chd = prepared / "chd"
-    chd.mkdir()
+    chd.mkdir(exist_ok=True)
     meta = ["uce_id;uci_id;tema;n_tokens;n_active;classe_py;classe_r"]
     meta += [f"{u};{u[:3]};{t};10;5;{c};{c}"
              for u, t, c in zip(uce_ids, temas, classes)]
     (chd / "chd_classes.csv").write_text("\n".join(meta) + "\n", encoding="utf-8")
+    _completar_pasta(prepared)
 
 
 @pytest.fixture
@@ -867,6 +889,10 @@ def _fake_run_r_spec_and_ca(
     return _fake_run_r_ca_two_axes(script, *script_args)
 
 
+#: O que fazer para ter as variáveis que o --variables deixou de fora.
+OTHER_VARIABLES_HINT = "Para ter as outras variáveis, rode de novo sem --variables."
+
+
 def _write_prepared_vars(prepared: Path, variables: dict[str, list[str]]) -> None:
     """Grava (ou regrava) o estudo de seis UCEs com as variáveis dadas."""
     uce_ids = [f"G{i:02d}__uce0000" for i in range(len(VAR_DTM_ROWS))]
@@ -882,6 +908,7 @@ def _write_prepared_vars(prepared: Path, variables: dict[str, list[str]]) -> Non
         values = [variables[n][i] for n in names]
         meta.append(";".join([u, u[:3], *values, "10", "5", "1", "1"]))
     (chd / "chd_classes.csv").write_text("\n".join(meta) + "\n", encoding="utf-8")
+    _completar_pasta(prepared)
 
 
 def _run_twice(
@@ -975,7 +1002,7 @@ def test_main_with_variable_now_skipped_prints_one_warning_per_analysis(
 
     # Assert
     lines = [line for line in capsys.readouterr().out.splitlines()
-             if "rodada anterior" in line]
+             if "foi pulada" in line and line.startswith(">>> AVISO")]
     assert lines == [
         ">>> AVISO: 3 arquivos das especificidades de tema de uma rodada "
         "anterior foram apagados, porque a variável foi pulada nesta rodada.",
@@ -1058,30 +1085,74 @@ def test_afc_var_output_names_match_files_of_afc_by_variable() -> None:
     assert set(names) == VAR_AFC_FILES
 
 
-def test_main_with_variables_option_keeps_output_of_variable_out_of_run(
+def test_main_with_variables_option_leaves_only_the_files_of_this_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-05 com --variables tema, o specificities_tema_r.csv de tema_r fica."""
-    # Arrange: tema_r roda só na 1a rodada, e tema é pulada na 2a
-    out_dir = tmp_path / "afc_spec"
-
-    # Act
+    """RN-05 com --variables tema, o resultado antigo de servico sai da pasta."""
+    # Act: os valores de servico são corrigidos, e só tema é refeita
     _run_twice(monkeypatch, tmp_path,
-               {"tema": ALL_MISSING_TEMAS, "tema_r": VAR_TEMAS},
-               {"tema": ALL_MISSING_TEMAS, "tema_r": VAR_TEMAS},
+               {"tema": VAR_TEMAS, "servico": VAR_TEMAS},
+               {"tema": VAR_TEMAS, "servico": VAR_TEMAS[::-1]},
                second_args=["--variables", "tema"])
 
     # Assert
-    spec = pd.read_csv(out_dir / "specificities_tema_r.csv", sep=";")
-    assert list(spec.columns) == ["form", "part", "score", "sign", "observed",
-                                  "expected"]
+    names = _names(tmp_path / "afc_spec")
+    assert not {n for n in names if "servico" in n}
+    assert SPEC_FILES | VAR_AFC_FILES <= names
+    warnings = [line for line in capsys.readouterr().out.splitlines()
+                if line.startswith(">>> AVISO") and "antes desta rodada" in line]
+    assert len(warnings) == 1
+    assert warnings[0].endswith(OTHER_VARIABLES_HINT)
+
+
+def test_main_after_a_variables_run_leaves_no_file_of_a_variable_that_left(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 a rodada com --variables não faz a pasta esquecer as outras."""
+    # Arrange
+    both = {"tema": VAR_TEMAS, "servico": VAR_TEMAS}
+    _run_twice(monkeypatch, tmp_path, both, both,
+               second_args=["--variables", "tema"])
+    capsys.readouterr()
+
+    # Act: servico sai do estudo
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    code = _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r_spec_and_ca)
+
+    # Assert
+    assert code == 0
+    assert not {n for n in _names(tmp_path / "afc_spec") if "servico" in n}
+    assert OTHER_VARIABLES_HINT not in capsys.readouterr().out
+
+
+def test_main_with_variables_option_removes_what_the_json_does_not_list(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 variável do estudo sai mesmo se o json anterior não a registra."""
+    # Arrange: a pasta de uma versão antiga, em que o json só conta tema
+    both = {"tema": VAR_TEMAS, "servico": VAR_TEMAS}
+    _write_prepared_vars(tmp_path, both)
+    _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r_spec_and_ca)
+    json_path = tmp_path / "afc_spec" / "afc_spec_comparison.json"
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    del data["specificities"]["servico"], data["afc_por_variavel"]["servico"]
+    json_path.write_text(json.dumps(data), encoding="utf-8")
+
+    # Act
+    _rodar_main(monkeypatch, tmp_path, "--variables", "tema",
+                run_r=_fake_run_r_spec_and_ca)
+
+    # Assert
+    assert not {n for n in _names(tmp_path / "afc_spec") if "servico" in n}
 
 
 def test_main_with_both_colliding_variables_skipped_removes_all(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-05 tema e tema_r puladas juntas: nada delas sobra, aviso pelo dono."""
+    """RN-05 tema e tema_r puladas juntas: nada delas sobra, um aviso de cada."""
     # Act
     _run_twice(monkeypatch, tmp_path,
                {"tema": VAR_TEMAS, "tema_r": VAR_TEMAS},
@@ -1092,7 +1163,7 @@ def test_main_with_both_colliding_variables_skipped_removes_all(
     lines = [line for line in capsys.readouterr().out.splitlines()
              if "rodada anterior" in line and "especificidades" in line]
     assert lines == [
-        ">>> AVISO: 2 arquivos das especificidades de tema de uma rodada "
+        ">>> AVISO: 3 arquivos das especificidades de tema de uma rodada "
         "anterior foram apagados, porque a variável foi pulada nesta rodada.",
         ">>> AVISO: 3 arquivos das especificidades de tema_r de uma rodada "
         "anterior foram apagados, porque a variável foi pulada nesta rodada.",
@@ -1129,3 +1200,770 @@ def test_main_when_previous_file_cannot_be_removed_stops_with_error(
     assert err.startswith("ERRO: ")
     assert "specificities_tema.csv" in err
     assert json_path.read_bytes() == previous_json
+
+
+# ------------------------------------------------ entrada conferida antes de gravar
+
+
+def _rodar_main(
+    monkeypatch: pytest.MonkeyPatch, prepared: Path, *args: str,
+    run_r: object = _fake_run_r_ca_two_axes,
+) -> int:
+    """Roda o main() sobre a pasta, com o R imitado, e devolve o código."""
+    monkeypatch.setattr(run_afc_spec, "run_r", run_r)
+    monkeypatch.setattr(sys, "argv", [
+        "run_afc_spec.py", "--prepared", str(prepared), *args])
+    return run_afc_spec.main()
+
+
+@pytest.mark.parametrize("ausente", [
+    "prepared.json", "dtm.csv", "uce_meta.csv", "chd/chd_classes.csv"])
+def test_main_without_a_prepared_file_stops_before_writing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], ausente: str,
+) -> None:
+    """RNF-08 pasta incompleta para com ERRO: e código 2, sem criar o afc_spec/."""
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+    (tmp_path / ausente).unlink()
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert ausente in err
+    assert not (tmp_path / "afc_spec").exists()
+
+
+def test_main_with_unknown_variable_lists_the_ones_of_the_study(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 --variables Tema, com a variável tema, diz o nome que existe."""
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, "--variables", "Tema")
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "Tema" in err and "Variáveis do estudo: tema" in err
+    assert not (tmp_path / "afc_spec").exists()
+
+
+def test_main_accepts_the_uci_id_in_the_variables_option(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 o uci_id não é variável do estudo, mas pode ser pedido."""
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, "--variables", "uci_id")
+
+    # Assert
+    assert code == 0
+    assert (tmp_path / "afc_spec" / "specificities_uci_id.csv").exists()
+
+
+# ------------------------------------------------ saída do R de rodada anterior
+
+
+def _fake_run_r_writes_and_fails(
+    script: str, *script_args: str,
+) -> subprocess.CompletedProcess:
+    """Imita o R que grava a saída e termina com código 1."""
+    _fake_run_r_spec_and_ca(script, *script_args)
+    return subprocess.CompletedProcess([script], 1, "", "Error")
+
+
+def _fake_run_r_empty_output(
+    script: str, *script_args: str,
+) -> subprocess.CompletedProcess:
+    """Imita o R que termina com código 0 e deixa a saída vazia."""
+    Path(script_args[1]).write_text("", encoding="utf-8")
+    return subprocess.CompletedProcess([script], 0, "", "")
+
+
+@pytest.mark.parametrize("run_r", [
+    _fake_run_r, _fake_run_r_writes_and_fails, _fake_run_r_empty_output,
+], ids=["sem_rscript", "grava_e_falha", "saida_vazia"])
+def test_main_without_the_r_does_not_read_the_previous_r_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], run_r: object,
+) -> None:
+    """RN-04 RN-05 Sem o R nesta rodada, nada é comparado com a saída antiga."""
+    # Arrange: a primeira rodada tem o R, a segunda não
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r_spec_and_ca)
+    capsys.readouterr()
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, run_r=run_r)
+
+    # Assert
+    out_dir = tmp_path / "afc_spec"
+    cmp = json.loads((out_dir / "afc_spec_comparison.json").read_text(encoding="utf-8"))
+    out = capsys.readouterr().out
+    spec, afc_var = cmp["specificities"]["tema"], cmp["afc_por_variavel"]["tema"]
+    assert code == 0
+    assert not list(out_dir.glob("*_r.csv"))
+    assert spec["pearson_py_vs_r"] is None and spec["motivo"].startswith("O R ")
+    assert "inertia_pct_r" not in afc_var
+    assert afc_var["sem_conferencia_r"].startswith("O R ")
+    assert "correlação Py x R" not in out
+    assert ">>> AVISO: a conferência das especificidades de tema com o R" in out
+    assert ">>> AVISO: a conferência da AFC por variável de tema com o R" in out
+
+
+# ------------------------------------------------ nome da variável nos arquivos
+
+
+@pytest.mark.parametrize(
+    ("variables", "expected"),
+    [
+        (["tema", "tema_2"], ["tema", "tema_2"]),
+        (["tipo/local", "a:b", "c\\d"], ["tipo_local", "a_b", "c_d"]),
+        (["tipo/local", "tipo:local"], ["tipo_local", "tipo_local_2"]),
+        (["tipo/local", "tipo_local"], ["tipo_local_2", "tipo_local"]),
+        (["Tema", "tema", "tema_2"], ["Tema", "tema_3", "tema_2"]),
+        (["regi\u00e3o", "regia\u0303o"], ["regi\u00e3o", "regia\u0303o_2"]),
+        (["tema", "tema_r"], ["tema", "tema_r_2"]),
+        (["tema_r", "tema"], ["tema_r", "tema_2"]),
+        (["a" * 121, "tema"], ["a" * 120, "tema"]),
+        (["a" * 130 + "x", "a" * 130 + "y"], ["a" * 120, "a" * 120 + "_2"]),
+        (["a" * 119 + "ç" * 5], ["a" * 119]),
+        (["a" * 119 + "a\u0303" * 5], ["a" * 119]),
+    ],
+    ids=["sem_troca", "proibidos", "iguais_depois_da_troca", "limpo_primeiro",
+         "caixa", "acento_nfd", "sufixo_r", "sufixo_r_antes",
+         "longo", "iguais_ate_o_corte", "nao_parte_letra", "nao_parte_letra_nfd"],
+)
+def test_output_stems_gives_each_variable_its_own_file_name(
+    variables: list[str], expected: list[str],
+) -> None:
+    """RN-05 Duas variáveis nunca gravam no mesmo arquivo."""
+    # Act
+    stems = run_afc_spec.output_stems(variables)
+
+    # Assert
+    assert list(stems) == variables
+    assert list(stems.values()) == expected
+
+
+def test_main_with_slash_in_a_variable_name_keeps_the_other_variables(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 "sexo/gênero" não derruba a etapa, e o json diz o nome no disco."""
+    # Arrange
+    _write_prepared_vars(tmp_path, {"sexo/gênero": VAR_TEMAS, "tema": VAR_TEMAS})
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r_spec_and_ca)
+
+    # Assert
+    out_dir = tmp_path / "afc_spec"
+    cmp = json.loads((out_dir / "afc_spec_comparison.json").read_text(encoding="utf-8"))
+    assert code == 0
+    assert SPEC_FILES | VAR_AFC_FILES <= _names(out_dir)
+    assert (out_dir / "specificities_sexo_gênero.csv").exists()
+    assert (out_dir / "afc_var_sexo_gênero_plane.png").exists()
+    assert cmp["nomes_de_arquivo"] == {"sexo/gênero": "sexo_gênero"}
+    assert ">>> AVISO: os arquivos de sexo/gênero saem com o nome sexo_gênero" in (
+        capsys.readouterr().out)
+
+
+def test_main_with_a_long_question_as_variable_keeps_the_other_variables(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 A pergunta do formulário no cabeçalho não derruba a AFC de tema."""
+    # Arrange: 270 bytes, mais do que o disco aceita num nome de arquivo
+    question = "Por que veio ao serviço hoje? " * 8 + "x" * 22
+    assert len(question.encode()) == 270
+    _write_prepared_vars(tmp_path, {question: VAR_TEMAS, "tema": VAR_TEMAS})
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r_spec_and_ca)
+
+    # Assert
+    out_dir = tmp_path / "afc_spec"
+    cmp = json.loads((out_dir / "afc_spec_comparison.json").read_text(encoding="utf-8"))
+    stem = cmp["nomes_de_arquivo"][question]
+    assert code == 0
+    assert SPEC_FILES | VAR_AFC_FILES <= _names(out_dir)
+    assert len(stem.encode()) <= 120
+    assert (out_dir / f"afc_var_{stem}_plane.png").exists()
+    assert f"saem com o nome {stem}" in capsys.readouterr().out
+
+
+def test_main_without_renamed_variable_records_no_file_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 Sem troca de nome, o json não ganha chave."""
+    # Arrange
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+
+    # Act
+    _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    cmp = json.loads((tmp_path / "afc_spec" / "afc_spec_comparison.json").read_text(
+        encoding="utf-8"))
+    assert set(cmp) == {"afc", "specificities", "afc_por_variavel", "uces_sem_valor"}
+
+
+def test_specificities_with_separator_and_quotes_in_the_values_match_r(
+    r_available: None, tmp_path: Path,
+) -> None:
+    """RN-05 Modalidade com ponto e vírgula ou aspas volta inteira do R."""
+    # Arrange
+    dtm, forms, meta = _study_for_r()
+    troca = dict(zip(R_MODALITIES, ["x;y", 'z"w', "v"]))
+    meta["tema"] = meta["tema"].replace("NA", np.nan).replace(troca)
+
+    # Act
+    cmp = run_afc_spec.do_specificities(dtm, forms, meta, ["tema"], tmp_path)
+
+    # Assert
+    r_out = pd.read_csv(tmp_path / "specificities_tema_r.csv", sep=";", dtype=str)
+    assert set(r_out["parte"]) == set(troca.values())
+    assert cmp["tema"]["pearson_py_vs_r"] == pytest.approx(1.0, abs=1e-3)
+
+
+# ------------------------------------------------ a pasta só tem a rodada atual
+
+
+def _comparison(prepared: Path) -> dict:
+    """Lê o ``afc_spec_comparison.json`` da pasta."""
+    return json.loads((prepared / "afc_spec" / "afc_spec_comparison.json").read_text(
+        encoding="utf-8"))
+
+
+def test_main_with_afc_now_skipped_leaves_no_class_plane(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-04 A CHD passou a ter 1 classe: a AFC das classes antiga sai."""
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+    _rodar_main(monkeypatch, tmp_path)
+    assert CLASS_AFC_FILES <= _names(tmp_path / "afc_spec")
+    _write_prepared(tmp_path, classes=[1, 1, 1, 1])
+    capsys.readouterr()
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    assert code == 0
+    assert not CLASS_AFC_FILES & _names(tmp_path / "afc_spec")
+    assert "de uma rodada anterior foram apagados de afc_spec/" in (
+        capsys.readouterr().out)
+
+
+def test_main_removes_the_files_of_a_variable_that_left_the_study(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 A variável que saiu do metadata.csv não deixa arquivo na pasta."""
+    # Act
+    _run_twice(monkeypatch, tmp_path, {"tema": VAR_TEMAS, "a/b": VAR_TEMAS},
+               {"tema": VAR_TEMAS})
+
+    # Assert
+    names = _names(tmp_path / "afc_spec")
+    assert SPEC_FILES | VAR_AFC_FILES <= names
+    assert not {n for n in names if "a_b" in n}
+
+
+def test_main_keeps_files_that_the_stage_does_not_write(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 Só saem os nomes exatos que a etapa grava."""
+    # Arrange
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    _rodar_main(monkeypatch, tmp_path)
+    nota = tmp_path / "afc_spec" / "specificities_minha_nota.csv"
+    nota.write_text("x", encoding="utf-8")
+
+    # Act
+    _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    assert nota.exists()
+
+
+def test_main_that_breaks_in_the_middle_leaves_no_previous_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RNF-08 A rodada que para no meio não deixa o json nem o manifesto antigos."""
+    # Arrange
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    _rodar_main(monkeypatch, tmp_path)
+    out_dir = tmp_path / "afc_spec"
+    assert (out_dir / "manifesto_afc_spec.json").exists()
+
+    def falhar(*args: object) -> dict:
+        raise run_afc_spec.PipelineError("falha simulada")
+
+    monkeypatch.setattr(run_afc_spec, "do_specificities", falhar)
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    assert code == 2
+    assert not list(out_dir.glob("*.json"))
+    assert not list(out_dir.glob("*.png"))
+
+
+def test_main_with_typo_in_the_variables_keeps_the_previous_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RNF-08 Erro de digitação para antes de apagar."""
+    # Arrange
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    _rodar_main(monkeypatch, tmp_path)
+    antes = _names(tmp_path / "afc_spec")
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, "--variables", "Tema")
+
+    # Assert
+    assert code == 2
+    assert _names(tmp_path / "afc_spec") == antes
+
+
+def test_main_with_the_chd_of_another_preparation_stops_without_old_results(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-04 CHD de outra preparação: ERRO, código 2 e nada da AFC antiga."""
+    # Arrange: a preparação nova corta uma forma, e a CHD é a de antes
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    _rodar_main(monkeypatch, tmp_path)
+    dtm = pd.read_csv(tmp_path / "dtm.csv", sep=";", dtype=str)
+    dtm.iloc[:, :-1].to_csv(tmp_path / "dtm.csv", sep=";", index=False)
+    capsys.readouterr()
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "run_chd.py" in err
+    assert _names(tmp_path / "afc_spec") == set()
+
+
+# ------------------------------------------------ número de classes e tabela sem eixo
+
+#: Seis UCEs com as mesmas contagens: a tabela de qualquer variável não tem eixo.
+NO_AXIS_ROWS = [[1, 1, 1, 1]] * len(VAR_DTM_ROWS)
+
+
+@pytest.mark.parametrize("n_classes", ["1", "2", "6"])
+def test_main_with_n_classes_different_from_the_chd_stops(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], n_classes: str,
+) -> None:
+    """RN-04 --n-classes não tira nem inventa classe da CHD."""
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+    _rodar_main(monkeypatch, tmp_path)
+    antes = _names(tmp_path / "afc_spec")
+    capsys.readouterr()
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, "--n-classes", n_classes)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "--n-classes" in err and "3 classes" in err
+    assert _names(tmp_path / "afc_spec") == antes
+
+
+def test_main_with_the_n_classes_of_the_chd_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+
+    # Act / Assert
+    assert _rodar_main(monkeypatch, tmp_path, "--n-classes", "3") == 0
+
+
+def test_afc_by_variable_without_axis_is_skipped_with_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 Modalidades com as mesmas proporções não derrubam a etapa."""
+    # Arrange
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+    meta = pd.DataFrame({"tema": VAR_TEMAS})
+
+    # Act
+    cmp = run_afc_spec.do_afc_by_variable(
+        np.array(NO_AXIS_ROWS), VAR_FORMS, meta, ["tema"], tmp_path)
+
+    # Assert
+    assert cmp["tema"] == {"pulada": True, "motivo": run_afc_spec.NO_AXIS_REASON}
+    assert _names(tmp_path) == set()
+
+
+def test_afc_by_variable_without_any_count_is_skipped_with_reason(
+    tmp_path: Path,
+) -> None:
+    """RN-04 UCEs com valor e sem nenhuma forma: pulada, sem traceback."""
+    # Arrange
+    meta = pd.DataFrame({"tema": VAR_TEMAS})
+
+    # Act
+    cmp = run_afc_spec.do_afc_by_variable(
+        np.zeros((len(VAR_TEMAS), len(VAR_FORMS)), dtype=int), VAR_FORMS, meta,
+        ["tema"], tmp_path)
+
+    # Assert
+    assert cmp["tema"] == {"pulada": True, "motivo": run_afc_spec.NO_AXIS_REASON}
+
+
+def test_main_with_class_table_without_axis_continues(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-04 A AFC das classes sem eixo é pulada, e as especificidades saem."""
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 1, 2, 2], rows=[[1, 1, 1]] * 4)
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    assert code == 0
+    assert _comparison(tmp_path)["afc"] == {
+        "pulada": True, "motivo": run_afc_spec.NO_AXIS_REASON}
+    assert f">>> AFC pulada: {run_afc_spec.NO_AXIS_REASON}" in capsys.readouterr().out
+    assert not CLASS_AFC_FILES & _names(tmp_path / "afc_spec")
+
+
+def test_afc_by_variable_with_one_axis_does_not_warn_about_the_plane(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 Sem o segundo eixo não há plano, nem o aviso de 100%."""
+    # Arrange: três modalidades, e a tabela só varia em uma direção
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r)
+    dtm = np.array([[1, 0], [1, 1], [0, 1]])
+    meta = pd.DataFrame({"tema": ["a", "b", "c"]})
+
+    # Act
+    cmp = run_afc_spec.do_afc_by_variable(dtm, ["x", "y"], meta, ["tema"], tmp_path)
+
+    # Assert
+    assert len(cmp["tema"]["inertia_pct_py"]) == 1
+    assert "aviso" not in cmp["tema"]
+    assert not list(tmp_path.glob("*_plane.png"))
+
+
+# ------------------------------------------------ conferência das especificidades
+
+
+def _run_r_writing(text: str) -> Callable[..., subprocess.CompletedProcess]:
+    """Imita o R das especificidades com a saída dada."""
+    def fake(script: str, *script_args: str) -> subprocess.CompletedProcess:
+        if script == "specif_reference.R":
+            Path(script_args[1]).write_text(text, encoding="utf-8")
+            return subprocess.CompletedProcess([script], 0, "SPECIF_OK", "")
+        return _fake_run_r_ca_two_axes(script, *script_args)
+
+    return fake
+
+
+#: Tema com valores que o pandas leria como número.
+CODE_TEMAS = ["01", "01", "02", "02", "03", "03"]
+
+
+def _spec_dtm() -> tuple[np.ndarray, list[str]]:
+    """Matriz com escores acima do corte: cada forma só ocorre num tema."""
+    return np.repeat(np.eye(3, dtype=int), 20, axis=0), ["a", "b", "c"]
+
+
+def test_do_specificities_compares_codes_with_leading_zero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 A modalidade "01" casa com a "01" do R."""
+    # Arrange
+    dtm, forms = _spec_dtm()
+    meta = pd.DataFrame({"tema": np.repeat(["01", "02", "03"], 20)})
+    r_out = "forma;parte;score\n" + "".join(
+        f'"{f}";"{p}";{s}\n' for f, p, s in
+        [("a", "01", 9.1), ("b", "02", 9.2), ("c", "03", 9.4), ("a", "02", -4.0)])
+    monkeypatch.setattr(run_afc_spec, "run_r", _run_r_writing(r_out))
+
+    # Act
+    cmp = run_afc_spec.do_specificities(dtm, forms, meta, ["tema"], tmp_path)
+
+    # Assert
+    assert cmp["tema"]["n_compared"] == 4
+    assert cmp["tema"]["pearson_py_vs_r"] is not None
+
+
+def test_do_specificities_with_few_pairs_records_count_and_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 Variável analisada e não comparada traz o motivo, e não some."""
+    # Arrange
+    dtm, forms = _spec_dtm()
+    meta = pd.DataFrame({"tema": np.repeat(["x", "y", "z"], 20)})
+    monkeypatch.setattr(run_afc_spec, "run_r", _run_r_writing(
+        'forma;parte;score\n"a";"x";9.1\n"b";"y";9.1\n'))
+
+    # Act
+    cmp = run_afc_spec.do_specificities(dtm, forms, meta, ["tema"], tmp_path)
+
+    # Assert
+    assert cmp["tema"]["n_compared"] == 2
+    assert cmp["tema"]["pearson_py_vs_r"] is None
+    assert cmp["tema"]["sign_agreement"] is None
+    assert "2 pares" in cmp["tema"]["motivo"]
+
+
+def test_main_with_equal_scores_writes_strict_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 Escores todos iguais: correlação nula com motivo, sem NaN."""
+    # Arrange
+    uces = 12
+    _write_prepared(tmp_path, classes=[1] * uces,
+                    rows=[[int(i // 4 == j) for j in range(3)] for i in range(uces)],
+                    temas=[["x", "y", "z"][i // 4] for i in range(uces)])
+    r_out = "forma;parte;score\n" + "".join(
+        f'"{f}";"{p}";2.7\n' for f, p in zip(FORMS, "xyz"))
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, run_r=_run_r_writing(r_out))
+
+    # Assert
+    text = (tmp_path / "afc_spec" / "afc_spec_comparison.json").read_text(
+        encoding="utf-8")
+    spec = json.loads(text)["specificities"]["tema"]
+    assert code == 0
+    assert "NaN" not in text
+    assert spec["n_compared"] == 3
+    assert spec["pearson_py_vs_r"] is None
+    assert "iguais" in spec["motivo"]
+    assert "tema: sem correlação com o R" in capsys.readouterr().out
+
+
+# ------------------------------------------------ rótulos do plano fatorial
+
+
+def _plano(
+    monkeypatch: pytest.MonkeyPatch, path: Path, table: np.ndarray,
+    rows: list[str], cols: list[str], title: str = "AFC",
+) -> object:
+    """Desenha o plano da tabela e devolve a figura, sem fechá-la."""
+    figures = []
+    monkeypatch.setattr(run_afc_spec.plt, "close", figures.append)
+    res = run_afc_spec.correspondence_analysis(table, rows, cols)
+    run_afc_spec._plot_plane(res, path, title)
+    return figures[0]
+
+
+def _caixas(fig: object) -> dict[str, object]:
+    """Retângulo em pixels de cada rótulo do plano."""
+    fig.canvas.draw()
+    return {t.get_text(): t.get_window_extent() for t in fig.axes[0].texts}
+
+
+def _tabela_em_blocos(n_cols: int, por_bloco: int) -> np.ndarray:
+    """Formas que só ocorrem em um de três blocos de colunas (pontos iguais)."""
+    bloco_da_coluna = np.arange(n_cols) % 3
+    return np.array([[float(bloco_da_coluna[c] == b) for c in range(n_cols)]
+                     for b in range(3) for _ in range(por_bloco)])
+
+
+@pytest.mark.parametrize(("n_cols", "por_bloco"), [(4, 10), (14, 8), (3, 3)])
+def test_plot_plane_labels_never_overlap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, n_cols: int, por_bloco: int,
+) -> None:
+    """RN-04 Palavras e nomes no mesmo ponto saem um ao lado do outro."""
+    # Arrange
+    rows = [f"palavra{i:02d}" for i in range(3 * por_bloco)]
+    cols = [f"Grupo {i} da Unidade Básica de Saúde" for i in range(1, n_cols + 1)]
+
+    # Act
+    fig = _plano(monkeypatch, tmp_path / "p.png",
+                 _tabela_em_blocos(n_cols, por_bloco), rows, cols)
+
+    # Assert
+    caixas = _caixas(fig)
+    assert not [(a, b) for a, b in combinations(caixas, 2)
+                if caixas[a].overlaps(caixas[b])]
+    assert {n.replace("\n", " ") for n in caixas} >= set(cols)
+
+
+def test_plot_plane_keeps_the_label_lines_away_from_every_point(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 A linha do rótulo se afasta de todos os pontos do plano."""
+    # Arrange
+    chamadas = []
+    achar_lugar = run_afc_spec.achar_lugar
+
+    def _achar_lugar(*args: object, **opcoes: object) -> object:
+        chamadas.append(opcoes)
+        return achar_lugar(*args, **opcoes)
+
+    monkeypatch.setattr(run_afc_spec, "achar_lugar", _achar_lugar)
+    rows = [f"palavra{i:02d}" for i in range(12)]
+
+    # Act
+    _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 4), rows,
+           ["A", "B", "C"])
+
+    # Assert
+    assert chamadas
+    assert {len(c["evitar"]) for c in chamadas} == {len(rows) + 3}
+    assert {c["raio"] for c in chamadas} == {run_afc_spec.LEADER_CLEARANCE}
+
+
+def test_plot_plane_title_counts_the_forms_of_highest_contribution(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 O título diz quantas das formas estão no plano."""
+    # Arrange
+    rows = [f"palavra{i:02d}" for i in range(60)]
+
+    # Act
+    fig = _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 20), rows,
+                 ["a", "b", "c"])
+
+    # Assert
+    assert "30 de 60 formas, as de maior contribuição" in fig.axes[0].get_title()
+
+
+def test_plot_plane_without_room_shows_fewer_forms_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 A forma que não cabe fica fora, e a contagem do título diminui."""
+    # Arrange: rótulos mais largos que o gráfico a partir da primeira forma
+    rows = ["x" * 200 + str(i) for i in range(9)]
+
+    # Act
+    fig = _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 3), rows,
+                 ["a", "b", "c"])
+
+    # Assert
+    assert "0 de 9 formas" in fig.axes[0].get_title()
+    assert set(_caixas(fig)) == {"a", "b", "c"}
+
+
+@pytest.mark.parametrize(("n", "cores"), [(4, 4), (10, 10), (14, 1)])
+def test_star_colors_never_repeat_for_some_columns_only(n: int, cores: int) -> None:
+    """RN-04 Ou cada coluna tem a sua cor, ou todas têm a mesma."""
+    assert len(set(run_afc_spec._star_colors(n))) == cores
+
+
+def test_plot_plane_breaks_the_title_of_a_long_question(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 A pergunta inteira no título não passa da borda da figura."""
+    # Act
+    fig = _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 3),
+                 [f"p{i}" for i in range(9)], ["a", "b", "c"],
+                 title="AFC por variável: " + "qual foi o motivo da vinda " * 10)
+
+    # Assert
+    fig.canvas.draw()
+    box = fig.axes[0].title.get_window_extent()
+    assert 0 <= box.x0 and box.x1 <= fig.bbox.x1
+    assert 0 <= box.y0 and box.y1 <= fig.bbox.y1
+
+
+def test_plot_plane_writes_the_dollar_sign_as_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 "R$ 1.000 a R$ 2.000" sai como está, não como fórmula."""
+    # Act
+    fig = _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 3),
+                 [f"p{i}" for i in range(9)], ["R$ 1.000 a R$ 2.000", "b", "c"],
+                 title="Renda de R$ 1 a R$ 2")
+
+    # Assert
+    ax = fig.axes[0]
+    name = next(t for t in ax.texts if "1.000" in t.get_text())
+    assert not name.get_parse_math()
+    assert not ax.title.get_parse_math()
+
+
+def test_plot_plane_draws_the_forms_of_highest_contribution_in_the_csv(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 As palavras do plano são as de maior ctr1 + ctr2 da tabela gravada."""
+    # Arrange: 60 formas de contribuições diferentes, em três classes
+    rng = np.random.default_rng(7)
+    forms = [f"palavra{i:02d}" for i in range(60)]
+    classes = np.repeat([1, 2, 3], 40)
+    rates = rng.uniform(0.02, 0.9, size=(3, len(forms)))
+    dtm = (rng.random((len(classes), len(forms))) < rates[classes - 1]).astype(np.int8)
+    figures: list = []
+    monkeypatch.setattr(run_afc_spec.plt, "close", figures.append)
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+
+    # Act
+    run_afc_spec.do_afc(dtm, forms, classes, 3, tmp_path)
+
+    # Assert
+    table = pd.read_csv(tmp_path / "afc_coords_forms.csv", sep=";", index_col=0)
+    contribution = (table["ctr1"] + table["ctr2"]).sort_values(ascending=False)
+    drawn = {t.get_text() for t in figures[0].axes[0].texts} & set(forms)
+    assert 0 < len(drawn) < len(forms)
+    assert drawn == set(contribution.index[:len(drawn)])
+
+
+def test_star_colors_do_not_change_with_the_number_of_columns() -> None:
+    """RN-04 A coluna k tem sempre a cor k, a ordem do corpus colorido."""
+    # Act
+    full = run_afc_spec._star_colors(10)
+
+    # Assert
+    assert len(set(full)) == 10
+    assert all(run_afc_spec._star_colors(n) == full[:n] for n in range(1, 11))
+    gray = run_afc_spec.plt.cm.tab10(7)
+    assert full[-1] == gray
+
+
+def test_main_records_its_warnings_in_the_manifest(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06 Toda linha >>> AVISO da etapa está no manifesto, sem o marcador."""
+    # Arrange: arquivo antigo, variável com troca de nome e sem valor, sem o R
+    _write_prepared_vars(tmp_path, {"a/b": [""] + VAR_TEMAS[1:], "tema": VAR_TEMAS})
+    _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r_spec_and_ca)
+    capsys.readouterr()
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r)
+
+    # Assert
+    manifest = json.loads((tmp_path / "afc_spec" / "manifesto_afc_spec.json").read_text(
+        encoding="utf-8"))
+    printed = [line.removeprefix(">>> AVISO: ")
+               for line in capsys.readouterr().out.splitlines()
+               if line.startswith(">>> AVISO: ")]
+    assert code == 0
+    assert manifest["avisos"] == printed
+    for part in ("rodada anterior", "saem com o nome a_b", "sem valor em a/b",
+                 "com o R ficou de fora"):
+        assert any(part in warning for warning in printed)
