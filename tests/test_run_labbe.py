@@ -682,6 +682,41 @@ def test_aggregate_form_by_group_mantem_as_formas_que_o_pandas_le_como_na(
     assert tabela.loc["nan"].tolist() == [1, 4, 2]
 
 
+# --------------------------------------------- UCE sem valor na variável
+
+#: Quatro UCEs: duas com valor, uma com "NA" e uma só com espaço.
+META_COM_FALTAS = "uce_id;uci_id;setor\n1;1;x\n2;2;y\n3;3;NA\n4;4; \n"
+DTM_QUATRO_UCES = "uce_id;forma_a;forma_b\n1;2;1\n2;1;3\n3;1;1\n4;1;1\n"
+
+
+def test_main_com_uce_sem_valor_calcula_sem_ela_e_avisa(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-09 "NA" e só espaço ficam fora, como na AFC, com a contagem."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prepared", META_COM_FALTAS)
+    for nome in (NOME_DTM, NOME_DTM_CONTAGENS):
+        (prepared / nome).write_text(DTM_QUATRO_UCES, encoding="utf-8")
+
+    # Act
+    code = _run_main(monkeypatch, prepared, "--by", "setor")
+
+    # Assert
+    linhas = [ln for ln in capsys.readouterr().out.splitlines()
+              if "sem valor" in ln]
+    avisos = [a for a in _manifesto(prepared)["avisos"] if "sem valor" in a]
+    distancia = pd.read_csv(
+        prepared / "labbe" / "labbe_distance.csv", sep=";", index_col=0)
+    assert code == 0
+    assert list(distancia.columns) == ["x", "y"]
+    assert len(linhas) == 1
+    assert linhas[0].startswith(">>> AVISO: 2 de 4 UCEs sem valor em setor ")
+    assert len(avisos) == 1
+    assert avisos[0].startswith("2 de 4 UCEs sem valor")
+
+
 # --------------------------------------------- pasta errada e prefixo n_
 
 

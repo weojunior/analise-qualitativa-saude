@@ -40,6 +40,10 @@ from labiialex_pipeline.errors import (  # noqa: E402
 from labiialex_pipeline.labbe import MIN_TEXTOS, distancia_labbe  # noqa: E402
 from labiialex_pipeline.matrix import NOME_DTM, NOME_DTM_CONTAGENS  # noqa: E402
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
+from labiialex_pipeline.variaveis import (  # noqa: E402
+    contar_uces_sem_valor,
+    uces_com_valor,
+)
 
 #: Código de saída quando a distância não pode ser calculada.
 CODIGO_FALHA = 3
@@ -63,6 +67,12 @@ CRESCIMENTO_MAXIMO = 18.0
 MSG_SAIDAS_APAGADAS = (
     "a pasta labbe/ tinha saídas de uma rodada anterior que esta rodada não "
     "grava, e elas foram apagadas: {nomes}"
+)
+
+#: Aviso das UCEs sem valor na variável, como o da AFC. O manifesto recebe a
+#: frase sem o nome da variável.
+MSG_SEM_VALOR = (
+    "{sem_valor} de {total} UCEs sem valor {onde} ficam fora da distância de Labbé."
 )
 
 #: Metadados das UCEs na pasta preparada.
@@ -248,7 +258,8 @@ def aggregate_form_by_group(
         matriz: CSV UCE x forma a somar. Se None, o de ``escolher_matriz``.
 
     Returns:
-        Tabela forma x grupo, sem as formas de total zero.
+        Tabela forma x grupo, sem as formas de total zero e sem as UCEs que
+        ``uces_com_valor`` conta como sem valor na variável.
     """
     if matriz is None:
         matriz, _ = escolher_matriz(prepared)
@@ -258,14 +269,12 @@ def aggregate_form_by_group(
     values = dtm.iloc[:, 1:].to_numpy(dtype=np.int64)
 
     meta = pd.read_csv(prepared / "uce_meta.csv", sep=";", dtype=str, encoding="utf-8")
-    gmap = dict(zip(meta["uce_id"].astype(str), meta[by].astype(str)))
-    groups = uce_ids.map(gmap)
-    valid = groups.notna() & ~groups.isin(["", "nan", "None"])
-    values, groups = values[valid.to_numpy()], groups[valid]
+    valores = uce_ids.map(dict(zip(meta["uce_id"].astype(str), meta[by])))
+    mask, groups = uces_com_valor(valores)
 
-    table = pd.DataFrame(values, columns=forms)
+    table = pd.DataFrame(values[mask], columns=forms)
     # os grupos ficam fora da tabela: a forma pode ter o nome da variável
-    grouped = table.groupby(groups.to_numpy()).sum().T  # forma × grupo
+    grouped = table.groupby(np.array(groups, dtype=object)).sum().T  # forma × grupo
     grouped = grouped.loc[grouped.sum(axis=1) > 0]  # descarta formas zeradas
     grouped.columns = [str(c) for c in grouped.columns]
     return grouped
@@ -275,6 +284,23 @@ def _variaveis_disponiveis(prepared: Path) -> list[str]:
     """Lista as variáveis de grupo do metadata (exclui ids e colunas de contagem)."""
     return [c for c in _cabecalho_do_meta(prepared)
             if c not in COLUNAS_NAO_VARIAVEIS]
+
+
+def _avisar_sem_valor(prepared: Path, by: str, avisos: list[str]) -> None:
+    """Avisa quantas UCEs ficam fora por não ter valor na variável.
+
+    Args:
+        prepared: pasta preparada, com o ``uce_meta.csv``.
+        by: variável de grupo.
+        avisos: avisos do manifesto, que recebe a frase com as contagens.
+    """
+    meta = pd.read_csv(prepared / NOME_META, sep=";", dtype=str, encoding="utf-8")
+    sem_valor = contar_uces_sem_valor(meta, [by])[by]
+    if not sem_valor:
+        return
+    contagens = {"sem_valor": sem_valor, "total": len(meta)}
+    print(f">>> AVISO: {MSG_SEM_VALOR.format(**contagens, onde=f'em {by}')}")
+    avisos.append(MSG_SEM_VALOR.format(**contagens, onde="na variável de grupo"))
 
 
 def desenhar_heatmap(
@@ -414,6 +440,7 @@ def _calcular(
     registro = {"matriz": matriz.name, "matriz_motivo": motivo}
     if motivo is not None:
         print(f">>> AVISO: {AVISOS_DA_MATRIZ[motivo]}")
+    _avisar_sem_valor(prepared, by, avisos)
     table = aggregate_form_by_group(prepared, by, matriz)
     if table.shape[1] < MIN_TEXTOS:
         grupos = ", ".join(table.columns) or "nenhum"
