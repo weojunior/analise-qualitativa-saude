@@ -757,6 +757,79 @@ def test_main_compares_forms_that_pandas_reads_as_missing_by_name(
     assert "Tópico 1: null, nan" in capsys.readouterr().out
 
 
+# ------------------------------------------- saída do R sem dados
+
+
+@pytest.mark.parametrize(
+    "conteudo", ["", "topico;rank;forma\n"], ids=["vazio", "so_cabecalho"])
+def test_main_with_r_topics_without_data_warns_and_does_not_compare(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    conteudo: str,
+) -> None:
+    """R com código 0 e saída sem dados: aviso, e nenhum Jaccard."""
+    # Arrange
+    def falso(_script: Path, _counts: Path, _k: str, out: Path, *_rest: str) -> object:
+        Path(out).write_text(conteudo, encoding="utf-8")
+        return subprocess.CompletedProcess(["Rscript"], 0, "", "")
+
+    monkeypatch.setattr(run_lda, "run_rscript", falso)
+
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    # Assert
+    assert code == 0
+    assert "mean_topic_top_terms_jaccard" not in _comparison(preparada)
+    assert [a for a in _avisos(preparada) if "lda_topics_r.csv" in a]
+
+
+def test_main_with_ktuning_without_data_warns_and_suggests_no_k(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O ldatuning que grava 0 bytes não derruba a etapa."""
+    # Arrange
+    def falso(script: Path, *args: object) -> object:
+        if Path(script).name == "lda_ktuning.R":
+            Path(str(args[3])).write_text("", encoding="utf-8")
+        else:
+            out = Path(str(args[2]))
+            _write_r_topics(out, _topics(out.parent, "lda_topics_py.csv"))
+        return subprocess.CompletedProcess(["Rscript"], 0, "", "")
+
+    monkeypatch.setattr(run_lda, "run_rscript", falso)
+
+    # Act
+    code = rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS,
+                 "--ktuning")
+
+    # Assert
+    assert code == 0
+    assert "ktuning" not in _comparison(preparada)
+    assert len(_avisos(preparada)) == 1
+
+
+def test_main_that_breaks_does_not_keep_the_comparison_of_a_previous_run(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O json antigo não fica ao lado dos tópicos novos."""
+    # Arrange
+    _r_igual_ao_python(monkeypatch)
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+    assert (preparada / "lda" / "lda_comparison.json").is_file()
+
+    def quebrado(*_args: object) -> object:
+        raise OSError("falha inesperada")
+
+    monkeypatch.setattr(run_lda, "run_rscript", quebrado)
+
+    # Act
+    with pytest.raises(OSError):
+        rodar(run_lda, "--prepared", str(preparada), "--k", "2", *BASE_ARGS)
+
+    # Assert
+    assert not (preparada / "lda" / "lda_comparison.json").exists()
+
+
 # ------------------------------------------- parâmetro que esvazia a medida
 
 

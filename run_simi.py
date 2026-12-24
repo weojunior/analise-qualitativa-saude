@@ -78,7 +78,6 @@ import argparse
 import io
 import json
 import re
-import subprocess
 import sys
 from collections import Counter
 from collections.abc import Sequence
@@ -127,6 +126,7 @@ from labiialex_pipeline.similitude_indices import (  # noqa: E402
     validar_indice,
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.saida_r import r_gravou_dados  # noqa: E402
 from labiialex_pipeline.argtypes import finite_float, positive_int  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
@@ -151,6 +151,8 @@ LAYOUT_WARNING = ("ForceAtlas2 não convergiu em {iterations} iterações; "
 R_EDGES_NAME = "simi_edges_r.csv"
 #: Colunas do simi_edges.csv, gravadas também quando não há ligação.
 EDGE_COLUMNS = ("forma_i", "forma_j", "peso", "coocorrencia")
+#: Comparação com o R, gravada no fim. A de uma rodada anterior sai antes.
+COMPARISON_NAME = "simi_comparison.json"
 #: Aviso quando o R falha ou não grava a saída: a etapa segue só com o Python.
 R_MISSING_WARNING = (
     "o R não gravou {saida} ou terminou com erro (código {codigo}). A "
@@ -686,19 +688,6 @@ def _avisar_cinza(
             cinza=cinza))
 
 
-def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:
-    """Indica se o R terminou com código 0 e gravou a saída, como na LDA.
-
-    Args:
-        proc: processo do Rscript.
-        saida: arquivo que o script R deveria gravar.
-
-    Returns:
-        Verdadeiro só com código 0 e o arquivo presente.
-    """
-    return proc.returncode == 0 and saida.is_file()
-
-
 def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Roda a análise de similitude.
 
@@ -752,6 +741,8 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         print(f"Limiar {graph.seuil}: {len(graph.removed_forms)} formas fora do "
               f"grafo ({', '.join(graph.removed_forms)}).")
 
+    # a comparação antiga não fica ao lado do grafo novo, se a etapa quebrar
+    (out_dir / COMPARISON_NAME).unlink(missing_ok=True)
     # nós e arestas do grafo desenhado (sem as formas que o limiar tirou)
     pd.DataFrame({
         "forma": [graph.forms[i] for i in graph.nodes],
@@ -796,7 +787,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     if graph.mst_edges:
         proc = run_rscript(R_DIR / "simi_reference.R", sim_path, r_edges)
         print(proc.stdout.strip() or proc.stderr.strip()[:300])
-        r_ok = _r_gravou(proc, r_edges)
+        r_ok = r_gravou_dados(proc, r_edges)
         if not r_ok:
             _avisar(avisos, R_MISSING_WARNING.format(
                 saida=r_edges.name, codigo=proc.returncode))
@@ -831,7 +822,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         print(f"\n>>> Árvore máxima: peso total Python={py_w:.2f} vs R={r_df['peso'].sum():.2f}; "
               f"arestas em comum (Jaccard) = {comparison['mst_edge_jaccard_py_vs_r']}")
 
-    (out_dir / "simi_comparison.json").write_text(
+    (out_dir / COMPARISON_NAME).write_text(
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
     write_sensitivity(graph, out_dir)
     if args.palavra is not None:

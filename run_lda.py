@@ -41,6 +41,7 @@ from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.argtypes import non_negative_int, positive_int  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
+from labiialex_pipeline.saida_r import r_gravou_dados  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 #: Arquivo da pasta preparada com as formas ativas, colunas da matriz da LDA.
@@ -73,6 +74,8 @@ MSG_K_NA_BORDA = (
 )
 #: Menor K que a LDA do R aceita. Abaixo dele não há faixa a testar.
 K_MINIMO_DO_R = 2
+#: Comparação com o R, gravada no fim. A de uma rodada anterior sai antes.
+NOME_COMPARACAO = "lda_comparison.json"
 #: phi completo do sklearn (tópico x forma, linhas somando 1), para o mapa.
 NOME_PHI = "lda_phi.csv"
 #: theta completo do sklearn (documento x tópico), para o mapa.
@@ -204,10 +207,10 @@ def _r_gravou(
         mensagem: aviso da falha, com ``{saida}`` e ``{codigo}``.
 
     Returns:
-        Verdadeiro só com código 0 e o arquivo presente. Nos demais casos
+        Verdadeiro só com código 0 e o arquivo com dados. Nos demais casos
         imprime o aviso, e a etapa segue só com o Python.
     """
-    if proc.returncode == 0 and saida.is_file():
+    if r_gravou_dados(proc, saida):
         return True
     _avisar(avisos, mensagem.format(codigo=proc.returncode, saida=saida.name))
     return False
@@ -312,6 +315,8 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         for rank, i in enumerate(top_idx, 1):
             rows.append({"topico": t + 1, "rank": rank, "forma": forms[i],
                          "peso": round(float(topic_term[t][i]), 3)})
+    # a comparação antiga não fica ao lado dos tópicos novos, se a etapa quebrar
+    (out_dir / NOME_COMPARACAO).unlink(missing_ok=True)
     pd.DataFrame(rows).to_csv(out_dir / "lda_topics_py.csv", sep=";", index=False, encoding="utf-8")
     dominant = doc_topic.argmax(axis=1) + 1
     pd.DataFrame({"doc_id": doc_ids, "topico_dominante": dominant}).to_csv(
@@ -418,7 +423,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
             ax.legend(fontsize=8); fig.tight_layout()
             fig.savefig(kt_png, dpi=130); plt.close(fig)
 
-    (out_dir / "lda_comparison.json").write_text(
+    (out_dir / NOME_COMPARACAO).write_text(
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nResultados em {out_dir}/")
     return 0, avisos

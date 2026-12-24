@@ -24,7 +24,7 @@ import sys
 import time
 import types
 import xml.etree.ElementTree as ET
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import BinaryIO
 
@@ -123,8 +123,9 @@ def run_simi(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
 
 
 def _fake_run_rscript(*args: object) -> subprocess.CompletedProcess:
-    """Substitui o Rscript; grava o simi_edges_r.csv só com o cabeçalho."""
-    Path(str(args[2])).write_text("forma_i;forma_j;peso\n", encoding="utf-8")
+    """Substitui o Rscript; grava o simi_edges_r.csv com uma ligação."""
+    Path(str(args[2])).write_text(
+        "forma_i;forma_j;peso\ncomida;sonda;2\n", encoding="utf-8")
     return subprocess.CompletedProcess(args=list(args), returncode=0,
                                        stdout="", stderr="")
 
@@ -1603,6 +1604,74 @@ def test_main_does_not_compare_with_the_r_output_of_a_previous_run(
     assert out.count(">>> AVISO: o R não gravou simi_edges_r.csv") == 1
     assert any("simi_edges_r.csv" in aviso
                for aviso in _manifest_warnings(tmp_path))
+
+
+def _r_with_error_after_writing(*args: object) -> subprocess.CompletedProcess:
+    """R falso: grava a árvore inteira e termina com código 1."""
+    _r_equal_to_python(*args)
+    return subprocess.CompletedProcess(list(args), 1, "", "erro no fim")
+
+
+def _r_that_writes(content: str) -> Callable[..., subprocess.CompletedProcess]:
+    """R falso: grava ``content`` como saída e termina com código 0."""
+
+    def fake(*args: object) -> subprocess.CompletedProcess:
+        Path(str(args[2])).write_text(content, encoding="utf-8")
+        return subprocess.CompletedProcess(list(args), 0, "", "")
+
+    return fake
+
+
+@pytest.mark.usefixtures("without_igraph")
+@pytest.mark.parametrize(
+    "fake_r",
+    [_r_with_error_after_writing, _r_that_writes(""),
+     _r_that_writes("forma_i;forma_j;peso\n")],
+    ids=["codigo_1", "vazio", "so_cabecalho"],
+)
+def test_main_with_unusable_r_output_warns_and_does_not_compare(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    fake_r: Callable[..., subprocess.CompletedProcess],
+) -> None:
+    """RN-07 R com erro ou saída sem dados: aviso, e nenhum Jaccard."""
+    # Arrange
+    _write_prepared_json(tmp_path)
+    (tmp_path / "dtm.csv").write_text(DTM, encoding="utf-8")
+    monkeypatch.setattr(run_simi, "run_rscript", fake_r)
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path)])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    assert code == 0
+    assert "mst_edge_jaccard_py_vs_r" not in _read_comparison(tmp_path / "simi")
+    assert capsys.readouterr().out.count(
+        ">>> AVISO: o R não gravou simi_edges_r.csv") == 1
+
+
+@pytest.mark.usefixtures("without_igraph")
+def test_main_that_breaks_does_not_keep_the_comparison_of_a_previous_run(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-07 O json antigo não fica ao lado das ligações novas."""
+    # Arrange
+    simi = _run(run_simi, monkeypatch, tmp_path)
+    assert (simi / "simi_comparison.json").is_file()
+
+    def broken_r(*_args: object) -> subprocess.CompletedProcess:
+        raise OSError("falha inesperada")
+
+    monkeypatch.setattr(run_simi, "run_rscript", broken_r)
+
+    # Act
+    with pytest.raises(OSError):
+        run_simi.main()
+
+    # Assert
+    assert (simi / "simi_edges.csv").is_file()
+    assert not (simi / "simi_comparison.json").exists()
 
 
 def _manifest_warnings(prepared: Path) -> list[str]:
