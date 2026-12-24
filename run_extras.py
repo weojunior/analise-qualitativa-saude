@@ -214,6 +214,13 @@ ARQUIVO_DAS_ARESTAS_DOS_CONCEITOS = "conceitos_arestas.csv"
 ARQUIVO_DO_GRAFO_DOS_CONCEITOS = "conceitos.gexf"
 #: Arquivo da preparação com as formas da matriz e a coluna delas.
 ARQUIVO_DAS_FORMAS = "forms.csv"
+#: N-gramas mais frequentes que o CSV do ``ngrams`` traz.
+LIMITE_DE_NGRAMAS = 200
+#: Expressões de menor score que o CSV do YAKE traz.
+LIMITE_DO_YAKE = 30
+ARQUIVO_DO_YAKE = "yake_keyphrases.csv"
+#: Nome exato do manifesto do YAKE, com o ``--n`` da rodada.
+MANIFESTO_DO_YAKE = re.compile(r"manifesto_extras_yake_n(\d+)\.json")
 COLUNA_DA_FORMA = "forme"
 #: Matriz UCE x forma e metadados das UCEs, da preparação.
 ARQUIVO_DA_MATRIZ = "dtm.csv"
@@ -266,6 +273,18 @@ CANTOS_DO_TEMATICO = (
 )
 
 
+def _avisar(avisos: list[str], texto: str) -> None:
+    """Mostra um aviso no console e o guarda para o manifesto da etapa.
+
+    Args:
+        avisos: avisos desta chamada, que vão para o manifesto.
+        texto: o aviso, sem o marcador ``>>>`` e sem texto do corpus.
+    """
+    avisos.append(texto)
+    for linha in manifesto.formatar_avisos([texto]):
+        print(linha)
+
+
 def _load(prepared: Path):
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
@@ -287,19 +306,28 @@ def _segment(ucis, processor, info):
 
 def do_wordcloud(prepared, out_dir):
     from wordcloud import WordCloud
-    forms = pd.read_csv(prepared / "forms.csv", sep=";", encoding="utf-8")
-    freq = dict(zip(forms["forme"].astype(str), forms["frequencia"].astype(int)))
+    # como texto: as formas "nan" e "null" não são valor ausente
+    forms = pd.read_csv(prepared / ARQUIVO_DAS_FORMAS, sep=";", dtype=str,
+                        encoding="utf-8", keep_default_na=False)
+    freq = dict(zip(forms["forme"], forms["frequencia"].astype(int)))
     wc = WordCloud(width=1100, height=750, background_color="white",
                    colormap="viridis", random_state=WORDCLOUD_RANDOM_STATE,
                    ).generate_from_frequencies(freq)
+    out_dir.mkdir(parents=True, exist_ok=True)
     wc.to_file(str(out_dir / "wordcloud.png"))
-    print(f"Nuvem de palavras -> {out_dir / 'wordcloud.png'} ({len(freq)} formas)")
+    # o wordcloud desenha no máximo 200 e deixa fora a que não cabe
+    desenhadas = len(wc.layout_)
+    total = f"{len(freq)} formas"
+    if desenhadas < len(freq):
+        total = f"{desenhadas} de {total}"
+    print(f"Nuvem de palavras -> {out_dir / 'wordcloud.png'} ({total})")
 
 
-def do_ngrams(prepared, out_dir, processor, ucis, info, n):
+def do_ngrams(prepared, out_dir, processor, ucis, info, n, avisos):
     uces = _segment(ucis, processor, info)
     counts = extras.ngram_counts(uces, n=n)
-    rows = [{"ngrama": " ".join(g), "frequencia": c} for g, c in counts.most_common(200)]
+    rows = [{"ngrama": " ".join(g), "frequencia": c}
+            for g, c in counts.most_common(LIMITE_DE_NGRAMAS)]
     label = {2: "bigramas", 3: "trigramas"}.get(n, f"{n}-gramas")
     path = out_dir / f"{label}.csv"
     pd.DataFrame(rows, columns=["ngrama", "frequencia"]).to_csv(
@@ -307,6 +335,9 @@ def do_ngrams(prepared, out_dir, processor, ucis, info, n):
     print(f"{label.capitalize()} -> {path}")
     for r in rows[:12]:
         print(f"  {r['frequencia']:4d}  {r['ngrama']}")
+    if len(counts) > len(rows):
+        _avisar(avisos, f"o {path.name} traz {len(rows)} de {len(counts)} "
+                        f"{label} distintos, os mais frequentes.")
 
 
 def _nome_da_rede_ngramas(n: int, indice: str) -> str:
@@ -423,18 +454,6 @@ def _desenhar_rede_ngramas(
     fig.tight_layout()
     fig.savefig(png_path, dpi=DPI_DA_REDE_NGRAMAS)
     plt.close(fig)
-
-
-def _avisar(avisos: list[str], texto: str) -> None:
-    """Mostra um aviso no console e o guarda para o manifesto da etapa.
-
-    Args:
-        avisos: avisos desta chamada, que vão para o manifesto.
-        texto: o aviso, sem o marcador ``>>>`` e sem texto do corpus.
-    """
-    avisos.append(texto)
-    for linha in manifesto.formatar_avisos([texto]):
-        print(linha)
 
 
 def do_wordtree(prepared, out_dir, processor, ucis, query, direction, depth,
@@ -571,7 +590,7 @@ def do_wordtree_both(
 def do_heatmap(prepared, out_dir, top):
     chd = prepared / "chd" / "chd_classes.csv"
     if not chd.exists():
-        print("Heatmap requer a Parte 2 (run_chd.py)."); return
+        raise ChdError(f"o heatmap requer a Parte 2 (run_chd.py): falta {chd}")
     frame = pd.read_csv(prepared / "dtm.csv", sep=";", dtype=str, encoding="utf-8")
     forms = list(frame.columns[1:])
     dtm = frame.iloc[:, 1:].to_numpy(dtype=float)
@@ -587,25 +606,46 @@ def do_heatmap(prepared, out_dir, top):
     ax.set_yticks(range(len(rows))); ax.set_yticklabels(rows, fontsize=8)
     ax.set_title("Proporção de presença da forma por classe")
     fig.colorbar(im, ax=ax, shrink=0.7)
+    out_dir.mkdir(parents=True, exist_ok=True)
     fig.tight_layout(); fig.savefig(out_dir / "heatmap_forms_classes.png", dpi=130)
     plt.close(fig)
     print(f"Heatmap -> {out_dir / 'heatmap_forms_classes.png'}")
 
 
-def do_yake(prepared, out_dir, processor, ucis, info, n):
+def _tirar_manifestos_do_yake(out_dir: Path, n: int, avisos: list[str]) -> None:
+    """Apaga o manifesto do YAKE de outro ``--n``, que ficou sem o CSV dele.
+
+    O CSV tem um nome só, e o do ``--n`` anterior acabou de ser trocado.
+
+    Args:
+        out_dir: pasta ``extras``.
+        n: ``--n`` desta chamada.
+        avisos: recebe um aviso por manifesto apagado.
+    """
+    for caminho in sorted(out_dir.glob("manifesto_extras_yake_n*.json")):
+        outro = MANIFESTO_DO_YAKE.fullmatch(caminho.name)
+        if outro and int(outro[1]) != n:
+            caminho.unlink()
+            _avisar(avisos, f"o {ARQUIVO_DO_YAKE} da rodada com --n {outro[1]} "
+                            f"foi trocado pelo desta, com --n {n}, e o "
+                            f"{caminho.name} daquela rodada foi apagado.")
+
+
+def do_yake(prepared, out_dir, processor, ucis, info, n, avisos):
     text = "\n".join(u.text for u in ucis)
     # mapeia lema -> superfície: toda forma não ativa (suplementar ou stopword,
     # em qualquer flexão presente no corpus) vira stopword do YAKE.
     surface_stops = {tok for tok in set(tokenize(text)) if not processor.is_active(tok)}
-    kws = extras.yake_keyphrases(text, lang=info.get("lang", "pt"), n=n, top=30,
-                                 stopwords=surface_stops)
+    kws = extras.yake_keyphrases(text, lang=info.get("lang", "pt"), n=n,
+                                 top=LIMITE_DO_YAKE, stopwords=surface_stops)
     rows = [{"expressao": k, "score_yake": round(s, 4)} for k, s in kws]
-    path = out_dir / "yake_keyphrases.csv"
+    path = out_dir / ARQUIVO_DO_YAKE
     pd.DataFrame(rows, columns=["expressao", "score_yake"]).to_csv(
         path, sep=";", index=False, encoding="utf-8")
     print(f"YAKE (menor score = mais relevante) -> {path}")
     for r in rows[:15]:
         print(f"  {r['score_yake']:.4f}  {r['expressao']}")
+    _tirar_manifestos_do_yake(out_dir, n, avisos)
 
 
 def _ler_tabela(
@@ -837,8 +877,27 @@ def _arquivo_das_associacoes(foco: str) -> str:
     return f"{PREFIXO_DAS_ASSOCIACOES}_{nome_seguro(foco)}.csv"
 
 
+def _csv_de_outro_foco(caminho: Path, foco: str) -> bool:
+    """Se o CSV de associações já gravado com este nome é de outro foco.
+
+    Args:
+        caminho: CSV que vai ser gravado.
+        foco: foco desta chamada, como na matriz.
+
+    Returns:
+        True quando a coluna ``foco`` do CSV existente traz outro termo. CSV
+        ausente, ilegível ou só com o cabeçalho dá False.
+    """
+    try:
+        linhas = _ler_tabela(caminho, ("foco",))
+    except (OSError, ValueError, csv.Error, CorpusImportError):
+        return False
+    return any(_nfc(linha["foco"] or "") != _nfc(foco) for linha in linhas)
+
+
 def do_associacoes(
     prepared: Path, out_dir: Path, query: str, top: int, min_freq: int,
+    avisos_da_etapa: list[str],
 ) -> list[str]:
     """Grava as associações por G2 de cada foco (RN-28).
 
@@ -853,6 +912,7 @@ def do_associacoes(
         query: o ``--query``, de 1 a 6 termos separados por vírgula.
         top: K, colocados por foco.
         min_freq: mínimo de UCEs com o colocado.
+        avisos_da_etapa: recebe o aviso do CSV de outro foco que foi trocado.
 
     Returns:
         A variante do manifesto de cada foco, igual ao nome do CSV sem a
@@ -879,7 +939,9 @@ def do_associacoes(
     repetidos = sorted({nome for nome in nomes if nomes.count(nome) > 1})
     if repetidos:
         raise ConfigError(f"focos diferentes dão o mesmo arquivo "
-                          f"{', '.join(repetidos)}; rode um de cada vez")
+                          f"{', '.join(repetidos)}. Rode um de cada vez e "
+                          "copie o CSV do primeiro para outra pasta antes de "
+                          "rodar o segundo, que grava no mesmo nome")
     selecionadas = [
         associacoes.selecionar_associacoes(
             associacoes.associar_foco(matriz, formas, foco), top, min_freq)
@@ -888,6 +950,9 @@ def do_associacoes(
     out_dir.mkdir(parents=True, exist_ok=True)
     for foco, nome, lista in zip(focos, nomes, selecionadas):
         caminho = out_dir / nome
+        if _csv_de_outro_foco(caminho, foco):
+            _avisar(avisos_da_etapa, f"o {nome} era de outro foco com o mesmo "
+                                     "nome de arquivo e foi trocado por este.")
         caminho.write_text(
             "\n".join(associacoes.linhas_do_csv(lista)) + "\n",
             encoding="utf-8", newline="\n")
@@ -2317,8 +2382,12 @@ def main() -> int:
                    default=nuvem_classes.TAMANHO_PADRAO,
                    help="tamanho da forma na nuvem de cada classe: qui2 do "
                         "perfil ou frequencia na classe (nuvem_classes)")
-    args = _resolver_padroes(p.parse_args())
+    args = p.parse_args()
     avisos: list[str] = []
+    if args.what == "yake" and args.top is not None:
+        _avisar(avisos, "o --top não tem efeito no YAKE, que grava as "
+                        f"{LIMITE_DO_YAKE} expressões de menor score.")
+    args = _resolver_padroes(args)
 
     try:
         codigo, variantes, le_dicionario = _executar(args, avisos)
@@ -2476,7 +2545,7 @@ def _executar_os_outros(
     if args.what == "associacoes":
         # calcula tudo antes de criar a pasta: com erro, nada é gravado
         return 0, do_associacoes(prepared, out_dir, args.query, args.top,
-                                 args.min_freq)
+                                 args.min_freq, avisos)
     if args.what == "resumo":
         # lê a CHD antes do dicionário e calcula antes de criar a pasta
         do_resumo(prepared, out_dir, args.frases)
@@ -2512,23 +2581,21 @@ def _executar_os_outros(
         do_expressoes(out_dir, processor, ucis, info, args.top, args.min_freq)
         return 0, [_variante(args)]
     if args.what == "wordcloud":
-        out_dir.mkdir(parents=True, exist_ok=True)
         do_wordcloud(prepared, out_dir)
         return 0, [_variante(args)]
     if args.what == "heatmap":
-        out_dir.mkdir(parents=True, exist_ok=True)
         do_heatmap(prepared, out_dir, args.top)
         return 0, [_variante(args)]
     info, processor, ucis = _load(prepared)
     # só depois de ler o dicionário e o corpus: erro neles não deixa pasta
     out_dir.mkdir(parents=True, exist_ok=True)
     if args.what == "ngrams":
-        do_ngrams(prepared, out_dir, processor, ucis, info, args.n)
+        do_ngrams(prepared, out_dir, processor, ucis, info, args.n, avisos)
     elif args.what == "wordtree":
         do_wordtree(prepared, out_dir, processor, ucis, args.query,
                     args.direction, args.depth, avisos)
     elif args.what == "yake":
-        do_yake(prepared, out_dir, processor, ucis, info, args.n)
+        do_yake(prepared, out_dir, processor, ucis, info, args.n, avisos)
     elif args.what == "ngram_net":
         do_ngram_net(prepared, out_dir, processor, ucis, info, args.n,
                      args.indice, args.top, args.min_freq)

@@ -23,6 +23,7 @@ from matplotlib.figure import Figure
 
 import run_extras
 from labiialex_pipeline.corpus import Uce
+from labiialex_pipeline.errors import ChdError
 from labiialex_pipeline.preprocess import PreprocessConfig
 
 #: Guarda o ``plt.close`` verdadeiro, para fechar as figuras capturadas.
@@ -38,7 +39,7 @@ def test_do_ngrams_without_ngrams_writes_header(
     monkeypatch.setattr(run_extras, "_segment", lambda ucis, processor, info: [uce])
 
     # Act
-    run_extras.do_ngrams(tmp_path, tmp_path, None, [], {}, n)
+    run_extras.do_ngrams(tmp_path, tmp_path, None, [], {}, n, [])
 
     # Assert
     csv_path = tmp_path / f"{name}.csv"
@@ -53,7 +54,7 @@ def test_do_yake_without_keyphrases_writes_header(
                         lambda text, **kwargs: [])
 
     # Act
-    run_extras.do_yake(tmp_path, tmp_path, None, [], {}, 3)
+    run_extras.do_yake(tmp_path, tmp_path, None, [], {}, 3, [])
 
     # Assert
     csv_path = tmp_path / "yake_keyphrases.csv"
@@ -109,6 +110,7 @@ def _install_fake_wordcloud(monkeypatch: pytest.MonkeyPatch) -> None:
             rng = (Random(self.random_state) if isinstance(self.random_state, int)
                    else Random())
             self.layout = [rng.random() for _ in frequencies]
+            self.layout_ = self.layout
             return self
 
         def to_file(self, filename: str) -> None:
@@ -196,14 +198,14 @@ def test_do_heatmap_with_two_classes_shows_the_share_of_uces_per_class(
     assert (tmp_path / "heatmap_forms_classes.png").is_file()
 
 
-def test_do_heatmap_without_the_chd_prints_a_notice_and_writes_nothing(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+def test_do_heatmap_without_the_chd_raises_and_writes_nothing(
+    tmp_path: Path,
 ) -> None:
     # Act
-    run_extras.do_heatmap(tmp_path, tmp_path, 30)
+    with pytest.raises(ChdError, match="run_chd.py"):
+        run_extras.do_heatmap(tmp_path, tmp_path, 30)
 
     # Assert
-    assert "Heatmap requer a Parte 2" in capsys.readouterr().out
     assert not (tmp_path / "heatmap_forms_classes.png").exists()
 
 
@@ -379,7 +381,7 @@ def test_do_ngram_net_frequencies_equal_do_ngrams_counts(
 ) -> None:
     """RN-25 A frequência da rede é a mesma contagem do ``--what ngrams``."""
     # Act
-    run_extras.do_ngrams(tmp_path, tmp_path, None, [], {}, n)
+    run_extras.do_ngrams(tmp_path, tmp_path, None, [], {}, n, [])
     run_extras.do_ngram_net(tmp_path, tmp_path, None, [], {}, n,
                             "frequencia", 200, 1)
 
@@ -1225,6 +1227,7 @@ def test_main_associacoes_with_two_focuses_on_same_file_name_returns_2(
     err = capsys.readouterr().err
     assert code == 2
     assert err.startswith("ERRO:") and "associacoes_acao.csv" in err
+    assert "copie o CSV do primeiro" in err
     assert not (preparada / "extras").exists()
 
 
@@ -5063,6 +5066,7 @@ def test_main_nuvem_classes_uses_size_and_seed_of_the_global_cloud(
 
         def generate_from_frequencies(self, frequencies: dict) -> WordCloud:
             self.registro["frequencias"] = list(frequencies.items())
+            self.layout_ = self.registro["frequencias"]
             return self
 
         def to_file(self, filename: str) -> None:
@@ -6008,3 +6012,194 @@ def test_main_wordtree_without_occurrence_suggests_the_accent(
     assert code == 0
     assert sum("só difere no acento" in aviso for aviso in avisos) == 1
     assert not any("mãe" in aviso for aviso in avisos)
+
+
+# ------------------------------- F4-06, F4-07, F4-08, F4-11 e F3-01 (B8-1d)
+
+
+def _avisos_do_console(capsys: pytest.CaptureFixture[str]) -> list[str]:
+    """Avisos do console desde a última leitura, sem o marcador."""
+    return [linha.removeprefix(">>> AVISO: ")
+            for linha in capsys.readouterr().out.splitlines()
+            if linha.startswith(">>> AVISO: ")]
+
+
+def _avisos_do_manifesto(preparada: Path, variante: str) -> list[str]:
+    """Campo ``avisos`` do manifesto de uma chamada do extras."""
+    caminho = preparada / "extras" / f"manifesto_extras_{variante}.json"
+    return json.loads(caminho.read_text(encoding="utf-8"))["avisos"]
+
+
+def test_main_yake_with_another_n_warns_and_removes_the_orphan_manifest(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06 Só fica o manifesto da configuração que está no CSV."""
+    # Arrange
+    base = ("--prepared", str(preparada), "--what", "yake", "--n")
+    rodar(run_extras, *base, "3")
+    vizinho = preparada / "extras" / "manifesto_extras_yake_n3_copia.json"
+    vizinho.write_text("{}", encoding="utf-8")
+    capsys.readouterr()
+
+    # Act
+    code = rodar(run_extras, *base, "1")
+
+    # Assert
+    avisos = _avisos_do_console(capsys)
+    assert code == 0
+    assert len(avisos) == 1
+    assert "--n 3" in avisos[0]
+    assert "manifesto_extras_yake_n3.json" in avisos[0]
+    assert sorted(p.name for p in (preparada / "extras").iterdir()) == [
+        "manifesto_extras_yake_n1.json", vizinho.name, "yake_keyphrases.csv"]
+    assert _avisos_do_manifesto(preparada, "yake_n1") == avisos
+
+
+def test_main_yake_with_the_same_n_does_not_warn(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    argumentos = ("--prepared", str(preparada), "--what", "yake", "--n", "3")
+    rodar(run_extras, *argumentos)
+    capsys.readouterr()
+
+    # Act
+    code = rodar(run_extras, *argumentos)
+
+    # Assert
+    assert code == 0
+    assert _avisos_do_console(capsys) == []
+
+
+def test_main_yake_with_top_warns_that_it_has_no_effect(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "yake",
+                 "--top", "5")
+
+    # Assert
+    avisos = _avisos_do_console(capsys)
+    assert code == 0
+    assert len(avisos) == 1
+    assert "--top não tem efeito" in avisos[0]
+    assert _avisos_do_manifesto(preparada, "yake_n2") == avisos
+
+
+def test_main_heatmap_without_the_chd_returns_2_and_writes_nothing(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 Sem a CHD, ERRO e código 2, sem pasta e sem manifesto."""
+    # Arrange
+    (preparada / "chd" / "chd_classes.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "heatmap")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "run_chd.py" in erro
+    assert not (preparada / "extras").exists()
+
+
+def test_main_associacoes_warns_when_it_replaces_the_csv_of_another_focus(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-28 A troca do CSV de outro foco sai no console e no manifesto."""
+    # Arrange
+    argumentos = ("--prepared", str(preparada), "--what", "associacoes",
+                  "--query", "comida")
+    rodar(run_extras, *argumentos)
+    capsys.readouterr()
+    rodar(run_extras, *argumentos)
+    sem_troca = _avisos_do_console(capsys)
+    caminho = preparada / "extras" / "associacoes_comida.csv"
+    texto = caminho.read_text(encoding="utf-8")
+    caminho.write_text(texto.replace("\ncomida;", "\ncomidá;"), encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, *argumentos)
+
+    # Assert
+    avisos = _avisos_do_console(capsys)
+    assert code == 0
+    assert sem_troca == []
+    assert len(avisos) == 1
+    assert "associacoes_comida.csv" in avisos[0]
+    assert "outro foco" in avisos[0]
+    assert "comidá" not in avisos[0]
+    assert _avisos_do_manifesto(preparada, "associacoes_comida") == avisos
+    assert caminho.read_text(encoding="utf-8") == texto
+
+
+@pytest.mark.parametrize(("palavras", "corta"), [(201, False), (202, True)])
+def test_main_ngrams_warns_when_the_csv_is_cut(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], palavras: int, corta: bool,
+) -> None:
+    # Arrange: k palavras distintas em sequência dão k - 1 bigramas
+    uce = Uce(uci_id="ALI01", index=0, text="",
+              active_lemmas=[f"zz{i:03d}" for i in range(palavras)])
+    monkeypatch.setattr(run_extras, "_segment", lambda *_args: [uce])
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "ngrams")
+
+    # Assert
+    avisos = _avisos_do_console(capsys)
+    linhas = _ler_tabela(preparada / "extras" / "bigramas.csv")
+    assert code == 0
+    assert len(linhas) == 200
+    assert bool(avisos) is corta
+    if corta:
+        assert "200 de 201 bigramas" in avisos[0]
+        assert "zz" not in avisos[0]
+        assert _avisos_do_manifesto(preparada, "ngrams_n2") == avisos
+
+
+@pytest.mark.parametrize(("total", "esperado"), [
+    (3, "(3 formas)"), (230, "(200 de 230 formas)")])
+def test_main_wordcloud_says_how_many_forms_were_drawn(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], total: int, esperado: str,
+) -> None:
+    # Arrange
+    linhas = [f"z{i:03d};{total - i}" for i in range(total)]
+    (preparada / "forms.csv").write_text(
+        "forme;frequencia\n" + "\n".join(linhas) + "\n", encoding="utf-8")
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "wordcloud")
+
+    # Assert
+    assert code == 0
+    assert esperado in capsys.readouterr().out
+
+
+def test_do_wordcloud_reads_nan_and_null_as_forms(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """As formas "nan" e "null" do corpus não viram valor ausente."""
+    # Arrange
+    _install_fake_wordcloud(monkeypatch)
+    recebidas: list[dict[str, int]] = []
+    falso = sys.modules["wordcloud"].WordCloud
+    original = falso.generate_from_frequencies
+    monkeypatch.setattr(
+        falso, "generate_from_frequencies",
+        lambda self, freq: recebidas.append(freq) or original(self, freq))
+    (tmp_path / "forms.csv").write_text(
+        "forme;frequencia\nnan;9\nnull;7\nNA;5\n", encoding="utf-8")
+
+    # Act
+    run_extras.do_wordcloud(tmp_path, tmp_path)
+
+    # Assert
+    assert recebidas == [{"nan": 9, "null": 7, "NA": 5}]

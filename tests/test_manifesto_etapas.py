@@ -206,8 +206,10 @@ def test_emotions_grava_o_manifesto(
     ("argumentos", "variante", "avisos"),
     [
         (["--what", "wordcloud"], "wordcloud", ()),
-        (["--what", "ngrams", "--n", "2"], "ngrams_n2", ()),
-        (["--what", "ngrams", "--n", "3"], "ngrams_n3", ()),
+        (["--what", "ngrams", "--n", "2"], "ngrams_n2",
+         ("bigramas distintos",)),
+        (["--what", "ngrams", "--n", "3"], "ngrams_n3",
+         ("trigramas distintos",)),
         (["--what", "heatmap"], "heatmap", ()),
         (["--what", "yake", "--n", "3"], "yake_n3", ()),
         (["--what", "wordtree", "--query", "fome", "--direction", "left"],
