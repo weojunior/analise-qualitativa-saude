@@ -13,7 +13,16 @@ from labiialex_pipeline.manifesto import sha256_arquivo
 
 from . import listas
 from .arquivos import ler_json
-from .preparo import MANIFESTO_DO_PREPARO, PREPARADO, ler_caminho
+from .erros import ArquivoDanificado, NaoEncontrado
+from .preparo import (
+    MANIFESTO_DO_PREPARO,
+    PREPARADO,
+    REFAZER,
+    ler_caminho,
+    ler_formas,
+    ler_iso,
+    ler_preparado,
+)
 from .rodadas import CHAVE_DA_LISTA, Rodada, achar_citada
 
 MSG_MUDOU_DE_LUGAR = "A pasta do estudo mudou de lugar. Prepare de novo."
@@ -21,6 +30,29 @@ MSG_DOCUMENTO_MUDOU = "Um documento mudou depois da preparação. Prepare de nov
 MSG_COPIA_PERDIDA = (
     "A cópia de {arquivo} que a preparação usou sumiu ou foi mexida. Prepare de novo."
 )
+
+
+def conferir_danos(saida: Path) -> str | None:
+    """Diz qual arquivo da preparação está danificado.
+
+    Args:
+        saida: pasta de saída.
+
+    Returns:
+        A frase para o usuário, ou None se os arquivos presentes são legíveis.
+    """
+    if (saida / PREPARADO).is_file() and ler_preparado(saida) is None:
+        return str(ArquivoDanificado(PREPARADO, REFAZER))
+    manifesto = saida / MANIFESTO_DO_PREPARO
+    if manifesto.is_file() and not ler_iso(ler_caminho(ler_json(manifesto), "data")):
+        return str(ArquivoDanificado(MANIFESTO_DO_PREPARO, REFAZER))
+    try:
+        ler_formas(saida)
+    except NaoEncontrado:
+        return None
+    except ArquivoDanificado as erro:
+        return str(erro)
+    return None
 
 
 def conferir_lugar(rodada: Rodada) -> str | None:
@@ -35,7 +67,7 @@ def conferir_lugar(rodada: Rodada) -> str | None:
     """
     if rodada.do_terminal or not rodada.preparada:
         return None
-    lido = ler_caminho(ler_json(rodada.saida / PREPARADO), "corpus_dir")
+    lido = ler_caminho(ler_preparado(rodada.saida), "corpus_dir")
     if lido and not _conferir_mesmo(Path(lido), rodada.corpus):
         return MSG_MUDOU_DE_LUGAR
     citadas = [(lista, citada) for lista in listas.ARQUIVOS

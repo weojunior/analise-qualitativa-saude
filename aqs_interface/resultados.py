@@ -10,12 +10,15 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
+from labiialex_pipeline.errors import PipelineError
 from labiialex_pipeline.readers import decode_text
+from labiialex_pipeline.rotulos import SEPARADOR_TERMOS
 from labiialex_pipeline.situacao_etapas import e_de_preparacao_anterior
 
 from . import catalogo, listas, preparo, registros
 from .analises import (
     DESATUALIZADA,
+    MSG_EM_CURSO,
     PREFIXO_DO_MANIFESTO,
     Situacao,
     calcular_situacoes,
@@ -23,8 +26,9 @@ from .analises import (
 )
 from .arquivos import ler_json, resolver_arquivo
 from .corpus import COLUNAS_RESERVADAS
-from .erros import NaoEncontrado, RequisicaoInvalida
+from .erros import ArquivoDanificado, NaoEncontrado, RequisicaoInvalida
 from .rodadas import Rodada, ler_lista, ler_nomes
+from .tabelas import Linha, conferir_valores, ler_csv
 
 SEPARADORES = ";,\t"
 #: Começo da linha de aviso no terminal, que o manifesto não tem.
@@ -45,7 +49,17 @@ AVISOS_NOS_JSON: dict[str, tuple[tuple[str, str], ...]] = {
 #: Nome do arquivo quando ele difere da variante do manifesto.
 ARQUIVO_DA_VARIANTE = {"ngrams_n2": "bigramas", "ngrams_n3": "trigramas"}
 
-Linha = dict[str, str]
+REFAZER = "Rode de novo."
+REFAZER_A_TABELA = "Rode de novo a análise que o grava."
+CLASSES = "chd/chd_classes.csv"
+ROTULOS = "chd/rotulos_classes.csv"
+TERMOS = "chd/characteristic_terms.csv"
+SEGMENTOS = "chd/typical_segments.csv"
+COMPARACAO = "chd/comparison.json"
+COLUNAS_DAS_CLASSES = ("uce_id", "uci_id", "classe_py")
+COLUNAS_DOS_ROTULOS = ("classe", "n_uce", "rotulo", "termos")
+COLUNAS_DOS_TERMOS = ("classe", "forma", "qui2", "sinal", "n_classe", "n_total")
+COLUNAS_DOS_SEGMENTOS = ("classe", "rank", "uce_id", "score", "texto")
 
 
 def montar(
@@ -81,7 +95,7 @@ def montar(
         "variantes": _listar_variantes(rodada.saida, comando, situacao),
     }
     if analise == catalogo.CHD:
-        ficha.update(_ler_classes(rodada))
+        ficha.update(_descrever_classes(rodada, situacao.em_curso))
     return ficha
 
 
@@ -124,6 +138,7 @@ def ler_tabela(
     Raises:
         NaoEncontrado: se o arquivo não existe ou fica fora da saída.
         RequisicaoInvalida: se o arquivo não é CSV ou os números são inválidos.
+        ArquivoDanificado: se ele não pode ser lido.
     """
     if not arquivo.lower().endswith(".csv"):
         raise RequisicaoInvalida("Só arquivo CSV abre como tabela.")
@@ -131,10 +146,14 @@ def ler_tabela(
         raise RequisicaoInvalida(
             f"Peça de 1 a {LIMITE_MAXIMO} linhas, a partir da linha 0.")
     caminho = resolver_arquivo(rodada.saida, arquivo)
-    texto = decode_text(caminho.read_bytes(), caminho.name)
-    primeira = texto.split("\n", 1)[0]
-    separador = max(SEPARADORES, key=primeira.count)
-    linhas = list(csv.reader(texto.splitlines(keepends=True), delimiter=separador))
+    try:
+        texto = decode_text(caminho.read_bytes(), caminho.name)
+        primeira = texto.split("\n", 1)[0]
+        separador = max(SEPARADORES, key=primeira.count)
+        linhas = list(csv.reader(
+            texto.splitlines(keepends=True), delimiter=separador))
+    except (PipelineError, csv.Error) as erro:
+        raise ArquivoDanificado(arquivo, REFAZER_A_TABELA) from erro
     colunas = linhas[0] if linhas else []
     corpo = linhas[1:]
     return {
@@ -143,21 +162,6 @@ def ler_tabela(
         "linhas": corpo[inicio:inicio + limite],
         "inicio": inicio, "limite": limite, "total": len(corpo),
     }
-
-
-def ler_csv(caminho: Path) -> list[Linha]:
-    """Lê um CSV do pipeline (separado por ``;``) em dicionários.
-
-    Args:
-        caminho: arquivo.
-
-    Returns:
-        Uma linha por registro, vazio se o arquivo falta.
-    """
-    if not caminho.is_file():
-        return []
-    with caminho.open(encoding="utf-8", newline="") as arquivo:
-        return list(csv.DictReader(arquivo, delimiter=preparo.SEPARADOR))
 
 
 def separar_variaveis(linha: Linha) -> Linha:
@@ -261,52 +265,97 @@ def _listar_variantes(
     return variantes
 
 
-def _ler_classes(rodada: Rodada) -> dict[str, Any]:
-    """Monta as classes da CHD, com palavras, trechos típicos e nomes."""
-    pasta = rodada.saida / "chd"
-    trechos = {linha["uce_id"]: linha for linha in ler_csv(pasta / "chd_classes.csv")}
-    tamanhos = Counter(int(t["classe_py"]) for t in trechos.values())
+def _ler_classes(rodada: Rodada, comparacao: Any) -> dict[str, Any]:
+    """Monta as classes da CHD, com palavras, trechos típicos e nomes.
+
+    Raises:
+        ArquivoDanificado: se uma das tabelas não pode ser lida inteira.
+    """
+    saida = rodada.saida
+    n_uce = preparo.ler_caminho(comparacao, "n_uce")
+    trechos = {linha["uce_id"]: linha for linha in ler_csv(
+        saida, CLASSES, COLUNAS_DAS_CLASSES, REFAZER,
+        n_uce if isinstance(n_uce, int) else None)}
+    with conferir_valores(CLASSES, REFAZER):
+        tamanhos = Counter(int(t["classe_py"]) for t in trechos.values())
     classificados = sum(n for c, n in tamanhos.items() if c != SEM_CLASSE)
-    nomes = ler_nomes(rodada)
-    termos = ler_csv(pasta / "characteristic_terms.csv")
-    segmentos = ler_csv(pasta / "typical_segments.csv")
-    comparacao = ler_json(pasta / "comparison.json")
+    nomes = ler_nomes(rodada)["nomes_classes"]
+    rotulos = ler_csv(saida, ROTULOS, COLUNAS_DOS_ROTULOS, REFAZER,
+                      _contar_classes(comparacao))
+    termos = _ler_termos(saida, rotulos)
+    segmentos = ler_csv(saida, SEGMENTOS, COLUNAS_DOS_SEGMENTOS, REFAZER)
+    with conferir_valores(SEGMENTOS, REFAZER):
+        por_classe = {r["classe"]: [
+            _montar_trecho(s, trechos.get(s["uce_id"], {}))
+            for s in segmentos if s["classe"] == r["classe"]] for r in rotulos}
     classes = []
-    for rotulo in ler_csv(pasta / "rotulos_classes.csv"):
-        classe = rotulo["classe"]
-        nome = nomes["nomes_classes"].get(classe, {})
-        n_uce = int(rotulo["n_uce"])
-        classes.append({
-            "classe": int(classe), "n_uce": n_uce,
-            "percentual": round(100 * n_uce / classificados, CASAS_DO_PERCENTUAL)
-            if classificados else None,
-            "rotulo_sugerido": rotulo["rotulo"],
-            "nome": nome.get("nome") or None, "nota": nome.get("nota") or None,
-            "termos": _separar_termos(termos, classe, "+"),
-            "antiperfil": _separar_termos(termos, classe, "-"),
-            "trechos": [_montar_trecho(s, trechos.get(s["uce_id"], {}))
-                        for s in segmentos if s["classe"] == classe],
-        })
-    return {
-        "classes": classes, "n_total": len(trechos),
-        "n_sem_classe": tamanhos[SEM_CLASSE],
+    with conferir_valores(ROTULOS, REFAZER):
+        for rotulo in rotulos:
+            classe, nome = rotulo["classe"], nomes.get(rotulo["classe"], {})
+            n_da_classe = int(rotulo["n_uce"])
+            classes.append({
+                "classe": int(classe), "n_uce": n_da_classe,
+                "percentual": round(
+                    100 * n_da_classe / classificados, CASAS_DO_PERCENTUAL)
+                if classificados else None,
+                "rotulo_sugerido": rotulo["rotulo"],
+                "nome": nome.get("nome") or None, "nota": nome.get("nota") or None,
+                "termos": termos.get((classe, "+"), []),
+                "antiperfil": termos.get((classe, "-"), []),
+                "trechos": por_classe[classe],
+            })
+    return {"classes": classes, "n_total": len(trechos),
+            "n_sem_classe": tamanhos[SEM_CLASSE]}
+
+
+def _descrever_classes(rodada: Rodada, em_curso: bool) -> dict[str, Any]:
+    """Classes da CHD e os números delas, ou o arquivo que está danificado."""
+    comparacao = ler_json(rodada.saida / COMPARACAO)
+    nomes = ler_nomes(rodada)
+    ficha = {
+        "classes": [], "n_total": 0, "n_sem_classe": 0, "danificado": None,
         "rand": preparo.ler_caminho(
             comparacao, "r_reference.adjusted_rand_index_vs_python"),
         "estabilidade": preparo.ler_caminho(comparacao, "stability.stability"),
         "nomes_de_outra_analise": nomes["nomes_de_outra_analise"],
         "nomes_antigos": nomes["nomes_antigos"],
     }
+    try:
+        if (rodada.saida / COMPARACAO).is_file() and not isinstance(comparacao, dict):
+            raise ArquivoDanificado(COMPARACAO, REFAZER)
+        ficha.update(_ler_classes(rodada, comparacao))
+    except ArquivoDanificado as erro:
+        ficha |= {"situacao": DESATUALIZADA, "motivo": MSG_EM_CURSO} if em_curso else {
+            "danificado": erro.arquivo, "situacao": DESATUALIZADA,
+            "motivo": str(erro)}
+    return ficha
 
 
-def _separar_termos(
-    termos: list[Linha], classe: str, sinal: str,
-) -> list[dict[str, Any]]:
-    """Palavras de uma classe com o sinal pedido, na ordem do arquivo."""
-    return [
-        {"forma": t["forma"], "qui2": float(t["qui2"]),
-         "n_classe": int(t["n_classe"]), "n_total": int(t["n_total"])}
-        for t in termos if t["classe"] == classe and t["sinal"] == sinal
-    ]
+def _contar_classes(comparacao: Any) -> int | None:
+    """Quantas classes o resumo da CHD declara, ou None se não divide."""
+    tamanhos = preparo.ler_caminho(comparacao, "python.class_sizes")
+    if not isinstance(tamanhos, dict):
+        return None
+    return len([c for c in tamanhos if c != str(SEM_CLASSE)])
+
+
+def _ler_termos(
+    saida: Path, rotulos: list[Linha],
+) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """Palavras por classe e sinal, na ordem do arquivo."""
+    separados: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    linhas = ler_csv(saida, TERMOS, COLUNAS_DOS_TERMOS, REFAZER)
+    with conferir_valores(TERMOS, REFAZER):
+        for t in linhas:
+            separados.setdefault((t["classe"], t["sinal"]), []).append({
+                "forma": t["forma"], "qui2": float(t["qui2"]),
+                "n_classe": int(t["n_classe"]), "n_total": int(t["n_total"])})
+    # o rótulo sai das palavras, então as dele precisam estar aqui
+    for rotulo in rotulos:
+        formas = {t["forma"] for t in separados.get((rotulo["classe"], "+"), [])}
+        if not set(filter(None, rotulo["termos"].split(SEPARADOR_TERMOS))) <= formas:
+            raise ArquivoDanificado(TERMOS, REFAZER)
+    return separados
 
 
 def _montar_trecho(segmento: Linha, origem: Linha) -> dict[str, Any]:

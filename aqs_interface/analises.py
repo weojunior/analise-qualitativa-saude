@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass, field
-from datetime import datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
@@ -20,8 +19,8 @@ from labiialex_pipeline.errors import PipelineError
 
 from . import catalogo, nuvem, registros
 from .arquivos import ler_json
-from .conferencia import conferir_lugar
-from .preparo import PREPARADO, ler_data, ler_data_do_arquivo
+from .conferencia import conferir_danos, conferir_lugar
+from .preparo import ler_data, ler_data_do_arquivo, ler_iso, ler_preparado
 from .rodadas import Rodada
 
 NAO_RODADA = "nao_rodada"
@@ -97,6 +96,7 @@ class Situacao:
             tentativa não terminou bem.
         manifestos: manifestos lidos, do mais novo ao mais antigo.
         variantes: situação de cada etapa ou variante com arquivo na pasta.
+        em_curso: se uma tarefa pode estar gravando os arquivos dela agora.
     """
 
     analise: str
@@ -107,6 +107,7 @@ class Situacao:
     ultima_falha: dict[str, Any] | None = None
     manifestos: list[dict[str, Any]] = field(default_factory=list)
     variantes: list[Variante] = field(default_factory=list)
+    em_curso: bool = False
 
     def para_json(self) -> dict[str, Any]:
         """Monta a parte pública da situação."""
@@ -142,7 +143,12 @@ def calcular_situacoes(
     for comando in comandos:
         situacoes[comando["id"]] = _ler_resultado(rodada.saida, comando, situadas)
     preparacao = situacoes[catalogo.PREPARACAO]
-    if preparacao.situacao == PRONTA and (motivo := conferir_lugar(rodada)):
+    for comando in comandos:
+        situacoes[comando["id"]].em_curso = comando["id"] in em_curso
+    # arquivo pela metade durante a preparação é o normal
+    danos = None if preparacao.em_curso else conferir_danos(rodada.saida)
+    motivo = danos or conferir_lugar(rodada)
+    if preparacao.situacao != NAO_RODADA and motivo:
         preparacao.situacao, preparacao.motivo = DESATUALIZADA, motivo
     for comando in comandos:
         atual = situacoes[comando["id"]]
@@ -171,7 +177,7 @@ def ler_manifestos(saida: Path, comando: catalogo.Comando) -> list[dict[str, Any
     for padrao in comando["manifestos"]:
         for caminho in saida.glob(padrao):
             dados = ler_json(caminho)
-            if isinstance(dados, dict) and dados.get("data"):
+            if isinstance(dados, dict) and ler_iso(dados.get("data")):
                 variante = (caminho.stem.removeprefix(PREFIXO_DO_MANIFESTO)
                             .removeprefix("extras_").removeprefix("kwic_"))
                 lidos.append({**dados, "variante": variante})
@@ -186,11 +192,10 @@ def conferir_anterior(data: str | None, referencia: str | None) -> bool:
         referencia: data em ISO, ou None.
 
     Returns:
-        True só quando as duas existem e a primeira vem antes.
+        True só quando as duas são legíveis e a primeira vem antes.
     """
-    if not data or not referencia:
-        return False
-    return _ler_iso(data) < _ler_iso(referencia)
+    antes, depois = ler_iso(data), ler_iso(referencia)
+    return antes is not None and depois is not None and antes < depois
 
 
 def conferir_corpus(rodada: Rodada) -> tuple[bool, str | None]:
@@ -206,8 +211,8 @@ def conferir_corpus(rodada: Rodada) -> tuple[bool, str | None]:
         Se algum documento ou o ``metadata.csv`` mudou, entrou ou saiu, e a frase
         que explica quando não foi possível conferir.
     """
-    info = ler_json(rodada.saida / PREPARADO)
-    if not isinstance(info, dict) or not info.get("corpus_dir"):
+    info = ler_preparado(rodada.saida)
+    if info is None or not info.get("corpus_dir"):
         return False, None
     if not rodada.do_terminal:
         # o caminho gravado é o antigo se a pasta do estudo mudou de lugar
@@ -221,11 +226,6 @@ def conferir_corpus(rodada: Rodada) -> tuple[bool, str | None]:
         return bool(manifestos.avisos_corpus(info)), None
     except (PipelineError, OSError):
         return False, nuvem.MSG_LEITURA
-
-
-def _ler_iso(data: str) -> datetime:
-    """Converte a data e completa o fuso local quando ele falta."""
-    return datetime.fromisoformat(data).astimezone()
 
 
 def _ler_resultado(

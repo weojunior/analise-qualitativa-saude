@@ -47,6 +47,26 @@ class Conflito(ErroInterface):
     status = 409
 
 
+class ArquivoDanificado(ErroInterface):
+    """Arquivo da saída que não pode ser lido inteiro.
+
+    Attributes:
+        arquivo: caminho relativo à saída.
+    """
+
+    status = 409
+
+    def __init__(self, arquivo: str, refazer: str) -> None:
+        """Monta a frase.
+
+        Args:
+            arquivo: caminho relativo à saída.
+            refazer: frase que diz como fazer o arquivo de novo.
+        """
+        super().__init__(f"O arquivo {arquivo} está danificado. {refazer}")
+        self.arquivo = arquivo
+
+
 class DadosInvalidos(ErroInterface):
     """Lista, tabela ou opção com conteúdo inválido, linha a linha.
 

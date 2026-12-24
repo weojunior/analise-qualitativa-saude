@@ -201,8 +201,9 @@ def criar(estudo: Estudo, nome: str, de: str | None = None) -> Rodada:
             destino.parent.mkdir(parents=True, exist_ok=True)
             _copiar_lista(origem, lista, destino)
         rodada.registros.mkdir(exist_ok=True)
-        if origem is not None and origem.preparada:
-            gravar_json(pasta / ARQUIVO_ANTERIOR, preparo.resumir(origem.saida))
+        resumo = preparo.resumir(origem.saida) if origem else None
+        if resumo and not resumo["danificado"]:
+            gravar_json(pasta / ARQUIVO_ANTERIOR, resumo)
         # o rodada.json entra por último: sem ele a pasta não conta como rodada
         gravar_json(pasta / ARQUIVO_DA_RODADA, {
             "nome": limpo, "criada_em": agora_iso(), "origem": de,
@@ -262,8 +263,9 @@ def ler_nomes(rodada: Rodada) -> dict[str, Any]:
     Returns:
         ``nomes_classes``, ``nomes_de_outra_analise`` e ``nomes_antigos``.
     """
-    gravado = rodada.ficha().get("nomes_classes") or {}
-    nomes = gravado.get("nomes") or {}
+    gravado = rodada.ficha().get("nomes_classes")
+    nomes = preparo.ler_caminho(gravado, "nomes")
+    nomes = nomes if isinstance(nomes, dict) else {}
     outra = bool(nomes) and gravado.get("em") != ler_data_da_chd(rodada)
     return {
         "nomes_classes": {} if outra else nomes,
@@ -329,7 +331,7 @@ def achar_citada(rodada: Rodada, lista: str) -> Path | None:
         None se ela não usou a lista.
     """
     citado = preparo.ler_caminho(
-        ler_json(rodada.saida / preparo.PREPARADO),
+        preparo.ler_preparado(rodada.saida),
         f"preprocess.{CHAVE_DA_LISTA[lista]}")
     return Path(citado) if citado else None
 
@@ -407,7 +409,7 @@ def ler_preparacao(rodada: Rodada) -> dict[str, Any]:
     """
     anterior = None
     if not rodada.do_terminal:
-        anterior = ler_json(rodada.pasta / ARQUIVO_ANTERIOR)
+        anterior = preparo.ler_resumo(rodada.pasta / ARQUIVO_ANTERIOR)
     return preparo.comparar(preparo.resumir(rodada.saida), anterior)
 
 

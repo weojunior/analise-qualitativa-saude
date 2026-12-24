@@ -14,6 +14,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from labiialex_pipeline.errors import PipelineError
 from labiialex_pipeline.readers import (
     ARCHIVE_SUFFIXES,
     SINGLE_DOC_SUFFIXES,
@@ -40,6 +41,11 @@ COLUNAS_RESERVADAS = frozenset({
 })
 #: A linha 1 do arquivo é o cabeçalho.
 PRIMEIRA_LINHA = 2
+
+MSG_METADATA_ILEGIVEL = (
+    "O metadata.csv está danificado e não pode ser lido. Abra na planilha e salve "
+    "de novo como CSV em UTF-8."
+)
 
 NIVEL_ERRO = "erro"
 NIVEL_AVISO = "aviso"
@@ -237,8 +243,10 @@ def _descrever_metadata(
         return vazio, []
     try:
         colunas, linhas = ler_metadata(pasta)
-    except DadosInvalidos as erro:
+    except PipelineError as erro:
         return vazio, [montar_problema(str(erro))]
+    except csv.Error:
+        return vazio, [montar_problema(MSG_METADATA_ILEGIVEL)]
     problemas = _conferir_tabela(colunas, linhas)
     problemas += _comparar_com_o_corpus(colunas, linhas, documentos)
     return {"existe": True, "colunas": colunas, "linhas": linhas}, problemas

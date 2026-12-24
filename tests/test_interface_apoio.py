@@ -73,6 +73,7 @@ def gravar_chd(saida: Path, data: str = DATA_DA_CHD, classes: int = 2) -> None:
         "etapa": "chd", "data": data, "avisos": [],
         "parametros": {"n_classes": classes, "selecao": "k", "stability": True}})
     gravar(saida / "chd" / "comparison.json", {
+        "n_uce": 4,
         "python": {"n_classes": classes, "class_sizes": {"1": 3, "2": 1}},
         "selecao": {"n_uce_total": 4, "classificadas": 4, "percentual": 100.0},
         "warnings": ["Classe 2 pequena."],

@@ -20,8 +20,9 @@ from .conferencia import MSG_DOCUMENTO_MUDOU, conferir_lugar
 from .corpus import montar_problema
 from .erros import Conflito, DadosInvalidos, ErroInterface
 from .estudos import RAIZ
-from .resultados import ler_csv, separar_variaveis
+from .resultados import separar_variaveis
 from .rodadas import MSG_LISTA_PERDIDA, Rodada, conferir_perdida
+from .tabelas import ler_csv
 
 MAX_LINHAS = 2000
 TEMPO_MAXIMO = 120
@@ -30,6 +31,7 @@ JANELA_PADRAO = 6
 PREFIXO_DO_ERRO = "ERRO: "
 COLUNAS_DO_CONTEXTO = ("uci_id", "esquerda", "palavra", "direita")
 ARQUIVOS_DO_PREPARO = (preparo.PREPARADO, preparo.MANIFESTO_DO_PREPARO)
+REFAZER = "Repita a busca."
 MSG_FALHOU = "A busca não terminou. Prepare o corpus de novo e repita a busca."
 MSG_DEMOROU = "A busca passou de {tempo} segundos e foi encerrada."
 MSG_TEXTO_DE_AGORA = (
@@ -144,7 +146,7 @@ class Buscador:
                            for linha in texto.splitlines()
                            if linha.startswith(PREFIXO_DO_ERRO)]
             raise ErroInterface(do_pipeline[-1] if do_pipeline else MSG_FALHOU)
-        return ler_csv(saida / arquivo)
+        return ler_csv(saida, arquivo, COLUNAS_DO_CONTEXTO, REFAZER)
 
 
 def _conferir_preparacao(rodada: Rodada) -> list[str]:

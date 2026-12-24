@@ -545,7 +545,7 @@ def _guardar_preparo(rodada: Rodada, antes: dict[str, Any]) -> None:
     """Se a preparação foi trocada, guarda os números da anterior."""
     if _ler_marca(rodada) in (None, antes["data"]):
         return
-    if antes["resumo"] is not None:
+    if antes["resumo"] and not antes["resumo"]["danificado"]:
         gravar_json(rodada.pasta / rodadas.ARQUIVO_ANTERIOR, antes["resumo"])
 
 

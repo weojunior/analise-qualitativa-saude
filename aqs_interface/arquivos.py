@@ -72,11 +72,13 @@ def ler_json(caminho: Path) -> Any:
         caminho: arquivo a ler.
 
     Returns:
-        O conteúdo, ou None.
+        O conteúdo, ou None. ``NaN`` e infinito, que o navegador recusa, também
+        viram None.
     """
     try:
-        return json.loads(caminho.read_text(encoding=CODIFICACAO))
-    except (OSError, ValueError):
+        return json.loads(caminho.read_text(encoding=CODIFICACAO),
+                          parse_constant=lambda _: None)
+    except (OSError, ValueError, RecursionError):
         return None
 
 

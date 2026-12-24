@@ -12,9 +12,10 @@ from typing import Any
 
 from . import catalogo, preparo
 from .arquivos import ler_json
-from .erros import DadosInvalidos
-from .resultados import ler_csv
+from .erros import ArquivoDanificado, DadosInvalidos
+from .resultados import COLUNAS_DOS_TERMOS, TERMOS
 from .rodadas import MANIFESTO_DA_CHD, PASTA_DO_TESTE, Rodada
+from .tabelas import ler_csv
 
 MAX_VALORES = 6
 MAX_FORMAS = 6
@@ -25,6 +26,7 @@ ARQUIVOS_DO_PREPARO = (
     "uce_texts.csv",
 )
 COMPARACAO = "chd/comparison.json"
+REFAZER = "Teste de novo."
 
 
 def listar_valores(opcoes: dict[str, Any]) -> list[int]:
@@ -119,7 +121,12 @@ def _descrever_valor(
         int(classe): n for classe, n in
         (preparo.ler_caminho(comparacao, "python.class_sizes") or {}).items()
         if int(classe) != 0}
-    termos = ler_csv(pasta / "chd" / "characteristic_terms.csv")
+    avisos = [str(a) for a in comparacao.get("warnings") or []]
+    try:
+        termos = ler_csv(pasta, TERMOS, COLUNAS_DOS_TERMOS, REFAZER)
+    except ArquivoDanificado as erro:
+        termos = []
+        avisos.insert(0, str(erro))
     return {
         "k": k, "rodada_em": data,
         "desatualizado": preparo.ler_data(pasta) != preparada_em,
@@ -136,5 +143,5 @@ def _descrever_valor(
              "formas": [t["forma"] for t in termos if t["sinal"] == "+"
                         and t["classe"] == str(classe)][:MAX_FORMAS]}
             for classe in sorted(tamanhos)],
-        "avisos": [str(a) for a in comparacao.get("warnings") or []],
+        "avisos": avisos,
     }

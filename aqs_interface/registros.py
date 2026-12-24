@@ -58,7 +58,7 @@ def listar(pasta: Path, vivas: Collection[str] = ()) -> list[dict[str, Any]]:
     registros = []
     for caminho in pasta.glob("*.json"):
         dados = ler_json(caminho)
-        if not isinstance(dados, dict) or "id" not in dados:
+        if not _conferir_forma(dados):
             continue
         if dados.get("situacao") in VIVAS and dados["id"] not in vivas:
             dados = _fechar_interrompida(dados)
@@ -115,6 +115,16 @@ def numerar(pasta: Path) -> int:
         Um a mais que o maior número gravado.
     """
     return 1 + max((r.get("ordem") or 0 for r in listar(pasta)), default=0)
+
+
+def _conferir_forma(dados: Any) -> bool:
+    """Se o arquivo tem o que a tela precisa. O resto pode ser de outra versão."""
+    if not isinstance(dados, dict) or not isinstance(dados.get("ordem", 0), int):
+        return False
+    passos = dados.get("passos", [])
+    return (all(isinstance(dados.get(c), str) for c in ("id", "comando", "situacao"))
+            and isinstance(passos, list)
+            and all(isinstance(p, dict) and "situacao" in p for p in passos))
 
 
 def _fechar_interrompida(registro: dict[str, Any]) -> dict[str, Any]:

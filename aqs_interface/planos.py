@@ -25,7 +25,7 @@ from .analises import (
     calcular_situacoes,
     conferir_corpus,
 )
-from .conferencia import MSG_DOCUMENTO_MUDOU, conferir_lugar
+from .conferencia import MSG_DOCUMENTO_MUDOU, conferir_danos, conferir_lugar
 from .corpus import listar_documentos
 from .estudos import RAIZ, Estudo
 from .registros import PASSO_PENDENTE
@@ -240,7 +240,7 @@ def _impedir_preparacao(
         fora = set(atuais) - aceitas
         if fora:
             return MSG_NAO_ACEITA.format(opcoes=_escrever_rotulos(fora))
-    if ler_motivo_congelada(rodada) is None:
+    if ler_motivo_congelada(rodada) is None or conferir_danos(rodada.saida):
         return None
     return _impedir_outra_preparacao(rodada, plano, atuais)
 
@@ -281,6 +281,8 @@ def _impedir_analise(
     if not vai_preparar:
         if not rodada.preparada:
             return MSG_SEM_PREPARO
+        if danos := conferir_danos(rodada.saida):
+            return danos
         fora = conferir_lugar(rodada)
         if fora and _conferir_releitura(plano, catalogo.QUE_RELEEM_AS_LISTAS):
             return fora
