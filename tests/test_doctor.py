@@ -1144,3 +1144,75 @@ def test_check_study_config_looks_for_cycles_only_in_the_synonyms_option(
     # Assert
     assert [c.level for c in as_stopwords] == [Level.OK]
     assert [c.level for c in as_synonyms] == [Level.OK, Level.WARN]
+
+
+# --------------------------------------- mapa, evidência e o que fazer (F5-12)
+
+
+@pytest.mark.parametrize(("pacote", "etapas"), [
+    ("networkx", ("similitude", "extras_wordcloud", "extras_ngrams",
+                  "extras_ngrams3", "extras_heatmap", "extras_yake")),
+    ("scipy", ALL_STEPS),
+])
+def test_check_requirements_names_every_step_that_stops(
+    pacote: str, etapas: tuple[str, ...],
+) -> None:
+    checks = doctor.check_requirements([(pacote, "1.0")], {pacote: None})
+    assert checks[0].steps == etapas
+
+
+@pytest.mark.parametrize(("pacote", "contagem", "prepara_sem"), [
+    ("pandas", {".txt": 3}, True),
+    ("pandas", {".txt": 3, ".csv": 1}, False),
+    ("pandas", {".zip": 1}, False),
+    ("pandas", None, False),
+    ("python-docx", {".txt": 3, ".xlsx": 1}, True),
+    ("python-docx", {".docx": 1}, False),
+])
+def test_check_requirements_preparation_depends_on_the_corpus_format(
+    pacote: str, contagem: dict[str, int] | None, prepara_sem: bool,
+) -> None:
+    """Num corpus só de .txt, a preparação roda sem o pandas e o python-docx."""
+    checks = doctor.check_requirements([(pacote, "1.0")], {pacote: None}, contagem)
+    assert checks[0].level is Level.FAIL
+    assert ("preparacao" not in checks[0].steps) is prepara_sem
+
+
+def test_doctor_cites_no_line_number_of_code() -> None:
+    """A linha citada vence na edição seguinte. O nome da função, não."""
+    fonte = Path(doctor.__file__).read_text(encoding="utf-8")
+    assert re.findall(r"\w+\.(?:py|R):\d+", fonte) == []
+
+
+@pytest.mark.parametrize(("checks", "o_que_fazer"), [
+    (doctor.check_python((3, 9, 0), "python3", True), "Instale o Python 3.12"),
+    (doctor.check_requirements([("yake", "0.4")], {"yake": None}),
+     "./.venv/bin/pip install -r requirements.txt"),
+    (doctor.check_readers({".xls": 1}, {}), "./.venv/bin/pip install xlrd"),
+    (doctor.check_r(RFacts(None, None, None)), "Instale o R 4.4"),
+    (doctor.check_r(RFacts(RSCRIPT, R_OK_VERSION, {})),
+     "install.packages(\"syuzhet\")"),
+    (doctor.check_config({"a.txt": b"\xff"}), "Salve em UTF-8"),
+    (doctor.check_config({"a.txt": b"{\\rtf1"}), "texto puro"),
+    (doctor.check_study_config({"stopwords": Path("nao_existe.txt")}),
+     "Confira o caminho"),
+    (doctor.check_corpus(CorpusFacts(Path("x"), False, False)), "Confira o caminho"),
+    (doctor.check_corpus(CorpusFacts(Path("x"), True, False)), "Informe a pasta"),
+    (doctor.check_corpus(CorpusFacts(Path("x"), True, True)), ".docx"),
+    (doctor.check_output(OutputFacts(Path("x"), True, False, 0, False, None)),
+     "Escolha outra pasta"),
+    (doctor.check_output(OutputFacts(Path("x"), False, False, 0, True, False)),
+     "Escolha uma pasta fora do repositório"),
+])
+def test_every_failure_says_what_to_do(
+    checks: list[Check], o_que_fazer: str,
+) -> None:
+    falhas = [c.message for c in checks if c.level is Level.FAIL]
+    assert falhas
+    assert all(o_que_fazer in mensagem for mensagem in falhas)
+
+
+def test_every_missing_dictionary_failure_points_to_the_setup_guide() -> None:
+    falhas = [d for d in doctor.DICT_RESOURCES if d.level_if_missing is Level.FAIL]
+    assert falhas
+    assert all("SETUP_DICIONARIOS.md" in d.consequence for d in falhas)

@@ -141,15 +141,23 @@ _R_REQUIRED_STEPS: tuple[str, ...] = ("emocoes",)
 #: requirements e ainda fora deste mapa conta como necessário a todas.
 PYTHON_PACKAGE_STEPS: dict[str, tuple[str, ...]] = {
     "numpy": ALL_STEPS,
-    "scipy": tuple(s for s in ALL_STEPS if s != "relatorio"),
+    "scipy": ALL_STEPS,
     "pandas": ALL_STEPS,
     "scikit-learn": ("chd", "lda"),
     "matplotlib": _PLOT_STEPS,
-    "networkx": ("similitude",),
+    "networkx": ("similitude", *_EXTRAS_STEPS),
     "python-docx": ("preparacao",),
     "yake": ("extras_yake",),
     "wordcloud": ("extras_wordcloud",),
 }
+#: Formatos do corpus em que a preparação precisa do pacote. Sem nenhum deles na
+#: pasta, ela roda sem o pacote. O .zip conta porque o conteúdo não é aberto.
+PREPARATION_FORMATS: dict[str, tuple[str, ...]] = {
+    "pandas": (*SPREADSHEET_SUFFIXES, *ARCHIVE_SUFFIXES),
+    "python-docx": (".docx", *ARCHIVE_SUFFIXES),
+}
+#: Comando que instala os pacotes do pipeline (README, "Instalação").
+PIP_INSTALL = "./.venv/bin/pip install"
 IGRAPH_DISTS: tuple[str, ...] = ("igraph", "python-igraph")
 #: Versão do python-igraph fixada (comentada) no requirements.txt. Com outra
 #: versão, as comunidades de Louvain podem mudar mesmo com a semente fixa.
@@ -224,7 +232,8 @@ R_PACKAGES: tuple[Dependency, ...] = (
     Dependency("ldatuning", Level.WARN, ("lda",), _NO_R_REFERENCE),
     Dependency(
         "syuzhet", Level.FAIL, ("emocoes",),
-        "A etapa de emoções termina com código 3 (run_emotions.py:66).",
+        "A etapa de emoções termina com código 3. Instale no R com "
+        'install.packages("syuzhet").',
     ),
 )
 
@@ -237,7 +246,7 @@ DICT_RESOURCES: tuple[Dependency, ...] = (
     Dependency(
         "key.cfg", Level.FAIL, ALL_STEPS,
         "A preparação para com LexiqueError e o run_all.py aborta. O key.cfg "
-        "separa as formas ativas das suplementares.",
+        "separa as formas ativas das suplementares. Ver SETUP_DICIONARIOS.md.",
     ),
     Dependency(
         f"expression_{LANG}.txt", Level.WARN, ("preparacao",),
@@ -247,8 +256,8 @@ DICT_RESOURCES: tuple[Dependency, ...] = (
 
 _CHD_ONLY_PYTHON = "A CHD roda só em Python, sem a referência canônica."
 
-# Rfunct.R fica de fora: o driver o carrega só se existir (chd_reference.R:30),
-# e o CHD.R e o anacor.R não chamam nenhuma das quatro funções que ele define.
+# Rfunct.R fica de fora: o driver r/chd_reference.R o carrega só se existir, e o
+# CHD.R e o anacor.R não chamam nenhuma das quatro funções que ele define.
 RSCRIPT_RESOURCES: tuple[Dependency, ...] = (
     Dependency("CHD.R", Level.WARN, ("chd",), _CHD_ONLY_PYTHON),
     Dependency("anacor.R", Level.WARN, ("chd",), _CHD_ONLY_PYTHON),
@@ -479,7 +488,9 @@ def check_python(
     if version[:2] < MIN_PYTHON:
         version_check = Check(
             GROUP_PYTHON, Level.FAIL,
-            f"Python {shown} abaixo do piso {_format_version(MIN_PYTHON)} do README.",
+            f"Python {shown} abaixo do piso {_format_version(MIN_PYTHON)} do README. "
+            f"Instale o Python {_format_version(MIN_PYTHON)} e refaça o ambiente "
+            "virtual (README, Instalação).",
             evidence, ALL_STEPS,
         )
     else:
@@ -501,12 +512,15 @@ def check_python(
 def check_requirements(
     requirements: Iterable[tuple[str, str | None]],
     installed: Mapping[str, str | None],
+    suffix_counts: Mapping[str, int] | None = None,
 ) -> list[Check]:
     """Confere os pacotes obrigatórios do requirements.txt.
 
     Args:
         requirements: pares (nome, versão mínima) de ``parse_requirements``.
         installed: versão instalada de cada pacote, None quando ausente.
+        suffix_counts: arquivos por sufixo no corpus, ou None sem --corpus. Diz
+            se a preparação precisa do pandas e do python-docx.
 
     Returns:
         Uma verificação por pacote: FALHA se ausente, AVISO se abaixo da
@@ -515,14 +529,15 @@ def check_requirements(
     """
     checks: list[Check] = []
     for name, minimum in requirements:
-        steps = PYTHON_PACKAGE_STEPS.get(name, ALL_STEPS)
+        steps = _package_steps(name, suffix_counts)
         version = installed.get(name)
         tested = TESTED_VERSIONS.get(name)
         wanted = f"requirements.txt pede >={minimum}" if minimum else "requirements.txt"
         if version is None:
             checks.append(Check(
                 GROUP_PACKAGES, Level.FAIL,
-                f"{name} não instalado. É obrigatório no requirements.txt.",
+                f"{name} não instalado. É obrigatório no requirements.txt. "
+                f"Instale com: {PIP_INSTALL} -r requirements.txt",
                 wanted, steps,
             ))
         elif minimum and version_tuple(version) < version_tuple(minimum):
@@ -544,6 +559,19 @@ def check_requirements(
     return checks
 
 
+def _package_steps(
+    name: str, suffix_counts: Mapping[str, int] | None,
+) -> tuple[str, ...]:
+    """Etapas que param sem o pacote, dado o formato dos arquivos do corpus."""
+    steps = PYTHON_PACKAGE_STEPS.get(name, ALL_STEPS)
+    formats = PREPARATION_FORMATS.get(name)
+    if formats is None or suffix_counts is None:
+        return steps
+    if any(suffix_counts.get(suffix, 0) for suffix in formats):
+        return steps
+    return tuple(step for step in steps if step != "preparacao")
+
+
 def check_extras(installed: Mapping[str, str | None]) -> list[Check]:
     """Confere o python-igraph, opcional no requirements.txt.
 
@@ -561,7 +589,7 @@ def check_extras(installed: Mapping[str, str | None]) -> list[Check]:
             GROUP_PACKAGES, Level.WARN,
             "python-igraph não instalado. A similitude roda sem as comunidades "
             "de Louvain e as marca como ausentes.",
-            "similitude.py:169-172", ("similitude",),
+            "similitude.py, detect_communities", ("similitude",),
         ))
     elif igraph != IGRAPH_TESTED_VERSION:
         checks.append(Check(
@@ -611,7 +639,8 @@ def check_readers(
         if version is None:
             checks.append(Check(
                 GROUP_PACKAGES, Level.FAIL,
-                f"{count} arquivo(s) {suffix} no corpus e {package} não instalado.",
+                f"{count} arquivo(s) {suffix} no corpus e {package} não "
+                f"instalado. Instale com: {PIP_INSTALL} {package}",
                 "readers.py", ("preparacao",),
             ))
         else:
@@ -645,7 +674,9 @@ def check_r(facts: RFacts) -> list[Check]:
         return [
             Check(
                 GROUP_R, Level.FAIL,
-                "Rscript não encontrado. A etapa de emoções depende do R.",
+                "Rscript não encontrado. A etapa de emoções depende do R. "
+                f"Instale o R {_format_version(MIN_R)} ou mais novo (README, "
+                "Instalação).",
                 evidence, _R_REQUIRED_STEPS,
             ),
             Check(
@@ -720,9 +751,9 @@ def check_resources(
     """
     checks = _check_dependency_files(dictionaries, dictionary_hashes, DICT_RESOURCES)
     checks += _check_dependency_files(rscripts, rscript_hashes, RSCRIPT_RESOURCES)
-    # A CHD não pede pacote R. O CHD.R e o anacor.R não chamam library(), e com
-    # svd.method = "svdR" (chd_reference.R:45) a SVD é a do R base (anacor.R:87).
-    # O irlba só entra com svd.method = "irlba" (anacor.R:91).
+    # A CHD não pede pacote R. O CHD.R e o anacor.R não chamam library(), e com o
+    # svd.method = "svdR" do r/chd_reference.R a SVD do anacor.R é a do R base. O
+    # irlba só entra com svd.method = "irlba".
     return checks
 
 
@@ -771,7 +802,8 @@ def check_study_config(files: Mapping[str, Path]) -> list[Check]:
         if not path.is_file():
             checks.append(Check(
                 GROUP_STUDY_CONFIG, Level.FAIL,
-                f"{path.name} não encontrado. A preparação para com erro.",
+                f"{path.name} não encontrado. A preparação para com erro. "
+                f"Confira o caminho dado em --{option}.",
                 evidence, ("preparacao",),
             ))
             continue
@@ -790,7 +822,8 @@ def _check_config_file(
         return [Check(
             group, Level.FAIL,
             f"{name} está em RTF, o formato do TextEdit. As linhas chegam ao "
-            "pipeline com os códigos do RTF e deixam de bater com as formas.",
+            "pipeline com os códigos do RTF e deixam de bater com as formas. "
+            "Salve de novo como texto puro, em UTF-8, pelo VS Code.",
             evidence, ("preparacao",),
         )]
     try:
@@ -799,7 +832,8 @@ def _check_config_file(
         return [Check(
             group, Level.FAIL,
             f"{name} não está em UTF-8 (byte inválido na posição "
-            f"{exc.start}). O preprocess.py lê em UTF-8 e para com erro.",
+            f"{exc.start}). O preprocess.py lê em UTF-8 e para com erro. "
+            "Salve em UTF-8 pelo VS Code.",
             evidence, ("preparacao",),
         )]
     checks = [Check(group, Level.OK, f"{name} em UTF-8", evidence)]
@@ -917,12 +951,15 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
     evidence = str(facts.path)
     if not facts.exists:
         return [Check(
-            GROUP_CORPUS, Level.FAIL, "A pasta do corpus não existe.",
+            GROUP_CORPUS, Level.FAIL,
+            "A pasta do corpus não existe. Confira o caminho dado em --corpus.",
             evidence, ALL_STEPS,
         )]
     if not facts.is_dir:
         return [Check(
-            GROUP_CORPUS, Level.FAIL, "O caminho do corpus não é uma pasta.",
+            GROUP_CORPUS, Level.FAIL,
+            "O caminho do corpus não é uma pasta. Informe a pasta em que os "
+            "arquivos estão.",
             evidence, ALL_STEPS,
         )]
     checks: list[Check] = []
@@ -931,7 +968,7 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
         checks.append(Check(
             GROUP_CORPUS, Level.FAIL,
             "Nenhum arquivo em formato aceito. O import_directory para com "
-            "CorpusImportError.",
+            f"CorpusImportError. Formatos aceitos: {', '.join(ACCEPTED_SUFFIXES)}.",
             evidence, ALL_STEPS,
         ))
     else:
@@ -963,7 +1000,7 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
             GROUP_CORPUS, Level.WARN,
             f"{facts.subdirs} subpasta(s) não serão lidas. O import_directory lê "
             "só o primeiro nível.",
-            f"{evidence}, corpus.py:124", ("preparacao",),
+            f"{evidence} (corpus.py, import_directory)", ("preparacao",),
         ))
     return checks
 
@@ -985,7 +1022,8 @@ def check_output(facts: OutputFacts | None) -> list[Check]:
     checks: list[Check] = []
     if facts.exists and not facts.is_dir:
         checks.append(Check(
-            GROUP_OUTPUT, Level.FAIL, "A saída existe e não é uma pasta.",
+            GROUP_OUTPUT, Level.FAIL,
+            "A saída existe e não é uma pasta. Escolha outra pasta em --out.",
             evidence, ALL_STEPS,
         ))
     elif facts.exists and facts.n_entries:
@@ -1019,7 +1057,8 @@ def check_output(facts: OutputFacts | None) -> list[Check]:
             "extras/resumo_classes.csv, extras/mapa_topicos_frases.csv e "
             "extras/wordtree_*) ou dado derivado dele (embeddings/vetores.npy, "
             "dos tópicos por embeddings, e explorador/explorador.html, com as "
-            "formas do corpus) e o git passaria a vê-los.",
+            "formas do corpus) e o git passaria a vê-los. Escolha uma pasta "
+            "fora do repositório.",
             facts.git_detail,
         ))
     else:
@@ -1183,7 +1222,7 @@ def run_checks(
     suffix_counts = (
         corpus_facts.suffix_counts if corpus_facts and corpus_facts.is_dir else None
     )
-    checks += check_requirements(requirements, installed)
+    checks += check_requirements(requirements, installed, suffix_counts)
     checks += check_extras(installed)
     checks += check_readers(suffix_counts, installed)
 
