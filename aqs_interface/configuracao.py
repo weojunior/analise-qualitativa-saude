@@ -90,6 +90,15 @@ class Configuracao:
             lista = [caminho, *(r for r in self.recentes if r != caminho)]
             self._mudar({CHAVE_RECENTES: lista[:MAX_RECENTES]})
 
+    def tirar_recente(self, caminho: str) -> None:
+        """Tira um estudo da lista de recentes. A pasta não muda.
+
+        Args:
+            caminho: caminho como está na lista.
+        """
+        with self._trava:
+            self._mudar({CHAVE_RECENTES: [r for r in self.recentes if r != caminho]})
+
     def guardar_python(self, executavel: str, programa: Path) -> bool:
         """Guarda o Python em uso, para o duplo clique achar os pacotes.
 

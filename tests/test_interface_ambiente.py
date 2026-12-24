@@ -87,7 +87,7 @@ def test_procurar_pastas_finds_and_limits(
     tmp_path: Path, pastas: tuple[Path, Path],
 ) -> None:
     """Acha as duas pastas, ignora as ocultas e para no sexto nível."""
-    for relativo in (".oculta", "1/2/3/4/5/6/7"):
+    for relativo in (".oculta", "tests/fixtures", "1/2/3/4/5/6/7"):
         funda = tmp_path / "base" / relativo
         funda.mkdir(parents=True)
         (funda / "CHD.R").write_text("x", encoding="utf-8")

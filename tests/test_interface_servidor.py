@@ -254,6 +254,9 @@ def test_example_opens_and_is_recent(cliente: Cliente) -> None:
     assert len(resposta["estudo"]["rodadas"]) == 1
     recente = cliente.api("GET", "estado")[1]["recentes"][0]
     assert recente["exemplo"] and recente["id"] == resposta["estudo"]["id"]
+    rodada = resposta["estudo"]["rodadas"][0]
+    assert recente["ultima_rodada"] == {
+        "nome": rodada["nome"], "em": rodada["criada_em"]}
     corpus = cliente.api("GET", f"estudos/{recente['id']}/corpus")[1]
     assert corpus["documentos"]
 
@@ -373,7 +376,12 @@ def test_study_deleted_while_open(cliente: Cliente, estudo: dict[str, Any]) -> N
     pasta.rename(pasta.with_name("Mudou"))
     for rota in (f"estudos/{estudo['id']}", _rota(estudo)):
         assert cliente.api("GET", rota)[0] == 404
-    assert not cliente.api("GET", "estado")[1]["recentes"][0]["existe"]
+    recente = cliente.api("GET", "estado")[1]["recentes"][0]
+    assert not recente["existe"] and recente["ultima_rodada"] is None
+    status, estado = cliente.api("POST", "recentes/tirar", {"id": recente["id"]})
+    assert (status, estado["recentes"]) == (200, [])
+    assert pasta.with_name("Mudou").is_dir()
+    assert cliente.api("POST", "recentes/tirar", {"id": recente["id"]})[0] == 404
 
 
 def test_study_reopens_after_restart(
