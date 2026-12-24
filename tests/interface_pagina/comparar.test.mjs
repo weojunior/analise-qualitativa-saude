@@ -33,6 +33,17 @@ test("análise que não rodou aparece como não rodada, e não como padrão", ()
   assert.equal(escreverOpcao(null), "padrão");
 });
 
+test("lista que se perdeu diz por que não dá para comparar", async () => {
+  globalThis.history = { replaceState() {} };
+  const igual = { iguais: true, so_em_cada: [[], []] };
+  const tela = await abrir([R1, R2], () => ({ dados: {
+    numeros: [], formas: { em_comum: 0, so_em_cada: [[], []] }, opcoes: [],
+    listas: { stopwords: { comparavel: false, iguais: false, motivo: "A lista de Calibração se perdeu.", so_em_cada: [[], []] }, sinonimos: igual, expressoes: igual },
+  } }));
+  assert.match(tela.textContent, /Palavras tiradasA lista de Calibração se perdeu\./);
+  assert.doesNotMatch(tela.textContent, /Só em Calibração/);
+});
+
 test("as listas têm o mesmo nome das outras telas", async () => {
   const lista = { iguais: false, so_em_cada: [["dor"], []] };
   globalThis.history = { replaceState() {} };

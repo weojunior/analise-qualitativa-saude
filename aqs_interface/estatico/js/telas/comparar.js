@@ -4,6 +4,7 @@ import { criarRodada, estado, nomeDaRodada, sugerirNome } from "../estado.js";
 import { numero, plural, valorDoNumero } from "../formato.js";
 import { botao } from "../partes/acao.js";
 import { preencher } from "../partes/esqueleto.js";
+import { recado } from "../partes/recado.js";
 import { recolhido } from "../partes/recolhido.js";
 import { secao, topoDaTela } from "../partes/topo.js";
 import { endereco, guardarNaBusca, ir } from "../rotas.js";
@@ -65,7 +66,8 @@ function novaRodada() {
   } });
   campo.addEventListener("keydown", (evento) => { if (evento.key === "Enter") criar.click(); });
   return h("div", { class: "campo rodada-nova" }, h("label", { for: id }, "Nome da rodada nova"),
-    h("div", { class: "campo-com-botao" }, campo, criar), h("p", { class: "ajuda", id: `${id}-ajuda` }, `Copia as listas e as opções de ${nomeDaRodada(rodada)}.`));
+    h("div", { class: "campo-com-botao" }, campo, criar), h("p", { class: "ajuda", id: `${id}-ajuda` }, `Copia as listas e as opções de ${nomeDaRodada(rodada)}.`),
+    rodada.aviso_ao_derivar && recado("aviso", rodada.aviso_ao_derivar));
 }
 
 function seletor(rotulo, rodadas, escolhida) {
@@ -81,7 +83,7 @@ function mostrarComparacao({ numeros, opcoes, listas, formas }, nomes) {
     secao("O que mudou nas listas e nas opções",
       !mudadas.length && !opcoes.length && h("p", null, "Nada. As duas rodadas usam as mesmas listas e as mesmas opções."),
       opcoes.length > 0 && tabelaDeDuas("Opções diferentes", nomes, opcoes.map((o) => ({ nome: `${o.rotulo}, em ${o.titulo}`, valores: o.valores.map(escreverOpcao) }))),
-      mudadas.map(([lista, nome]) => doisLados(nome, nomes, listas[lista].so_em_cada, "item", "itens"))),
+      mudadas.map(([lista, nome]) => (listas[lista].comparavel === false ? h("div", null, h("h3", null, nome), h("p", null, listas[lista].motivo)) : doisLados(nome, nomes, listas[lista].so_em_cada, "item", "itens")))),
     secao("O que mudou nos números",
       comValor.length
         ? tabelaDeDuas("Números das duas rodadas", nomes, comValor.map((n) => ({ nome: ROTULOS[n.chave] ?? n.rotulo, valores: n.valores.map((valor) => escreverNumero(valor, n.formato)), diferenca: escreverDiferenca(n) })), true)
