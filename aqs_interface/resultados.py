@@ -10,6 +10,13 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
+from labiialex_pipeline.arquivos_de_variavel import (
+    achar_variavel,
+    ler_colunas,
+    ler_nomes_da_afc,
+    ler_variaveis,
+    nomear_nas_emocoes,
+)
 from labiialex_pipeline.errors import PipelineError
 from labiialex_pipeline.readers import decode_text
 from labiialex_pipeline.rotulos import SEPARADOR_TERMOS
@@ -54,8 +61,11 @@ ARQUIVO_DA_VARIANTE = {"ngrams_n2": "bigramas", "ngrams_n3": "trigramas"}
 VARIAVEL_DO_IMPORTADOR = "source"
 ROTULO_DO_DOCUMENTO = "documento"
 VARIAVEIS_DOS_TRECHOS = "uce_meta.csv"
+#: Contagem que a tela diz por extenso. A rede sem ligação não tem comunidade.
+VALOR_ESCRITO = {("n_communities", 0): "sem comunidades"}
 #: Análises que gravam um arquivo por variável, com o nome dela.
-POR_VARIAVEL = frozenset({"afc_spec", "emotions"})
+AFC = "afc_spec"
+POR_VARIAVEL = frozenset({AFC, "emotions"})
 
 REFAZER = "Rode de novo."
 REFAZER_A_TABELA = "Rode de novo a análise que o grava."
@@ -96,6 +106,8 @@ def montar(
         "parametros": ultimo.get("parametros") or {},
         "avisos": _reunir_avisos(rodada, situacao, ultimo),
         "numeros": _ler_numeros(rodada.saida, comando),
+        "turnos_retirados": preparo.ler_turnos(rodada.saida)
+        if analise == catalogo.PREPARACAO else None,
         **_listar_arquivos(rodada.saida, comando,
                            situacao.situacao == DESATUALIZADA),
         "como_ler": comando["como_ler"],
@@ -224,10 +236,15 @@ def _ler_numeros(saida: Path, comando: catalogo.Comando) -> list[dict[str, Any]]
     for numero in comando["numeros"]:
         valor = preparo.ler_caminho(
             ler_json(saida / numero["arquivo"]), numero["caminho"])
-        if valor is not None:
-            numeros.append({"chave": numero["chave"], "rotulo": numero["rotulo"],
-                            "valor": valor, "formato": numero["formato"],
-                            "ajuda": numero["ajuda"]})
+        if valor is None:
+            continue
+        # sem o formato, a tela mostra o texto como está
+        escrito = VALOR_ESCRITO.get((numero["chave"], valor)) if isinstance(
+            valor, int) else None
+        numeros.append({"chave": numero["chave"], "rotulo": numero["rotulo"],
+                        "valor": escrito or valor,
+                        "formato": None if escrito else numero["formato"],
+                        "ajuda": numero["ajuda"]})
     return numeros
 
 
@@ -264,7 +281,12 @@ def _ler_variavel(
     if comando["id"] not in POR_VARIAVEL or "*" not in declarada["arquivo"]:
         return None
     antes, depois = declarada["arquivo"].split("*")
-    variavel = nome[len(antes):len(nome) - len(depois)]
+    no_nome = nome[len(antes):len(nome) - len(depois)]
+    # barra, dois-pontos e nomes que colidem trocam o nome no arquivo
+    colunas = ler_colunas(saida) or []
+    trocados = (ler_nomes_da_afc(saida) if comando["id"] == AFC
+                else nomear_nas_emocoes(ler_variaveis(saida) or []))
+    variavel = achar_variavel(no_nome, colunas, trocados) or no_nome
     if variavel != VARIAVEL_DO_IMPORTADOR:
         return variavel
     try:

@@ -278,9 +278,17 @@
      "arquivo": "auditoria_preparo.json",
      "tipo": "outro",
      "titulo": "Auditoria da preparação",
-     "descricao": "Conta as palavras que ficaram fora da matriz por motivo, os sinônimos e as expressões aplicados. Zero sinônimo aplicado indica arquivo com problema. Não conta o que o filtro de falantes e a limpeza tiraram antes.",
+     "descricao": "Conta as palavras que ficaram fora da matriz por motivo, os sinônimos e as expressões aplicados. Zero sinônimo aplicado indica arquivo com problema. O bloco limpeza conta o que o filtro de falantes e a limpeza tiraram antes.",
      "principal": true,
      "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "turnos_retirados.csv",
+     "tipo": "tabela",
+     "titulo": "Falas retiradas pelo filtro",
+     "descricao": "Traz o texto de cada fala que o filtro de falantes tirou. Leia para conferir se saiu só quem devia sair. O arquivo não existe quando nenhuma fala saiu.",
+     "principal": true,
+     "tem_texto_do_corpus": true
     },
     {
      "arquivo": "uce_texts.csv",
@@ -387,13 +395,21 @@
      "caminho": "mediana_formas_retidas_por_uce",
      "formato": "decimal",
      "ajuda": "Poucas formas por trecho deixam as classes instáveis."
+    },
+    {
+     "chave": "turnos_retirados",
+     "rotulo": "Falas retiradas",
+     "arquivo": "auditoria_preparo.json",
+     "caminho": "limpeza.turnos_retirados",
+     "formato": "inteiro",
+     "ajuda": "Falas dos falantes a retirar, como o moderador. O texto delas está na tabela de falas retiradas."
     }
    ],
    "como_ler": [
     "Mostra quantos trechos têm cada número de palavras. Muitos trechos curtos pedem um tamanho maior. A figura não diz nada sobre o conteúdo das falas.",
     "Olhe o número de trechos, a proporção de formas ativas, o percentual de trechos retidos e a mediana de formas por trecho. O AQS não fixa limiar para a mediana, então compare preparações.",
     "Lista cada forma com a frequência e o número de trechos em que aparece. Leia as mais frequentes para decidir o que é ruído. Frequência alta não indica importância do tema.",
-    "Conta as palavras que ficaram fora da matriz por motivo, os sinônimos e as expressões aplicados. Zero sinônimo aplicado indica arquivo com problema. Não conta o que o filtro de falantes e a limpeza tiraram antes."
+    "Conta as palavras que ficaram fora da matriz por motivo, os sinônimos e as expressões aplicados. Zero sinônimo aplicado indica arquivo com problema. O bloco limpeza conta o que o filtro de falantes e a limpeza tiraram antes."
    ],
    "cuidados": [
     "O texto precisa chegar anonimizado. Trocar o nome dos arquivos por códigos não muda o texto.",

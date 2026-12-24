@@ -174,6 +174,41 @@ def test_corpus_without_variables_is_split_by_document(
         "afc_plane.png": None}
 
 
+def test_file_of_renamed_variable_says_the_variable(rodada: Rodada) -> None:
+    """Barra e dois-pontos saem do nome do arquivo, e a tela diz a variável."""
+    gravar(rodada.saida / "uce_meta.csv", "uce_id;uci_id;dor/alta;a:b\n")
+    gravar(rodada.saida / "afc_spec" / "afc_spec_comparison.json",
+           {"nomes_de_arquivo": {"dor/alta": "dor_alta_2"}})
+    gravar(rodada.saida / "afc_spec" / "specificities_dor_alta_2.csv", "x\n")
+    gravar(rodada.saida / "emotions" / "emotions_by_a_b.csv", "x\n")
+    assert [resultados.montar(rodada, a)["tabelas"][0]["variavel"]
+            for a in ("afc_spec", "emotions")] == ["dor/alta", "a:b"]
+
+
+def test_network_without_links_has_no_communities(rodada: Rodada) -> None:
+    """Zero vira frase, e a tela não diz "0 grupos"."""
+    gravar(rodada.saida / "simi" / "simi_comparison.json",
+           {"n_forms": 0, "n_communities": 0})
+    numeros = {n["chave"]: n for n in resultados.montar(rodada, "simi")["numeros"]}
+    assert (numeros["n_communities"]["valor"], numeros["n_communities"]["formato"]
+            ) == ("sem comunidades", None)
+    assert numeros["n_forms"]["valor"] == 0
+
+
+def test_preparation_says_how_much_the_speaker_filter_took(rodada: Rodada) -> None:
+    """A tela do preparo tem a conta das falas retiradas e a tabela delas."""
+    assert resultados.montar(rodada, "prepare")["turnos_retirados"] is None
+    gravar(rodada.saida / "auditoria_preparo.json", {"limpeza": {
+        "turnos_retirados": 3, "palavras_retiradas": 25, "palavras_do_texto": 200}})
+    gravar(rodada.saida / "turnos_retirados.csv", "documento;rotulo;texto\n")
+    ficha = resultados.montar(rodada, "prepare")
+    assert ficha["turnos_retirados"] == {
+        "turnos": 3, "percentual_das_palavras": 12.5,
+        "arquivo": "turnos_retirados.csv"}
+    assert "turnos_retirados.csv" in [t["arquivo"] for t in ficha["tabelas"]]
+    assert ficha["numeros"][-1]["valor"] == 3
+
+
 def test_montar_flags_files_older_than_the_preparation(rodada: Rodada) -> None:
     """Arquivo que sobrou de antes da preparação sai marcado."""
     figura = rodada.saida / "chd" / "dendrogram.png"

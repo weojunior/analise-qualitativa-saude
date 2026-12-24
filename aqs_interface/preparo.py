@@ -19,7 +19,10 @@ from .tabelas import conferir_valores, ler_csv
 PREPARADO = "prepared.json"
 MANIFESTO_DO_PREPARO = "manifesto_prepare.json"
 FORMAS = "forms.csv"
+AUDITORIA = "auditoria_preparo.json"
+TURNOS = "turnos_retirados.csv"
 MAX_FORMAS_GUARDADAS = 50
+CASAS_DO_PERCENTUAL = 1
 #: Nome da coluna do ``forms.csv`` de cada campo da resposta.
 COLUNA_LEMA = "lema"
 COLUNA_CLASSE = "classe_gramatical"
@@ -180,6 +183,29 @@ def resumir_numeros(saida: Path) -> dict[str, Any] | None:
     return numeros
 
 
+def ler_turnos(saida: Path) -> dict[str, Any] | None:
+    """Diz quanto do texto saiu com o filtro de falantes.
+
+    Args:
+        saida: pasta de saída.
+
+    Returns:
+        ``turnos``, ``percentual_das_palavras`` e ``arquivo`` (a tabela com o
+        texto retirado, ou None se nada saiu), ou None em preparação de versão
+        que não contava.
+    """
+    limpeza = ler_caminho(ler_json(saida / AUDITORIA), "limpeza")
+    turnos, retiradas, total = (
+        ler_caminho(limpeza, chave) for chave in
+        ("turnos_retirados", "palavras_retiradas", "palavras_do_texto"))
+    if not all(isinstance(n, int) for n in (turnos, retiradas, total)):
+        return None
+    return {"turnos": turnos,
+            "percentual_das_palavras": round(
+                100 * retiradas / total, CASAS_DO_PERCENTUAL) if total else 0.0,
+            "arquivo": TURNOS if (saida / TURNOS).is_file() else None}
+
+
 def ler_formas(saida: Path) -> list[dict[str, Any]]:
     """Lê a tabela de formas ativas, da mais para a menos frequente.
 
@@ -216,8 +242,8 @@ def resumir(saida: Path) -> dict[str, Any] | None:
         saida: pasta de saída.
 
     Returns:
-        ``em``, ``numeros``, ``formas``, ``opcoes`` (as usadas, sem as que têm
-        o valor padrão) e ``danificado`` (a frase, quando a tabela de formas não
+        ``em``, ``numeros``, ``formas``, ``turnos_retirados`` (de
+        ``ler_turnos``), ``opcoes`` (as usadas, sem as que têm o valor padrão) e ``danificado`` (a frase, quando a tabela de formas não
         pode ser lida), ou None sem preparação.
     """
     if not (saida / PREPARADO).is_file() or not (saida / FORMAS).is_file():
@@ -229,7 +255,8 @@ def resumir(saida: Path) -> dict[str, Any] | None:
     except ArquivoDanificado as erro:
         danificado = str(erro)
     return {"em": ler_data(saida), "numeros": resumir_numeros(saida),
-            "formas": formas, "opcoes": ler_opcoes(saida), "danificado": danificado}
+            "formas": formas, "turnos_retirados": ler_turnos(saida),
+            "opcoes": ler_opcoes(saida), "danificado": danificado}
 
 
 def ler_resumo(caminho: Path) -> dict[str, Any] | None:
