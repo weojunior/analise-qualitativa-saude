@@ -1,4 +1,4 @@
-# Requisitos: RNF-02, RNF-06, RNF-08, RN-04, RN-05, RN-12, RN-20, RN-26
+# Requisitos: RNF-02, RNF-06, RNF-08, RN-04, RN-05, RN-09, RN-12, RN-20, RN-26
 """Testes do report.py: rodada atual, cortes por grupo, escape e entradas."""
 
 from __future__ import annotations

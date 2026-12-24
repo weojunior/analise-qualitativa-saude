@@ -1,4 +1,4 @@
-# Requisitos: RNF-05, RNF-06, RNF-07, RNF-08, RN-44, RN-45
+# Requisitos: RNF-05, RNF-06, RNF-07, RNF-08, RN-15, RN-44, RN-45
 """Testes do orquestrador (run_all.py): código de saída e checagem do ambiente."""
 
 from __future__ import annotations
@@ -1224,7 +1224,7 @@ def test_run_step_interrupted_ends_the_process_of_the_step(
     ("kwic_Sonda Nasal", "kwic_sonda_nasal"),
 ])
 def test_nome_do_log_follows_the_csv_of_the_query(passo: str, log: str) -> None:
-    """RNF-07 A barra do termo não vira pasta no caminho do log."""
+    """RN-15 A barra do termo não vira pasta no caminho do log."""
     assert run_all.nome_do_log(passo) == log
 
 
