@@ -1328,3 +1328,87 @@ def test_main_without_a_prepared_folder_stops_before_writing(
     assert err.startswith("ERRO: ")
     assert "prepared.json" in err
     assert not prepared.exists()
+
+
+# ------------------------------------------- CHD que não divide o corpus
+
+
+def test_step_state_with_one_class_records_the_reason() -> None:
+    """RN-13 CHD com 1 classe não é estrutura: o passo sai sem partição."""
+    # Arrange: 12 UCEs iguais, que a CHD não divide
+    matrix = np.ones((12, 3), dtype=int)
+    ids = np.array([f"u{i}" for i in range(12)])
+    groups = np.array(["g1"] * 12)
+
+    # Act
+    vocab, assign, charset, erro = run_saturation.step_state(
+        matrix, np.array(["a", "b", "c"]), ids, groups, ["g1"], 1, 3, 10)
+
+    # Assert
+    assert vocab == {"a", "b", "c"}
+    assert assign == {} and charset == set()
+    assert "não dividiu" in erro
+
+
+def test_metrics_with_undivided_chd_never_claim_saturation() -> None:
+    """RN-13 Sem classes em nenhum passo, só o vocabulário pode saturar."""
+    # Arrange: 4 grupos de 12 UCEs iguais
+    matrix = np.ones((48, 3), dtype=int)
+    ids = np.array([f"u{i}" for i in range(48)])
+    order = ["g1", "g2", "g3", "g4"]
+    groups = np.repeat(np.array(order), 12)
+
+    # Act
+    rows = run_saturation.metrics_for_ordering(
+        matrix, np.array(["a", "b", "c"]), ids, groups, order, 1, 3, 10)
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert all(np.isnan(r["chd_ari"]) for r in rows)
+    assert all(r["chd_erro"] for r in rows)
+    assert result == {"vocabulario": 2, "chd_estabilidade": None,
+                      "formas_caracteristicas": None, "estrutural": None,
+                      "combinada": None}
+
+
+def test_metrics_with_empty_vocabulary_have_no_new_ratio() -> None:
+    """RN-13 Vocabulário vazio não é vocabulário saturado."""
+    # Arrange
+    matrix = np.ones((24, 2), dtype=int)
+    ids = np.array([f"u{i}" for i in range(24)])
+    groups = np.repeat(np.array(["g1", "g2"]), 12)
+
+    # Act
+    rows = run_saturation.metrics_for_ordering(
+        matrix, np.array(["a", "b"]), ids, groups, ["g1", "g2"], 9999, 3, 10)
+
+    # Assert
+    assert np.isnan(rows[1]["new_ratio"])
+    assert run_saturation.saturation_breakdown(rows)["vocabulario"] is None
+
+
+@pytest.mark.parametrize("ausente", ["new_ratio", "chd_ari", "char_jaccard"])
+def test_saturation_breakdown_combined_needs_the_three_criteria(ausente: str) -> None:
+    """RN-13 Critério sem valor em nenhum passo deixa a combinada não atingida."""
+    # Arrange
+    rows = _breakdown_rows(new=[NAN, 0.02, 0.02], ari=[NAN, 0.90, 0.90],
+                           jac=[NAN, 0.90, 0.90])
+    for row in rows:
+        row[ausente] = NAN
+
+    # Act / Assert
+    assert run_saturation.saturation_breakdown(rows)["combinada"] is None
+
+
+def test_saturation_breakdown_combined_is_never_before_the_structural() -> None:
+    """RN-13 O Jaccard só tem valor no passo 4, e a combinada espera por ele."""
+    # Arrange
+    rows = _breakdown_rows(new=[NAN, 0.02, 0.02, 0.02], ari=[NAN, 0.90, 0.90, 0.90],
+                           jac=[NAN, NAN, NAN, 0.90])
+
+    # Act
+    result = run_saturation.saturation_breakdown(rows)
+
+    # Assert
+    assert result["estrutural"] == 4
+    assert result["combinada"] == 4

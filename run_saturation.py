@@ -84,6 +84,10 @@ THR_ARI = 0.80
 THR_JACCARD = 0.80
 # Menor número de UCEs comuns para o Rand da CHD entre dois passos
 MIN_COMMON_UCES = 5
+#: Com menos classes que isto não há partição a comparar entre dois passos.
+MIN_CLASSES_DO_PASSO = 2
+#: Motivo gravado em ``chd_erro`` quando a CHD do passo não divide o corpus.
+MOTIVO_SEM_DIVISAO = "a CHD não dividiu o corpus (menos de 2 classes)"
 #: Grupo da UCE que não está no ``uce_meta.csv``.
 ROTULO_FORA_DO_META = "?"
 #: Grupo da UCE sem valor na variável, pela regra da AFC (RN-05): NaN, texto
@@ -280,8 +284,10 @@ def step_state(
     Returns:
         O vocabulário retido, a classe de cada UCE na CHD, o conjunto das
         formas características e o motivo da falha da CHD (vazio quando ela
-        rodou ou quando o passo é pequeno demais para rodá-la). Com falha, a
-        partição e as formas características ficam vazias.
+        rodou ou quando o passo é pequeno demais para rodá-la). A CHD que não
+        divide o corpus conta como falha, porque duas partições de uma classe
+        só teriam Rand 1 sem haver estrutura. Com falha, a partição e as formas
+        características ficam vazias.
     """
     mask = np.isin(groups, chosen)
     sub = matrix[mask]
@@ -296,6 +302,8 @@ def step_state(
                           list(ids), n_classes=n_classes)
         except ERROS_DA_CHD as exc:
             return vocab, {}, set(), f"{type(exc).__name__}: {exc}"
+        if res.n_classes < MIN_CLASSES_DO_PASSO:
+            return vocab, {}, set(), MOTIVO_SEM_DIVISAO
         assign = {u: int(c) for u, c in zip(res.uce_ids, res.assignments)}
         terms = [(t.chi2, t.form) for cid in res.characteristic_terms
                  for t in res.characteristic_terms[cid] if t.sign == "+"]
@@ -364,7 +372,8 @@ def metrics_for_ordering(
         if prev is not None:
             new = vocab - prev["vocab_set"]
             rec["novas"] = len(new)
-            rec["new_ratio"] = round(len(new) / max(len(vocab), 1), 4)
+            if vocab:   # sem vocabulário não há proporção de formas novas
+                rec["new_ratio"] = round(len(new) / len(vocab), 4)
             rec["chd_ari"] = _chd_ari(prev["assign"], assign)
             if prev["charset"] and charset:
                 inter = len(prev["charset"] & charset)
@@ -412,29 +421,22 @@ def _first_sustained(
 
 
 def saturation_breakdown(rows: list[dict]) -> dict[str, int | None]:
-    """Saturação por critério + combinada (k a partir do qual tudo se sustenta)."""
+    """Saturação por critério, estrutural e combinada.
+
+    Args:
+        rows: métricas por passo.
+
+    Returns:
+        O k de cada critério, ou None quando ele não foi atingido. A estrutural
+        é o mais tardio entre o Rand e o Jaccard, e a combinada, o mais tardio
+        entre os três. As duas só existem quando todos os seus critérios foram
+        atingidos.
+    """
     sat_vocab = _first_sustained(rows, "new_ratio", THR_NEW_RATIO, "<")
     sat_ari = _first_sustained(rows, "chd_ari", THR_ARI, ">=")
     sat_jac = _first_sustained(rows, "char_jaccard", THR_JACCARD, ">=")
     sat_estrut = max(sat_ari, sat_jac) if (sat_ari and sat_jac) else None
-    # combinada: primeiro k em que as 3 condições valem e se sustentam juntas
-    combinada = None
-    for i, r in enumerate(rows):
-        if r["k"] < 2:
-            continue
-        def all_ok(r2: dict) -> bool:
-            return (
-                not _chd_falhou(r2)
-                and (_is_nan(r2["new_ratio"]) or r2["new_ratio"] < THR_NEW_RATIO)
-                and (_is_nan(r2["chd_ari"]) or r2["chd_ari"] >= THR_ARI)
-                and (_is_nan(r2["char_jaccard"]) or r2["char_jaccard"] >= THR_JACCARD)
-            )
-        # exige sinal real (não só NaN) no passo de início
-        if _is_nan(r["chd_ari"]) and _is_nan(r["char_jaccard"]):
-            continue
-        if all(all_ok(r2) for r2 in rows[i:]):
-            combinada = r["k"]
-            break
+    combinada = max(sat_vocab, sat_estrut) if (sat_vocab and sat_estrut) else None
     return {"vocabulario": sat_vocab, "chd_estabilidade": sat_ari,
             "formas_caracteristicas": sat_jac, "estrutural": sat_estrut,
             "combinada": combinada}
