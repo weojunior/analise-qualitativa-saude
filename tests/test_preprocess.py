@@ -425,6 +425,84 @@ def test_ler_pares_de_config_skips_the_header_only_when_it_names_a_column(
     assert sem_cabecalho == [("tema", "semente"), ("a", "b")]
 
 
+def test_load_synonyms_skips_comments_and_blank_lines(tmp_path: Path) -> None:
+    # Arrange: o separador sai da primeira linha que não é comentário
+    path = _write(
+        tmp_path / "syn.csv", "# meus sinônimos, v2\n\nmedicamento;remédio\n#a;b\n")
+
+    # Act / Assert
+    assert PreprocessConfig.load_synonyms(path) == {"medicamento": "remédio"}
+
+
+@pytest.mark.parametrize(
+    ("loader", "content"),
+    [
+        ("synonyms", 'variante,canonico\nmedicamento,"remédio;droga"\n'),
+        ("expressions", "dor de barriga\tcólica;dor\n"),
+    ],
+)
+def test_config_loaders_refuse_a_form_with_semicolon(
+    tmp_path: Path, loader: str, content: str,
+) -> None:
+    """RNF-08 O ponto e vírgula na forma quebraria o cabeçalho do dtm.csv."""
+    # Arrange
+    path = _write(tmp_path / "lista.csv", content)
+
+    # Act / Assert
+    with pytest.raises(ConfigError, match="ponto e vírgula") as caught:
+        _LOADERS[loader](path)
+    assert "droga" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("option", "content", "line", "n_warnings"),
+    [
+        ("synonyms", "variante,canonico\na,b\nc,d\nso\n",
+         "sinônimos: 2 lidos, 1 linha de fora.", 0),
+        ("synonyms", "variante,canonico\na;b\n",
+         "sinônimos: 0 lidos, 1 linha de fora.", 1),
+        ("synonyms", "variante;canonico\nzqa zqb;cólica\na;b\n",
+         "sinônimos: 1 lidos, 1 linha de fora.", 1),
+        ("stopwords", "# nota\numa\nduas\n",
+         "stopwords: 2 lidos, 0 linhas de fora.", 0),
+        ("stopwords", "uma\nremédio, medicamento\n",
+         "stopwords: 1 lidos, 1 linha de fora.", 1),
+        ("stopwords", "uma\npor exemplo\nb12\nbem-estar\ndor_abdominal\n",
+         "stopwords: 2 lidos, 3 linhas de fora.", 1),
+        ("synonyms", "variante;canonico\nb12;vitamina\na;b\n",
+         "sinônimos: 1 lidos, 1 linha de fora.", 1),
+        ("expressions", "dor abdominal\numa\n",
+         "expressões: 1 lidos, 1 linha de fora.", 0),
+        ("expressions", "uma\n", "expressões: 0 lidos, 1 linha de fora.", 1),
+    ],
+    ids=["linha-sem-par", "separador-trocado", "variante-com-espaco", "stopwords",
+         "stopwords-com-virgula", "stopwords-sem-efeito", "variante-com-numero",
+         "expressao-de-uma-palavra", "sem-expressao"],
+)
+def test_resumir_lista_counts_items_and_warns(
+    tmp_path: Path, option: str, content: str, line: str, n_warnings: int,
+) -> None:
+    """RN-30 A lista sem efeito é avisada, sem a forma no aviso."""
+    # Arrange
+    path = _write(tmp_path / "lista.csv", content)
+
+    # Act
+    resumo = preprocess.resumir_lista(option, path)
+
+    # Assert
+    assert resumo.linha == line
+    assert len(resumo.avisos) == n_warnings
+    assert not any("zqa" in a or "remédio" in a for a in resumo.avisos)
+
+
+def test_build_preprocessor_lowercases_the_anon_prefix(lexique: Lexique) -> None:
+    # Act
+    processor = build_preprocessor(lexique, anon_prefix="ANON")
+
+    # Assert
+    assert processor.motivo_inativo("anonmae") == preprocess.MOTIVO_ANON
+
+
 def test_load_synonyms_empty_file_returns_empty(tmp_path: Path) -> None:
     # Arrange
     path = _write(tmp_path / "syn.csv", "")

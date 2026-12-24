@@ -524,10 +524,11 @@ def test_check_config_looks_for_cycles_only_in_synonyms_file() -> None:
         "variante;canonico\nmedicamento;remédio\n",
         "medicamento,remédio\r\nremédio,medicamento\r\n",
         "",
+        "# nota, v2\n\nmedicamento;remédio\n",
     ],
     ids=["virgula", "canonico-acentuado", "from-to", "bom-com-cabecalho", "tab",
          "linhas-incompletas", "nfd", "bom-sem-cabecalho", "ponto-e-virgula",
-         "crlf-com-ciclo", "vazio"],
+         "crlf-com-ciclo", "vazio", "comentario"],
 )
 def test_parse_synonyms_matches_preprocess(tmp_path: Path, content: str) -> None:
     # Arrange
@@ -593,6 +594,22 @@ def test_check_corpus_system_files_will_be_ignored(tmp_path: Path) -> None:
     assert len(warned) == 1
     assert "2 arquivo(s) do sistema" in warned[0]
     assert "serão ignorados" in warned[0]
+
+
+def test_check_corpus_old_excel_file_fails(tmp_path: Path) -> None:
+    """RNF-08 A preparação para no .xls, então o diagnóstico dá FALHA."""
+    # Arrange
+    for name in ("a.txt", "r.XLS", "b.doc"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+
+    # Act
+    checks = doctor.check_corpus(doctor._collect_corpus(tmp_path))
+
+    # Assert
+    (failed,) = [c.message for c in checks if c.level is Level.FAIL]
+    assert "1 arquivo(s) .xls" in failed and ".xlsx" in failed
+    (warned,) = [c.message for c in checks if c.level is Level.WARN]
+    assert "1 arquivo(s) em formato não aceito" in warned
 
 
 def test_check_corpus_without_accepted_files_fails(tmp_path: Path) -> None:
@@ -1142,5 +1159,47 @@ def test_check_study_config_looks_for_cycles_only_in_the_synonyms_option(
     as_synonyms = doctor.check_study_config({"synonyms": path})
 
     # Assert
-    assert [c.level for c in as_stopwords] == [Level.OK]
+    assert not any("ciclo" in c.message for c in as_stopwords)
     assert [c.level for c in as_synonyms] == [Level.OK, Level.WARN]
+
+
+@pytest.mark.parametrize(
+    ("option", "content", "level"),
+    [
+        ("synonyms", "variante,canonico\nmedicamento;remédio\n", Level.WARN),
+        ("synonyms", "variante;canonico\nzqa zqb;cólica\n", Level.WARN),
+        ("synonyms", 'variante,canonico\nmedicamento,"remédio;droga"\n', Level.FAIL),
+        ("stopwords", "remédio, medicamento\n", Level.WARN),
+        ("stopwords", "por exemplo\ncasa\n", Level.WARN),
+        ("synonyms", "variante;canonico\nb12;vitamina\n", Level.WARN),
+        ("expressions", "uma\n", Level.WARN),
+        ("synonyms", "# nota, v2\nmedicamento;remédio\n", None),
+        ("expressions", "dor abdominal\n", None),
+    ],
+    ids=["separador-trocado", "variante-com-espaco", "canonico-com-separador",
+         "stopword-com-virgula", "stopword-com-espaco", "variante-com-numero",
+         "sem-expressao", "comentario", "expressao"],
+)
+def test_check_study_config_reports_a_list_without_effect(
+    tmp_path: Path, option: str, content: str, level: Level | None,
+) -> None:
+    """RN-30 O diagnóstico concorda com o que a preparação avisa ou recusa."""
+    # Arrange
+    from labiialex_pipeline.errors import ConfigError
+    from labiialex_pipeline.preprocess import resumir_lista
+
+    path = tmp_path / "lista.csv"
+    path.write_text(content, encoding="utf-8")
+
+    # Act
+    found = [c for c in doctor.check_study_config({option: path})
+             if c.level is not Level.OK]
+
+    # Assert
+    assert {c.level for c in found} == ({level} if level else set())
+    assert not any("zqa" in c.message for c in found)
+    if level is Level.FAIL:
+        with pytest.raises(ConfigError):
+            resumir_lista(option, path)
+    else:
+        assert bool(resumir_lista(option, path).avisos) is (level is not None)

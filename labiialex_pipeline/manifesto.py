@@ -946,6 +946,7 @@ def registrar_etapa(
     le_dicionario: bool = True,
     arquivos: Mapping[str, str | Path | None] | None = None,
     pacotes_extras: Sequence[str] = (),
+    avisos_da_etapa: Sequence[str] = (),
     raiz: str | Path = RAIZ_PIPELINE,
     agora: datetime | None = None,
 ) -> tuple[Path, list[str]]:
@@ -971,6 +972,8 @@ def registrar_etapa(
             ``{"lexicon": caminho}``), descritos por nome e hash.
         pacotes_extras: distribuições cuja versão entra só no manifesto desta
             etapa (ver ``versoes_pacotes``).
+        avisos_da_etapa: avisos que a própria etapa já mostrou no console. Vão
+            só para o campo ``avisos`` do arquivo, antes dos demais.
         raiz: pasta do pipeline, onde o Git é consultado.
         agora: instante do registro, ou None para o relógio.
 
@@ -1018,7 +1021,7 @@ def registrar_etapa(
         corpus=corpus,
         dicionario=dicionario,
         configuracao=_configuracao(info, arquivos or {}),
-        avisos=avisos,
+        avisos=[*avisos_da_etapa, *avisos],
     )
     caminho = gravar_manifesto(
         pasta / PASTA_DA_ETAPA[etapa], nome_manifesto(etapa, variante), dados,
