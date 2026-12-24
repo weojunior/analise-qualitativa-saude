@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from . import classes, documentos, palavras, redes
+from . import classes, derivados, documentos, palavras, redes
 from .base import (
     ERROS_DE_DADO,
     MAX_FRASES,
@@ -64,10 +64,10 @@ INTERPRETES_DOS_EXTRAS: dict[str, Interprete] = {
     "ppmi_pares": palavras.interpretar_ppmi,
     "conceitos": palavras.interpretar_conceitos,
     "keyness_": palavras.interpretar_keyness,
-    "heatmap": classes.interpretar_heatmap,
-    "nuvem_classes": classes.interpretar_nuvem_classes,
-    "resumo": classes.interpretar_resumo,
-    "corpus_colorido": classes.interpretar_corpus_colorido,
+    "heatmap": derivados.interpretar_heatmap,
+    "nuvem_classes": derivados.interpretar_nuvem_classes,
+    "resumo": derivados.interpretar_resumo,
+    "corpus_colorido": derivados.interpretar_corpus_colorido,
     "mapa_topicos": redes.interpretar_mapa_topicos,
     "mapa_tematico": redes.interpretar_mapa_tematico,
 }

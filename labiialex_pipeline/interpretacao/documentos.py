@@ -16,6 +16,7 @@ from .base import (
     citar,
     citar_grupos,
     contar,
+    dizer_alcance,
     e_ausente,
     escrever_decimal,
     escrever_inteiro,
@@ -82,10 +83,11 @@ def _presenca_do_termo(ctx: Contexto, termo: str) -> str:
     if not com_termo:
         return f"{citar(termo)} não aparece em nenhuma janela."
     if dados["modo"] == MODO_POR_DOCUMENTO:
-        onde = (f"nas janelas de {len({li['uci_id'] for li in com_termo})} dos "
-                f"{contar(ler_inteiro(dados['n_uci']), 'documento')}")
+        presentes = len({li["uci_id"] for li in com_termo})
+        onde = f"nas janelas de {dizer_alcance(presentes, ler_inteiro(dados['n_uci']))}"
     else:
-        onde = f"em {len(com_termo)} das {contar(len(linhas), 'janela')}"
+        onde = (f"em {escrever_inteiro(len(com_termo))} das "
+                f"{contar(len(linhas), 'janela')}")
     densas, maior = achar_extremos(contagens)
     tamanho = ler_inteiro(densas[0]["fim"]) - ler_inteiro(densas[0]["inicio"]) + 1
     return (f"{citar(termo)} aparece {onde}. A janela mais densa tem "
@@ -117,9 +119,23 @@ def _terco_do_pico(contagens: Sequence[tuple[int, int]]) -> str | None:
     return TERCOS[tercos.pop()] if len(tercos) == 1 else None
 
 
+def _pico_no_corpus(ctx: Contexto, termo: str) -> str | None:
+    """Lugar do pico na sequência única de janelas do modo global."""
+    contagens = [(i, ler_inteiro(li["contagem"]))
+                 for i, li in enumerate(_linhas_do_termo(ctx, termo), start=1)]
+    densas, maior = achar_extremos(contagens)
+    if maior == 0:
+        return None
+    total = contar(len(contagens), "janela")
+    if len(densas) > 1:
+        return (f"{citar(termo)} chega ao máximo em "
+                f"{escrever_inteiro(len(densas))} das {total}.")
+    return f"{citar(termo)} chega ao máximo na {densas[0]}ª das {total}."
+
+
 def _pico_do_termo(ctx: Contexto, termo: str) -> str | None:
     if ctx.ler_objeto(ARQUIVO_JANELA_RESUMO)["modo"] != MODO_POR_DOCUMENTO:
-        return None
+        return _pico_no_corpus(ctx, termo)
     documentos: dict[str, list[tuple[int, int]]] = {}
     for linha in _linhas_do_termo(ctx, termo):
         documentos.setdefault(linha["uci_id"], []).append(
@@ -129,15 +145,17 @@ def _pico_do_termo(ctx: Contexto, termo: str) -> str | None:
     fora = tercos.pop(None, 0)
     if not tercos:
         return None
-    lugares = juntar([f"no {t} em {tercos[t]}" for t in TERCOS if tercos[t]])
-    dentro = len(com_termo) - fora
-    frase = (f"Em {contar(dentro, 'documento')}, o pico de {citar(termo)} fica "
-             f"{lugares}." if dentro > 1 else
-             f"Em 1 documento, o pico de {citar(termo)} fica no {next(iter(tercos))}.")
+    janela = f"a janela com mais {citar(termo)} fica no"
+    dentro = contar(len(com_termo) - fora, "documento")
+    if len(tercos) == 1:
+        frase = f"Em {dentro}, {janela} {next(iter(tercos))} do texto."
+    else:
+        lugares = juntar([f"no {t} em {tercos[t]}" for t in TERCOS if tercos[t]])
+        frase = f"Em {dentro}, {janela.removesuffix(' no')} {lugares}."
     if fora:
-        verbo = "ficou" if fora == 1 else "ficaram"
-        frase += (f" {contar(fora, 'documento')} {verbo} de fora, por empate ou por ter "
-                  f"menos de {MIN_JANELAS} janelas.")
+        verbo = "Ficou de fora" if fora == 1 else "Ficaram de fora"
+        frase += (f" {verbo} {contar(fora, 'documento')}, por empate ou por ter menos "
+                  f"de {MIN_JANELAS} janelas.")
     return frase
 
 
@@ -158,7 +176,8 @@ def interpretar_janela(ctx: Contexto) -> Interpretacao:
 def _cobertura_do_lexico(ctx: Contexto) -> str:
     contagem = ctx.ler_objeto(ARQUIVO_EMOCOES)["contagem"]
     parte = 100 * ler_inteiro(contagem["n_casados"]) / ler_inteiro(contagem["n_tokens"])
-    return f"{escrever_porcento(parte)} das palavras do corpus estão no léxico de emoções."
+    return (f"{escrever_porcento(parte)} das palavras do corpus estão no léxico de "
+            "emoções.")
 
 
 def _medias_das_emocoes(ctx: Contexto) -> list[tuple[str, float]]:
@@ -188,8 +207,12 @@ def _media_por_documento(ctx: Contexto) -> str:
     medias = _medias_das_emocoes(ctx)
     mais, maior = achar_extremos(medias)
     menos, menor = achar_extremos(medias, menor=True)
-    return (f"Em média, cada documento tem {escrever_decimal(maior, 1)} palavras ligadas "
-            f"a {mais[0]} e {escrever_decimal(menor, 1)} ligadas a {menos[0]}.")
+    if maior == 0:
+        raise SemDado("nenhuma palavra de emoção")
+    fim = (f"nenhuma ligada a {menos[0]}" if menor == 0
+           else f"{escrever_decimal(menor, 1)} ligadas a {menos[0]}")
+    return (f"Em média, cada documento tem {escrever_decimal(maior, 1)} palavras "
+            f"ligadas a {mais[0]} e {fim}.")
 
 
 def _taxas_por_grupo(
@@ -211,8 +234,8 @@ def _maior_diferenca(ctx: Contexto, variavel: str) -> str | None:
     taxas = _taxas_por_grupo(ctx.ler_tabela(ARQUIVO_EMOCOES_POR_DOCUMENTO), variavel)
     if not MIN_VALORES <= len(taxas) <= MAX_VALORES:
         return None
-    diferencas = [(e, max(t[e] for t in taxas.values()) - min(t[e] for t in taxas.values()))
-                  for e in EMOCOES]
+    por_emocao = {e: [taxa[e] for taxa in taxas.values()] for e in EMOCOES}
+    diferencas = [(e, max(v) - min(v)) for e, v in por_emocao.items()]
     emocoes, maior = achar_extremos(diferencas)
     if maior == 0:
         return None
@@ -220,8 +243,9 @@ def _maior_diferenca(ctx: Contexto, variavel: str) -> str | None:
     pares = [(grupo, t[emocao]) for grupo, t in taxas.items()]
     altos, alta = achar_extremos(pares)
     baixos, baixa = achar_extremos(pares, menor=True)
-    casas = 1 if round(alta, 1) != round(baixa, 1) else 2
-    x, y = escrever_decimal(alta, casas), escrever_decimal(baixa, casas)
+    x, y = escrever_decimal(alta, 1), escrever_decimal(baixa, 1)
+    if x == y:
+        x, y = escrever_decimal(alta), escrever_decimal(baixa)
     if x == y:
         return None
     return (f"Descontado o tamanho dos textos, a maior diferença é em {emocao}: {x} a "
@@ -274,10 +298,16 @@ def _saldos(ctx: Contexto) -> tuple[Counter[str], str]:
 
 def _contagem_dos_saldos(ctx: Contexto) -> str:
     saldos, unidade = _saldos(ctx)
-    a, b, c = (escrever_inteiro(saldos[s]) for s in SALDOS)
-    verbo = "tem" if saldos["positivo"] == 1 else "têm"
-    return (f"De {contar(sum(saldos.values()), unidade)}, {a} {verbo} saldo positivo, {b} "
-            f"neutro e {c} negativo.")
+    presentes = [saldo for saldo in SALDOS if saldos[saldo]]
+    ausentes = [saldo for saldo in SALDOS if not saldos[saldo]]
+    total = sum(saldos.values())
+    if len(presentes) == 1 and total > 1:
+        return f"Todos os {contar(total, unidade)} têm saldo {presentes[0]}."
+    verbo = "tem" if saldos[presentes[0]] == 1 else "têm"
+    partes = [f"{escrever_inteiro(saldos[saldo])} {f'{verbo} saldo ' if i == 0 else ''}"
+              f"{saldo}" for i, saldo in enumerate(presentes)]
+    frase = f"De {contar(total, unidade)}, {juntar(partes)}."
+    return frase + "".join(f" Nenhum tem saldo {saldo}." for saldo in ausentes)
 
 
 def _sem_palavra_do_lexico(ctx: Contexto) -> str | None:
@@ -287,8 +317,8 @@ def _sem_palavra_do_lexico(ctx: Contexto) -> str | None:
     if not vazios:
         return None
     conta = "conta como neutro" if vazios == 1 else "contam como neutros"
-    return (f"Em {contar(vazios, NIVEIS_DO_SENTIMENTO[nivel])}, nenhuma palavra do léxico "
-            f"apareceu, e por isso {conta}.")
+    return (f"Em {contar(vazios, NIVEIS_DO_SENTIMENTO[nivel])}, nenhuma palavra do "
+            f"léxico apareceu, e por isso {conta}.")
 
 
 def _saldo_que_predomina(ctx: Contexto) -> str:
@@ -297,48 +327,50 @@ def _saldo_que_predomina(ctx: Contexto) -> str:
     saldo, n = max(saldos.items(), key=lambda par: par[1])
     if 2 * n > total:
         return f"Predomina o saldo {saldo}, com {escrever_porcento(100 * n / total)}."
-    partes = juntar([f"{s} {escrever_porcento(100 * saldos[s] / total)}" for s in SALDOS])
-    return f"Nenhum saldo passa da metade: {partes}."
+    partes = [f"{s} {escrever_porcento(100 * saldos[s] / total)}" for s in SALDOS]
+    return f"Nenhum saldo passa da metade: {juntar(partes)}."
 
 
 def _figura_geral_do_sentimento(ctx: Contexto) -> dict[str, list[str]]:
     return {f"sentiment/sentiment_{_nivel(ctx)}_geral.png": [_saldo_que_predomina(ctx)]}
 
 
-def _saldo_mais_comum(linhas: Sequence[Linha], saldo: str) -> str | None:
-    """Grupos em que um saldo é mais comum, com o percentual e o tamanho."""
+def _saldo_entre_grupos(linhas: Sequence[Linha], saldo: str, unidade: str) -> str:
+    """Diz em que grupo um saldo é menos e mais comum, com o tamanho dos dois."""
     totais: Counter[str] = Counter()
     for linha in linhas:
-        totais[linha["valor"]] += ler_inteiro(linha["n"])
-    pares = [(li["valor"], ler_real(li["proporcao"])) for li in linhas
+        totais[ler_texto(linha["valor"])] += ler_inteiro(linha["n"])
+    pares = [(ler_texto(li["valor"]), ler_real(li["proporcao"])) for li in linhas
              if li["rotulo"] == saldo]
-    grupos, maior = achar_extremos(pares)
-    if maior == 0 or len(grupos) == len(pares):
-        return None
-    parte = escrever_porcento(100 * maior)
-    if len(grupos) > 1:
-        return f"{juntar_ate(grupos)} ({parte} em cada um)"
-    return f"{grupos[0]} ({parte} de {escrever_inteiro(totais[grupos[0]])})"
+    if len(pares) < 2:
+        raise SemDado("um grupo só")
+    extremos = []
+    for menor in (True, False):
+        grupos, valor = achar_extremos(pares, menor=menor)
+        parte = escrever_porcento(100 * valor)
+        if len(grupos) == 1:
+            parte += f" de {contar(totais[grupos[0]], unidade)}"
+        extremos.append((escrever_porcento(100 * valor),
+                         f"{parte} n{citar_grupos(grupos)}"))
+    (baixo, de), (alto, ate) = extremos
+    if baixo == alto:
+        return f"O saldo {saldo} fica em {alto} em todos os grupos."
+    return f"O saldo {saldo} vai de {de} a {ate}."
 
 
 def _sentimento_por_variavel(ctx: Contexto) -> dict[str, list[str]]:
     figuras = {}
+    nivel = _nivel(ctx)
     pasta = ctx.pasta / "sentiment"
-    for caminho in sorted(pasta.glob(f"sentiment_{_nivel(ctx)}_por_*.csv")):
+    for caminho in sorted(pasta.glob(f"sentiment_{nivel}_por_*.csv")):
         relativo = f"sentiment/{caminho.name}"
         try:
             linhas = [li for li in ctx.ler_tabela(relativo) if li["valor"] != SEM_VALOR]
-            positivo, negativo = (_saldo_mais_comum(linhas, s)
-                                  for s in ("positivo", "negativo"))
+            frases = [_saldo_entre_grupos(linhas, saldo, NIVEIS_DO_SENTIMENTO[nivel])
+                      for saldo in ("positivo", "negativo")]
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        partes = [f"o saldo {nome} é mais comum em {onde}" for nome, onde in
-                  (("positivo", positivo), ("negativo", negativo)) if onde]
-        if partes:
-            frase = f"{partes[0]}."
-            if len(partes) == 2:
-                frase = f"{partes[0]}, e o negativo, em {negativo}."
-            figuras[relativo.removesuffix(".csv") + ".png"] = [frase]
+        figuras[relativo.removesuffix(".csv") + ".png"] = frases
     return figuras
 
 
@@ -371,13 +403,14 @@ def _criterios_atingidos(ctx: Contexto) -> str | None:
             faltam.append(nome)
         elif not partes:
             verbo = "se estabilizou" if chave == "vocabulario" else "se estabilizaram"
-            partes.append(f"{nome} {verbo} depois de {contar(atingidos[chave], 'grupo')}")
+            grupos = contar(atingidos[chave], "grupo")
+            partes.append(f"{nome} {verbo} depois de {grupos}")
         else:
             partes.append(f"{nome} depois de {atingidos[chave]}")
     if not partes:
-        return (f"Com {contar(total, 'grupo')}, nenhum dos três critérios foi atingido: "
-                "nem o vocabulário, nem as classes, nem as palavras típicas se "
-                "estabilizaram.")
+        return (f"Com {contar(total, 'grupo')}, nenhum dos três critérios foi "
+                "atingido: nem o vocabulário, nem as classes, nem as palavras "
+                "típicas se estabilizaram.")
     frase = f"{juntar(partes)}."
     if faltam:
         verbo = "não se estabilizou" if faltam == ["o vocabulário"] else (
@@ -390,7 +423,8 @@ def _os_tres_juntos(ctx: Contexto) -> str | None:
     _, combinada, total = _criterios(ctx)
     if combinada is None:
         return None
-    frase = f"Os três critérios valem juntos a partir de {combinada} dos {total} grupos."
+    frase = (f"Os três critérios valem juntos a partir de {combinada} dos {total} "
+             "grupos.")
     if combinada == total:
         frase += " Isso ocorreu no último grupo, sem passo seguinte que confirme."
     return frase
@@ -411,9 +445,9 @@ def _ainda_entram_palavras(ctx: Contexto) -> str | None:
     limiar = ler_real(ctx.ler_objeto(ARQUIVO_SATURACAO)["limiares"][LIMIAR_DAS_NOVAS])
     if atingidos["vocabulario"] is not None or ultimo != total or novas < limiar:
         return None
-    return (f"No último grupo, {escrever_porcento(100 * novas)} do vocabulário ainda era "
-            f"novo, e o critério é ficar abaixo de {escrever_porcento(100 * limiar)}. Isso "
-            "sugere que mais grupos ainda trariam palavras novas.")
+    return (f"O último grupo ainda trouxe {escrever_porcento(100 * novas)} do "
+            f"vocabulário, e o critério é menos de {escrever_porcento(100 * limiar)}. "
+            "Isso sugere que mais grupos ainda trariam palavras novas.")
 
 
 def _saturacao_dos_temas(ctx: Contexto) -> str:
@@ -429,9 +463,11 @@ def _curva_das_novas(ctx: Contexto) -> str | None:
     passos = _novas_por_passo(ctx)
     if len(passos) < 2:
         return None
+    if all(novas == 0 for _, novas in passos):
+        return "Nenhum grupo depois do 1º trouxe palavra nova ao vocabulário."
     (k_a, a), (k_b, b) = passos[0], passos[-1]
-    return (f"A parte nova do vocabulário era de {escrever_porcento(100 * a)} com {k_a} "
-            f"grupos e de {escrever_porcento(100 * b)} com {k_b}.")
+    return (f"O {k_a}º grupo trouxe {escrever_porcento(100 * a)} do vocabulário "
+            f"reunido até ali, e o {k_b}º, {escrever_porcento(100 * b)}.")
 
 
 def interpretar_saturation(ctx: Contexto) -> Interpretacao:

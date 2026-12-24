@@ -15,6 +15,7 @@ import re
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -215,6 +216,16 @@ def escrever_inteiro(numero: int) -> str:
     return f"{numero:,}".replace(",", ".")
 
 
+def _arredondar(numero: float, casas: int) -> float:
+    """Arredonda o meio para longe do zero, como na conta à mão.
+
+    O ``round`` do Python leva o meio ao algarismo par (1,25 vira 1,2). O número
+    vira texto antes, para que 28,499999999999996 conte como 28,5.
+    """
+    exato = Decimal(f"{numero:.10g}")
+    return float(exato.quantize(Decimal(1).scaleb(-casas), rounding=ROUND_HALF_UP))
+
+
 def escrever_decimal(numero: float, casas: int = 2) -> str:
     """Escreve um número com vírgula, sem zero à toa no fim.
 
@@ -229,7 +240,7 @@ def escrever_decimal(numero: float, casas: int = 2) -> str:
         O número em português.
     """
     for precisao in range(casas, casas + 4):
-        arredondado = round(numero, precisao)
+        arredondado = _arredondar(numero, precisao)
         if arredondado not in (0, 1) or arredondado == numero:
             break
     inteiro, _, fracao = f"{abs(arredondado):.{precisao}f}".partition(".")
@@ -255,11 +266,8 @@ def escrever_porcento(percentual: float) -> str:
         return "menos de 1%"
     if 99 < percentual < 100:
         return "mais de 99%"
-    casas = 1 if round(percentual, 1) < 10 else 0
-    # meio para cima, como na conta à mão, e não para o par mais próximo
-    escala = 10 ** casas
-    arredondado = math.floor(percentual * escala + 0.5 + 1e-9) / escala
-    return f"{escrever_decimal(arredondado, casas)}%"
+    casas = 1 if _arredondar(percentual, 1) < 10 else 0
+    return f"{escrever_decimal(percentual, casas)}%"
 
 
 def contar(numero: int, singular: str, plural: str | None = None) -> str:
@@ -302,6 +310,15 @@ def citar_termos(texto: object, separador: str = ",") -> str:
     """Cita as primeiras palavras de uma lista gravada numa célula só."""
     termos = [t for t in ler_texto(texto).split(separador) if t.strip()]
     return juntar([citar(t) for t in termos[:MAX_ITENS]])
+
+
+def dizer_alcance(parte: int, total: int) -> str:
+    """Diz "4 dos 12 documentos", ou "todos os 12 documentos"."""
+    if total == 1:
+        return "1 documento"
+    if parte == total:
+        return f"todos os {escrever_inteiro(total)} documentos"
+    return f"{escrever_inteiro(parte)} dos {escrever_inteiro(total)} documentos"
 
 
 def citar_grupos(grupos: Sequence[str]) -> str:

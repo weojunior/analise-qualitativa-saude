@@ -234,11 +234,11 @@ def _topico_mais_presente(ctx: Contexto) -> str:
     maiores, n = achar_extremos(topicos)
     parte = escrever_porcento(100 * n / total)
     if len(maiores) > 1:
-        return (f"Dos {len(topicos)} tópicos, os mais presentes são "
-                f"{juntar_ate([f'o {t}' for t in maiores])}, empatados, cada um "
-                f"principal em {parte} dos {unidade}.")
-    return (f"Dos {len(topicos)} tópicos, o mais presente é o {maiores[0]}, principal em "
-            f"{parte} dos {unidade}: {_palavras_do_topico(ctx, maiores[0])}.")
+        lista = juntar_ate([f"o {t} ({_palavras_do_topico(ctx, t)})" for t in maiores])
+        return (f"Dos {len(topicos)} tópicos, os mais presentes, empatados, são os "
+                f"principais em {parte} dos {unidade} cada um: {lista}.")
+    return (f"Dos {len(topicos)} tópicos, o mais presente é o {maiores[0]}, principal "
+            f"em {parte} dos {unidade}: {_palavras_do_topico(ctx, maiores[0])}.")
 
 
 def _topico_menos_presente(ctx: Contexto) -> str | None:
@@ -314,9 +314,9 @@ def _tamanho_dos_topicos(ctx: Contexto) -> str:
         return "Os tópicos têm todos o mesmo tamanho."
     if len(maiores) > 1 or len(menores) > 1:
         raise SemDado("empate entre tópicos")
-    return (f"O maior tópico é o {maiores[0]}, com {escrever_porcento(100 * maior)} das "
-            f"palavras analisadas: {citar_termos(rotulos[maiores[0]])}. O menor é o "
-            f"{menores[0]}, com {escrever_porcento(100 * menor)}: "
+    return (f"O maior tópico é o {maiores[0]}, com {escrever_porcento(100 * maior)} "
+            f"das palavras analisadas: {citar_termos(rotulos[maiores[0]])}. "
+            f"O menor é o {menores[0]}, com {escrever_porcento(100 * menor)}: "
             f"{citar_termos(rotulos[menores[0]])}.")
 
 
@@ -325,10 +325,11 @@ def _distancia_entre_topicos(ctx: Contexto) -> list[str]:
               ler_real(li["js"])) for li in ctx.ler_tabela(ARQUIVO_DISTANCIAS)]
     perto, menor = achar_extremos(pares, menor=True)
     longe, maior = achar_extremos(pares)
-    escala = (f"A distância vai de 0, tópicos iguais, a {MAIOR_DISTANCIA_ENTRE_TOPICOS}, "
-              "nenhuma palavra em comum.")
+    escala = ("A distância vai de 0, tópicos iguais, a "
+              f"{MAIOR_DISTANCIA_ENTRE_TOPICOS}, nenhuma palavra em comum.")
     if len(pares) == 1:
-        return [f"A distância entre os dois tópicos é {escrever_decimal(menor)}.", escala]
+        return [f"A distância entre os dois tópicos é {escrever_decimal(menor)}.",
+                escala]
     if len(perto) > 1 or len(longe) > 1:
         raise SemDado("empate entre pares de tópicos")
     return [f"Os tópicos mais parecidos são {perto[0]} (distância "
@@ -359,15 +360,17 @@ def _grupo_mais_afastado(ctx: Contexto) -> list[str]:
     grupos, pares = _distancias(ctx)
     escala = "0 é o uso igual das mesmas palavras e 1 é nenhuma palavra em comum"
     if len(grupos) == 2:
-        return [f"A distância entre o vocabulário dos grupos {grupos[0]} e {grupos[1]} é "
-                f"{escrever_decimal(pares[0][1])}, em que {escala}."]
+        return ["A distância entre o vocabulário dos grupos "
+                f"{grupos[0]} e {grupos[1]} é {escrever_decimal(pares[0][1])}, em "
+                f"que {escala}."]
     medias = [(g, sum(d for par, d in pares if g in par) / (len(grupos) - 1))
               for g in grupos]
     longe, media = achar_extremos(medias)
     if len(longe) == len(grupos):
         inicio = "Nenhum grupo se afasta mais do que os outros."
     else:
-        verbo = "é o que mais se afasta" if len(longe) == 1 else "são os que mais se afastam"
+        verbo = ("é o que mais se afasta" if len(longe) == 1
+                 else "são os que mais se afastam")
         inicio = (f"{citar_grupos(longe)} {verbo} dos outros, com distância média de "
                   f"{escrever_decimal(media)}.")
     return [inicio, f"Na escala, {escala}."]
@@ -393,8 +396,8 @@ def _primeira_juncao(ctx: Contexto) -> str | None:
     perto, _ = achar_extremos(pares, menor=True)
     if len(grupos) == 2 or len(perto) > 1:
         return None
-    return (f"{citar_grupos(perto[0])} são os primeiros a se juntar, porque têm a menor "
-            "distância.")
+    return (f"{citar_grupos(perto[0])} são os primeiros a se juntar, porque têm a "
+            "menor distância.")
 
 
 def _tamanho_fora_do_metodo(ctx: Contexto) -> str | None:
@@ -463,14 +466,18 @@ def _topicos_por_sentido(ctx: Contexto) -> str:
         return inicio
     if len(maiores) == 1:
         return f"{inicio} O maior tem {parte} deles: {rotulos[0]}."
-    numeros = juntar_ate([f"o {ler_inteiro(linhas[i]['topico'])}" for i in maiores])
-    return f"{inicio} Os maiores, empatados, são {numeros}, com {parte} cada um."
+    lista = juntar_ate([f"o {ler_inteiro(linhas[i]['topico'])} ({rotulo})"
+                        for i, rotulo in zip(maiores, rotulos)])
+    return f"{inicio} Os maiores, empatados, têm {parte} deles cada um: {lista}."
 
 
 def _comparacao_com_a_chd(ctx: Contexto) -> str:
     rand = ler_real(ctx.ler_objeto(ARQUIVO_EMBEDDINGS_RESUMO)["rand_ajustado_chd"])
-    return (f"Comparado às classes da CHD, o Rand ajustado foi {escrever_decimal(rand)}: "
-            "1 é a mesma divisão e 0 é o esperado ao acaso.")
+    if rand >= 1:
+        return "A divisão é a mesma das classes da CHD (Rand ajustado 1)."
+    return ("Comparado às classes da CHD, o Rand ajustado foi "
+            f"{escrever_decimal(rand)}, em que 1 é a mesma divisão e 0 é o "
+            "esperado ao acaso.")
 
 
 def interpretar_embeddings(ctx: Contexto) -> Interpretacao:

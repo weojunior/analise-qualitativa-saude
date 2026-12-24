@@ -1,4 +1,4 @@
-"""Preparação, classes (CHD), mapa das classes (AFC) e o que se tira das classes."""
+"""Preparação, classes (CHD), mapa das classes (AFC) e teste do número delas."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .base import (
-    MAX_FRASES,
     MAX_ITENS,
     Contexto,
     Interpretacao,
@@ -19,7 +18,7 @@ from .base import (
     citar_grupos,
     citar_termos,
     contar,
-    dizer_primeiros,
+    dizer_alcance,
     e_ausente,
     escrever_decimal,
     escrever_inteiro,
@@ -41,10 +40,6 @@ ARQUIVO_DIVISOES = "chd/divisoes.csv"
 MANIFESTO_CHD = "chd/manifesto_chd.json"
 ARQUIVO_AFC = "afc_spec/afc_spec_comparison.json"
 ARQUIVO_AFC_CLASSES = "afc_spec/afc_coords_classes.csv"
-ARQUIVO_MAPA_DE_CALOR = "extras/heatmap_forms_classes.csv"
-ARQUIVO_NUVENS = "extras/nuvem_classes.csv"
-MANIFESTO_NUVENS = "extras/manifesto_extras_nuvem_classes.json"
-ARQUIVO_RESUMO = "extras/resumo_classes.csv"
 
 #: Classe da UCE que ficou fora da classificação.
 SEM_CLASSE = 0
@@ -58,10 +53,6 @@ MIN_DOCUMENTOS = 3
 METADE = 0.5
 MAX_VARIAVEIS = 3
 MAX_GRUPOS = 4
-#: Classes por frase no resumo e no máximo de classes citadas nele.
-CLASSES_POR_FRASE = 2
-MAX_CLASSES_DO_RESUMO = 6
-TAMANHO_PELA_FREQUENCIA = "frequencia"
 
 #: O que tirou a palavra da análise, na chave do ``auditoria_preparo.json``.
 MOTIVOS_EM_PORTUGUES: dict[str, str] = {
@@ -100,8 +91,8 @@ def _palavras_na_analise(ctx: Contexto) -> str:
     saidas = [(MOTIVOS_EM_PORTUGUES[motivo], ler_inteiro(conta["ocorrencias"]))
               for motivo, conta in dados["motivos"].items()
               if motivo in MOTIVOS_EM_PORTUGUES]
-    saidas.append((f"aparecer menos de {contar(ler_inteiro(raras['min_freq']), 'vez', 'vezes')}"
-                   " no corpus", n_raras))
+    minimo = contar(ler_inteiro(raras["min_freq"]), "vez", "vezes")
+    saidas.append((f"aparecer menos de {minimo} no corpus", n_raras))
     motivos, maior = achar_extremos(saidas)
     if maior == 0 or len(motivos) > 1:
         return frase
@@ -196,7 +187,8 @@ def _maior_e_menor(ctx: Contexto) -> str | None:
     maiores, maior = achar_extremos(list(tamanhos.items()))
     menores, menor = achar_extremos(list(tamanhos.items()), menor=True)
     if maior == menor:
-        return f"As classes têm o mesmo tamanho: {contar(int(maior), 'trecho')} cada uma."
+        trechos = contar(int(maior), "trecho")
+        return f"As classes têm o mesmo tamanho: {trechos} cada uma."
     parte, sobra = (escrever_porcento(100 * n / total) for n in (maior, menor))
     if len(maiores) == 1:
         inicio = (f"A maior é {ctx.citar_classes(maiores)}, com {parte} dos trechos"
@@ -224,15 +216,15 @@ def _estabilidade(ctx: Contexto) -> str | None:
             "divisão.")
 
 
-def _classe_e_documento(ctx: Contexto) -> list[tuple[int, str]]:
+def ler_classe_e_documento(ctx: Contexto) -> list[tuple[int, str]]:
     """Classe e documento de cada trecho, com a classe 0."""
     return [(ler_inteiro(linha["classe_py"]), ler_texto(linha["uci_id"]))
             for linha in ctx.ler_tabela(ARQUIVO_CLASSES)]
 
 
-def _documentos_por_classe(ctx: Contexto) -> tuple[dict[int, int], int]:
+def contar_documentos_por_classe(ctx: Contexto) -> tuple[dict[int, int], int]:
     """Número de documentos em que cada classe aparece, e o de documentos."""
-    pares = _classe_e_documento(ctx)
+    pares = ler_classe_e_documento(ctx)
     por_classe: dict[int, set[str]] = {}
     for classe, documento in pares:
         if classe != SEM_CLASSE:
@@ -244,7 +236,7 @@ def _documentos_por_classe(ctx: Contexto) -> tuple[dict[int, int], int]:
 
 
 def _espalhamento(ctx: Contexto) -> str | None:
-    espalhadas, total = _documentos_por_classe(ctx)
+    espalhadas, total = contar_documentos_por_classe(ctx)
     if len(espalhadas) == 1 or total == 1:
         return None
     menos, n = achar_extremos(list(espalhadas.items()), menor=True)
@@ -254,13 +246,13 @@ def _espalhamento(ctx: Contexto) -> str | None:
         return f"Cada classe aparece em {int(n)} dos {total} documentos."
     if len(menos) == 1:
         return (f"A classe menos espalhada é {ctx.citar_classes(menos)}, que aparece "
-                f"em {int(n)} dos {total} documentos.")
+                f"em {dizer_alcance(int(n), total)}.")
     return (f"As classes menos espalhadas são {ctx.citar_classes(menos)}, com "
             f"{int(n)} dos {total} documentos cada uma.")
 
 
 def _classe_de_um_documento(ctx: Contexto) -> str | None:
-    pares = _classe_e_documento(ctx)
+    pares = ler_classe_e_documento(ctx)
     if len({documento for _, documento in pares}) < MIN_DOCUMENTOS:
         return None
     contagem = Counter(pares)
@@ -334,10 +326,10 @@ def _ler_divisoes(ctx: Contexto) -> list[tuple[int, list[int], list[int]]]:
 
 
 def _primeira_divisao(ctx: Contexto) -> str:
-    _, lado_a, lado_b = _ler_divisoes(ctx)[0]
-    outro = ctx.citar_classes(lado_b)
-    return (f"A primeira divisão separou {ctx.citar_classes(lado_a)} "
-            f"d{outro}.")
+    _, *lados = _ler_divisoes(ctx)[0]
+    menor, maior = sorted(lados, key=len)
+    return (f"A primeira divisão separou {ctx.citar_classes(menor)} "
+            f"d{ctx.citar_classes(maior)}.")
 
 
 def _ultimo_par(ctx: Contexto) -> str | None:
@@ -346,7 +338,7 @@ def _ultimo_par(ctx: Contexto) -> str | None:
     if len(divisoes) == 1:
         return None
     ordem, lado_a, lado_b = pares[-1]
-    return (f"{ctx.citar_classes([*lado_a, *lado_b])} ficaram juntas até a "
+    return (f"{ctx.citar_classes(sorted([*lado_a, *lado_b]))} ficaram juntas até a "
             f"{ordem}ª divisão: compare as palavras das duas antes de dar nome a elas.")
 
 
@@ -407,7 +399,7 @@ def _palavras_da_variavel(ctx: Contexto, variavel: str, trecho: str) -> str:
         return f"Nenhum grupo de {nome} tem palavra acima do corte."
     if len(grupos) == 1:
         grupo, formas = grupos[0]
-        return (f"Por {nome}, só o grupo {grupo} tem palavras acima do esperado: "
+        return (f"Por {nome}, só o grupo {grupo} tem palavras acima do corte: "
                 f"{juntar([citar(f) for f in formas])}.")
     partes = [f"{grupo} ({juntar([citar(f) for f in formas])})"
               for grupo, formas in grupos[:MAX_GRUPOS]]
@@ -567,153 +559,6 @@ def interpretar_afc_spec(ctx: Contexto) -> Interpretacao:
         [_mapa_das_classes, _mapas_por_variavel])
 
 
-# o que se tira das classes ---------------------------------------------------
-
-def _proporcoes_do_mapa(ctx: Contexto) -> dict[str, dict[int, float]]:
-    """Proporção de trechos por palavra e classe do mapa de calor.
-
-    A tabela é longa, uma linha por palavra e classe: ``forma;classe;proporcao``,
-    com a proporção de 0 a 1.
-    """
-    mapa: dict[str, dict[int, float]] = {}
-    for linha in ctx.ler_tabela(ARQUIVO_MAPA_DE_CALOR):
-        mapa.setdefault(ler_texto(linha["forma"]), {})[
-            ler_inteiro(linha["classe"])] = ler_real(linha["proporcao"])
-    if not mapa or min(len(classes) for classes in mapa.values()) < 2:
-        raise SemDado("mapa de calor com menos de duas classes")
-    return mapa
-
-
-def _amplitudes(ctx: Contexto) -> list[tuple[str, float]]:
-    return [(forma, max(valores.values()) - min(valores.values()))
-            for forma, valores in _proporcoes_do_mapa(ctx).items()]
-
-
-def _palavras_que_mudam(ctx: Contexto) -> str | None:
-    pares = _amplitudes(ctx)
-    if achar_extremos(pares)[1] == 0:
-        return None
-    return dizer_primeiros(
-        "A palavra do mapa que mais muda de uma classe para outra",
-        "As palavras do mapa que mais mudam de uma classe para outra", pares)
-
-
-def _palavras_que_nao_mudam(ctx: Contexto) -> str | None:
-    pares = _amplitudes(ctx)
-    if len(pares) <= 2 * MAX_ITENS:
-        return None
-    return dizer_primeiros("A que menos muda", "As que menos mudam",
-                           [(forma, -amplitude) for forma, amplitude in pares])
-
-
-def _maior_mudanca(ctx: Contexto) -> str | None:
-    palavras, maior = achar_extremos(_amplitudes(ctx))
-    if maior == 0:
-        return None
-    valores = _proporcoes_do_mapa(ctx)[palavras[0]]
-    altas, alta = achar_extremos(sorted(valores.items()))
-    baixas, baixa = achar_extremos(sorted(valores.items()), menor=True)
-    return (f"{citar(palavras[0])} está em {escrever_porcento(100 * alta)} dos trechos "
-            f"da {ctx.citar_classe(altas[0])} e em {escrever_porcento(100 * baixa)} dos "
-            f"da {ctx.citar_classe(baixas[0])}.")
-
-
-def interpretar_heatmap(ctx: Contexto) -> Interpretacao:
-    """Interpreta o mapa de calor das palavras por classe."""
-    return montar(ctx, [_palavras_que_mudam, _palavras_que_nao_mudam], [],
-                  [figura("extras/heatmap_forms_classes.png", _maior_mudanca)])
-
-
-def _nuvens_por_classe(ctx: Contexto) -> dict[str, list[str]]:
-    por_frequencia = (ctx.ler_parametro(MANIFESTO_NUVENS, "tamanho")
-                      == TAMANHO_PELA_FREQUENCIA)
-    classes: dict[int, list[tuple[str, float]]] = {}
-    for linha in ctx.ler_tabela(ARQUIVO_NUVENS):
-        classes.setdefault(ler_inteiro(linha["classe"]), []).append(
-            (linha["forma"], ler_real(linha["tamanho"])))
-    medida = "frequente" if por_frequencia else "própria"
-    fim = " entre as próprias dela" if por_frequencia else ""
-    figuras = {}
-    for classe, pares in classes.items():
-        nome = ctx.citar_classe(classe)
-        figuras[f"extras/nuvem_classe_{classe}.png"] = [dizer_primeiros(
-            f"A palavra mais {medida} da {nome}{fim}",
-            f"As palavras mais {medida}s da {nome}{fim}", pares)]
-    return figuras
-
-
-def interpretar_nuvem_classes(ctx: Contexto) -> Interpretacao:
-    """Interpreta a nuvem de cada classe, uma frase por figura."""
-    return montar(ctx, figuras=[_nuvens_por_classe])
-
-
-def _resumo_por_classe(ctx: Contexto) -> list[str]:
-    contagens: dict[int, Counter[str]] = {}
-    for linha in ctx.ler_tabela(ARQUIVO_RESUMO):
-        if e_ausente(linha["termos_casados"]):
-            continue
-        termos = [t.strip() for t in linha["termos_casados"].split(",") if t.strip()]
-        contagens.setdefault(ler_inteiro(linha["classe"]), Counter()).update(
-            dict.fromkeys(termos, 1))
-    citadas = []
-    for classe, contagem in sorted(contagens.items())[:MAX_CLASSES_DO_RESUMO]:
-        palavras = [citar(t) for t, _ in contagem.most_common(MAX_ITENS)]
-        citadas.append((ctx.citar_classe(classe), juntar(palavras)))
-    frases = []
-    for i in range(0, len(citadas), CLASSES_POR_FRASE):
-        partes = [f"{'As frases' if j == 0 else 'As'} da {classe} juntam {palavras}."
-                  for j, (classe, palavras)
-                  in enumerate(citadas[i:i + CLASSES_POR_FRASE])]
-        frases.append(" ".join(partes))
-    sobra = len(contagens) - MAX_CLASSES_DO_RESUMO
-    if sobra > 0:
-        frases.append(f"Há mais {contar(sobra, 'classe')} no arquivo.")
-    return frases[:MAX_FRASES]
-
-
-def interpretar_resumo(ctx: Contexto) -> Interpretacao:
-    """Interpreta as frases escolhidas de cada classe."""
-    return montar(ctx, [_resumo_por_classe])
-
-
-def _documentos_de_uma_classe(ctx: Contexto) -> str:
-    pares = _classe_e_documento(ctx)
-    totais = Counter(documento for _, documento in pares)
-    if not totais:
-        raise SemDado("nenhum documento")
-    presos = {documento for (classe, documento), n in Counter(pares).items()
-              if classe != SEM_CLASSE and 2 * n > totais[documento]}
-    total = len(totais)
-    if not presos:
-        return ("Nenhum documento tem mais da metade dos trechos numa classe só.")
-    if len(presos) == total:
-        return "Em todos os documentos, uma classe sozinha tem mais da metade dos trechos."
-    return (f"Em {len(presos)} dos {total} documentos, uma classe sozinha tem mais da "
-            "metade dos trechos.")
-
-
-def _mais_e_menos_espalhada(ctx: Contexto) -> str | None:
-    espalhadas, total = _documentos_por_classe(ctx)
-    if len(espalhadas) == 1:
-        return None
-    mais, n_mais = achar_extremos(list(espalhadas.items()))
-    menos, n_menos = achar_extremos(list(espalhadas.items()), menor=True)
-    if n_mais == n_menos:
-        if n_mais == total:
-            return f"Todas as classes aparecem em todos os {total} documentos."
-        return f"Cada classe aparece em {int(n_mais)} dos {total} documentos."
-    inicio = ("A classe mais espalhada é" if len(mais) == 1
-              else "As classes mais espalhadas são")
-    meio = "a menos espalhada," if len(menos) == 1 else "as menos espalhadas,"
-    return (f"{inicio} {ctx.citar_classes(mais)}, em {int(n_mais)} dos {total} "
-            f"documentos, e {meio} {ctx.citar_classes(menos)}, em {int(n_menos)}.")
-
-
-def interpretar_corpus_colorido(ctx: Contexto) -> Interpretacao:
-    """Interpreta a distribuição das classes nos documentos."""
-    return montar(ctx, [_documentos_de_uma_classe, _mais_e_menos_espalhada])
-
-
 # teste de número de classes --------------------------------------------------
 
 def frases_do_teste(linhas: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
@@ -751,8 +596,11 @@ def frases_do_teste(linhas: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
     else:
         frases.append(f"A maior estabilidade ({escrever_decimal(maior)}, em que 1 é a "
                       f"mais firme) empatou entre {numeros} classes.")
-    partes = [f"com {k}, a menor classe tem {contar(menores[k], 'trecho')}"
-              for k in melhores[:MAX_ITENS] if k in menores]
-    if partes:
-        frases.append(f"{juntar(partes).capitalize()}.")
+    com_menor = [k for k in melhores[:MAX_ITENS] if k in menores]
+    if len(com_menor) == 1:
+        frases.append(f"Com {com_menor[0]}, a menor classe tem "
+                      f"{contar(menores[com_menor[0]], 'trecho')}.")
+    elif com_menor:
+        partes = [f"{contar(menores[k], 'trecho')} com {k}" for k in com_menor]
+        frases.append(f"A menor classe tem {juntar(partes)}.")
     return tuple(frases)
