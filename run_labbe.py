@@ -451,7 +451,9 @@ def _calcular(
         ax.set_title("Agrupamento dos grupos (distância de Labbé, ligação média)"
                      + subtitulo, parse_math=False)
         ax.set_ylabel("distância")
-        fig.tight_layout(); fig.savefig(out_dir / NOME_DENDROGRAMA, dpi=300); plt.close(fig)
+        fig.tight_layout()
+        fig.savefig(out_dir / NOME_DENDROGRAMA, dpi=300)
+        plt.close(fig)
 
     print(f"\nResultados em {out_dir}/")
     return 0, registro
