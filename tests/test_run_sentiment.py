@@ -1141,3 +1141,66 @@ def test_main_with_missing_prepared_folder_returns_2_and_creates_nothing(
     assert erro.startswith("ERRO: ")
     assert "run_prepare.py" in erro
     assert not (tmp_path / "nada").exists()
+
+
+# ------------------------------------- F4-05: expressão no léxico do usuário
+
+
+def _apontar_expressao(preparada: Path, tmp_path: Path, expressao: str) -> None:
+    """Põe um arquivo de expressões na configuração da pasta preparada."""
+    arquivo = tmp_path / "expressoes.txt"
+    arquivo.write_text(expressao + "\n", encoding="utf-8")
+    caminho = preparada / "prepared.json"
+    info = json.loads(caminho.read_text(encoding="utf-8"))
+    info.setdefault("preprocess", {})["expressions"] = str(arquivo)
+    caminho.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+
+
+def test_main_lexicon_expression_with_spaces_counts_like_with_underscore(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-14 "mal estar" no --lexicon vale a expressão ``mal_estar``."""
+    # Arrange
+    _apontar_corpus(preparada, tmp_path, None)
+    corpus = tmp_path / "corpus"
+    for arquivo in corpus.glob("*.txt"):
+        arquivo.write_text("O mal estar voltou. O mal estar passou.",
+                           encoding="utf-8")
+    _apontar_expressao(preparada, tmp_path, "mal estar")
+    csv_path = preparada / "sentiment" / "sentiment_uci.csv"
+
+    # Act
+    quadros = []
+    for forma in ("mal_estar", "mal estar", "Mal Estar"):
+        lexico = _write_lexicon(tmp_path, f"forma;polaridade\n{forma};neg\n")
+        assert rodar(run_sentiment, "--prepared", str(preparada),
+                     "--lexicon", str(lexico)) == 0
+        quadros.append(csv_path.read_bytes())
+
+    # Assert
+    assert (pd.read_csv(csv_path, sep=";")["n_neg"] == 2).all()
+    assert quadros[0] == quadros[1] == quadros[2]
+    assert "não ocorre" not in capsys.readouterr().out
+
+
+def test_main_lexicon_warns_how_many_entries_are_not_in_the_corpus(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-10 O aviso traz a contagem, sem a palavra do léxico."""
+    # Arrange
+    lexico = _write_lexicon(
+        tmp_path, "forma;polaridade\ncomida;pos\nzzausente;neg\nnausea;neu\n")
+
+    # Act
+    code = rodar(run_sentiment, "--prepared", str(preparada),
+                 "--lexicon", str(lexico))
+
+    # Assert
+    avisos = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO") and "--lexicon" in linha]
+    assert code == 0
+    assert len(avisos) == 1
+    assert "2 de 3" in avisos[0]
+    assert "zzausente" not in avisos[0]

@@ -46,7 +46,11 @@ from labiialex_pipeline import (  # noqa: E402
     manifesto,
     segment_uces,
 )
-from labiialex_pipeline.corpus import Uci, import_prepared  # noqa: E402
+from labiialex_pipeline.corpus import (  # noqa: E402
+    Uci,
+    import_prepared,
+    text_tokens,
+)
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.preprocess import (  # noqa: E402
     SYNONYM_DELIMITERS,
@@ -75,6 +79,13 @@ POLARIDADE_NEGATIVA = "neg"
 POLARIDADE_NEUTRA = "neu"
 POLARIDADES: tuple[str, ...] = (
     POLARIDADE_POSITIVA, POLARIDADE_NEGATIVA, POLARIDADE_NEUTRA,
+)
+
+#: Aviso das entradas do léxico do usuário que não casam com nada.
+AVISO_ENTRADAS_AUSENTES = (
+    ">>> AVISO: {ausentes} de {total} entradas do --lexicon não ocorrem no "
+    "corpus e não contam. Confira a grafia, o acento e, na entrada de mais de "
+    "uma palavra, se ela está no --expressions da preparação."
 )
 
 #: Classes do sentimento, na ordem das figuras e dos CSV de apoio.
@@ -179,9 +190,35 @@ def load_extra_lexicon(
             desconhecida (a mensagem dá o número da linha).
     """
     pos, neg = set(SEED_POSITIVE), set(SEED_NEGATIVE)
+    for lemma, polarity in _ler_escolhas(path, processor).items():
+        pos.discard(lemma)
+        neg.discard(lemma)
+        if polarity == POLARIDADE_POSITIVA:
+            pos.add(lemma)
+        elif polarity == POLARIDADE_NEGATIVA:
+            neg.add(lemma)
+    return frozenset(pos), frozenset(neg)
+
+
+def _ler_escolhas(path: Path, processor: Preprocessor) -> dict[str, str]:
+    """Lê a polaridade de cada lema do arquivo do usuário.
+
+    A forma passa pela forma de busca do KWIC (``Preprocessor.query_form``) e
+    vira lema: a expressão do estudo vale escrita com espaço ou sublinhado.
+
+    Args:
+        path: Caminho do CSV do léxico do usuário.
+        processor: Pré-processador da preparação.
+
+    Returns:
+        A polaridade de cada lema. Com o lema repetido, vale a última linha.
+
+    Raises:
+        ConfigError: como em ``load_extra_lexicon``.
+    """
     lines = read_config_text(path).splitlines()
     if not lines:
-        return frozenset(pos), frozenset(neg)
+        return {}
     delimiter = next((d for d in SYNONYM_DELIMITERS if d in lines[0]), ",")
     reader = csv.DictReader(lines, delimiter=delimiter)
     header = [h.strip().lower() for h in reader.fieldnames or []]
@@ -203,15 +240,31 @@ def load_extra_lexicon(
                 f"Léxico {path}, linha {reader.line_num}: polaridade "
                 f"desconhecida {polarity!r}; use {', '.join(POLARIDADES)}."
             )
-        escolhas[processor.lemma(form)] = polarity
-    for lemma, polarity in escolhas.items():
-        pos.discard(lemma)
-        neg.discard(lemma)
-        if polarity == POLARIDADE_POSITIVA:
-            pos.add(lemma)
-        elif polarity == POLARIDADE_NEGATIVA:
-            neg.add(lemma)
-    return frozenset(pos), frozenset(neg)
+        escolhas[processor.lemma(processor.query_form(form))] = polarity
+    return escolhas
+
+
+def _avisos_do_lexico(
+    path: Path, processor: Preprocessor, ucis: list[Uci],
+) -> list[str]:
+    """Avisa quantas entradas do léxico do usuário não ocorrem no corpus.
+
+    Args:
+        path: Caminho do CSV do léxico do usuário.
+        processor: Pré-processador da preparação.
+        ucis: documentos do corpus.
+
+    Returns:
+        Um aviso, só com as contagens de lemas, ou nenhum.
+    """
+    entradas = set(_ler_escolhas(path, processor))
+    no_corpus = {processor.lemma(token) for uci in ucis
+                 for token in set(text_tokens(uci.text, processor))}
+    ausentes = len(entradas - no_corpus)
+    if not ausentes:
+        return []
+    return [AVISO_ENTRADAS_AUSENTES.format(ausentes=ausentes,
+                                           total=len(entradas))]
 
 
 def main() -> int:
@@ -258,6 +311,9 @@ def _executar(args: argparse.Namespace) -> int:
     if args.lexicon:
         positive, negative = load_extra_lexicon(Path(args.lexicon), processor)
     print(f"Léxico: {len(positive)} positivos, {len(negative)} negativos.")
+    if args.lexicon:
+        for linha in _avisos_do_lexico(Path(args.lexicon), processor, ucis):
+            print(linha)
 
     rows = []
     if args.level == "uci":
