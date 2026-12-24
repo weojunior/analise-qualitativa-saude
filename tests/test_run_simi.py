@@ -1664,3 +1664,116 @@ def test_main_without_any_edge_warns_and_skips_r_and_communities(
     assert not (tmp_path / "simi" / "simi_edges_r.csv").exists()
     assert any("nenhum par de formas" in aviso
                for aviso in _manifest_warnings(tmp_path))
+
+
+# ------------------------------------------- cores e espessura da figura
+
+
+@pytest.mark.parametrize("n_communities", [1, 7, 10])
+def test_community_colors_up_to_ten_keep_the_tab10(
+    run_simi: types.ModuleType, n_communities: int,
+) -> None:
+    """Até 10 comunidades, as cores são as de antes."""
+    # Arrange
+    nodes = list(range(n_communities))
+    palette = run_simi.plt.cm.tab10(np.linspace(0, 1, n_communities))
+
+    # Act
+    colors = run_simi.community_colors(np.array(nodes), nodes)
+
+    # Assert
+    assert [tuple(c) for c in colors] == [tuple(c) for c in palette]
+
+
+@pytest.mark.parametrize("n_communities", [11, 12, 20])
+def test_community_colors_up_to_twenty_do_not_repeat(
+    run_simi: types.ModuleType, n_communities: int,
+) -> None:
+    """De 11 a 20 comunidades, uma cor para cada uma."""
+    # Arrange
+    nodes = list(range(n_communities))
+
+    # Act
+    colors = run_simi.community_colors(np.array(nodes), nodes)
+
+    # Assert
+    assert len({tuple(c) for c in colors}) == n_communities
+    assert run_simi.gray_communities(np.array(nodes)) == 0
+
+
+def test_community_colors_above_twenty_gray_out_the_smallest(
+    run_simi: types.ModuleType,
+) -> None:
+    """Acima de 20, cor para as 20 maiores e um cinza só para o resto."""
+    # Arrange: 25 comunidades; as 5 primeiras têm uma forma e as demais, duas
+    communities = np.array([*range(25), *range(5, 25)])
+    nodes = list(range(len(communities)))
+
+    # Act
+    colors = [tuple(c) for c in run_simi.community_colors(communities, nodes)]
+
+    # Assert
+    assert len(set(colors[:5])) == 1
+    assert len(set(colors[5:25])) == 20
+    assert colors[0] not in colors[5:]
+    assert colors[25:] == colors[5:25]
+    assert run_simi.gray_communities(communities) == 5
+
+
+def test_main_with_more_than_twenty_communities_warns(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-07 Com comunidade em cinza, o console e o manifesto avisam."""
+    # Arrange: 22 formas na mesma UCE, cada uma na sua comunidade
+    n_forms = 22
+    _write_prepared_json(tmp_path)
+    (tmp_path / "dtm.csv").write_text(
+        "uce;" + ";".join(f"f{i:02d}" for i in range(n_forms)) + "\n1;"
+        + ";".join("1" * n_forms) + "\n", encoding="utf-8")
+    detection = similitude.CommunityDetection(
+        np.arange(n_forms), "louvain", 20, 20, 0.5)
+    monkeypatch.setattr(similitude, "detect_communities",
+                        lambda n_nodes, edges, algorithm="louvain": detection)
+    monkeypatch.setattr(run_simi, "run_rscript", _fake_run_rscript)
+    monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path)])
+
+    # Act
+    code = run_simi.main()
+
+    # Assert
+    lines = [line for line in capsys.readouterr().out.splitlines()
+             if "em cinza" in line]
+    assert code == 0
+    assert len(lines) == 1
+    assert lines[0].startswith(">>> AVISO: ")
+    assert "22 comunidades" in lines[0]
+    assert any("em cinza" in aviso for aviso in _manifest_warnings(tmp_path))
+
+
+def test_edge_widths_of_cooccurrence_stay_on_the_highest_frequency(
+    run_simi: types.ModuleType,
+) -> None:
+    """Na coocorrência a espessura segue a maior frequência, como antes."""
+    # Act
+    widths = run_simi.edge_widths([5.0, 10.0], "cooccurrence", 20)
+
+    # Assert
+    assert widths == [1.5, 2.0]
+
+
+def test_edge_widths_of_other_indices_follow_the_highest_weight(
+    run_simi: types.ModuleType,
+) -> None:
+    """Fora da coocorrência, a aresta mais forte tem a espessura máxima."""
+    # Act
+    widths = run_simi.edge_widths([0.2, 0.8], "jaccard", 20)
+
+    # Assert
+    assert widths == [1.5, 3.0]
+
+
+def test_edge_widths_without_edges_is_empty(run_simi: types.ModuleType) -> None:
+    """Sem ligação, não há espessura a calcular."""
+    # Act and Assert
+    assert run_simi.edge_widths([], "jaccard", 20) == []

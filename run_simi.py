@@ -80,6 +80,8 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -88,6 +90,7 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.colors import to_rgba  # noqa: E402
 import networkx as nx  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -114,6 +117,7 @@ from labiialex_pipeline.similitude import (  # noqa: E402
     GRAPH_COMPLETE,
     GRAPH_TREE,
     GRAPHS,
+    TREE_INVERSE_INDEX,
     SimilitudeGraph,
     build_similitude,
     top_form_indices,
@@ -173,6 +177,22 @@ WORD_GRAPH_SUFFIXES = ("_arestas.csv", "_nos.csv", ".png", ".gexf")
 #: Título da figura da rede padrão e da rede da palavra.
 PLOT_HEADING = "Análise de similitude"
 WORD_PLOT_HEADING = "Rede da palavra '{forma}'"
+#: Até 10 comunidades a figura usa a tab10, e até 20 a tab20. Acima disso, só as
+#: 20 maiores têm cor.
+MAX_TAB10 = 10
+MAX_COLORED = 20
+#: Cinza das comunidades sem cor. Os dois cinzas da tab20 (posições 14 e 15) dão
+#: lugar a duas cores, para não se confundirem com ele.
+OTHER_COMMUNITIES_COLOR = "gainsboro"
+TAB20_GRAY_REPLACEMENTS = {14: "gold", 15: "springgreen"}
+#: Aviso das comunidades sem cor própria na figura.
+GRAY_WARNING = (
+    "a rede tem {total} comunidades, e a figura {figura} só tem cor para as "
+    "{coloridas} maiores. As outras {cinza} estão em cinza. O arquivo de nós "
+    "traz a comunidade de cada forma.")
+#: Espessura da ligação na figura: mínima, e o que a mais forte soma a ela.
+EDGE_WIDTH_BASE = 1
+EDGE_WIDTH_RANGE = 2
 #: Título da figura por tipo de grafo.
 PLOT_TITLES = {GRAPH_TREE: "árvore máxima", GRAPH_COMPLETE: "grafo completo"}
 
@@ -232,6 +252,70 @@ def compute_positions(graph, g, layout: str):
     return nx.spring_layout(g, weight="weight", seed=42, k=0.6), info
 
 
+def gray_communities(communities: np.ndarray) -> int:
+    """Conta as comunidades que ficam em cinza na figura.
+
+    Args:
+        communities: comunidade por forma, numeradas de 0 em diante.
+
+    Returns:
+        O que passa de ``MAX_COLORED``, ou 0.
+    """
+    return max(0, int(max(communities)) + 1 - MAX_COLORED)
+
+
+def community_colors(
+    communities: np.ndarray, nodes: Sequence[int],
+) -> list[object]:
+    """Escolhe a cor de cada nó pela comunidade, sem repetir cor.
+
+    Args:
+        communities: comunidade por forma, numeradas de 0 em diante.
+        nodes: índices das formas desenhadas, na ordem do desenho.
+
+    Returns:
+        Uma cor por nó. Acima de ``MAX_COLORED`` comunidades, as maiores em
+        número de formas têm cor (no empate, a de menor número) e as demais
+        ficam em cinza.
+    """
+    total = int(max(communities)) + 1
+    if total <= MAX_TAB10:
+        palette = plt.cm.tab10(np.linspace(0, 1, total))
+        return [palette[communities[n]] for n in nodes]
+    if total <= MAX_COLORED:
+        return [plt.cm.tab20(int(communities[n])) for n in nodes]
+    sizes = Counter(int(communities[n]) for n in nodes)
+    largest = sorted(sizes, key=lambda c: (-sizes[c], c))[:MAX_COLORED]
+    color_of = {
+        community: to_rgba(TAB20_GRAY_REPLACEMENTS.get(k, plt.cm.tab20(k)))
+        for k, community in enumerate(largest)
+    }
+    gray = to_rgba(OTHER_COMMUNITIES_COLOR)
+    return [color_of.get(int(communities[n]), gray) for n in nodes]
+
+
+def edge_widths(
+    weights: Sequence[float], index: str, max_frequency: float,
+) -> list[float]:
+    """Espessura de cada ligação da figura.
+
+    Args:
+        weights: peso de cada ligação.
+        index: índice de associação do grafo.
+        max_frequency: maior frequência entre as formas desenhadas.
+
+    Returns:
+        Na coocorrência, a espessura relativa à maior frequência. Nos demais
+        índices, à ligação mais forte, porque um peso de 0 a 1 dividido pela
+        frequência deixaria todas iguais.
+    """
+    if not weights:
+        return []
+    top = (max(1, max_frequency) if index == TREE_INVERSE_INDEX
+           else max(weights))
+    return [EDGE_WIDTH_BASE + EDGE_WIDTH_RANGE * w / top for w in weights]
+
+
 def plot_graph(graph, g, pos, freq, communities, out_path,
                heading: str = PLOT_HEADING):
     """Desenha o grafo; ``freq`` traz a frequência só das formas desenhadas."""
@@ -242,10 +326,12 @@ def plot_graph(graph, g, pos, freq, communities, out_path,
         colors = [plt.cm.tab10(0)] * len(g.nodes())
         title += ")"
     else:
-        palette = plt.cm.tab10(np.linspace(0, 1, max(communities) + 1))
-        colors = [palette[communities[n]] for n in g.nodes()]
-        title += "; cor = comunidade)"
-    nx.draw_networkx_edges(g, pos, ax=ax, width=[1 + 2 * g[u][v]["weight"] / max(1, freq.max()) for u, v in g.edges()], edge_color="lightgray")
+        colors = community_colors(communities, list(g.nodes()))
+        title += ("; cor = comunidade)" if not gray_communities(communities)
+                  else f"; cor = {MAX_COLORED} maiores comunidades)")
+    widths = edge_widths([g[u][v]["weight"] for u, v in g.edges()], graph.index,
+                         freq.max())
+    nx.draw_networkx_edges(g, pos, ax=ax, width=widths, edge_color="lightgray")
     nx.draw_networkx_nodes(g, pos, ax=ax, node_size=sizes, node_color=colors)
     nx.draw_networkx_labels(g, pos, ax=ax,
                             labels={i: graph.forms[i] for i in g.nodes()}, font_size=8)
@@ -499,6 +585,7 @@ def write_sensitivity(graph: SimilitudeGraph, out_dir: Path) -> None:
 
 def write_word_network(
     graph: SimilitudeGraph, args: argparse.Namespace, out_dir: Path,
+    avisos: list[str],
 ) -> None:
     """Grava a rede da palavra do ``--palavra`` em arquivos próprios (RN-20).
 
@@ -506,6 +593,7 @@ def write_word_network(
         graph: resultado da similitude da rede inteira.
         args: argumentos da linha de comando, com ``palavra`` preenchido.
         out_dir: pasta simi/.
+        avisos: avisos da etapa, que recebe o das comunidades em cinza.
 
     Raises:
         SimilitudeError: limiar que não deixa nenhuma forma na rede da palavra.
@@ -547,6 +635,7 @@ def write_word_network(
     plot_graph(rede, g, pos, rede.frequency[rede.nodes], rede.communities,
                graph_files[".png"],
                heading=WORD_PLOT_HEADING.format(forma=rede.forma))
+    _avisar_cinza(avisos, rede.communities, "da rede da palavra")
     nx.set_node_attributes(g, gexf_positions(pos), "viz")
     write_gexf_without_date(g, graph_files[".gexf"])
     _write_json(out_dir / f"{stem}.json", {**summary, **layout_info})
@@ -578,6 +667,23 @@ def _avisar(avisos: list[str], aviso: str) -> None:
     # o marcador >>> faz o run_all repassar o aviso ao console
     print(f">>> AVISO: {aviso}")
     avisos.append(aviso)
+
+
+def _avisar_cinza(
+    avisos: list[str], communities: np.ndarray | None, figura: str,
+) -> None:
+    """Avisa quando a figura deixa comunidades em cinza.
+
+    Args:
+        avisos: avisos da etapa.
+        communities: comunidade por forma, ou None sem o igraph.
+        figura: nome da figura no aviso.
+    """
+    cinza = 0 if communities is None else gray_communities(communities)
+    if cinza:
+        _avisar(avisos, GRAY_WARNING.format(
+            total=cinza + MAX_COLORED, figura=figura, coloridas=MAX_COLORED,
+            cinza=cinza))
 
 
 def _r_gravou(proc: subprocess.CompletedProcess[str], saida: Path) -> bool:
@@ -671,6 +777,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         print(f"\n>>> AVISO: {layout_info['layout_warning']}")
     plot_graph(graph, g, pos, graph.frequency[graph.nodes], graph.communities,
                out_dir / "simi_graph.png")
+    _avisar_cinza(avisos, graph.communities, "simi_graph.png")
     # GEXF para abrir no Gephi (atributos: forma, frequência, comunidade; peso
     # nas arestas; posição do PNG em viz)
     nx.set_node_attributes(g, gexf_positions(pos), "viz")
@@ -728,7 +835,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
     write_sensitivity(graph, out_dir)
     if args.palavra is not None:
-        write_word_network(graph, args, out_dir)
+        write_word_network(graph, args, out_dir, avisos)
     if comparison["community_warning"]:
         # o marcador >>> faz o run_all repassar o aviso ao console
         print(f"\n>>> AVISO: {comparison['community_warning']}")
