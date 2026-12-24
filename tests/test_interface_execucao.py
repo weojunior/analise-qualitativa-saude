@@ -105,6 +105,8 @@ SCRIPTS = {
         if opcao("--query") == "quebra":
             print("ERRO: Dicionário ausente."); raise SystemExit(2)
         texto = "uci_id;sexo;esquerda;palavra;direita\\nA1;F;na;dor;forte\\n"
+        if opcao("--query") == "muitas":
+            texto += "A2;M;a;dor;b\\nA3;M;a;dor;b\\n" * 1500 + "A4;;a;dor;b\\n"
         gravar(Path(opcao("--prepared"), "kwic",
                f"kwic_{opcao('--query')}_lemma.csv"), texto)
     """,
@@ -572,6 +574,17 @@ def test_buscar_does_not_wait_for_the_queue(
         "palavra": "dor", "direita": "forte"}]
     assert achado["arquivo"] == "kwic/kwic_dor_lemma.csv"
     assert executor.descrever_tarefa(longa["id"])["fim"] is None
+
+
+def test_buscar_counts_every_occurrence_by_group(
+    clone: Path, ambiente: Ambiente, rodada: Rodada,
+) -> None:
+    """As linhas param em 2.000, e a contagem por grupo não."""
+    achado = busca.Buscador(ambiente).buscar(rodada, "muitas")
+    assert (achado["total"], len(achado["linhas"])) == (3002, busca.MAX_LINHAS)
+    assert achado["documentos"] == 4
+    assert achado["grupos"] == {"sexo": {
+        "F": {"vezes": 1, "documentos": 1}, "M": {"vezes": 3000, "documentos": 2}}}
 
 
 def test_buscar_in_terminal_round_writes_nothing(

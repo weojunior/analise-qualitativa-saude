@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -87,8 +88,9 @@ class Buscador:
             janela: palavras de cada lado.
 
         Returns:
-            ``total``, ``documentos``, ``linhas`` (até 2000), ``arquivo`` e
-            ``avisos``.
+            ``total``, ``documentos``, ``grupos``, ``linhas`` (até 2000),
+            ``arquivo`` e ``avisos``. ``grupos`` conta todas as ocorrências por
+            valor de cada variável.
 
         Raises:
             Conflito: se a rodada não foi preparada, ou se é da interface e o
@@ -123,6 +125,7 @@ class Buscador:
             "janela": opcoes.get("window", JANELA_PADRAO),
             "total": len(linhas),
             "documentos": len({linha["uci_id"] for linha in linhas}),
+            "grupos": _contar_grupos(linhas),
             "linhas": [_montar_linha(linha) for linha in linhas[:MAX_LINHAS]],
             "arquivo": None if rodada.do_terminal else arquivo,
             "avisos": avisos,
@@ -191,9 +194,28 @@ def _conferir_preparacao(rodada: Rodada) -> list[str]:
     return avisos
 
 
+def _ler_variaveis(linha: dict[str, str]) -> dict[str, str]:
+    """Variáveis do documento, sem as colunas do contexto."""
+    return {c: v for c, v in separar_variaveis(linha).items()
+            if c not in COLUNAS_DO_CONTEXTO}
+
+
+def _contar_grupos(linhas: list[dict[str, str]]) -> dict[str, dict[str, Any]]:
+    """Conta ocorrências e documentos por valor de variável, sem os vazios."""
+    vezes: dict[str, Counter[str]] = defaultdict(Counter)
+    documentos: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for linha in linhas:
+        for variavel, valor in _ler_variaveis(linha).items():
+            if valor:
+                vezes[variavel][valor] += 1
+                documentos[variavel, valor].add(linha["uci_id"])
+    return {variavel: {valor: {"vezes": n,
+                               "documentos": len(documentos[variavel, valor])}
+                       for valor, n in sorted(contagem.items())}
+            for variavel, contagem in vezes.items()}
+
+
 def _montar_linha(linha: dict[str, str]) -> dict[str, Any]:
     """Separa o contexto das variáveis do documento."""
-    variaveis = {c: v for c, v in separar_variaveis(linha).items()
-                 if c not in COLUNAS_DO_CONTEXTO}
-    return {"uci_id": linha["uci_id"], "variaveis": variaveis,
+    return {"uci_id": linha["uci_id"], "variaveis": _ler_variaveis(linha),
             **{c: linha[c] for c in COLUNAS_DO_CONTEXTO[1:]}}
