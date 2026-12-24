@@ -891,10 +891,13 @@ def test_main_without_a_prepared_file_stops_before_writing(
 # ------------------------------------------------ saída do R de rodada anterior
 
 
-@pytest.mark.parametrize("grava", [False, True], ids=["nao_grava", "grava_e_falha"])
+@pytest.mark.parametrize(("conteudo", "codigo"), [
+    (None, 1), ("uce_id;classe\nA__uce0000;1\n", 1), ("", 0),
+    ("uce_id;grupo\nA__uce0000;1\n", 0),
+], ids=["nao_grava", "grava_e_falha", "vazia_com_codigo_0", "sem_a_coluna"])
 def test_run_r_reference_that_fails_leaves_no_r_classes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
-    capsys: pytest.CaptureFixture[str], grava: bool,
+    capsys: pytest.CaptureFixture[str], conteudo: str | None, codigo: int,
 ) -> None:
     """RN-03 O chd_classes_r.csv de outra rodada sai quando o R falha."""
     # Arrange
@@ -903,9 +906,9 @@ def test_run_r_reference_that_fails_leaves_no_r_classes(
 
     def falha(*args: object) -> subprocess.CompletedProcess:
         assert not antigo.exists()
-        if grava:
-            antigo.write_text("uce_id;classe\n", encoding="utf-8")
-        return subprocess.CompletedProcess(args, 1, "", "Error")
+        if conteudo is not None:
+            antigo.write_text(conteudo, encoding="utf-8")
+        return subprocess.CompletedProcess(args, codigo, "", "Error")
 
     monkeypatch.setattr(run_chd, "run_rscript", falha)
 

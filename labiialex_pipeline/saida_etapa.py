@@ -1,4 +1,4 @@
-"""Saídas de uma etapa: apagar as da rodada anterior e gravar JSON válido.
+"""Saídas de uma etapa: apagar as antigas, ler a do R e gravar JSON válido.
 
 A pasta de saída de uma etapa só pode mostrar resultado da última rodada. O
 relatório mostra todo arquivo que existe, então a figura ou a tabela que uma
@@ -6,17 +6,24 @@ rodada nova deixou de gravar apareceria como se fosse dela.
 
 O JSON não tem NaN nem infinito, e o ``json`` do Python os grava assim mesmo. Um
 navegador recusa o arquivo inteiro, então o número que falta sai como ``null``.
+
+A tabela que o R grava só é lida quando é mesmo a tabela esperada. Vazia, ilegível
+ou sem as colunas, a etapa segue só em Python, como quando o R falha.
 """
 
 from __future__ import annotations
 
 import json
 import math
-from collections.abc import Iterable
+import subprocess
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
+
 from .errors import SaidaError
+from .saida_r import r_gravou_dados
 
 MSG_NAO_APAGOU = "não deu para apagar {caminho}, de uma rodada anterior: {erro}"
 #: Aviso do console depois de apagar as saídas da rodada anterior.
@@ -69,6 +76,43 @@ def aviso_de_apagados(pasta: Path, apagados: list[str]) -> str | None:
         return None
     modelo = AVISO_APAGADOS_UM if len(apagados) == 1 else AVISO_APAGADOS
     return modelo.format(n=len(apagados), pasta=pasta.name)
+
+
+def ler_tabela_do_r(
+    proc: subprocess.CompletedProcess[str], saida: Path, colunas: Sequence[str],
+    numericas: Sequence[str] = (), **leitura: Any,
+) -> pd.DataFrame | None:
+    """Lê a tabela que o script R deveria gravar, ou diz que ela não serve.
+
+    Args:
+        proc: processo do Rscript.
+        saida: CSV gravado pelo script, separado por ponto e vírgula.
+        colunas: colunas que a tabela tem de trazer.
+        numericas: as que só podem ter número.
+        **leitura: opções do ``read_csv``.
+
+    Returns:
+        A tabela, ou None quando o R falhou ou o arquivo está vazio, ilegível,
+        sem uma das colunas ou com texto onde devia haver número.
+    """
+    if not r_gravou_dados(proc, saida):
+        return None
+    try:
+        tabela = pd.read_csv(saida, sep=";", encoding="utf-8", **leitura)
+    except (OSError, ValueError):
+        return None
+    if not set(colunas) <= set(tabela.columns):
+        return None
+    if any(pd.to_numeric(tabela[c], errors="coerce").isna().any() for c in numericas):
+        return None
+    return tabela
+
+
+def motivo_sem_r(proc: subprocess.CompletedProcess[str]) -> str:
+    """Diz por que a tabela do R não foi usada."""
+    if proc.returncode != 0:
+        return f"o R não rodou ou falhou (código {proc.returncode} do Rscript)"
+    return "o R terminou, mas não gravou a tabela esperada"
 
 
 def texto_json(dados: Any) -> str:

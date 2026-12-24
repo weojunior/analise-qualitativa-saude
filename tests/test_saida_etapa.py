@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,7 @@ from labiialex_pipeline.errors import SaidaError
 from labiialex_pipeline.saida_etapa import (
     apagar_saidas_anteriores,
     aviso_de_apagados,
+    ler_tabela_do_r,
     texto_json,
 )
 
@@ -90,3 +92,57 @@ def test_texto_json_keeps_the_layout_of_the_stage_files() -> None:
 
     # Act / Assert
     assert texto_json(dados) == json.dumps(dados, ensure_ascii=False, indent=2)
+
+
+# ------------------------------------------------ tabela gravada pelo R
+
+
+def _processo(codigo: int = 0) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(["Rscript"], codigo, "", "")
+
+
+def test_ler_tabela_do_r_returns_the_table(tmp_path: Path) -> None:
+    # Arrange
+    saida = tmp_path / "x_r.csv"
+    saida.write_text("uce_id;classe\nA;1\nB;2\n", encoding="utf-8")
+
+    # Act
+    tabela = ler_tabela_do_r(_processo(), saida, ("uce_id", "classe"), ("classe",),
+                             dtype=str)
+
+    # Assert
+    assert tabela is not None
+    assert tabela["classe"].tolist() == ["1", "2"]
+
+
+@pytest.mark.parametrize("conteudo", [
+    b"", b"\n", b"uce_id;classe\n", b"uce_id;outra\nA;1\n", b"uce_id;classe\nA;x\n",
+    b"uce_id;classe\n\xff\xfe;1\n", b"uce_id;classe\nA;1\nB;2;3;4\n", None,
+], ids=["vazia", "so_quebra", "so_cabecalho", "sem_coluna", "texto_no_numero",
+        "fora_do_utf8", "linha_a_mais", "ausente"])
+def test_ler_tabela_do_r_refuses_a_file_that_is_not_the_table(
+    tmp_path: Path, conteudo: bytes | None,
+) -> None:
+    """O R que termina com código 0 e grava outra coisa conta como falha."""
+    # Arrange
+    saida = tmp_path / "x_r.csv"
+    if conteudo is not None:
+        saida.write_bytes(conteudo)
+
+    # Act
+    tabela = ler_tabela_do_r(_processo(), saida, ("uce_id", "classe"), ("classe",))
+
+    # Assert
+    assert tabela is None
+
+
+def test_ler_tabela_do_r_refuses_the_table_of_a_failed_run(tmp_path: Path) -> None:
+    # Arrange
+    saida = tmp_path / "x_r.csv"
+    saida.write_text("uce_id;classe\nA;1\n", encoding="utf-8")
+
+    # Act
+    tabela = ler_tabela_do_r(_processo(1), saida, ("uce_id", "classe"))
+
+    # Assert
+    assert tabela is None

@@ -52,9 +52,10 @@ import subprocess
 import sys
 import textwrap
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import fields
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -78,6 +79,8 @@ from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.saida_etapa import (  # noqa: E402
     apagar_saidas_anteriores,
     aviso_de_apagados,
+    ler_tabela_do_r,
+    motivo_sem_r,
     texto_json,
 )
 from labiialex_pipeline.variaveis import (  # noqa: E402
@@ -112,6 +115,9 @@ ALL_MISSING_REASON = "nenhuma UCE tem valor na variável"
 #: Motivo de pular a tabela sem inércia, em que a AFC não tem eixo.
 NO_AXIS_REASON = ("as formas se distribuem nas mesmas proporções em todas as "
                   "colunas da tabela, e a AFC não tem eixo")
+#: Colunas das tabelas gravadas pelo ``afc_reference.R`` e o ``specif_reference.R``.
+R_EIG_COLUMNS = ("eixo", "autovalor", "inercia_pct")
+R_SPEC_COLUMNS = ("forma", "parte", "score")
 #: Menor número de pares para comparar os escores com os do R.
 MIN_PAIRS_R = 3
 #: Motivo de não haver correlação com pares suficientes.
@@ -474,32 +480,37 @@ def run_r(script: str, *script_args: str) -> subprocess.CompletedProcess:
 
 def _rodar_referencia(
     script: str, table_path: Path, r_out: Path, analysis: str,
-) -> str | None:
+    columns: Sequence[str], numeric: Sequence[str] = (), **reading: Any,
+) -> tuple[pd.DataFrame | None, str | None]:
     """Roda um script de referência do R sem deixar saída de outra rodada.
 
     A saída do R é apagada antes da chamada, e a de uma chamada que falhou
     também. O arquivo só fica na pasta quando o R terminou com código 0 nesta
-    rodada.
+    rodada e gravou a tabela esperada.
 
     Args:
         script: nome do script em ``r/``.
         table_path: tabela enviada ao R.
         r_out: arquivo que o script grava.
         analysis: nome da análise no aviso (ex.: ``das especificidades de tema``).
+        columns: colunas que a tabela do R tem de trazer.
+        numeric: as que só podem ter número.
+        **reading: opções da leitura da tabela.
 
     Returns:
-        None quando a saída do R pode ser lida, senão o motivo de a conferência
-        ter ficado de fora, que também sai no console.
+        A tabela do R e None, ou None e o motivo de a conferência ter ficado de
+        fora, que também sai no console.
     """
     r_out.unlink(missing_ok=True)
     proc = run_r(script, table_path, r_out)
     print(proc.stdout.strip() or proc.stderr.strip()[:300])
-    if proc.returncode == 0 and r_out.exists():
-        return None
+    r_table = ler_tabela_do_r(proc, r_out, columns, numeric, **reading)
+    if r_table is not None:
+        return r_table, None
     r_out.unlink(missing_ok=True)
-    reason = f"o R não rodou ou falhou (código {proc.returncode} do Rscript)"
+    reason = motivo_sem_r(proc)
     print(f">>> AVISO: a conferência {analysis} com o R ficou de fora: {reason}.")
-    return reason
+    return None, reason
 
 
 def do_afc(dtm, forms, assignments, n_classes, out_dir) -> dict:
@@ -635,7 +646,9 @@ def _compare_inertia_with_r(
     table_path = out_dir / f"_{prefix}_table.csv"
     write_table_csv(table, res.row_labels, res.col_labels, table_path)
     eig_r_path = out_dir / f"{prefix}_inertia_r.csv"
-    r_missing = _rodar_referencia("afc_reference.R", table_path, eig_r_path, analysis)
+    r_eig, r_missing = _rodar_referencia(
+        "afc_reference.R", table_path, eig_r_path, analysis,
+        columns=R_EIG_COLUMNS, numeric=R_EIG_COLUMNS)
 
     inertia = pd.DataFrame({
         "eixo": np.arange(1, res.n_axes + 1),
@@ -644,10 +657,9 @@ def _compare_inertia_with_r(
     })
     afc_cmp = {"total_inertia_py": round(res.total_inertia, 6),
                "inertia_pct_py": [round(float(x), 3) for x in res.inertia_pct]}
-    if r_missing:
+    if r_eig is None:
         afc_cmp["sem_conferencia_r"] = r_missing
     else:
-        r_eig = pd.read_csv(eig_r_path, sep=";")
         inertia = inertia.merge(
             r_eig.rename(columns={"autovalor": "autovalor_r", "inercia_pct": "inercia_pct_r"}),
             on="eixo", how="left",
@@ -811,32 +823,30 @@ def do_specificities(dtm, forms, meta, variables, out_dir, stems=None) -> dict:
         )
         # cruzamento com textometry
         write_table_csv(table, forms, parts, table_path)
-        r_missing = _rodar_referencia("specif_reference.R", table_path, r_out,
-                                      f"das especificidades de {var}")
-        if r_missing:
+        # lida como texto, para a modalidade 01 não virar 1
+        r_scores, r_missing = _rodar_referencia(
+            "specif_reference.R", table_path, r_out, f"das especificidades de {var}",
+            columns=R_SPEC_COLUMNS, dtype=str, keep_default_na=False)
+        if r_scores is None:
             cmp[var] = {"n_compared": 0, "pearson_py_vs_r": None,
                         "sign_agreement": None, "motivo": r_missing}
         else:
-            cmp[var] = _compare_scores_with_r(sp, r_out)
+            cmp[var] = _compare_scores_with_r(sp, r_scores)
     return cmp
 
 
-def _compare_scores_with_r(sp: list[Specificity], r_out: Path) -> dict:
+def _compare_scores_with_r(sp: list[Specificity], r_df: pd.DataFrame) -> dict:
     """Compara os escores do Python com os do ``textometry``, par a par.
-
-    A saída do R é lida como texto, para a modalidade ``01`` não virar 1.
 
     Args:
         sp: especificidades do Python acima do corte.
-        r_out: CSV do R, com ``forma``, ``parte`` e ``score``.
+        r_df: tabela do R como texto, com ``forma``, ``parte`` e ``score``.
 
     Returns:
         O número de pares, a correlação e a concordância de sinal. Sem uma das
         medidas, ela sai None e ``motivo`` diz por quê.
     """
     py_long = {(s.form, s.part): (s.score if s.sign == "+" else -s.score) for s in sp}
-    r_df = pd.read_csv(r_out, sep=";", dtype=str, keep_default_na=False,
-                       encoding="utf-8")
     r_scores = pd.to_numeric(r_df["score"], errors="coerce")
     pairs = np.array([
         (py_long[key], score)

@@ -1283,8 +1283,17 @@ def _fake_run_r_writes_and_fails(
     return subprocess.CompletedProcess([script], 1, "", "Error")
 
 
-@pytest.mark.parametrize("run_r", [_fake_run_r, _fake_run_r_writes_and_fails],
-                         ids=["sem_rscript", "grava_e_falha"])
+def _fake_run_r_empty_output(
+    script: str, *script_args: str,
+) -> subprocess.CompletedProcess:
+    """Imita o R que termina com código 0 e deixa a saída vazia."""
+    Path(script_args[1]).write_text("", encoding="utf-8")
+    return subprocess.CompletedProcess([script], 0, "", "")
+
+
+@pytest.mark.parametrize("run_r", [
+    _fake_run_r, _fake_run_r_writes_and_fails, _fake_run_r_empty_output,
+], ids=["sem_rscript", "grava_e_falha", "saida_vazia"])
 def test_main_without_the_r_does_not_read_the_previous_r_output(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str], run_r: object,
@@ -1305,9 +1314,9 @@ def test_main_without_the_r_does_not_read_the_previous_r_output(
     spec, afc_var = cmp["specificities"]["tema"], cmp["afc_por_variavel"]["tema"]
     assert code == 0
     assert not list(out_dir.glob("*_r.csv"))
-    assert spec["pearson_py_vs_r"] is None and "o R não rodou" in spec["motivo"]
+    assert spec["pearson_py_vs_r"] is None and spec["motivo"].startswith("o R ")
     assert "inertia_pct_r" not in afc_var
-    assert "o R não rodou" in afc_var["sem_conferencia_r"]
+    assert afc_var["sem_conferencia_r"].startswith("o R ")
     assert "correlação Py x R" not in out
     assert ">>> AVISO: a conferência das especificidades de tema com o R" in out
     assert ">>> AVISO: a conferência da AFC por variável de tema com o R" in out

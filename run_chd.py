@@ -68,7 +68,8 @@ from labiialex_pipeline.rotulos import (  # noqa: E402
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.saida_etapa import (  # noqa: E402
-    apagar_saidas_anteriores, aviso_de_apagados, texto_json,
+    apagar_saidas_anteriores, aviso_de_apagados, ler_tabela_do_r, motivo_sem_r,
+    texto_json,
 )
 
 #: Rscripts do IRaMuTeQ (CHD.R e anacor.R). Não redistribuídos; defina o caminho
@@ -356,14 +357,15 @@ def run_r_reference(
         R_DRIVER, rscripts_dir, dtm_path, str(n_classes), out_csv, log, *extra,
     )
     print(proc.stdout.strip())
-    if proc.returncode != 0 or not out_csv.exists():
+    r_frame = ler_tabela_do_r(proc, out_csv, ("uce_id", "classe"), ("classe",),
+                              dtype=str)
+    if r_frame is None:
         out_csv.unlink(missing_ok=True)
-        print(f">>> AVISO: a conferência com o CHD.R ficou de fora (código "
-              f"{proc.returncode} do Rscript); seguindo só com Python. Log: {log}")
+        print(f">>> AVISO: a conferência com o CHD.R ficou de fora, seguindo só com "
+              f"Python: {motivo_sem_r(proc)}. Log: {log}")
         if proc.stderr.strip():
             print(proc.stderr.strip()[:500])
         return None
-    r_frame = pd.read_csv(out_csv, sep=";", dtype=str, encoding="utf-8")
     return dict(zip(r_frame["uce_id"], r_frame["classe"]))
 
 
