@@ -111,6 +111,13 @@ def rodada(tmp_path: Path) -> Path:
                     "suplementar": {"ocorrencias": 60, "formas": 9}},
         "abaixo_do_min_freq": {"min_freq": 3, "formas": 4, "ocorrencias": 10}})
     _gravar(p, "prepared.json", {"n_uci": 4, "n_uce_total": 40})
+    # dois documentos em cada grupo: nenhum grupo pequeno demais
+    _gravar(p, "uce_meta.csv", _linhas(
+        "uce_id;uci_id;papel;turno;n_tokens;n_active",
+        *[f"{d}_1;{d};{papel};{turno};9;4" for d, papel, turno in (
+            ("d1", "mae", "dia"), ("d2", "mae", "noite"), ("d3", "pai", "dia"),
+            ("d4", "pai", "noite"), ("d5", "médico", "dia"),
+            ("d6", "médico", "noite"))]))
     _gravar(p, "forms.csv", _linhas(
         "forme;frequencia;n_uce", "fome;1200;24", "prato;30;10", "febre;30;8",
         "casa;5;5"))
@@ -372,8 +379,8 @@ def test_chd_diz_divisao_tamanhos_estabilidade_e_espalhamento(rodada: Path) -> N
      "parte da divisão se repete pouco."),
     ({(1, 1): 0.4, (2, 2): 0.9, (1, 2): 0.6, (2, 3): 0.55},
      "Trechos das classes 1 e 2 caíram juntos em 60% das vezes (e há mais 1 par "
-     "assim), e os da classe 1 só ficaram juntos em 40%: essa parte da divisão se repete "
-     "pouco.")])
+     "assim), e os da classe 1 só ficaram juntos em 40%: essa parte da divisão se "
+     "repete pouco.")])
 def test_chd_diz_a_classe_que_a_media_da_estabilidade_esconde(
     rodada: Path, pares: dict[tuple[int, int], float], frase: str | None,
 ) -> None:
@@ -516,23 +523,22 @@ def test_afc_diz_o_mapa_e_as_palavras_de_cada_grupo(rodada: Path) -> None:
     assert lida.frases == (
         "Os dois primeiros eixos resumem 71% da diferença de vocabulário entre as "
         "classes.",
-        'Por papel, usam mais do que o esperado: médico ("exame") e mae ("fome", '
-        '"prato" e "sal").',
+        'Por papel, passam do corte de escore 2: médico, até 7 ("exame") e mae, até 5 '
+        '("fome", "prato" e "sal").',
         "Nenhum grupo de turno tem palavra acima do corte.")
 
 
 def test_afc_diz_os_lados_de_cada_eixo(rodada: Path) -> None:
     figuras = interpretar(rodada, "afc_spec").figuras
     assert figuras["afc_spec/afc_plane.png"] == (
-        "Na horizontal (40% da diferença), a classe 1 fica à esquerda e a classe 4, à "
-        "direita: é a maior oposição de vocabulário.",
-        "Na vertical (31% da diferença), a classe 2 se separa das demais, embaixo.")
+        "Na horizontal (40% da diferença), pesam mais a classe 1, à esquerda, e a "
+        "classe 4, à direita.",
+        "Na vertical (31% da diferença), pesa mais a classe 2, embaixo.")
     # média 1/3: no eixo 1 só médico (0,5); no eixo 2, mae (0,4) e pai (0,5)
     assert figuras["afc_spec/afc_var_papel_2_plane.png"] == (
-        "Na horizontal (60% da diferença), o grupo médico se separa dos demais, à "
-        "direita.",
-        "Na vertical (40% da diferença), o grupo mae fica embaixo e o grupo pai, em "
-        "cima.")
+        "Na horizontal (60% da diferença), pesa mais o grupo médico, à direita.",
+        "Na vertical (40% da diferença), pesam mais o grupo mae, embaixo, e o grupo "
+        "pai, em cima: com 3 grupos, os dois eixos somam 100% por construção.")
 
 
 def test_afc_avisa_do_ponto_mal_representado(rodada: Path) -> None:
@@ -563,8 +569,63 @@ def test_afc_limita_os_grupos_e_diz_quantos_sobraram(rodada: Path) -> None:
     _gravar(rodada, "afc_spec/specificities_turno.csv", _linhas(
         "form;part;score;sign", *[f"p{i};g{i};{9 - i};+" for i in range(6)]))
     assert interpretar(rodada, "afc_spec").frases[2] == (
-        'Por turno, usam mais do que o esperado: g0 ("p0"), g1 ("p1"), g2 ("p2") e g3 '
-        '("p3"). Há mais 2 grupos na tabela.')
+        'Por turno, passam do corte de escore 2: g0, até 9 ("p0"), g1, até 8 ("p1"), '
+        'g2, até 7 ("p2"), g3, até 6 ("p3") e mais 2 grupos na tabela.')
+
+
+def test_afc_de_um_grupo_diz_quanto_passou_do_corte(rodada: Path) -> None:
+    _gravar(rodada, "afc_spec/specificities_turno.csv", _linhas(
+        "form;part;score;sign", "dor;dia;2.13;+"))
+    assert interpretar(rodada, "afc_spec").frases[2] == (
+        'Por turno, só um grupo passa do corte de escore 2: dia, até 2,1 ("dor").')
+
+
+def test_afc_diz_quantas_variaveis_ficaram_na_tabela(rodada: Path) -> None:
+    nomes = [f"v{i}" for i in range(5)]
+    _atualizar(rodada, "afc_spec/afc_spec_comparison.json",
+               specificities={nome: {} for nome in nomes})
+    for nome in nomes:
+        _gravar(rodada, f"afc_spec/specificities_{nome}.csv", "form;part;score;sign\n")
+    frases = interpretar(rodada, "afc_spec").frases
+    assert len(frases) == 4
+    assert frases[3] == ("Nenhum grupo de v2 tem palavra acima do corte (e há mais 2 "
+                         "variáveis na tabela).")
+
+
+def test_afc_avisa_do_grupo_de_um_documento(rodada: Path) -> None:
+    _gravar(rodada, "uce_meta.csv", _linhas(
+        "uce_id;uci_id;papel;turno;n_tokens;n_active", "a1;d1;mae;dia;9;4",
+        "a2;d1;mae;dia;9;4", "b1;d2;pai;dia;9;4", "c1;d3;pai;dia;9;4"))
+    cautela = interpretar(rodada, "afc_spec").cautela
+    assert cautela and cautela.startswith(
+        "O grupo mae tem 1 documento só: o resultado é dele, e não do grupo.")
+    _gravar(rodada, "uce_meta.csv", _linhas(
+        "uce_id;uci_id;papel;turno;n_tokens;n_active", "a1;d1;mae;dia;9;4",
+        "b1;d2;pai;noite;9;4", "c1;d3;pai;dia;9;4"))
+    cautela = interpretar(rodada, "afc_spec").cautela
+    assert cautela and cautela.startswith(
+        "Têm 1 documento só 1 dos 2 grupos de papel e 1 dos 2 grupos de turno: o "
+        "resultado é do documento, e não do grupo.")
+
+
+def test_afc_nao_cita_a_variavel_que_e_o_nome_do_documento(rodada: Path) -> None:
+    _atualizar(rodada, "afc_spec/afc_spec_comparison.json",
+               specificities={"source": {}})
+    _gravar(rodada, "afc_spec/specificities_source.csv", _linhas(
+        "form;part;score;sign", "dor;d1;9;+"))
+    # também quando a tabela dos trechos não existe
+    for _ in range(2):
+        assert not [f for f in _frases(interpretar(rodada, "afc_spec")) if "d1" in f]
+        (rodada / "uce_meta.csv").unlink(missing_ok=True)
+
+
+def test_afc_de_idade_escreve_o_nome_da_variavel(rodada: Path) -> None:
+    _gravar(rodada, "afc_spec/afc_var_papel_2_coords_modalidades.csv", _linhas(
+        ";eixo1;eixo2;ctr1;ctr2;qualidade_2d", "11;-0.5;-0.4;0.6;0.4;0.9",
+        "14;0.1;0.5;0.1;0.5;0.9", "16;0.8;0.1;0.3;0.1;0.9"))
+    assert interpretar(rodada, "afc_spec").figuras[
+        "afc_spec/afc_var_papel_2_plane.png"][0] == (
+        "Na horizontal (60% da diferença), pesa mais o grupo de papel 11, à esquerda.")
 
 
 # similitude ------------------------------------------------------------------------

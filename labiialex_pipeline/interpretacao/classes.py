@@ -1,4 +1,4 @@
-"""Preparação, classes (CHD), mapa das classes (AFC) e teste do número delas."""
+"""Preparação, classes (CHD) e teste do número delas."""
 
 from __future__ import annotations
 
@@ -40,8 +40,6 @@ ARQUIVO_ROTULOS = "chd/rotulos_classes.csv"
 ARQUIVO_DIVISOES = "chd/divisoes.csv"
 ARQUIVO_PARES = "chd/estabilidade_pares.csv"
 MANIFESTO_CHD = "chd/manifesto_chd.json"
-ARQUIVO_AFC = "afc_spec/afc_spec_comparison.json"
-ARQUIVO_AFC_CLASSES = "afc_spec/afc_coords_classes.csv"
 
 #: Modo em que o número de classes sai da seleção, e não do pedido.
 MODO_DO_ALGORITMO = "iramuteq"
@@ -53,11 +51,8 @@ MINIMO_PADRAO_DA_CLASSE = 5
 MULTIPLO_DA_CLASSE_PEQUENA = 2
 #: Documentos a partir dos quais "veio de um só" quer dizer alguma coisa.
 MIN_DOCUMENTOS = 3
-#: Corte da qualidade no mapa e da proporção de vezes na estabilidade.
+#: Corte da proporção de vezes na estabilidade.
 METADE = 0.5
-MAX_VARIAVEIS = 3
-COLUNAS_DAS_ESPECIFICIDADES = ("form", "part", "score", "sign")
-MAX_GRUPOS = 4
 
 #: O que tirou a palavra da análise, na chave do ``auditoria_preparo.json``.
 MOTIVOS_EM_PORTUGUES: dict[str, str] = {
@@ -413,215 +408,6 @@ def interpretar_chd(ctx: Contexto) -> Interpretacao:
         [_classe_de_um_documento, _classe_pequena, _trechos_fora, _sem_estabilidade,
          _diferenca_do_r],
         [figura("chd/dendrogram.png", _primeira_divisao, _ultimo_par)])
-
-
-# AFC e especificidades ------------------------------------------------------
-
-def _resumo_do_mapa(ctx: Contexto) -> str:
-    inercia = [ler_real(p) for p in
-               ctx.ler_objeto(ARQUIVO_AFC)["afc"]["inertia_pct_py"]]
-    n_classes = len(ctx.ler_tabela(ARQUIVO_AFC_CLASSES))
-    if n_classes == 2:
-        return ("Com 2 classes há um eixo só, que resume 100% da diferença por "
-                "construção, e não há mapa.")
-    if n_classes == 3:
-        return ("Com 3 classes, o mapa resume 100% da diferença de vocabulário por "
-                "construção, e isso não é um achado.")
-    if len(inercia) < 2:
-        raise SemDado("mapa sem dois eixos")
-    return (f"Os dois primeiros eixos resumem {escrever_porcento(sum(inercia[:2]))} da "
-            "diferença de vocabulário entre as classes.")
-
-
-def _trecho_do_arquivo(dados: Mapping[str, Any], variavel: str) -> str:
-    """Trecho do nome dos arquivos da variável."""
-    return str((dados.get("nomes_de_arquivo") or {}).get(variavel, variavel))
-
-
-def _nome_da_variavel(variavel: str) -> str:
-    return ler_texto(variavel).replace("_", " ")
-
-
-def _palavras_por_grupo(linhas: Sequence[Linha]) -> list[tuple[str, list[str]]]:
-    """Palavras acima do esperado de cada grupo, os de maior escore primeiro."""
-    formas: dict[str, list[tuple[float, str]]] = {}
-    for linha in linhas:
-        if linha["sign"] == "+" and not e_ausente(linha["part"]):
-            formas.setdefault(ler_texto(linha["part"]), []).append(
-                (ler_real(linha["score"]), linha["form"]))
-    ordem = sorted(formas, key=lambda g: -max(e for e, _ in formas[g]))
-    return [(grupo, [forma for _, forma in
-                     sorted(formas[grupo], key=lambda par: -par[0])[:MAX_ITENS]])
-            for grupo in ordem]
-
-
-def _palavras_da_variavel(ctx: Contexto, variavel: str, trecho: str) -> str:
-    linhas = ctx.ler_tabela(f"afc_spec/specificities_{trecho}.csv",
-                            *COLUNAS_DAS_ESPECIFICIDADES)
-    nome = _nome_da_variavel(variavel)
-    grupos = _palavras_por_grupo(linhas)
-    if not grupos:
-        return f"Nenhum grupo de {nome} tem palavra acima do corte."
-    if len(grupos) == 1:
-        grupo, formas = grupos[0]
-        return (f"Por {nome}, só o grupo {grupo} tem palavras acima do corte: "
-                f"{juntar([citar(f) for f in formas])}.")
-    partes = [f"{grupo} ({juntar([citar(f) for f in formas])})"
-              for grupo, formas in grupos[:MAX_GRUPOS]]
-    frase = f"Por {nome}, usam mais do que o esperado: {juntar(partes)}."
-    sobra = len(grupos) - MAX_GRUPOS
-    if sobra > 0:
-        frase += f" Há mais {contar(sobra, 'grupo')} na tabela."
-    return frase
-
-
-def _especificidades(ctx: Contexto) -> list[str]:
-    dados = ctx.ler_objeto(ARQUIVO_AFC)
-    frases = []
-    for variavel, resumo in dados["specificities"].items():
-        if (resumo or {}).get("pulada"):
-            continue
-        try:
-            frases.append(_palavras_da_variavel(
-                ctx, variavel, _trecho_do_arquivo(dados, variavel)))
-        except (OSError, ValueError, KeyError, TypeError, csv.Error):
-            continue
-    return frases[:MAX_VARIAVEIS]
-
-
-def _lados_do_eixo(
-    linhas: Sequence[Linha], eixo: int,
-) -> tuple[list[str], list[str]]:
-    """Pontos com contribuição acima da média no eixo, por lado.
-
-    A média da contribuição é 1 dividido pelo número de pontos, porque a coluna
-    ``ctr`` soma 1 no eixo.
-    """
-    media = 1 / len(linhas)
-    negativo, positivo = [], []
-    for linha in linhas:
-        coordenada = ler_real(linha[f"eixo{eixo}"])
-        if ler_real(linha[f"ctr{eixo}"]) > media and coordenada != 0:
-            (negativo if coordenada < 0 else positivo).append(linha[""])
-    return negativo, positivo
-
-
-def _citar_pontos(ctx: Contexto, pontos: Sequence[str], classes: bool) -> str:
-    if classes:
-        return ctx.citar_classes(
-            [ler_inteiro(p.removeprefix("classe")) for p in pontos])
-    return citar_grupos([ler_texto(p) for p in pontos])
-
-
-def _dizer_eixo(
-    ctx: Contexto, linhas: Sequence[Linha], eixo: int, percentual: float,
-    classes: bool,
-) -> str:
-    """Diz quem fica em cada lado de um eixo do mapa."""
-    negativo, positivo = _lados_do_eixo(linhas, eixo)
-    direcao, lado_n, lado_p = (
-        ("horizontal", "à esquerda", "à direita") if eixo == 1
-        else ("vertical", "embaixo", "em cima"))
-    inicio = f"Na {direcao} ({escrever_porcento(percentual)} da diferença),"
-    if negativo and positivo:
-        a, b = (_citar_pontos(ctx, p, classes) for p in (negativo, positivo))
-        verbo = "fica" if len(negativo) == 1 else "ficam"
-        fim = ": é a maior oposição de vocabulário." if eixo == 1 else "."
-        return f"{inicio} {a} {verbo} {lado_n} e {b}, {lado_p}{fim}"
-    lado, pontos = (lado_n, negativo) if negativo else (lado_p, positivo)
-    if not pontos:
-        raise SemDado("nenhum ponto acima da média")
-    quem = _citar_pontos(ctx, pontos, classes)
-    verbo = "se separa" if len(pontos) == 1 else "se separam"
-    resto = "das demais" if classes else "dos demais"
-    return f"{inicio} {quem} {verbo} {resto}, {lado}."
-
-
-def _frases_do_mapa(
-    ctx: Contexto, relativo: str, inercia: Sequence[Any], classes: bool,
-) -> list[str]:
-    linhas = ctx.ler_tabela(relativo)
-    frases = []
-    for eixo in (1, 2):
-        try:
-            frases.append(_dizer_eixo(
-                ctx, linhas, eixo, ler_real(inercia[eixo - 1]), classes))
-        except (ValueError, KeyError, IndexError, TypeError):
-            continue
-    return frases
-
-
-def _mapa_das_classes(ctx: Contexto) -> dict[str, list[str]]:
-    inercia = ctx.ler_objeto(ARQUIVO_AFC)["afc"]["inertia_pct_py"]
-    if len(inercia) < 2:
-        return {}
-    return {"afc_spec/afc_plane.png":
-            _frases_do_mapa(ctx, ARQUIVO_AFC_CLASSES, inercia, True)}
-
-
-def _mapas_por_variavel(ctx: Contexto) -> dict[str, list[str]]:
-    dados = ctx.ler_objeto(ARQUIVO_AFC)
-    figuras = {}
-    for variavel, resumo in dados["afc_por_variavel"].items():
-        inercia = (resumo or {}).get("inertia_pct_py") or []
-        if len(inercia) < 2:
-            continue
-        base = f"afc_spec/afc_var_{_trecho_do_arquivo(dados, variavel)}"
-        try:
-            figuras[f"{base}_plane.png"] = _frases_do_mapa(
-                ctx, f"{base}_coords_modalidades.csv", inercia, False)
-        except (OSError, ValueError, csv.Error):
-            continue
-    return figuras
-
-
-def _classe_mal_representada(ctx: Contexto) -> str | None:
-    if len(ctx.ler_objeto(ARQUIVO_AFC)["afc"]["inertia_pct_py"]) < 2:
-        return None
-    ruins = [(ler_inteiro(linha[""].removeprefix("classe")),
-              ler_real(linha["qualidade_2d"]))
-             for linha in ctx.ler_tabela(ARQUIVO_AFC_CLASSES)
-             if ler_real(linha["qualidade_2d"]) < METADE]
-    if not ruins:
-        return None
-    partes = juntar([escrever_porcento(100 * q) for _, q in ruins])
-    classes = ctx.citar_classes([c for c, _ in ruins])
-    if len(ruins) == 1:
-        return (f"{classes} está mal representada no mapa (só {partes} da variação "
-                "dela aparece), e a posição dela pode enganar.")
-    return (f"{classes} estão mal representadas no mapa (só {partes} da variação "
-            "delas aparece), e a posição delas pode enganar.")
-
-
-def _grupo_mal_representado(ctx: Contexto) -> str | None:
-    dados = ctx.ler_objeto(ARQUIVO_AFC)
-    partes, total = [], 0
-    for variavel, resumo in dados["afc_por_variavel"].items():
-        if len((resumo or {}).get("inertia_pct_py") or []) < 2:
-            continue
-        linhas = ctx.ler_tabela(
-            f"afc_spec/afc_var_{_trecho_do_arquivo(dados, variavel)}"
-            "_coords_modalidades.csv")
-        ruins = sum(ler_real(li["qualidade_2d"]) < METADE for li in linhas)
-        if ruins:
-            total += ruins
-            partes.append(f"{ruins} dos {len(linhas)} grupos de "
-                          f"{_nome_da_variavel(variavel)}")
-    if not partes:
-        return None
-    if total == 1:
-        return (f"Nos mapas por variável, está mal representado {juntar(partes)}: a "
-                "posição dele pode enganar.")
-    return (f"Nos mapas por variável, estão mal representados {juntar(partes)}: a "
-            "posição deles pode enganar.")
-
-
-def interpretar_afc_spec(ctx: Contexto) -> Interpretacao:
-    """Interpreta o mapa das classes e as palavras de cada grupo."""
-    return montar(
-        ctx, [_resumo_do_mapa, _especificidades],
-        [_classe_mal_representada, _grupo_mal_representado],
-        [_mapa_das_classes, _mapas_por_variavel])
 
 
 # teste de número de classes --------------------------------------------------
