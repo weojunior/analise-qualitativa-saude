@@ -335,3 +335,11 @@ def test_link_solto_tem_area_de_toque() -> None:
     css = (ESTATICO / "estilo.css").read_text(encoding="utf-8")
     assert ".ajuda a { padding-block: 5px; }" in css
     assert re.search(r"\.recentes li > a \{[^}]*min-height: 44px", css)
+
+
+def test_unir_ocupa_o_lugar_dos_numeros_e_dos_botoes() -> None:
+    texto = (JS / "telas/calibrar_formas.js").read_text(encoding="utf-8")
+    assert 'class: "lugar-da-uniao", colspan: COLUNAS.length' in texto
+    css = (ESTATICO / "estilo.css").read_text(encoding="utf-8")
+    # o campo encolhe antes de a linha quebrar
+    assert ".uniao input { flex: 1 1 96px; min-width: 0;" in css

@@ -95,11 +95,15 @@ export function tabelaDeFormas({ listas, razaoDaTrava, aoFalhar }) {
     const linha = h("tr", {
       dados: { forma: f.forma, estado: chaveDoEstado(f.forma) }, class: saiu && "saiu", tabindex: f.forma === ativa ? 0 : -1,
     },
-    h("th", { scope: "row" }, uniao === f.forma ? montarUniao(f.forma)
-      : h("span", { class: "traco", variaveis: { "--v": f.vezes / maior } }, h("span", { class: "forma" }, f.forma)),
-      saiu && h("small", null, destino ? `vai para ${destino}` : "sai")),
-    h("td", { class: "num" }, numero(f.vezes)), h("td", { class: "num" }, numero(f.trechos)));
-    linha.append(h("td", { class: "acoes-da-linha" }, h("div", { class: uniao === f.forma && "guardado" },
+    h("th", { scope: "row" }, h("span", { class: "traco", variaveis: { "--v": f.vezes / maior } }, h("span", { class: "forma" }, f.forma)),
+      saiu && h("small", null, destino ? `vai para ${destino}` : "sai")));
+    // o campo entra no lugar dos números e dos botões, e a linha fica da mesma altura
+    if (uniao === f.forma) {
+      linha.append(h("td", { class: "lugar-da-uniao", colspan: COLUNAS.length }, montarUniao(f.forma)));
+      return linha;
+    }
+    linha.append(h("td", { class: "num" }, numero(f.vezes)), h("td", { class: "num" }, numero(f.trechos)));
+    linha.append(h("td", { class: "acoes-da-linha" }, h("div", null,
       saiu ? botao("Voltar", { ...daMudanca, aoFalhar, aoClicar: () => trocarForma(f.forma) }) : [
         botao("Tirar", { ...daMudanca, aoFalhar, aoClicar: () => trocarForma(f.forma) }),
         botao("Unir a", { ...daMudanca, aoClicar: () => abrirUniao(f.forma) })],
@@ -109,7 +113,7 @@ export function tabelaDeFormas({ listas, razaoDaTrava, aoFalhar }) {
 
   function montarUniao(forma) {
     const erro = h("p", { class: "erro-da-acao", role: "alert", hidden: true });
-    const campo = h("input", { type: "text", list: sugestoes.id, "aria-label": `Unir ${forma} a`, placeholder: "forma que fica", autocomplete: "off", spellcheck: "false" });
+    const campo = h("input", { type: "text", list: sugestoes.id, "aria-label": `Unir ${forma} a`, placeholder: "outra forma", autocomplete: "off", spellcheck: "false" });
     const fechar = () => { uniao = null; redesenhar(forma); acharLinha(forma)?.focus({ preventScroll: true }); };
     const unir = async () => {
       const destino = campo.value.trim().toLowerCase();
@@ -135,7 +139,7 @@ export function tabelaDeFormas({ listas, razaoDaTrava, aoFalhar }) {
       if (evento.key === "Enter") { evento.preventDefault(); unir(); }
       if (evento.key === "Escape") { evento.stopPropagation(); fechar(); }
     });
-    return h("div", { class: "uniao" }, h("span", null, `${forma} a`), campo, botao("Unir", { tipo: "pequeno", aoClicar: () => { unir(); } }),
+    return h("div", { class: "uniao" }, h("span", null, "unir a"), campo, botao("Unir", { tipo: "pequeno", aoClicar: () => { unir(); } }),
       botao("Cancelar", { tipo: "discreto pequeno", aoClicar: fechar }), erro);
   }
 
