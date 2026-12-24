@@ -537,6 +537,10 @@
   .resultado > * + * { margin-top: var(--e5); }
   .resultado > :is(.secao, .como-ler, .figuras) { margin-top: var(--e6); }
   .resultado > .recados + * { margin-top: 0; }
+  .interpretacao { display: grid; gap: var(--e2); max-width: 75ch; }
+  .interpretacao .cautela strong { font-weight: 600; }
+  .origem-do-texto { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e1) var(--e4); }
+  .origem-do-texto p { flex: 1 1 32ch; }
   .figuras { display: grid; gap: var(--e6); }
   .figuras > div { display: grid; gap: var(--e3); min-width: 0; }
   .resultado .figura img { width: auto; max-height: max(78vh, 420px); }

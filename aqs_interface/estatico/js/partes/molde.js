@@ -8,6 +8,7 @@ import { listaDeArquivos } from "./arquivos.js";
 import { comoLer } from "./como_ler.js";
 import { preencher } from "./esqueleto.js";
 import { figura, mostrarNoFinder } from "./figura.js";
+import { blocoDaInterpretacao, leituraDaFigura } from "./interpretacao.js";
 import { numeros } from "./numeros.js";
 import { recado } from "./recado.js";
 import { recolhido } from "./recolhido.js";
@@ -21,7 +22,7 @@ export const lerResultado = (id, sinal) =>
   pedir(rota`/api/estudos/${estado.estudo.id}/rodadas/${estado.rodada.id}/resultados/${id}`, { sinal });
 
 /**
- * Molde de uma análise: recados, números, corpo, "Como ler", tabelas e arquivos, e o
+ * Molde de uma análise: recados, números, interpretação, corpo, "Como ler", tabelas e arquivos, e o
  * estado de quem ainda não rodou. Redesenha sozinho quando a situação dela muda.
  * `cabeca`: `{acoes, resumo?}`, os nós do cabeçalho que o resultado completa.
  * `corpo(resultado, {id, sinal})` devolve os nós próprios da análise, ou uma promessa.
@@ -54,7 +55,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     trocar(cabeca.acoes, temResultado && acoesDoResultado(resultado));
     if (!temResultado) return semResultado(resultado);
     if (proprio.resumir && cabeca.resumo) cabeca.resumo.textContent = proprio.resumir(resultado);
-    return [recadosDo(resultado), await numerosDo(resultado), await corpo(resultado, { id, sinal }), rodapeDo(resultado)];
+    return [recadosDo(resultado), await numerosDo(resultado), interpretacaoDo(resultado), await corpo(resultado, { id, sinal }), rodapeDo(resultado)];
   }
   const desenhar = () => preencher(conteudo, montar, { forma: "colunas", sinal });
 
@@ -101,6 +102,9 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     const comValor = resultado.numeros.filter((n) => n.valor !== null && n.valor !== undefined);
     return comValor.length > 0 && numeros(comValor);
   }
+  function interpretacaoDo({ interpretacao }) {
+    return !proprio.soCorpo && blocoDaInterpretacao(interpretacao, { nivel: proprio.recolhido ? "h3" : "h2" });
+  }
   function rodapeDo(resultado) {
     if (proprio.soCorpo) return null;
     const tabelas = proprio.jaNaTela ? resultado.tabelas.filter((t) => !proprio.jaNaTela(t)) : resultado.tabelas;
@@ -146,10 +150,14 @@ export function linkDaPagina(pagina, versao, rotulo) {
   return h("a", { class: "botao", target: "_blank", rel: "noopener", href: enderecoDoArquivo(estado.estudo.id, estado.rodada.id, pagina.arquivo, { versao }) }, rotulo);
 }
 
-/** Frases de leitura que ainda não aparecem ao lado de uma figura ou tabela da tela. */
-function leiturasSoltas({ como_ler: textos, figuras, tabelas, paginas }) {
-  const ditas = new Set([...figuras, ...tabelas, ...paginas].map((f) => f.descricao));
-  return textos.filter((t) => !ditas.has(t));
+/**
+ * Frases do "Como ler": as que não aparecem ao lado de uma figura ou tabela da tela, e a
+ * frase fixa de cada figura que deu lugar à interpretação desta rodada.
+ */
+export function leiturasSoltas({ como_ler: textos, figuras, tabelas, paginas }) {
+  const comLeitura = figuras.filter(leituraDaFigura);
+  const ditas = new Set([...figuras.filter((f) => !leituraDaFigura(f)), ...tabelas, ...paginas].map((f) => f.descricao));
+  return [...new Set([...textos, ...comLeitura.map((f) => f.descricao)])].filter((t) => t && !ditas.has(t));
 }
 
 function primeiroArquivo({ figuras, tabelas, paginas, outros }) {
