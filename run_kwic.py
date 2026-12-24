@@ -13,7 +13,6 @@ só as contagens e as formas casadas, sem o contexto.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -28,6 +27,7 @@ from labiialex_pipeline.kwic import (  # noqa: E402
     DEFAULT_KWIC_MODE, KWIC_MODES, MODO_REGEX, KwicLine, concordance,
     kwic_file_name, kwic_variant, validar_consulta,
 )
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
@@ -103,7 +103,7 @@ def _executar(args: argparse.Namespace) -> int:
     """
     validar_consulta(args.query, args.mode)
     prepared = Path(args.prepared)
-    info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
+    info = ler_pasta_preparada(prepared)
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
     ucis = import_prepared(info)

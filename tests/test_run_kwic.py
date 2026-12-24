@@ -8,6 +8,7 @@ import hashlib
 import json
 import sys
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -583,3 +584,22 @@ def test_main_regex_console_orders_forms_by_count_then_code_point(
     linhas = [linha.strip() for linha in console.splitlines()
               if linha.startswith("  comida")]
     assert linhas == ["comidas: 2", "comida: 1", "comidaz: 1"]
+
+
+# ----------------------------------------------- F4-09: pasta preparada errada
+
+
+def test_main_with_missing_prepared_folder_returns_2_and_creates_nothing(
+    tmp_path: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 A pasta inexistente dá ERRO, sem traceback e sem criar pasta."""
+    # Act
+    code = rodar(run_kwic, "--prepared", str(tmp_path / "nada"), "--query", "x")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "run_prepare.py" in erro
+    assert not (tmp_path / "nada").exists()

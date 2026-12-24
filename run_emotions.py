@@ -55,6 +55,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
     PipelineError,
     RscriptError,
 )
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
@@ -140,10 +141,9 @@ def _executar(args: argparse.Namespace) -> int:
             inválido.
     """
     prepared = Path(args.prepared)
+    info = ler_pasta_preparada(prepared)
     out_dir = prepared / "emotions"
-    out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / NOME_DOCS_LEGADO).unlink(missing_ok=True)
-    info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     ucis = import_prepared(info)
     for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
         print(linha)
@@ -158,6 +158,7 @@ def _executar(args: argparse.Namespace) -> int:
                 var_names.append(v)
     docs = pd.DataFrame(rows)
 
+    out_dir.mkdir(parents=True, exist_ok=True)
     print(f"Exportando o léxico NRC do syuzhet e contando emoções em "
           f"{len(docs)} documentos ...")
     fonte, versao = _exportar_lexico(out_dir)

@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import re
 import sys
 import unicodedata
@@ -48,6 +47,7 @@ from labiialex_pipeline import (  # noqa: E402
     segment_uces,
 )
 from labiialex_pipeline.corpus import Uci, import_prepared  # noqa: E402
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.preprocess import (  # noqa: E402
     SYNONYM_DELIMITERS,
     Preprocessor,
@@ -246,7 +246,7 @@ def _executar(args: argparse.Namespace) -> int:
         O código de saída da etapa. O manifesto só é gravado com código 0.
     """
     prepared = Path(args.prepared)
-    info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
+    info = ler_pasta_preparada(prepared)
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
     ucis = import_prepared(info)

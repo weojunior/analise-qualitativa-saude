@@ -83,6 +83,7 @@ from labiialex_pipeline.kwic import query_file_stem  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
 from labiialex_pipeline.argtypes import finite_float, positive_int  # noqa: E402
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.reinert import CharacteristicTerm  # noqa: E402
 from labiialex_pipeline.preprocess import (  # noqa: E402
     Preprocessor,
@@ -2392,10 +2393,16 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str], bool]:
         se o dicionário foi carregado. O mapa entre tópicos só o carrega no
         nível da UCE (frases), e os outros subcomandos seguem
         ``LEEM_O_DICIONARIO``.
+
+    Raises:
+        PastaPreparadaError: pasta inexistente, sem ``prepared.json`` ou, na
+            nuvem de palavras, sem ``forms.csv``. Nada é criado.
     """
+    prepared = Path(args.prepared)
+    ler_pasta_preparada(prepared, exigidos=(
+        (ARQUIVO_DAS_FORMAS,) if args.what == "wordcloud" else ()))
     if args.what == "mapa_topicos":
         # lê a LDA antes do dicionário e calcula antes de criar a pasta
-        prepared = Path(args.prepared)
         le_dicionario = do_mapa_topicos(prepared, prepared / "extras",
                                         args.frases)
         return 0, [_variante(args)], le_dicionario
@@ -2461,27 +2468,30 @@ def _executar_os_outros(args: argparse.Namespace) -> tuple[int, list[str]]:
         info, processor, ucis = _load(prepared)
         do_expressoes(out_dir, processor, ucis, info, args.top, args.min_freq)
         return 0, [_variante(args)]
-    out_dir.mkdir(parents=True, exist_ok=True)
-
     if args.what == "wordcloud":
+        out_dir.mkdir(parents=True, exist_ok=True)
         do_wordcloud(prepared, out_dir)
-    elif args.what == "heatmap":
+        return 0, [_variante(args)]
+    if args.what == "heatmap":
+        out_dir.mkdir(parents=True, exist_ok=True)
         do_heatmap(prepared, out_dir, args.top)
-    else:
-        info, processor, ucis = _load(prepared)
-        if args.what == "ngrams":
-            do_ngrams(prepared, out_dir, processor, ucis, info, args.n)
-        elif args.what == "wordtree":
-            if not args.query:
-                print("Informe --query para a árvore de palavras.")
-                return 2, []
-            do_wordtree(prepared, out_dir, processor, ucis, args.query,
-                        args.direction, args.depth)
-        elif args.what == "yake":
-            do_yake(prepared, out_dir, processor, ucis, info, args.n)
-        elif args.what == "ngram_net":
-            do_ngram_net(prepared, out_dir, processor, ucis, info, args.n,
-                         args.indice, args.top, args.min_freq)
+        return 0, [_variante(args)]
+    info, processor, ucis = _load(prepared)
+    if args.what == "wordtree" and not args.query:
+        print("Informe --query para a árvore de palavras.")
+        return 2, []
+    # só depois de ler o dicionário e o corpus: erro neles não deixa pasta
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if args.what == "ngrams":
+        do_ngrams(prepared, out_dir, processor, ucis, info, args.n)
+    elif args.what == "wordtree":
+        do_wordtree(prepared, out_dir, processor, ucis, args.query,
+                    args.direction, args.depth)
+    elif args.what == "yake":
+        do_yake(prepared, out_dir, processor, ucis, info, args.n)
+    elif args.what == "ngram_net":
+        do_ngram_net(prepared, out_dir, processor, ucis, info, args.n,
+                     args.indice, args.top, args.min_freq)
     return 0, [_variante(args)]
 
 

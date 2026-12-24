@@ -5904,3 +5904,46 @@ def test_main_wordtree_both_puts_the_search_form_of_the_query_in_the_parent(
     assert code == 0
     assert {linha["pai"] for linha in linhas} == {"sonda"}
     assert txt.split("\n").count("[Sonda] (1)") == 2
+
+
+# ----------------------------------------------- F4-09: pasta preparada errada
+
+
+@pytest.mark.parametrize("argumentos", [
+    ["wordcloud"], ["ngrams"], ["wordtree", "--query", "comida"], ["heatmap"],
+    ["yake"], ["ngram_net"], ["corpus_colorido"],
+    ["associacoes", "--query", "comida"], ["expressoes"], ["resumo"],
+    ["keyness", "--classe", "1"], ["ppmi"], ["mapa_topicos"],
+    ["mapa_tematico"], ["nuvem_classes"],
+], ids=lambda a: a[0])
+def test_main_with_missing_prepared_folder_returns_2_and_creates_nothing(
+    tmp_path: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str], argumentos: list[str],
+) -> None:
+    """RNF-08 A pasta inexistente dá ERRO, sem traceback e sem criar pasta."""
+    # Act
+    code = rodar(run_extras, "--prepared", str(tmp_path / "nada"), "--what",
+                 *argumentos)
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "run_prepare.py" in erro
+    assert not (tmp_path / "nada").exists()
+
+
+def test_main_wordcloud_without_forms_csv_returns_2_and_creates_nothing(
+    preparada: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    (preparada / "forms.csv").unlink()
+
+    # Act
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "wordcloud")
+
+    # Assert
+    assert code == 2
+    assert "forms.csv" in capsys.readouterr().err
+    assert not (preparada / "extras").exists()

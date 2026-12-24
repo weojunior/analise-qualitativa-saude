@@ -462,3 +462,22 @@ def test_main_counts_the_nrc_words_with_accents(
     assert code == 0
     assert (frame["alegria"] > 0).all()
     assert (frame["confiança"] > 0).all()
+
+
+# ----------------------------------------------- F4-09: pasta preparada errada
+
+
+def test_main_with_missing_prepared_folder_returns_2_and_creates_nothing(
+    tmp_path: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 A pasta inexistente dá ERRO, sem traceback e sem criar pasta."""
+    # Act
+    code = rodar(run_emotions, "--prepared", str(tmp_path / "nada"))
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "run_prepare.py" in erro
+    assert not (tmp_path / "nada").exists()
