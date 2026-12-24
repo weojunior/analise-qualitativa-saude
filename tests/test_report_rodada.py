@@ -365,6 +365,13 @@ def test_report_with_an_unreadable_manifest_is_still_written(
     assert "Relatório de análise textual" in _html(pasta)
 
 
+@pytest.mark.parametrize("etapa", ["emotions", "extras"])
+def test_report_has_no_title_for_a_step_without_files(pasta: Path, etapa: str) -> None:
+    """R1-10 Sem o R, a pasta das emoções fica vazia."""
+    (pasta / etapa).mkdir()
+    assert "<h2>" not in _html(pasta)
+
+
 # ------------------------------------------------------- F5-02: cortes por grupo
 
 
@@ -486,6 +493,46 @@ def test_report_keeps_the_leading_zeros_of_an_identifier(pasta: Path) -> None:
     _gravar(pasta, "kwic/kwic_dor_lemma.csv", "uci_id;palavra\n007;dor\n")
     _manifesto(pasta, "kwic", DEPOIS, "dor_lemma")
     assert "<td>007</td>" in _html(pasta)
+
+
+def test_report_keeps_apart_the_groups_written_with_and_without_zeros(
+    pasta: Path,
+) -> None:
+    """Os códigos 01, 1 e 1.0 são três modalidades, e o número não muda."""
+    # Arrange
+    _gravar(pasta, "uce_meta.csv", META.format("escola"))
+    _gravar(pasta, "afc_spec/specificities_escola.csv", "form;part;score\n" + "".join(
+        f"{n:03d};{grupo};2.50\n" for grupo in ("01", "1", "1.0") for n in range(12)))
+    _manifesto(pasta, "chd")
+    _manifesto(pasta, "afc_spec")
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    linhas = re.findall(
+        r"<td>(\d{3})</td>\s*<td>([\d.]+)</td>\s*<td>2\.50</td>", html)
+    assert linhas == [(f"{n:03d}", grupo) for grupo in ("01", "1", "1.0")
+                      for n in range(10)]
+
+
+@pytest.mark.parametrize("comunidade", ["0", ""])
+def test_report_of_a_network_without_links_has_no_communities(
+    pasta: Path, comunidade: str,
+) -> None:
+    # Arrange
+    _gravar(pasta, "simi/simi_nodes.csv",
+            f"forma;frequencia;comunidade\ndor;3;{comunidade}\n")
+    _gravar(pasta, "simi/simi_comparison.json", json.dumps(
+        {"n_communities": 0, "index": "cooccurrence"}))
+    _manifesto(pasta, "simi")
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert "Sem comunidades; índice 'cooccurrence'." in html
+    assert "<table" not in html
 
 
 # ------------------------------------------------ F5-08: avisos do manifesto

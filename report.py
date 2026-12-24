@@ -125,6 +125,8 @@ UNREADABLE_JSON_MSG = (
     "report.py.")
 #: Valor ausente (ARI indefinido entre partições triviais) nas tabelas.
 UNDEFINED_VALUE = "indefinido"
+#: Contagem de comunidades da rede sem ligação.
+NO_COMMUNITIES = "Sem comunidades"
 #: Formas instáveis listadas na sensibilidade e vizinhos na rede da palavra.
 MAX_UNSTABLE_FORMS = 10
 MAX_WORD_NEIGHBORS = 20
@@ -190,6 +192,7 @@ TITULO_SIMI = "4. Análise de similitude"
 TITULO_LDA = "5. Modelagem de tópicos (LDA)"
 TITULO_LABBE = "6. Distância intertextual de Labbé (entre grupos)"
 TITULO_EMOCOES = "7. Emoções (NRC)"
+TITULO_EXTRAS = "8. Análises complementares"
 TITULO_DA_ETAPA = {
     "chd": TITULO_CHD, "afc_spec": TITULO_AFC, "simi": TITULO_SIMI,
     "lda": TITULO_LDA, "labbe": TITULO_LABBE, "emotions": TITULO_EMOCOES,
@@ -1148,8 +1151,9 @@ def build_report(out_dir: Path) -> Path:
             parts.append(f"<p class='warn'>Aviso: {_texto(warning)}.</p>")
             parts.append(f"<p class='muted'>Índice '{index}'.</p>")
         else:
-            parts.append(f"<p class='muted'>{scmp.get('n_communities','?')} "
-                         f"comunidades; índice '{index}'.</p>")
+            total = scmp.get("n_communities", "?")
+            contagem = NO_COMMUNITIES if total == 0 else f"{total} comunidades"
+            parts.append(f"<p class='muted'>{contagem}; índice '{index}'.</p>")
         index_warning = scmp.get("index_warning")   # só binomial e binomial_z
         if index_warning:
             parts.append(
@@ -1176,7 +1180,8 @@ def build_report(out_dir: Path) -> Path:
                 f"{_decimal(scmp['community_modularity'])}.</p>")
         parts.append(_img(simi / "simi_graph.png", "rede de similitude"))
         nodes = simi / "simi_nodes.csv"
-        if nodes.exists() and not warning:
+        # a rede sem ligação não tem comunidade a listar
+        if not warning and scmp.get("n_communities") != 0:
             df = _ler_csv(nodes, ("comunidade",))
             comm = df.groupby("comunidade")["forma"].apply(
                 lambda s: ", ".join(s.head(10))).reset_index()
@@ -1223,34 +1228,31 @@ def build_report(out_dir: Path) -> Path:
 
     # --- emoções ---
     emo = out_dir / "emotions"
-    if not fora("emotions") and emo.exists():
-        parts.append(f"<h2>{TITULO_EMOCOES}</h2>")
+    if not fora("emotions"):
         sobras = _sobras(out_dir, emo)
-        parts.append(_nota_das_sobras(emo, sobras))
-        parts.append(avisos("emotions"))
+        secao = [_nota_das_sobras(emo, sobras), avisos("emotions")]
         emo_info = _read_json(emo / "emotions.json")
         if emo_info:
-            parts.append(f"<p class='muted'>{_emotions_line(emo_info)}</p>")
-        overall = emo / "emotions_overall.png"
-        if overall.exists():
-            parts.append(_img(overall, "emoções médias no corpus"))
+            secao.append(f"<p class='muted'>{_emotions_line(emo_info)}</p>")
+        secao.append(_img(emo / "emotions_overall.png", "emoções médias no corpus"))
         for im in sorted(set(emo.glob("emotions_by_*.png")) - sobras):
-            parts.append(_img(im, "emoções"))
+            secao.append(_img(im, "emoções"))
+        parts += _com_titulo(TITULO_EMOCOES, secao)
 
     # --- extras ---
     extras = out_dir / "extras"
-    if extras.exists():
-        parts.append("<h2>8. Análises complementares</h2>")
-        vistos: set[str] = set()
-        for variante, titulo in TITULO_DO_EXTRA.items():
-            situacao = _situacao_do_extra(situacoes, variante)
-            if situacao is not None and situacao.situacao in FORA_DO_RELATORIO:
-                parts.append(f"<h3>{titulo}</h3>")
-                parts.append(_paragrafo_fora(situacao))
-                continue
-            if situacao is not None:
-                parts.append(avisos("extras", situacao.variante, vistos))
-            parts.append(_conteudo_do_extra(extras, variante))
+    secao = []
+    vistos: set[str] = set()
+    for variante, titulo in TITULO_DO_EXTRA.items():
+        situacao = _situacao_do_extra(situacoes, variante)
+        if situacao is not None and situacao.situacao in FORA_DO_RELATORIO:
+            secao.append(f"<h3>{titulo}</h3>")
+            secao.append(_paragrafo_fora(situacao))
+            continue
+        if situacao is not None:
+            secao.append(avisos("extras", situacao.variante, vistos))
+        secao.append(_conteudo_do_extra(extras, variante))
+    parts += _com_titulo(TITULO_EXTRAS, secao)
 
     # --- KWIC ---
     kwic = out_dir / "kwic"
@@ -1277,6 +1279,11 @@ def build_report(out_dir: Path) -> Path:
     report = out_dir / "report.html"
     report.write_text("\n".join(p for p in parts if p), encoding="utf-8")
     return report
+
+
+def _com_titulo(titulo: str, secao: list[str]) -> list[str]:
+    """Põe o título na seção, ou devolve vazio quando ela não tem conteúdo."""
+    return [f"<h2>{titulo}</h2>", *secao] if any(secao) else []
 
 
 def _conteudo_do_extra(extras: Path, variante: str) -> str:

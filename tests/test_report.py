@@ -1357,6 +1357,7 @@ def test_build_report_emotions_without_json_shows_only_the_figures(
 ) -> None:
     # Arrange
     (tmp_path / "emotions").mkdir()
+    (tmp_path / "emotions" / "emotions_overall.png").write_bytes(b"x")
 
     # Act
     html = report.build_report(tmp_path).read_text(encoding="utf-8")
