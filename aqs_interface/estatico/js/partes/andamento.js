@@ -48,7 +48,7 @@ export function andamento(tarefa) {
       const titulo = passo.titulo + (COMPLEMENTOS[passo.nome] ?? "");
       trocar(peca.nome, passo.situacao === "concluido" && passo.analise ? h("a", { href: enderecoDe(nova, passo.analise) }, titulo) : titulo);
       trocar(peca.detalhe, (avisos.get(passo.nome) ?? []).map((a) => h("p", { class: "ajuda" }, a)),
-        passo.situacao === "falhou" && [h("p", { class: "erro-da-acao" }, passo.mensagem), fimDoRegistro(nova, passo)]);
+        passo.situacao === "falhou" && explicarFalha(nova, passo));
     });
     const linhas = nova.linhas ?? [];
     if (linhas.length !== escritas) {
@@ -82,22 +82,30 @@ function separarAvisos(linhas) {
   return porPasso;
 }
 
-/** Últimas linhas do registro do passo, pedidas só quando ele abre o detalhe. */
-function fimDoRegistro(tarefa, passo) {
-  const texto = h("pre", { class: "registro", tabindex: "0" });
-  const elemento = h("details", { class: "recolhido" }, h("summary", null, "Fim do registro"), texto);
-  elemento.addEventListener("toggle", async () => {
-    if (!elemento.open || texto.textContent) return;
-    const arquivo = `logs/${passo.nome.replaceAll(" ", "_").toLowerCase()}.log`;
-    try {
-      const resposta = await fetch(enderecoDoArquivo(tarefa.estudo, tarefa.rodada, arquivo, { versao: tarefa.id }));
-      if (!resposta.ok) throw new Error();
-      texto.textContent = (await resposta.text()).trimEnd().split("\n").slice(-LINHAS_DO_FIM).join("\n");
-    } catch {
-      texto.textContent = "O registro deste passo não está mais na pasta. Veja o registro completo.";
-    }
-  });
+/** O que fazer e as últimas linhas do registro do passo. Sem o arquivo, o bloco não aparece. */
+function explicarFalha(tarefa, passo) {
+  const elemento = h("div", { class: "detalhe-do-passo" },
+    h("p", { class: "erro-da-acao" }, passo.mensagem ?? "Este passo parou com erro."),
+    h("p", null, "Os outros resultados valem. Depois de corrigir, ", passo.analise ? ["rode só esta análise na ", h("a", { href: enderecoDe(tarefa, passo.analise) }, "tela dela"), "."] : "rode de novo."));
+  const arquivo = `logs/${passo.nome.replaceAll(" ", "_").toLowerCase()}.log`;
+  fetch(enderecoDoArquivo(tarefa.estudo, tarefa.rodada, arquivo, { versao: tarefa.id })).then(async (resposta) => {
+    const linhas = resposta.ok ? tirarRastro((await resposta.text()).trimEnd().split("\n")) : [];
+    if (!linhas.length) { elemento.append(h("p", { class: "ajuda" }, "Veja o registro completo, embaixo.")); return; }
+    elemento.append(h("details", { class: "recolhido" }, h("summary", null, "Fim do registro"),
+      h("pre", { class: "registro", tabindex: "0" }, linhas.slice(-LINHAS_DO_FIM).join("\n"))));
+  }).catch(() => { /* sem conexão: o aviso geral já aparece no alto */ });
   return elemento;
+}
+
+/** Tira o rastro do Python, que não ajuda quem lê, e deixa a linha do erro. */
+function tirarRastro(linhas) {
+  let dentro = false;
+  return linhas.filter((linha) => {
+    if (linha.startsWith("Traceback (")) { dentro = true; return false; }
+    if (dentro && /^\s/.test(linha)) return false;
+    dentro = false;
+    return true;
+  });
 }
 
 function enderecoDe(tarefa, analise) {
