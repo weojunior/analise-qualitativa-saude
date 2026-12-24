@@ -141,6 +141,9 @@ MSG_LOG_INTERROMPIDO = (
 MSG_INTERROMPIDO_ANTES = "\nInterrompido antes da primeira etapa."
 MSG_INTERROMPIDO_NO_FIM = "\nInterrompido. O manifesto da rodada pode faltar."
 MSG_MANIFESTO_FALHOU = "  [FALHOU] manifesto da rodada: {erro}"
+MSG_REGISTRO_FALHOU = (
+    f">>> AVISO: o {manifesto.NOME_REGISTRO_AMBIENTE} da rodada anterior não pôde "
+    "ser devolvido à pasta: {erro}")
 MSG_LOG_FALHOU = "  [FALHOU] o log {log} não pôde ser gravado: {erro}"
 MSG_NO_R = (
     "  Aviso: sem o R, o ca ou o textometry, a paridade não foi conferida. O "
@@ -550,6 +553,34 @@ def preparar_saida(args: argparse.Namespace, record: dict[str, Any]) -> Path:
     return logs
 
 
+def _ler_registro(out: Path) -> bytes | None:
+    """Conteúdo do checagem_ambiente.json da pasta, ou None sem ele."""
+    try:
+        return (out / manifesto.NOME_REGISTRO_AMBIENTE).read_bytes()
+    except OSError:
+        return None
+
+
+def _devolver_registro(out: Path, anterior: bytes | None) -> None:
+    """Põe de volta o registro da checagem da rodada que está na pasta.
+
+    O registro novo é gravado antes da preparação, porque o manifesto dela lê
+    dele as versões do R.
+
+    Args:
+        out: pasta de saída.
+        anterior: ``_ler_registro`` de antes desta rodada.
+    """
+    caminho = out / manifesto.NOME_REGISTRO_AMBIENTE
+    try:
+        if anterior is None:
+            caminho.unlink(missing_ok=True)
+        else:
+            caminho.write_bytes(anterior)
+    except OSError as erro:
+        print(MSG_REGISTRO_FALHOU.format(erro=erro.strerror))
+
+
 def _arquivos_da_raiz(out: Path) -> dict[str, tuple[int, int]]:
     """Data e tamanho dos arquivos da raiz da saída, que a preparação grava."""
     return {p.name: (p.stat().st_mtime_ns, p.stat().st_size)
@@ -558,18 +589,20 @@ def _arquivos_da_raiz(out: Path) -> dict[str, tuple[int, int]]:
 
 def _encerrar_sem_preparacao(
     args: argparse.Namespace, results: dict[str, bool], record: dict[str, Any],
-    anteriores: dict[str, tuple[int, int]],
+    anteriores: dict[str, tuple[int, int]], registro_anterior: bytes | None,
 ) -> None:
     """Conta como ficou a pasta quando a preparação falha ou é interrompida.
 
-    Na pasta que já tinha uma preparação, nada é apagado, e o manifesto da
-    rodada anterior fica, porque os resultados que estão lá são dela.
+    Na pasta que já tinha uma preparação, nada é apagado, e o manifesto e o
+    registro da checagem da rodada anterior ficam, porque os resultados que
+    estão lá são dela.
 
     Args:
         args: argumentos do run_all.
         results: resultado de cada passo.
         record: registro da checagem do ambiente.
         anteriores: ``_arquivos_da_raiz`` de antes da preparação.
+        registro_anterior: ``_ler_registro`` de antes da rodada.
     """
     out = Path(args.out)
     if manifesto.NOME_PREPARED not in anteriores:
@@ -580,6 +613,7 @@ def _encerrar_sem_preparacao(
                         if anteriores.get(nome) != estado)
     if regravados:
         print(MSG_ARQUIVOS_REGRAVADOS.format(arquivos=", ".join(regravados)))
+    _devolver_registro(out, registro_anterior)
 
 
 def _apagar_relatorio_anterior(out: Path) -> None:
@@ -608,6 +642,7 @@ def main() -> int:
         ok, record = checar_ambiente(args)
         if not ok:
             return 1
+        registro_anterior = _ler_registro(Path(args.out))
         logs = preparar_saida(args, record)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
@@ -616,7 +651,7 @@ def main() -> int:
         print(MSG_INTERROMPIDO_ANTES)
         return CODIGO_INTERROMPIDO
     try:
-        return _rodar_passos(args, record, logs)
+        return _rodar_passos(args, record, logs, registro_anterior)
     except KeyboardInterrupt:   # fora de uma etapa, ou o segundo Ctrl+C
         print(MSG_INTERROMPIDO_NO_FIM)
         return CODIGO_INTERROMPIDO
@@ -624,6 +659,7 @@ def main() -> int:
 
 def _rodar_passos(
     args: argparse.Namespace, record: dict[str, Any], logs: Path,
+    registro_anterior: bytes | None,
 ) -> int:
     """Roda os passos do estudo e grava o manifesto da rodada.
 
@@ -631,6 +667,7 @@ def _rodar_passos(
         args: argumentos do run_all.
         record: registro da checagem do ambiente.
         logs: pasta dos logs.
+        registro_anterior: ``_ler_registro`` de antes da rodada.
 
     Returns:
         O código de saída, como em ``main``.
@@ -649,14 +686,16 @@ def _rodar_passos(
             results[name] = False
             print(MSG_INTERROMPIDO.format(etapa=name))
             if name == PASSO_PREPARACAO:
-                _encerrar_sem_preparacao(args, results, record, anteriores)
+                _encerrar_sem_preparacao(
+                    args, results, record, anteriores, registro_anterior)
             else:
                 gravar_manifesto_da_rodada(args, out, results, record)
             return CODIGO_INTERROMPIDO
         if name == PASSO_PREPARACAO:
             if not results[name]:
                 print("\nPreparação falhou; abortando.")
-                _encerrar_sem_preparacao(args, results, record, anteriores)
+                _encerrar_sem_preparacao(
+                    args, results, record, anteriores, registro_anterior)
                 return 1
             _apagar_relatorio_anterior(out)
 

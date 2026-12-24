@@ -1010,7 +1010,7 @@ def rodada_anterior(out_dir: Path) -> Path:
     """Pasta de saída com o que sobra de uma rodada que terminou."""
     out_dir.mkdir()
     for nome in ("prepared.json", "corpus_iramuteq.txt", "dtm.csv", "report.html",
-                 "manifesto.json"):
+                 "manifesto.json", "checagem_ambiente.json"):
         (out_dir / nome).write_text(f"{nome} anterior", encoding="utf-8")
     _gravar_manifesto(out_dir, "prepare", "2026-01-01T10:00:00-03:00")
     return out_dir
@@ -1087,7 +1087,8 @@ def test_main_with_failed_preparation_keeps_the_previous_round(
     # Assert
     saida = capsys.readouterr().out
     assert codigo == 1
-    for nome in ("report.html", "dtm.csv", "manifesto.json"):
+    for nome in ("report.html", "dtm.csv", "manifesto.json",
+                 "checagem_ambiente.json"):
         conteudo = (rodada_anterior / nome).read_text(encoding="utf-8")
         assert conteudo == f"{nome} anterior"
     assert "ainda tem os resultados da rodada anterior" in saida
@@ -1171,8 +1172,34 @@ def test_main_interrupted_in_the_preparation_keeps_the_previous_round(
     monkeypatch.setattr(run_all, "run_step", _interromper_em("preparacao"))
     assert run_all.main() == 130
     assert "ainda tem os resultados da rodada anterior" in capsys.readouterr().out
-    anterior = (rodada_anterior / "manifesto.json").read_text(encoding="utf-8")
-    assert anterior == "manifesto.json anterior"
+    for nome in ("manifesto.json", "checagem_ambiente.json"):
+        anterior = (rodada_anterior / nome).read_text(encoding="utf-8")
+        assert anterior == f"{nome} anterior"
+
+
+@pytest.mark.parametrize("falha", ["preparacao", None])
+def test_main_replaces_the_check_record_only_after_the_preparation(
+    monkeypatch: pytest.MonkeyPatch, run_all_args: list[str], preflight_ok: None,
+    rodada_anterior: Path, falha: str | None,
+) -> None:
+    """R1-09 Pasta de versão sem o registro também volta a ficar sem ele."""
+    # Arrange
+    registro = rodada_anterior / "checagem_ambiente.json"
+    registro.unlink()
+    vistos: list[bool] = []
+
+    def passo(name: str, script: str, script_args: list[str], log_dir: Path) -> bool:
+        vistos.append(registro.exists())   # a preparação lê as versões do R
+        return name != falha
+
+    monkeypatch.setattr(run_all, "run_step", passo)
+
+    # Act
+    run_all.main()
+
+    # Assert
+    assert vistos[0]
+    assert registro.exists() is (falha is None)
 
 
 def test_main_interrupted_in_the_check_returns_130_without_output(
