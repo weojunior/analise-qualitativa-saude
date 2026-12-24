@@ -1,6 +1,7 @@
 import { h, novoId, trocar } from "../dom.js";
 import { comparar, plural, simplificar } from "../formato.js";
 import { botao } from "../partes/acao.js";
+import { acharItem } from "./calibrar_dados.js";
 
 const PASSO = 100;
 const TEXTOS = {
@@ -22,11 +23,13 @@ const TEXTOS = {
 };
 
 /** Uma lista inteira em linhas editáveis, com acrescentar, tirar, procurar e colar várias. */
-export function editorDaLista(lista, { listas, razaoDaTrava }) {
+export function editorDaLista(lista, { listas, razaoDaTrava, aoFalhar }) {
   const textos = TEXTOS[lista];
   const minha = `editor-${lista}`;
   let limite = PASSO;
+  let linhas = [];
   const procura = h("input", { type: "search", placeholder: `procurar ${textos.unidade[0]}`, "aria-label": `Procurar ${textos.unidade[0]}`, autocomplete: "off", spellcheck: "false" });
+  const achadas = h("p", { class: "ajuda", role: "status" });
   const salvo = h("p", { class: "ajuda", role: "status" });
   const corpo = h("ul", { class: ["itens", textos.campos.length > 1 && "pares"] });
   const mais = botao(`Mostrar mais ${PASSO}`, { tipo: "discreto pequeno", aoClicar: () => { limite += PASSO; desenhar(); } });
@@ -40,7 +43,7 @@ export function editorDaLista(lista, { listas, razaoDaTrava }) {
     h("div", { class: "campo colagem" }, h("p", { class: "ajuda" }, textos.colar), colagem, errosDaColagem, h("div", { class: "acoes" }, colar)));
   const entrada = h("div", { class: "entrada" }, h("div", { class: "nova-linha" }, novos, acrescentar), erroDoNovo, blocoDeColar);
   const elemento = h("div", { class: "editor-da-lista" }, h("p", null, textos.explica), entrada,
-    h("div", { class: "procura" }, procura, salvo), corpo, h("div", { class: "acoes" }, mais));
+    h("div", { class: "procura" }, procura, achadas, salvo), corpo, h("div", { class: "acoes" }, mais));
 
   procura.addEventListener("input", () => { limite = PASSO; desenhar(); });
   for (const campo of novos) {
@@ -56,39 +59,92 @@ export function editorDaLista(lista, { listas, razaoDaTrava }) {
     entrada.hidden = Boolean(trava);
     const [primeiro] = textos.campos[0];
     // em ordem alfabética, com as que ainda não valeram na frente
-    const vistos = itens.map((item, posicao) => ({ item, posicao }))
-      .filter(({ item }) => !texto || simplificar(textos.campos.map(([c]) => item[c]).join(" ")).includes(texto))
-      .sort((a, b) => nova(b.item) - nova(a.item) || comparar(a.item[primeiro], b.item[primeiro]));
-    trocar(corpo, vistos.slice(0, limite).map(({ item, posicao }) => montarLinha(item, posicao, problemas.filter((p) => p.linha && p.linha === item.linha), trava, nova(item))));
+    const vistos = itens.filter((item) => !texto || simplificar(textos.campos.map(([c]) => item[c]).join(" ")).includes(texto))
+      .sort((a, b) => nova(b) - nova(a) || comparar(a[primeiro], b[primeiro]));
+    // a linha que continua é a mesma: guarda o foco, o texto por gravar e o erro
+    const livres = [...linhas].sort((a, b) => temFoco(b.elemento) - temFoco(a.elemento));
+    linhas = vistos.slice(0, limite).map((item) => {
+      const n = livres.findIndex((l) => lerChave(l.item) === lerChave(item));
+      const linha = n < 0 ? montarLinha(item) : livres.splice(n, 1)[0];
+      linha.vestir(item, { trava, nova: nova(item), problemas: problemas.filter((p) => p.linha && p.linha === item.linha) });
+      return linha;
+    });
+    arrumar(linhas.map((l) => l.elemento));
     if (!vistos.length) trocar(corpo, h("li", { class: "vazio" }, itens.length ? "Nada com esse texto." : textos.nenhuma));
     mais.hidden = vistos.length <= limite;
-    salvo.textContent = texto ? plural(vistos.length, ...textos.unidade) : "";
+    achadas.textContent = texto ? plural(vistos.length, ...textos.unidade) : "";
   }
 
-  function montarLinha(item, posicao, problemas, trava, nova) {
+  /** Põe as linhas na ordem sem tirar da página a que tem o foco. */
+  function arrumar(elementos) {
+    const comFoco = [...corpo.children].findIndex(temFoco);
+    const presa = elementos.find(temFoco);
+    if (presa) {
+      for (const outra of [...corpo.children]) if (outra !== presa) outra.remove();
+      const n = elementos.indexOf(presa);
+      presa.before(...elementos.slice(0, n));
+      presa.after(...elementos.slice(n + 1));
+      return;
+    }
+    corpo.replaceChildren(...elementos);
+    if (comFoco < 0) return;
+    (elementos[Math.min(comFoco, elementos.length - 1)]?.querySelector(".botao") ?? procura).focus();
+  }
+
+  function montarLinha(inicial) {
     const erro = erroVazio();
-    if (problemas.length) acusar(erro, problemas.map((p) => p.mensagem).join(" "));
-    let gravado = item;
+    const marca = h("small", null, "nova");
+    const linha = { item: inicial, elemento: null, vestir };
+    let recusada = false;
     const campos = textos.campos.map(([nome, rotulo]) => {
-      const campo = campoDeTexto(rotulo, rotulo, item[nome]);
-      campo.readOnly = Boolean(trava);
+      const campo = campoDeTexto(rotulo, rotulo, inicial[nome]);
       campo.addEventListener("keydown", (evento) => { if (evento.key === "Enter") campo.blur(); });
-      campo.addEventListener("change", () => gravar());
+      campo.addEventListener("change", () => { gravar(); });
       return campo;
     });
+    const tirar = botao(textos.tirar, { tipo: "discreto pequeno", aoClicar: () => listas.retirar(lista, linha.item), aoFalhar });
+    linha.elemento = h("li", null, campos, marca, tirar, erro);
+
+    function vestir(item, { trava, nova, problemas }) {
+      linha.item = item;
+      marca.hidden = !nova;
+      tirar.hidden = Boolean(trava);
+      tirar.setAttribute("aria-label", `${textos.tirar} ${item[textos.campos[0][0]]}`);
+      for (const campo of campos) campo.readOnly = Boolean(trava);
+      if (!recusada) acusar(erro, problemas.map((p) => p.mensagem).join(" "));
+    }
     async function gravar() {
+      const visto = linha.item;
+      const itens = listas.ver(lista).itens;
+      const posicao = acharItem(lista, itens, visto);
+      if (posicao < 0) {
+        desenhar();
+        salvo.textContent = "Esta linha já tinha saído da lista. Nada foi mudado.";
+        return;
+      }
       const novo = { ...lerCampos(campos), ...(lista === "expressoes" ? { forma: "" } : {}) };
+      linha.item = novo;
+      recusada = false;
       acusar(erro, "");
       try {
         await listas.mudar(lista, (atuais) => atuais.map((i, n) => (n === posicao ? novo : i)), minha);
-        gravado = novo;
-        salvo.textContent = "salvo";
+        // o servidor guarda sem maiúscula e sem espaço nas pontas
+        if (linha.item === novo) textos.campos.forEach(([nome], i) => { if (document.activeElement !== campos[i]) campos[i].value = novo[nome]; });
+        desenhar();
+        contarGravacao(novo, itens.length);
       } catch (falha) {
+        if (linha.item === novo) linha.item = visto;
+        recusada = true;
         acusar(erro, frase(falha, posicao + 1));
       }
     }
-    return h("li", null, campos, nova && h("small", null, "nova"),
-      !trava && botao(textos.tirar, { tipo: "discreto pequeno", "aria-label": `${textos.tirar} ${item[textos.campos[0][0]]}`, aoClicar: () => listas.retirar(lista, gravado) }), erro);
+    return linha;
+  }
+
+  /** "salvo", ou que a palavra já estava: o servidor guarda a repetida uma vez só. */
+  function contarGravacao(novo, esperados) {
+    const repetida = listas.ver(lista).itens.length < esperados;
+    salvo.textContent = repetida ? `${textos.campos.map(([nome]) => novo[nome]).join(", ")}: já estava na lista.` : "salvo";
   }
 
   async function incluirNovo() {
@@ -96,10 +152,11 @@ export function editorDaLista(lista, { listas, razaoDaTrava }) {
     if (vazio) { vazio.focus(); return; }
     const antes = listas.ver(lista).itens.length;
     acusar(erroDoNovo, "");
+    const novo = lerCampos(novos);
     try {
-      await listas.incluir(lista, [lerCampos(novos)]);
+      await listas.incluir(lista, [novo]);
       for (const campo of novos) campo.value = "";
-      salvo.textContent = "salvo";
+      contarGravacao(novo, antes + 1);
       novos[0].focus();
     } catch (falha) {
       acusar(erroDoNovo, frase(falha, antes + 1));
@@ -129,7 +186,8 @@ export function editorDaLista(lista, { listas, razaoDaTrava }) {
     if (lista === "expressoes") return { expressao: primeira, forma: resto[0] ?? "" };
     return { variante: primeira, canonico: resto.join(" ") };
   }
-  const lerCampos = (campos) => Object.fromEntries(textos.campos.map(([nome], i) => [nome, campos[i].value.trim()]));
+  const lerCampos = (campos) => Object.fromEntries(textos.campos.map(([nome], i) => [nome, limpar(campos[i].value)]));
+  const lerChave = (item) => textos.campos.map(([nome]) => item[nome]).join("\t");
 
   desenhar();
   return { elemento, atualizar: desenhar };
@@ -138,6 +196,9 @@ export function editorDaLista(lista, { listas, razaoDaTrava }) {
 function campoDeTexto(rotulo, exemplo, valor = "") {
   return h("input", { type: "text", value: valor, "aria-label": rotulo, placeholder: exemplo, autocomplete: "off", spellcheck: "false" });
 }
+/** Escreve como o servidor guarda, para a linha e a resposta baterem. */
+const limpar = (texto) => texto.normalize("NFKC").trim().toLowerCase();
+const temFoco = (elemento) => elemento.contains(document.activeElement);
 const erroVazio = () => h("p", { class: "erro-da-acao", id: novoId("erro"), role: "alert", hidden: true });
 function acusar(elemento, texto) {
   elemento.textContent = texto;

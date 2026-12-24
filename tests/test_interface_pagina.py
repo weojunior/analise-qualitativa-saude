@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -138,3 +142,59 @@ def test_impressao_esconde_lateral_e_botoes() -> None:
         r"@media print \{.*?\n\s*(\.lateral[^{]*)\{ display: none; \}", css, re.DOTALL)
     assert escondidos
     assert ".molde .botao" in escondidos.group(1)
+
+
+# telas de trabalho
+JS = ESTATICO / "js"
+NODE = shutil.which("node")
+DADOS_DE_CALIBRAR = (JS / "telas" / "calibrar_dados.js").as_uri()
+precisa_do_node = pytest.mark.skipif(NODE is None, reason="sem o Node")
+# imita o servidor: guarda a palavra repetida uma vez só e recusa a de duas palavras
+SERVIDOR_DE_LISTAS = """
+let guardada = ["achar", "acontecer", "ai", "ainda"].map((palavra) => ({ palavra }));
+const montar = () => ({ lista: "stopwords", itens: guardada, total: guardada.length,
+  preparada: false, pendentes: { incluir: [], retirar: [] } });
+globalThis.fetch = async (endereco, { method, body }) => {
+  if (method === "PUT") {
+    const itens = JSON.parse(body).itens;
+    if (itens.some((i) => i.palavra.includes(" "))) {
+      return { ok: false, status: 422, json: async () => ({ erro: "Nada foi gravado.",
+        problemas: [{ linha: 1, mensagem: "Há mais de uma palavra na linha." }] }) };
+    }
+    guardada = [...new Set(itens.map((i) => i.palavra))].map((palavra) => ({ palavra }));
+  }
+  return { ok: true, status: 200, json: async () => montar() };
+};
+"""
+
+
+def _rodar_no_node(codigo: str) -> Any:
+    """Roda um módulo no Node e devolve o JSON que ele escreve."""
+    feito = subprocess.run(
+        [str(NODE), "--input-type=module", "-e", codigo],
+        capture_output=True, text=True, timeout=30, check=False)
+    assert feito.returncode == 0, feito.stderr
+    return json.loads(feito.stdout)
+
+
+@precisa_do_node
+def test_editar_a_lista_acha_a_palavra_depois_que_a_repetida_sai() -> None:
+    palavras = _rodar_no_node(SERVIDOR_DE_LISTAS + f"""
+const {{ abrirListas, acharItem }} = await import("{DADOS_DE_CALIBRAR}");
+const listas = await abrirListas("e", "r");
+const trocar = (visto, palavra) => {{
+  const n = acharItem("stopwords", listas.ver("stopwords").itens, {{ palavra: visto }});
+  return listas.mudar("stopwords",
+    (itens) => itens.map((i, m) => (m === n ? {{ palavra }} : i)));
+}};
+await trocar("achar", "acontecer");
+await trocar("ai", "xisto");
+console.log(JSON.stringify(listas.ver("stopwords").itens.map((i) => i.palavra)));
+""")
+    assert palavras == ["acontecer", "xisto", "ainda"]
+
+
+def test_editor_da_lista_nao_guarda_a_posicao_da_linha() -> None:
+    texto = (JS / "telas/calibrar_listas.js").read_text(encoding="utf-8")
+    assert "acharItem(lista, itens, visto)" in texto
+    assert not re.search(r"montarLinha\(item, posicao", texto)

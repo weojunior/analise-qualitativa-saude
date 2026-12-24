@@ -4,6 +4,12 @@ export const LISTAS = ["stopwords", "sinonimos", "expressoes"];
 const CAMPOS = { stopwords: ["palavra"], sinonimos: ["variante", "canonico"], expressoes: ["expressao", "forma"] };
 const chaveDe = (lista, item) => CAMPOS[lista].map((c) => item[c] ?? "").join("\t");
 
+/** Onde está agora o item que a pessoa viu, ou -1. As posições andam quando o servidor tira um repetido. */
+export function acharItem(lista, itens, visto) {
+  const chave = chaveDe(lista, visto);
+  return itens.findIndex((i) => chaveDe(lista, i) === chave);
+}
+
 /**
  * As três listas da rodada na memória. `mudar` troca na tela na hora, grava em
  * fila e volta ao que o servidor tem se a gravação falhar.
