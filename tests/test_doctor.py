@@ -596,6 +596,22 @@ def test_check_corpus_system_files_will_be_ignored(tmp_path: Path) -> None:
     assert "serão ignorados" in warned[0]
 
 
+def test_check_corpus_old_excel_file_fails(tmp_path: Path) -> None:
+    """RNF-08 A preparação para no .xls, então o diagnóstico dá FALHA."""
+    # Arrange
+    for name in ("a.txt", "r.XLS", "b.doc"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+
+    # Act
+    checks = doctor.check_corpus(doctor._collect_corpus(tmp_path))
+
+    # Assert
+    (failed,) = [c.message for c in checks if c.level is Level.FAIL]
+    assert "1 arquivo(s) .xls" in failed and ".xlsx" in failed
+    (warned,) = [c.message for c in checks if c.level is Level.WARN]
+    assert "1 arquivo(s) em formato não aceito" in warned
+
+
 def test_check_corpus_without_accepted_files_fails(tmp_path: Path) -> None:
     # Arrange
     facts = CorpusFacts(tmp_path, exists=True, is_dir=True, unsupported=2)

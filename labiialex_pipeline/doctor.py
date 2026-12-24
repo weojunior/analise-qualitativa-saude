@@ -65,6 +65,7 @@ SINGLE_DOC_SUFFIXES: tuple[str, ...] = (
     ".txt", ".text", ".md", ".markdown", ".pdf", ".docx", ".odt",
 )
 SPREADSHEET_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".xlsx")
+OLD_EXCEL_SUFFIX = ".xls"
 ARCHIVE_SUFFIXES: tuple[str, ...] = (".zip",)
 ACCEPTED_SUFFIXES = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES + ARCHIVE_SUFFIXES
 #: Cópias dos critérios de readers.py (test_corpus_file_criteria_match_readers).
@@ -328,6 +329,7 @@ class CorpusFacts:
             ignora.
         subdirs: subpastas, que o import_directory não lê.
         has_metadata: se há arquivo metadata* na pasta.
+        old_excel: arquivos .xls, em que a preparação para com erro.
     """
 
     path: Path
@@ -338,6 +340,7 @@ class CorpusFacts:
     system_accepted: int = 0
     subdirs: int = 0
     has_metadata: bool = False
+    old_excel: int = 0
 
 
 @dataclass(frozen=True)
@@ -990,7 +993,7 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
 
     Returns:
         Lista vazia sem corpus. FALHA se a pasta não existe ou não tem arquivo
-        aceito. AVISO para arquivos ignorados, do sistema ou em subpastas.
+        aceito, ou se há .xls. AVISO para arquivos ignorados, do sistema ou em subpastas.
     """
     if facts is None:
         return []
@@ -1025,6 +1028,13 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
             evidence,
         ))
     if facts.unsupported:
+    if facts.old_excel:
+        checks.append(Check(
+            GROUP_CORPUS, Level.FAIL,
+            f"{facts.old_excel} arquivo(s) .xls, o formato antigo do Excel. A "
+            "preparação para com erro. Salve como .xlsx e tire o .xls da pasta.",
+            evidence, ("preparacao",),
+        ))
         checks.append(Check(
             GROUP_CORPUS, Level.WARN,
             f"{facts.unsupported} arquivo(s) em formato não aceito serão ignorados.",
@@ -1398,6 +1408,7 @@ def _collect_corpus(path: Path) -> CorpusFacts:
     counts: dict[str, int] = {}
     unsupported = system_accepted = subdirs = 0
     has_metadata = False
+    old_excel = 0
     for entry in path.iterdir():
         name = entry.name
         if entry.is_dir():
@@ -1413,10 +1424,13 @@ def _collect_corpus(path: Path) -> CorpusFacts:
         elif suffix in ACCEPTED_SUFFIXES:
             counts[suffix] = counts.get(suffix, 0) + 1
         elif not system:
+        elif suffix == OLD_EXCEL_SUFFIX and not system:
+            old_excel += 1
             unsupported += 1
     return CorpusFacts(
         path, True, True, counts, unsupported, system_accepted, subdirs, has_metadata,
     )
+        old_excel,
 
 
 def _git_check_ignore(repo: Path, path: Path) -> tuple[bool | None, str]:
