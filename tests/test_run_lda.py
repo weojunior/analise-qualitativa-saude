@@ -8,6 +8,7 @@ no teste da estabilidade, que troca a LDA por uma com componentes fixos.
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import subprocess
@@ -391,7 +392,8 @@ def test_main_ignores_the_r_output_when_the_r_exits_with_error(
 
 @pytest.mark.parametrize(
     ("opcao", "valor"),
-    [("--k", "0"), ("--n-terms", "0"), ("--seed", "-1"),
+    [("--k", "0"), ("--k", "1"), ("--n-terms", "0"), ("--n-terms", "1"),
+     ("--n-terms", "abc"), ("--seed", "-1"),
      ("--k-min", "0"), ("--k-max", "abc")],
 )
 def test_main_with_invalid_number_stops_at_argparse(
@@ -413,6 +415,25 @@ def test_main_with_invalid_number_stops_at_argparse(
     assert stop.value.code == 2
     assert opcao in err
     assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("opcao", ["--k", "--n-terms"])
+def test_main_with_one_says_the_minimum(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], opcao: str,
+) -> None:
+    """RNF-08 --k 1 e --n-terms 1 param com a frase do limite."""
+    # Arrange
+    monkeypatch.setattr(sys, "argv", [
+        "run_lda.py", "--prepared", str(tmp_path / "nao_existe"), opcao, "1",
+    ])
+
+    # Act
+    with pytest.raises(SystemExit):
+        run_lda.main()
+
+    # Assert
+    assert "deve ser um inteiro maior ou igual a 2: '1'" in capsys.readouterr().err
 
 
 def _rodar_main_com(
@@ -893,23 +914,31 @@ def test_main_warns_when_the_suggested_k_is_the_top_of_the_range(
     rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS,
           "--ktuning", "--k-min", "2", "--k-max", "4")
 
-    # Assert
-    assert ">>> AVISO: o K sugerido (4) é o maior da faixa" in (
-        capsys.readouterr().out)
-    assert any("K sugerido" in a for a in _avisos(preparada))
+    # Assert: o comando inteiro, porque o run_all.py não tem o --k-max
+    saida = capsys.readouterr().out
+    comando = ("run_lda.py --prepared PASTA --k 3 --level uce --n-terms 10 "
+               "--seed 0 --ktuning --k-min 2 --k-max 8")
+    assert ">>> AVISO: o K sugerido (4) é o maior da faixa" in saida
+    assert comando in saida
+    assert any(comando in a for a in _avisos(preparada))
 
 
 @pytest.mark.parametrize(
     ("sugerido", "minimo", "maximo", "trecho"),
-    [(10, 2, 10, "maior da faixa"), (4, 4, 10, "menor da faixa"),
+    [(10, 2, 10, "--stability --ktuning --k-min 2 --k-max 20"),
+     (4, 4, 10, "--stability --ktuning --k-min 2 --k-max 10"),
      (2, 2, 10, None), (5, 2, 10, None)],
 )
 def test_aviso_de_borda_only_when_the_optimum_may_be_outside(
     sugerido: int, minimo: int, maximo: int, trecho: str | None,
 ) -> None:
     """K = 2 é o menor que o ldatuning aceita, então não é borda da faixa."""
+    # Arrange
+    args = argparse.Namespace(
+        k=4, level="uce", n_terms=10, seed=0, stability=True)
+
     # Act
-    aviso = run_lda.aviso_de_borda(sugerido, minimo, maximo)
+    aviso = run_lda.aviso_de_borda(sugerido, minimo, maximo, args)
 
     # Assert
     assert (aviso is None) if trecho is None else (trecho in aviso)

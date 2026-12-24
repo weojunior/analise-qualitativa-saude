@@ -70,10 +70,15 @@ MSG_K_DEMAIS = (
 #: Aviso do K sugerido na borda da faixa testada.
 MSG_K_NA_BORDA = (
     "o K sugerido ({k}) é o {ponta} da faixa testada ({k_min} a {k_max}). O melhor "
-    "valor pode estar fora dela. Repita com {opcao}."
+    "valor pode estar fora dela. Repita só a LDA, com a faixa maior (PASTA é a "
+    "pasta preparada): {comando}"
 )
 #: Menor K que a LDA do R aceita. Abaixo dele não há faixa a testar.
 K_MINIMO_DO_R = 2
+#: Menor --k e --n-terms: abaixo de 2 o R não ajusta a LDA nem lista os termos.
+MINIMO_DE_K_E_TERMOS = 2
+#: Quanto o --k-max cresce no comando sugerido pelo aviso da borda.
+FATOR_DO_K_MAX = 2
 #: Comparação com o R, gravada no fim. A de uma rodada anterior sai antes.
 NOME_COMPARACAO = "lda_comparison.json"
 #: phi completo do sklearn (tópico x forma, linhas somando 1), para o mapa.
@@ -172,26 +177,57 @@ def _avisar(avisos: list[str], aviso: str) -> None:
     avisos.append(aviso)
 
 
-def aviso_de_borda(sugerido: int, k_min: int, k_max: int) -> str | None:
+def _dois_ou_mais(texto: str) -> int:
+    """Converte o valor do ``--k`` ou do ``--n-terms``, que começam em 2.
+
+    Args:
+        texto: valor da opção, como veio da linha de comando.
+
+    Returns:
+        O inteiro.
+
+    Raises:
+        argparse.ArgumentTypeError: se não é inteiro ou é menor que
+            ``MINIMO_DE_K_E_TERMOS``.
+    """
+    valor = positive_int(texto)
+    if valor < MINIMO_DE_K_E_TERMOS:
+        raise argparse.ArgumentTypeError(
+            f"deve ser um inteiro maior ou igual a {MINIMO_DE_K_E_TERMOS}: "
+            f"{texto!r}")
+    return valor
+
+
+def aviso_de_borda(
+    sugerido: int, k_min: int, k_max: int, args: argparse.Namespace,
+) -> str | None:
     """Diz se o K sugerido está na borda da faixa testada.
 
     Args:
         sugerido: K de maior suporte médio.
         k_min: menor K testado.
         k_max: maior K testado.
+        args: argumentos da rodada, para o comando que alarga a faixa.
 
     Returns:
-        O aviso, ou None quando o K está no meio da faixa ou é o menor que o R
-        aceita (``K_MINIMO_DO_R``).
+        O aviso, com o comando inteiro, ou None quando o K está no meio da
+        faixa ou é o menor que o R aceita (``K_MINIMO_DO_R``).
     """
+    novo_min, novo_max = k_min, k_max
     if sugerido == k_max:
-        ponta, opcao = "maior", "--k-max maior"
+        ponta, novo_max = "maior", FATOR_DO_K_MAX * k_max
     elif sugerido == k_min > K_MINIMO_DO_R:
-        ponta, opcao = "menor", "--k-min menor"
+        ponta, novo_min = "menor", K_MINIMO_DO_R
     else:
         return None
+    # o run_all.py não tem a faixa do K, e o caminho da pasta não vai ao aviso
+    estabilidade = "--stability " if args.stability else ""
+    comando = (
+        f"run_lda.py --prepared PASTA --k {args.k} --level {args.level} "
+        f"--n-terms {args.n_terms} --seed {args.seed} {estabilidade}--ktuning "
+        f"--k-min {novo_min} --k-max {novo_max}")
     return MSG_K_NA_BORDA.format(
-        k=sugerido, ponta=ponta, k_min=k_min, k_max=k_max, opcao=opcao)
+        k=sugerido, ponta=ponta, k_min=k_min, k_max=k_max, comando=comando)
 
 
 def _r_gravou(
@@ -226,9 +262,9 @@ def main() -> int:
     """
     parser = argparse.ArgumentParser(description="LDA (Python x R topicmodels)")
     parser.add_argument("--prepared", required=True)
-    parser.add_argument("--k", type=positive_int, default=3, help="número de tópicos")
+    parser.add_argument("--k", type=_dois_ou_mais, default=3, help="número de tópicos")
     parser.add_argument("--level", choices=["uci", "uce"], default="uci")
-    parser.add_argument("--n-terms", type=positive_int, default=10)
+    parser.add_argument("--n-terms", type=_dois_ou_mais, default=10)
     parser.add_argument("--seed", type=non_negative_int, default=0)
     parser.add_argument("--stability", action="store_true",
                         help="mede estabilidade dos tópicos entre várias sementes")
@@ -406,7 +442,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
             print("  k ótimo por métrica:", per_metric)
             print(f"  >>> k sugerido (suporte combinado das 4 métricas): {best_k}")
             borda = aviso_de_borda(
-                best_k, int(norm["k"].min()), int(norm["k"].max()))
+                best_k, int(norm["k"].min()), int(norm["k"].max()), args)
             if borda is not None:
                 _avisar(avisos, borda)
             import matplotlib
