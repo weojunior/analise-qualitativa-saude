@@ -329,6 +329,25 @@ def test_concordance_phrase_follows_the_rule_of_the_expressions(
     assert [line.keyword for line in lines] == esperado
 
 
+@pytest.mark.parametrize(
+    ("query", "esperado"),
+    [("plano de saude", True), ("Plano  de saude", True),
+     ("plano_de_saude", True), ("plano de festa", False)],
+)
+def test_ocorre_com_outro_acento_reads_the_expression_with_spaces(
+    query: str, esperado: bool,
+) -> None:
+    """RN-15 A expressão sem acento leva espaço, e a do corpus, sublinhado."""
+    # Arrange
+    ucis = [Uci("ENT01", {}, "o plano de saúde cobre")]
+
+    # Act
+    achou = kwic_module.ocorre_com_outro_acento(ucis, _expressao(), query)
+
+    # Assert
+    assert achou is esperado
+
+
 def test_aviso_sem_ocorrencia_says_what_breaks_the_phrase() -> None:
     """RN-15 Só a consulta de várias palavras fala da pontuação."""
     # Arrange

@@ -253,13 +253,15 @@ def ocorre_com_outro_acento(
 
     Returns:
         True quando alguma forma ou lema, sem acento, é igual à consulta sem
-        acento, e com acento é diferente dela.
+        acento, e com acento é diferente dela. A consulta é comparada também
+        com os espaços trocados por ``_``, como a expressão aparece no corpus.
     """
     alvo = processor.query_form(query)
-    alvo_sem_acento = strip_accents(alvo)
+    sem_acento = strip_accents(alvo)
+    alvos = {sem_acento, "_".join(sem_acento.split())}
     tokens = {token for uci in ucis for token in text_tokens(uci.text, processor)}
     formas = tokens | {processor.lemma(token) for token in tokens}
-    return any(forma != alvo and strip_accents(forma) == alvo_sem_acento
+    return any(forma != alvo and strip_accents(forma) in alvos
                for forma in formas)
 
 
