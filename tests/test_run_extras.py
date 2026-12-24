@@ -5726,7 +5726,8 @@ def test_main_wordtree_both_repeats_the_same_bytes(
 @pytest.mark.parametrize(
     ("textos", "ocorrencias", "ramos", "avisos"),
     [
-        (["muita comida boa"], 0, {"esquerda": 0, "direita": 0}, ["não ocorre"]),
+        (["muita comida boa"], 0, {"esquerda": 0, "direita": 0},
+         ["não foi achada"]),
         (["sonda azul", "sonda verde"], 2, {"esquerda": 0, "direita": 2},
          ["à esquerda"]),
         (["azul sonda", "verde sonda"], 2, {"esquerda": 2, "direita": 0},
@@ -5906,7 +5907,7 @@ def test_main_wordtree_one_side_without_occurrence_writes_the_root_with_zero(
     assert "ERRO" not in saida.err
     avisos = [li for li in saida.out.splitlines() if li.startswith(">>> AVISO")]
     assert len(avisos) == 1
-    assert "não ocorre" in avisos[0]
+    assert "não foi achada" in avisos[0]
     assert "sonda" not in avisos[0]
     assert (preparada / "extras"
             / f"manifesto_extras_wordtree_sonda_{direcao}.json").exists()

@@ -644,7 +644,7 @@ def test_main_without_occurrence_warns_and_suggests_the_accent(
     code = _run_args(monkeypatch, out, "--query", "alimentacao", "--mode", mode)
 
     # Assert
-    avisos = [a for a in _avisos(capsys.readouterr().out) if "não ocorre" in a]
+    avisos = [a for a in _avisos(capsys.readouterr().out) if "não foi achada" in a]
     assert code == 0
     assert len(avisos) == 1
     assert "acento" in avisos[0]
@@ -664,7 +664,7 @@ def test_main_without_occurrence_nor_similar_form_warns_without_the_accent(
     code = _run_args(monkeypatch, out, *args)
 
     # Assert
-    avisos = [a for a in _avisos(capsys.readouterr().out) if "não ocorre" in a]
+    avisos = [a for a in _avisos(capsys.readouterr().out) if "não foi achada" in a]
     assert code == 0
     assert len(avisos) == 1
     assert "só difere no acento" not in avisos[0]

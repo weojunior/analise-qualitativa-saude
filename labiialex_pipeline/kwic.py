@@ -64,9 +64,15 @@ MSG_CONSULTA_VAZIA = (
     "a consulta do --query está vazia. Informe uma palavra ou expressão."
 )
 #: Aviso da consulta sem ocorrência. Não cita a consulta nem forma do corpus.
-AVISO_SEM_OCORRENCIA = "a consulta não ocorre no corpus. Confira a grafia e o lema."
+AVISO_SEM_OCORRENCIA = "a consulta não foi achada. Confira a grafia e o lema."
 #: Complemento do aviso quando a consulta tem várias palavras.
 AVISO_FRASE = " A frase não atravessa pontuação nem número."
+#: Complemento do aviso quando a consulta tem dígito.
+AVISO_NUMERO = (
+    " O KWIC e a árvore de palavras não leem número: busque só a palavra."
+)
+#: Repetição de uma expressão regular (``{2}``), que não é número do texto.
+_REPETICAO_DO_REGEX = re.compile(r"\{[\d,]*\}")
 #: Aviso do modo ``regex`` quando a consulta tem espaço.
 AVISO_FRASE_NO_REGEX = (
     "a consulta não foi achada. O modo regex compara com uma palavra ou "
@@ -294,6 +300,8 @@ def aviso_sem_ocorrencia(
             aviso = AVISO_FRASE_NO_REGEX
     elif len(_palavras_da_consulta(processor, query)) > 1:
         aviso = AVISO_FRASE_NA_ARVORE if arvore else aviso + AVISO_FRASE
+    if NUMERO.search(_REPETICAO_DO_REGEX.sub("", query)):
+        aviso += AVISO_NUMERO
     if ocorre_com_outro_acento(ucis, processor, query):
         aviso += AVISO_OUTRO_ACENTO
     return aviso

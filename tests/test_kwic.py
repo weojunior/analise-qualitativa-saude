@@ -348,6 +348,36 @@ def test_ocorre_com_outro_acento_reads_the_expression_with_spaces(
     assert achou is esperado
 
 
+@pytest.mark.parametrize("arvore", [False, True])
+@pytest.mark.parametrize(
+    ("query", "mode", "fala_de_numero"),
+    [
+        pytest.param("covid 19", "lemma", True, id="palavra-e-numero"),
+        pytest.param("2 anos", "exact", True, id="numero-e-palavra"),
+        pytest.param("covid 19", "regex", True, id="regex-com-numero"),
+        pytest.param("an{2}os", "regex", False, id="regex-com-repeticao"),
+        pytest.param("ajudou_com_o_exame", "lemma", False, id="sublinhado"),
+        pytest.param("o plano", "lemma", False, id="dentro-da-expressao"),
+    ],
+)
+def test_aviso_sem_ocorrencia_does_not_say_that_the_text_lacks_the_query(
+    query: str, mode: str, fala_de_numero: bool, arvore: bool,
+) -> None:
+    """RN-15 A consulta está no texto: o aviso só diz que não foi achada."""
+    # Arrange
+    ucis = [Uci("ENT01", {}, "covid 19 durou 2 anos. O plano de saúde ajudou "
+                             "com o exame")]
+
+    # Act
+    aviso = kwic_module.aviso_sem_ocorrencia(
+        ucis, _expressao(), query, mode, arvore=arvore)
+
+    # Assert
+    assert aviso.startswith("a consulta não foi achada")
+    assert "não ocorre" not in aviso
+    assert ("busque só a palavra" in aviso) is fala_de_numero
+
+
 def test_aviso_sem_ocorrencia_says_what_breaks_the_phrase() -> None:
     """RN-15 Só a consulta de várias palavras fala da pontuação."""
     # Arrange
