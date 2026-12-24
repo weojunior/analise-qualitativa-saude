@@ -48,6 +48,7 @@ from labiialex_pipeline import (
 )
 from labiialex_pipeline.corpus import (
     DEFAULT_UCE_SIZE,
+    PREPARED_DETECTED_COLUMNS,
     PREPARED_TEXT_COLUMN,
     UCE_SIZE_SLACK,
     import_directory_pseudonimizado,
@@ -65,7 +66,7 @@ from labiialex_pipeline.errors import (
 )
 from labiialex_pipeline.matrix import DEFAULT_MIN_FREQ
 from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
-from labiialex_pipeline.relato_importacao import RelatoDaImportacao
+from labiialex_pipeline.relato_importacao import MSG_SEM_TEXTO, RelatoDaImportacao
 
 #: Diretório dos dicionários do IRaMuTeQ (lexique, key, expression). Não são
 #: redistribuídos com este repositório. Defina o caminho pela variável de
@@ -252,6 +253,9 @@ def _executar(args: argparse.Namespace) -> int:
     for uci in ucis:
         all_uces.extend(segment_uces(uci, processor, uce_size=args.uce_size))
     print(f"      {len(all_uces)} UCEs.")
+    sem_texto = sum(not uci.uces for uci in ucis)
+    if sem_texto:
+        _avisar(avisos, [MSG_SEM_TEXTO.format(docs=sem_texto, total=len(ucis))])
 
     print(f"[4/4] Construindo matriz UCE x formas (min_freq {args.min_freq}) ...")
     dtm = build_dtm(all_uces, min_freq=args.min_freq)
@@ -299,6 +303,9 @@ def _executar(args: argparse.Namespace) -> int:
         "lang": args.lang,
         "corpus_dir": str(Path(args.corpus).resolve()),
         PREPARED_TEXT_COLUMN: args.text_column,
+        # só com planilha, para o corpus de textos gravar o mesmo arquivo
+        **({PREPARED_DETECTED_COLUMNS: relato.colunas_detectadas}
+           if relato.colunas_detectadas else {}),
         "dictionaries": str(Path(args.dictionaries).resolve()),
         "turn_filter": drop_speakers,
         # só com a opção, para a rodada sem ela gravar o mesmo arquivo de antes
@@ -327,7 +334,9 @@ def _executar(args: argparse.Namespace) -> int:
         out_dir, comparar=False, avisos_da_etapa=avisos,
     )
     print("\nResumo:")
-    resumo = {k: v for k, v in summary.items() if k != manifesto.CHAVE_HASHES_CORPUS}
+    # sem cabeçalho na planilha, o nome da coluna é a primeira resposta
+    fora_do_resumo = (manifesto.CHAVE_HASHES_CORPUS, PREPARED_DETECTED_COLUMNS)
+    resumo = {k: v for k, v in summary.items() if k not in fora_do_resumo}
     print(json.dumps(resumo, ensure_ascii=False, indent=2))
     for linha in linhas:
         print(linha)

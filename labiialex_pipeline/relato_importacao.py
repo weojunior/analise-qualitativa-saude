@@ -8,7 +8,7 @@ variável, nome de documento ou texto do corpus (RN-10).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 MSG_TURNOS = "turnos retirados: {turnos}, em {docs} de {total} documentos."
 MSG_PLANILHA_SEM_FILTRO = (
@@ -44,6 +44,32 @@ MSG_METADATA_NAO_LIDO = (
     "{arquivos} de variáveis (nome começado por metadata) fora da análise. Só o "
     "metadata.csv é lido. Abra a planilha de variáveis e salve como CSV, com "
     "esse nome."
+)
+MSG_ABAS_NAO_LIDAS = (
+    "{abas} de planilha com conteúdo fora da análise. Só a primeira aba de cada "
+    "arquivo é lida. Salve cada aba num arquivo próprio para incluí-la."
+)
+MSG_COLUNA_ESCOLHIDA = (
+    "a coluna de texto foi escolhida entre mais de uma candidata: a coluna "
+    "{posicao} de {total}. O nome está no prepared.json. Para outra coluna, use "
+    "--text-column."
+)
+MSG_LINHAS_CURTAS = (
+    "{linhas} de planilha com menos colunas do que o cabeçalho. Confira se o "
+    "separador do CSV não aparece solto no cabeçalho ou no texto, que sai cortado."
+)
+MSG_ARQUIVOS_NAO_LIDOS = (
+    "{arquivos} em formato não lido fora da análise, na pasta do corpus ou dentro "
+    "de .zip. Salve em .docx, .txt ou outro formato aceito para incluir."
+)
+MSG_SUBPASTAS = (
+    "{subpastas} da pasta do corpus fora da análise. Só os arquivos do primeiro "
+    "nível são lidos."
+)
+MSG_SEM_TEXTO = (
+    "{docs} de {total} documentos sem texto para analisar. Eles contam como UCI, "
+    "mas não têm nenhuma UCE. Confira se há arquivo vazio, resposta em branco, PDF "
+    "só com imagem ou documento que saiu inteiro no filtro de turnos."
 )
 
 
@@ -83,6 +109,13 @@ class RelatoDaImportacao:
         docs_sem_metadata: documentos de arquivo sem linha no metadata.csv.
         metadata_repetidas: linhas idênticas de um arquivo que já tinha linha.
         metadata_nao_lidos: arquivos ``metadata*`` que não são o metadata.csv.
+        abas_nao_lidas: abas com conteúdo depois da primeira.
+        colunas_detectadas: nomes das colunas de texto escolhidas sozinhas.
+        colunas_ambiguas: posição e total de colunas de cada escolha feita
+            entre mais de uma candidata.
+        linhas_curtas: linhas de CSV com menos colunas do que o cabeçalho.
+        arquivos_nao_lidos: arquivos em formato não lido, no topo e em .zip.
+        subpastas: subpastas do corpus, que não são lidas.
     """
 
     filtro_ativo: bool = False
@@ -100,6 +133,12 @@ class RelatoDaImportacao:
     docs_sem_metadata: int = 0
     metadata_repetidas: int = 0
     metadata_nao_lidos: int = 0
+    abas_nao_lidas: int = 0
+    colunas_detectadas: list[str] = field(default_factory=list)
+    colunas_ambiguas: list[tuple[int, int]] = field(default_factory=list)
+    linhas_curtas: int = 0
+    arquivos_nao_lidos: int = 0
+    subpastas: int = 0
 
     def linhas(self) -> list[str]:
         """Linhas informativas do console, sem marcador de aviso.
@@ -125,7 +164,35 @@ class RelatoDaImportacao:
         Returns:
             Um texto por problema encontrado, ou a lista vazia.
         """
-        return [*self._avisos_de_turnos(), *self._avisos_do_metadata()]
+        return [
+            *self._avisos_de_arquivos(), *self._avisos_de_planilha(),
+            *self._avisos_de_turnos(), *self._avisos_do_metadata(),
+        ]
+
+    def _avisos_de_arquivos(self) -> list[str]:
+        """Avisos do que a pasta tem e o importador não lê."""
+        avisos: list[str] = []
+        if self.arquivos_nao_lidos:
+            avisos.append(MSG_ARQUIVOS_NAO_LIDOS.format(
+                arquivos=quantos(self.arquivos_nao_lidos, "arquivo", "arquivos")))
+        if self.subpastas:
+            avisos.append(MSG_SUBPASTAS.format(
+                subpastas=quantos(self.subpastas, "subpasta", "subpastas")))
+        return avisos
+
+    def _avisos_de_planilha(self) -> list[str]:
+        """Avisos da leitura das planilhas."""
+        avisos: list[str] = []
+        if self.abas_nao_lidas:
+            avisos.append(MSG_ABAS_NAO_LIDAS.format(
+                abas=quantos(self.abas_nao_lidas, "aba", "abas")))
+        # planilhas com a mesma escolha dão um aviso só
+        for posicao, total in dict.fromkeys(self.colunas_ambiguas):
+            avisos.append(MSG_COLUNA_ESCOLHIDA.format(posicao=posicao, total=total))
+        if self.linhas_curtas:
+            avisos.append(MSG_LINHAS_CURTAS.format(
+                linhas=quantos(self.linhas_curtas, "linha", "linhas")))
+        return avisos
 
     def _avisos_de_turnos(self) -> list[str]:
         """Avisos do filtro de turnos."""

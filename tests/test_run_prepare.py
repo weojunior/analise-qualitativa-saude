@@ -1290,3 +1290,50 @@ def test_run_prepare_com_saida_que_e_arquivo_sai_com_erro_e_codigo_2(
     assert codigo == 2
     assert "ERRO: --out" in capsys.readouterr().err
     assert (tmp_path / "saida").read_text(encoding="utf-8") == "nota"
+
+
+def test_run_prepare_avisa_o_documento_sem_texto(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 O arquivo vazio e o que ficou vazio no filtro são contados."""
+    # Arrange
+    textos = {f"e{i}.txt": "A comida é boa.\n" for i in range(4)}
+    corpus = _corpus_de_textos(
+        tmp_path, {**textos, "zq1.txt": "", "zq2.txt": "Moderador: Pergunta.\n"})
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    (aviso,) = _avisos_do_console(capsys.readouterr().out)
+    assert "2 de 6 documentos" in aviso
+    assert "zq" not in aviso
+    assert _avisos_do_manifesto(tmp_path) == [aviso]
+
+
+def test_run_prepare_grava_a_coluna_detectada_so_com_planilha(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 O prepared.json diz a coluna escolhida, e o console não."""
+    # Arrange
+    linhas = "".join(f"r{i};A comida é boa.\n" for i in range(4))
+    corpus = _corpus_de_textos(tmp_path, {"r.csv": f"cod;zqrelato\n{linhas}"})
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    info = _json(tmp_path / "saida" / "prepared.json")
+    assert info["text_column"] is None
+    assert info["text_columns_detected"] == ["zqrelato"]
+    assert "zqrelato" not in capsys.readouterr().out
+
+
+def test_run_prepare_sem_planilha_nao_grava_a_coluna_detectada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saida = _rodar(tmp_path, monkeypatch)
+
+    assert "text_columns_detected" not in _json(saida / "prepared.json")

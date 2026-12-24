@@ -61,6 +61,8 @@ _NULL_BYTE: bytes = b"\x00"
 #: Nomes prováveis de coluna de texto em planilhas (minúsculo).
 _TEXT_COLUMN_HINTS = ("texto", "text", "conteudo", "conteúdo", "transcricao",
                       "transcrição", "fala", "resposta", "body", "content")
+#: Nomes de coluna que trazem o id do documento em planilhas (minúsculo).
+_ID_COLUMNS = ("id", "file", "doc_id", "documento")
 
 
 #: Falantes descartados por padrão (moldura do grupo, não discurso dos participantes).
@@ -515,7 +517,8 @@ def _read_csv(text: str, name: str, delimiter: str | None):
         delimiter: Separador, ou None para achar pelo cabeçalho.
 
     Returns:
-        O quadro, com todas as colunas em texto.
+        O quadro, com todas as colunas em texto, e o número de linhas com menos
+        colunas do que o cabeçalho.
 
     Raises:
         CorpusImportError: arquivo vazio, ou linha com mais colunas do que o
@@ -546,17 +549,45 @@ def _read_csv(text: str, name: str, delimiter: str | None):
         # o aviso é das células a mais, que a conferência acima viu vazias
         warnings.simplefilter("ignore", pd.errors.ParserWarning)
         # index_col=False: a primeira coluna nunca vira índice das linhas
-        return pd.read_csv(
+        frame = pd.read_csv(
             io.StringIO(text, newline=""), dtype=str, sep=delimiter,
             engine="python", index_col=False,
         )
+    return frame, sum(len(record) < n_columns for _, record in records)
 
 
-def _detect_text_column(frame) -> str:
+@dataclass(frozen=True)
+class Planilha:
+    """Conteúdo de uma planilha e o que a leitura decidiu ou deixou de fora.
+
+    Attributes:
+        linhas: ``(doc_id, variáveis, texto)`` de cada linha.
+        id_da_planilha: Se o id veio de uma coluna.
+        coluna_de_texto: Nome da coluna lida como texto.
+        posicao_do_texto: Posição dessa coluna, a partir de 1.
+        n_colunas: Total de colunas.
+        escolha_ambigua: Se a coluna foi escolhida sozinha entre mais de uma
+            candidata.
+        abas_nao_lidas: Abas com conteúdo depois da primeira.
+        linhas_curtas: Linhas do CSV com menos colunas do que o cabeçalho.
+    """
+
+    linhas: list[tuple[str, dict[str, str], str]]
+    id_da_planilha: bool
+    coluna_de_texto: str
+    posicao_do_texto: int
+    n_colunas: int
+    escolha_ambigua: bool
+    abas_nao_lidas: int
+    linhas_curtas: int
+
+
+def _detect_text_column(frame, id_col: str | None) -> tuple[str, bool]:
+    """Escolhe a coluna de texto e diz se havia mais de uma candidata."""
     lower = {c.lower(): c for c in frame.columns}
-    for hint in _TEXT_COLUMN_HINTS:
-        if hint in lower:
-            return lower[hint]
+    hinted = [lower[hint] for hint in _TEXT_COLUMN_HINTS if hint in lower]
+    if hinted:
+        return hinted[0], len(hinted) > 1
     # heurística: coluna textual com maior comprimento médio
     best, best_len = None, -1.0
     for col in frame.columns:
@@ -564,15 +595,82 @@ def _detect_text_column(frame) -> str:
         avg = series.str.len().mean()
         if avg > best_len:
             best, best_len = col, avg
-    return best
+    return best, any(c not in (best, id_col) for c in frame.columns)
+
+
+def _read_excel(path: Path):
+    """Lê a primeira aba do .xlsx e conta as demais que têm conteúdo."""
+    import pandas as pd
+
+    try:
+        with pd.ExcelFile(path) as book:
+            first, *others = book.sheet_names
+            frame = pd.read_excel(book, sheet_name=first, dtype=str)
+            unread = sum(
+                len(pd.read_excel(book, sheet_name=name, header=None, nrows=1)) > 0
+                for name in others
+            )
+    # o ParseError do XML é um SyntaxError
+    except (ValueError, KeyError, SyntaxError, zipfile.BadZipFile) as exc:
+        raise _unreadable(path, exc) from exc
+    return frame, unread
+
+
+def ler_planilha(path: Path, text_column: str | None = None) -> Planilha:
+    """Lê uma planilha, com uma linha por documento.
+
+    Args:
+        path: Arquivo da planilha.
+        text_column: Coluna de texto, ou None para a escolha automática.
+
+    Returns:
+        As linhas e o que a leitura decidiu. O id vem da coluna ``id``,
+        ``file``, ``doc_id`` ou ``documento``. Sem ela, é
+        ``<nome base>_linNNNN``.
+
+    Raises:
+        CorpusImportError: planilha ilegível, vazia ou sem a coluna de texto.
+    """
+    recusar_excel_antigo(path.name)
+    suffix = path.suffix.lower()
+    unread = short = 0
+    if suffix == ".xlsx":
+        frame, unread = _read_excel(path)
+    else:
+        text = decode_text(path.read_bytes(), path.name)
+        frame, short = _read_csv(text, path.name, "\t" if suffix == ".tsv" else None)
+    frame = frame.fillna("")
+    # cabeçalho numérico do Excel, como 2024, vira texto
+    frame.columns = [str(column) for column in frame.columns]
+    if frame.empty:
+        raise CorpusImportError(f"Planilha vazia: {path}")
+
+    id_col = next((c for c in frame.columns if c.lower() in _ID_COLUMNS), None)
+    text_col, ambiguous = text_column, False
+    if not text_column:
+        text_col, ambiguous = _detect_text_column(frame, id_col)
+    if text_col not in frame.columns:
+        raise CorpusImportError(f"Coluna de texto '{text_col}' não existe em {path}")
+
+    var_cols = [c for c in frame.columns if c not in (text_col, id_col)]
+    out: list[tuple[str, dict[str, str], str]] = []
+    for i, row in frame.iterrows():
+        doc_id = str(row[id_col]) if id_col else f"{path.stem}_lin{i + 1:04d}"
+        variables = {c: str(row[c]) for c in var_cols}
+        out.append((doc_id, variables, str(row[text_col])))
+    return Planilha(
+        linhas=out, id_da_planilha=id_col is not None, coluna_de_texto=text_col,
+        posicao_do_texto=list(frame.columns).index(text_col) + 1,
+        n_colunas=len(frame.columns), escolha_ambigua=ambiguous,
+        abas_nao_lidas=unread, linhas_curtas=short,
+    )
 
 
 def read_spreadsheet(
     path: Path, text_column: str | None = None
 ) -> list[tuple[str, dict[str, str], str]]:
     """Lê uma planilha: cada linha vira (doc_id, variáveis, texto)."""
-    rows, _ = read_spreadsheet_with_ids(path, text_column)
-    return rows
+    return ler_planilha(path, text_column).linhas
 
 
 def read_spreadsheet_with_ids(
@@ -585,44 +683,13 @@ def read_spreadsheet_with_ids(
         text_column: Coluna de texto, ou None para a escolha automática.
 
     Returns:
-        As linhas, como em ``read_spreadsheet``, e True quando a planilha tem
-        coluna ``id``, ``file``, ``doc_id`` ou ``documento``. Sem ela, o id é
-        ``<nome base>_linNNNN``.
+        As linhas e se o id é da planilha (ver ``ler_planilha``).
 
     Raises:
-        CorpusImportError: planilha ilegível, vazia ou sem a coluna de texto.
+        CorpusImportError: como em ``ler_planilha``.
     """
-    import pandas as pd
-
-    recusar_excel_antigo(path.name)
-    suffix = path.suffix.lower()
-    if suffix == ".xlsx":
-        try:
-            frame = pd.read_excel(path, dtype=str)
-        # o ParseError do XML é um SyntaxError
-        except (ValueError, KeyError, SyntaxError, zipfile.BadZipFile) as exc:
-            raise _unreadable(path, exc) from exc
-    else:
-        text = decode_text(path.read_bytes(), path.name)
-        frame = _read_csv(text, path.name, "\t" if suffix == ".tsv" else None)
-    frame = frame.fillna("")
-    # cabeçalho numérico do Excel, como 2024, vira texto
-    frame.columns = [str(column) for column in frame.columns]
-    if frame.empty:
-        raise CorpusImportError(f"Planilha vazia: {path}")
-
-    text_col = text_column or _detect_text_column(frame)
-    if text_col not in frame.columns:
-        raise CorpusImportError(f"Coluna de texto '{text_col}' não existe em {path}")
-
-    id_col = next((c for c in frame.columns if c.lower() in ("id", "file", "doc_id", "documento")), None)
-    var_cols = [c for c in frame.columns if c not in (text_col, id_col)]
-    out: list[tuple[str, dict[str, str], str]] = []
-    for i, row in frame.iterrows():
-        doc_id = str(row[id_col]) if id_col else f"{path.stem}_lin{i + 1:04d}"
-        variables = {c: str(row[c]) for c in var_cols}
-        out.append((doc_id, variables, str(row[text_col])))
-    return out, id_col is not None
+    planilha = ler_planilha(path, text_column)
+    return planilha.linhas, planilha.id_da_planilha
 
 
 def _is_ignored_member(relative: Path) -> bool:
@@ -672,3 +739,22 @@ def expand_archive(path: Path, dest_dir: Path) -> list[Path]:
         if item.suffix.lower() in supported:
             extracted.append(item)
     return extracted
+
+
+def contar_membros_nao_lidos(dest_dir: Path) -> int:
+    """Conta os arquivos extraídos de um .zip que o pipeline não lê.
+
+    Args:
+        dest_dir: Pasta onde o ``expand_archive`` extraiu o .zip.
+
+    Returns:
+        O número de arquivos em formato não lido, .zip interno incluído, sem os
+        do sistema e os ``metadata*``.
+    """
+    supported = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES
+    return sum(
+        item.is_file()
+        and item.suffix.lower() not in supported
+        and not _is_ignored_member(item.relative_to(dest_dir))
+        for item in dest_dir.rglob("*")
+    )

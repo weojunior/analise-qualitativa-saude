@@ -260,6 +260,92 @@ def test_import_directory_spreadsheet_without_variables_uses_source(
     assert _summary(ucis) == [("r1", {"source": "r1"}, "oi")]
 
 
+def test_import_directory_reports_sheets_that_are_not_read(tmp_path: Path) -> None:
+    """RN-30 Só a primeira aba entra, e a outra com dados é contada."""
+    # Arrange: a terceira aba está vazia, como a que o Excel antigo criava
+    pytest.importorskip("openpyxl")
+    import pandas as pd
+
+    folder = _corpus(tmp_path / "c", {})
+    with pd.ExcelWriter(folder / "r.xlsx") as writer:
+        pd.DataFrame({"texto": ["um"]}).to_excel(writer, sheet_name="A", index=False)
+        pd.DataFrame({"texto": ["dois"]}).to_excel(writer, sheet_name="B", index=False)
+        pd.DataFrame().to_excel(writer, sheet_name="C", index=False)
+    relato = RelatoDaImportacao()
+
+    # Act
+    ucis = import_directory(folder, relato=relato)
+
+    # Assert
+    assert [uci.text for uci in ucis] == ["um"]
+    (aviso,) = relato.avisos()
+    assert "1 aba de planilha" in aviso
+
+
+@pytest.mark.parametrize(
+    ("header", "column", "warned"),
+    [
+        ("cod;relato", None, True), ("texto;resposta", None, True),
+        ("cod;texto", None, False), ("id;relato", None, False),
+        ("cod;relato", "relato", False),
+    ],
+    ids=["mais-longa", "dois-nomes-de-texto", "um-nome-de-texto", "so-o-id",
+         "coluna-dada"],
+)
+def test_import_directory_reports_the_text_column_it_picked(
+    tmp_path: Path, header: str, column: str | None, warned: bool,
+) -> None:
+    """RN-30 A escolha com mais de uma candidata sai pela posição, sem o nome."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"r.csv": f"{header}\nA;comeu bem hoje\n"})
+    relato = RelatoDaImportacao()
+
+    # Act
+    import_directory(folder, text_column=column, relato=relato)
+
+    # Assert
+    avisos = relato.avisos()
+    assert bool(avisos) is warned
+    if warned:
+        assert "de 2" in avisos[0]
+        assert "--text-column" in avisos[0]
+        assert "relato" not in avisos[0]
+
+
+def test_import_directory_reports_short_rows_of_the_csv(tmp_path: Path) -> None:
+    # Arrange: a vírgula do cabeçalho não é separador, e a resposta com vírgula
+    # perde o fim
+    folder = _corpus(tmp_path / "c", {
+        "r.csv": "O que achou, em geral?\nmuito boa\nboa, mas fria\n"})
+    relato = RelatoDaImportacao()
+
+    # Act
+    import_directory(folder, relato=relato)
+
+    # Assert
+    assert any("1 linha de planilha com menos colunas" in a for a in relato.avisos())
+
+
+def test_import_directory_reports_files_and_folders_it_does_not_read(
+    tmp_path: Path,
+) -> None:
+    """RN-30 Formato não lido, no topo e no .zip, e subpasta são contados."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {
+        "a.txt": "Um.", "zq.doc": "x", ".oculto": "x", "sub/b.txt": "Dois."})
+    _zip(folder / "lote.zip", {"c.txt": "Três.", "zq.rtf": "x", "metadata.csv": "x"})
+    relato = RelatoDaImportacao()
+
+    # Act
+    import_directory(folder, relato=relato)
+
+    # Assert
+    arquivos, subpastas = relato.avisos()
+    assert "2 arquivos em formato não lido" in arquivos
+    assert "1 subpasta" in subpastas
+    assert "zq" not in arquivos
+
+
 # ----------------------------------------------------------------- metadata
 
 

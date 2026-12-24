@@ -36,15 +36,17 @@ from .readers import (
     ARCHIVE_SUFFIXES,
     SINGLE_DOC_SUFFIXES,
     SPREADSHEET_SUFFIXES,
+    Planilha,
     clean_transcription_artifacts,
     decode_text,
     expand_archive,
+    contar_membros_nao_lidos,
     contar_rotulos_parecidos,
     filtrar_turnos,
     is_metadata_file,
     is_system_file,
+    ler_planilha,
     read_single_document,
-    read_spreadsheet_with_ids,
     recusar_excel_antigo,
 )
 from .relato_importacao import RelatoDaImportacao
@@ -53,6 +55,10 @@ from .tokenize import normalize_text, tokenize
 #: Chave do ``prepared.json`` com a coluna de texto das planilhas escolhida na
 #: preparação (None quando a escolha foi automática).
 PREPARED_TEXT_COLUMN: str = "text_column"
+
+#: Chave do ``prepared.json`` com o nome das colunas de texto escolhidas sem
+#: ``--text-column``, uma por nome distinto. Só existe com planilha no corpus.
+PREPARED_DETECTED_COLUMNS: str = "text_columns_detected"
 
 #: Arquivo de variáveis lido no topo da pasta, sem diferenciar caixa.
 METADATA_FILE: str = "metadata.csv"
@@ -94,6 +100,9 @@ _UNIT_RE = re.compile(
 #: Extensões de arquivo aceitas como documentos do corpus.
 TEXT_SUFFIXES: tuple[str, ...] = (".txt", ".text")
 DOCX_SUFFIXES: tuple[str, ...] = (".docx",)
+
+#: Extensões que viram documento, no topo da pasta e dentro do .zip.
+_SUFIXOS_LIDOS: tuple[str, ...] = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES
 
 #: Codificações tentadas ao ler .txt, em ordem.
 _ENCODINGS: tuple[str, ...] = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
@@ -375,6 +384,12 @@ def _importar(
     top_files = [p for p in visible if not is_metadata_file(p.name)]
     for path in top_files:
         recusar_excel_antigo(path.name)
+    relato.arquivos_nao_lidos = sum(
+        p.suffix.lower() not in _SUFIXOS_LIDOS + ARCHIVE_SUFFIXES for p in top_files
+    )
+    relato.subpastas = sum(
+        p.is_dir() and not is_system_file(p.name) for p in corpus_dir.iterdir()
+    )
     # o código é função pura dos nomes, igual na preparação e nas etapas
     codes = mapear_arquivos(p.name for p in visible) if pseudonimizar else {}
     key_rows: list[LinhaDaChave] = [
@@ -397,6 +412,7 @@ def _importar(
                     (member, member.relative_to(tmp).as_posix())
                     for member in expand_archive(path, tmp)
                 ]
+                relato.arquivos_nao_lidos += contar_membros_nao_lidos(tmp)
                 member_codes = (
                     mapear_membros(codes[path.name], [rel for _, rel in members])
                     if pseudonimizar else {}
@@ -419,14 +435,16 @@ def _importar(
         for path, source, code in worklist:
             suffix = path.suffix.lower()
             if suffix in SPREADSHEET_SUFFIXES:
-                rows, from_column = read_spreadsheet_with_ids(path, text_column)
-                _relatar_rotulos_da_planilha(relato, rows, drop_speakers)
-                for line, (doc_id, variables, text) in enumerate(rows, start=1):
+                sheet = ler_planilha(path, text_column)
+                _relatar_planilha(relato, sheet, text_column, drop_speakers)
+                for line, (doc_id, variables, text) in enumerate(
+                    sheet.linhas, start=1,
+                ):
                     uci_id = doc_id
                     if code is not None:
                         uci_id = codigo_da_linha(code, line)
                         key_rows.append(
-                            (uci_id, source, doc_id if from_column else "")
+                            (uci_id, source, doc_id if sheet.id_da_planilha else "")
                         )
                     ucis.append(Uci(uci_id=uci_id,
                                     variables=variables or {"source": uci_id},
@@ -472,13 +490,19 @@ def _tirar_turnos(
     return filtro.texto
 
 
-def _relatar_rotulos_da_planilha(
-    relato: RelatoDaImportacao, rows: list[tuple[str, dict[str, str], str]],
+def _relatar_planilha(
+    relato: RelatoDaImportacao, sheet: Planilha, text_column: str | None,
     drop_speakers: list[str] | tuple[str, ...] | None,
 ) -> None:
-    """Soma ao relato as linhas da planilha e os rótulos que ficaram nelas."""
-    relato.docs_de_planilha += len(rows)
-    for _, _, text in rows:
+    """Soma ao relato as linhas, a coluna escolhida e o que ficou de fora."""
+    relato.docs_de_planilha += len(sheet.linhas)
+    relato.abas_nao_lidas += sheet.abas_nao_lidas
+    relato.linhas_curtas += sheet.linhas_curtas
+    if not text_column and sheet.coluna_de_texto not in relato.colunas_detectadas:
+        relato.colunas_detectadas.append(sheet.coluna_de_texto)
+    if sheet.escolha_ambigua:
+        relato.colunas_ambiguas.append((sheet.posicao_do_texto, sheet.n_colunas))
+    for _, _, text in sheet.linhas:
         rotulos = contar_rotulos_parecidos(text, drop_speakers)
         relato.rotulos_na_planilha += rotulos
         relato.docs_com_rotulo_na_planilha += rotulos > 0
