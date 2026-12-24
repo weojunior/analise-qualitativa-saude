@@ -1,0 +1,383 @@
+"""Situação de cada etapa da pasta de saída diante da preparação atual.
+
+Preparar de novo na mesma pasta deixa nela os arquivos das etapas antigas. Este
+módulo diz, para cada etapa e variante com arquivo na pasta, se ela é da
+preparação atual. O critério é a data dos manifestos:
+
+* a etapa não pode ser anterior ao ``manifesto_prepare.json``;
+* a etapa que parte de outra (a AFC parte da CHD) não pode ser anterior a ela,
+  e só vale se a outra valer;
+* datas iguais valem, porque o manifesto guarda até os segundos.
+
+O módulo só lê a pasta e devolve dados. O texto para o leitor sai de
+``descrever``, em texto puro, sem HTML.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from .manifesto import (
+    ETAPA_PREPARACAO,
+    NOME_MANIFESTO_PREPARACAO,
+    PASTA_DA_ETAPA,
+    PREFIXO_MANIFESTO,
+    SUFIXO_MANIFESTO,
+    ler_json,
+)
+
+#: Valores de ``SituacaoEtapa.situacao``.
+ATUAL = "atual"
+DESATUALIZADA = "desatualizada"
+INCOMPLETA = "incompleta"
+SEM_CONFERENCIA = "sem_conferencia"
+#: Situações que ficam fora do relatório e do explorador.
+FORA_DO_RELATORIO = frozenset({DESATUALIZADA, INCOMPLETA})
+
+#: Valores de ``SituacaoEtapa.motivo``. Na etapa atual, o motivo é None.
+MOTIVO_ANTES_DA_PREPARACAO = "anterior_a_preparacao"
+MOTIVO_ANTES_DA_DEPENDENCIA = "anterior_a_dependencia"
+MOTIVO_DEPENDENCIA_FORA = "dependencia_nao_atual"
+MOTIVO_SEM_MANIFESTO = "sem_manifesto"
+MOTIVO_MANIFESTO_ILEGIVEL = "manifesto_ilegivel"
+MOTIVO_SEM_MANIFESTO_DA_PREPARACAO = "sem_manifesto_da_preparacao"
+
+#: Etapas com um manifesto por chamada (termo do KWIC, subcomando do extras).
+ETAPAS_COM_VARIANTE = frozenset({"extras", "kwic"})
+#: Etapa de que cada etapa depende.
+DEPENDENCIA_DA_ETAPA: dict[str, str] = {"afc_spec": "chd"}
+#: Etapa de que cada variante do ``run_extras.py`` depende. O keyness depende
+#: da CHD só quando o alvo é uma classe (``PARAMETRO_DA_CLASSE``).
+DEPENDENCIA_DO_EXTRA: dict[str, str] = {
+    "heatmap": "chd",
+    "nuvem_classes": "chd",
+    "corpus_colorido": "chd",
+    "resumo": "chd",
+    "mapa_topicos": "lda",
+}
+PREFIXO_DO_KEYNESS = "keyness_"
+PARAMETRO_DA_CLASSE = "classe"
+
+#: Variante do YAKE para o arquivo sem manifesto, que não diz o n.
+VARIANTE_DO_YAKE = "yake"
+#: Nome dos arquivos do ``run_extras.py`` cuja variante não é o próprio nome.
+_VARIANTE_DO_ARQUIVO: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(padrao), variante) for padrao, variante in (
+        (r"wordcloud\.png", "wordcloud"),
+        (r"heatmap_forms_classes\.png", "heatmap"),
+        (r"bigramas\.csv", "ngrams_n2"),
+        (r"trigramas\.csv", "ngrams_n3"),
+        (r"(\d+)-gramas\.csv", r"ngrams_n\1"),
+        (r"yake_keyphrases\.csv", VARIANTE_DO_YAKE),
+        (r"corpus_colorido\.html", "corpus_colorido"),
+        (r"resumo_classes\.csv", "resumo"),
+        (r"conceitos(_\w+)?\.(csv|gexf)", "conceitos"),
+        (r"mapa_topicos(_\w+)?\.(csv|png)", "mapa_topicos"),
+        (r"mapa_tematico(_\w+)?\.(csv|png)", "mapa_tematico"),
+        (r"nuvem_classes?(_\w+)?\.(csv|png)", "nuvem_classes"),
+        (r"((ngram_net|wordtree|associacoes|keyness|ppmi|expressoes)_.+)"
+         r"\.(csv|png|txt|gexf)", r"\1"),
+    )
+)
+_ARQUIVO_DO_KWIC = re.compile(r"kwic_(.+)\.csv")
+
+#: Script de cada etapa, para a frase que diz o que rodar.
+SCRIPT_DA_ETAPA: dict[str, str] = {
+    ETAPA_PREPARACAO: "run_prepare.py",
+    "chd": "run_chd.py",
+    "afc_spec": "run_afc_spec.py",
+    "simi": "run_simi.py",
+    "lda": "run_lda.py",
+    "labbe": "run_labbe.py",
+    "emotions": "run_emotions.py",
+    "extras": "run_extras.py",
+    "kwic": "run_kwic.py",
+    "saturation": "run_saturation.py",
+    "sentiment": "run_sentiment.py",
+    "embeddings": "run_embeddings.py",
+    "janela": "run_janela.py",
+    "explorador": "run_explorador.py",
+}
+_FRASE_DO_MOTIVO: dict[str, str] = {
+    MOTIVO_ANTES_DA_PREPARACAO: (
+        "o resultado que está na pasta é de antes da preparação atual. "
+        "Rode de novo o {script}."
+    ),
+    MOTIVO_ANTES_DA_DEPENDENCIA: (
+        "o resultado que está na pasta é de antes da última rodada do "
+        "{script_dependencia}, de que ele parte. Rode de novo o {script}."
+    ),
+    MOTIVO_DEPENDENCIA_FORA: (
+        "o resultado que está na pasta parte de uma rodada do "
+        "{script_dependencia} que não é da preparação atual. Rode o "
+        "{script_dependencia} e depois o {script}."
+    ),
+    MOTIVO_SEM_MANIFESTO: (
+        "a pasta tem arquivos da etapa, mas não o manifesto que ela grava ao "
+        "terminar. A etapa falhou ou foi interrompida. Rode de novo o {script}."
+    ),
+    MOTIVO_MANIFESTO_ILEGIVEL: (
+        "o manifesto da etapa não tem data legível, e não dá para saber de que "
+        "preparação ela é. Rode de novo o {script}."
+    ),
+    MOTIVO_SEM_MANIFESTO_DA_PREPARACAO: (
+        "a pasta não tem um manifesto_prepare.json legível, e não dá para "
+        "conferir de que preparação a etapa é."
+    ),
+}
+
+
+@dataclass(frozen=True)
+class SituacaoEtapa:
+    """Situação de uma etapa ou variante que tem arquivo na pasta.
+
+    Attributes:
+        etapa: nome da etapa, uma chave de ``manifesto.PASTA_DA_ETAPA``.
+        variante: parte variável do nome do manifesto (``comida_lemma`` no
+            KWIC, ``heatmap`` no extras), ou None na etapa de manifesto único.
+        situacao: ``atual``, ``desatualizada``, ``incompleta`` ou
+            ``sem_conferencia``.
+        motivo: código do motivo, uma das constantes ``MOTIVO_*``, ou None
+            quando a etapa é atual.
+        depende_de: etapa de que esta parte, ou None.
+        data: data do manifesto da etapa, como está nele, ou None sem ela.
+    """
+
+    etapa: str
+    variante: str | None
+    situacao: str
+    motivo: str | None
+    depende_de: str | None
+    data: str | None
+
+
+def situar_etapas(pasta: str | Path) -> list[SituacaoEtapa]:
+    """Diz se cada etapa da pasta é da preparação atual.
+
+    Só lê. A etapa sem arquivo nem manifesto não entra na lista.
+
+    Args:
+        pasta: pasta de saída do estudo (o ``--prepared``).
+
+    Returns:
+        Uma situação por etapa, na ordem de ``manifesto.PASTA_DA_ETAPA``, e por
+        variante em ordem alfabética no KWIC e no extras. Sem um
+        ``manifesto_prepare.json`` legível, todas saem ``sem_conferencia``.
+    """
+    pasta = Path(pasta)
+    preparacao = data_da_preparacao(pasta)
+    situacoes: list[SituacaoEtapa] = []
+    for etapa in PASTA_DA_ETAPA:
+        if etapa == ETAPA_PREPARACAO:
+            continue
+        for variante in _variantes(pasta, etapa):
+            situacoes.append(_situar(pasta, etapa, variante, preparacao))
+    return situacoes
+
+
+def procurar(
+    situacoes: Iterable[SituacaoEtapa], etapa: str, variante: str | None = None,
+) -> SituacaoEtapa | None:
+    """Acha a situação de uma etapa na lista de ``situar_etapas``.
+
+    Args:
+        situacoes: lista de ``situar_etapas``.
+        etapa: nome da etapa.
+        variante: variante, ou None na etapa de manifesto único.
+
+    Returns:
+        A situação, ou None quando a etapa não tem arquivo na pasta.
+    """
+    return next((s for s in situacoes
+                 if s.etapa == etapa and s.variante == variante), None)
+
+
+def descrever(situacao: SituacaoEtapa) -> str:
+    """Escreve em texto puro o que houve com a etapa e o que fazer.
+
+    Args:
+        situacao: um item de ``situar_etapas``.
+
+    Returns:
+        A frase, sem HTML e sem o nome da variante, ou texto vazio para a
+        etapa atual.
+    """
+    if situacao.motivo is None:
+        return ""
+    return _FRASE_DO_MOTIVO[situacao.motivo].format(
+        script=SCRIPT_DA_ETAPA[situacao.etapa],
+        script_dependencia=SCRIPT_DA_ETAPA.get(situacao.depende_de or "", ""),
+    )
+
+
+def data_da_preparacao(pasta: str | Path) -> datetime | None:
+    """Lê a data do ``manifesto_prepare.json``.
+
+    Args:
+        pasta: pasta de saída do estudo.
+
+    Returns:
+        A data com fuso, ou None sem manifesto da preparação legível.
+    """
+    return data_do_manifesto(ler_json(Path(pasta) / NOME_MANIFESTO_PREPARACAO))
+
+
+def data_do_manifesto(manifesto: dict[str, Any] | None) -> datetime | None:
+    """Lê a data de um manifesto.
+
+    Args:
+        manifesto: conteúdo do manifesto, ou None.
+
+    Returns:
+        A data com fuso (a hora sem fuso é lida como hora local), ou None sem
+        data legível.
+    """
+    texto = (manifesto or {}).get("data")
+    if not isinstance(texto, str):
+        return None
+    try:
+        return datetime.fromisoformat(texto).astimezone()
+    except (ValueError, OverflowError):
+        return None
+
+
+def e_de_preparacao_anterior(caminho: str | Path, pasta: str | Path) -> bool:
+    """Diz se um arquivo é de antes da preparação atual, pela data dele.
+
+    Serve para o arquivo sem manifesto próprio que sobra na pasta de uma etapa
+    atual, como o gráfico de uma variável que saiu do estudo. O arquivo só é
+    dado como antigo quando é mais velho que o ``manifesto_prepare.json`` no
+    disco e que a data escrita nele. As duas condições evitam o engano na pasta
+    copiada, em que o disco guarda a hora da cópia, e na extraída de um zip em
+    outro fuso, em que todos os arquivos mudam de hora juntos.
+
+    Args:
+        caminho: arquivo a conferir.
+        pasta: pasta de saída do estudo.
+
+    Returns:
+        True se o arquivo é de antes da preparação. False também quando não dá
+        para saber.
+    """
+    preparacao = data_da_preparacao(pasta)
+    if preparacao is None:
+        return False
+    try:
+        do_arquivo = Path(caminho).stat().st_mtime
+        do_manifesto = (Path(pasta) / NOME_MANIFESTO_PREPARACAO).stat().st_mtime
+    except OSError:
+        return False
+    return do_arquivo < do_manifesto and do_arquivo < preparacao.timestamp()
+
+
+# ----------------------------------------------------------------- auxiliares
+
+
+def _situar(
+    pasta: Path, etapa: str, variante: str | None, preparacao: datetime | None,
+) -> SituacaoEtapa:
+    """Situa uma etapa ou variante que tem arquivo ou manifesto na pasta."""
+    registrado = ler_json(_caminho_do_manifesto(pasta, etapa, variante))
+    depende_de = _dependencia(etapa, variante, registrado)
+    data = (registrado or {}).get("data")
+    situacao, motivo = _avaliar(pasta, etapa, variante, preparacao, depende_de)
+    return SituacaoEtapa(
+        etapa=etapa, variante=variante, situacao=situacao, motivo=motivo,
+        depende_de=depende_de, data=data if isinstance(data, str) else None,
+    )
+
+
+def _avaliar(
+    pasta: Path, etapa: str, variante: str | None,
+    preparacao: datetime | None, depende_de: str | None,
+) -> tuple[str, str | None]:
+    """Aplica o critério das datas e devolve a situação e o motivo."""
+    if preparacao is None:
+        return SEM_CONFERENCIA, MOTIVO_SEM_MANIFESTO_DA_PREPARACAO
+    caminho = _caminho_do_manifesto(pasta, etapa, variante)
+    if not caminho.is_file():
+        return INCOMPLETA, MOTIVO_SEM_MANIFESTO
+    data = data_do_manifesto(ler_json(caminho))
+    if data is None:
+        return INCOMPLETA, MOTIVO_MANIFESTO_ILEGIVEL
+    if data < preparacao:
+        return DESATUALIZADA, MOTIVO_ANTES_DA_PREPARACAO
+    if depende_de is None:
+        return ATUAL, None
+    situacao, _ = _avaliar(
+        pasta, depende_de, None, preparacao, DEPENDENCIA_DA_ETAPA.get(depende_de))
+    if situacao != ATUAL:
+        return DESATUALIZADA, MOTIVO_DEPENDENCIA_FORA
+    da_dependencia = data_do_manifesto(
+        ler_json(_caminho_do_manifesto(pasta, depende_de, None)))
+    if da_dependencia is not None and data < da_dependencia:
+        return DESATUALIZADA, MOTIVO_ANTES_DA_DEPENDENCIA
+    return ATUAL, None
+
+
+def _dependencia(
+    etapa: str, variante: str | None, registrado: dict[str, Any] | None,
+) -> str | None:
+    """Diz de que etapa a etapa ou variante parte, ou None."""
+    if etapa != "extras" or variante is None:
+        return DEPENDENCIA_DA_ETAPA.get(etapa)
+    if variante.startswith(PREFIXO_DO_KEYNESS):
+        parametros = (registrado or {}).get("parametros")
+        por_classe = (isinstance(parametros, dict)
+                      and parametros.get(PARAMETRO_DA_CLASSE) is not None)
+        return "chd" if por_classe else None
+    return DEPENDENCIA_DO_EXTRA.get(variante)
+
+
+def _caminho_do_manifesto(pasta: Path, etapa: str, variante: str | None) -> Path:
+    """Caminho do manifesto, com a variante como está no nome do arquivo."""
+    meio = f"_{variante}" if variante is not None else ""
+    nome = f"{PREFIXO_MANIFESTO}_{etapa}{meio}{SUFIXO_MANIFESTO}"
+    return pasta / PASTA_DA_ETAPA[etapa] / nome
+
+
+def _variantes(pasta: Path, etapa: str) -> list[str | None]:
+    """Variantes da etapa que têm arquivo ou manifesto na pasta.
+
+    Returns:
+        ``[None]`` na etapa de manifesto único que tem algum arquivo, os nomes
+        das variantes no KWIC e no extras, ou vazio quando a etapa não rodou.
+    """
+    pasta_da_etapa = pasta / PASTA_DA_ETAPA[etapa]
+    if not pasta_da_etapa.is_dir():
+        return []
+    nomes = sorted(item.name for item in pasta_da_etapa.iterdir()
+                   if item.is_file() and not item.name.startswith("."))
+    if etapa not in ETAPAS_COM_VARIANTE:
+        return [None] if nomes else []
+    prefixo = f"{PREFIXO_MANIFESTO}_{etapa}_"
+    com_manifesto = {
+        nome.removeprefix(prefixo).removesuffix(SUFIXO_MANIFESTO)
+        for nome in nomes
+        if nome.startswith(prefixo) and nome.endswith(SUFIXO_MANIFESTO)
+    }
+    dos_arquivos = {variante for nome in nomes
+                    if (variante := _variante_do_arquivo(etapa, nome)) is not None}
+    if any(v.startswith(f"{VARIANTE_DO_YAKE}_") for v in com_manifesto):
+        dos_arquivos.discard(VARIANTE_DO_YAKE)
+    return sorted(com_manifesto | dos_arquivos)
+
+
+def _variante_do_arquivo(etapa: str, nome: str) -> str | None:
+    """Variante que grava um arquivo do KWIC ou do extras, ou None.
+
+    None vale para o manifesto e para o arquivo que nenhuma etapa grava.
+    """
+    if etapa == "kwic":
+        achado = _ARQUIVO_DO_KWIC.fullmatch(nome)
+        return achado.group(1) if achado else None
+    for padrao, variante in _VARIANTE_DO_ARQUIVO:
+        achado = padrao.fullmatch(nome)
+        if achado:
+            return achado.expand(variante)
+    return None
