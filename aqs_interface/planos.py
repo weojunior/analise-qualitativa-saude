@@ -9,11 +9,13 @@ import shlex
 import sys
 from collections.abc import Collection
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import run_all
 from labiialex_pipeline.kwic import kwic_file_name
+from labiialex_pipeline.situacao_etapas import data_da_preparacao
 
 from . import catalogo, listas_da_rodada, preparo, teste_classes
 from .ambiente import Ambiente
@@ -21,7 +23,7 @@ from .analises import (
     DESATUALIZADA,
     PRONTA,
     calcular_situacoes,
-    conferir_corpus_mudou,
+    conferir_corpus,
 )
 from .corpus import listar_documentos
 from .estudos import RAIZ, Estudo
@@ -45,6 +47,12 @@ MSG_LISTAS_MUDARAM = (
     "As listas mudaram depois da última preparação. Prepare o corpus de novo antes "
     "de rodar esta análise."
 )
+MSG_RELOGIO = (
+    "A preparação tem data no futuro, o que acontece quando o relógio do computador "
+    "é atrasado. Prepare o corpus de novo antes de rodar esta análise."
+)
+#: Diferença de relógio que não conta como data no futuro.
+FOLGA_DO_RELOGIO = timedelta(minutes=1)
 MSG_FALTA_BASE = "Rode antes: {base}."
 MSG_BASE_VELHA = "{base} é de antes da última preparação. Rode de novo antes."
 MSG_SEM_DICIONARIO = (
@@ -245,10 +253,11 @@ def _impedir_outra_preparacao(
         motivo = f"o pedido muda a preparação ({_escrever_rotulos(diferentes)})"
     elif listas_da_rodada.conferir_mudanca(rodada):
         motivo = "as listas mudaram"
-    elif conferir_corpus_mudou(rodada):
-        motivo = "o corpus mudou depois dela"
     else:
-        return None
+        mudou, aviso = conferir_corpus(rodada)
+        if not mudou:
+            return aviso
+        motivo = "o corpus mudou depois dela"
     return MSG_OUTRA_PREPARACAO.format(motivo=motivo)
 
 
@@ -267,6 +276,11 @@ def _impedir_analise(
             return MSG_SEM_PREPARO
         if situacoes[catalogo.PREPARACAO].situacao != PRONTA:
             return MSG_PREPARO_FALHOU
+        # com a data no futuro, toda análise nova pareceria velha
+        preparada_em = data_da_preparacao(rodada.saida)
+        if preparada_em and preparada_em > datetime.now().astimezone() + (
+                FOLGA_DO_RELOGIO):
+            return MSG_RELOGIO
         if (comando["id"] not in SEM_CONFERIR_LISTAS
                 and listas_da_rodada.conferir_mudanca(rodada)):
             return MSG_LISTAS_MUDARAM

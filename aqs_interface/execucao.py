@@ -16,6 +16,7 @@ from labiialex_pipeline.manifesto import agora_iso
 from . import (
     catalogo,
     listas_da_rodada,
+    nuvem,
     planos,
     preparo,
     processos,
@@ -63,6 +64,7 @@ class Tarefa:
         rodada: rodada em que roda.
         plano: o que roda.
         comando_terminal: comando equivalente.
+        ordem: número da tarefa na rodada, que não depende do relógio.
         situacao: situação da tarefa.
         criada_em: data do pedido.
         inicio: data do começo.
@@ -79,6 +81,7 @@ class Tarefa:
     rodada: Rodada
     plano: Plano
     comando_terminal: str
+    ordem: int
     situacao: str = registros.NA_FILA
     criada_em: str = field(default_factory=agora_iso)
     inicio: str | None = None
@@ -112,6 +115,7 @@ class Tarefa:
             "arquivos": self.plano.arquivos, "codigo": self.codigo,
             "mensagem": self.mensagem, "avisos": list(self.avisos),
             "passos": [dict(p) for p in passos], "opcoes": self.plano.opcoes,
+            "ordem": self.ordem,
         }
 
 
@@ -164,7 +168,8 @@ class Executor:
                    and t.plano.opcoes == plano.opcoes for t in vivas):
                 raise Conflito(MSG_REPETIDA)
             tarefa = Tarefa(_criar_id(comando), estudo, rodada, plano,
-                            planos.escrever_terminal(plano, self.ambiente))
+                            planos.escrever_terminal(plano, self.ambiente),
+                            registros.numerar(rodada.registros))
             _guardar_opcoes(rodada, plano)
             registros.gravar(rodada.registros, tarefa.para_json())
             self._tarefas[tarefa.id] = tarefa
@@ -361,7 +366,8 @@ class Executor:
                 passo["situacao"] = (registros.PASSO_CONCLUIDO if certo
                                      else registros.PASSO_FALHOU)
             if tarefa.codigo != 0:
-                tarefa.mensagem = erro or MSG_FALHOU
+                tarefa.mensagem = (erro or nuvem.descrever(tarefa.estudo.corpus)
+                                   or MSG_FALHOU)
                 return
 
     def _acompanhar(self, tarefa: Tarefa, registro: TextIO) -> str | None:

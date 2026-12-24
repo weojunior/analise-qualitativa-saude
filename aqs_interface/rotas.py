@@ -433,6 +433,7 @@ class Aplicacao:
         """Tudo que a tela da rodada mostra."""
         ficha = rodada.ficha()
         motivo = rodadas.ler_motivo_congelada(rodada)
+        mudou, corpus_aviso = analises.conferir_corpus(rodada)
         vivas = self.executor.listar_vivas(rodada)
         historico = ([] if rodada.do_terminal
                      else registros.listar(rodada.registros, vivas))
@@ -445,7 +446,7 @@ class Aplicacao:
             "listas": {lista: len(rodadas.ler_lista(rodada, lista).itens)
                        for lista in listas.ARQUIVOS},
             "listas_mudaram": listas_da_rodada.conferir_mudanca(rodada),
-            "corpus_mudou": analises.conferir_corpus_mudou(rodada),
+            "corpus_mudou": mudou, "corpus_aviso": corpus_aviso,
             "preparacao": rodadas.ler_preparacao(rodada),
             "analises": [s.para_json() for s in
                          analises.calcular_situacoes(rodada, vivas).values()],
