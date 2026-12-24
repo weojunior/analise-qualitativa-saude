@@ -553,6 +553,18 @@
     .de-duas :is(th, td) { padding-inline: 0 var(--e2); }
     .de-duas :is(th, td):last-child { padding-right: 0; }
   }
+  /* no papel fica o resultado, sem a lateral nem os controles */
+  @media print {
+    :root { --papel: #fff; --folha: #fff; }
+    .app { display: block; }
+    .principal { padding: 0; }
+    .molde, .molde section { display: block; }
+    h2, h3 { break-after: avoid; }
+    .nome:placeholder-shown { visibility: hidden; }
+    .lateral, .avisos, .gaveta, .lugar-do-painel, .pe-do-resultado, .topo-tela .acoes, .molde .botao, .escolha, .como-ler, .molde details:not([open]), section:has(> .lista-de-arquivos):not(:has(details[open])) { display: none; }
+    .faixa, mark, .marca, .termo, .termo::before, .calor > span { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .classe, .trechos > li, .figura, section:has(> .figura), section:has(> .figuras) { break-inside: avoid; }
+  }
 }
 
 @media (max-width: 1080px) {
