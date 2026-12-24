@@ -1220,3 +1220,44 @@ def test_main_accepts_the_uci_id_in_the_variables_option(
     # Assert
     assert code == 0
     assert (tmp_path / "afc_spec" / "specificities_uci_id.csv").exists()
+
+
+# ------------------------------------------------ saída do R de rodada anterior
+
+
+def _fake_run_r_writes_and_fails(
+    script: str, *script_args: str,
+) -> subprocess.CompletedProcess:
+    """Imita o R que grava a saída e termina com código 1."""
+    _fake_run_r_spec_and_ca(script, *script_args)
+    return subprocess.CompletedProcess([script], 1, "", "Error")
+
+
+@pytest.mark.parametrize("run_r", [_fake_run_r, _fake_run_r_writes_and_fails],
+                         ids=["sem_rscript", "grava_e_falha"])
+def test_main_without_the_r_does_not_read_the_previous_r_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], run_r: object,
+) -> None:
+    """RN-04 RN-05 Sem o R nesta rodada, nada é comparado com a saída antiga."""
+    # Arrange: a primeira rodada tem o R, a segunda não
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r_spec_and_ca)
+    capsys.readouterr()
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, run_r=run_r)
+
+    # Assert
+    out_dir = tmp_path / "afc_spec"
+    cmp = json.loads((out_dir / "afc_spec_comparison.json").read_text(encoding="utf-8"))
+    out = capsys.readouterr().out
+    spec, afc_var = cmp["specificities"]["tema"], cmp["afc_por_variavel"]["tema"]
+    assert code == 0
+    assert not list(out_dir.glob("*_r.csv"))
+    assert spec["pearson_py_vs_r"] is None and "o R não rodou" in spec["motivo"]
+    assert "inertia_pct_r" not in afc_var
+    assert "o R não rodou" in afc_var["sem_conferencia_r"]
+    assert "correlação" not in out
+    assert ">>> AVISO: a conferência das especificidades de tema com o R" in out
+    assert ">>> AVISO: a conferência da AFC por variável de tema com o R" in out

@@ -340,11 +340,42 @@ def run_r(script: str, *script_args: str) -> subprocess.CompletedProcess:
     return run_rscript(R_DIR / script, *script_args)
 
 
+def _rodar_referencia(
+    script: str, table_path: Path, r_out: Path, analysis: str,
+) -> str | None:
+    """Roda um script de referência do R sem deixar saída de outra rodada.
+
+    A saída do R é apagada antes da chamada, e a de uma chamada que falhou
+    também. O arquivo só fica na pasta quando o R terminou com código 0 nesta
+    rodada.
+
+    Args:
+        script: nome do script em ``r/``.
+        table_path: tabela enviada ao R.
+        r_out: arquivo que o script grava.
+        analysis: nome da análise no aviso (ex.: ``das especificidades de tema``).
+
+    Returns:
+        None quando a saída do R pode ser lida, senão o motivo de a conferência
+        ter ficado de fora, que também sai no console.
+    """
+    r_out.unlink(missing_ok=True)
+    proc = run_r(script, table_path, r_out)
+    print(proc.stdout.strip() or proc.stderr.strip()[:300])
+    if proc.returncode == 0 and r_out.exists():
+        return None
+    r_out.unlink(missing_ok=True)
+    reason = f"o R não rodou ou falhou (código {proc.returncode} do Rscript)"
+    print(f">>> AVISO: a conferência {analysis} com o R ficou de fora: {reason}.")
+    return reason
+
+
 def do_afc(dtm, forms, assignments, n_classes, out_dir) -> dict:
     table, row_labels = class_form_table(dtm.astype(float), assignments, forms, n_classes)
     col_labels = [f"classe{c}" for c in range(1, n_classes + 1)]
     return _run_afc(table, row_labels, col_labels, out_dir, prefix="afc",
-                    col_kind="classes", title="AFC das classes (formas + classes)")
+                    col_kind="classes", title="AFC das classes (formas + classes)",
+                    analysis="da AFC das classes")
 
 
 def do_afc_by_variable(
@@ -382,7 +413,8 @@ def do_afc_by_variable(
         table, parts = build_form_part_table(dtm[mask].astype(float), labels, forms)
         var_cmp = _run_afc(table, forms, parts, out_dir, prefix=f"afc_var_{var}",
                            col_kind="modalidades",
-                           title=f"AFC por variável: {var} (formas + modalidades)")
+                           title=f"AFC por variável: {var} (formas + modalidades)",
+                           analysis=f"da AFC por variável de {var}")
         var_cmp["n_modalidades"] = len(parts)
         warning = afc_var_warning(len(parts))
         if warning:
@@ -399,6 +431,7 @@ def _run_afc(
     prefix: str,
     col_kind: str,
     title: str,
+    analysis: str,
 ) -> dict:
     """Roda a AFC de uma tabela formas x colunas e grava as saídas.
 
@@ -414,10 +447,12 @@ def _run_afc(
         prefix: início do nome dos arquivos (ex.: ``afc``).
         col_kind: nome das colunas no arquivo de coordenadas (ex.: ``classes``).
         title: título do plano fatorial.
+        analysis: nome da análise no aviso de R que falhou.
 
     Returns:
         A inércia total e o % por eixo do Python e, quando o R roda, o % do R
-        e a maior diferença entre os dois.
+        e a maior diferença entre os dois. Sem o R, ``sem_conferencia_r`` com o
+        motivo.
     """
     keep = table.sum(axis=1) > 0
     table, row_labels = table[keep], [f for f, k in zip(row_labels, keep) if k]
@@ -430,7 +465,7 @@ def _run_afc(
                   res.col_mass).to_csv(out_dir / f"{prefix}_coords_{col_kind}.csv",
                                        sep=";", encoding="utf-8")
 
-    afc_cmp = _compare_inertia_with_r(res, table, out_dir, prefix)
+    afc_cmp = _compare_inertia_with_r(res, table, out_dir, prefix, analysis)
     _plot_plane(res, out_dir / f"{prefix}_plane.png", title)
     return afc_cmp
 
@@ -450,13 +485,14 @@ def _points_table(res, labels, coords, cor, ctr, mass) -> pd.DataFrame:
     return pd.DataFrame(data, index=labels)
 
 
-def _compare_inertia_with_r(res, table: np.ndarray, out_dir: Path, prefix: str) -> dict:
+def _compare_inertia_with_r(
+    res, table: np.ndarray, out_dir: Path, prefix: str, analysis: str,
+) -> dict:
     """Grava a inércia do Python ao lado da do pacote ``ca`` do R."""
     table_path = out_dir / f"_{prefix}_table.csv"
     write_table_csv(table, res.row_labels, res.col_labels, table_path)
     eig_r_path = out_dir / f"{prefix}_inertia_r.csv"
-    proc = run_r("afc_reference.R", table_path, eig_r_path)
-    print(proc.stdout.strip() or proc.stderr.strip()[:300])
+    r_missing = _rodar_referencia("afc_reference.R", table_path, eig_r_path, analysis)
 
     inertia = pd.DataFrame({
         "eixo": np.arange(1, res.n_axes + 1),
@@ -465,7 +501,9 @@ def _compare_inertia_with_r(res, table: np.ndarray, out_dir: Path, prefix: str) 
     })
     afc_cmp = {"total_inertia_py": round(res.total_inertia, 6),
                "inertia_pct_py": [round(float(x), 3) for x in res.inertia_pct]}
-    if eig_r_path.exists():
+    if r_missing:
+        afc_cmp["sem_conferencia_r"] = r_missing
+    else:
         r_eig = pd.read_csv(eig_r_path, sep=";")
         inertia = inertia.merge(
             r_eig.rename(columns={"autovalor": "autovalor_r", "inercia_pct": "inercia_pct_r"}),
@@ -522,8 +560,8 @@ def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
         out_dir: pasta de saída.
 
     Returns:
-        Por variável, a concordância Python x R, ou o motivo de a variável ter
-        sido pulada.
+        Por variável, a concordância Python x R, ou o motivo de não haver
+        comparação ou de a variável ter sido pulada.
     """
     cmp: dict = {}
     for var in variables:
@@ -543,9 +581,12 @@ def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
         table_path = out_dir / f"_spec_table_{var}.csv"
         write_table_csv(table, forms, parts, table_path)
         r_out = out_dir / f"specificities_{var}_r.csv"
-        proc = run_r("specif_reference.R", table_path, r_out)
-        print(proc.stdout.strip() or proc.stderr.strip()[:300])
-        if r_out.exists():
+        r_missing = _rodar_referencia("specif_reference.R", table_path, r_out,
+                                      f"das especificidades de {var}")
+        if r_missing:
+            cmp[var] = {"n_compared": 0, "pearson_py_vs_r": None,
+                        "sign_agreement": None, "motivo": r_missing}
+        else:
             py_long = {(s.form, s.part): (s.score if s.sign == "+" else -s.score) for s in sp}
             r_df = pd.read_csv(r_out, sep=";")
             pairs = []
@@ -655,6 +696,9 @@ def _executar(args: argparse.Namespace) -> int:
     for var, c in spec_cmp.items():
         if c.get("pulada"):
             print(f">>> Especificidades puladas em {var}: {c['motivo']}.")
+            continue
+        if "motivo" in c:
+            print(f"  {var}: sem conferência com o R ({c['motivo']})")
             continue
         print(f"  {var}: correlação Py x R = {c['pearson_py_vs_r']}, "
               f"concordância de sinal = {c['sign_agreement']} (n={c['n_compared']})")

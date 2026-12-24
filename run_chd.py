@@ -78,6 +78,9 @@ DEFAULT_RSCRIPTS = Path(os.environ.get("LABIIALEX_RSCRIPTS", str(_FALLBACK_RSCRI
 R_DRIVER = Path(__file__).resolve().parent / "r" / "chd_reference.R"
 #: O CHD.R do IRaMuTeQ faz ao menos uma divisão: não devolve menos de 2 classes.
 MIN_CLASSES_R_REFERENCE = 2
+#: Aviso do comparison.json quando a referência do R devia rodar e não rodou.
+R_FAILED_WARNING = ("Conferência com o CHD.R de fora: o R não rodou ou falhou, e "
+                    "a concordância não foi medida.")
 #: A estabilidade compara pares de UCEs de classes diferentes: precisa de 2.
 MIN_CLASSES_STABILITY = 2
 #: Modos de escolha das classes: K pedido ou seleção do padrão do IRaMuTeQ.
@@ -326,9 +329,12 @@ def run_r_reference(
     """Roda o CHD.R canônico; retorna {uce_id: classe} ou None se falhar.
 
     Com ``mincl``, ``n_classes`` é o ``nbcl_p1`` e o driver faz a seleção do
-    IRaMuTeQ (``find.terminales``) com esse mínimo de UCEs por classe.
+    IRaMuTeQ (``find.terminales``) com esse mínimo de UCEs por classe. A saída
+    de uma rodada anterior é apagada antes da chamada, e a de uma chamada que
+    falhou também, para que a pasta só tenha as classes do R desta rodada.
     """
     out_csv = out_dir / "chd_classes_r.csv"
+    out_csv.unlink(missing_ok=True)
     log = out_dir / "chd_reference_R.log"
     extra = [] if mincl is None else [str(mincl)]
     proc = run_rscript(
@@ -336,8 +342,9 @@ def run_r_reference(
     )
     print(proc.stdout.strip())
     if proc.returncode != 0 or not out_csv.exists():
-        print(f"[aviso] referência R indisponível (rc={proc.returncode}); "
-              f"seguindo só com Python. Log: {log}")
+        out_csv.unlink(missing_ok=True)
+        print(f">>> AVISO: a conferência com o CHD.R ficou de fora (código "
+              f"{proc.returncode} do Rscript); seguindo só com Python. Log: {log}")
         if proc.stderr.strip():
             print(proc.stderr.strip()[:500])
         return None
@@ -541,6 +548,8 @@ def _executar(args: argparse.Namespace) -> int:
     warnings: list[str] = list(result.warnings)
     if r_skip is not None:
         warnings.append(f"Referência R pulada: {r_skip}.")
+    elif r_map is None:
+        warnings.append(R_FAILED_WARNING)
     stab_skip = stability_skip_reason(result.n_classes) if args.stability else None
     if stab_skip is not None:
         warnings.append(f"Estabilidade pulada: {stab_skip}.")

@@ -886,3 +886,47 @@ def test_main_without_a_prepared_file_stops_before_writing(
     assert err.startswith("ERRO: ")
     assert ausente in err
     assert not (tmp_path / "chd").exists()
+
+
+# ------------------------------------------------ saída do R de rodada anterior
+
+
+@pytest.mark.parametrize("grava", [False, True], ids=["nao_grava", "grava_e_falha"])
+def test_run_r_reference_that_fails_leaves_no_r_classes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], grava: bool,
+) -> None:
+    """RN-03 O chd_classes_r.csv de outra rodada sai quando o R falha."""
+    # Arrange
+    antigo = tmp_path / "chd_classes_r.csv"
+    antigo.write_text("uce_id;classe\nA__uce0000;1\n", encoding="utf-8")
+
+    def falha(*args: object) -> subprocess.CompletedProcess:
+        assert not antigo.exists()
+        if grava:
+            antigo.write_text("uce_id;classe\n", encoding="utf-8")
+        return subprocess.CompletedProcess(args, 1, "", "Error")
+
+    monkeypatch.setattr(run_chd, "run_rscript", falha)
+
+    # Act
+    r_map = run_chd.run_r_reference(tmp_path, tmp_path / "dtm.csv", 3, tmp_path)
+
+    # Assert
+    assert r_map is None
+    assert not antigo.exists()
+    assert ">>> AVISO: a conferência com o CHD.R ficou de fora" in (
+        capsys.readouterr().out)
+
+
+def test_main_without_the_r_records_that_the_agreement_was_not_measured(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-03 Sem o R, o comparison.json diz que a concordância não foi medida."""
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    # Assert
+    cmp = _comparison(tmp_path)
+    assert cmp["r_reference"] is None
+    assert run_chd.R_FAILED_WARNING in cmp["warnings"]
