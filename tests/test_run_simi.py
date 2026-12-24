@@ -1820,6 +1820,27 @@ def test_main_with_more_than_twenty_communities_warns(
     assert any("em cinza" in aviso for aviso in _manifest_warnings(tmp_path))
 
 
+@pytest.mark.parametrize(
+    ("n_communities", "expected"),
+    [(21, "A outra está em cinza."), (23, "As outras 3 estão em cinza.")],
+)
+def test_gray_warning_agrees_with_the_number_of_communities(
+    run_simi: types.ModuleType, capsys: pytest.CaptureFixture[str],
+    n_communities: int, expected: str,
+) -> None:
+    """Uma comunidade em cinza pede o singular."""
+    # Arrange
+    warnings: list[str] = []
+
+    # Act
+    run_simi._avisar_cinza(warnings, np.arange(n_communities), "simi_graph.png")
+
+    # Assert
+    assert len(warnings) == 1
+    assert expected in warnings[0]
+    assert warnings[0] in capsys.readouterr().out
+
+
 def test_edge_widths_of_cooccurrence_stay_on_the_highest_frequency(
     run_simi: types.ModuleType,
 ) -> None:

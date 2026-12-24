@@ -190,7 +190,7 @@ TAB20_GRAY_REPLACEMENTS = {14: "gold", 15: "springgreen"}
 #: Aviso das comunidades sem cor própria na figura.
 GRAY_WARNING = (
     "a rede tem {total} comunidades, e a figura {figura} só tem cor para as "
-    "{coloridas} maiores. As outras {cinza} estão em cinza. O arquivo de nós "
+    "{coloridas} maiores. {resto} em cinza. O arquivo de nós "
     "traz a comunidade de cada forma.")
 #: Espessura da ligação na figura: mínima, e o que a mais forte soma a ela.
 EDGE_WIDTH_BASE = 1
@@ -683,9 +683,10 @@ def _avisar_cinza(
     """
     cinza = 0 if communities is None else gray_communities(communities)
     if cinza:
+        resto = "A outra está" if cinza == 1 else f"As outras {cinza} estão"
         _avisar(avisos, GRAY_WARNING.format(
             total=cinza + MAX_COLORED, figura=figura, coloridas=MAX_COLORED,
-            cinza=cinza))
+            resto=resto))
 
 
 def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
