@@ -1235,11 +1235,16 @@ def test_run_step_interrupted_ends_the_process_of_the_step(
         os.kill(os.getpid(), signal.SIGINT)
 
     vigia = threading.Thread(target=interromper, daemon=True)
-    vigia.start()
+    # a suíte iniciada com & num script herda o Ctrl+C ignorado
+    anterior = signal.signal(signal.SIGINT, signal.default_int_handler)
 
     # Act
-    with pytest.raises(KeyboardInterrupt):
-        run_all.run_step("etapa", "etapa.py", [str(pid)], tmp_path)
+    try:
+        vigia.start()
+        with pytest.raises(KeyboardInterrupt):
+            run_all.run_step("etapa", "etapa.py", [str(pid)], tmp_path)
+    finally:
+        signal.signal(signal.SIGINT, anterior)
 
     # Assert
     with pytest.raises(ProcessLookupError):
