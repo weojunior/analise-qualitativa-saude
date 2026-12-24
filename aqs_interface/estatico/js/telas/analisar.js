@@ -4,6 +4,7 @@ import { acharComando, assinar, estado, tarefaDaRodada } from "../estado.js";
 import { data, duracao, enumerar, plural, segundosEntre } from "../formato.js";
 import { botao, botaoDeIr, desligar } from "../partes/acao.js";
 import { andamento } from "../partes/andamento.js";
+import { razaoDaOrfa } from "../partes/danos.js";
 import { formularioDeOpcoes } from "../partes/opcoes.js";
 import { razaoDoPreparo } from "../partes/preparo.js";
 import { frasearProblema, recado } from "../partes/recado.js";
@@ -55,6 +56,8 @@ export async function mostrar({ alvo, e, r, sinal }) {
   });
 
   const conferir = adiar(async () => {
+    const orfa = razaoDaOrfa();
+    if (orfa) { desligar(iniciar, orfa); trocar(razao, orfa); return; }
     try {
       const { impedimento } = await pedir(rota`/api/estudos/${e}/rodadas/${r}/comando`, { corpo: lerPedido(), sinal });
       desligar(iniciar, impedimento);
@@ -63,7 +66,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
   }, ESPERA);
 
   async function lerUltima() {
-    const resumo = estado.rodada.tarefas.find((t) => t.comando === COMPLETA && !["na_fila", "rodando"].includes(t.situacao));
+    const resumo = estado.rodada.tarefas.find((t) => t.comando === COMPLETA && t.id !== estado.rodada.tarefa_orfa?.id && !["na_fila", "rodando"].includes(t.situacao));
     ultima = resumo ? await lerTarefa(resumo.id, sinal).catch(() => null) : null;
   }
 

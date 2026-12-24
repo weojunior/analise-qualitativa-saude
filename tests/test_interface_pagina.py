@@ -14,6 +14,7 @@ import pytest
 from aqs_interface import listas
 from aqs_interface.conferencia import MSG_COPIA_PERDIDA
 from aqs_interface.erros import ArquivoDanificado
+from aqs_interface.rodadas import MSG_FICHA_DANIFICADA, MSG_FICHA_REFEITA
 
 ESTATICO = Path(__file__).resolve().parents[1] / "aqs_interface" / "estatico"
 MODULOS = sorted(ESTATICO.rglob("*.js"))
@@ -399,3 +400,100 @@ def test_bandeja_abre_com_a_ultima_preparacao_ilegivel() -> None:
     texto = (JS / "telas/calibrar_bandeja.js").read_text(encoding="utf-8")
     assert "if (atual.danificado || !atual.numeros) return" in texto
     assert "const grupos = ilegivel ? [] :" in texto
+
+
+DANOS = (JS / "partes" / "danos.js").as_uri()
+ESTADO = (JS / "estado.js").as_uri()
+
+
+@precisa_do_node
+@pytest.mark.parametrize("aviso, dano", [
+    (None, ""),
+    (MSG_FICHA_DANIFICADA.format(pasta="/x/copias"), "danificada"),
+    (MSG_FICHA_REFEITA.format(copia="/x/copias/rodada-1.json"), "refeita"),
+])
+def test_pagina_separa_a_ficha_danificada_da_refeita(
+    aviso: str | None, dano: str,
+) -> None:
+    assert dano == _rodar_no_node(f"""
+const {{ estado }} = await import("{ESTADO}");
+const {{ lerDanoDaFicha }} = await import("{DANOS}");
+estado.rodada = {{ aviso_da_ficha: {json.dumps(aviso)} }};
+console.log(JSON.stringify(lerDanoDaFicha()));
+""")
+
+
+@precisa_do_node
+@pytest.mark.parametrize("perdidas, leva", [
+    ([], "as listas e as opções"),
+    (["stopwords"], "as opções e as outras listas"),
+    (["stopwords", "sinonimos", "expressoes"], "as opções"),
+])
+def test_rodada_nova_diz_so_o_que_leva(perdidas: list[str], leva: str) -> None:
+    assert leva == _rodar_no_node(f"""
+const {{ estado }} = await import("{ESTADO}");
+const {{ oQueCopia }} = await import("{DANOS}");
+estado.rodada = {{ listas_perdidas: {json.dumps(perdidas)} }};
+console.log(JSON.stringify(oQueCopia()));
+""")
+
+
+@precisa_do_node
+@pytest.mark.parametrize("status", [200, 404])
+def test_encerrar_a_de_outra_sessao_avisa_a_tela_uma_vez(status: int) -> None:
+    fim = _rodar_no_node(f"""
+globalThis.document = {{ addEventListener() {{}} }};
+const pedidos = [];
+let viva = true;
+globalThis.fetch = async (endereco, {{ method }}) => {{
+  pedidos.push(`${{method}} ${{endereco}}`);
+  const cancelou = endereco.endsWith("/cancelar");
+  if (cancelou) viva = false;
+  const status = cancelou ? {status} : 200;
+  const corpo = endereco.includes("/tarefas/") ? {{ id: "t1", rodada: "r" }}
+    : {{ id: "r", tarefa_orfa: viva ? {{ id: "t1" }} : null }};
+  return {{ ok: status === 200, status, json: async () => corpo }};
+}};
+const {{ estado }} = await import("{ESTADO}");
+const {{ encerrarOrfa, quandoTerminar, relerOrfa }} =
+  await import("{(JS / 'tarefas.js').as_uri()}");
+estado.estudo = {{ id: "e" }};
+estado.rodada = {{ id: "r", tarefa_orfa: {{ id: "t1" }} }};
+const avisos = [];
+quandoTerminar((tarefa) => avisos.push(tarefa.id));
+await relerOrfa();
+await Promise.all([encerrarOrfa({{ id: "t1" }}), relerOrfa()]);
+console.log(JSON.stringify({{ avisos, primeiro: pedidos[0],
+  cancelou: pedidos.includes("POST /api/tarefas/t1/cancelar"),
+  orfa: estado.rodada.tarefa_orfa }}));
+""")
+    assert fim == {"avisos": ["t1"], "primeiro": "GET /api/estudos/e/rodadas/r",
+                   "cancelou": True, "orfa": None}
+
+
+def test_encerrar_a_de_outra_sessao_pede_confirmacao() -> None:
+    texto = (JS / "partes/recados_da_rodada.js").read_text(encoding="utf-8")
+    assert "Uma análise de uma sessão anterior ainda está rodando." in texto
+    assert re.search(r'botao\("Encerrar a análise", .*confirmar\(\)', texto)
+    assert len(re.findall(r"encerrarOrfa\(", texto)) == 1
+    assert re.search(r'botao\("Encerrar", .*encerrarOrfa\(orfa\)', texto)
+
+
+@pytest.mark.parametrize("arquivo", [
+    "telas/analisar.js", "telas/calibrar.js", "telas/testar_classes.js"])
+def test_tela_que_roda_espera_a_de_outra_sessao(arquivo: str) -> None:
+    assert "razaoDaOrfa()" in (JS / arquivo).read_text(encoding="utf-8")
+
+
+def test_calibrar_abre_com_a_tabela_de_formas_danificada() -> None:
+    texto = (JS / "telas/calibrar.js").read_text(encoding="utf-8")
+    assert "preparacao.atual.danificado ? null : pedir(" in texto
+    assert "if (resposta) formas.trocarFormas(resposta.formas);" in texto
+
+
+@pytest.mark.parametrize("modulo", MODULOS, ids=_nome)
+def test_tela_nao_cita_arquivo_interno(modulo: Path) -> None:
+    texto = modulo.read_text(encoding="utf-8")
+    frases = re.findall(r'"([^"\n]* [^"\n]*)"', texto)
+    internos = re.compile(r"(rodada|prepared|manifesto\w*)\.json|forms\.csv")
+    assert not [f for f in frases if internos.search(f)]
