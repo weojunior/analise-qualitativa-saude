@@ -96,6 +96,80 @@ def _rodada(pasta: Path, data: str = DEPOIS, **resultados: bool) -> None:
 # ------------------------------------------------------- F5-02: cortes por grupo
 
 
+def test_report_shows_every_class_when_it_cuts_the_terms(pasta: Path) -> None:
+    # Arrange: 4 classes de 40 formas, as 30 primeiras de sinal +
+    termos = "".join(
+        f"{classe};c{classe}f{n:02d};9.1;{'+' if n < 30 else '-'};5;6\n"
+        for classe in range(1, 5) for n in range(40))
+    _gravar_chd(pasta, termos)
+    _manifesto(pasta, "chd")
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    formas = re.findall(r"<td>(c\df\d\d)</td>", html)
+    assert formas == [f"c{c}f{n:02d}" for c in range(1, 5) for n in range(15)]
+    assert ("Mostrando as 15 primeiras de cada classe, de 160 linhas. Tabela "
+            "completa em <code>chd/characteristic_terms.csv</code>.") in html
+
+
+def test_report_cuts_positive_terms_first_inside_each_class(pasta: Path) -> None:
+    # Arrange: na classe 2 só há formas de sinal -
+    termos = ("1;a;9;-;0;6\n1;b;8;+;5;6\n2;c;9;-;0;6\n")
+    _gravar_chd(pasta, termos)
+    _manifesto(pasta, "chd")
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert re.findall(r"<td>([abc])</td>", html) == ["b", "a", "c"]
+    assert "Mostrando" not in html
+
+
+def test_report_shows_every_modality_and_class_in_the_other_tables(
+    pasta: Path,
+) -> None:
+    # Arrange
+    _gravar(pasta, "afc_spec/specificities_tema.csv", "form;part;score\n" + "".join(
+        f"{g}{n:02d};{g};1.5\n" for g in ("x", "y", "z") for n in range(30)))
+    _manifesto(pasta, "chd")
+    _manifesto(pasta, "afc_spec")
+    _gravar_chd(pasta)
+    _gravar(pasta, "chd/typical_segments.csv", "classe;rank;texto\n" + "".join(
+        f"{c};{n};seg{c}_{n}\n" for c in (1, 2) for n in range(12)))
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert [len(re.findall(rf"<td>{g}\d\d</td>", html)) for g in "xyz"] == [10] * 3
+    assert ("Mostrando as 10 primeiras de cada modalidade, de 90 linhas. Tabela "
+            "completa em <code>afc_spec/specificities_tema.csv</code>.") in html
+    assert [len(re.findall(rf"<td>seg{c}_", html)) for c in (1, 2)] == [10, 10]
+    assert "Mostrando as 10 primeiras de cada classe, de 24 linhas." in html
+
+
+def test_report_says_when_it_cuts_a_table_without_groups(pasta: Path) -> None:
+    """RN-10 não muda: o corte dos n-gramas também aparece."""
+    # Arrange
+    for nome, variante in (("bigramas", "ngrams_n2"), ("trigramas", "ngrams_n3")):
+        _gravar(pasta, f"extras/{nome}.csv", "ngrama;frequencia\n" + "".join(
+            f"{nome}{n:04d};1\n" for n in range(1200)))
+        _manifesto(pasta, "extras", DEPOIS, variante)
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    for nome in ("bigramas", "trigramas"):
+        assert f"<h3>{nome.capitalize()}</h3>" in html
+        assert len(re.findall(rf"<td>{nome}\d+</td>", html)) == 15
+        assert (f"Mostrando as 15 primeiras linhas, de 1.200. Tabela completa em "
+                f"<code>extras/{nome}.csv</code>.") in html
+
+
 # ------------------------------------------------------ F3-01: "nan" e "null"
 
 

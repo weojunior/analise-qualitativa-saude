@@ -120,9 +120,21 @@ BETWEENNESS_DECIMALS = 4
 CLASS_LABELS_NOTE = ("Sugestão automática pelas formas de sinal + de maior "
                      "qui-quadrado de cada classe, sem marcadores nem números. "
                      "Revise antes de dar nome à classe.")
-#: Teto de linhas da tabela de palavras características, contado depois de pôr
-#: as de sinal + antes das de sinal -.
-CHARACTERISTIC_TERMS_MAXROWS = 60
+#: Teto de linhas de cada classe ou modalidade. Nas palavras características,
+#: as de sinal + vêm antes das de sinal -. Todo grupo aparece no relatório.
+TERMOS_POR_CLASSE = 15
+SEGMENTOS_POR_CLASSE = 10
+FORMAS_POR_MODALIDADE = 10
+#: Colunas de grupo dos CSV e o nome do grupo na nota do corte.
+COLUNA_DA_CLASSE = "classe"
+COLUNA_DA_MODALIDADE = "part"
+NOME_DO_GRUPO = {COLUNA_DA_CLASSE: "classe", COLUNA_DA_MODALIDADE: "modalidade"}
+#: Teto de linhas das tabelas sem grupo.
+NGRAMAS_MAXROWS = 15
+TABELA_MAXROWS = 20
+#: Nota embaixo da tabela cortada.
+CUT_NOTE = ("Mostrando as {n} primeiras{escopo}, de {total}. Tabela completa "
+            "em <code>{arquivo}</code>.")
 #: Sinal da forma sobre-representada na classe no characteristic_terms.csv.
 POSITIVE_SIGN = "+"
 #: Nome de cada motivo de ficar fora da matriz na tabela da auditoria (RN-11).
@@ -188,8 +200,42 @@ def _ler_csv(path: Path, numericas: tuple[str, ...] = ()) -> pd.DataFrame:
     return df
 
 
-def _table(path: Path, maxrows: int | None = None,
-           query=None, empty_msg: str = EMPTY_TABLE_MSG) -> str:
+def _nota_do_corte(path: Path, n: int, total: int, grupo: str | None) -> str:
+    """Diz quantas linhas a tabela mostra e onde está a tabela completa.
+
+    Args:
+        path: CSV de origem, na pasta da etapa.
+        n: teto de linhas, por grupo quando há grupo.
+        total: linhas do CSV.
+        grupo: coluna do grupo, ou None.
+
+    Returns:
+        O parágrafo da nota.
+    """
+    if grupo is None:
+        escopo, linhas = " linhas", _inteiro(total)
+    else:
+        escopo = f" de cada {NOME_DO_GRUPO[grupo]}"
+        linhas = f"{_inteiro(total)} linhas"
+    nota = CUT_NOTE.format(n=n, escopo=escopo, total=linhas,
+                           arquivo=_texto(f"{path.parent.name}/{path.name}"))
+    return f"<p class='muted'>{nota}</p>"
+
+
+def _table(path: Path, maxrows: int | None = None, query=None,
+           empty_msg: str = EMPTY_TABLE_MSG, grupo: str | None = None) -> str:
+    """Tabela de um CSV do pipeline, com a nota do corte quando ela é cortada.
+
+    Args:
+        path: CSV de origem.
+        maxrows: teto de linhas, por grupo quando ``grupo`` é uma coluna.
+        query: função que reordena ou renomeia a tabela antes do corte.
+        empty_msg: frase no lugar da tabela sem linhas.
+        grupo: coluna do grupo, ou None para o corte da tabela inteira.
+
+    Returns:
+        O HTML, ou texto vazio sem o arquivo.
+    """
     if not path.exists():
         return ""
     try:
@@ -201,9 +247,14 @@ def _table(path: Path, maxrows: int | None = None,
         return f"<p class='muted'>{empty_msg}</p>"
     if query is not None:
         df = query(df)
+    total = len(df)
+    if grupo not in df.columns:
+        grupo = None
     if maxrows:
-        df = df.head(maxrows)
-    return df.to_html(index=False, border=0)
+        df = (df.head(maxrows) if grupo is None
+              else df.groupby(grupo, sort=False).head(maxrows))
+    note = _nota_do_corte(path, maxrows, total, grupo) if len(df) < total else ""
+    return df.to_html(index=False, border=0) + note
 
 
 def _img(path: Path, alt: str = "") -> str:
@@ -648,10 +699,11 @@ def build_report(out_dir: Path) -> Path:
         parts.append(_class_labels(chd / "rotulos_classes.csv"))
         parts.append("<h3>Palavras características</h3>")
         parts.append(_table(chd / "characteristic_terms.csv",
-                            maxrows=CHARACTERISTIC_TERMS_MAXROWS,
-                            query=_positive_terms_first))
+                            maxrows=TERMOS_POR_CLASSE,
+                            query=_positive_terms_first, grupo=COLUNA_DA_CLASSE))
         parts.append("<h3>Segmentos típicos</h3>")
-        parts.append(_table(chd / "typical_segments.csv", maxrows=40))
+        parts.append(_table(chd / "typical_segments.csv",
+                            maxrows=SEGMENTOS_POR_CLASSE, grupo=COLUNA_DA_CLASSE))
 
     # --- AFC + especificidades ---
     afc = out_dir / "afc_spec"
@@ -671,14 +723,15 @@ def build_report(out_dir: Path) -> Path:
         if (afc / "afc_coords_classes.csv").exists():
             parts.append("<h3>Classes no plano (coordenadas, COR=qualidade, CTR=contribuição)</h3>")
             parts.append(_table(
-                afc / "afc_coords_classes.csv", maxrows=20,
+                afc / "afc_coords_classes.csv", maxrows=TABELA_MAXROWS,
                 query=lambda df: df.rename(columns={df.columns[0]: "classe"})))
         # antes das análises por variável, longe da AFC das classes
         parts.append(_missing_values_lines(afc_cmp.get("uces_sem_valor")))
         for spec in specs:
             var = spec.stem.removeprefix("specificities_")
             parts.append(f"<h3>Especificidades: {_texto(var)}</h3>")
-            parts.append(_table(spec, maxrows=40))
+            parts.append(_table(spec, maxrows=FORMAS_POR_MODALIDADE,
+                                grupo=COLUNA_DA_MODALIDADE))
         for var, c in var_afcs.items():
             prefix = f"afc_var_{var}"
             parts.append(f"<h3>AFC por variável: {_texto(var)}</h3>")
@@ -687,7 +740,7 @@ def build_report(out_dir: Path) -> Path:
             parts.append(_table(afc / f"{prefix}_inertia.csv"))
             parts.append(_img(afc / f"{prefix}_plane.png", f"plano fatorial de {var}"))
             parts.append(_table(
-                afc / f"{prefix}_coords_modalidades.csv", maxrows=20,
+                afc / f"{prefix}_coords_modalidades.csv", maxrows=TABELA_MAXROWS,
                 query=lambda df: df.rename(columns={df.columns[0]: "modalidade"})))
 
     # --- similitude ---
@@ -788,10 +841,14 @@ def build_report(out_dir: Path) -> Path:
         parts.append(_img(extras / "heatmap_forms_classes.png", "heatmap"))
         if (extras / "bigramas.csv").exists():
             parts.append("<h3>Bigramas</h3>")
-            parts.append(_table(extras / "bigramas.csv", maxrows=15))
+            parts.append(_table(extras / "bigramas.csv", maxrows=NGRAMAS_MAXROWS))
+        if (extras / "trigramas.csv").exists():
+            parts.append("<h3>Trigramas</h3>")
+            parts.append(_table(extras / "trigramas.csv", maxrows=NGRAMAS_MAXROWS))
         if (extras / "yake_keyphrases.csv").exists():
             parts.append("<h3>YAKE (termos-chave)</h3>")
-            parts.append(_table(extras / "yake_keyphrases.csv", maxrows=20))
+            parts.append(_table(extras / "yake_keyphrases.csv",
+                                maxrows=TABELA_MAXROWS))
 
     # --- KWIC ---
     kwic = out_dir / "kwic"
@@ -801,7 +858,8 @@ def build_report(out_dir: Path) -> Path:
             parts.append("<h2>9. Concordâncias (KWIC)</h2>")
             for kf in kfiles:
                 parts.append(f"<h3>{_kwic_title(kf.stem, kwic)}</h3>")
-                parts.append(_table(kf, maxrows=20, empty_msg=EMPTY_KWIC_MSG))
+                parts.append(_table(kf, maxrows=TABELA_MAXROWS,
+                                    empty_msg=EMPTY_KWIC_MSG))
 
     parts.append("<p class='muted'>Gerado pelo pipeline análise-qualitativa-saúde. "
                  "Resultados de análise textual automatizada. Interpretar com o "
