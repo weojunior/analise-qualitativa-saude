@@ -257,8 +257,8 @@ def _abrir_turno(
     """Diz se a linha abre um turno, pela tabela de rótulos (RN-47).
 
     Para tirar texto, o critério é estrito. Para fechar um turno retirado e
-    voltar a guardar, é largo, mais ainda quando o turno foi aberto por um
-    rótulo sozinho na linha.
+    voltar a guardar, é largo: o rótulo claro ("Dona Maria: fala") sempre fecha,
+    e o turno aberto por um rótulo sozinho na linha fecha em mais formatos.
 
     Args:
         line: Linha do texto.
@@ -300,11 +300,10 @@ def _abrir_turno(
         return _Turno(None, [line]) if closes else None
     if known or (alone and label and _only_names(label.split())):
         return _Turno(None, [line])
-    if current.so_rotulo:
-        if clear:
-            return _Turno(label, [speech])
-        if alone or closes:
-            return _Turno(None, [line])
+    if clear:
+        return _Turno(label, [speech])
+    if current.so_rotulo and (alone or closes):
+        return _Turno(None, [line])
     return None
 
 
@@ -371,7 +370,7 @@ class TurnoRetirado:
     Attributes:
         rotulo: Rótulo do falante, sem os dois-pontos.
         texto: Fala inteira, numa linha.
-        em_paragrafos: Se o rótulo estava sozinho e há texto em mais de uma linha.
+        em_paragrafos: Se há texto em mais de uma linha.
     """
 
     rotulo: str
@@ -388,8 +387,8 @@ class FiltroDeTurnos:
         retirados: Turnos retirados.
         rotulos_que_ficaram: Linhas do texto que ficou que começam com um
             falante da lista em formato que o filtro não reconhece.
-        rotulos_que_sairam: Linhas dos turnos retirados com cara de rótulo de
-            outro falante, que o filtro não reconheceu e tirou junto.
+        rotulos_que_sairam: Linhas dos turnos retirados com cara de rótulo ou
+            de fala de outro falante, que o filtro não reconheceu e tirou junto.
         rotulos_em_duvida: Turnos retirados por rótulo da lista com outras
             palavras em minúscula ("Coordenadora do setor: ...").
         linhas_curtas_que_ficaram: Linhas do texto que ficou que terminam em
@@ -491,7 +490,8 @@ def _closes_lone_label(
 
     Quem transcreve com o rótulo numa linha e a fala na outra pode marcar a
     resposta de muitos jeitos, então o critério é largo e a linha fica inteira
-    no texto. O próprio falante da lista ("Moderador 2") não fecha o turno.
+    no texto. O próprio falante da lista ("Moderador 2") não fecha o turno. No
+    turno com a fala ao lado, a mesma linha sai e entra no aviso.
 
     Args:
         line: Linha do texto, em NFC.
@@ -531,8 +531,9 @@ def filtrar_turnos(
         O texto filtrado e as contagens. Sem nenhum rótulo reconhecido, o texto
         é o original.
     """
+    drop_re = _speaker_regex(drop_patterns)
     listed_re = _listed_line_regex(drop_patterns)
-    if listed_re is None:
+    if drop_re is None or listed_re is None:
         return FiltroDeTurnos(text, palavras=_count_words(text))
     turns = _ler_turnos(text, drop_patterns)
     dropped = [turn for turn in turns if turn.retirado]
@@ -550,8 +551,7 @@ def filtrar_turnos(
         retirados=len(dropped),
         rotulos_que_ficaram=contar_rotulos_parecidos(kept, drop_patterns),
         rotulos_que_sairam=sum(
-            _left_with_the_turn(line, listed_re)
-            or (turn.so_rotulo and _has_long_label(line))
+            _closes_lone_label(line, drop_re, listed_re) or _has_long_label(line)
             for turn in dropped
             # a primeira linha é a fala que segue o próprio rótulo
             for line in unicodedata.normalize(
@@ -567,8 +567,7 @@ def filtrar_turnos(
             TurnoRetirado(
                 rotulo=turn.falante or "",
                 texto=" ".join(" ".join(turn.linhas).split()),
-                em_paragrafos=turn.so_rotulo
-                and sum(bool(line.strip()) for line in turn.linhas) > 1,
+                em_paragrafos=sum(bool(line.strip()) for line in turn.linhas) > 1,
             )
             for turn in dropped
         ),

@@ -206,15 +206,15 @@ def test_filtrar_turnos_does_not_count_plain_speech_as_a_label() -> None:
 @pytest.mark.parametrize(
     ("line", "expected"),
     [
-        ("Dona Maria: Foi bom.", 1), ("Mãe (Ana): Foi bom.", 1),
-        ("Ma\u0303e: Foi bom.", 1), ("[00:02] Pai: Foi bom.", 1),
+        ("Mãe do paciente: Foi bom.", 1), ("Mãe (Ana): Foi bom.", 1),
+        ("Participante três: Foi bom.", 1), ("[00:02] Pai: Foi bom.", 1),
         ("Mãe do paciente:", 1), ("Avó materna: Foi bom.", 1),
         ("P1 - Foi bom.", 1), ("P1 \u2013 Foi bom.", 1),
         ("Ela me disse: come tudo.", 1), ("moderadora do grupo:", 1),
         ("Moderador:sem espaço", 0), ("Chegou às 10:30 e saiu.", 0),
         ("Foi bom.", 0),
     ],
-    ids=["duas-palavras", "parenteses", "nfd", "horario", "sozinho",
+    ids=["ao-lado", "parenteses", "numero-por-extenso", "horario", "sozinho",
          "minuscula", "hifen", "meia-risca", "fala-relatada",
          "lista-em-minuscula", "outro-rotulo-da-lista", "hora", "sem-rotulo"],
 )
@@ -307,13 +307,38 @@ def test_line_closes_a_turn_opened_by_a_lone_label_and_stays(line: str) -> None:
 
 
 @pytest.mark.parametrize("line", CLOSING_LINES)
-def test_line_does_not_close_a_turn_with_speech_beside(line: str) -> None:
-    """RN-47 O turno com a fala ao lado segue fechando como antes."""
+def test_line_leaves_with_a_turn_with_speech_beside_and_is_counted(
+    line: str,
+) -> None:
+    """RN-47 No turno com a fala ao lado, a linha sai e entra no aviso."""
     # Act
     filtro = _filtrar(f"Moderador: Como foi?\n{line}\nVomita.\nMãe: Bem.")
 
     # Assert
-    assert filtro.texto == "Bem."
+    assert (filtro.texto, filtro.rotulos_que_sairam) == ("Bem.", 1)
+
+
+@pytest.mark.parametrize("label", [
+    "Dona Maria", "Mãe do João", "Maria Aparecida da Silva Santos", "Ma\u0303e",
+])
+def test_clear_label_closes_a_turn_with_speech_beside(label: str) -> None:
+    """RN-47 O rótulo claro fecha o turno aberto com a fala ao lado."""
+    # Act
+    filtro = _filtrar(f"Moderador: Como foi?\n{label}: O enjoo.\nEla vomita.")
+
+    # Assert
+    assert filtro.texto == "O enjoo.\nEla vomita."
+    assert (filtro.retirados, filtro.rotulos_que_sairam) == (1, 0)
+
+
+@pytest.mark.parametrize("opening", ["Moderador: Bom dia.", "Moderador:\nBom dia."])
+def test_turn_with_more_than_one_paragraph_is_marked(opening: str) -> None:
+    """RN-47 A marca vale para todo turno retirado, com a fala ao lado ou não."""
+    # Act
+    filtro = _filtrar(f"{opening}\n\nComo foi?\nMãe: Bem.\nModerador: Obrigado.")
+
+    # Assert
+    assert [turn.em_paragrafos for turn in filtro.turnos] == [True, False]
 
 
 @pytest.mark.parametrize("line", [
@@ -344,11 +369,12 @@ def test_lowercase_listed_label_alone_stays(label: str) -> None:
     assert filtro.rotulos_que_ficaram == 1
 
 
-def test_label_above_the_limit_leaves_and_is_counted() -> None:
+@pytest.mark.parametrize("opening", ["Moderador: Como foi?", "Moderador:\nComo foi?"])
+def test_label_above_the_limit_leaves_and_is_counted(opening: str) -> None:
     """RN-47 O rótulo comprido não fecha o turno, e entra no aviso."""
     # Act
     filtro = _filtrar(
-        "Moderador:\nComo foi?\n"
+        f"{opening}\n"
         "Participante número um do grupo da manhã de terça: O enjoo.\nMãe:\nBem.")
 
     # Assert
@@ -517,9 +543,9 @@ def test_filter_speaker_turns_drops_multiword_speaker_to_drop() -> None:
     assert result == ("Ela me disse: come tudo.", 1)
 
 
-def test_filter_speaker_turns_multiword_label_joins_previous_turn() -> None:
-    # Arrange: "Dona Maria" tem duas palavras, sem número e fora da lista
-    text = "Moderador: Como foi?\nDona Maria: Bem.\nMãe: Ótimo."
+def test_filter_speaker_turns_doubtful_label_joins_previous_turn() -> None:
+    # Arrange: a frase do moderador pode ter a mesma cara
+    text = "Moderador: Como foi?\nMãe do paciente: Bem.\nMãe: Ótimo."
 
     # Act
     result = readers.filter_speaker_turns(text, readers.DEFAULT_DROP_SPEAKERS)

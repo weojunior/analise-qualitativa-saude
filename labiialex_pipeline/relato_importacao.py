@@ -49,8 +49,8 @@ MSG_ROTULOS_QUE_FICARAM = (
 MSG_ROTULOS_QUE_SAIRAM = (
     "{linhas} em {docs} {parece} rótulo de outro falante em formato não "
     "reconhecido e {saiu} junto com o turno retirado de cima. Confira se é fala "
-    "de participante. O rótulo aceito tem uma palavra ou um número, com "
-    "dois-pontos seguidos de espaço ou de quebra de linha."
+    "de participante. O rótulo aceito tem uma palavra, um número ou só nomes com "
+    "maiúscula, com dois-pontos seguidos de espaço ou de quebra de linha."
 )
 MSG_ROTULOS_EM_DUVIDA = (
     "{turnos} em {docs} {saiu} por um rótulo do filtro de turnos seguido de "
@@ -138,8 +138,7 @@ class RelatoDaImportacao:
         docs_de_planilha: linhas de planilha, por onde ele não passa.
         turnos_retirados: turnos dos falantes da lista que saíram.
         docs_com_turno_retirado: documentos com turno retirado.
-        turnos_em_paragrafos: turnos retirados por rótulo sozinho na linha, com
-            texto em mais de uma linha.
+        turnos_em_paragrafos: turnos retirados com texto em mais de uma linha.
         textos_retirados: documento, rótulo e texto de cada turno retirado, na
             ordem do corpus.
         palavras_do_texto: palavras dos documentos de texto.
