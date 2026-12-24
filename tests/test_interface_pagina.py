@@ -296,3 +296,23 @@ console.log(JSON.stringify(escreverAjuda({{ nome: "n_classes", tipo: "inteiro",
   padrao: 3, ajuda: "Quantas classes formar. A análise completa usa 4." }})));
 """)
     assert ajuda == f"Quantas classes formar. {frase} Padrão: 3."
+
+
+NOME_ACESSIVEL = re.compile(
+    r'botao\("([^"]+)",[^\n]*?"aria-label": `([^`]*)`')
+
+
+@pytest.mark.parametrize("arquivo", [
+    "ambiente.js", "calibrar_bandeja.js", "calibrar_formas.js", "corpus_grade.js",
+    "estudos.js", "testar_classes.js"])
+def test_nome_acessivel_comeca_pelo_texto_do_botao(arquivo: str) -> None:
+    pares = NOME_ACESSIVEL.findall((JS / "telas" / arquivo).read_text(encoding="utf-8"))
+    assert pares
+    assert not [(texto, nome) for texto, nome in pares if not nome.startswith(texto)]
+
+
+def test_ambiente_poe_na_frente_os_rscripts_ao_lado_do_dicionario() -> None:
+    texto = (JS / "telas/ambiente.js").read_text(encoding="utf-8")
+    assert "resposta.rscripts_ao_lado" in texto
+    assert "ordenarAchadas(resposta[nome], vizinha)" in texto
+    assert "ao lado do dicionário escolhido" in texto
