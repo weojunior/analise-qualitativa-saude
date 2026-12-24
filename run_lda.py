@@ -73,6 +73,12 @@ MSG_K_NA_BORDA = (
     "valor pode estar fora dela. Repita só a LDA, com a faixa maior (PASTA é a "
     "pasta preparada): {comando}"
 )
+#: O mesmo quando a faixa já chega ao número de documentos menos 1.
+MSG_K_SEM_FAIXA_MAIOR = (
+    "o K sugerido ({k}) é o maior da faixa testada ({k_min} a {k_max}), e o corpus "
+    "não comporta mais tópicos, porque o K precisa ser menor que o número de "
+    "documentos ({documentos})."
+)
 #: Menor K que a LDA do R aceita. Abaixo dele não há faixa a testar.
 K_MINIMO_DO_R = 2
 #: Menor --k e --n-terms: abaixo de 2 o R não ajusta a LDA nem lista os termos.
@@ -199,7 +205,8 @@ def _dois_ou_mais(texto: str) -> int:
 
 
 def aviso_de_borda(
-    sugerido: int, k_min: int, k_max: int, args: argparse.Namespace,
+    sugerido: int, k_min: int, k_max: int, documentos: int,
+    args: argparse.Namespace,
 ) -> str | None:
     """Diz se o K sugerido está na borda da faixa testada.
 
@@ -207,15 +214,22 @@ def aviso_de_borda(
         sugerido: K de maior suporte médio.
         k_min: menor K testado.
         k_max: maior K testado.
+        documentos: número de documentos da matriz. O ``--k-max`` do comando
+            não passa dele menos 1.
         args: argumentos da rodada, para o comando que alarga a faixa.
 
     Returns:
-        O aviso, com o comando inteiro, ou None quando o K está no meio da
-        faixa ou é o menor que o R aceita (``K_MINIMO_DO_R``).
+        O aviso, com o comando inteiro ou, se a faixa já chegou ao limite dos
+        documentos, sem comando. None quando o K está no meio da faixa ou é o
+        menor que o R aceita (``K_MINIMO_DO_R``).
     """
-    novo_min, novo_max = k_min, k_max
+    limite = documentos - 1
+    novo_min, novo_max = k_min, min(k_max, limite)
+    if sugerido == k_max >= limite:
+        return MSG_K_SEM_FAIXA_MAIOR.format(
+            k=sugerido, k_min=k_min, k_max=k_max, documentos=documentos)
     if sugerido == k_max:
-        ponta, novo_max = "maior", FATOR_DO_K_MAX * k_max
+        ponta, novo_max = "maior", min(FATOR_DO_K_MAX * k_max, limite)
     elif sugerido == k_min > K_MINIMO_DO_R:
         ponta, novo_min = "menor", K_MINIMO_DO_R
     else:
@@ -442,7 +456,8 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
             print("  k ótimo por métrica:", per_metric)
             print(f"  >>> k sugerido (suporte combinado das 4 métricas): {best_k}")
             borda = aviso_de_borda(
-                best_k, int(norm["k"].min()), int(norm["k"].max()), args)
+                best_k, int(norm["k"].min()), int(norm["k"].max()),
+                counts.shape[0], args)
             if borda is not None:
                 _avisar(avisos, borda)
             import matplotlib

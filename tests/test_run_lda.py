@@ -938,10 +938,50 @@ def test_aviso_de_borda_only_when_the_optimum_may_be_outside(
         k=4, level="uce", n_terms=10, seed=0, stability=True)
 
     # Act
-    aviso = run_lda.aviso_de_borda(sugerido, minimo, maximo, args)
+    aviso = run_lda.aviso_de_borda(sugerido, minimo, maximo, 71, args)
 
     # Assert
     assert (aviso is None) if trecho is None else (trecho in aviso)
+
+
+@pytest.mark.parametrize(
+    ("sugerido", "minimo", "maximo", "documentos", "faixa"),
+    [(10, 2, 10, 12, "--k-min 2 --k-max 11"),
+     (10, 2, 10, 200, "--k-min 2 --k-max 20"),
+     (4, 4, 10, 9, "--k-min 2 --k-max 8")],
+)
+def test_aviso_de_borda_keeps_the_suggested_range_below_the_documents(
+    sugerido: int, minimo: int, maximo: int, documentos: int, faixa: str,
+) -> None:
+    """O --k-max sugerido para no número de documentos menos 1."""
+    # Arrange
+    args = argparse.Namespace(
+        k=4, level="uci", n_terms=10, seed=0, stability=False)
+
+    # Act
+    aviso = run_lda.aviso_de_borda(sugerido, minimo, maximo, documentos, args)
+
+    # Assert
+    assert aviso is not None
+    assert aviso.endswith(faixa)
+
+
+@pytest.mark.parametrize("documentos", [9, 11])
+def test_aviso_de_borda_without_room_for_more_topics_suggests_no_command(
+    documentos: int,
+) -> None:
+    """Se a faixa já chega aos documentos menos 1, não há o que alargar."""
+    # Arrange
+    args = argparse.Namespace(
+        k=4, level="uci", n_terms=10, seed=0, stability=False)
+
+    # Act
+    aviso = run_lda.aviso_de_borda(10, 2, 10, documentos, args)
+
+    # Assert
+    assert aviso is not None
+    assert "não comporta mais tópicos" in aviso
+    assert "run_lda.py" not in aviso
 
 
 def test_main_when_the_ktuning_fails_says_that_the_choice_of_k_is_missing(
