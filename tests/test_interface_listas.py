@@ -68,8 +68,8 @@ def test_gravar_lista_keeps_comments_and_backs_up(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("lista", "arquivo", "itens", "lida"), [
     ("sinonimos", "synonyms.csv",
-     [{"variante": "a, b", "canonico": "c;d"}, {"variante": "x", "canonico": "y"}],
-     {"a, b": "c;d", "x": "y"}),
+     [{"variante": "a, b", "canonico": "c, d"}, {"variante": "x", "canonico": "y"}],
+     {"a, b": "c, d", "x": "y"}),
     ("expressoes", "expressions.txt",
      [{"expressao": "Plano de saúde"}, {"expressao": "dor forte", "forma": "dor"}],
      {("plano", "de", "saúde"): "plano_de_saúde", ("dor", "forte"): "dor"}),

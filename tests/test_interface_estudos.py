@@ -176,8 +176,8 @@ def test_gravar_metadata_is_read_back_by_the_pipeline(estudo: estudos.Estudo) ->
                            [["a.txt", "um, dois"], ["b.txt", ""]])
 
     # Assert
-    assert _load_metadata(estudo.corpus) == {
-        "a.txt": {"tema": "um, dois"}, "b.txt": {"tema": ""}}
+    lidas = {linha.arquivo: linha.variaveis for linha in _load_metadata(destino)}
+    assert lidas == {"a.txt": {"tema": "um, dois"}, "b.txt": {"tema": ""}}
     copias = list((estudo.pasta / "copias").iterdir())
     assert "antigo" in copias[0].read_text(encoding="utf-8")
     assert not [p for p in estudo.corpus.iterdir() if p.name.startswith(".")]
@@ -205,7 +205,8 @@ def test_gravar_metadata_uses_file_name_from_disk(estudo: estudos.Estudo) -> Non
                            [[unicodedata.normalize("NFC", "mãe.txt"), "x"]])
 
     # Assert
-    assert list(_load_metadata(estudo.corpus)) == [no_disco]
+    lidas = _load_metadata(estudo.corpus / "metadata.csv")
+    assert [linha.arquivo for linha in lidas] == [no_disco]
 
 
 @pytest.mark.parametrize(("colunas", "linhas"), [
