@@ -19,6 +19,7 @@ from labiialex_pipeline.errors import PipelineError
 
 from . import catalogo, nuvem, registros
 from .arquivos import ler_json
+from .avisos import traduzir
 from .conferencia import conferir_danos, conferir_lugar
 from .preparo import ler_data, ler_data_do_arquivo, ler_iso, ler_preparado
 from .rodadas import Rodada
@@ -326,7 +327,8 @@ def _achar_falha(
         if not ruim:
             return None
         return {"em": registro.get("fim"), "tarefa": registro["id"],
-                "mensagem": mensagem or registro.get("mensagem") or MSG_FALHOU}
+                "mensagem": traduzir(
+                    str(mensagem or registro.get("mensagem") or MSG_FALHOU))}
     return None
 
 

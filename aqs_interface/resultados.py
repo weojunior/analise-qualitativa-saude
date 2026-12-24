@@ -26,6 +26,7 @@ from .analises import (
 )
 from .arquivos import ler_json, resolver_arquivo
 from .corpus import COLUNAS_RESERVADAS
+from .avisos import traduzir
 from .erros import ArquivoDanificado, NaoEncontrado, RequisicaoInvalida
 from .rodadas import Rodada, ler_lista, ler_nomes
 from .tabelas import Linha, conferir_valores, ler_csv
@@ -185,7 +186,7 @@ def _reunir_avisos(
         valor = preparo.ler_caminho(ler_json(rodada.saida / arquivo), caminho)
         avisos += valor if isinstance(valor, list) else [valor] if valor else []
     avisos += _ler_avisos_da_tarefa(rodada, situacao)
-    limpos = (MARCA_DE_AVISO.sub("", str(aviso)).strip() for aviso in avisos)
+    limpos = (traduzir(MARCA_DE_AVISO.sub("", str(aviso)).strip()) for aviso in avisos)
     return list(dict.fromkeys(limpos))
 
 

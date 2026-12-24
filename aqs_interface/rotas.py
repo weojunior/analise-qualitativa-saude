@@ -29,6 +29,7 @@ from . import (
 from .ambiente import Ambiente, ler_versao
 from .ambiente import procurar_pastas as procurar_no_computador
 from .arquivos import ler_json, resolver_arquivo
+from .avisos import traduzir_registro
 from .busca import JANELA_PADRAO, MODO_PADRAO, Buscador
 from .configuracao import Configuracao
 from .erros import (
@@ -382,12 +383,12 @@ class Aplicacao:
         identificador = pedido.partes["t"]
         desde = pedido.ler_numero("desde", 0)
         try:
-            return self.executor.descrever_tarefa(identificador, desde)
+            achada = self.executor.descrever_tarefa(identificador, desde)
         except NaoEncontrado:
             achada = self._achar_registro(identificador, desde)
             if achada is None:
                 raise
-            return achada
+        return traduzir_registro(achada)
 
     def cancelar_tarefa(self, pedido: Pedido) -> dict[str, Any]:
         """Cancela uma tarefa, desta sessão ou de outra, e devolve como ficou."""
