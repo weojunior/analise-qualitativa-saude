@@ -692,8 +692,8 @@ def _plot_plane(res, path: Path, title: str) -> None:
     occupied = [_square(xy, STAR_PIXELS) for xy in ax.transData.transform(cols)]
     names = [textwrap.fill(str(label), PLANE_NAME_WIDTH) for label in res.col_labels]
     n_names = sum(
-        _place_label(ax, name, xy, occupied, STAR_PIXELS / 2 + DOT_PIXELS / 2, fontsize=8,
-                     fontweight="bold", color="black", zorder=6)
+        _place_label(ax, name, xy, occupied, (STAR_PIXELS + DOT_PIXELS) / 2,
+                     fontsize=8, fontweight="bold", color="black", zorder=6)
         for name, xy in zip(names, cols))
     occupied += [_square(xy, DOT_PIXELS) for xy in ax.transData.transform(rows)]
     n_forms = 0
