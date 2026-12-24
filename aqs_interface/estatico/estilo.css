@@ -721,8 +721,14 @@
   .principal { padding: var(--e4); }
   .app.sozinha .principal { padding: var(--e5) var(--e4); }
 }
+/* um só "Preparar de novo" por vez: ao lado das mudanças, que acompanha a rolagem,
+   ou no alto, quando não há mudança ou a bandeja vai para baixo da tabela */
+@media (min-width: 721px) {
+  .topo-tela:has(~ .calibrar .bandeja > .acoes:not([hidden])) > .acoes { display: none; }
+}
 @media (max-width: 720px) {
   .calibrar { grid-template-columns: minmax(0, 1fr); }
+  .bandeja > .acoes { display: none; }
   .bandeja { position: static; max-height: none; margin: 0; padding: var(--e4) 0 0; border-left: 0; border-top: 1px solid var(--linha); }
 }
 @media (max-width: 560px) {

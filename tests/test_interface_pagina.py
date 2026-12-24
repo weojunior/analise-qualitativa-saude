@@ -229,3 +229,37 @@ def test_botao_que_some_ao_ser_clicado_manda_o_erro_para_a_tela(
         achadas = [t for t in linhas if re.search(rf'botao\("?{rotulo}"?,', t)]
         assert achadas
         assert all("aoFalhar" in t for t in achadas)
+
+
+@precisa_do_node
+@pytest.mark.parametrize("situacao, frase", [
+    ("pronta", ""),
+    ("nao_rodada", ""),
+    ("falhou", "A última preparação não terminou. Prepare o corpus de novo."),
+    ("desatualizada", "A pasta do estudo mudou de lugar. Prepare de novo."),
+])
+def test_preparacao_que_nao_vale_diz_por_que(situacao: str, frase: str) -> None:
+    estado, preparo = ((JS / m).as_uri() for m in ("estado.js", "partes/preparo.js"))
+    assert frase == _rodar_no_node(f"""
+const {{ estado }} = await import("{estado}");
+const {{ razaoDoPreparo }} = await import("{preparo}");
+estado.rodada = {{ analises: [{{ analise: "prepare", situacao: "{situacao}",
+  motivo: "A pasta do estudo mudou de lugar. Prepare de novo." }}] }};
+console.log(JSON.stringify(razaoDoPreparo()));
+""")
+
+
+@pytest.mark.parametrize("arquivo", [
+    "partes/moldura.js", "telas/calibrar.js", "telas/analisar.js",
+    "telas/testar_classes.js"])
+def test_quem_depende_da_preparacao_conhece_a_que_nao_terminou(arquivo: str) -> None:
+    assert "razaoDoPreparo()" in (JS / arquivo).read_text(encoding="utf-8")
+
+
+def test_calibrar_mostra_um_botao_de_preparar_por_vez() -> None:
+    css = (ESTATICO / "estilo.css").read_text(encoding="utf-8")
+    assert re.search(
+        r"min-width: 721px\) \{\s*\.topo-tela:has\(~ \.calibrar \.bandeja > "
+        r"\.acoes:not\(\[hidden\]\)\) > \.acoes \{ display: none; \}", css)
+    estreita = css.split("@media (max-width: 720px) {")[1].split("\n}")[0]
+    assert ".bandeja > .acoes { display: none; }" in estreita
