@@ -333,7 +333,7 @@ def passos_do_estudo(
                        ["--prepared", saida, "--what", what, *extra]))
     for term in [t.strip() for t in args.kwic.split(",") if t.strip()]:
         passos.append((f"{PREFIXO_KWIC}{term}", "run_kwic.py",
-                       ["--prepared", saida, "--query", term]))
+                       ["--prepared", saida, "--query", term, "--sem-trechos"]))
     passos.append((PASSO_RELATORIO, "report.py", ["--prepared", saida]))
     return passos
 
