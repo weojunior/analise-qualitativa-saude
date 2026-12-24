@@ -876,3 +876,66 @@ def test_main_sem_cautela_grava_o_manifesto_sem_avisos(
 
     # Assert
     assert _manifesto(prepared)["avisos"] == []
+
+
+# ------------------------------------------- heatmap com muitos grupos
+
+
+def _heatmap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, n_grupos: int,
+) -> tuple[tuple[float, float], int]:
+    """Desenha o heatmap de ``n_grupos`` e devolve o tamanho e os números."""
+    guardadas: list[tuple[tuple[float, float], int]] = []
+    fechar = run_labbe.plt.close
+
+    def _guardar(fig: object) -> None:
+        largura, altura = fig.get_size_inches()  # type: ignore[attr-defined]
+        numeros = len(fig.axes[0].texts)  # type: ignore[attr-defined]
+        guardadas.append(((float(largura), float(altura)), numeros))
+        fechar(fig)
+
+    monkeypatch.setattr(run_labbe.plt, "close", _guardar)
+    matriz = 0.5 * (1 - np.eye(n_grupos))
+    rotulos = [f"grupo {i}" for i in range(n_grupos)]
+    run_labbe.desenhar_heatmap(matriz, rotulos, "título", tmp_path / "h.png")
+    assert (tmp_path / "h.png").is_file()
+    return guardadas[0]
+
+
+@pytest.mark.parametrize("n_grupos", [2, 12])
+def test_desenhar_heatmap_ate_doze_grupos_mantem_tamanho_e_numeros(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, n_grupos: int,
+) -> None:
+    """Até 12 grupos a figura é a de sempre, com um número por célula."""
+    # Act
+    tamanho, numeros = _heatmap(monkeypatch, tmp_path, n_grupos)
+
+    # Assert
+    assert tamanho == (7.0, 6.0)
+    assert numeros == n_grupos ** 2
+
+
+def test_desenhar_heatmap_acima_de_doze_grupos_cresce(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Com 20 grupos a figura cresce e os números ainda cabem."""
+    # Act
+    tamanho, numeros = _heatmap(monkeypatch, tmp_path, 20)
+
+    # Assert
+    assert tamanho[0] > 7.0 and tamanho[1] > 6.0
+    assert numeros == 20 ** 2
+
+
+def test_desenhar_heatmap_tira_os_numeros_que_nao_cabem(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """No teto do tamanho, a célula fica menor que o número, e ele sai."""
+    # Arrange: teto baixo, para não desenhar uma figura enorme no teste
+    monkeypatch.setattr(run_labbe, "CRESCIMENTO_MAXIMO", 1.0)
+
+    # Act
+    _tamanho, numeros = _heatmap(monkeypatch, tmp_path, 40)
+
+    # Assert
+    assert numeros == 0

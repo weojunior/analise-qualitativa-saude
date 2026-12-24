@@ -51,6 +51,13 @@ NOME_HEATMAP = "labbe_heatmap.png"
 NOME_DENDROGRAMA = "labbe_clusters.png"
 SAIDAS = (NOME_TABELA, NOME_DISTANCIA, NOME_HEATMAP, NOME_DENDROGRAMA)
 
+#: Heatmap: até 12 grupos, 7 x 6 polegadas. Cada grupo a mais soma 0,3 polegada
+#: aos dois lados, com teto, para o PNG não passar de cerca de 7.500 pontos.
+GRUPOS_NO_TAMANHO_PADRAO = 12
+TAMANHO_PADRAO = (7.0, 6.0)
+POLEGADAS_POR_GRUPO = 0.3
+CRESCIMENTO_MAXIMO = 18.0
+
 #: Aviso das saídas antigas que esta rodada apagou e não gravou de novo.
 MSG_SAIDAS_APAGADAS = (
     "a pasta labbe/ tinha saídas de uma rodada anterior que esta rodada não "
@@ -252,6 +259,48 @@ def _variaveis_disponiveis(prepared: Path) -> list[str]:
     return [c for c in meta.columns if c not in COLUNAS_NAO_VARIAVEIS]
 
 
+def desenhar_heatmap(
+    m: np.ndarray, labels: list[str], titulo: str, caminho: Path,
+) -> None:
+    """Grava o mapa de calor das distâncias, com o valor em cada célula.
+
+    Até ``GRUPOS_NO_TAMANHO_PADRAO`` grupos, a figura tem o tamanho fixo. Acima
+    disso ela cresce por grupo, até ``CRESCIMENTO_MAXIMO``, e os números saem
+    quando o mais largo não cabe na célula.
+
+    Args:
+        m: matriz simétrica de distâncias.
+        labels: nome de cada grupo, na ordem da matriz.
+        titulo: título da figura.
+        caminho: PNG de saída.
+    """
+    n = len(labels)
+    a_mais = min(POLEGADAS_POR_GRUPO * max(0, n - GRUPOS_NO_TAMANHO_PADRAO),
+                 CRESCIMENTO_MAXIMO)
+    largura, altura = TAMANHO_PADRAO
+    fig, ax = plt.subplots(figsize=(largura + a_mais, altura + a_mais))
+    im = ax.imshow(m, cmap="viridis")
+    ax.set_xticks(range(n))
+    ax.set_xticklabels(labels, rotation=45, ha="right")
+    ax.set_yticks(range(n))
+    ax.set_yticklabels(labels)
+    for i in range(n):
+        for j in range(n):
+            ax.text(j, i, f"{m[i, j]:.2f}", ha="center", va="center",
+                    color="white" if m[i, j] < m.max() * 0.6 else "black", fontsize=8)
+    ax.set_title(titulo, parse_math=False)
+    fig.colorbar(im, ax=ax, shrink=0.8, label="distância")
+    fig.tight_layout()
+    if n > GRUPOS_NO_TAMANHO_PADRAO:
+        fig.canvas.draw()   # posição final dos eixos, para medir a célula
+        celula = ax.get_window_extent().width / n
+        if max(t.get_window_extent().width for t in ax.texts) > celula:
+            for texto in list(ax.texts):
+                texto.remove()
+    fig.savefig(caminho, dpi=300)
+    plt.close(fig)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Distância de Labbé entre grupos")
     parser.add_argument("--prepared", required=True)
@@ -390,18 +439,9 @@ def _calcular(
     # as figuras dizem a variável, porque o relatório pode vir depois
     subtitulo = f"\nvariável: {by}"
     # heatmap
-    fig, ax = plt.subplots(figsize=(7, 6))
-    im = ax.imshow(m, cmap="viridis")
-    ax.set_xticks(range(len(labels))); ax.set_xticklabels(labels, rotation=45, ha="right")
-    ax.set_yticks(range(len(labels))); ax.set_yticklabels(labels)
-    for i in range(len(labels)):
-        for j in range(len(labels)):
-            ax.text(j, i, f"{m[i, j]:.2f}", ha="center", va="center",
-                    color="white" if m[i, j] < m.max() * 0.6 else "black", fontsize=8)
-    ax.set_title("Distância intertextual de Labbé entre grupos" + subtitulo,
-                 parse_math=False)
-    fig.colorbar(im, ax=ax, shrink=0.8, label="distância")
-    fig.tight_layout(); fig.savefig(out_dir / NOME_HEATMAP, dpi=300); plt.close(fig)
+    desenhar_heatmap(
+        m, labels, "Distância intertextual de Labbé entre grupos" + subtitulo,
+        out_dir / NOME_HEATMAP)
 
     # agrupamento hierárquico dos grupos por proximidade lexical
     if len(labels) >= 3:
