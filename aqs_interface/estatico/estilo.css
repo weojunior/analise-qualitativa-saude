@@ -471,6 +471,28 @@
   .passo-de-abrir { min-width: 0; }
   .criacao { max-width: 480px; }
 
+  .caminho { margin-top: var(--e2); overflow-wrap: anywhere; }
+  .nova-variavel { max-width: 420px; }
+  .grade { width: fit-content; max-width: 100%; }
+  .grade :is(th, td) { padding: 0; }
+  .grade thead th { padding: 6px 11px; vertical-align: bottom; }
+  .grade :is(td, thead th):not(.resto, :first-child, :nth-child(2)) { border-left: 1px solid var(--linha); }
+  .grade tr > th:first-child { box-shadow: inset -1px 0 var(--linha); }
+  .grade .nota-da-linha p { position: sticky; left: 0; width: fit-content; max-width: 60ch; }
+  .grade tbody th { position: sticky; left: 0; top: auto; z-index: 1; min-width: 172px; max-width: 320px; padding: 6px var(--e4) 6px 0; font-size: inherit; font-weight: 400; color: inherit; overflow-wrap: anywhere; }
+  .grade thead th:first-child { left: 0; z-index: calc(var(--z-fixo) + 1); padding-left: 0; }
+  .grade td input { min-width: 128px; border-color: transparent; border-radius: 0; background: transparent; }
+  .grade td input:hover { border-color: var(--linha-forte); }
+  .grade td input:focus-visible { background: var(--folha); outline-offset: -2px; }
+  .grade .resto { width: 1%; white-space: nowrap; }
+  .grade .sobra th { color: var(--tinta-2); }
+  .grade .nota-da-linha td { padding: var(--e1) 0 var(--e2); }
+  .grade tr:has(+ .nota-da-linha) > * { border-bottom-color: transparent; }
+  .coluna-aberta { display: grid; gap: 2px; min-width: 168px; }
+  .coluna-aberta input { min-height: 30px; padding: 3px var(--e2); }
+  .barra-de-salvar { position: sticky; bottom: 0; display: grid; gap: var(--e3); padding: var(--e3) 0; background: var(--papel); border-top: 1px solid var(--linha); z-index: var(--z-fixo); }
+  .barra-de-salvar .acoes { align-items: center; }
+
   /* telas: resultados */
 }
 
