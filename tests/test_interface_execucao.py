@@ -71,6 +71,9 @@ SCRIPTS = {
     """,
     "run_all.py": """
         saida = Path(opcao("--out"))
+        print("  [AVISO] A pasta já tem 11 item(ns).")
+        print("  [AVISO] Falta um pacote.")
+        print("  Diagnóstico: 0 FALHA, 2 AVISO")
         for nome in ("checagem do ambiente", "preparacao", "chd", "lda"):
             print(f"\\n=== {nome} ===", flush=True)
             if nome == "preparacao":
@@ -285,6 +288,7 @@ def test_run_all_follows_each_step(
     """Os passos seguem a saída, e o que falhou traz a mensagem dele."""
     feita = _terminar(executor, executor.enfileirar(
         estudo, rodada, "run_all", {"kwic": "dor"}))
+    assert feita["avisos"] == ["Falta um pacote."]
     passos = {p["nome"]: p for p in feita["passos"]}
     assert passos["checagem do ambiente"]["situacao"] == "concluido"
     assert passos["chd"]["situacao"] == "concluido"

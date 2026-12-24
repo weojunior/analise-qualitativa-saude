@@ -37,6 +37,9 @@ PASSO_CERTO = "[ok] log:"
 PASSO_ERRADO = "[FALHOU] ver"
 PREFIXO_DO_ERRO = "ERRO: "
 MARCAS_DE_AVISO = ("AVISO", "Aviso:")
+#: O total do diagnóstico, e o aviso de pasta usada, que na rodada é o normal.
+FORA_DOS_AVISOS = ("Diagnóstico:", "A pasta já tem ")
+PREFIXO_DO_AVISO = "[AVISO] "
 MAX_AVISOS = 30
 MAX_LINHAS_POR_PEDIDO = 2000
 SUFIXO_ALEATORIO = 2
@@ -386,9 +389,11 @@ class Executor:
                 limpa = linha.strip()
                 if limpa.startswith(PREFIXO_DO_ERRO):
                     erro = limpa.removeprefix(PREFIXO_DO_ERRO)
+                aviso = limpa.removeprefix(PREFIXO_DO_AVISO)
                 if (any(m in limpa for m in MARCAS_DE_AVISO)
+                        and not aviso.startswith(FORA_DOS_AVISOS)
                         and len(tarefa.avisos) < MAX_AVISOS):
-                    tarefa.avisos.append(limpa)
+                    tarefa.avisos.append(aviso)
                 if completa:
                     _seguir_passo(tarefa.plano.passos, limpa)
         return erro
