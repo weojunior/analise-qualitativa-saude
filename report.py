@@ -26,7 +26,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline import manifesto, situacao_etapas  # noqa: E402
 from labiialex_pipeline.auditoria_preparo import (  # noqa: E402
     CHAVE_ATIVOS,
     CHAVE_EXPRESSOES,
@@ -78,6 +78,11 @@ from labiialex_pipeline.similitude_sensibilidade import (  # noqa: E402
     ARQUIVO_FORMAS,
     ARQUIVO_JSON,
 )
+from labiialex_pipeline.situacao_etapas import (  # noqa: E402
+    FORA_DO_RELATORIO,
+    VARIANTE_DO_YAKE,
+    SituacaoEtapa,
+)
 
 CSS = """
 body{font-family:-apple-system,Helvetica,Arial,sans-serif;max-width:980px;margin:24px auto;
@@ -125,6 +130,37 @@ BETWEENNESS_DECIMALS = 4
 CLASS_LABELS_NOTE = ("Sugestão automática pelas formas de sinal + de maior "
                      "qui-quadrado de cada classe, sem marcadores nem números. "
                      "Revise antes de dar nome à classe.")
+#: Frase no lugar da etapa que não é da preparação atual (F5-01), no relatório
+#: e no console.
+OUTSIDE_MSG = "Fora deste relatório: {descricao}"
+OUTSIDE_CONSOLE_MSG = ">>> AVISO: {titulo} fica fora do relatório: {descricao}"
+#: Linha da pasta de versão antiga do programa, sem manifesto da preparação.
+SEM_CONFERENCIA_MSG = (
+    "Esta pasta não tem o manifesto da preparação (versão antiga do programa). O "
+    "relatório não conferiu se as etapas são todas da mesma preparação. Para "
+    "conferir, rode o estudo de novo.")
+#: Arquivos de rodada anterior que sobraram na pasta de uma etapa atual.
+LEFTOVER_MSG = "{n} arquivos de antes da preparação atual ficaram de fora ({pasta}/)."
+LEFTOVER_ONE_MSG = "1 arquivo de antes da preparação atual ficou de fora ({pasta}/)."
+#: Título de cada seção de etapa.
+TITULO_CHD = "2. Classificação Hierárquica Descendente (Reinert)"
+TITULO_AFC = "3. Análise Fatorial de Correspondência e especificidades"
+TITULO_SIMI = "4. Análise de similitude"
+TITULO_LDA = "5. Modelagem de tópicos (LDA)"
+TITULO_LABBE = "6. Distância intertextual de Labbé (entre grupos)"
+TITULO_EMOCOES = "7. Emoções (NRC)"
+TITULO_DA_ETAPA = {
+    "chd": TITULO_CHD, "afc_spec": TITULO_AFC, "simi": TITULO_SIMI,
+    "lda": TITULO_LDA, "labbe": TITULO_LABBE, "emotions": TITULO_EMOCOES,
+}
+#: Título de cada variante do run_extras.py que o relatório mostra.
+TITULO_DO_EXTRA = {
+    "wordcloud": "Nuvem de palavras",
+    "heatmap": "Heatmap das formas por classe",
+    "ngrams_n2": "Bigramas",
+    "ngrams_n3": "Trigramas",
+    VARIANTE_DO_YAKE: "YAKE (termos-chave)",
+}
 #: Teto de linhas de cada classe ou modalidade. Nas palavras características,
 #: as de sinal + vêm antes das de sinal -. Todo grupo aparece no relatório.
 TERMOS_POR_CLASSE = 15
@@ -437,7 +473,9 @@ def _word_option_mismatch(info: dict, scmp: dict) -> list[str]:
             if info.get(key, default) != scmp.get(key, default)]
 
 
-def _simi_word_networks(simi: Path, scmp: dict) -> str:
+def _simi_word_networks(
+    simi: Path, scmp: dict, sobras: frozenset[Path] = frozenset(),
+) -> str:
     """Redes de uma palavra pedidas pelo --palavra (simi_palavra_*.json).
 
     Cada subseção mostra as opções da rede da palavra por extenso, e avisa
@@ -448,12 +486,13 @@ def _simi_word_networks(simi: Path, scmp: dict) -> str:
     Args:
         simi: pasta simi/ da saída.
         scmp: conteúdo do simi_comparison.json da rede padrão.
+        sobras: arquivos de antes da preparação atual, que ficam de fora.
 
     Returns:
         Uma subseção por palavra, em ordem de nome de arquivo, ou texto vazio.
     """
     parts = []
-    for path in sorted(simi.glob(f"{PREFIXO_ARQUIVO}*.json")):
+    for path in sorted(set(simi.glob(f"{PREFIXO_ARQUIVO}*.json")) - sobras):
         info = _read_json(path) or {}
         form = html.escape(str(info.get("forma", "?")), quote=False)
         parts.append(f"<h3>Rede da palavra '{form}'</h3>")
@@ -636,10 +675,115 @@ def _audit_table(audit: dict) -> str:
             f"{body}</table>")
 
 
+def _situacao_do_extra(
+    situacoes: list[SituacaoEtapa], variante: str,
+) -> SituacaoEtapa | None:
+    """Situação de uma variante do extras que o relatório mostra.
+
+    O YAKE grava o mesmo CSV para qualquer n, e o manifesto leva o n no nome.
+    Vale o manifesto mais recente, que é o do CSV que está na pasta.
+
+    Args:
+        situacoes: lista de ``situacao_etapas.situar_etapas``.
+        variante: chave de ``TITULO_DO_EXTRA``.
+
+    Returns:
+        A situação, ou None quando a variante não tem arquivo na pasta.
+    """
+    if variante != VARIANTE_DO_YAKE:
+        return situacao_etapas.procurar(situacoes, "extras", variante)
+    candidatas = [s for s in situacoes if s.etapa == "extras"
+                  and str(s.variante).split("_")[0] == VARIANTE_DO_YAKE]
+
+    def instante(situacao: SituacaoEtapa) -> float:
+        data = situacao_etapas.data_do_manifesto({"data": situacao.data})
+        return data.timestamp() if data else float("-inf")
+
+    return max(candidatas, key=instante, default=None)
+
+
+def etapas_fora(out_dir: Path) -> list[tuple[str, SituacaoEtapa]]:
+    """Etapas que o relatório deixa de fora por não serem da preparação atual.
+
+    Args:
+        out_dir: pasta de saída do estudo.
+
+    Returns:
+        O título da seção, em texto puro, e a situação de cada etapa, na ordem
+        do relatório. As etapas que o relatório nunca mostra não entram.
+    """
+    situacoes = situacao_etapas.situar_etapas(out_dir)
+    achadas = [(titulo, situacao_etapas.procurar(situacoes, etapa))
+               for etapa, titulo in TITULO_DA_ETAPA.items()]
+    achadas += [(titulo, _situacao_do_extra(situacoes, variante))
+                for variante, titulo in TITULO_DO_EXTRA.items()]
+    achadas += [
+        ("KWIC " + html.unescape(_kwic_title(
+            f"{KWIC_FILE_PREFIX}{s.variante}", Path(out_dir) / "kwic")), s)
+        for s in situacoes if s.etapa == "kwic"]
+    return [(titulo, s) for titulo, s in achadas
+            if s is not None and s.situacao in FORA_DO_RELATORIO]
+
+
+def _paragrafo_fora(situacao: SituacaoEtapa) -> str:
+    """Parágrafo no lugar da etapa que não é da preparação atual."""
+    frase = OUTSIDE_MSG.format(descricao=situacao_etapas.descrever(situacao))
+    return f"<p class='warn'>{_texto(frase)}</p>"
+
+
+def _sobras(out_dir: Path, pasta: Path) -> frozenset[Path]:
+    """Arquivos de antes da preparação atual na pasta de uma etapa atual.
+
+    Args:
+        out_dir: pasta de saída do estudo.
+        pasta: pasta da etapa.
+
+    Returns:
+        Os caminhos, ou vazio quando a pasta não existe.
+    """
+    if not pasta.is_dir():
+        return frozenset()
+    return frozenset(
+        caminho for caminho in pasta.iterdir()
+        if caminho.is_file() and not caminho.name.startswith(".")
+        and situacao_etapas.e_de_preparacao_anterior(caminho, out_dir))
+
+
+def _nota_das_sobras(pasta: Path, sobras: frozenset[Path]) -> str:
+    """Conta os arquivos de rodada anterior deixados de fora, ou texto vazio."""
+    if not sobras:
+        return ""
+    modelo = LEFTOVER_ONE_MSG if len(sobras) == 1 else LEFTOVER_MSG
+    return (f"<p class='warn'>Aviso: "
+            f"{modelo.format(n=len(sobras), pasta=pasta.name)}</p>")
+
+
 def build_report(out_dir: Path) -> Path:
+    """Grava o ``report.html`` da pasta de saída de um estudo.
+
+    A etapa que não é da preparação atual fica de fora, com uma frase no lugar
+    (ver ``labiialex_pipeline/situacao_etapas.py``).
+
+    Args:
+        out_dir: pasta de saída do estudo.
+
+    Returns:
+        O caminho do ``report.html``.
+    """
     out_dir = Path(out_dir)
+    situacoes = situacao_etapas.situar_etapas(out_dir)
     parts: list[str] = ["<html><head><meta charset='utf-8'>",
                         f"<style>{CSS}</style></head><body>"]
+
+    def fora(etapa: str) -> bool:
+        """Diz se a etapa fica de fora e, se fica, escreve o título e a frase."""
+        situacao = situacao_etapas.procurar(situacoes, etapa)
+        if situacao is None or situacao.situacao not in FORA_DO_RELATORIO:
+            return False
+        parts.append(f"<h2>{TITULO_DA_ETAPA[etapa]}</h2>")
+        parts.append(_paragrafo_fora(situacao))
+        return True
+
     info = _read_json(out_dir / "prepared.json") or {}
     diag = _read_json(out_dir / "prepared_diagnostics.json") or {}
 
@@ -659,6 +803,8 @@ def build_report(out_dir: Path) -> Path:
     if prepared_manifest:
         sentence = manifesto.descrever_manifesto(prepared_manifest)
         parts.append(f"<p class='muted'>{html.escape(sentence, quote=False)}</p>")
+    if situacao_etapas.data_da_preparacao(out_dir) is None:
+        parts.append(f"<p class='warn'>{SEM_CONFERENCIA_MSG}</p>")
 
     # --- diagnóstico ---
     if diag:
@@ -676,9 +822,11 @@ def build_report(out_dir: Path) -> Path:
 
     # --- CHD ---
     chd = out_dir / "chd"
-    cmp = _read_json(chd / "comparison.json")
+    cmp = None if fora("chd") else _read_json(chd / "comparison.json")
     if cmp:
-        parts.append("<h2>2. Classificação Hierárquica Descendente (Reinert)</h2>")
+        parts.append(f"<h2>{TITULO_CHD}</h2>")
+        sobras = _sobras(out_dir, chd)
+        parts.append(_nota_das_sobras(chd, sobras))
         py = cmp.get("python", {})
         if cmp.get("selecao"):
             line = _selection_line(cmp["selecao"], py.get("n_classes", "?"))
@@ -698,10 +846,13 @@ def build_report(out_dir: Path) -> Path:
                          f"between {s.get('between_class_coassoc','?')}).{runs}</p>")
         for w in cmp.get("warnings", []):
             parts.append(f"<p class='warn'>Aviso: {_texto(w)}</p>")
-        if (chd / "dendrogram.png").exists():
+        dendrogram = chd / "dendrogram.png"
+        if dendrogram.exists() and dendrogram not in sobras:
             parts.append("<h3>Dendrograma da CHD</h3>")
-            parts.append(_img(chd / "dendrogram.png", "árvore de divisões"))
-        parts.append(_class_labels(chd / "rotulos_classes.csv"))
+            parts.append(_img(dendrogram, "árvore de divisões"))
+        labels = chd / "rotulos_classes.csv"
+        if labels not in sobras:
+            parts.append(_class_labels(labels))
         parts.append("<h3>Palavras características</h3>")
         parts.append(_table(chd / "characteristic_terms.csv",
                             maxrows=TERMOS_POR_CLASSE,
@@ -712,20 +863,24 @@ def build_report(out_dir: Path) -> Path:
 
     # --- AFC + especificidades ---
     afc = out_dir / "afc_spec"
-    specs = [s for s in sorted(afc.glob("specificities_*.csv"))
+    sobras = _sobras(out_dir, afc)
+    specs = [s for s in sorted(set(afc.glob("specificities_*.csv")) - sobras)
              if not s.name.endswith("_r.csv")]
     afc_cmp = _read_json(afc / "afc_spec_comparison.json") or {}
     afc_skip = afc_cmp.get("afc", {}).get("motivo")
     var_afcs = {var: c for var, c in afc_cmp.get("afc_por_variavel", {}).items()
                 if not c.get("pulada")}
-    if (afc / "afc_inertia.csv").exists() or specs or var_afcs:
-        parts.append("<h2>3. Análise Fatorial de Correspondência e especificidades</h2>")
+    has_afc = (afc / "afc_inertia.csv").exists() or specs or var_afcs
+    if not fora("afc_spec") and has_afc:
+        parts.append(f"<h2>{TITULO_AFC}</h2>")
+        parts.append(_nota_das_sobras(afc, sobras))
         if afc_skip:
             parts.append(
                 f"<p class='warn'>AFC não calculada: {_texto(afc_skip)}.</p>")
-        parts.append(_table(afc / "afc_inertia.csv"))
-        parts.append(_img(afc / "afc_plane.png", "plano fatorial"))
-        if (afc / "afc_coords_classes.csv").exists():
+        else:   # com a AFC pulada, o plano que está na pasta é de outra rodada
+            parts.append(_table(afc / "afc_inertia.csv"))
+            parts.append(_img(afc / "afc_plane.png", "plano fatorial"))
+        if (afc / "afc_coords_classes.csv").exists() and not afc_skip:
             parts.append("<h3>Classes no plano (coordenadas, COR=qualidade, CTR=contribuição)</h3>")
             parts.append(_table(
                 afc / "afc_coords_classes.csv", maxrows=TABELA_MAXROWS,
@@ -750,8 +905,10 @@ def build_report(out_dir: Path) -> Path:
 
     # --- similitude ---
     simi = out_dir / "simi"
-    if (simi / "simi_nodes.csv").exists():
-        parts.append("<h2>4. Análise de similitude</h2>")
+    if not fora("simi") and (simi / "simi_nodes.csv").exists():
+        parts.append(f"<h2>{TITULO_SIMI}</h2>")
+        sobras = _sobras(out_dir, simi)
+        parts.append(_nota_das_sobras(simi, sobras))
         scmp = _read_json(simi / "simi_comparison.json") or {}
         index = _texto(scmp.get("index", "?"))
         warning = scmp.get("community_warning")   # igraph ausente
@@ -795,12 +952,12 @@ def build_report(out_dir: Path) -> Path:
             parts.append(comm.to_html(index=False, border=0))
         parts.append(_simi_betweenness(simi))     # só com o arquivo
         parts.append(_simi_sensitivity(simi))     # só com comunidades
-        parts.append(_simi_word_networks(simi, scmp))   # só com --palavra
+        parts.append(_simi_word_networks(simi, scmp, sobras))   # --palavra
 
     # --- LDA ---
     lda = out_dir / "lda"
-    if (lda / "lda_topics_py.csv").exists():
-        parts.append("<h2>5. Modelagem de tópicos (LDA)</h2>")
+    if not fora("lda") and (lda / "lda_topics_py.csv").exists():
+        parts.append(f"<h2>{TITULO_LDA}</h2>")
         df = _ler_csv(lda / "lda_topics_py.csv", ("topico",))
         topics = df.groupby("topico")["forma"].apply(
             lambda s: ", ".join(s.head(10))).reset_index()
@@ -816,41 +973,42 @@ def build_report(out_dir: Path) -> Path:
 
     # --- distância de Labbé ---
     labbe = out_dir / "labbe"
-    if (labbe / "labbe_heatmap.png").exists():
-        parts.append("<h2>6. Distância intertextual de Labbé (entre grupos)</h2>")
-        parts.append(_img(labbe / "labbe_heatmap.png", "distância de Labbé"))
-        if (labbe / "labbe_clusters.png").exists():
-            parts.append(_img(labbe / "labbe_clusters.png", "agrupamento dos grupos"))
+    sobras = _sobras(out_dir, labbe)
+    heatmap, clusters = labbe / "labbe_heatmap.png", labbe / "labbe_clusters.png"
+    # o run_labbe.py sem variável de grupo termina bem e não refaz o gráfico
+    if not fora("labbe") and heatmap.exists() and heatmap not in sobras:
+        parts.append(f"<h2>{TITULO_LABBE}</h2>")
+        parts.append(_nota_das_sobras(labbe, sobras))
+        parts.append(_img(heatmap, "distância de Labbé"))
+        if clusters.exists() and clusters not in sobras:
+            parts.append(_img(clusters, "agrupamento dos grupos"))
 
     # --- emoções ---
     emo = out_dir / "emotions"
-    if emo.exists():
-        parts.append("<h2>7. Emoções (NRC)</h2>")
+    if not fora("emotions") and emo.exists():
+        parts.append(f"<h2>{TITULO_EMOCOES}</h2>")
+        sobras = _sobras(out_dir, emo)
+        parts.append(_nota_das_sobras(emo, sobras))
         emo_info = _read_json(emo / "emotions.json")
         if emo_info:
             parts.append(f"<p class='muted'>{_emotions_line(emo_info)}</p>")
         overall = emo / "emotions_overall.png"
         if overall.exists():
             parts.append(_img(overall, "emoções médias no corpus"))
-        for im in sorted(emo.glob("emotions_by_*.png")):
+        for im in sorted(set(emo.glob("emotions_by_*.png")) - sobras):
             parts.append(_img(im, "emoções"))
 
     # --- extras ---
     extras = out_dir / "extras"
     if extras.exists():
         parts.append("<h2>8. Análises complementares</h2>")
-        parts.append(_img(extras / "wordcloud.png", "nuvem de palavras"))
-        parts.append(_img(extras / "heatmap_forms_classes.png", "heatmap"))
-        if (extras / "bigramas.csv").exists():
-            parts.append("<h3>Bigramas</h3>")
-            parts.append(_table(extras / "bigramas.csv", maxrows=NGRAMAS_MAXROWS))
-        if (extras / "trigramas.csv").exists():
-            parts.append("<h3>Trigramas</h3>")
-            parts.append(_table(extras / "trigramas.csv", maxrows=NGRAMAS_MAXROWS))
-        if (extras / "yake_keyphrases.csv").exists():
-            parts.append("<h3>YAKE (termos-chave)</h3>")
-            parts.append(_table(extras / "yake_keyphrases.csv",
-                                maxrows=TABELA_MAXROWS))
+        for variante, titulo in TITULO_DO_EXTRA.items():
+            situacao = _situacao_do_extra(situacoes, variante)
+            if situacao is not None and situacao.situacao in FORA_DO_RELATORIO:
+                parts.append(f"<h3>{titulo}</h3>")
+                parts.append(_paragrafo_fora(situacao))
+                continue
+            parts.append(_conteudo_do_extra(extras, variante))
 
     # --- KWIC ---
     kwic = out_dir / "kwic"
@@ -860,6 +1018,11 @@ def build_report(out_dir: Path) -> Path:
             parts.append("<h2>9. Concordâncias (KWIC)</h2>")
             for kf in kfiles:
                 parts.append(f"<h3>{_kwic_title(kf.stem, kwic)}</h3>")
+                variante = kf.stem.removeprefix(KWIC_FILE_PREFIX)
+                situacao = situacao_etapas.procurar(situacoes, "kwic", variante)
+                if situacao is not None and situacao.situacao in FORA_DO_RELATORIO:
+                    parts.append(_paragrafo_fora(situacao))
+                    continue
                 parts.append(_table(kf, maxrows=TABELA_MAXROWS,
                                     empty_msg=EMPTY_KWIC_MSG))
 
@@ -870,6 +1033,31 @@ def build_report(out_dir: Path) -> Path:
     report = out_dir / "report.html"
     report.write_text("\n".join(p for p in parts if p), encoding="utf-8")
     return report
+
+
+def _conteudo_do_extra(extras: Path, variante: str) -> str:
+    """Imagem ou tabela de uma variante do extras, ou vazio sem o arquivo.
+
+    Args:
+        extras: pasta ``extras`` da saída.
+        variante: chave de ``TITULO_DO_EXTRA``.
+
+    Returns:
+        O HTML, com o título nas tabelas.
+    """
+    if variante == "wordcloud":
+        return _img(extras / "wordcloud.png", "nuvem de palavras")
+    if variante == "heatmap":
+        return _img(extras / "heatmap_forms_classes.png", "heatmap")
+    nome, maxrows = {
+        "ngrams_n2": ("bigramas.csv", NGRAMAS_MAXROWS),
+        "ngrams_n3": ("trigramas.csv", NGRAMAS_MAXROWS),
+        VARIANTE_DO_YAKE: ("yake_keyphrases.csv", TABELA_MAXROWS),
+    }[variante]
+    if not (extras / nome).exists():
+        return ""
+    return (f"<h3>{TITULO_DO_EXTRA[variante]}</h3>\n"
+            + _table(extras / nome, maxrows=maxrows))
 
 
 def _kwic_title(stem: str, pasta: Path | None = None) -> str:
@@ -937,7 +1125,7 @@ def _variante_regex(consulta: str) -> str | None:
 
 
 def main() -> int:
-    """Gera o relatório da pasta.
+    """Gera o relatório da pasta e avisa cada etapa que fica de fora.
 
     Returns:
         0, ou 2 com "ERRO: ..." quando a pasta não é de saída do pipeline ou o
@@ -953,6 +1141,9 @@ def main() -> int:
     except (PipelineError, OSError) as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
+    for titulo, situacao in etapas_fora(prepared):
+        print(OUTSIDE_CONSOLE_MSG.format(
+            titulo=titulo, descricao=situacao_etapas.descrever(situacao)))
     print(f"Relatório gerado: {path}")
     return 0
 

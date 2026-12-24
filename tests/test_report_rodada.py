@@ -83,6 +83,128 @@ def _etapas_antigas(pasta: Path) -> None:
     _manifesto(pasta, "kwic", ANTES, "dor_lemma")
 
 
+def test_report_leaves_out_every_step_of_another_preparation(pasta: Path) -> None:
+    # Arrange
+    _etapas_antigas(pasta)
+
+    # Act
+    html = _html(pasta)
+
+    # Assert: nada do estudo antigo, e uma frase no lugar de cada etapa
+    assert "ANTIGO" not in html
+    assert "<img" not in html
+    assert html.count(FORA) == 9
+    assert "Rode de novo o run_chd.py" in html
+    assert "<h3>dor</h3>" in html
+
+
+def test_report_shows_the_steps_of_the_current_preparation(pasta: Path) -> None:
+    # Arrange
+    _gravar_chd(pasta)
+    _manifesto(pasta, "chd")
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert FORA not in html
+    assert "<td>dor</td>" in html
+
+
+def test_report_kwic_is_checked_by_query(pasta: Path) -> None:
+    # Arrange
+    for termo, data in (("dor", ANTES), ("escola", DEPOIS)):
+        _gravar(pasta, f"kwic/kwic_{termo}_lemma.csv",
+                f"uci_id;palavra\nD1;fala_{termo}\n")
+        _manifesto(pasta, "kwic", data, f"{termo}_lemma")
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert "fala_escola" in html
+    assert "fala_dor" not in html
+
+
+def test_report_leaves_out_the_step_without_manifest(pasta: Path) -> None:
+    _gravar_chd(pasta)
+    html = _html(pasta)
+    assert "<td>dor</td>" not in html
+    assert "A etapa falhou ou foi interrompida" in html
+
+
+def test_report_without_preparation_manifest_says_there_was_no_check(
+    tmp_path: Path,
+) -> None:
+    # Arrange: pasta de versão antiga do programa
+    _gravar(tmp_path, "prepared.json", "{}")
+    _gravar_chd(tmp_path)
+
+    # Act
+    html = _html(tmp_path)
+
+    # Assert
+    assert html.count(report.SEM_CONFERENCIA_MSG) == 1
+    assert "<td>dor</td>" in html
+    assert FORA not in html
+
+
+def test_report_leaves_out_the_leftover_file_of_a_current_step(pasta: Path) -> None:
+    """As emoções rodaram agora, e o gráfico é de variável que saiu do estudo."""
+    # Arrange
+    _gravar(pasta, "emotions/emotions.json", "{}")
+    _manifesto(pasta, "emotions")
+    antigo = _gravar(pasta, "emotions/emotions_by_tema.png", b"antigo")
+    novo = _gravar(pasta, "emotions/emotions_by_turno.png", b"novo")
+    os.utime(antigo, (0, 0))
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert html.count("<img") == 1
+    assert "1 arquivo de antes da preparação atual ficou de fora" in html
+    assert novo.exists() and antigo.exists()
+
+
+def test_report_with_skipped_class_afc_does_not_show_the_old_plane(
+    pasta: Path,
+) -> None:
+    # Arrange
+    _manifesto(pasta, "chd")
+    _gravar(pasta, "afc_spec/afc_spec_comparison.json", json.dumps(
+        {"afc": {"pulada": True, "motivo": "menos de 2 classes"}}))
+    _gravar(pasta, "afc_spec/afc_inertia.csv", "eixo;v\n1;INERCIA\n")
+    _gravar(pasta, "afc_spec/afc_plane.png", PNG)
+    _gravar(pasta, "afc_spec/afc_coords_classes.csv", ";eixo1\nclasse1;0.1\n")
+    _manifesto(pasta, "afc_spec")
+
+    # Act
+    html = _html(pasta)
+
+    # Assert
+    assert "AFC não calculada: menos de 2 classes." in html
+    assert "INERCIA" not in html and "<img" not in html and "classe1" not in html
+
+
+def test_main_warns_on_the_console_about_each_step_left_out(
+    pasta: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    _etapas_antigas(pasta)
+    monkeypatch.setattr(sys, "argv", ["report.py", "--prepared", str(pasta)])
+
+    # Act
+    codigo = report.main()
+
+    # Assert
+    linhas = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO")]
+    assert codigo == 0
+    assert len(linhas) == 9
+    assert "run_chd.py" in linhas[0]
+
+
 # ------------------------------------------------------- F5-04: etapa que falhou
 
 
