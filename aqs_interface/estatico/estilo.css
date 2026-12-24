@@ -471,11 +471,12 @@
   .passo-de-abrir { min-width: 0; }
   .criacao { max-width: 480px; }
 
+  .tela > .recado + p { margin-top: var(--e4); }
   .caminho { margin-top: var(--e2); overflow-wrap: anywhere; }
   .nova-variavel { max-width: 420px; }
   .grade { width: fit-content; max-width: 100%; }
   .grade :is(th, td) { padding: 0; }
-  .grade thead th { padding: 6px 11px; vertical-align: bottom; }
+  .grade thead th { min-width: calc(var(--letras, 0) * 0.62em * 15 / 13 + 24px); padding: 6px 11px; vertical-align: bottom; }
   .grade :is(td, thead th):not(.resto, :first-child, :nth-child(2)) { border-left: 1px solid var(--linha); }
   .grade tr > th:first-child { box-shadow: inset -1px 0 var(--linha); }
   .grade .nota-da-linha p { position: sticky; left: 0; width: fit-content; max-width: 60ch; }

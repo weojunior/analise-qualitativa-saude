@@ -4,6 +4,7 @@ import { frasearProblema } from "../partes/recado.js";
 
 const COLUNA_DO_ARQUIVO = "file";
 const PRIMEIRA_LINHA = 2;
+const MAIOR_LARGURA = 34;
 
 /** Junta o metadata.csv aos documentos: uma linha por documento e, no fim, as que sobraram. */
 export function lerTabela({ documentos, metadata }) {
@@ -41,7 +42,7 @@ export function gradeDeVariaveis(tabela, { aoMudar, avisar }) {
   function desenhar() {
     const { colunas, linhas } = tabela;
     trocar(elemento, h("table", null, h("caption", { class: "so-leitor" }, "Variáveis por documento"),
-      h("thead", null, h("tr", null, h("th", { scope: "col" }, "documento"), colunas.map((nome, c) => h("th", { scope: "col" }, editando === c ? editarColuna(nome, c) : verColuna(nome, c))),
+      h("thead", null, h("tr", null, h("th", { scope: "col" }, "documento"), colunas.map((nome, c) => h("th", { scope: "col", variaveis: { "--letras": Math.min(MAIOR_LARGURA, Math.max(...linhas.map((l) => (l.valores[c] ?? "").length), 0)) } }, editando === c ? editarColuna(nome, c) : verColuna(nome, c))),
         h("th", { class: "resto" }, h("span", { class: "so-leitor" }, "Ações")))),
       h("tbody", null, linhas.map((linha, l) => {
         const meus = problemas.get(linha) ?? [];
