@@ -157,11 +157,12 @@ CLASS_LABELS_NOTE = ("Sugestão automática pelas formas de sinal + de maior "
 #: e no console.
 OUTSIDE_MSG = "Fora deste relatório: {descricao}"
 OUTSIDE_CONSOLE_MSG = ">>> AVISO: {titulo} fica fora do relatório: {descricao}"
-#: Linha da pasta de versão antiga do programa, sem manifesto da preparação.
+#: Linha da pasta sem um manifesto da preparação que dê para ler.
 SEM_CONFERENCIA_MSG = (
-    "Esta pasta não tem o manifesto da preparação (versão antiga do programa). O "
-    "relatório não conferiu se as etapas são todas da mesma preparação. Para "
-    "conferir, rode o estudo de novo.")
+    "Esta pasta não tem um manifesto da preparação legível. A preparação é de "
+    "versão antiga do programa, foi interrompida ou está com o arquivo "
+    "estragado. O relatório não conferiu se as etapas são todas da mesma "
+    "preparação. Para conferir, rode o estudo de novo.")
 #: Arquivos de rodada anterior que sobraram na pasta de uma etapa atual.
 LEFTOVER_MSG = "{n} arquivos de antes da preparação atual ficaram de fora ({pasta}/)."
 LEFTOVER_ONE_MSG = "1 arquivo de antes da preparação atual ficou de fora ({pasta}/)."

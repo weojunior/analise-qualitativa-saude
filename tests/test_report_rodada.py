@@ -135,18 +135,23 @@ def test_report_leaves_out_the_step_without_manifest(pasta: Path) -> None:
     assert "A etapa falhou ou foi interrompida" in html
 
 
+@pytest.mark.parametrize("conteudo", [None, '{"data": "2026-'])
 def test_report_without_preparation_manifest_says_there_was_no_check(
-    tmp_path: Path,
+    tmp_path: Path, conteudo: str | None,
 ) -> None:
-    # Arrange: pasta de versão antiga do programa
+    """R2-03 O manifesto cortado existe, e a pasta não é de versão antiga."""
+    # Arrange
     _gravar(tmp_path, "prepared.json", "{}")
     _gravar_chd(tmp_path)
+    if conteudo is not None:
+        _gravar(tmp_path, "manifesto_prepare.json", conteudo)
 
     # Act
     html = _html(tmp_path)
 
     # Assert
     assert html.count(report.SEM_CONFERENCIA_MSG) == 1
+    assert "não tem um manifesto da preparação legível" in html
     assert "<td>dor</td>" in html
     assert FORA not in html
 
