@@ -88,6 +88,7 @@ from labiialex_pipeline.specificities import (  # noqa: E402
 from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
+    AfcError,
     ConfigError,
     PipelineError,
 )
@@ -104,6 +105,11 @@ FULL_PLANE_WARNING = (f"o plano explica 100% por construção "
                       f"({FULL_PLANE_MODALITIES} modalidades)")
 #: Motivo de pular a variável em que nenhuma UCE tem valor.
 ALL_MISSING_REASON = "nenhuma UCE tem valor na variável"
+#: Motivo de pular a tabela sem inércia, em que a AFC não tem eixo.
+NO_AXIS_REASON = ("as formas se distribuem nas mesmas proporções em todas as "
+                  "colunas da tabela, e a AFC não tem eixo")
+#: Eixos do plano fatorial.
+PLANE_AXES = 2
 #: As especificidades comparam pelo menos 2 modalidades.
 MIN_MODALITIES_SPEC = 2
 #: Aviso da limpeza dos arquivos de rodada anterior de uma variável pulada.
@@ -519,11 +525,13 @@ def do_afc_by_variable(
                            col_kind="modalidades",
                            title=f"AFC por variável: {var} (formas + modalidades)",
                            analysis=f"da AFC por variável de {var}")
+        cmp[var] = var_cmp
+        if var_cmp.get("pulada"):
+            continue
         var_cmp["n_modalidades"] = len(parts)
         warning = afc_var_warning(len(parts))
-        if warning:
+        if warning and len(var_cmp["inertia_pct_py"]) >= PLANE_AXES:
             var_cmp["aviso"] = warning
-        cmp[var] = var_cmp
     return cmp
 
 
@@ -554,13 +562,18 @@ def _run_afc(
         analysis: nome da análise no aviso de R que falhou.
 
     Returns:
+        A tabela sem eixo dá só ``pulada`` e ``motivo``, sem gravar nada.
         A inércia total e o % por eixo do Python e, quando o R roda, o % do R
         e a maior diferença entre os dois. Sem o R, ``sem_conferencia_r`` com o
         motivo.
     """
     keep = table.sum(axis=1) > 0
     table, row_labels = table[keep], [f for f, k in zip(row_labels, keep) if k]
+    if not keep.any():
+        return {"pulada": True, "motivo": NO_AXIS_REASON}
     res = correspondence_analysis(table, row_labels, col_labels)
+    if res.n_axes == 0:
+        return {"pulada": True, "motivo": NO_AXIS_REASON}
 
     _points_table(res, row_labels, res.row_coords, res.row_cor, res.row_contrib,
                   res.row_mass).to_csv(out_dir / f"{prefix}_coords_forms.csv",
@@ -624,7 +637,7 @@ def _compare_inertia_with_r(
 
 def _plot_plane(res, path: Path, title: str) -> None:
     """Desenha o plano dos eixos 1 e 2: formas em cinza, colunas em estrela."""
-    if res.n_axes < 2:
+    if res.n_axes < PLANE_AXES:
         return
     fig, ax = plt.subplots(figsize=(8, 7))
     # formas: top 10 por contribuição em cada eixo
@@ -737,7 +750,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="AFC + especificidades (Python x R)")
     parser.add_argument("--prepared", required=True)
     parser.add_argument("--n-classes", type=non_negative_int, default=0,
-                        help="0 = inferir do CHD")
+                        help="0 = o número de classes da CHD, o único aceito")
     parser.add_argument("--variables", default="", help="lista separada por vírgula; vazio = todas")
     args = parser.parse_args()
 
@@ -781,20 +794,27 @@ def _executar(args: argparse.Namespace) -> int:
     meta = meta.set_index("uce_id").reindex(uce_ids).reset_index()
     study_vars = [c for c in meta.columns if c not in META_NON_VARS]
     var_cols = variaveis_da_rodada(args.variables, study_vars, list(meta.columns))
+    assignments = meta["classe_py"].astype(int).to_numpy()
+    n_classes = int(assignments.max())
+    if args.n_classes not in (0, n_classes):
+        raise AfcError(
+            f"--n-classes {args.n_classes} não é o número de classes da CHD da "
+            f"pasta ({n_classes} {'classe' if n_classes == 1 else 'classes'}). Tire "
+            "a opção ou rode de novo o run_chd.py com o número de classes que quer")
     study_vars = list(dict.fromkeys([*study_vars, *var_cols]))
     stems = output_stems(study_vars)
     removed = _clean_previous_run(out_dir, var_cols, stems)
     out_dir.mkdir(parents=True, exist_ok=True)
-    assignments = meta["classe_py"].astype(int).to_numpy()
-    n_classes = args.n_classes or int(assignments.max())
 
     skip_reason = afc_skip_reason(assignments)
     if skip_reason:
-        print(f">>> AFC pulada: {skip_reason}. Seguindo para as especificidades.")
         afc_cmp = {"pulada": True, "motivo": skip_reason}
     else:
         print(f"AFC sobre {dtm_vals.shape[1]} formas x {n_classes} classes ...")
         afc_cmp = do_afc(dtm_vals, forms, assignments, n_classes, out_dir)
+    if afc_cmp.get("pulada"):
+        print(f">>> AFC pulada: {afc_cmp['motivo']}. "
+              "Seguindo para as especificidades.")
     if "inertia_pct_r" in afc_cmp:
         print(f"  Inércia % Python: {afc_cmp['inertia_pct_py']}")
         print(f"  Inércia % R(ca): {afc_cmp['inertia_pct_r']}  "

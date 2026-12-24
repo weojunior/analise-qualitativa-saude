@@ -1474,3 +1474,112 @@ def test_main_with_the_chd_of_another_preparation_stops_without_old_results(
     assert err.startswith("ERRO: ")
     assert "run_chd.py" in err
     assert _names(tmp_path / "afc_spec") == set()
+
+
+# ------------------------------------------------ número de classes e tabela sem eixo
+
+#: Seis UCEs com as mesmas contagens: a tabela de qualquer variável não tem eixo.
+NO_AXIS_ROWS = [[1, 1, 1, 1]] * len(VAR_DTM_ROWS)
+
+
+@pytest.mark.parametrize("n_classes", ["1", "2", "6"])
+def test_main_with_n_classes_different_from_the_chd_stops(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], n_classes: str,
+) -> None:
+    """RN-04 --n-classes não tira nem inventa classe da CHD."""
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+    _rodar_main(monkeypatch, tmp_path)
+    antes = _names(tmp_path / "afc_spec")
+    capsys.readouterr()
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, "--n-classes", n_classes)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert "--n-classes" in err and "3 classes" in err
+    assert _names(tmp_path / "afc_spec") == antes
+
+
+def test_main_with_the_n_classes_of_the_chd_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 2, 3, 3])
+
+    # Act / Assert
+    assert _rodar_main(monkeypatch, tmp_path, "--n-classes", "3") == 0
+
+
+def test_afc_by_variable_without_axis_is_skipped_with_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 Modalidades com as mesmas proporções não derrubam a etapa."""
+    # Arrange
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
+    meta = pd.DataFrame({"tema": VAR_TEMAS})
+
+    # Act
+    cmp = run_afc_spec.do_afc_by_variable(
+        np.array(NO_AXIS_ROWS), VAR_FORMS, meta, ["tema"], tmp_path)
+
+    # Assert
+    assert cmp["tema"] == {"pulada": True, "motivo": run_afc_spec.NO_AXIS_REASON}
+    assert _names(tmp_path) == set()
+
+
+def test_afc_by_variable_without_any_count_is_skipped_with_reason(
+    tmp_path: Path,
+) -> None:
+    """RN-04 UCEs com valor e sem nenhuma forma: pulada, sem traceback."""
+    # Arrange
+    meta = pd.DataFrame({"tema": VAR_TEMAS})
+
+    # Act
+    cmp = run_afc_spec.do_afc_by_variable(
+        np.zeros((len(VAR_TEMAS), len(VAR_FORMS)), dtype=int), VAR_FORMS, meta,
+        ["tema"], tmp_path)
+
+    # Assert
+    assert cmp["tema"] == {"pulada": True, "motivo": run_afc_spec.NO_AXIS_REASON}
+
+
+def test_main_with_class_table_without_axis_continues(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-04 A AFC das classes sem eixo é pulada, e as especificidades saem."""
+    # Arrange
+    _write_prepared(tmp_path, classes=[1, 1, 2, 2], rows=[[1, 1, 1]] * 4)
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    assert code == 0
+    assert _comparison(tmp_path)["afc"] == {
+        "pulada": True, "motivo": run_afc_spec.NO_AXIS_REASON}
+    assert f">>> AFC pulada: {run_afc_spec.NO_AXIS_REASON}" in capsys.readouterr().out
+    assert not CLASS_AFC_FILES & _names(tmp_path / "afc_spec")
+
+
+def test_afc_by_variable_with_one_axis_does_not_warn_about_the_plane(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 Sem o segundo eixo não há plano, nem o aviso de 100%."""
+    # Arrange: três modalidades, e a tabela só varia em uma direção
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r)
+    dtm = np.array([[1, 0], [1, 1], [0, 1]])
+    meta = pd.DataFrame({"tema": ["a", "b", "c"]})
+
+    # Act
+    cmp = run_afc_spec.do_afc_by_variable(dtm, ["x", "y"], meta, ["tema"], tmp_path)
+
+    # Assert
+    assert len(cmp["tema"]["inertia_pct_py"]) == 1
+    assert "aviso" not in cmp["tema"]
+    assert not list(tmp_path.glob("*_plane.png"))
