@@ -30,6 +30,11 @@ contagem dessas UCEs por variável vai para o json (``uces_sem_valor``) e, quand
 passa de zero, para o console. A variável sem nenhuma UCE com valor é pulada
 com motivo, sem chamar o R.
 
+Os arquivos por variável levam o nome dela em <var>, com /, : e barra invertida
+trocados por _. A variável cujo arquivo teria o nome do de outra (tema e Tema no
+macOS, tema e tema_r) ganha _2 no nome. O console avisa e o json traz a
+correspondência em ``nomes_de_arquivo``.
+
 Quando uma variável é pulada, os arquivos dela de uma rodada anterior na mesma
 pasta (especificidades ou AFC por variável) são apagados, com um aviso no
 console. Só saem os nomes exatos que a etapa gravaria para aquela variável, e
@@ -40,8 +45,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
@@ -98,6 +105,17 @@ MIN_MODALITIES_SPEC = 2
 REMOVED_WARNING = (">>> AVISO: {n} {noun} {analysis} de {var} de uma rodada "
                    "anterior foram apagados, porque a variável foi pulada nesta "
                    "rodada.")
+#: Caracteres que o nome de um arquivo não aceita no macOS, no Linux ou no Windows.
+FILE_NAME_FORBIDDEN = re.compile(r"[/:\\]")
+#: Cruzamento Python x R da etapa.
+COMPARISON_FILE = "afc_spec_comparison.json"
+#: Chave do json com o nome nos arquivos de cada variável que não usa o próprio.
+#: Só existe quando há alguma.
+STEMS_KEY = "nomes_de_arquivo"
+#: Aviso da variável cujos arquivos não levam o nome dela.
+RENAMED_WARNING = (">>> AVISO: os arquivos de {var} saem com o nome {stem}, "
+                   "porque o nome da variável tem /, : ou barra invertida, ou "
+                   "se confunde com o arquivo de outra variável.")
 #: Nome de cada análise por variável no aviso da limpeza.
 SPEC_ANALYSIS = "das especificidades"
 AFC_VAR_ANALYSIS = "da AFC por variável"
@@ -212,6 +230,50 @@ def afc_var_output_names(var: str) -> list[str]:
         Os nomes, na pasta ``afc_spec``, que o ``do_afc_by_variable`` grava.
     """
     return afc_output_names(f"afc_var_{var}", "modalidades")
+
+
+def output_stems(variables: list[str]) -> dict[str, str]:
+    """Dá a cada variável o nome que ela leva nos arquivos.
+
+    É o nome da variável, com ``/``, ``:`` e barra invertida trocados por
+    ``_``. Se um arquivo dela teria o nome de um arquivo de outra variável, o
+    nome ganha ``_2``, ``_3`` e assim por diante. Isso vale para duas que ficam
+    iguais depois da troca, para duas que só diferem na caixa ou na forma de
+    acentuar (o disco do macOS as trata como o mesmo arquivo) e para ``tema`` e
+    ``tema_r``, porque a saída do R de ``tema`` termina em ``_r``. Os nomes
+    próprios são dados antes dos trocados, na ordem das variáveis.
+
+    Args:
+        variables: variáveis do estudo, na ordem do ``chd_classes.csv``.
+
+    Returns:
+        O nome de cada variável nos arquivos, na ordem de ``variables``.
+    """
+    clean = {var: FILE_NAME_FORBIDDEN.sub("_", var) for var in variables}
+    stems: dict[str, str] = {}
+    used: set[str] = set()
+    for var in clean:
+        if clean[var] == var and not used & _file_keys(var):
+            stems[var] = var
+            used |= _file_keys(var)
+    for var in (v for v in clean if v not in stems):
+        stem, n = clean[var], 1
+        while used & _file_keys(stem):
+            n += 1
+            stem = f"{clean[var]}_{n}"
+        stems[var] = stem
+        used |= _file_keys(stem)
+    return {var: stems[var] for var in clean}
+
+
+def _file_key(name: str) -> str:
+    """Forma do nome em que o disco do macOS compara dois arquivos."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def _file_keys(stem: str) -> set[str]:
+    """Nomes, em forma de comparação, de todos os arquivos de uma variável."""
+    return {_file_key(n) for n in spec_output_names(stem) + afc_var_output_names(stem)}
 
 
 def remove_previous_outputs(
@@ -384,6 +446,7 @@ def do_afc_by_variable(
     meta: pd.DataFrame,
     variables: list[str],
     out_dir: Path,
+    stems: dict[str, str] | None = None,
 ) -> dict:
     """Roda a AFC formas x modalidades de cada variável.
 
@@ -398,6 +461,8 @@ def do_afc_by_variable(
         meta: uma coluna por variável, com as UCEs na ordem das linhas da ``dtm``.
         variables: variáveis a analisar.
         out_dir: pasta de saída.
+        stems: nome da variável nos arquivos (``output_stems``). Sem ele, o
+            próprio nome.
 
     Returns:
         Por variável, a inércia conferida com o R, o número de modalidades e
@@ -411,7 +476,8 @@ def do_afc_by_variable(
             cmp[var] = {"pulada": True, "motivo": skip_reason}
             continue
         table, parts = build_form_part_table(dtm[mask].astype(float), labels, forms)
-        var_cmp = _run_afc(table, forms, parts, out_dir, prefix=f"afc_var_{var}",
+        prefix = f"afc_var_{(stems or {}).get(var, var)}"
+        var_cmp = _run_afc(table, forms, parts, out_dir, prefix=prefix,
                            col_kind="modalidades",
                            title=f"AFC por variável: {var} (formas + modalidades)",
                            analysis=f"da AFC por variável de {var}")
@@ -544,7 +610,7 @@ def _plot_plane(res, path: Path, title: str) -> None:
     fig.tight_layout(); fig.savefig(path, dpi=300); plt.close(fig)
 
 
-def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
+def do_specificities(dtm, forms, meta, variables, out_dir, stems=None) -> dict:
     """Calcula as especificidades de cada variável e cruza com o textometry.
 
     Só entram as UCEs com valor na variável (``uces_com_valor``), e o R recebe
@@ -558,6 +624,8 @@ def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
         meta: uma coluna por variável, com as UCEs na ordem das linhas da ``dtm``.
         variables: variáveis a analisar.
         out_dir: pasta de saída.
+        stems: nome da variável nos arquivos (``output_stems``). Sem ele, o
+            próprio nome.
 
     Returns:
         Por variável, a concordância Python x R, ou o motivo de não haver
@@ -572,15 +640,15 @@ def do_specificities(dtm, forms, meta, variables, out_dir) -> dict:
             continue
         table, parts = build_form_part_table(dtm[mask].astype(float), labels, forms)
         sp = specificities(table, forms, parts, min_score=2.0)
+        spec_path, table_path, r_out = (
+            out_dir / name for name in spec_output_names((stems or {}).get(var, var)))
         # Colunas do Specificity: sem forma acima do corte, o CSV mantém o cabeçalho.
         spec_columns = [f.name for f in fields(Specificity)]
         pd.DataFrame([s.__dict__ for s in sp], columns=spec_columns).to_csv(
-            out_dir / f"specificities_{var}.csv", sep=";", index=False, encoding="utf-8"
+            spec_path, sep=";", index=False, encoding="utf-8"
         )
         # cruzamento com textometry
-        table_path = out_dir / f"_spec_table_{var}.csv"
         write_table_csv(table, forms, parts, table_path)
-        r_out = out_dir / f"specificities_{var}_r.csv"
         r_missing = _rodar_referencia("specif_reference.R", table_path, r_out,
                                       f"das especificidades de {var}")
         if r_missing:
@@ -686,13 +754,19 @@ def _executar(args: argparse.Namespace) -> int:
         print(f"  Inércia % R(ca): {afc_cmp['inertia_pct_r']}  "
               f"(maior diferença {afc_cmp['max_abs_diff_inertia_pct']} pp)")
 
+    study_vars = list(dict.fromkeys([*study_vars, *var_cols]))
+    stems = output_stems(study_vars)
+    renamed = {var: stem for var, stem in stems.items() if stem != var}
     print(f"Especificidades por variável: {var_cols}")
+    for var in var_cols:
+        if var in renamed:
+            print(RENAMED_WARNING.format(var=var, stem=renamed[var]))
     uces_sem_valor = contar_uces_sem_valor(meta, var_cols)
     for var, n_missing in uces_sem_valor.items():
         if n_missing:
             print(f">>> AVISO: {n_missing} de {len(meta)} UCEs sem valor em {var} "
                   f"ficam fora das especificidades e da AFC dessa variável.")
-    spec_cmp = do_specificities(dtm_vals, forms, meta, var_cols, out_dir)
+    spec_cmp = do_specificities(dtm_vals, forms, meta, var_cols, out_dir, stems)
     for var, c in spec_cmp.items():
         if c.get("pulada"):
             print(f">>> Especificidades puladas em {var}: {c['motivo']}.")
@@ -702,23 +776,23 @@ def _executar(args: argparse.Namespace) -> int:
             continue
         print(f"  {var}: correlação Py x R = {c['pearson_py_vs_r']}, "
               f"concordância de sinal = {c['sign_agreement']} (n={c['n_compared']})")
-    study_vars = list(dict.fromkeys([*study_vars, *var_cols]))
-    _print_removed(remove_previous_outputs(out_dir, _skipped(spec_cmp), study_vars,
-                                           spec_output_names), SPEC_ANALYSIS)
+    _print_removed(remove_previous_outputs(
+        out_dir, _skipped(spec_cmp), study_vars,
+        lambda var: spec_output_names(stems[var])), SPEC_ANALYSIS)
 
     print(f"AFC por variável (formas x modalidades): {var_cols}")
-    var_afc_cmp = do_afc_by_variable(dtm_vals, forms, meta, var_cols, out_dir)
+    var_afc_cmp = do_afc_by_variable(dtm_vals, forms, meta, var_cols, out_dir, stems)
     _print_afc_by_variable(var_afc_cmp, spec_cmp)
-    _print_removed(remove_previous_outputs(out_dir, _skipped(var_afc_cmp),
-                                           study_vars, afc_var_output_names),
-                   AFC_VAR_ANALYSIS)
+    _print_removed(remove_previous_outputs(
+        out_dir, _skipped(var_afc_cmp), study_vars,
+        lambda var: afc_var_output_names(stems[var])), AFC_VAR_ANALYSIS)
 
-    (out_dir / "afc_spec_comparison.json").write_text(
-        json.dumps({"afc": afc_cmp, "specificities": spec_cmp,
-                    "afc_por_variavel": var_afc_cmp,
-                    "uces_sem_valor": uces_sem_valor}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    comparison = {"afc": afc_cmp, "specificities": spec_cmp,
+                  "afc_por_variavel": var_afc_cmp, "uces_sem_valor": uces_sem_valor}
+    if renamed:
+        comparison[STEMS_KEY] = renamed
+    (out_dir / COMPARISON_FILE).write_text(
+        json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nResultados em {out_dir}/")
     return 0
 

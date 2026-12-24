@@ -1082,7 +1082,7 @@ def test_afc_var_output_names_match_files_of_afc_by_variable() -> None:
 def test_main_with_variables_option_keeps_output_of_variable_out_of_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """RN-05 com --variables tema, o specificities_tema_r.csv de tema_r fica."""
+    """RN-05 com --variables tema, os arquivos de tema_r ficam, com o nome deles."""
     # Arrange: tema_r roda só na 1a rodada, e tema é pulada na 2a
     out_dir = tmp_path / "afc_spec"
 
@@ -1093,7 +1093,7 @@ def test_main_with_variables_option_keeps_output_of_variable_out_of_run(
                second_args=["--variables", "tema"])
 
     # Assert
-    spec = pd.read_csv(out_dir / "specificities_tema_r.csv", sep=";")
+    spec = pd.read_csv(out_dir / "specificities_tema_r_2.csv", sep=";")
     assert list(spec.columns) == ["form", "part", "score", "sign", "observed",
                                   "expected"]
 
@@ -1102,7 +1102,7 @@ def test_main_with_both_colliding_variables_skipped_removes_all(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-05 tema e tema_r puladas juntas: nada delas sobra, aviso pelo dono."""
+    """RN-05 tema e tema_r puladas juntas: nada delas sobra, um aviso de cada."""
     # Act
     _run_twice(monkeypatch, tmp_path,
                {"tema": VAR_TEMAS, "tema_r": VAR_TEMAS},
@@ -1113,7 +1113,7 @@ def test_main_with_both_colliding_variables_skipped_removes_all(
     lines = [line for line in capsys.readouterr().out.splitlines()
              if "rodada anterior" in line and "especificidades" in line]
     assert lines == [
-        ">>> AVISO: 2 arquivos das especificidades de tema de uma rodada "
+        ">>> AVISO: 3 arquivos das especificidades de tema de uma rodada "
         "anterior foram apagados, porque a variável foi pulada nesta rodada.",
         ">>> AVISO: 3 arquivos das especificidades de tema_r de uma rodada "
         "anterior foram apagados, porque a variável foi pulada nesta rodada.",
@@ -1261,3 +1261,90 @@ def test_main_without_the_r_does_not_read_the_previous_r_output(
     assert "correlação" not in out
     assert ">>> AVISO: a conferência das especificidades de tema com o R" in out
     assert ">>> AVISO: a conferência da AFC por variável de tema com o R" in out
+
+
+# ------------------------------------------------ nome da variável nos arquivos
+
+
+@pytest.mark.parametrize(
+    ("variables", "expected"),
+    [
+        (["tema", "tema_2"], ["tema", "tema_2"]),
+        (["tipo/local", "a:b", "c\\d"], ["tipo_local", "a_b", "c_d"]),
+        (["tipo/local", "tipo:local"], ["tipo_local", "tipo_local_2"]),
+        (["tipo/local", "tipo_local"], ["tipo_local_2", "tipo_local"]),
+        (["Tema", "tema", "tema_2"], ["Tema", "tema_3", "tema_2"]),
+        (["regi\u00e3o", "regia\u0303o"], ["regi\u00e3o", "regia\u0303o_2"]),
+        (["tema", "tema_r"], ["tema", "tema_r_2"]),
+        (["tema_r", "tema"], ["tema_r", "tema_2"]),
+    ],
+    ids=["sem_troca", "proibidos", "iguais_depois_da_troca", "limpo_primeiro",
+         "caixa", "acento_nfd", "sufixo_r", "sufixo_r_antes"],
+)
+def test_output_stems_gives_each_variable_its_own_file_name(
+    variables: list[str], expected: list[str],
+) -> None:
+    """RN-05 Duas variáveis nunca gravam no mesmo arquivo."""
+    # Act
+    stems = run_afc_spec.output_stems(variables)
+
+    # Assert
+    assert list(stems) == variables
+    assert list(stems.values()) == expected
+
+
+def test_main_with_slash_in_a_variable_name_keeps_the_other_variables(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 "sexo/gênero" não derruba a etapa, e o json diz o nome no disco."""
+    # Arrange
+    _write_prepared_vars(tmp_path, {"sexo/gênero": VAR_TEMAS, "tema": VAR_TEMAS})
+
+    # Act
+    code = _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r_spec_and_ca)
+
+    # Assert
+    out_dir = tmp_path / "afc_spec"
+    cmp = json.loads((out_dir / "afc_spec_comparison.json").read_text(encoding="utf-8"))
+    assert code == 0
+    assert SPEC_FILES | VAR_AFC_FILES <= _names(out_dir)
+    assert (out_dir / "specificities_sexo_gênero.csv").exists()
+    assert (out_dir / "afc_var_sexo_gênero_plane.png").exists()
+    assert cmp["nomes_de_arquivo"] == {"sexo/gênero": "sexo_gênero"}
+    assert ">>> AVISO: os arquivos de sexo/gênero saem com o nome sexo_gênero" in (
+        capsys.readouterr().out)
+
+
+def test_main_without_renamed_variable_records_no_file_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 Sem troca de nome, o json não ganha chave."""
+    # Arrange
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+
+    # Act
+    _rodar_main(monkeypatch, tmp_path)
+
+    # Assert
+    cmp = json.loads((tmp_path / "afc_spec" / "afc_spec_comparison.json").read_text(
+        encoding="utf-8"))
+    assert set(cmp) == {"afc", "specificities", "afc_por_variavel", "uces_sem_valor"}
+
+
+def test_specificities_with_separator_and_quotes_in_the_values_match_r(
+    r_available: None, tmp_path: Path,
+) -> None:
+    """RN-05 Modalidade com ponto e vírgula ou aspas volta inteira do R."""
+    # Arrange
+    dtm, forms, meta = _study_for_r()
+    troca = dict(zip(R_MODALITIES, ["x;y", 'z"w', "v"]))
+    meta["tema"] = meta["tema"].replace("NA", np.nan).replace(troca)
+
+    # Act
+    cmp = run_afc_spec.do_specificities(dtm, forms, meta, ["tema"], tmp_path)
+
+    # Assert
+    r_out = pd.read_csv(tmp_path / "specificities_tema_r.csv", sep=";", dtype=str)
+    assert set(r_out["parte"]) == set(troca.values())
+    assert cmp["tema"]["pearson_py_vs_r"] == pytest.approx(1.0, abs=1e-3)
