@@ -296,15 +296,24 @@ LINHA_DAS_CONTAGENS: str = (
     f'    "{CHAVE_DAS_CONTAGENS}": "{CAMINHO_DAS_CONTAGENS}",')
 
 
+#: Linha do console da base antes da qual entra a contagem dos turnos.
+LINHA_DAS_UCIS: str = "      12 UCIs (documentos)."
+#: Contagem dos turnos retirados, que o corpus_synth não tem.
+LINHA_DOS_TURNOS: str = "      turnos retirados: 0, em 0 de 12 documentos."
+
+
 def _console_esperado(console_da_base: str) -> str:
     """Console da base com as linhas que a ponta acrescenta.
 
-    A linha da auditoria entra antes da linha vazia do Resumo, e a do
-    ``dtm_contagens`` logo depois da do ``dtm`` no ``outputs``.
+    A linha da auditoria entra antes da linha vazia do Resumo, a do
+    ``dtm_contagens`` logo depois da do ``dtm`` no ``outputs``, e a dos turnos
+    retirados antes da contagem de UCIs.
     """
     linhas = console_da_base.split("\n")
     posicao = linhas.index("Resumo:") - 1
     linhas = [*linhas[:posicao], LINHA_DA_AUDITORIA, *linhas[posicao:]]
+    posicao = linhas.index(LINHA_DAS_UCIS)
+    linhas = [*linhas[:posicao], LINHA_DOS_TURNOS, *linhas[posicao:]]
     posicao = linhas.index(LINHA_DO_DTM_NO_RESUMO) + 1
     return "\n".join([*linhas[:posicao], LINHA_DAS_CONTAGENS, *linhas[posicao:]])
 
@@ -1175,3 +1184,92 @@ def test_run_prepare_sem_permissao_na_pasta_da_chave_sai_com_erro_2(
     assert capturado.err.startswith("ERRO: ")
     assert "segredo_chave" not in capturado.err + capturado.out
     assert not (saida / "prepared.json").exists()
+
+
+# ------------------------------------------- o que entrou e o que ficou de fora
+
+
+def _corpus_de_textos(tmp_path: Path, textos: dict[str, str | bytes]) -> Path:
+    """Grava uma pasta de corpus com os arquivos dados."""
+    corpus = tmp_path / "corpus_de_textos"
+    corpus.mkdir()
+    for nome, texto in textos.items():
+        dados = texto if isinstance(texto, bytes) else texto.encode("utf-8")
+        (corpus / nome).write_bytes(dados)
+    return corpus
+
+
+def _avisos_do_console(console: str) -> list[str]:
+    """Avisos do console, sem o marcador."""
+    return [linha.strip().removeprefix(">>> AVISO: ")
+            for linha in console.splitlines() if ">>> AVISO" in linha]
+
+
+def _avisos_do_manifesto(tmp_path: Path) -> list[str]:
+    caminho = tmp_path / "saida" / manifesto.NOME_MANIFESTO_PREPARACAO
+    return _json(caminho)["avisos"]
+
+
+def test_run_prepare_conta_os_turnos_retirados(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 O console diz quantos turnos saíram e de quantos documentos."""
+    # Arrange
+    textos = {f"e{i}.txt": "Moderador:\nPergunta.\nMãe 1:\nA comida é boa.\n"
+              for i in range(4)}
+    corpus = _corpus_de_textos(tmp_path, {**textos, "e9.txt": "A comida é boa.\n"})
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    console = capsys.readouterr().out
+    assert codigo == 0
+    assert "turnos retirados: 4, em 4 de 5 documentos" in console
+    assert _avisos_do_console(console) == []
+    textos_das_uces = (tmp_path / "saida" / "uce_texts.csv").read_text("utf-8")
+    assert "Pergunta" not in textos_das_uces
+
+
+def test_run_prepare_avisa_o_rotulo_que_nao_foi_reconhecido(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 A fala que ficou vai ao console e ao manifesto, sem nome nem texto."""
+    # Arrange
+    corpus = _corpus_de_textos(tmp_path, {
+        f"zqdoc{i}.txt": "[00:01] Moderador: zqpergunta.\nMãe: A comida é boa.\n"
+        for i in range(4)
+    })
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    avisos = _avisos_do_console(capsys.readouterr().out)
+    assert len(avisos) == 1
+    assert "4 linhas em 4 documentos" in avisos[0]
+    assert "zq" not in avisos[0]
+    assert _avisos_do_manifesto(tmp_path) == avisos
+
+
+def test_run_prepare_diz_que_o_filtro_de_turnos_nao_vale_em_planilha(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 A planilha não passa pelo filtro, e o rótulo que ficou é avisado."""
+    # Arrange
+    linhas = "".join(f"r{i};A comida é boa.\n" for i in range(4))
+    corpus = _corpus_de_textos(tmp_path, {
+        "r.csv": f"id;texto\n{linhas}r9;Moderador: a comida é boa?\n"})
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    console = capsys.readouterr().out
+    assert "o filtro de turnos não se aplica" in console
+    assert "turnos retirados" not in console
+    (aviso,) = _avisos_do_console(console)
+    assert "1 linha em 1 documento" in aviso

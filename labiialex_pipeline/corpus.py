@@ -38,12 +38,14 @@ from .readers import (
     clean_transcription_artifacts,
     decode_text,
     expand_archive,
-    filter_speaker_turns,
+    contar_rotulos_parecidos,
+    filtrar_turnos,
     is_metadata_file,
     is_system_file,
     read_single_document,
     read_spreadsheet_with_ids,
 )
+from .relato_importacao import RelatoDaImportacao
 from .tokenize import normalize_text, tokenize
 
 #: Chave do ``prepared.json`` com a coluna de texto das planilhas escolhida na
@@ -203,6 +205,7 @@ def import_directory(
     text_column: str | None = None,
     drop_speakers: list[str] | tuple[str, ...] | None = None,
     pseudonimizar: bool = False,
+    relato: RelatoDaImportacao | None = None,
 ) -> list[Uci]:
     """Importa um diretório de corpus em múltiplos formatos e retorna as UCIs.
 
@@ -220,12 +223,15 @@ def import_directory(
     arquivo (RN-45, ver ``pseudonimos.py``), depois de casar o ``metadata.csv``
     pelo nome real. O texto não muda.
 
+    ``relato``: se informado, recebe as contagens do que entrou e do que ficou
+    de fora (ver ``relato_importacao.py``).
+
     Levanta ``CorpusImportError`` quando dois documentos têm o mesmo id (nome
     base do arquivo ou id da linha da planilha) ou quando o id tem ``;`` ou
     quebra de linha. Com ``pseudonimizar``, a conferência vale para os ids
     originais, para a opção não mudar o corpus aceito.
     """
-    ucis, _ = _importar(corpus_dir, text_column, drop_speakers, pseudonimizar)
+    ucis, _ = _importar(corpus_dir, text_column, drop_speakers, pseudonimizar, relato)
     return ucis
 
 
@@ -233,6 +239,7 @@ def import_directory_pseudonimizado(
     corpus_dir: str | Path,
     text_column: str | None = None,
     drop_speakers: list[str] | tuple[str, ...] | None = None,
+    relato: RelatoDaImportacao | None = None,
 ) -> tuple[list[Uci], list[LinhaDaChave]]:
     """Importa o corpus com os códigos e devolve também as linhas da chave.
 
@@ -240,6 +247,7 @@ def import_directory_pseudonimizado(
         corpus_dir: pasta do corpus.
         text_column: coluna de texto das planilhas, ou None.
         drop_speakers: falantes a remover dos documentos de texto, ou None.
+        relato: recebe as contagens da importação, se informado.
 
     Returns:
         As UCIs, como ``import_directory(..., pseudonimizar=True)``, e uma
@@ -251,7 +259,7 @@ def import_directory_pseudonimizado(
     Raises:
         CorpusImportError: como em ``import_directory``.
     """
-    return _importar(corpus_dir, text_column, drop_speakers, True)
+    return _importar(corpus_dir, text_column, drop_speakers, True, relato)
 
 
 def _listar_o_topo(corpus_dir: Path) -> list[Path]:
@@ -266,11 +274,14 @@ def _importar(
     text_column: str | None,
     drop_speakers: list[str] | tuple[str, ...] | None,
     pseudonimizar: bool,
+    relato: RelatoDaImportacao | None,
 ) -> tuple[list[Uci], list[LinhaDaChave]]:
     """Lê o corpus (ver ``import_directory``) e monta as linhas da chave."""
     corpus_dir = Path(corpus_dir)
     if not corpus_dir.is_dir():
         raise CorpusImportError(f"Diretório de corpus inexistente: {corpus_dir}")
+    relato = relato if relato is not None else RelatoDaImportacao()
+    relato.filtro_ativo = bool(drop_speakers)
 
     metadata = _load_metadata(corpus_dir)
     visible = _listar_o_topo(corpus_dir)
@@ -312,6 +323,7 @@ def _importar(
             suffix = path.suffix.lower()
             if suffix in SPREADSHEET_SUFFIXES:
                 rows, from_column = read_spreadsheet_with_ids(path, text_column)
+                _relatar_rotulos_da_planilha(relato, rows, drop_speakers)
                 for line, (doc_id, variables, text) in enumerate(rows, start=1):
                     uci_id = doc_id
                     if code is not None:
@@ -325,9 +337,9 @@ def _importar(
                     original_ids.append(doc_id)
                     sources.append(source)
             elif suffix in SINGLE_DOC_SUFFIXES:
-                text = read_single_document(path)
-                if drop_speakers:
-                    text, _ = filter_speaker_turns(text, drop_speakers)
+                text = _tirar_turnos(
+                    read_single_document(path), drop_speakers, relato,
+                )
                 text = clean_transcription_artifacts(text)
                 uci_id = code if code is not None else path.stem
                 variables = dict(metadata.get(path.name, {})) or {"source": uci_id}
@@ -345,6 +357,34 @@ def _importar(
         )
     _check_document_ids(list(zip(original_ids, sources)))
     return ucis, sorted(key_rows)
+
+
+def _tirar_turnos(
+    text: str, drop_speakers: list[str] | tuple[str, ...] | None,
+    relato: RelatoDaImportacao,
+) -> str:
+    """Filtra os turnos de um documento e soma as contagens ao relato."""
+    filtro = filtrar_turnos(text, drop_speakers)
+    relato.docs_de_texto += 1
+    relato.turnos_retirados += filtro.retirados
+    relato.docs_com_turno_retirado += filtro.retirados > 0
+    relato.rotulos_que_ficaram += filtro.rotulos_que_ficaram
+    relato.docs_com_rotulo_que_ficou += filtro.rotulos_que_ficaram > 0
+    relato.rotulos_que_sairam += filtro.rotulos_que_sairam
+    relato.docs_com_rotulo_que_saiu += filtro.rotulos_que_sairam > 0
+    return filtro.texto
+
+
+def _relatar_rotulos_da_planilha(
+    relato: RelatoDaImportacao, rows: list[tuple[str, dict[str, str], str]],
+    drop_speakers: list[str] | tuple[str, ...] | None,
+) -> None:
+    """Soma ao relato as linhas da planilha e os rótulos que ficaram nelas."""
+    relato.docs_de_planilha += len(rows)
+    for _, _, text in rows:
+        rotulos = contar_rotulos_parecidos(text, drop_speakers)
+        relato.rotulos_na_planilha += rotulos
+        relato.docs_com_rotulo_na_planilha += rotulos > 0
 
 
 def import_prepared(info: Mapping[str, Any]) -> list[Uci]:

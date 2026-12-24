@@ -61,6 +61,7 @@ from labiialex_pipeline.auditoria_preparo import (
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError
 from labiialex_pipeline.matrix import DEFAULT_MIN_FREQ
 from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
+from labiialex_pipeline.relato_importacao import RelatoDaImportacao
 
 #: Diretório dos dicionários do IRaMuTeQ (lexique, key, expression). Não são
 #: redistribuídos com este repositório. Defina o caminho pela variável de
@@ -97,6 +98,18 @@ def _write_uce_meta(ucis, out_dir: Path) -> Path:
                     ]
                 )
     return path
+
+
+def _avisar(avisos: list[str], novos: list[str]) -> None:
+    """Mostra os avisos no console e os guarda para o manifesto.
+
+    Args:
+        avisos: avisos da preparação até aqui, que recebe os novos.
+        novos: avisos sem o marcador ``>>>``.
+    """
+    avisos.extend(novos)
+    for linha in manifesto.formatar_avisos(novos):
+        print(linha)
 
 
 def main() -> int:
@@ -160,6 +173,7 @@ def _executar(args: argparse.Namespace) -> int:
     else:
         drop_speakers = list(DEFAULT_DROP_SPEAKERS)
 
+    avisos: list[str] = []
     # a chave é conferida antes de criar a saída (RN-45)
     chave = pseudonimos.conferir_caminho_da_chave(
         args.chave, pseudonimizar=args.pseudonimizar,
@@ -185,13 +199,18 @@ def _executar(args: argparse.Namespace) -> int:
     print(f"[2/4] Importando corpus de {args.corpus} ...")
     if drop_speakers:
         print(f"      filtro de turnos ativo (removendo: {', '.join(drop_speakers)})")
+    relato = RelatoDaImportacao()
     if chave is None:
         ucis = import_directory(args.corpus, text_column=args.text_column,
-                                drop_speakers=drop_speakers)
+                                drop_speakers=drop_speakers, relato=relato)
     else:
         ucis, linhas_da_chave = import_directory_pseudonimizado(
             args.corpus, text_column=args.text_column, drop_speakers=drop_speakers,
+            relato=relato,
         )
+    for linha in relato.linhas():
+        print(f"      {linha}")
+    _avisar(avisos, relato.avisos())
     print(f"      {len(ucis)} UCIs (documentos).")
     if chave is not None:
         # gravada antes das saídas: chave de outro estudo para a rodada aqui
@@ -280,7 +299,7 @@ def _executar(args: argparse.Namespace) -> int:
     # a preparação é quem registra o dicionário, então não compara (RNF-06)
     codigo, linhas = manifesto.registrar_etapa_cli(
         manifesto.ETAPA_PREPARACAO, {**vars(args), "drop_speakers": drop_speakers},
-        out_dir, comparar=False,
+        out_dir, comparar=False, avisos_da_etapa=avisos,
     )
     print("\nResumo:")
     resumo = {k: v for k, v in summary.items() if k != manifesto.CHAVE_HASHES_CORPUS}

@@ -142,6 +142,74 @@ def test_split_turns_label_needs_one_word_number_or_pattern(
     assert readers.split_turns(line, patterns) == expected
 
 
+def test_filter_speaker_turns_reads_the_label_alone_on_the_line() -> None:
+    """RN-30 O rótulo sozinho na linha abre turno, como o seguido de fala."""
+    # Arrange
+    text = "Moderador:\nComo foi?\nMãe 1:\nFoi bom.\nPesquisadora Ana:\nE depois?"
+
+    # Act
+    result = readers.filter_speaker_turns(text, readers.DEFAULT_DROP_SPEAKERS)
+
+    # Assert
+    assert result == ("\nFoi bom.", 2)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Moderador:sem espaço", "[00:01:02] Moderador: oi", "– Moderador: oi",
+        "Moderador (Ana): oi", "Moderadora 2\toi", "MODERADOR", "Moderador - oi",
+    ],
+    ids=["sem-espaco", "horario", "traco", "parenteses", "tabulacao", "sozinho",
+         "hifen"],
+)
+def test_filtrar_turnos_counts_labels_in_an_unknown_format(line: str) -> None:
+    """RN-30 A linha com cara de rótulo da lista que ficou no texto é contada."""
+    # Act
+    filtro = readers.filtrar_turnos(
+        f"Mãe: Foi bom.\n{line}\nOutra linha.", readers.DEFAULT_DROP_SPEAKERS)
+
+    # Assert
+    assert filtro.retirados == 0
+    assert filtro.rotulos_que_ficaram == 1
+
+
+def test_filtrar_turnos_does_not_count_plain_speech_as_a_label() -> None:
+    # Arrange
+    text = ("Mãe: O moderador chegou.\nPesquisador veio aqui em casa.\n"
+            "Moderador, eu acho que sim: foi bom.")
+
+    # Act
+    filtro = readers.filtrar_turnos(text, readers.DEFAULT_DROP_SPEAKERS)
+
+    # Assert
+    assert (filtro.retirados, filtro.rotulos_que_ficaram) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("Dona Maria: Foi bom.", 1), ("Mãe (Ana): Foi bom.", 1),
+        ("Ma\u0303e: Foi bom.", 1), ("[00:02] Pai: Foi bom.", 1),
+        ("Ela me disse: come tudo.", 0), ("Moderador:sem espaço", 0),
+        ("Foi bom.", 0),
+    ],
+    ids=["duas-palavras", "parenteses", "nfd", "horario", "fala-relatada",
+         "outro-rotulo-da-lista", "sem-rotulo"],
+)
+def test_filtrar_turnos_counts_other_labels_that_left_with_a_dropped_turn(
+    line: str, expected: int,
+) -> None:
+    """RN-30 O participante com rótulo não reconhecido sai com o moderador."""
+    # Act
+    filtro = readers.filtrar_turnos(
+        f"Moderador: Como foi?\n{line}\nMãe: Ótimo.", readers.DEFAULT_DROP_SPEAKERS)
+
+    # Assert
+    assert filtro.texto == "Ótimo."
+    assert filtro.rotulos_que_sairam == expected
+
+
 def test_filter_speaker_turns_drops_multiword_speaker_to_drop() -> None:
     # Arrange
     text = "Pesquisadora Ana: Como foi?\nMãe: Ela me disse: come tudo."

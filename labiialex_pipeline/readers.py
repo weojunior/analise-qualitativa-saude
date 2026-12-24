@@ -9,7 +9,9 @@ from __future__ import annotations
 import codecs
 import io
 import re
+import unicodedata
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 from xml.sax import SAXException
 
@@ -58,8 +60,23 @@ DEFAULT_DROP_SPEAKERS: tuple[str, ...] = (
 )
 
 #: Candidato a rótulo de falante no início de um parágrafo ("Participante 6:",
-#: "Moderador:", ...). Só vira rótulo pelo critério de ``_is_speaker_label``.
-_SPEAKER_RE = re.compile(r"^\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ.\d ]{0,38}?)\s*:\s", re.UNICODE)
+#: "Moderador:", ...). Só vira rótulo pelo critério de ``_is_speaker_label``. O
+#: rótulo pode estar sozinho na linha, com a fala na linha seguinte.
+_SPEAKER_RE = re.compile(
+    r"^\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ.\d ]{0,38}?)\s*:(?:\s|$)", re.UNICODE
+)
+
+#: O que pode vir antes do rótulo em formato não reconhecido (horário, traço,
+#: colchete, número de linha): tudo o que não é letra.
+_BEFORE_LABEL = r"^[\W\d_]*"
+#: O que vem depois do rótulo em formato não reconhecido: dois-pontos perto, ou
+#: tabulação, traço, barra, parêntese ou o fim da linha logo em seguida.
+_AFTER_LABEL = r"\w*(?:[^:,\n]{0,38}:|\s*\d*\s*(?:\t|[-–—|/(\[]|$))"
+#: Começo de linha com cara de rótulo de qualquer falante ("Dona Maria:",
+#: "[00:02] Pai:", "Mãe (Ana):").
+_ANY_LABEL_RE = re.compile(_BEFORE_LABEL + r"([^\W\d_][^:\n]{0,38}):")
+#: Palavra curta que pode ficar em minúscula num nome ("Maria da Silva").
+_SHORT_WORD_LEN = 3
 
 
 #: Anotações do transcritor entre parênteses ou colchetes (ex.: "(inaudível)").
@@ -144,19 +161,99 @@ def filter_speaker_turns(
     caixa ("moderador" casa com "Moderadora 2"). Se nenhum falante for
     detectado no texto, devolve o texto original intacto.
     """
+    filtro = filtrar_turnos(text, drop_patterns)
+    return filtro.texto, filtro.retirados
+
+
+@dataclass(frozen=True)
+class FiltroDeTurnos:
+    """Resultado do filtro de turnos num documento.
+
+    Attributes:
+        texto: Texto sem os turnos retirados.
+        retirados: Turnos retirados.
+        rotulos_que_ficaram: Linhas do texto que ficou que começam com um
+            falante da lista em formato que o filtro não reconhece.
+        rotulos_que_sairam: Linhas dos turnos retirados com cara de rótulo de
+            outro falante, que o filtro não reconheceu e tirou junto.
+    """
+
+    texto: str
+    retirados: int
+    rotulos_que_ficaram: int
+    rotulos_que_sairam: int
+
+
+def contar_rotulos_parecidos(
+    text: str, drop_patterns: list[str] | tuple[str, ...] | None
+) -> int:
+    """Conta as linhas que começam com um falante da lista, em qualquer formato.
+
+    Args:
+        text: Texto a conferir.
+        drop_patterns: Falantes, como em ``filter_speaker_turns``.
+
+    Returns:
+        O número de linhas com cara de rótulo ("Moderador (Ana):",
+        "[00:01:02] Moderador:", "Moderador" sozinho). A fala que só cita o
+        falante ("Pesquisador veio aqui") não conta.
+    """
+    if not drop_patterns:
+        return 0
+    alternatives = "|".join(
+        re.escape(unicodedata.normalize("NFC", p)) for p in drop_patterns
+    )
+    similar = re.compile(
+        rf"(?i){_BEFORE_LABEL}(?:{alternatives}){_AFTER_LABEL}"
+    )
+    lines = unicodedata.normalize("NFC", text).splitlines()
+    return sum(1 for line in lines if similar.match(line))
+
+
+def _looks_like_other_label(line: str, drop_re: re.Pattern[str]) -> bool:
+    """Linha com cara de rótulo de um falante fora da lista ("Dona Maria:")."""
+    match = _ANY_LABEL_RE.match(line)
+    if match is None or drop_re.match(match.group(1)):
+        return False
+    words = re.findall(r"[^\W\d_]+", match.group(1))
+    return words[0][0].isupper() and all(
+        word[0].isupper() or len(word) <= _SHORT_WORD_LEN for word in words
+    )
+
+
+def filtrar_turnos(
+    text: str, drop_patterns: list[str] | tuple[str, ...] | None
+) -> FiltroDeTurnos:
+    """Remove os turnos dos falantes da lista e conta o que ficou em dúvida.
+
+    Args:
+        text: Texto do documento.
+        drop_patterns: Falantes a retirar. Cada um é texto literal e casa com o
+            começo do rótulo, sem diferenciar caixa.
+
+    Returns:
+        O texto filtrado e as contagens. Sem nenhum rótulo reconhecido, o texto
+        é o original.
+    """
     drop_re = _speaker_regex(drop_patterns)
     if drop_re is None:
-        return text, 0
+        return FiltroDeTurnos(text, 0, 0, 0)
     turns = split_turns(text, drop_patterns)
-    if not any(spk for spk, _ in turns):
-        return text, 0
-    kept, dropped = [], 0
-    for spk, body in turns:
-        if spk and drop_re.match(spk):
-            dropped += 1
-        else:
-            kept.append(body)
-    return "\n".join(kept), dropped
+    dropped = [body for spk, body in turns if spk and drop_re.match(spk)]
+    kept = text
+    if any(spk for spk, _ in turns):
+        kept = "\n".join(
+            body for spk, body in turns if not (spk and drop_re.match(spk))
+        )
+    taken = sum(
+        _looks_like_other_label(line, drop_re)
+        for body in dropped
+        # a primeira linha é a fala que segue o próprio rótulo
+        for line in unicodedata.normalize("NFC", body).splitlines()[1:]
+    )
+    return FiltroDeTurnos(
+        kept, len(dropped), contar_rotulos_parecidos(kept, drop_patterns), taken,
+    )
 
 
 def is_system_file(name: str) -> bool:
