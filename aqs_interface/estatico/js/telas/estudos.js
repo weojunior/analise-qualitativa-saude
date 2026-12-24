@@ -1,6 +1,6 @@
 import { pedir } from "../api.js";
 import { h, novoId, trocar } from "../dom.js";
-import { estado } from "../estado.js";
+import { estado, mudar } from "../estado.js";
 import { data, plural } from "../formato.js";
 import { botao } from "../partes/acao.js";
 import { secao, topoDaTela } from "../partes/topo.js";
@@ -14,13 +14,18 @@ export function mostrar({ alvo }) {
   const { recentes, versao, ambiente } = estado.geral;
   const passo = h("div", { class: "passo-de-abrir" });
   const abrirExemplo = () => pedir("/api/estudos/exemplo", { corpo: {} }).then(entrar);
+  const tirar = async (id) => {
+    mudar({ geral: await pedir("/api/recentes/tirar", { corpo: { id } }) });
+    mostrar({ alvo });
+    alvo.querySelector(".entrada-do-estudo .botao").focus();
+  };
   trocar(alvo,
     topoDaTela({ titulo, resumo: "Análise de entrevistas e grupos focais, neste computador." }),
     h("div", { class: "acoes entrada-do-estudo" },
       botao("Abrir um estudo", { tipo: "principal-acao", emCurso: "Escolhendo a pasta", aoClicar: () => escolherEAbrir(passo) }),
       botao("Criar um estudo", { aoClicar: () => { mostrarCriacao(passo); } })),
     passo,
-    recentes.length ? secao("Estudos recentes", h("ul", { class: "recentes" }, recentes.map(montarRecente))) : primeiroUso(abrirExemplo),
+    recentes.length ? secao("Estudos recentes", h("ul", { class: "recentes" }, recentes.map((r) => montarRecente(r, tirar)))) : primeiroUso(abrirExemplo),
     recentes.length > 0 && !recentes.some((r) => r.exemplo) && h("div", { class: "secao" },
       h("p", null, "Para conhecer as telas sem usar dado seu, abra o exemplo, com texto inventado."),
       h("div", { class: "acoes" }, botao("Abrir o exemplo", { emCurso: "Abrindo", aoClicar: abrirExemplo }))),
@@ -28,11 +33,11 @@ export function mostrar({ alvo }) {
       h("a", { href: endereco("ambiente") }, "Ver o ambiente"))));
 }
 
-function montarRecente({ id, nome, caminho, existe, ultima_rodada: ultima }) {
+function montarRecente({ id, nome, caminho, existe, ultima_rodada: ultima }, tirar) {
   const quando = ultima && `${ultima.nome}, ${data(ultima.em)}`;
   return h("li", null,
     existe ? h("a", { href: endereco("entrada", { e: id }) }, nome) : h("span", { class: "sumiu" }, nome),
-    h("span", { class: "quando" }, existe ? quando : "pasta não encontrada"),
+    h("span", { class: "quando" }, existe ? quando : ["pasta não encontrada ", botao("Tirar da lista", { tipo: "discreto pequeno", "aria-label": `Tirar ${nome} da lista`, emCurso: "Tirando", aoClicar: () => tirar(id) })]),
     h("p", { class: "ajuda" }, caminho));
 }
 

@@ -21,6 +21,7 @@ const RESUMO = "Deixe na análise só as palavras que dizem algo sobre o tema.";
 const POUCOS_TRECHOS = 3;
 const ESPERA_PARA_SALVAR = 400;
 const PREPARO = "prepare";
+const CHAVE_DOS_CODIGOS = "chave";
 
 /** Tela de calibração: formas, listas, opções e o que muda na próxima preparação. */
 export async function mostrar({ alvo, e, r, busca, sinal }) {
@@ -43,7 +44,7 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
   const linhaDeNumeros = h("div");
   const salvo = h("p", { class: "ajuda", role: "status" });
   // a rodada do terminal não tem ficha própria: as opções dela são as do registro
-  const opcoesUsadas = () => Object.fromEntries(comando.opcoes.map((o) => [o.nome, lerUsada(o, ficha.parametros)]).filter(([, v]) => v !== undefined));
+  const opcoesUsadas = () => Object.fromEntries(comando.opcoes.map((o) => [o.nome, lerUsada(o)]).filter(([, v]) => v !== undefined));
   const formulario = formularioDeOpcoes(comando, estado.rodada.do_terminal && ficha ? opcoesUsadas() : estado.rodada.opcoes[PREPARO] ?? {}, {
     aoMudar: () => { terminal.atualizar(); salvarOpcoes(); atualizar(); },
   });
@@ -84,9 +85,9 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
     if (!ficha) return [];
     const pedidas = formulario.ler();
     return comando.opcoes.flatMap((o) => {
-      const usada = lerUsada(o, ficha.parametros);
+      const usada = lerUsada(o);
       const nova = pedidas[o.nome] ?? o.padrao;
-      if (usada === undefined || usada === nova) return [];
+      if (usada === undefined || igualar(usada) === igualar(nova)) return [];
       return [{ nome: o.nome, usada, texto: o.tipo === "marcador" ? `${o.rotulo}: ${nova ? "sim" : "não"}` : `${o.rotulo}: ${escreverValor(nova)}, antes ${escreverValor(usada)}` }];
     });
   }
@@ -201,13 +202,14 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
 }
 
 /** Valor que a última preparação usou, ou undefined quando o registro não diz. */
-function lerUsada(opcao, parametros) {
-  if (!(opcao.nome in parametros)) return undefined;
-  const valor = parametros[opcao.nome];
-  // a lista de falantes fica no registro só como quantidade e código
-  if (valor && typeof valor === "object") return undefined;
-  return valor;
+function lerUsada(opcao) {
+  // o caminho da chave dos códigos não fica registrado
+  if (opcao.nome === CHAVE_DOS_CODIGOS) return undefined;
+  return estado.rodada.preparacao.atual?.opcoes?.[opcao.nome] ?? opcao.padrao;
 }
+
+/** "P, M" e "P,M" são a mesma lista. */
+const igualar = (valor) => (typeof valor === "string" ? valor.split(",").map((v) => v.trim()).join(",") : valor ?? "");
 
 const escreverValor = (valor) => (valor === null || valor === "" ? "em branco" : String(valor));
 

@@ -13,8 +13,6 @@ const MENSAGEM_GENERICA = "A análise parou com erro.";
 // o catálogo dá o mesmo título às duas passagens
 const COMPLEMENTOS = { extras_ngrams: ", 2 palavras", extras_ngrams3: ", 3 palavras" };
 const TELAS = { prepare: "calibrar", kwic: "buscar", report: "relatorio" };
-// quando cada passo começou, visto por esta página: o servidor não manda o horário
-const comecos = new Map();
 
 /**
  * Passos de uma tarefa, com o estado em palavra, os avisos, o erro de quem
@@ -44,7 +42,7 @@ export function andamento(tarefa) {
     }
     nova.passos.forEach((passo, i) => {
       const peca = pecas[i];
-      peca.palavra.textContent = escreverEstado(nova, passo);
+      peca.palavra.textContent = escreverEstado(passo);
       const chave = `${passo.situacao}|${passo.mensagem ?? ""}|${avisos.get(passo.nome)?.length ?? 0}`;
       if (chave === peca.visto) return;
       peca.visto = chave;
@@ -67,11 +65,9 @@ export function andamento(tarefa) {
   return { elemento, atualizar };
 }
 
-function escreverEstado(tarefa, { nome, situacao }) {
-  const chave = `${tarefa.id}|${nome}`;
+function escreverEstado({ situacao, inicio }) {
   if (situacao !== "rodando") return PALAVRAS[situacao];
-  if (!comecos.has(chave)) comecos.set(chave, new Date().toISOString());
-  return `rodando há ${duracao(segundosEntre(comecos.get(chave)))}`;
+  return inicio ? `rodando há ${duracao(segundosEntre(inicio))}` : PALAVRAS.rodando;
 }
 
 /** Avisos por passo. O servidor já tirou de `avisos` as linhas ">>>" que só informam. */
