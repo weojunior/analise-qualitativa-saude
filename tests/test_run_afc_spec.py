@@ -889,6 +889,10 @@ def _fake_run_r_spec_and_ca(
     return _fake_run_r_ca_two_axes(script, *script_args)
 
 
+#: O que fazer para ter as variáveis que o --variables deixou de fora.
+OTHER_VARIABLES_HINT = "Para ter as outras variáveis, rode de novo sem --variables."
+
+
 def _write_prepared_vars(prepared: Path, variables: dict[str, list[str]]) -> None:
     """Grava (ou regrava) o estudo de seis UCEs com as variáveis dadas."""
     uce_ids = [f"G{i:02d}__uce0000" for i in range(len(VAR_DTM_ROWS))]
@@ -1081,23 +1085,67 @@ def test_afc_var_output_names_match_files_of_afc_by_variable() -> None:
     assert set(names) == VAR_AFC_FILES
 
 
-def test_main_with_variables_option_keeps_output_of_variable_out_of_run(
+def test_main_with_variables_option_leaves_only_the_files_of_this_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-05 com --variables tema, os arquivos de tema_r ficam, com o nome deles."""
-    # Arrange: tema_r roda só na 1a rodada, e tema é pulada na 2a
-    out_dir = tmp_path / "afc_spec"
-
-    # Act
+    """RN-05 com --variables tema, o resultado antigo de servico sai da pasta."""
+    # Act: os valores de servico são corrigidos, e só tema é refeita
     _run_twice(monkeypatch, tmp_path,
-               {"tema": ALL_MISSING_TEMAS, "tema_r": VAR_TEMAS},
-               {"tema": ALL_MISSING_TEMAS, "tema_r": VAR_TEMAS},
+               {"tema": VAR_TEMAS, "servico": VAR_TEMAS},
+               {"tema": VAR_TEMAS, "servico": VAR_TEMAS[::-1]},
                second_args=["--variables", "tema"])
 
     # Assert
-    spec = pd.read_csv(out_dir / "specificities_tema_r_2.csv", sep=";")
-    assert list(spec.columns) == ["form", "part", "score", "sign", "observed",
-                                  "expected"]
+    names = _names(tmp_path / "afc_spec")
+    assert not {n for n in names if "servico" in n}
+    assert SPEC_FILES | VAR_AFC_FILES <= names
+    warnings = [line for line in capsys.readouterr().out.splitlines()
+                if line.startswith(">>> AVISO") and "antes desta rodada" in line]
+    assert len(warnings) == 1
+    assert warnings[0].endswith(OTHER_VARIABLES_HINT)
+
+
+def test_main_after_a_variables_run_leaves_no_file_of_a_variable_that_left(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-05 a rodada com --variables não faz a pasta esquecer as outras."""
+    # Arrange
+    both = {"tema": VAR_TEMAS, "servico": VAR_TEMAS}
+    _run_twice(monkeypatch, tmp_path, both, both,
+               second_args=["--variables", "tema"])
+    capsys.readouterr()
+
+    # Act: servico sai do estudo
+    _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
+    code = _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r_spec_and_ca)
+
+    # Assert
+    assert code == 0
+    assert not {n for n in _names(tmp_path / "afc_spec") if "servico" in n}
+    assert OTHER_VARIABLES_HINT not in capsys.readouterr().out
+
+
+def test_main_with_variables_option_removes_what_the_json_does_not_list(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-05 variável do estudo sai mesmo se o json anterior não a registra."""
+    # Arrange: a pasta de uma versão antiga, em que o json só conta tema
+    both = {"tema": VAR_TEMAS, "servico": VAR_TEMAS}
+    _write_prepared_vars(tmp_path, both)
+    _rodar_main(monkeypatch, tmp_path, run_r=_fake_run_r_spec_and_ca)
+    json_path = tmp_path / "afc_spec" / "afc_spec_comparison.json"
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    del data["specificities"]["servico"], data["afc_por_variavel"]["servico"]
+    json_path.write_text(json.dumps(data), encoding="utf-8")
+
+    # Act
+    _rodar_main(monkeypatch, tmp_path, "--variables", "tema",
+                run_r=_fake_run_r_spec_and_ca)
+
+    # Assert
+    assert not {n for n in _names(tmp_path / "afc_spec") if "servico" in n}
 
 
 def test_main_with_both_colliding_variables_skipped_removes_all(

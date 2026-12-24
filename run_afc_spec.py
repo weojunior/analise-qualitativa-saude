@@ -38,8 +38,9 @@ correspondência em ``nomes_de_arquivo``.
 A etapa confere antes se a CHD da pasta é da preparação atual e para com erro
 quando não é. As saídas de uma rodada anterior são apagadas antes do cálculo, com
 um aviso no console, inclusive as de uma variável que saiu do estudo (pelo json
-anterior). Só saem os nomes exatos que a etapa grava, e ficam os da variável do
-estudo que está fora desta rodada (--variables).
+anterior) e as da variável do estudo que está fora desta rodada (--variables).
+Depois da rodada, a pasta só tem o que ela gravou. Só saem os nomes exatos que a
+etapa grava.
 """
 
 from __future__ import annotations
@@ -155,6 +156,8 @@ STEMS_KEY = "nomes_de_arquivo"
 RENAMED_WARNING = (">>> AVISO: os arquivos de {var} saem com o nome {stem}, "
                    "porque o nome da variável tem /, : ou barra invertida, ou "
                    "se confunde com o arquivo de outra variável.")
+#: Fim do aviso da limpeza quando saem arquivos de variáveis fora da rodada.
+OTHER_VARIABLES_HINT = " Para ter as outras variáveis, rode de novo sem --variables."
 #: Nome de cada análise por variável no aviso da limpeza.
 SPEC_ANALYSIS = "das especificidades"
 AFC_VAR_ANALYSIS = "da AFC por variável"
@@ -336,32 +339,22 @@ def _previous_stems(out_dir: Path) -> dict[str, str]:
         return {}
 
 
-def previous_output_names(
-    out_dir: Path, variables: list[str], stems: dict[str, str],
-) -> list[str]:
+def previous_output_names(out_dir: Path, stems: dict[str, str]) -> list[str]:
     """Diz os arquivos de rodada anterior que esta rodada tem de apagar.
 
-    Entram os da AFC das classes, os das variáveis desta rodada, os de cada
-    variável do json anterior que saiu do estudo ou mudou de nome nos arquivos,
-    o manifesto e, por último, o próprio json. Ficam os da variável do estudo
-    que está fora desta rodada (``--variables``).
+    Entram os da AFC das classes, os de todas as variáveis do estudo, também as
+    que estão fora desta rodada (``--variables``), os de cada variável do json
+    anterior, o manifesto e, por último, o próprio json.
 
     Args:
         out_dir: pasta de saída da etapa.
-        variables: variáveis desta rodada.
         stems: nome nos arquivos de cada variável do estudo (``output_stems``).
 
     Returns:
         Os nomes exatos, sem repetição, na ordem em que devem ser apagados.
     """
-    previous = _previous_stems(out_dir)
-    to_remove = [stems[var] for var in variables]
-    to_remove += [stem for var, stem in previous.items() if stems.get(var) != stem]
-    kept = {key for var, stem in stems.items() if var not in variables
-            for key in _file_keys(stem)}
-    names = [name for stem in to_remove
-             for name in spec_output_names(stem) + afc_var_output_names(stem)
-             if _file_key(name) not in kept]
+    names = [name for stem in [*stems.values(), *_previous_stems(out_dir).values()]
+             for name in spec_output_names(stem) + afc_var_output_names(stem)]
     names += afc_output_names(CLASS_PREFIX, CLASS_COL_KIND)
     return list(dict.fromkeys([*names, MANIFEST_FILE, COMPARISON_FILE]))
 
@@ -369,11 +362,21 @@ def previous_output_names(
 def _clean_previous_run(
     out_dir: Path, variables: list[str], stems: dict[str, str],
 ) -> list[str]:
-    """Apaga as saídas da rodada anterior, avisa e devolve os nomes apagados."""
-    removed = apagar_saidas_anteriores(
-        out_dir, previous_output_names(out_dir, variables, stems))
+    """Apaga as saídas da rodada anterior, avisa e devolve os nomes apagados.
+
+    Args:
+        out_dir: pasta de saída da etapa.
+        variables: variáveis desta rodada.
+        stems: nome nos arquivos de cada variável do estudo.
+
+    Returns:
+        Os nomes apagados.
+    """
+    removed = apagar_saidas_anteriores(out_dir, previous_output_names(out_dir, stems))
+    others = {name for var, stem in stems.items() if var not in variables
+              for name in spec_output_names(stem) + afc_var_output_names(stem)}
     if warning := aviso_de_apagados(out_dir, removed):
-        print(warning)
+        print(warning + (OTHER_VARIABLES_HINT if others & set(removed) else ""))
     return removed
 
 
@@ -885,7 +888,9 @@ def main() -> int:
     parser.add_argument("--prepared", required=True)
     parser.add_argument("--n-classes", type=non_negative_int, default=0,
                         help="0 = o número de classes da CHD, o único aceito")
-    parser.add_argument("--variables", default="", help="lista separada por vírgula; vazio = todas")
+    parser.add_argument("--variables", default="",
+                        help="lista separada por vírgula (vazio = todas). Os "
+                             "resultados das variáveis fora da lista saem da pasta")
     args = parser.parse_args()
 
     try:
@@ -920,8 +925,7 @@ def _executar(args: argparse.Namespace) -> int:
         exigir_chd_atual(prepared)
     except PipelineError:
         # a AFC da pasta veio de uma CHD que não é a da preparação atual
-        previous = _previous_stems(out_dir)
-        _clean_previous_run(out_dir, list(previous), previous)
+        _clean_previous_run(out_dir, [], {})
         raise
     dtm_vals, forms, uce_ids = load_dtm(prepared / NOME_DTM)
     meta = pd.read_csv(chd_path, sep=";", dtype=str, encoding="utf-8")
