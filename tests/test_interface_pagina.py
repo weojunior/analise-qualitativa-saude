@@ -275,3 +275,24 @@ def test_seletor_volta_para_a_rodada_aberta_ate_a_outra_abrir() -> None:
     texto = (JS / "partes/moldura.js").read_text(encoding="utf-8")
     escolher = texto.split("function aoEscolher() {")[1].split("\n  }\n")[0]
     assert escolher.index("seletor.value = estado.rodada?.id") < escolher.index("ir(")
+
+
+@precisa_do_node
+@pytest.mark.parametrize("escolhidas, frase", [
+    ("{}", "A análise completa usa 4."),
+    ("{ run_all: { n_classes: 5 } }", "Nesta rodada, a análise completa usa 5."),
+])
+def test_ajuda_do_campo_diz_o_numero_escolhido_na_rodada(
+    escolhidas: str, frase: str,
+) -> None:
+    opcoes, estado = ((JS / m).as_uri() for m in ("partes/opcoes.js", "estado.js"))
+    ajuda = _rodar_no_node(f"""
+const {{ estado }} = await import("{estado}");
+const {{ escreverAjuda }} = await import("{opcoes}");
+estado.catalogo = {{ comandos: [{{ id: "run_all",
+  opcoes: [{{ nome: "n_classes", padrao: 4 }}] }}] }};
+estado.rodada = {{ opcoes: {escolhidas} }};
+console.log(JSON.stringify(escreverAjuda({{ nome: "n_classes", tipo: "inteiro",
+  padrao: 3, ajuda: "Quantas classes formar. A análise completa usa 4." }})));
+""")
+    assert ajuda == f"Quantas classes formar. {frase} Padrão: 3."
