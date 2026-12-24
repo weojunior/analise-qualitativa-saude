@@ -8,7 +8,9 @@ palavras características, segmentos típicos), AFC, especificidades, AFC por
 variável, similitude (com as formas de maior intermediação, a sensibilidade das
 comunidades e as redes de uma palavra do --palavra), LDA, emoções, nuvem,
 n-gramas, YAKE e KWIC, com as figuras embutidas (base64). Seções sem arquivos
-são omitidas.
+são omitidas. A etapa que não é da preparação atual fica de fora, com uma frase
+no lugar (labiialex_pipeline/situacao_etapas.py), e as etapas que falharam na
+rodada do run_all.py saem no alto.
 
 Uso: python report.py --prepared OUT_DIR
 """

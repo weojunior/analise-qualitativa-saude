@@ -4,10 +4,10 @@ Preparar de novo na mesma pasta deixa nela os arquivos das etapas antigas. Este
 módulo diz, para cada etapa e variante com arquivo na pasta, se ela é da
 preparação atual. O critério é a data dos manifestos:
 
-* a etapa não pode ser anterior ao ``manifesto_prepare.json``;
-* a etapa que parte de outra (a AFC parte da CHD) não pode ser anterior a ela,
-  e só vale se a outra valer;
-* datas iguais valem, porque o manifesto guarda até os segundos.
+* A etapa não pode ser anterior ao ``manifesto_prepare.json``.
+* A etapa que parte de outra (a AFC parte da CHD) não pode ser anterior a ela,
+  e só vale se a outra valer.
+* Datas iguais valem, porque o manifesto guarda até os segundos.
 
 O módulo só lê a pasta e devolve dados. O texto para o leitor sai de
 ``descrever``, em texto puro, sem HTML.
