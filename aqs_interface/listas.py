@@ -218,12 +218,19 @@ def _ler_expressoes(linhas: list[str]) -> Lista:
             expressao, _, forma = texto.partition("\t")
             lida.itens.append({
                 "linha": numero, "expressao": expressao.strip(),
-                "forma": forma.strip() or _juntar(expressao)})
+                "forma": forma.strip() or juntar(expressao)})
     return lida
 
 
-def _juntar(expressao: str) -> str:
-    """Forma única que o pipeline dá à expressão sem forma própria."""
+def juntar(expressao: str) -> str:
+    """Monta a forma única que o pipeline dá à expressão sem forma própria.
+
+    Args:
+        expressao: expressão como foi escrita.
+
+    Returns:
+        As palavras unidas por ``_``.
+    """
     return "_".join(tokenize(expressao))
 
 
@@ -249,7 +256,7 @@ def _normalizar(lista: str, itens: Any) -> list[Item]:
                     f"O campo {campo!r} precisa ser texto.", linha=posicao)])
             limpo[campo] = normalize_text(valor).strip(" ").lower()
         if lista == EXPRESSOES:
-            limpo["forma"] = limpo["forma"] or _juntar(limpo["expressao"])
+            limpo["forma"] = limpo["forma"] or juntar(limpo["expressao"])
         limpos.append(limpo)
     return limpos
 
@@ -331,7 +338,7 @@ def _escrever(lista: str, comentarios: list[str], itens: list[Item]) -> str:
     for item in itens:
         if lista == STOPWORDS:
             linhas.append(item["palavra"])
-        elif item["forma"] == _juntar(item["expressao"]):
+        elif item["forma"] == juntar(item["expressao"]):
             linhas.append(item["expressao"])
         else:
             linhas.append(f"{item['expressao']}\t{item['forma']}")

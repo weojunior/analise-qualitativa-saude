@@ -207,6 +207,19 @@ def test_comparar_shows_only_what_differs(rodada: Rodada, estudo: Estudo) -> Non
     assert lado["formas"] == {"so_em_cada": [["medo"], []], "em_comum": 1}
 
 
+def test_comparar_same_expression_with_another_form_differs(
+    estudo: Estudo,
+) -> None:
+    """A mesma expressão que vira outra palavra não é a mesma lista."""
+    um, outra = (rodadas.criar(estudo, nome) for nome in ("Um", "Dois"))
+    for uma, forma in ((um, "sofrimento"), (outra, "")):
+        listas_da_rodada.gravar(uma, "expressoes", [
+            {"expressao": "dor forte", "forma": forma}])
+    lado = comparacao.comparar([um, outra])["listas"]["expressoes"]
+    assert not lado["iguais"]
+    assert lado["so_em_cada"] == [["dor forte → sofrimento"], ["dor forte"]]
+
+
 def test_comparar_needs_different_rounds(rodada: Rodada) -> None:
     """Uma rodada só, ou a mesma duas vezes, não se compara."""
     for escolhidas in ([rodada], [rodada, rodada]):

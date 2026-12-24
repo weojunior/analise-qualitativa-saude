@@ -109,6 +109,9 @@ def _escrever_item(lista: str, item: listas.Item) -> str:
     """Escreve um item de lista em uma linha."""
     if lista == listas.SINONIMOS:
         return f"{item['variante']} → {item['canonico']}"
+    if (lista == listas.EXPRESSOES
+            and item["forma"] != listas.juntar(item["expressao"])):
+        return f"{item['expressao']} → {item['forma']}"
     return item[listas.CAMPOS[lista][0]]
 
 
