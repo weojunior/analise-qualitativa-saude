@@ -512,6 +512,17 @@
     .concordancia .origem small { display: inline; margin-left: var(--e2); white-space: normal; }
   }
 
+  /* comparar */
+  .seletores { display: grid; grid-template-columns: repeat(2, minmax(0, 320px)); gap: var(--e4); margin-top: var(--e5); }
+  .comparacao .tabela-rolo { width: fit-content; max-width: 100%; }
+  .de-duas { width: auto; min-width: min(100%, 720px); }
+  .de-duas th[scope="row"] { position: static; background: none; font-size: inherit; font-weight: 400; color: inherit; }
+  .de-duas thead th { min-width: 88px; max-width: 240px; overflow-wrap: break-word; }
+  .dois-lados { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--e2) var(--e6); }
+  .dois-lados > h3 { grid-column: 1 / -1; }
+  .palavras-soltas { display: flex; flex-wrap: wrap; gap: var(--e1) var(--e4); margin-top: var(--e1); }
+  .palavras-soltas li { overflow-wrap: anywhere; }
+
   @media (max-width: 1240px) {
     .busca { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .busca > .campo:first-child { grid-column: 1 / -1; }
