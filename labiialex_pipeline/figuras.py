@@ -31,6 +31,7 @@ from matplotlib.colors import LinearSegmentedColormap, to_hex, to_rgb  # noqa: E
 from matplotlib.ticker import FuncFormatter, MaxNLocator  # noqa: E402
 from matplotlib.transforms import ScaledTranslation  # noqa: E402
 
+from labiialex_pipeline.interpretacao.base import arredondar  # noqa: E402
 from labiialex_pipeline.rotulos_plano import (  # noqa: E402
     Caixa, achar_lugar, tem_linha)
 
@@ -51,7 +52,8 @@ DPI = 600
 FONTES = ("Arial", "Helvetica", "Liberation Sans", "DejaVu Sans")
 CORPO = 8.0
 CORPO_MENOR = 7.0
-CORPO_MINIMO = 5.0
+#: Menor letra das figuras, no tamanho impresso.
+CORPO_MINIMO = 6.0
 #: Parte da largura da figura que uma linha da nota ocupa, no máximo.
 LARGURA_DA_NOTA = 0.93
 
@@ -69,6 +71,8 @@ CORES = (
 COR_PRINCIPAL = CORES[0]
 COR_ACIMA = CORES[0]
 COR_ABAIXO = CORES[1]
+#: A palavra buscada na rede, fora da paleta dos grupos.
+COR_DO_DESTAQUE = TINTA
 MAPA_DE_INTENSIDADE = LinearSegmentedColormap.from_list(
     "aqs", ["#f4f8fc", "#bcd6ef", "#6ea8dc", "#2a78c8", "#123f73"])
 #: Luminância abaixo da qual o número sobre a célula sai em branco.
@@ -79,6 +83,13 @@ ESPESSURA_DA_BARRA = 0.66
 MAX_ROTULO = 34
 FOLGA_DO_VALOR = 3
 MARGEM_DO_VALOR = 0.16
+#: Até quantas casas a mais o número ganha para não virar 1 sem ser.
+MAX_CASAS_A_MAIS = 3
+#: Escala de cor: altura da figura fora do mapa e a de cada marca, em polegadas, e
+#: até que altura do mapa ela ocupa o mapa inteiro.
+FORA_DO_MAPA = 0.9
+ALTURA_DA_MARCA = 0.18
+MAPA_BAIXO = 1.6
 
 #: Raio do nó da rede, em pontos tipográficos, do menos ao mais frequente.
 RAIOS_DO_NO = (2.5, 8.0)
@@ -90,6 +101,8 @@ RAIO_DO_LACO = 5.0
 LIGACAO_GROSSA = 2.0
 #: Tamanho da ponta da seta, em pontos.
 PONTA_DA_SETA = 7.0
+#: Nomes escritos na rede, no máximo. Com mais nós que isto, o nó também diminui.
+NOMES_NA_REDE = 80
 #: Contorno branco da letra, para a ligação não riscar o nome.
 CONTORNO_DA_LETRA = 2.0
 #: Grupos na figura, no máximo. Acima disso o nome não cabe na linha.
@@ -98,6 +111,8 @@ MAX_GRUPOS = 30
 ENTRE_PONTAS = CORPO + 1.5
 #: Aviso, na nota da rede, das palavras cujo nome não coube.
 NOTA_SEM_NOME = "{n} sem o nome escrito, por falta de espaço."
+#: Critério dos nomes, quando a rede tem palavras demais.
+NOTA_DOS_NOMES = "Nome só nas {n} palavras de maior tamanho."
 
 
 class Barra(NamedTuple):
@@ -211,8 +226,26 @@ def cores_dos_grupos(grupos: Sequence[int]) -> list[str]:
 
 
 def escrever_numero(valor: float, casas: int = 1) -> str:
-    """Número com vírgula decimal e sinal de menos tipográfico."""
-    texto = f"{valor:.{casas}f}"
+    """Número com vírgula decimal e sinal de menos tipográfico.
+
+    O arredondamento é o do texto da interpretação, com o meio para longe do
+    zero. O valor menor que 1 que viraria "1,00" ganha casas.
+
+    Args:
+        valor: número.
+        casas: casas decimais.
+
+    Returns:
+        O número em português.
+    """
+    if not math.isfinite(valor):
+        return str(valor)
+    texto = f"{arredondar(valor, casas):.{casas}f}"
+    if casas and abs(valor) < 1 == abs(float(texto)):
+        for precisao in range(casas + 1, casas + MAX_CASAS_A_MAIS + 1):
+            if abs(redondo := arredondar(valor, precisao)) != 1:
+                texto = f"{redondo:.{precisao}f}"
+                break
     if float(texto) == 0:
         texto = texto.lstrip("-")
     return texto.replace("-", "\u2212").replace(".", ",")
@@ -236,6 +269,11 @@ def encurtar(texto: str, maximo: int = MAX_ROTULO) -> str:
     corte = texto[: maximo - 1]
     inteiro = corte if texto[maximo - 1] == " " else corte.rsplit(" ", 1)[0]
     return (inteiro if len(inteiro) > maximo // 2 else corte).rstrip() + "\u2026"
+
+
+def quebrar_nome(nome: str, largura: int = MAX_ROTULO) -> str:
+    """Escreve o nome em até duas linhas e só corta o que não cabe nelas."""
+    return "\n".join(textwrap.wrap(nome, largura, max_lines=2, placeholder="\u2026"))
 
 
 def nova(
@@ -469,11 +507,15 @@ def encolher_nomes(nomes: Sequence[Text], espaco: float) -> None:
 
 def barra_de_cor(fig: Figure, imagem: Any, ax: Axes, nome: str) -> None:
     """Põe a escala de cor à direita, fina e sem moldura."""
-    escala = fig.colorbar(imagem, ax=ax, shrink=0.6, aspect=22, pad=0.02)
+    mapa = fig.get_figheight() - FORA_DO_MAPA
+    encolhe = 0.6 if mapa > MAPA_BAIXO else 1.0
+    escala = fig.colorbar(imagem, ax=ax, shrink=encolhe, aspect=22 * encolhe,
+                          pad=0.02)
     escala.outline.set_visible(False)
     escala.set_label(nome)
     escala.ax.tick_params(length=0)
-    escala.locator = MaxNLocator(5)
+    escala.locator = MaxNLocator(
+        min(5, max(1, int(mapa * encolhe / ALTURA_DA_MARCA) - 1)))
     escala.update_ticks()
     usar_virgula(escala.ax.yaxis)
 
@@ -482,6 +524,7 @@ def por_rotulos(
     ax: Axes, textos: Sequence[str], pontos: np.ndarray, raios: Sequence[float],
     corpos: Sequence[float], negrito: Sequence[bool] | None = None,
     tintas: Sequence[str] | None = None, reservadas: Sequence[Caixa] = (),
+    linhas: Sequence[tuple[np.ndarray, np.ndarray]] = (),
 ) -> list[bool]:
     """Escreve cada rótulo ao lado do seu ponto, sem cobrir ponto nem rótulo.
 
@@ -497,11 +540,14 @@ def por_rotulos(
         negrito: quais rótulos saem em negrito.
         tintas: cor de cada rótulo.
         reservadas: caixas em pixels que nenhum rótulo cobre.
+        linhas: ligações do desenho, nas coordenadas dos eixos. O rótulo muda de
+            lado para não ficar sobre elas, se houver lugar por perto.
 
     Returns:
         Quais rótulos couberam.
     """
     escala = ax.figure.dpi / 72
+    riscos = [tuple(map(tuple, ax.transData.transform(linha))) for linha in linhas]
     centros = [tuple(p) for p in ax.transData.transform(np.asarray(pontos))]
     ocupadas = [Caixa(x - r * escala, y - r * escala, x + r * escala, y + r * escala)
                 for (x, y), r in zip(centros, raios)] + list(reservadas)
@@ -520,7 +566,7 @@ def por_rotulos(
         folga = (raios[i] + 1.5) * escala
         lugar = achar_lugar(
             centros[i], (caixa.width + folga_do_texto, caixa.height + folga_do_texto),
-            ocupadas, area, folga, evitar=centros, raio=2 * escala)
+            ocupadas, area, folga, evitar=centros, raio=2 * escala, linhas=riscos)
         postos.append(lugar is not None)
         if lugar is None:
             artista.remove()
@@ -533,6 +579,7 @@ def por_rotulos(
             inicio = para_os_dados(_borda(centros[i], lugar, raios[i] * escala))
             ax.plot([inicio[0], fim[0]], [inicio[1], fim[1]], color=NEUTRO, lw=0.5,
                     zorder=1)
+            riscos.append((centros[i], lugar.mais_perto_de(centros[i])))
         ocupadas.append(lugar)
     return postos
 
@@ -598,7 +645,8 @@ def figura_de_rede(
 ) -> list[str]:
     """Grava uma rede de palavras com o nome ao lado de cada nó.
 
-    A área do nó segue o peso, e a espessura da ligação, o valor dela.
+    A área do nó segue o peso, e a espessura da ligação, o valor dela. Com mais de
+    ``NOMES_NA_REDE`` nós, só os de maior peso levam o nome.
 
     Args:
         caminho: arquivo PNG.
@@ -606,16 +654,26 @@ def figura_de_rede(
         ligacoes: pares de nomes com o valor.
         nota: texto do rodapé.
         dirigida: se a ligação leva seta, do primeiro ao segundo.
-        destaque: nome em negrito, como a palavra da busca.
+        destaque: a palavra da busca, em negrito, com cor própria e sem ficar
+            pequena quando é rara.
         altura: altura da figura, em polegadas.
 
     Returns:
-        Os nomes que não couberam na figura.
+        Os nomes que não saíram na figura.
     """
     ordem = sorted(nos, key=lambda no: (no.nome != destaque, -no.peso, no.nome))
     pontos = np.array([(no.x, no.y) for no in ordem], dtype=float).reshape(-1, 2)
     lugar = {no.nome: ponto for no, ponto in zip(ordem, pontos)}
-    raios = _entre([no.peso for no in ordem], RAIOS_DO_NO)
+    pesos = [no.peso for no in ordem]
+    menor, maior = RAIOS_DO_NO
+    maior *= min(1.0, (NOMES_NA_REDE / max(len(ordem), 1)) ** 0.5)
+    raios = _entre(pesos, (menor, maior))
+    corpos = _entre(pesos, CORPOS_DO_NO)
+    tintas = [no.tinta for no in ordem]
+    if ordem and ordem[0].nome == destaque:
+        raios[0] = max(raios[0], sum(RAIOS_DO_NO) / 2)
+        corpos[0] = CORPOS_DO_NO[1]
+        tintas[0] = COR_DO_DESTAQUE
     raio_de = {no.nome: raio for no, raio in zip(ordem, raios)}
     larguras = _entre([peso for _, _, peso in ligacoes], ESPESSURAS_DA_LIGACAO)
     with estilo():
@@ -624,9 +682,12 @@ def figura_de_rede(
         for (origem, destino, _), espessura in zip(ligacoes, larguras):
             _ligar(ax, lugar, raio_de, origem, destino, espessura, dirigida)
         ax.scatter(pontos[:, 0], pontos[:, 1], s=(2 * raios) ** 2,
-                   c=[no.tinta for no in ordem], edgecolors="white",
+                   c=tintas, edgecolors="white",
                    linewidths=0.8, zorder=3)
         ax.margins(MARGEM_DA_REDE)
+        cortada = nota and len(ordem) > NOMES_NA_REDE
+        if cortada:
+            nota = f"{nota} {NOTA_DOS_NOMES.format(n=NOMES_NA_REDE)}"
         rodape = anotar(fig, nota)
         parar_arranjo(fig)
         pontas = [_caixa_da_ponta(ax, lugar[longe], lugar[perto], raio_de[perto])
@@ -634,9 +695,10 @@ def figura_de_rede(
                   for longe, perto in ((o, d), (d, o))
                   if espessura >= LIGACAO_GROSSA or (dirigida and perto == d)]
         couberam = por_rotulos(
-            ax, [no.nome for no in ordem], pontos, raios,
-            _entre([no.peso for no in ordem], CORPOS_DO_NO),
-            negrito=[no.nome == destaque for no in ordem], reservadas=pontas)
+            ax, [no.nome for no in ordem[:NOMES_NA_REDE]], pontos, raios, corpos,
+            negrito=[no.nome == destaque for no in ordem], reservadas=pontas,
+            linhas=[(lugar[o], lugar[d]) for o, d, _ in ligacoes if o != d])
+        couberam += [False] * (len(ordem) - len(couberam))
         if rodape and not all(couberam):
             sem_nome = NOTA_SEM_NOME.format(n=couberam.count(False))
             rodape.set_text(f"{rodape.get_text()}\n{sem_nome}")

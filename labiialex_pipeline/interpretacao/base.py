@@ -250,7 +250,7 @@ def escrever_inteiro(numero: int) -> str:
     return f"{numero:,}".replace(",", ".")
 
 
-def _arredondar(numero: float, casas: int) -> float:
+def arredondar(numero: float, casas: int) -> float:
     """Arredonda o meio para longe do zero, como na conta à mão.
 
     O ``round`` do Python leva o meio ao algarismo par (1,25 vira 1,2). O número
@@ -274,7 +274,7 @@ def escrever_decimal(numero: float, casas: int = 2) -> str:
         O número em português.
     """
     for precisao in range(casas, casas + 4):
-        arredondado = _arredondar(numero, precisao)
+        arredondado = arredondar(numero, precisao)
         if arredondado not in (0, 1) or arredondado == numero:
             break
     inteiro, _, fracao = f"{abs(arredondado):.{precisao}f}".partition(".")
@@ -298,7 +298,7 @@ def escrever_distancias(*valores: float) -> list[str]:
     """
     padrao = None
     for casas in range(CASAS_DA_DISTANCIA, MAX_CASAS_DA_DISTANCIA + 1):
-        redondos = [_arredondar(valor, casas) for valor in valores]
+        redondos = [arredondar(valor, casas) for valor in valores]
         textos = [f"{r:.{casas}f}".replace(".", ",") for r in redondos]
         padrao = padrao or textos
         if len(set(textos)) == len(set(valores)) and not any(
@@ -328,7 +328,7 @@ def escrever_porcento(percentual: float) -> str:
         return "menos de 1%"
     if 99 < percentual < 100:
         return "mais de 99%"
-    casas = 1 if _arredondar(percentual, 1) < 10 else 0
+    casas = 1 if arredondar(percentual, 1) < 10 else 0
     return f"{escrever_decimal(percentual, casas)}%"
 
 

@@ -9,6 +9,7 @@ import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from matplotlib.colors import to_hex
 from matplotlib.font_manager import get_font
 from PIL import Image
 
@@ -64,13 +65,42 @@ def test_altura_nao_passa_da_pagina(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("valor", "casas", "texto"),
-    [(1.25, 2, "1,25"), (-3, 1, "\u22123,0"), (-0.001, 1, "0,0"), (7, 0, "7")],
+    [(1.25, 2, "1,25"), (-3, 1, "\u22123,0"), (-0.001, 1, "0,0"), (7, 0, "7"),
+     (0.625, 2, "0,63"), (-0.25, 1, "\u22120,3"), (0.995, 2, "0,995"),
+     (0.9999, 2, "0,9999"), (1.0, 2, "1,00"), (1.004, 2, "1,00"),
+     (0.7, 0, "1"), (float("nan"), 2, "nan")],
 )
 def test_escrever_numero_usa_virgula_e_menos(
     valor: float, casas: int, texto: str,
 ) -> None:
-    """RF-06 O número sai em português."""
+    """RF-06 O número sai em português, com o meio para cima, como no texto."""
     assert figuras.escrever_numero(valor, casas) == texto
+
+
+def test_quebrar_nome_usa_duas_linhas_antes_de_cortar() -> None:
+    """RF-06 O nome do grupo só perde letra quando não cabe em duas linhas."""
+    nome = "Assistentes sociais do ambulatório central"
+    assert figuras.quebrar_nome("mãe", 30) == "mãe"
+    assert figuras.quebrar_nome(nome, 30) == (
+        "Assistentes sociais do\nambulatório central")
+    cortado = figuras.quebrar_nome(f"{nome} do hospital de ensino da rede", 30)
+    assert cortado.count("\n") == 1 and cortado.endswith("\u2026")
+    assert max(map(len, cortado.split("\n"))) <= 30
+
+
+@pytest.mark.parametrize("linhas", [1, 2, 3, 30])
+def test_escala_de_cor_nao_sobrepoe_as_marcas(linhas: int) -> None:
+    """RF-06 No mapa de calor baixo, a escala tem menos marcas."""
+    with figuras.estilo():
+        fig, ax = figuras.nova(altura=linhas * 0.19 + 0.9)
+        imagem = figuras.desenhar_calor(
+            ax, np.zeros((linhas, 1)), ["a"] * linhas, ["x"], maximo=1.0)
+        figuras.barra_de_cor(fig, imagem, ax, "proporção")
+        fig.canvas.draw()
+        caixas = [t.get_window_extent() for t in fig.axes[1].get_yticklabels()]
+        plt.close(fig)
+    assert len(caixas) >= 2
+    assert not any(a.overlaps(b) for i, a in enumerate(caixas) for b in caixas[:i])
 
 
 def test_encurtar_corta_no_espaco() -> None:
@@ -165,9 +195,71 @@ def test_rede_escreve_todos_os_nomes_que_cabem(
     assert _medir(tmp_path / "a.png")[1] == 600
 
 
+def _abrir_rede(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nos: list[No],
+    ligacoes: list[tuple[str, str, float]], **opcoes: object,
+) -> tuple[list[str], dict[str, plt.Text], str, list[float], list[str]]:
+    """Desenha a rede e devolve o que se lê nela.
+
+    Returns:
+        Os nomes de fora, os textos, a nota, os raios e as cores dos nós.
+    """
+    abertas: list = []
+    monkeypatch.setattr(figuras, "salvar", lambda fig, _: abertas.append(fig))
+    fora = figuras.figura_de_rede(tmp_path / "a.png", nos, ligacoes, **opcoes)
+    ax = abertas[0].axes[0]
+    pontos = ax.collections[0]
+    lido = (fora, {t.get_text(): t for t in ax.texts},
+            " ".join(abertas[0].get_supxlabel().split()),
+            [s ** 0.5 / 2 for s in pontos.get_sizes()],
+            [to_hex(c) for c in pontos.get_facecolors()])
+    plt.close(abertas[0])
+    return lido
+
+
+def test_palavra_buscada_rara_aparece_com_tamanho_e_cor_proprios(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-20 A palavra da busca não some por ser a menos frequente."""
+    nos = [No("rara", 0, 0, 1), *(No(f"p{i}", i + 1, i % 3, 50 + i) for i in range(6))]
+    _, textos, _, raios, cores = _abrir_rede(
+        tmp_path, monkeypatch, nos, [("rara", f"p{i}", 1) for i in range(6)],
+        nota="Rede.", destaque="rara")
+    assert raios[0] >= sum(figuras.RAIOS_DO_NO) / 2
+    assert cores[0] == figuras.COR_DO_DESTAQUE
+    assert figuras.COR_DO_DESTAQUE not in cores[1:]
+    assert textos["rara"].get_fontsize() == figuras.CORPOS_DO_NO[1]
+
+
+def test_rede_grande_nomeia_as_mais_frequentes_e_conta_o_resto(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RF-06 Acima do que cabe, o nome é só das palavras de maior peso."""
+    sobra = 15
+    n = figuras.NOMES_NA_REDE + sobra
+    nos = [No(f"p{i:03d}", i % 12, i // 12, n - i) for i in range(n)]
+    fora, textos, nota, raios, _ = _abrir_rede(
+        tmp_path, monkeypatch, nos, [], nota="Rede.")
+    assert {f"p{i:03d}" for i in range(n - sobra, n)} <= set(fora)
+    assert "p000" in textos
+    assert f"Nome só nas {figuras.NOMES_NA_REDE} palavras de maior tamanho" in nota
+    assert nota.endswith(figuras.NOTA_SEM_NOME.format(n=len(fora)))
+    assert max(raios) < figuras.RAIOS_DO_NO[1]
+
+
+def test_nome_troca_de_lado_para_nao_cruzar_a_ligacao(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RF-06 Com a ligação saindo para a direita, o nome vai para a esquerda."""
+    nos = [No("meio", 0, 0, 1), No("longe", 5, 0, 1), No("acima", 0, 5, 1)]
+    _, textos, *_ = _abrir_rede(
+        tmp_path, monkeypatch, nos, [("meio", "longe", 1)], nota="Rede.")
+    assert textos["meio"].get_position()[0] < 0
+
+
 def test_rede_diz_o_nome_que_nao_coube(tmp_path: Path) -> None:
-    """RF-06 Cem nós no mesmo lugar não cabem, e a função devolve os nomes."""
-    nos = [No(f"palavra{i}", 0, 0, 1) for i in range(100)] + [No("z", 1, 1, 1)]
+    """RF-06 Setenta nós no mesmo lugar não cabem, e a função devolve os nomes."""
+    nos = [No(f"palavra{i}", 0, 0, 1) for i in range(70)] + [No("z", 1, 1, 1)]
     fora = figuras.figura_de_rede(tmp_path / "a.png", nos, [])
     assert fora and "z" not in fora
 
@@ -256,7 +348,7 @@ def test_cortar_grupos_fica_com_os_maiores_na_mesma_ordem() -> None:
 
 
 @pytest.mark.parametrize(("espaco", "corpo", "visiveis"), [
-    (20.0, figuras.CORPO, 6), (6.0, 5.4, 6), (2.0, figuras.CORPO_MINIMO, 2)])
+    (20.0, figuras.CORPO, 6), (7.5, 6.75, 6), (2.0, figuras.CORPO_MINIMO, 2)])
 def test_encolher_nomes_diminui_e_depois_pula(
     espaco: float, corpo: float, visiveis: int,
 ) -> None:
