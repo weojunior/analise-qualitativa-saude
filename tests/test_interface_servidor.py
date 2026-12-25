@@ -633,26 +633,35 @@ def test_run_interface_opens_once_and_stops(tmp_path: Path, sinal: int) -> None:
             programa.kill()
 
 
-#: Entrega o sinal a outra linha de execução. Assim ele não acorda a principal,
-#: como acontece quando chega um instante antes de ela entrar em espera.
-SINAL_FORA_DA_PRINCIPAL = """
-import signal, sys, threading, time
+#: Abre o programa e manda o sinal num instante ruim. Com "tranca", ele chega
+#: enquanto a espera do programa segura a própria tranca. Sem isso, ou se o
+#: programa não usa tranca, vai a outra linha de execução e não acorda a principal.
+SINAL_EM_HORA_RUIM = """
+import os, signal, sys, threading, time
 import run_interface
+esperar = threading.Condition.wait
+def esperar_com_sinal(self, timeout=None):
+    if sys._getframe(2).f_globals["__name__"] == "run_interface":
+        os.kill(os.getpid(), signal.SIGHUP)
+    return esperar(self, timeout)
 def mandar():
     time.sleep(2)
     signal.pthread_kill(threading.get_ident(), signal.SIGHUP)
+if sys.argv[2] == "tranca":
+    threading.Condition.wait = esperar_com_sinal
 threading.Thread(target=mandar, daemon=True).start()
 sys.exit(run_interface.main(["--porta", "0", "--sem-navegador", "--config",
                              sys.argv[1]]))
 """
 
 
-def test_signal_that_does_not_wake_the_wait_still_stops(tmp_path: Path) -> None:
-    """RF-01 O sinal de encerrar vale mesmo quando não interrompe a espera."""
+@pytest.mark.parametrize("instante", ["tranca", "outra linha"])
+def test_signal_at_a_bad_moment_still_stops(tmp_path: Path, instante: str) -> None:
+    """RF-01 O sinal de encerrar vale em qualquer instante da espera."""
     feito = subprocess.run(
-        [sys.executable, "-c", SINAL_FORA_DA_PRINCIPAL, str(tmp_path / "c.json")],
-        cwd=RAIZ, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-        timeout=20)
+        [sys.executable, "-c", SINAL_EM_HORA_RUIM, str(tmp_path / "c.json"),
+         instante], cwd=RAIZ, stdin=subprocess.DEVNULL, capture_output=True,
+        text=True, timeout=20)
     assert (feito.returncode, feito.stderr) == (0, "")
 
 
