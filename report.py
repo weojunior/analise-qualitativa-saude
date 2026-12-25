@@ -23,12 +23,14 @@ from __future__ import annotations
 import argparse
 import base64
 import html
+import io
 import re
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 
 import pandas as pd
+from PIL import Image, UnidentifiedImageError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto, situacao_etapas  # noqa: E402
@@ -149,6 +151,8 @@ summary{cursor:pointer;color:#666;font-size:13px}
 """ + CSS_DA_INTERPRETACAO.lstrip()
 
 #: Aviso no lugar de uma tabela sem linhas.
+#: Cores da cópia da figura embutida no relatório: o máximo da paleta do PNG.
+CORES_NO_RELATORIO = 256
 EMPTY_TABLE_MSG = "Tabela sem linhas."
 #: Aviso no lugar do KWIC de um termo que não aparece no corpus.
 EMPTY_KWIC_MSG = "Nenhuma ocorrência do termo no corpus."
@@ -430,10 +434,35 @@ def _table(path: Path, maxrows: int | None = None, query=None,
     return df.to_html(index=False, border=0) + note
 
 
+def _copia_leve(path: Path) -> bytes:
+    """Bytes da figura com até 256 cores, no mesmo tamanho, para embutir.
+
+    O relatório junta dezenas de figuras de 600 dpi, e a paleta reduzida corta
+    mais da metade do arquivo. O PNG da pasta não muda.
+
+    Args:
+        path: arquivo da figura.
+
+    Returns:
+        O PNG reduzido, ou os bytes do arquivo se ele não abre como imagem ou se
+        a redução não o deixa menor.
+    """
+    original = path.read_bytes()
+    try:
+        with Image.open(io.BytesIO(original)) as imagem:
+            saida = io.BytesIO()
+            imagem.convert("RGB").quantize(
+                CORES_NO_RELATORIO, dither=Image.Dither.NONE).save(
+                    saida, "PNG", optimize=True)
+    except (UnidentifiedImageError, OSError):
+        return original
+    return min(saida.getvalue(), original, key=len)
+
+
 def _img(path: Path, alt: str = "") -> str:
     if not path.exists():
         return ""
-    data = base64.b64encode(path.read_bytes()).decode("ascii")
+    data = base64.b64encode(_copia_leve(path)).decode("ascii")
     return f'<img src="data:image/png;base64,{data}" alt="{html.escape(alt)}">'
 
 
