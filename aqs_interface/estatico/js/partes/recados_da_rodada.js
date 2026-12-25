@@ -1,6 +1,7 @@
 import { h, novoId, trocar } from "../dom.js";
 import { assinar, carregarEstudo, estado, gravarRodada, guardar, ler } from "../estado.js";
 import { data } from "../formato.js";
+import { O_QUE_VALE } from "../frases.js";
 import { encerrarOrfa, relerOrfa } from "../tarefas.js";
 import { botao } from "./acao.js";
 import { lerDanoDaFicha } from "./danos.js";
@@ -62,7 +63,7 @@ function recadoDaOrfa(orfa) {
     trocar(acoes, pedir);
   }
   function confirmar() {
-    trocar(texto, h("p", null, `Encerrar ${orfa.titulo}? O que ela fez até agora não vale, e é preciso rodar de novo.`));
+    trocar(texto, h("p", null, `Encerrar ${orfa.titulo}? ${O_QUE_VALE}`));
     trocar(acoes, encerrar, manter);
     encerrar.focus();
   }
