@@ -700,6 +700,14 @@
      "tem_texto_do_corpus": false
     },
     {
+     "arquivo": "logs/chd.log",
+     "tipo": "outro",
+     "titulo": "Log das classes (CHD)",
+     "descricao": "Repete na tela os trechos típicos de cada classe, com a fala.",
+     "principal": false,
+     "tem_texto_do_corpus": true
+    },
+    {
      "arquivo": "logs/kwic_comida.log",
      "tipo": "outro",
      "titulo": "Log de um termo do KWIC",

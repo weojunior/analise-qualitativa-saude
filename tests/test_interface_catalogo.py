@@ -236,3 +236,10 @@ def test_topics_start_at_two(comando: str, opcao: str) -> None:
     with pytest.raises(DadosInvalidos):
         catalogo.validar_opcoes(ficha, {opcao: 1})
     assert catalogo.validar_opcoes(ficha, {opcao: 2}) == {opcao: 2}
+
+
+def test_log_with_segments_is_marked_as_text() -> None:
+    """O log da CHD repete trechos típicos, então vem com o aviso de fala."""
+    marcados = {s["arquivo"] for c in catalogo.listar_comandos() for s in c["saidas"]
+                if s["arquivo"].startswith("logs/") and s["tem_texto_do_corpus"]}
+    assert {"logs/chd.log", "logs/kwic_comida.log"} <= marcados
