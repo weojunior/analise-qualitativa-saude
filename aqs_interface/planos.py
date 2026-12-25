@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import run_all
-from labiialex_pipeline.kwic import kwic_file_name, kwic_variant
+from labiialex_pipeline.kwic import kwic_figure_name, kwic_file_name, kwic_variant
 from labiialex_pipeline.manifesto import nome_manifesto
 from labiialex_pipeline.situacao_etapas import data_da_preparacao
 
@@ -170,9 +170,9 @@ def listar_do_termo(consulta: str, modo: str) -> list[str]:
         modo: modo de casamento.
 
     Returns:
-        O CSV e o manifesto.
+        O CSV, a figura e o manifesto.
     """
-    return [kwic_file_name(consulta, modo),
+    return [kwic_file_name(consulta, modo), kwic_figure_name(consulta, modo),
             nome_manifesto(catalogo.KWIC, kwic_variant(consulta, modo))]
 
 

@@ -335,6 +335,7 @@ def test_main_regex_writes_the_csv_named_with_stem_and_hash(
     assert code == 0
     assert sorted(p.name for p in (out / "kwic").iterdir()) == [
         f"kwic_comida__regex_{digest}.csv",
+        f"kwic_comida__regex_{digest}.png",
         f"manifesto_kwic_comida__regex_{digest}.json",
     ]
 
@@ -771,3 +772,38 @@ def test_main_does_not_replace_the_csv_of_the_phrase_with_an_empty_one(
     assert code == 0
     assert b"comida chegou fria" in antes
     assert csv_da_frase.read_bytes() == antes
+
+
+# ------------------------------------------------------- figura das ocorrências
+
+
+@pytest.mark.parametrize(("args", "nome"), [
+    (("--query", "comida"), "kwic_comida_lemma"),
+    (("--query", "comida", "--mode", "exact"), "kwic_comida_exact"),
+])
+def test_main_draws_the_occurrences_next_to_the_csv(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, args: tuple[str, ...], nome: str,
+) -> None:
+    """RF-06 A figura tem o nome do CSV e sai igual em duas rodadas."""
+    out = _make_study(monkeypatch, tmp_path, "a comida chegou fria e a comida voltou")
+    assert _run_args(monkeypatch, out, *args) == 0
+    figura = out / "kwic" / f"{nome}.png"
+    primeira = figura.read_bytes()
+    assert figura.with_suffix(".csv").is_file()
+
+    assert _run_args(monkeypatch, out, *args) == 0
+
+    assert figura.read_bytes() == primeira
+
+
+def test_main_without_occurrence_removes_the_old_figure(
+    monkeypatch: pytest.MonkeyPatch, prepared: Path,
+) -> None:
+    """RF-06 Busca sem ocorrência não deixa a figura da rodada anterior."""
+    figura = prepared / "kwic" / "kwic_sonda_exact.png"
+    figura.parent.mkdir(exist_ok=True)
+    figura.write_bytes(b"antiga")
+
+    _run(monkeypatch, prepared, "sonda")
+
+    assert not figura.exists()

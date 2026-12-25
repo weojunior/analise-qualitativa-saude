@@ -105,7 +105,7 @@ _VARIANTE_DO_ARQUIVO: tuple[tuple[re.Pattern[str], str], ...] = tuple(
          r"\.(csv|png|txt|gexf)", r"\1"),
     )
 )
-_ARQUIVO_DO_KWIC = re.compile(r"kwic_(.+)\.csv")
+_ARQUIVO_DO_KWIC = re.compile(r"kwic_(.+)\.(?:csv|png)")
 
 #: Script de cada etapa, para a frase que diz o que rodar.
 SCRIPT_DA_ETAPA: dict[str, str] = {

@@ -133,6 +133,19 @@ def kwic_file_name(query: str, mode: str) -> str:
     return f"{KWIC_FILE_PREFIX}{kwic_variant(query, mode)}.csv"
 
 
+def kwic_figure_name(query: str, mode: str) -> str:
+    """Nome da figura das ocorrências, ao lado do CSV da consulta.
+
+    Args:
+        query: consulta como veio da linha de comando.
+        mode: modo de casamento.
+
+    Returns:
+        O nome do CSV com a extensão do PNG.
+    """
+    return f"{kwic_file_name(query, mode).removesuffix('.csv')}.png"
+
+
 def kwic_variant(query: str, mode: str) -> str:
     """Parte variável do nome do CSV e do manifesto: ``<consulta NFC>_<modo>``.
 
@@ -457,6 +470,23 @@ def concordance(
     if not lines and mode != MODO_REGEX and "_" in query:
         return concordance(ucis, pre, query.replace("_", " "), window, mode)
     return lines
+
+
+def contar_palavras(
+    ucis: list[Uci], processor: "Preprocessor | Lexique",
+) -> dict[str, int]:
+    """Conta as palavras de cada documento, na conta da posição do KWIC.
+
+    Args:
+        ucis: Documentos do corpus.
+        processor: Pré-processador da preparação, ou só o léxico.
+
+    Returns:
+        O total por documento, na ordem do corpus. A expressão do estudo conta
+        como uma palavra.
+    """
+    pre = processor if isinstance(processor, Preprocessor) else Preprocessor(processor)
+    return {uci.uci_id: len(text_tokens(uci.text, pre)) for uci in ucis}
 
 
 def _casador_regex(compiled: re.Pattern[str]) -> Callable[[str], bool]:
