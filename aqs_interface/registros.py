@@ -28,11 +28,15 @@ PASSO_NAO_RODOU = "nao_rodou"
 MSG_INTERROMPIDA = (
     "A interface foi fechada antes do fim desta tarefa. Rode de novo."
 )
+#: A única frase sobre o que vale de uma tarefa com vários passos que parou.
+MSG_O_QUE_VALE = "Vale o que já terminou. O resto precisa rodar de novo."
+MSG_COMPLETA_INTERROMPIDA = (
+    f"A interface foi fechada antes do fim desta tarefa. {MSG_O_QUE_VALE}"
+)
+MSG_ORFA_ENCERRADA = f"Tarefa de antes encerrada. {MSG_O_QUE_VALE}"
 
 #: Registros finais que o disco cheio não deixou gravar, pelo arquivo.
 _POR_GRAVAR: dict[Path, dict[str, Any]] = {}
-
-MSG_ORFA_ENCERRADA = "Tarefa de antes encerrada. O que estava pela metade não vale."
 
 
 def gravar(pasta: Path, registro: dict[str, Any]) -> None:
@@ -95,7 +99,7 @@ def listar(pasta: Path, vivas: Collection[str] = ()) -> list[dict[str, Any]]:
         if not _conferir_forma(dados) or dados["id"] != caminho.stem:
             continue
         if dados.get("situacao") in VIVAS and dados["id"] not in vivas:
-            dados = _fechar_interrompida(dados)
+            dados = _fechar_interrompida(pasta, dados)
         registros.append(dados)
     # a ordem vale mais que a data, porque o relógio pode andar para trás
     return sorted(registros, reverse=True,
@@ -131,10 +135,10 @@ def encerrar_orfa(pasta: Path, registro: dict[str, Any]) -> None:
         registro: resultado de ``achar_orfa``.
     """
     processos.encerrar_orfao(registro.get("processo"))
-    passos = [
-        {**p, "situacao": PASSO_CANCELADO} if p.get("situacao") == PASSO_RODANDO
-        else p for p in registro.get("passos", [])]
-    gravar(pasta, {**registro, "situacao": CANCELADA, "passos": passos,
+    # aqui dentro porque o módulo importa este
+    from .interrompidas import reconstruir_passos
+    gravar(pasta, {**registro, "situacao": CANCELADA,
+                   "passos": reconstruir_passos(pasta, registro),
                    "mensagem": MSG_ORFA_ENCERRADA, "fim": agora_iso(),
                    "processo": None})
 
@@ -149,7 +153,7 @@ def marcar_devolvida(pasta: Path, identificador: str) -> None:
     registro = ler_json(pasta / f"{identificador}.json")
     if _conferir_forma(registro) and registro["id"] == identificador:
         if registro["situacao"] in VIVAS:
-            registro = _fechar_interrompida(registro)
+            registro = _fechar_interrompida(pasta, registro)
         gravar(pasta, {**registro, "devolvida": True})
 
 
@@ -175,12 +179,12 @@ def _conferir_forma(dados: Any) -> bool:
             and all(isinstance(p, dict) and "situacao" in p for p in passos))
 
 
-def _fechar_interrompida(registro: dict[str, Any]) -> dict[str, Any]:
-    """Marca como falha o registro que ficou aberto."""
-    passos = [
-        {**p, "situacao": PASSO_FALHOU} if p.get("situacao") == PASSO_RODANDO else p
-        for p in registro.get("passos", [])
-    ]
-    fim = registro.get("fim") or registro.get("inicio") or registro.get("criada_em")
-    return {**registro, "situacao": FALHOU, "mensagem": MSG_INTERROMPIDA,
-            "passos": passos, "fim": fim}
+def _fechar_interrompida(pasta: Path, registro: dict[str, Any]) -> dict[str, Any]:
+    """Marca como falha o registro que ficou aberto, com o que terminou de fato."""
+    # aqui dentro porque o módulo importa este
+    from .interrompidas import achar_fim, reconstruir_passos
+    passos = reconstruir_passos(pasta, registro)
+    return {**registro, "situacao": FALHOU, "passos": passos,
+            "mensagem": (MSG_COMPLETA_INTERROMPIDA if len(passos) > 1
+                         else MSG_INTERROMPIDA),
+            "fim": registro.get("fim") or achar_fim(pasta, registro)}

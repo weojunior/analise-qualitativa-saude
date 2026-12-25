@@ -200,7 +200,7 @@ function lerCalibrar() {
 function lerAnalisar() {
   if (["rodando", "na_fila"].includes(situacaoNaLista("run_all"))) return { texto: "rodando" };
   const daCompleta = estado.catalogo.comandos.filter((c) => c.na_analise_completa && c.id !== "prepare" && c.id !== "kwic");
-  const feitas = daCompleta.filter((c) => ["pronta", "desatualizada"].includes(situacaoDe(c.id))).length;
+  const feitas = daCompleta.filter((c) => ["pronta", "desatualizada"].includes(situacaoDe(c.id)) && !naoTerminou(c.id)).length;
   return { texto: feitas ? `${feitas} de ${daCompleta.length}` : "" };
 }
 
@@ -212,8 +212,9 @@ function situacaoNaLista(id) {
 
 function lerSituacao(id) {
   const situacao = situacaoNaLista(id);
+  if (naoTerminou(id)) return { texto: "não terminou", tom: "falha" };
   const classes = id === "chd" && situacao === "pronta" && estado.rodada.numeros?.n_classes;
-  return { texto: classes ? String(classes) : naoTerminou(id) ? "não terminou" : escreverSituacao(situacao), tom: TOM[situacao] };
+  return { texto: classes ? String(classes) : escreverSituacao(situacao), tom: TOM[situacao] };
 }
 
 function lerPalavras() {
@@ -224,7 +225,7 @@ function lerPalavras() {
 }
 
 function lerMais() {
-  const situacoes = listarMais().map((c) => situacaoNaLista(c.id));
+  const situacoes = listarMais().filter((c) => !naoTerminou(c.id)).map((c) => situacaoNaLista(c.id));
   if (situacoes.includes("rodando")) return { texto: "rodando" };
   const feitas = situacoes.filter((s) => s === "pronta" || s === "desatualizada").length;
   return feitas ? { texto: plural(feitas, "feita", "feitas") } : {};

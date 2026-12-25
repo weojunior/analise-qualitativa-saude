@@ -30,8 +30,10 @@ export const lerResultado = (id, sinal) =>
  * foco que estava num pedaço trocado vai para o botão igual ou para `titulo`.
  * `corpo(resultado, {id, sinal, recarregar})` devolve os nós próprios da análise, ou uma
  * promessa. `recarregar()` relê a rodada e redesenha.
- * `proprio`: `{antesDeLer?, antesDeRefazer?(resultado, sinal), mostrarNumeros?, avisos?(resultado), acoes?(resultado), resumir?(resultado), recolhido?, soCorpo?, jaNaTela?(tabela)}`.
+ * `proprio`: `{antesDeLer?, antesDeRefazer?(resultado, sinal), mostrarNumeros?, pelaMetade?(resultado), avisos?(resultado), acoes?(resultado), resumir?(resultado), recolhido?, soCorpo?, refazerDireto?, jaNaTela?(tabela)}`.
  * `recolhido` deixa o "Como ler" fechado e as tabelas sem título, para a análise que é seção de outra tela.
+ * `pelaMetade` diz se faltam as tabelas de um resultado que o servidor dá como inteiro.
+ * `refazerDireto` é o rótulo do botão que refaz sem painel, na análise sem opção. Ele é o único da tela.
  * `soCorpo` tira "Como ler", tabelas e arquivos.
  * Devolve `{elemento, pronto}`. `pronto` termina quando a primeira leitura acaba.
  */
@@ -40,13 +42,14 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
   const andamento = h("p", { class: "ajuda andamento", role: "status" });
   const conteudo = h("div", { class: "resultado" });
   const elemento = h("div", { class: "molde" }, andamento, painel, conteudo);
+  const resumoInicial = cabeca.resumo?.textContent;
   let marca = marcar();
 
   function marcar() {
     const analise = estado.rodada?.analises.find((a) => a.analise === id);
     // sem resultado, a tela muda com a tarefa em curso e com as análises de que esta depende
     const bases = analise?.rodada_em ? [] : [id, ...acharComando(id).depende_de].map(situacaoDe);
-    return [analise?.situacao, analise?.rodada_em, analise?.ultima_falha?.em, estado.rodada?.tarefa_orfa?.id, ...bases].join("|");
+    return [analise?.situacao, analise?.incompleta, analise?.rodada_em, analise?.ultima_falha?.em, estado.rodada?.tarefa_orfa?.id, ...bases].join("|");
   }
   function dizerAndamento() {
     const texto = { rodando: "Rodando agora. O resultado aparece aqui quando terminar.", na_fila: "Na fila. Começa quando a tarefa atual terminar." }[situacaoDe(id)] ?? "";
@@ -69,6 +72,11 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     segurarFoco(conteudo);
     await proprio.antesDeLer?.();
     const resultado = await lerResultado(id, sinal);
+    if (cabeca.resumo) cabeca.resumo.textContent = resumoInicial;
+    if (!emCurso(id) && (resultado.incompleta || proprio.pelaMetade?.(resultado))) {
+      trocarAcoes(acoesDoResultado(resultado, { inteiro: false }));
+      return semTerminar(resultado);
+    }
     const temResultado = resultado.situacao !== "nao_rodada" && Boolean(resultado.rodada_em);
     trocarAcoes(temResultado && acoesDoResultado(resultado));
     if (!temResultado) return semResultado(resultado);
@@ -84,10 +92,11 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     if (marca === antes) await desenhar();
   }
 
-  function acoesDoResultado(resultado) {
+  function acoesDoResultado(resultado, { inteiro = true } = {}) {
     const varias = acharComando(id).varias;
-    const abrir = estado.rodada.editavel && botao(varias ? "Rodar com outras opções" : "Refazer", { "aria-expanded": "false", aoClicar: () => alternarPainel(resultado, abrir) });
-    return [proprio.acoes?.(resultado), abrir, botao("Mostrar no Finder", { aoClicar: () => mostrarNoFinder(primeiroArquivo(resultado)) })];
+    const direto = proprio.refazerDireto;
+    const abrir = estado.rodada.editavel && (direto ? botao(direto, { emCurso: "Enviando", aoClicar: () => repetir(id) }) : botao(varias ? "Rodar com outras opções" : "Refazer", { "aria-expanded": "false", aoClicar: () => alternarPainel(resultado, abrir) }));
+    return [inteiro && proprio.acoes?.(resultado), abrir, botao("Mostrar no Finder", { aoClicar: () => mostrarNoFinder(primeiroArquivo(resultado)) })];
   }
   function alternarPainel(resultado, abridor) {
     const { varias } = acharComando(id);
@@ -101,6 +110,20 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     });
     trocar(painel, impedimento(id, opcoesMudadas(id, resultado.parametros), sinal), proprio.antesDeRefazer?.(resultado, sinal), formulario.elemento);
     formulario.focar();
+  }
+  /** O que ficou na pasta é de uma análise que parou no meio: nada dela é mostrado como resultado. */
+  function semTerminar(resultado) {
+    const { ultima_falha: falha } = resultado;
+    const { editavel, tarefa_orfa: orfa } = estado.rodada;
+    // sem o registro das opções, só o Refazer do alto, que mostra quais vão
+    const comOpcoes = Object.keys(resultado.parametros ?? {}).length > 0;
+    const refazer = comOpcoes && editavel && !orfa && !proprio.refazerDireto
+      && botao("Refazer com as mesmas opções", { tipo: "pequeno", emCurso: "Enviando", aoClicar: () => repetir(id, resultado.parametros) });
+    const quando = falha ? `Parou ${data(falha.em)}. ` : "";
+    return h("div", { class: "recados" },
+      h("div", { class: "falha" },
+        recado("erro", `${quando}O que ficou na pasta está pela metade, e a tela não mostra. ${editavel ? "Refaça para ter o resultado." : "Rode numa rodada nova para ter o resultado."}`, { titulo: `${nomeCurto(id)} não terminou`, acoes: refazer ? [refazer] : [] }),
+        registroDaFalha(falha, sinal)));
   }
   function semResultado(resultado) {
     segurarFoco(painel);
@@ -120,7 +143,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     const avisos = proprio.avisos ? proprio.avisos(resultado) : resultado.avisos;
     return h("div", { class: "recados" },
       falhou(resultado) && recadoDeFalha(resultado.ultima_falha, sinal),
-      resultado.situacao === "desatualizada" && [recadoDeVelha(id, resultado), estado.rodada.editavel && proprio.antesDeRefazer?.(resultado, sinal)],
+      resultado.situacao === "desatualizada" && [recadoDeVelha(id, resultado, !proprio.refazerDireto), estado.rodada.editavel && proprio.antesDeRefazer?.(resultado, sinal)],
       avisos.length > 0 && recado("aviso", h("ul", { class: "marcadores" }, avisos.map((a) => h("li", null, avisoComDetalhe(a)))), { titulo: avisos.length === 1 ? "Aviso da análise" : "Avisos da análise" }));
   }
   function numerosDo(resultado) {
@@ -128,8 +151,8 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     const comValor = resultado.numeros.filter((n) => n.valor !== null && n.valor !== undefined);
     return comValor.length > 0 && numeros(comValor);
   }
-  function interpretacaoDo({ interpretacao }) {
-    return !proprio.soCorpo && blocoDaInterpretacao(interpretacao, { nivel: proprio.recolhido ? "h3" : "h2" });
+  function interpretacaoDo({ interpretacao, danificado }) {
+    return !proprio.soCorpo && !danificado && blocoDaInterpretacao(interpretacao, { nivel: proprio.recolhido ? "h3" : "h2" });
   }
   function rodapeDo(resultado) {
     if (proprio.soCorpo) return null;
@@ -199,10 +222,10 @@ function consequencia(id) {
   return partes.join(" ");
 }
 
-function recadoDeVelha(id, { motivo, parametros, danificado }) {
+function recadoDeVelha(id, { motivo, parametros, danificado }, comBotao) {
   const peloCorpus = !motivo || motivo.startsWith("A preparação");
   const texto = peloCorpus ? "Esta análise é de antes da última preparação, e os números não são do corpus atual." : semNomeDeArquivo(motivo);
-  const acoes = estado.rodada.editavel ? [botao("Refazer com as mesmas opções", { tipo: "pequeno", emCurso: "Enviando", aoClicar: () => repetir(id, parametros) })] : [];
+  const acoes = comBotao && estado.rodada.editavel ? [botao("Refazer com as mesmas opções", { tipo: "pequeno", emCurso: "Enviando", aoClicar: () => repetir(id, parametros) })] : [];
   return recado("aviso", texto, { titulo: danificado ? "Resultado danificado" : "Desatualizada", acoes });
 }
 
@@ -211,13 +234,17 @@ const falhou = ({ ultima_falha: falha }) => Boolean(falha) && falha.tarefa !== (
 
 function recadoDeFalha(falha, sinal) {
   return h("div", { class: "falha" },
-    recado("erro", falha.mensagem, { titulo: `A última tentativa ${falha.cancelada ? "foi cancelada" : "falhou"}, ${data(falha.em)}` }),
-    falha.tarefa && recolhido("Ver o registro", () => {
-      const alvo = h("div");
-      preencher(alvo, async () => {
-        const { linhas } = await lerTarefa(falha.tarefa, sinal);
-        return h("pre", { class: "registro", tabindex: "0", "aria-label": "Registro da tarefa" }, linhas.join("\n"));
-      }, { sinal });
-      return alvo;
-    }));
+    recado("erro", semNomeDeArquivo(falha.mensagem), { titulo: `A última tentativa ${falha.cancelada ? "foi cancelada" : "falhou"}, ${data(falha.em)}` }),
+    registroDaFalha(falha, sinal));
+}
+
+function registroDaFalha(falha, sinal) {
+  return falha?.tarefa && recolhido("Ver o registro", () => {
+    const alvo = h("div");
+    preencher(alvo, async () => {
+      const { linhas } = await lerTarefa(falha.tarefa, sinal);
+      return h("pre", { class: "registro", tabindex: "0", "aria-label": "Registro da tarefa" }, linhas.join("\n"));
+    }, { sinal });
+    return alvo;
+  });
 }

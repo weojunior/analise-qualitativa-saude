@@ -1,6 +1,8 @@
 import { pedir, rota } from "../api.js";
 
 export const LISTAS = ["stopwords", "sinonimos", "expressoes"];
+/** Como cada lista se chama dentro de uma frase. */
+export const NOME_NA_FRASE = { stopwords: "a lista de palavras tiradas", sinonimos: "a lista de sinônimos", expressoes: "a lista de expressões" };
 const CAMPOS = { stopwords: ["palavra"], sinonimos: ["variante", "canonico"], expressoes: ["expressao", "forma"] };
 const chaveDe = (lista, item) => CAMPOS[lista].map((c) => item[c] ?? "").join("\t");
 
@@ -54,6 +56,14 @@ export async function abrirListas(e, r, sinal) {
     ouvir: (ouvir) => ouvintes.add(ouvir),
     /** Espera as gravações em curso. A preparação lê o disco, não a tela. */
     assentar: () => Promise.all(Object.values(filas)),
+    /** As que o programa não conseguiu ler. Não estão vazias: não se sabe o que têm. */
+    ilegiveis: () => LISTAS.filter((lista) => vistas[lista].ilegivel),
+    /** Volta à lista que a última preparação usou. O servidor guarda o arquivo ruim. */
+    async recuperar(lista) {
+      guardadas[lista] = vistas[lista] = await pedir(rota`/api/estudos/${e}/rodadas/${r}/listas/${lista}/recuperar`, { metodo: "POST" });
+      avisar(lista);
+    },
+    mostrarNoFinder: (lista) => pedir(rota`/api/estudos/${e}/rodadas/${r}/listas/${lista}/revelar`, { metodo: "POST" }),
     async reler() {
       await Promise.all(LISTAS.map(async (lista) => {
         guardadas[lista] = vistas[lista] = await pedir(rota`/api/estudos/${e}/rodadas/${r}/listas/${lista}`, { sinal });

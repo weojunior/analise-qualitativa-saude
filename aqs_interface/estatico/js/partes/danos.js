@@ -26,6 +26,8 @@ export function perdaAoCriar() {
 /** O que a rodada nova leva da aberta, para "Copia ..." e "A nova leva ...". */
 export function oQueCopia() {
   const perdidas = estado.rodada?.listas_perdidas?.length ?? 0;
+  // a ficha danificada levou as opções, e a cópia sai com as listas
+  if (lerDanoDaFicha() === "danificada") return perdidas ? "as listas que sobraram" : "só as listas";
   if (!perdidas) return "as listas e as opções";
   return perdidas === TODAS ? "as opções" : "as opções e as outras listas";
 }

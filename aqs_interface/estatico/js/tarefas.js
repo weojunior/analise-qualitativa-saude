@@ -5,6 +5,7 @@ const INTERVALO = 700;
 const INTERVALO_ESCONDIDA = 3000;
 const MAXIMO_DE_LINHAS = 4000;
 const VIVAS = new Set(["na_fila", "rodando"]);
+const JA_NA_FILA = /já está na fila/;
 const aoFim = new Set();
 let relogio = 0;
 let seguida = null;
@@ -15,10 +16,26 @@ export const estaViva = (tarefa) => Boolean(tarefa) && VIVAS.has(tarefa.situacao
 /** Põe um comando na fila da rodada aberta e passa a acompanhar. */
 export async function rodar(comando, opcoes = {}) {
   const { estudo, rodada } = estado;
-  const tarefa = await pedir(rota`/api/estudos/${estudo.id}/rodadas/${rodada.id}/tarefas`, { corpo: { comando, opcoes } });
+  let tarefa;
+  try {
+    tarefa = await pedir(rota`/api/estudos/${estudo.id}/rodadas/${rodada.id}/tarefas`, { corpo: { comando, opcoes } });
+  } catch (erro) {
+    // o mesmo pedido saiu de outra aba: em vez de recusar, esta passa a mostrar o andamento
+    const outra = JA_NA_FILA.test(erro.message) && await perceber();
+    if (outra?.comando === comando && outra.rodada === rodada.id && outra.estudo === estudo.id) return outra;
+    throw erro;
+  }
   if (estaViva(estado.tarefa)) await carregarGeral();
   else acompanhar(tarefa);
   return tarefa;
+}
+
+/** Passa a acompanhar a tarefa que outra aba começou. Devolve a tarefa em curso, ou null. */
+export async function perceber() {
+  if (estaViva(estado.tarefa)) return estado.tarefa;
+  const geral = await carregarGeral().catch(() => null);
+  if (geral?.tarefa) acompanhar(geral.tarefa);
+  return geral?.tarefa ?? null;
 }
 
 /** Cancela uma tarefa. O fim dela chega pelo acompanhamento. */
@@ -29,21 +46,26 @@ export async function cancelar(tarefa) {
 
 /** Encerra a análise que sobrou de outra sessão e relê a rodada. */
 export async function encerrarOrfa(orfa) {
+  encerrando = true;
   try {
     await pedir(rota`/api/tarefas/${orfa.id}/cancelar`, { corpo: {} });
   } catch (erro) {
     // terminou sozinha antes do clique
     if (erro.status !== 404) throw erro;
+  } finally {
+    encerrando = false;
   }
   await relerOrfa();
 }
 
 let ultimaOrfa = null;
+// entre matar o processo e gravar o registro, a rodada pareceria interrompida
+let encerrando = false;
 /** Relê a rodada com uma análise de outra sessão. Quando ela acaba, avisa as telas como num fim comum. */
 export async function relerOrfa() {
   const { estudo, rodada } = estado;
   const { id } = rodada?.tarefa_orfa ?? {};
-  if (!id) return;
+  if (!id || encerrando) return;
   await carregarRodada(estudo.id, rodada.id, { denovo: true });
   if (estado.rodada?.id !== rodada.id || estado.rodada.tarefa_orfa || ultimaOrfa === id) return;
   ultimaOrfa = id;
@@ -68,7 +90,13 @@ export function quandoTerminar(aoTerminar, sinal) {
   sinal?.addEventListener("abort", () => aoFim.delete(aoTerminar), { once: true });
 }
 
-document.addEventListener("visibilitychange", () => { if (!document.hidden && seguida) perguntar(); });
+const aoVoltar = () => {
+  if (document.hidden) return;
+  if (seguida) perguntar(); else if (estado.geral) perceber();
+};
+document.addEventListener("visibilitychange", aoVoltar);
+// duas janelas lado a lado nunca ficam escondidas
+globalThis.addEventListener("focus", aoVoltar);
 
 let emCurso = null;
 function perguntar() {

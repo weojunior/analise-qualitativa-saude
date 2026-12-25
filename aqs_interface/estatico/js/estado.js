@@ -118,7 +118,7 @@ export function situacaoDe(analise) {
 
 /** Se a análise parou no meio (computador desligado, processo encerrado), em vez de falhar. */
 export function naoTerminou(analise) {
-  return situacaoDe(analise) === "falhou" && Boolean(estado.rodada?.analises.find((a) => a.analise === analise)?.incompleta);
+  return !["na_fila", "rodando"].includes(situacaoDe(analise)) && Boolean(estado.rodada?.analises.find((a) => a.analise === analise)?.incompleta);
 }
 
 /** Tarefa em curso, só se for da rodada aberta. */

@@ -360,7 +360,7 @@
   .classe .selo { justify-self: start; font-weight: 650; }
   .classe .tamanho { font-size: var(--t-mini); color: var(--tinta-2); }
   .classe .nome {
-    min-height: 32px; margin-left: -8px; padding: 3px 7px; border-color: transparent; background: transparent;
+    min-height: 32px; margin-left: -8px; padding: 3px 7px; border-color: transparent transparent var(--linha-forte); border-radius: 0; background: transparent;
     font-size: var(--t-medio); font-weight: 600;
   }
   .classe .nome:hover { border-color: var(--linha-forte); }
@@ -486,6 +486,7 @@
   .passos li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--e4); padding: 6px 0; border-bottom: 1px solid var(--linha); }
   .estado-do-passo { color: var(--tinta-2); font-variant-numeric: tabular-nums; }
   .passos .rodando > span { font-weight: 600; color: var(--tinta); }
+  .passos li a { display: inline-block; padding: 3px 0; }
   .passos .pendente > span, .passos .nao_rodou > span { color: var(--tinta-3); }
   .passos .falhou > .estado-do-passo { color: var(--erro); font-weight: 600; }
   .detalhe-do-passo { grid-column: 1 / -1; display: grid; gap: var(--e1); }
@@ -741,6 +742,7 @@
     .molde, .molde section { display: block; }
     h2, h3 { break-after: avoid; }
     .nome:placeholder-shown { visibility: hidden; }
+    .classe .nome { border-color: transparent; }
     .lateral, .avisos, .gaveta, .lugar-do-painel, .pe-do-resultado, .topo-tela .acoes, .molde .botao, .escolha, .como-ler, .molde details:not([open]), section:has(> .lista-de-arquivos):not(:has(details[open])) { display: none; }
     .faixa, mark, .marca, .termo, .termo::before, .calor > span { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .classe, .trechos > li, .figura, section:has(> .figura), section:has(> .figuras) { break-inside: avoid; }

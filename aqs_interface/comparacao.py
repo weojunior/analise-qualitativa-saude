@@ -24,6 +24,7 @@ MSG_EM_CURSO = (
 MSG_NAO_COMPARA = (
     "A lista usada em {rodadas} não está mais no lugar, e não dá para comparar."
 )
+MSG_ILEGIVEL = "A lista de {rodadas} não pode ser lida, e não dá para comparar."
 
 
 def comparar(
@@ -74,11 +75,14 @@ def _conferir_completas(rodadas: list[Rodada], vivas: Collection[str]) -> None:
 
 def _comparar_listas(rodadas: list[Rodada], lista: str) -> dict[str, Any]:
     """Compara uma lista, ou diz de que rodada ela se perdeu."""
-    perdidas = [descrever(r)["nome"] for r in rodadas if conferir_perdida(r, lista)]
-    if perdidas:
-        return {"comparavel": False, "iguais": False, "em_comum": 0,
-                "motivo": MSG_NAO_COMPARA.format(rodadas=", ".join(perdidas)),
-                "so_em_cada": [[] for _ in rodadas]}
+    perdidas = [r for r in rodadas if conferir_perdida(r, lista)]
+    ilegiveis = [r for r in rodadas if ler_lista(r, lista).ilegivel]
+    for frase, ruins in ((MSG_NAO_COMPARA, perdidas), (MSG_ILEGIVEL, ilegiveis)):
+        if ruins:
+            nomes = ", ".join(descrever(r)["nome"] for r in ruins)
+            return {"comparavel": False, "iguais": False, "em_comum": 0,
+                    "motivo": frase.format(rodadas=nomes),
+                    "so_em_cada": [[] for _ in rodadas]}
     conjuntos = [[_escrever_item(lista, i) for i in ler_lista(r, lista).itens]
                  for r in rodadas]
     return {"comparavel": True, "motivo": None,

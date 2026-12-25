@@ -2,6 +2,7 @@ import { h, trocar } from "../dom.js";
 import { estado } from "../estado.js";
 import { data, enumerar, plural } from "../formato.js";
 import { botao } from "../partes/acao.js";
+import { NOME_NA_FRASE } from "./calibrar_dados.js";
 
 const A_VISTA = 12;
 const GRUPOS = [
@@ -32,12 +33,13 @@ export function bandeja({ listas, mudancasDeOpcoes, desfazerOpcao, razaoDaTrava,
       }))));
     if (!ilegivel) grupos.push(montarGrupo("opcoes", "Mudar nas opções", mudancasDeOpcoes().map((m) => ({ texto: m.texto, desfazer: () => desfazerOpcao(m.nome) }))));
     const cheios = grupos.filter(Boolean);
+    const semLer = listas.ilegiveis().map((lista) => `n${NOME_NA_FRASE[lista]}`);
     const corpusMudou = estado.rodada.corpus_mudou && h("p", null, "O corpus mudou depois da última preparação.");
     const fechada = !estado.rodada.editavel || estado.rodada.congelada;
     titulo.textContent = fechada ? "Preparação desta rodada" : "Mudanças para a próxima preparação";
     mudancas.hidden = fechada && !cheios.length && !corpusMudou;
     const comFoco = [...mudancas.querySelectorAll("button")].indexOf(document.activeElement);
-    trocar(mudancas, corpusMudou, cheios.length ? cheios : !corpusMudou && h("p", { class: "ajuda" }, ilegivel ? "Não dá para dizer o que mudou desde a última preparação. A próxima usa as listas e as opções como estão agora." : "Nenhuma mudança. Tire ou una formas na tabela."));
+    trocar(mudancas, corpusMudou, semLer.length > 0 && h("p", { class: "ajuda" }, `Não dá para dizer o que mudou ${enumerar(semLer)}.`), cheios.length ? cheios : !corpusMudou && !semLer.length && h("p", { class: "ajuda" }, ilegivel ? "Não dá para dizer o que mudou desde a última preparação. A próxima usa as listas e as opções como estão agora." : "Nenhuma mudança. Tire ou una formas na tabela."));
     // a linha desfeita sai: o foco vai para a que ficou no lugar dela
     if (comFoco >= 0) ([...mudancas.querySelectorAll("button")].slice(0, comFoco + 1).at(-1) ?? titulo).focus();
     acoes.hidden = fechada || (!cheios.length && !corpusMudou && !ilegivel);

@@ -28,6 +28,18 @@ def traduzir(texto: str) -> str:
     return texto
 
 
+def conferir_rotina(texto: str) -> bool:
+    """Diz se o aviso é de rotina do pipeline e não serve a quem usa a tela.
+
+    Args:
+        texto: frase do pipeline, com ou sem o marcador de aviso.
+
+    Returns:
+        True se ele fica só no registro da tarefa e no manifesto.
+    """
+    return any(padrao.search(texto) for padrao in DE_ROTINA)
+
+
 def traduzir_registro(registro: dict[str, Any]) -> dict[str, Any]:
     """Reescreve as frases de um registro de tarefa para a tela.
 
@@ -36,13 +48,14 @@ def traduzir_registro(registro: dict[str, Any]) -> dict[str, Any]:
 
     Returns:
         Uma cópia com ``mensagem``, ``avisos`` e a mensagem dos passos
-        reescritos.
+        reescritos, sem os avisos de rotina.
     """
     copia = {**registro}
     if isinstance(copia.get("mensagem"), str):
         copia["mensagem"] = traduzir(copia["mensagem"])
     if isinstance(copia.get("avisos"), list):
-        copia["avisos"] = [traduzir(str(a)) for a in copia["avisos"]]
+        copia["avisos"] = [traduzir(str(a)) for a in copia["avisos"]
+                           if not conferir_rotina(str(a))]
     if isinstance(copia.get("passos"), list):
         copia["passos"] = [
             {**p, "mensagem": traduzir(p["mensagem"])}
@@ -92,6 +105,18 @@ def _descrever_fora(achado: re.Match[str]) -> str:
             "entraram em nenhuma classe.")
 
 
+#: Avisos que a tela não mostra, pela origem no código.
+DE_ROTINA: tuple[re.Pattern[str], ...] = tuple(re.compile(padrao) for padrao in (
+    # labiialex_pipeline/saida_etapa.py: refazer sempre apaga o de antes
+    r"\d+ arquivos? de uma rodada anterior (?:foi apagado|foram apagados) de "
+    r"\S+/ antes desta rodada\.",
+    # run_prepare.py: a situação de cada análise já diz que ela é de antes
+    r"a pasta de saída tem análises de outra preparação, ou que não dá para "
+    r"conferir: ",
+))
+
+MSG_PREPARO_DANIFICADO = "Um arquivo da preparação está danificado. Prepare de novo."
+
 #: Cada frase do pipeline e a frase da tela. A referência é a origem no código.
 FRASES: tuple[tuple[re.Pattern[str], Frase], ...] = tuple(
     (re.compile(padrao), frase) for padrao, frase in (
@@ -121,6 +146,11 @@ FRASES: tuple[tuple[re.Pattern[str], Frase], ...] = tuple(
         # run_afc_spec.py
         (r"(?P<n>\d+) de (?P<total>\d+) UCEs sem valor em (?P<variavel>.+) ficam "
          r"fora das especificidades e da AFC dessa variável\.", _descrever_sem_valor),
+        # labiialex_pipeline/pasta_preparada.py
+        (r"a pasta preparada não tem .+; rode antes o run_prepare\.py com .+",
+         lambda _: MSG_PREPARO_DANIFICADO),
+        (r".+ não é um objeto JSON legível; rode de novo o run_prepare\.py com .+",
+         lambda _: MSG_PREPARO_DANIFICADO),
         # run_simi.py e labiialex_pipeline/similitude.py
         (r"ForceAtlas2 não convergiu em (\d+) iterações; .*",
          lambda _: "O desenho da rede pode sair um pouco diferente em outro "

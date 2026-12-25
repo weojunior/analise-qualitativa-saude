@@ -5,6 +5,7 @@ import { esperar, modulo, naPagina, responderCom } from "./dom.mjs";
 const { mostrar } = await import(modulo("telas/buscar.js"));
 const { verOcorrencias } = await import(modulo("partes/ocorrencias.js"));
 const { mudar } = await import(modulo("estado.js"));
+const { pedir } = await import(modulo("api.js"));
 const { h } = await import(modulo("dom.js"));
 
 const MUDOU = { status: 409, dados: { erro: "A pasta do estudo mudou de lugar. Prepare de novo.", motivo: "estudo_mudou" } };
@@ -12,7 +13,7 @@ const SUMIU = { status: 404, dados: { erro: "A pasta do corpus não existe mais 
 
 async function buscar(resposta) {
   globalThis.history = { replaceState() {} };
-  mudar({ estudo: { id: "e1" }, rodada: { id: "r01", analises: [{ analise: "prepare", situacao: "desatualizada" }] } });
+  mudar({ estudo: { id: "e1" }, rodada: { id: "r01", editavel: true, analises: [{ analise: "prepare", situacao: "desatualizada" }] } });
   responderCom(() => resposta);
   const alvo = h("div");
   naPagina(alvo);
@@ -38,6 +39,23 @@ test("documento mudado leva a Calibrar com a frase do servidor", async () => {
   const { texto, acoes } = await buscar({ status: 409, dados: { erro: "Um documento mudou depois da preparação. Prepare de novo." } });
   assert.match(texto, /Um documento mudou/);
   assert.equal(acoes[0][0], "Preparar em Calibrar");
+});
+
+test("preparação danificada leva a Calibrar, sem nome de arquivo", async () => {
+  const { texto, acoes } = await buscar({ status: 409, dados: { erro: "O arquivo prepared.json está danificado. Prepare de novo." } });
+  assert.match(texto, /Um arquivo da preparação está danificado\. Prepare de novo\./);
+  assert.doesNotMatch(texto, /prepared|run_/);
+  assert.deepEqual(acoes.map(([rotulo]) => rotulo), ["Preparar em Calibrar"]);
+});
+
+test("com a preparação em curso a busca pede para esperar", async () => {
+  const { acoes } = await buscar({ status: 409, dados: { erro: "O corpus está sendo preparado. Busque quando terminar." } });
+  assert.deepEqual(acoes.map(([rotulo]) => rotulo), ["Tentar de novo"]);
+});
+
+test("o motivo que desliga um botão vem sem nome de arquivo", async () => {
+  responderCom(() => ({ dados: { impedimento: "O arquivo prepared.json está danificado. Prepare de novo." } }));
+  assert.equal((await pedir("/api/x")).impedimento, "Um arquivo da preparação está danificado. Prepare de novo.");
 });
 
 test("outro erro continua com Tentar de novo", async () => {

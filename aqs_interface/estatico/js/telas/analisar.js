@@ -2,6 +2,7 @@ import { pedir, rota } from "../api.js";
 import { adiar, h, trocar } from "../dom.js";
 import { acharComando, assinar, estado, tarefaDaRodada } from "../estado.js";
 import { data, duracao, enumerar, plural, segundosEntre } from "../formato.js";
+import { O_QUE_VALE, semNomeDeArquivo } from "../frases.js";
 import { botao, botaoDeIr, desligar } from "../partes/acao.js";
 import { andamento } from "../partes/andamento.js";
 import { razaoDaOrfa } from "../partes/danos.js";
@@ -17,6 +18,7 @@ export const titulo = "Analisar";
 const COMPLETA = "run_all";
 const PREPARO = "prepare";
 const ESPERA = 300;
+const LISTA_ILEGIVEL = /^Não dá para ler a lista/;
 
 /** Tela da análise completa: opções, andamento e o resumo da última execução. */
 export async function mostrar({ alvo, e, r, sinal }) {
@@ -61,7 +63,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
     try {
       const { impedimento } = await pedir(rota`/api/estudos/${e}/rodadas/${r}/comando`, { corpo: lerPedido(), sinal });
       desligar(iniciar, impedimento);
-      trocar(razao, impedimento, impedimento && estado.rodada.motivo_congelada && [" ", h("a", { href: endereco("calibrar") }, "Criar em Calibrar")]);
+      trocar(razao, impedimento, caminhoDoImpedimento(impedimento));
     } catch { /* opção inválida aparece no campo, e o resto aparece ao rodar */ }
   }, ESPERA);
 
@@ -118,21 +120,31 @@ export async function mostrar({ alvo, e, r, sinal }) {
   }, sinal);
 }
 
+/** Link para a tela que resolve o que impede a análise. */
+function caminhoDoImpedimento(frase) {
+  const rotulo = !frase ? "" : LISTA_ILEGIVEL.test(frase) ? "Abrir Calibrar" : estado.rodada.motivo_congelada ? "Criar em Calibrar" : "";
+  return rotulo && [" ", h("a", { href: endereco("calibrar") }, rotulo)];
+}
+
 /** Resumo da última execução: quando, em quanto tempo, com que opções e o que falhou. */
 function contarUltima(tarefa) {
   const falhas = tarefa.passos.filter((p) => p.situacao === "falhou");
-  const tempo = tarefa.inicio && tarefa.fim ? `, em ${duracao(segundosEntre(tarefa.inicio, tarefa.fim))}` : "";
+  const segundos = tarefa.inicio && tarefa.fim ? segundosEntre(tarefa.inicio, tarefa.fim) : 0;
+  const tempo = segundos ? `, em ${duracao(segundos)}` : "";
+  // a interface fechou no meio: nenhum passo falhou por isso, um só ficou pela metade
+  const interrompida = tarefa.situacao === "falhou" && tarefa.passos.some((p) => p.situacao === "cancelado");
   // sem a preparação inteira, os resultados de antes não valem
   const noPreparo = tarefa.passos.some((p) => p.analise === PREPARO && p.situacao === "cancelado");
   const frase = {
     concluida: `Terminou ${data(tarefa.fim)}${tempo}.`,
-    cancelada: `Foi cancelada ${data(tarefa.fim)}${noPreparo ? ", na preparação do corpus." : `. O que já estava pronto continua valendo${/relatório anterior/.test(tarefa.mensagem) ? ", menos o relatório anterior, que foi apagado" : ""}.`}`,
-  }[tarefa.situacao] ?? `${tarefa.passos.some((p) => p.situacao === "nao_rodou") ? "Parou com erro" : "Terminou"} ${data(tarefa.fim)}${tempo}.`;
+    cancelada: `Foi cancelada ${data(tarefa.fim)}${noPreparo ? ", na preparação do corpus." : `. ${O_QUE_VALE}${/relatório anterior/.test(tarefa.mensagem) ? " O relatório anterior foi apagado." : ""}`}`,
+  }[tarefa.situacao] ?? (interrompida ? `Parou ${data(tarefa.fim)}${segundos ? `, depois de ${duracao(segundos)}` : ""}.` : `${tarefa.passos.some((p) => p.situacao === "nao_rodou") ? "Parou com erro" : "Terminou"} ${data(tarefa.fim)}${tempo}.`);
+  const quais = falhas.length ? ` ${plural(falhas.length, "passo falhou", "passos falharam")}: ${enumerar(falhas.map((p) => p.titulo))}.` : "";
   const usadas = descrever(tarefa.opcoes);
   const passos = andamento(tarefa).elemento;
   return h("div", { class: "ultima-execucao" },
-    falhas.length ? recado("erro", `${frase} ${plural(falhas.length, "passo falhou", "passos falharam")}: ${enumerar(falhas.map((p) => p.titulo))}.`)
-      : tarefa.situacao === "falhou" ? recado("erro", `${frase} ${tarefa.mensagem ?? ""}`) : h("p", null, frase),
+    quais && !interrompida ? recado("erro", `${frase}${quais}`)
+      : tarefa.situacao === "falhou" ? recado("erro", `${frase} ${semNomeDeArquivo(tarefa.mensagem ?? "")}${quais}`) : h("p", null, frase),
     h("p", { class: "ajuda" }, usadas.length ? `Opções: ${usadas.join(", ")}.` : "Opções: todas no padrão."),
     tarefa.situacao === "concluida" && h("div", { class: "acoes" }, botaoDeIr("Ver as classes", endereco("analise", { id: "chd" })), botaoDeIr("Ver o relatório", endereco("relatorio"))),
     falhas.length || tarefa.situacao !== "concluida" ? passos : h("details", { class: "recolhido" }, h("summary", null, plural(tarefa.passos.length, "passo concluído", "passos concluídos")), passos));

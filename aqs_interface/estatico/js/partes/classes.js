@@ -32,6 +32,8 @@ export const PROPRIO_DAS_CLASSES = {
   resumir: ({ classes, n_total: total, danificado }) => (danificado ? "Não deu para ler o resultado desta análise."
     : `O método separou os ${numero(total)} trechos (UCE) em ${plural(classes.length, "classe", "classes")} de vocabulário parecido. Clique numa forma para ver onde ela aparece.`),
   mostrarNumeros: numerosDeConfianca,
+  // a análise que terminou sem classe traz os trechos, todos fora de classe
+  pelaMetade: ({ classes, n_total: total, danificado }) => !danificado && !classes.length && !total,
   antesDeRefazer: perdaDaConcordancia,
   // o aviso das formas frágeis já é um número da tela e um asterisco em cada forma
   avisos: ({ avisos }) => avisos.filter((a) => !AVISO_DE_FORMA_FRAGIL.test(a)),

@@ -13,3 +13,9 @@ export function razaoDoPreparo() {
   if (situacao !== "desatualizada") return "";
   return semNomeDeArquivo(estado.rodada.analises.find((a) => a.analise === PREPARO)?.motivo ?? "O corpus precisa ser preparado de novo.");
 }
+
+/** O pedido de preparar de novo, trocado pelo que dá para fazer numa rodada que já tem análise. */
+export function pedirRodadaNova(frase) {
+  const fechada = !estado.rodada.editavel || estado.rodada.congelada;
+  return fechada ? frase.replace(/Prepare (?:o corpus )?de novo\b/, "Crie uma rodada nova") : frase;
+}

@@ -17,8 +17,10 @@ export function nomesNoRelatorio(sinal, { noRelatorio = false } = {}) {
     if (emCurso("report")) return ["O relatório está sendo gerado, com os nomes das classes gravados até agora."];
     if (situacaoDe("report") === "nao_rodada") return ["Os nomes das classes entram no relatório quando ele é gerado.", botaoDeIr("Ir para o relatório", endereco("relatorio"), "pequeno")];
     if (!estado.rodada.relatorio_sem_os_nomes) return ["O relatório já tem os nomes atuais das classes."];
+    // a tela do relatório já tem o botão, no alto
+    if (noRelatorio) return ["Este relatório é de antes da última mudança nos nomes das classes. Gere de novo para ela entrar."];
     return [
-      noRelatorio ? "Este relatório é de antes da última mudança nos nomes das classes. Gere de novo para ela entrar." : "O nome que você dá ou muda só entra no relatório quando ele é gerado de novo.",
+      "O nome que você dá ou muda só entra no relatório quando ele é gerado de novo.",
       botao("Gerar o relatório de novo", { tipo: "pequeno", emCurso: "Enviando", aoClicar: () => repetir("report") }),
     ];
   };

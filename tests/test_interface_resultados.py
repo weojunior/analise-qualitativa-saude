@@ -24,6 +24,7 @@ from aqs_interface.estudos import Estudo
 from aqs_interface.rodadas import Rodada
 from labiialex_pipeline import reinert
 from labiialex_pipeline.interpretacao import Interpretacao
+from labiialex_pipeline.saida_etapa import aviso_de_apagados
 from run_chd import fragile_counts
 from test_interface_apoio import (
     DATA_DA_CHD,
@@ -113,7 +114,8 @@ def test_montar_joins_the_warnings_of_the_task(rodada: Rodada) -> None:
              "passos": []}
     registros.gravar(rodada.registros, {
         **comum, "id": "t1", "ordem": 1, "situacao": "concluida",
-        "avisos": [">>> AVISO: Poucas UCEs.", ">>> AVISO: O corpus mudou."]})
+        "avisos": [">>> AVISO: Poucas UCEs.", ">>> AVISO: O corpus mudou.",
+                   f">>> AVISO: {aviso_de_apagados(Path('chd'), ['a.csv'])}"]})
     registros.gravar(rodada.registros, {
         **comum, "id": "t2", "ordem": 2, "situacao": "cancelada",
         "avisos": ["AVISO: de outra tentativa."]})
