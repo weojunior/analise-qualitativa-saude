@@ -20,6 +20,10 @@ o ambiente com `python3.12 -m venv .venv` e instale pelo
 `requirements.lock.txt` (README, seção "Instalação"). O `docs/RUNBOOK.md` reúne
 em uma página como rodar, publicar e o que fazer quando algo falha.
 
+Quem prefere não usar o Terminal pode seguir os mesmos passos na interface local
+(README, seção "Interface local"). Cada passo abaixo diz, na linha "Na
+interface", onde ele fica.
+
 ## Visão geral do fluxo
 
 1. Montar o corpus numa pasta.
@@ -45,6 +49,9 @@ Crie esses arquivos no VS Code ou no `nano`.
 Resolva as linhas FALHA antes de seguir. Um AVISO não impede a análise, mas
 indica uma etapa que roda sem a referência R ou com um recurso a menos. Os
 detalhes estão no README, na seção "Conferir o ambiente antes de analisar".
+
+Na interface: tela Ambiente. Escolha a pasta do dicionário e a dos Rscripts e
+use "Conferir de novo".
 
 O `run_all.py` repete essa conferência antes de cada estudo e acrescenta a
 paridade com o R deste computador. Para conferir a paridade sem começar um
@@ -89,13 +96,21 @@ A opção não resolve tudo:
 - Os erros de leitura de arquivo e de id repetido citam o nome real no
   terminal. No `run_all.py`, esse terminal vai para `logs/`, então apague a
   `logs/` de uma rodada que falhou antes de compartilhar a saída.
+- Os `logs/kwic_*.log` de rodada feita por versão anterior trazem os trechos
+  das ocorrências, com o identificador do documento. Apague esses logs antes de
+  compartilhar uma pasta de saída antiga. Na versão atual, o log do KWIC traz só
+  as contagens.
+
+Na interface: a troca dos nomes no texto continua manual e vem antes de copiar
+os arquivos para o estudo.
 
 ## Passo 1. Montar o corpus
 
 Crie uma pasta (por exemplo `meu_corpus/`) e coloque os documentos. Formatos
 aceitos: `.txt`, `.md`, `.pdf`, `.docx`, `.odt` (um arquivo por documento) e
-`.csv`/`.xlsx` (uma linha por documento). Opcional: um `metadata.csv` com a
-coluna `file` e demais colunas como variáveis (por exemplo grupo, sexo, idade).
+`.csv`/`.xlsx` (uma linha por documento). O `.xls` antigo não é lido: salve como
+`.xlsx`. Opcional: um `metadata.csv` com a coluna `file` e demais colunas como
+variáveis (por exemplo grupo, sexo, idade).
 
 ```
 file,grupo
@@ -105,6 +120,10 @@ grupo1.docx,G1
 Sem `metadata.csv`, cada arquivo recebe a variável `source` igual ao nome do
 arquivo, útil para comparar documentos. O repositório traz o corpus sintético
 `corpus_synth` para teste.
+
+Na interface: "Criar um estudo" na abertura e depois a tela Corpus. "Abrir a
+pasta no Finder" mostra onde pôr os arquivos, e "Salvar variáveis" grava o
+`metadata.csv`.
 
 Cuidados com os arquivos:
 
@@ -116,14 +135,47 @@ Cuidados com os arquivos:
   trocados.
 - Arquivos ocultos, a pasta `__MACOSX` do .zip e a trava `~$` do Word ficam
   fora da leitura sem que você precise apagá-los.
-- Escreva o rótulo de quem fala no começo da linha, com uma palavra ou com
-  número: "Moderador:", "Participante 3:", "Mãe 2:". Um rótulo de duas palavras
-  sem número ("Dona Maria:") só é reconhecido se estiver na lista de falantes a
-  descartar. Fora dela, a linha fica no turno anterior e sai junto com ele
-  quando esse turno é do moderador. Numere esses rótulos ("Dona Maria 1:").
+- Deixe na pasta do corpus só os documentos e o `metadata.csv`. As listas, a
+  chave e a pasta de saída ficam fora dela. Subpastas não são lidas.
+- Escreva o rótulo de quem fala no começo da linha, com dois-pontos, com a fala
+  na mesma linha ou na de baixo. O melhor rótulo tem uma palavra ou uma palavra
+  e um número: "Moderador:", "Participante 3:", "Mãe 2:". Horário antes do nome
+  e nome entre parênteses não são reconhecidos.
 - Transcrição em tabela do Word: o filtro de turnos só vê o falante quando a
   célula do nome termina em dois-pontos (ver "Limitações conhecidas" no
   README).
+
+### Rótulos de quem fala
+
+A preparação tira a fala de moderador, mediador, palestrante, entrevistador,
+facilitador, pesquisador, coordenador e apresentador, inclusive no feminino. O
+programa só tira a fala quando o rótulo é claro. Na dúvida, a fala fica e a
+preparação avisa quantas linhas conferir.
+
+| Como está no texto | O que acontece |
+|---|---|
+| `Moderador: Como foi?`, `MODERADORA 2: Como foi?`, `Pesquisadora Ana: Como foi?` | a fala sai |
+| `Moderador:` sozinho na linha, com a fala embaixo | a fala sai |
+| `moderador: Como foi?`, em minúscula com a fala ao lado | a fala sai |
+| `moderador:`, em minúscula e sozinho na linha | fica no texto, com aviso |
+| `Coordenadora do setor: Como foi?`, com maiúscula no começo | a fala sai, com aviso para conferir |
+| `coordenadora do setor falou: não pode`, com minúscula no começo | é frase: fica no texto, com aviso |
+| `PESQUISADORA ANA:`, várias palavras em maiúsculas, sozinho na linha | não é reconhecido: a fala fica no texto, com aviso |
+| `Mãe: fala`, `PAI: fala`, `P1: fala`, `participante 6: fala` | a fala fica, e o rótulo sai do texto |
+| `Maria da Silva: fala`, fora do caso da linha seguinte | a fala fica, e o nome também fica no texto e conta como palavra |
+| Logo depois de `Moderador: Como foi?`: `Dona Maria: fala`, `Mãe do João: fala` | a fala fica, e o rótulo sai do texto |
+| Logo depois de `Moderador: Como foi?`: `Mãe do paciente: fala`, `- fala`, `(Mãe) fala` | sai junto com a fala do moderador, com aviso |
+| Depois de `Moderador:` sozinho na linha: `- fala`, `P1. fala`, `Mãe do paciente: fala` | termina a fala do moderador, e a linha fica inteira |
+| Depois de `Moderador:` sozinho na linha: `(risos)` | continua a fala do moderador, que sai |
+| `Ela vomitou 3 vezes depois: manhã` | é frase: fica inteira |
+
+Para não depender dessas regras, use em toda a transcrição uma palavra e um
+número: `Mãe 1:`, `Pai 2:`, `P3:`. O número também resolve o rótulo só de nomes
+(`Dona Maria 1: fala`), que passa a sair do texto em qualquer posição. Em `Mãe
+do paciente 1: fala`, a fala fica, mas o rótulo fica junto e conta como
+palavras. Rótulo com mais de 39 caracteres não é reconhecido. A fala de
+participante sem nenhum rótulo, depois da fala do moderador, sai junto com ela.
+O filtro não se aplica a planilha.
 
 ## Passo 2. Preparar e curar as stopwords
 
@@ -133,6 +185,17 @@ Rode a preparação:
 $PY run_prepare.py --corpus meu_corpus --out output/ESTUDO \
     --stopwords config_med/stopwords.txt
 ```
+
+Na interface: tela Calibrar, botão "Preparar o corpus". As abas trazem as formas
+e as listas de palavras tiradas, de sinônimos e de expressões. Depois de mudar
+uma lista, use "Preparar de novo".
+
+Leia primeiro os `>>> AVISO`, a linha "turnos retirados" e o arquivo
+`turnos_retirados.csv`, que mostra a fala que saiu. Se houver fala de
+participante nele, corrija o rótulo na transcrição e prepare de novo. Zero
+turnos num grupo focal com moderador é sinal de rótulo em outro formato. Uma
+parte das palavras maior do que o moderador costuma falar é sinal de fala de
+participante que saiu junto. O arquivo tem texto do corpus: não o compartilhe.
 
 Leia o bloco "Diagnóstico da preparação". Use as referências: UCEs em quantidade
 suficiente (idealmente acima de algumas centenas), proporção de formas ativas e
@@ -242,6 +305,9 @@ ou suplementar pelo lema (Parte 1)".
 
 ## Passo 3. Rodar a análise
 
+Na interface: tela Analisar, botão "Rodar a análise completa". As análises fora
+do comando único ficam em "Mais análises".
+
 ### Opção A: um comando (recomendado depois de calibrar)
 
 ```
@@ -250,13 +316,15 @@ $PY run_all.py --corpus meu_corpus --out output/ESTUDO \
     --n-classes 4 --k 4 --top 80 --kwic sonda,querer,suplemento
 ```
 
-Começa pela checagem do ambiente (diagnóstico e paridade com o R) e para,
-sem rodar nenhuma etapa, se ela encontrar FALHA fora do grupo R ou números do
-R diferentes dos gravados. Depois roda preparação, CHD, AFC e especificidades,
+Começa pela checagem do ambiente (diagnóstico e paridade com o R) e para, sem
+rodar nenhuma etapa, se ela encontrar FALHA fora do grupo R ou números do R
+diferentes dos gravados. Depois roda preparação, CHD, AFC e especificidades,
 similitude, LDA, emoções, complementares (nuvem, n-gramas, heatmap, YAKE), KWIC
-dos termos indicados e gera `output/ESTUDO/report.html`, um relatório único
-com as figuras. O resultado da checagem fica em
-`output/ESTUDO/checagem_ambiente.json` e é citado no topo do relatório.
+dos termos indicados e gera `output/ESTUDO/report.html`, um relatório único com
+as figuras. O resultado da checagem fica em
+`output/ESTUDO/checagem_ambiente.json` e é citado no topo do relatório. O log do
+KWIC traz só as contagens. Para ver os trechos, abra o
+`kwic/kwic_<termo>_lemma.csv` ou rode o `run_kwic.py` à parte.
 
 O comando único usa a mesma lista de stopwords em todas as etapas. Para rodar a
 CHD com uma lista mais leve, ver "Stopwords e a CHD" no passo 2.
@@ -509,6 +577,14 @@ parâmetros e ressalvas no README, seção "Caderno passo a passo".
 
 ## Passo 4. Escolher o número de classes da CHD
 
+Na interface: tela Analisar, bloco "Testar números de classes". "Testar" roda os
+valores e "Usar este número" leva o escolhido para a análise.
+
+Refez a preparação? Rode de novo a CHD e depois a AFC. A AFC para com `ERRO:` se
+a CHD for da preparação anterior. Refaça também a LDA. O heatmap, o keyness por
+classe, o resumo, a nuvem por classe e o mapa entre tópicos param enquanto a CHD
+ou a LDA for da preparação anterior.
+
 Rode a CHD para alguns valores e compare tamanhos das classes, concordância
 Python versus R e estabilidade:
 
@@ -540,6 +616,10 @@ aparecem nos avisos do console e em `chd/comparison.json`.
 
 ## Passo 5. Interpretar
 
+Na interface: grupo Resultados do menu (Classes, Mapa das classes, Rede de
+palavras, Tópicos, Distância entre grupos, Emoções, Palavras e expressões). O
+KWIC fica em "Buscar no texto", e o `report.html`, em Relatório.
+
 - CHD: `chd/characteristic_terms.csv` (palavras por classe: sinal `+` para a
   forma sobre-representada, sinal `-` para a sub-representada ou ausente da
   classe) e `chd/typical_segments.csv` (trechos reais para nomear cada classe).
@@ -548,7 +628,9 @@ aparecem nos avisos do console e em `chd/comparison.json`.
   as palavras e os segmentos típicos e dê à classe o nome que eles sustentam.
   `chd/perfil_oficial.csv` traz o perfil e o antiperfil como o IRaMuTeQ 0.8a7
   os mostra (corte 2, com percentual e p-valor), para conferir com o oficial.
-- AFC: `afc_spec/afc_plane.png` (oposições entre classes e palavras).
+- AFC: `afc_spec/afc_plane.png` (oposições entre classes e palavras). O plano
+  mostra até 30 formas, e o título diz quantas são. A lista completa está no
+  `afc_spec/afc_coords_forms.csv`.
 - Especificidades: `afc_spec/specificities_<variavel>.csv` (o que distingue cada
   grupo ou modalidade).
 - AFC por variável: `afc_spec/afc_var_<variavel>_plane.png` (oposições entre as
@@ -599,13 +681,16 @@ aparecem nos avisos do console e em `chd/comparison.json`.
 - KWIC: `kwic/kwic_<palavra>_<modo>.csv` (contextos de uso), com a palavra em
   NFC e o modo `lemma` ou `exact`. Uma variável do corpus com o nome de uma
   coluna do KWIC sai como `var_<nome>`. KWIC, árvore de palavras e sentimento
-  usam as expressões do estudo como a matriz: "plano de saúde" acha a
-  expressão, e "plano" não conta as ocorrências de dentro dela. No
-  `--mode regex`, o `--query` é uma expressão regular que casa com a forma
-  inteira (`saúd.*` acha `saúde`, mas não `saudade`), sem diferença de
-  maiúsculas, e o CSV é `kwic/kwic_<stem>_regex_<hash>.csv`. O terminal
-  mostra só as formas casadas e as contagens, e o contexto fica no CSV, que
-  traz texto do corpus e não vai para o Git.
+  usam as expressões do estudo como a matriz: "plano de saúde" acha a expressão,
+  e "plano" não conta as ocorrências de dentro dela. A consulta de várias
+  palavras acha a frase no texto mesmo sem ser expressão do estudo. Sem
+  ocorrência, um `>>> AVISO` diz para conferir o acento quando for o caso. Com
+  `--sem-trechos`, o terminal mostra só as contagens. No `--mode regex`, o
+  `--query` é uma expressão regular que casa com a forma inteira (`saúd.*` acha
+  `saúde`, mas não `saudade`), sem diferença de maiúsculas, e o CSV é
+  `kwic/kwic_<stem>_regex_<hash>.csv`. O terminal mostra só as formas casadas e
+  as contagens, e o contexto fica no CSV, que traz texto do corpus e não vai
+  para o Git.
 - Sentimento: `sentiment/`. A negação para na vírgula e nos dois-pontos. No
   `--lexicon`, a polaridade do usuário substitui a da semente (`neu` tira o
   termo do léxico), e com o termo repetido vale a última linha. Além do
@@ -689,9 +774,9 @@ As sementes são comparadas como escritas com as formas da matriz, que já são
 lemas. Escreva o lema ("comer", não "comeu"). O exemplo acima reproduz a lista
 antiga como estava, com formas flexionadas como "lava", que não casam com o
 lema. O console lista numa linha `>>> AVISO` as sementes que não aparecem no
-corpus e as que aparecem abaixo do `--min-freq`. Se a CHD falhar num passo,
-o motivo fica na coluna `chd_erro` da tabela, o console avisa, e o passo não
-conta para a saturação estrutural.
+corpus e as que aparecem abaixo do `--min-freq`. Se a CHD falhar num passo ou
+não dividir o corpus, o motivo fica na coluna `chd_erro` da tabela, o console
+avisa, e o passo não conta para a saturação estrutural.
 
 ### Estabilidade das comunidades da similitude
 
@@ -707,16 +792,18 @@ quase todos os reinícios chegam à mesma partição. Estabilidade baixa indica 
 a árvore admite outra partição de modularidade próxima, e os limites entre as
 comunidades ficam incertos. Ela não quer dizer que a partição escolhida esteja
 errada, pois o pipeline fica sempre com a de maior modularidade. No
-`corpus_synth`, com o comando do README, 9 dos 20 reinícios chegam a 6
-comunidades (modularidade 0,6903, estabilidade 0,45). Outros 6 dão 6
-comunidades com modularidade 0,6866, em que nutricionista passa da comunidade
-2 (apetite, fome, nutrição) para a 0 (comida, prato, sabor). Em 4 reinícios
-essas duas comunidades se juntam e sobram 5 (modularidade 0,6815), e 1 dá
-outra partição de 5 comunidades (modularidade 0,6852).
+`corpus_synth`, com o comando do `run_all.py` do README, 9 dos 20 reinícios
+chegam a 7 comunidades (modularidade 0,6923, estabilidade 0,45). Outros 6 dão 6
+comunidades com modularidade 0,6892, em que pensar, perceber, sentar e vida se
+juntam a casa, hospital, momento, período e possível. Em 2 reinícios essa fusão
+vem com outra, a de apetite, comida, fome, nutrição e refeição com alimentar,
+alimentação, comer, nutricionista, prato e sabor, e sobram 5 comunidades
+(modularidade 0,6810). Os 3 restantes dão outras partições, de 5 ou 6
+comunidades (modularidade 0,6842, 0,6846 e 0,6916).
 
 O pipeline não fixa um corte para estabilidade baixa. Com estabilidade baixa,
 leia as comunidades com cautela e não trate o número de comunidades como
-achado, pois a partição vizinha pode ter uma a menos. Dê mais peso à
+achado, pois a partição vizinha pode ter uma ou duas a menos. Dê mais peso à
 triangulação com a LDA e o KWIC (ver "Boas práticas e limitações"). Um tema que
 aparece também nos tópicos da LDA e nas concordâncias do KWIC sustenta a
 interpretação, e uma comunidade sem esse apoio fica como achado exploratório.
@@ -728,20 +815,20 @@ de comunidades, NMI e ARI contra a partição escolhida. NMI e ARI perto de 1
 dizem que o reinício quase não muda a partição, mesmo quando não chega a ela.
 O `simi/simi_sensibilidade_formas.csv` mostra quais formas mudam de
 comunidade e com que frequência, e o `report.html` lista as menos estáveis.
-No `corpus_synth`, nutricionista fica na mesma comunidade em metade dos
-reinícios (fração 0,5), e outras dez formas mudam em 1 a 4 reinícios. O NMI
-médio é 0,9705 e o ARI médio é 0,9459.
+No `corpus_synth`, pensar, perceber, sentar e vida ficam com fração 0,55, e
+outras onze formas mudam em 1 a 3 reinícios. O NMI médio é 0,9644 e o ARI médio
+é 0,9122.
 
-A fração tem duas leituras. Fração baixa numa forma sozinha, com as vizinhas
-de comunidade estáveis, indica forma de fronteira entre dois temas: não a use
+A fração tem duas leituras. Fração baixa numa forma sozinha, com as vizinhas de
+comunidade estáveis, indica forma de fronteira entre dois temas: não a use
 sozinha para nomear uma comunidade. Fração igual em todas as formas de uma
-comunidade indica fusão: em alguns reinícios essa comunidade inteira se junta
-a outra, e a fusão conta como mudança das formas da comunidade que fica sem
-par, mesmo que elas continuem juntas. No `corpus_synth`, apetite, fome,
-nutrição e refeição ficam com 0,8 por isso: nos 4 reinícios de 5 comunidades
-elas se juntam à comunidade de comida, prato e sabor. Leia esse caso como
-dois temas que o Louvain ora separa, ora junta, e não como formas instáveis.
-Com o `--comunidades edge_betweenness` o json só registra que o algoritmo é
+comunidade indica fusão: em alguns reinícios essa comunidade inteira se junta a
+outra, e a fusão conta como mudança das formas da comunidade que fica sem par,
+mesmo que elas continuem juntas. No `corpus_synth`, pensar, perceber, sentar e
+vida ficam com 0,55 por isso: nos 9 reinícios em que mudam, elas se juntam à
+comunidade de casa, hospital, momento, período e possível. Leia esse caso como
+dois temas que o Louvain ora separa, ora junta, e não como formas instáveis. Com
+o `--comunidades edge_betweenness` o json só registra que o algoritmo é
 determinístico.
 
 ### Registrar a rodada no método do artigo
@@ -761,18 +848,19 @@ dali:
   o tamanho da UCE e a frequência mínima, e os hashes das stopwords e dos
   sinônimos (`configuracao`).
 
-Confira o campo `avisos` de cada manifesto antes de escrever. Uma linha ali
-diz uma de quatro coisas: o `lexique` em uso difere do da preparação, o
-arquivo do `lexique` sumiu, a pasta preparada não tem um
-`manifesto_prepare.json` legível (preparada por versão anterior) ou o
-manifesto da preparação não registra o hash do `lexique`. Nos quatro casos,
-refaça a preparação antes de citar o dicionário. Só as etapas que recarregam o
-dicionário (LDA, n-gramas, árvore de palavras, YAKE, KWIC e sentimento) geram
-aviso. As demais copiam o dicionário da preparação (`dicionario.fonte` igual a
-`preparação`). A linha logo abaixo da checagem no
-`report.html` também aponta o manifesto e o hash do dicionário. Para
-`commit_sujo` verdadeiro, o código tinha alteração fora do Git, e o `commit`
-sozinho não reproduz a rodada.
+Confira o campo `avisos` de cada manifesto antes de escrever. Sobre o
+dicionário, uma linha ali diz uma de quatro coisas: o `lexique` em uso difere do
+da preparação, o arquivo do `lexique` sumiu, a pasta preparada não tem um
+`manifesto_prepare.json` legível (preparada por versão anterior) ou o manifesto
+da preparação não registra o hash do `lexique`. Nos quatro casos, refaça a
+preparação antes de citar o dicionário. Só as etapas que recarregam o dicionário
+(LDA, n-gramas, árvore de palavras, YAKE, KWIC e sentimento) geram esse aviso.
+As demais copiam o dicionário da preparação (`dicionario.fonte` igual a
+`preparação`). A linha logo abaixo da checagem no `report.html` também aponta o
+manifesto e o hash do dicionário. Para `commit_sujo` verdadeiro, o código tinha
+alteração fora do Git, e o `commit` sozinho não reproduz a rodada. O campo
+`avisos` traz também os avisos que a etapa escreveu no console, como a
+conferência com o R que ficou de fora.
 
 ## Adaptar para outros textos qualitativos
 
