@@ -101,7 +101,9 @@ def ler_nomes_da_afc(pasta: str | Path) -> dict[str, str]:
             if isinstance(nome, str)}
 
 
-def nomear_nas_emocoes(variaveis: Iterable[str]) -> dict[str, str]:
+def nomear_nas_emocoes(
+    variaveis: Iterable[str], cortar: bool = True,
+) -> dict[str, str]:
     """Dá a cada variável o nome que ela leva nos arquivos das emoções.
 
     É o nome da variável em NFC, com ``/``, ``:`` e barra invertida trocados
@@ -113,13 +115,15 @@ def nomear_nas_emocoes(variaveis: Iterable[str]) -> dict[str, str]:
 
     Args:
         variaveis: variáveis do corpus, na ordem do ``uce_meta.csv``.
+        cortar: False dá o nome inteiro, como o das versões sem o corte.
 
     Returns:
         O nome de cada variável nos arquivos, sem repetição.
     """
     proprios = {v: unicodedata.normalize("NFC", v) for v in variaveis}
-    limpos = {v: cortar_nome(_FORA_DO_NOME.sub("_", nome))
-              for v, nome in proprios.items()}
+    limpos = {v: _FORA_DO_NOME.sub("_", nome) for v, nome in proprios.items()}
+    if cortar:
+        limpos = {v: cortar_nome(nome) for v, nome in limpos.items()}
     nomes: dict[str, str] = {}
     usados: set[str] = set()
     for variavel in sorted(proprios, key=lambda v: limpos[v] != proprios[v]):
@@ -176,13 +180,15 @@ def e_de_variavel_ausente(caminho: str | Path, pasta: str | Path) -> bool:
         return False
     if da_afc:
         formas, nomes = ARQUIVOS_DA_AFC, ler_nomes_da_afc(pasta)
+        levados = [nomes.get(coluna, coluna) for coluna in colunas]
     else:
-        formas = ARQUIVOS_DAS_EMOCOES
-        nomes = nomear_nas_emocoes(ler_variaveis(pasta) or [])
+        formas, variaveis = ARQUIVOS_DAS_EMOCOES, ler_variaveis(pasta) or []
+        levados = [*nomear_nas_emocoes(variaveis).values(),
+                   *nomear_nas_emocoes(variaveis, cortar=False).values()]
     # o próprio nome também vale: é o das pastas de versão anterior
-    levados = {*colunas, *(nomes.get(c, c) for c in colunas)}
     return not _esta_entre(caminho, {
-        f"{comeco}{nome}{fim}" for nome in levados for comeco, fim in formas})
+        f"{comeco}{nome}{fim}" for nome in {*colunas, *levados}
+        for comeco, fim in formas})
 
 
 def _tem_forma(nome: str, formas: tuple[tuple[str, str], ...]) -> bool:

@@ -1520,6 +1520,7 @@ def _gravar_analise(saida: Path) -> None:
     (saida / "chd" / "manifesto_chd.json").write_text(json.dumps({
         "data": preparacao["data"],
         manifesto.CHAVE_PREPARACAO: preparacao[manifesto.CHAVE_IMPRESSAO],
+        manifesto.CHAVE_PREPARACAO_DESDE: preparacao["data"],
     }), encoding="utf-8")
 
 
@@ -1528,7 +1529,7 @@ def _tirar_impressao(saida: Path) -> None:
     for caminho in saida.rglob("manifesto_*.json"):
         conteudo = _json(caminho)
         for chave in (manifesto.CHAVE_IMPRESSAO, manifesto.CHAVE_IMPRESSAO_DESDE,
-                      manifesto.CHAVE_PREPARACAO):
+                      manifesto.CHAVE_PREPARACAO, manifesto.CHAVE_PREPARACAO_DESDE):
             conteudo.pop(chave, None)
         caminho.write_text(json.dumps(conteudo), encoding="utf-8")
 
@@ -1537,8 +1538,9 @@ def _envelhecer(saida: Path, segundos: int = 60) -> None:
     """Recua a data dos manifestos da saída, porque eles guardam até o segundo."""
     for caminho in saida.rglob("manifesto_*.json"):
         conteudo = _json(caminho)
-        data = datetime.fromisoformat(conteudo["data"]) - timedelta(seconds=segundos)
-        conteudo["data"] = data.isoformat()
+        for chave in {"data", manifesto.CHAVE_PREPARACAO_DESDE} & set(conteudo):
+            data = datetime.fromisoformat(conteudo[chave])
+            conteudo[chave] = (data - timedelta(seconds=segundos)).isoformat()
         caminho.write_text(json.dumps(conteudo), encoding="utf-8")
 
 
@@ -1660,6 +1662,30 @@ def test_run_prepare_muda_a_impressao_com_a_lista_sem_mudar_a_matriz(
     assert (saida / "dtm.csv").read_bytes() == matriz
 
 
+def test_run_prepare_muda_a_impressao_com_o_lexique_sem_mudar_a_matriz(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 A palavra nova que não está no corpus muda só o dicionário."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    primeira = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
+    info = _json(saida / "prepared.json")
+    lexique = Path(info["dictionaries"]) / "lexique_pt.txt"
+    conteudo = lexique.read_text(encoding="utf-8")
+    matriz = (saida / "dtm.csv").read_bytes()
+    campos = conteudo.splitlines()[-1].split("\t")
+    lexique.write_text(conteudo + "\t".join(["zzsonda", *campos[1:]]) + "\n",
+                       encoding="utf-8")
+
+    # Act: a mesma linha de comando, porque o _rodar copia o dicionário de novo
+    assert run_prepare.main() == 0
+
+    # Assert
+    ultima = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
+    assert (saida / "dtm.csv").read_bytes() == matriz
+    assert ultima[manifesto.CHAVE_IMPRESSAO] != primeira[manifesto.CHAVE_IMPRESSAO]
+
+
 def test_run_prepare_da_a_mesma_impressao_em_pastas_diferentes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1722,7 +1748,10 @@ def test_run_prepare_igual_a_antes_da_interrompida_nao_tira_arquivo_da_etapa(
     _gravar_analise(saida)
     _envelhecer(saida, 3600)
     tabela = saida / "chd" / "chd_classes.csv"
-    os.utime(tabela, (time.time() - 3700,) * 2)
+    os.utime(tabela, (time.time() - 3500,) * 2)
+    sobra = saida / "chd" / "chd_dendrogram_afc.png"
+    sobra.write_bytes(b"x")
+    os.utime(sobra, (time.time() - 3700,) * 2)
     solto = saida / "simi" / "simi_graph.png"
     solto.parent.mkdir()
     solto.write_bytes(b"x")
@@ -1734,6 +1763,7 @@ def test_run_prepare_igual_a_antes_da_interrompida_nao_tira_arquivo_da_etapa(
 
     # Assert
     assert not situacao_etapas.e_de_preparacao_anterior(tabela, saida)
+    assert situacao_etapas.e_de_preparacao_anterior(sobra, saida)
     assert situacao_etapas.e_de_preparacao_anterior(solto, saida)
 
 

@@ -973,12 +973,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
     chd_path = prepared / "chd" / "chd_classes.csv"
     out_dir = prepared / "afc_spec"
-    try:
-        exigir_chd_atual(prepared)
-    except PipelineError:
-        # a AFC da pasta veio de uma CHD que não é a da preparação atual
-        _clean_previous_run(out_dir, [], {}, avisos)
-        raise
+    exigir_chd_atual(prepared)
     dtm_vals, forms, uce_ids = load_dtm(prepared / NOME_DTM)
     meta = pd.read_csv(chd_path, sep=";", dtype=str, encoding="utf-8")
     meta = meta.set_index("uce_id").reindex(uce_ids).reset_index()
