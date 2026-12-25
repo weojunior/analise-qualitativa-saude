@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import numpy as np
 from scipy import sparse
@@ -953,6 +954,41 @@ def chd_stability(
     mincl: int = MINCL_AUTO,
     relocate: bool = True,
 ) -> dict:
+    """Resumo da estabilidade da CHD. Ver ``measure_stability``."""
+    return measure_stability(
+        dtm, forms, uce_ids, assignments, n_classes, n_runs=n_runs,
+        subsample=subsample, seed=seed, selection=selection, nbcl_p1=nbcl_p1,
+        mincl=mincl, relocate=relocate).summary
+
+
+class Stability(NamedTuple):
+    """Estabilidade da CHD por subamostragem.
+
+    Attributes:
+        summary: médias dentro da classe e entre classes, para o
+            ``comparison.json``.
+        by_pair: média por par de classes de referência, com a diagonal e a menor
+            classe primeiro. None no par sem UCEs juntas em nenhuma subamostra.
+    """
+
+    summary: dict
+    by_pair: dict[tuple[int, int], float | None]
+
+
+def measure_stability(
+    dtm: sparse.csr_matrix,
+    forms: list[str],
+    uce_ids: list[str],
+    assignments: np.ndarray,
+    n_classes: int,
+    n_runs: int = 8,
+    subsample: float = 0.85,
+    seed: int = 0,
+    selection: bool = False,
+    nbcl_p1: int = NBCL_P1,
+    mincl: int = MINCL_AUTO,
+    relocate: bool = True,
+) -> Stability:
     """Estabilidade da CHD por subamostragem: co-classificação de pares de UCEs.
 
     Roda a CHD em ``n_runs`` subamostras e mede com que frequência pares de UCEs
@@ -1009,7 +1045,29 @@ def chd_stability(
     }
     if selection:
         out["n_classes_by_run"] = classes_by_run
-    return out
+    return Stability(out, _mean_by_class_pair(rates, assignments))
+
+
+def _mean_by_class_pair(
+    rates: np.ndarray, assignments: np.ndarray,
+) -> dict[tuple[int, int], float | None]:
+    """Média da co-classificação por par de classes de referência.
+
+    Args:
+        rates: co-classificação de cada par de UCEs, NaN no par que nunca
+            entrou junto numa subamostra.
+        assignments: classe de referência de cada UCE. A classe 0 fica fora.
+    """
+    classes = [int(c) for c in np.unique(assignments) if c > 0]
+    means: dict[tuple[int, int], float | None] = {}
+    for position, first in enumerate(classes):
+        for second in classes[position:]:
+            block = rates[np.ix_(assignments == first, assignments == second)]
+            if first == second:
+                block = block[np.triu_indices(block.shape[0], 1)]
+            valid = block[~np.isnan(block)]
+            means[first, second] = float(valid.mean()) if valid.size else None
+    return means
 
 
 def _selection_labels(

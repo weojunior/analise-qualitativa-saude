@@ -115,6 +115,10 @@ LEEM_O_DICIONARIO = (
     "ngrams", "wordtree", "yake", "ngram_net", "associacoes", "expressoes",
     "resumo", "conceitos", "keyness",
 )
+#: Figura e tabela do heatmap, apagadas antes de cada rodada dele.
+ARQUIVOS_DO_HEATMAP = ("heatmap_forms_classes.png", "heatmap_forms_classes.csv")
+#: Casas decimais da proporção de trechos na tabela do heatmap.
+CASAS_DO_HEATMAP = 6
 #: Com menos de 2 colunas a figura do heatmap fica mais estreita que o título.
 HEATMAP_MIN_COLUMNS = 2
 #: Semente da nuvem: fixa a posição e a cor das palavras, e a imagem se repete.
@@ -596,6 +600,9 @@ def do_heatmap(prepared, out_dir, top):
     if not chd.exists():
         raise ChdError(f"o heatmap requer a Parte 2 (run_chd.py): falta {chd}")
     exigir_chd_atual(prepared)
+    figura, tabela = (out_dir / nome for nome in ARQUIVOS_DO_HEATMAP)
+    for anterior in (figura, tabela):
+        anterior.unlink(missing_ok=True)
     frame = pd.read_csv(prepared / "dtm.csv", sep=";", dtype=str, encoding="utf-8")
     forms = list(frame.columns[1:])
     dtm = frame.iloc[:, 1:].to_numpy(dtype=float)
@@ -612,9 +619,15 @@ def do_heatmap(prepared, out_dir, top):
     ax.set_title("Proporção de presença da forma por classe")
     fig.colorbar(im, ax=ax, shrink=0.7)
     out_dir.mkdir(parents=True, exist_ok=True)
-    fig.tight_layout(); fig.savefig(out_dir / "heatmap_forms_classes.png", dpi=130)
+    fig.tight_layout(); fig.savefig(figura, dpi=130)
     plt.close(fig)
-    print(f"Heatmap -> {out_dir / 'heatmap_forms_classes.png'}")
+    pd.DataFrame(
+        [(forma, classe, f"{mat[i, classe - 1]:.{CASAS_DO_HEATMAP}f}")
+         for i, forma in enumerate(rows) for classe in range(1, n_classes + 1)],
+        columns=["forma", "classe", "proporcao"],
+    ).to_csv(tabela, sep=";", index=False, encoding="utf-8")
+    print(f"Heatmap -> {figura}")
+    print(f"  -> {tabela}")
 
 
 def _tirar_manifestos_do_yake(out_dir: Path, n: int, avisos: list[str]) -> None:

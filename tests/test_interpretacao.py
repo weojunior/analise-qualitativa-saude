@@ -1664,9 +1664,7 @@ def test_as_frases_do_corpus_synth_seguem_as_regras(
              for s in situar_etapas(pasta)}
     lidas[(ETAPA_PREPARACAO, None)] = interpretar(pasta, ETAPA_PREPARACAO)
     assert trechos and len(lidas) >= 20
-    mudas = {chave for chave, lida in lidas.items() if not _frases(lida)}
-    # a tabela do mapa de calor entra na parte 2
-    assert mudas <= {("extras", "heatmap")}
+    assert not [chave for chave, lida in lidas.items() if not _frases(lida)]
     for lida in lidas.values():
         _conferir_regras(lida, trechos)
 
