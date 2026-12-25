@@ -101,6 +101,22 @@ def copiar_para_seguranca(origem: Path, pasta: Path) -> Path | None:
     return copia
 
 
+def conferir_dentro(caminho: Path, base: Path) -> bool:
+    """Diz se o lugar real de um caminho fica dentro da pasta.
+
+    Args:
+        caminho: caminho que pode ainda não existir.
+        base: pasta permitida.
+
+    Returns:
+        True só se, seguidos os atalhos, ele não sai da pasta.
+    """
+    try:
+        return caminho.resolve().is_relative_to(base.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def resolver_arquivo(base: Path, relativo: str) -> Path:
     """Acha um arquivo dentro da pasta e recusa caminho que sai dela.
 

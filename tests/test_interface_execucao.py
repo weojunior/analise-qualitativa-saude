@@ -142,6 +142,12 @@ SCRIPTS = {
     "run_kwic.py": """
         if opcao("--query") == "quebra":
             print("ERRO: Dicionário ausente."); raise SystemExit(2)
+        if opcao("--query") == "lenta":
+            pasta = Path(opcao("--prepared"), "kwic")
+            gravar(pasta / "kwic_lenta_lemma.csv", "pela metade")
+            gravar(pasta / "manifesto_kwic_lenta_lemma.json", "pela metade")
+            print("gravou", flush=True)
+            time.sleep(60)
         texto = "uci_id;sexo;esquerda;palavra;direita\\nA1;F;na;dor;forte\\n"
         if opcao("--query") == "muitas":
             texto += "A2;M;a;dor;b\\nA3;M;a;dor;b\\n" * 1500 + "A4;;a;dor;b\\n"

@@ -58,7 +58,8 @@ def listar(pasta: Path, vivas: Collection[str] = ()) -> list[dict[str, Any]]:
     registros = []
     for caminho in pasta.glob("*.json"):
         dados = ler_json(caminho)
-        if not _conferir_forma(dados):
+        # o id vira nome de arquivo, então precisa ser o deste
+        if not _conferir_forma(dados) or dados["id"] != caminho.stem:
             continue
         if dados.get("situacao") in VIVAS and dados["id"] not in vivas:
             dados = _fechar_interrompida(dados)
@@ -113,7 +114,7 @@ def marcar_devolvida(pasta: Path, identificador: str) -> None:
         identificador: id da tarefa.
     """
     registro = ler_json(pasta / f"{identificador}.json")
-    if _conferir_forma(registro):
+    if _conferir_forma(registro) and registro["id"] == identificador:
         if registro["situacao"] in VIVAS:
             registro = _fechar_interrompida(registro)
         gravar(pasta, {**registro, "devolvida": True})

@@ -6,6 +6,11 @@ from typing import Any
 
 from labiialex_pipeline.errors import PipelineError
 
+MSG_ATALHO = (
+    "A pasta {pasta} da rodada é um atalho para outro lugar. Tire o atalho e rode "
+    "de novo."
+)
+
 
 class ErroInterface(PipelineError):
     """Erro esperado da interface. A mensagem diz o que houve e o que fazer.

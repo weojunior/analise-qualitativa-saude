@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any
 
 from . import catalogo, preparo
-from .arquivos import ler_json
+from .arquivos import conferir_dentro, ler_json
 from .avisos import traduzir
-from .erros import ArquivoDanificado, DadosInvalidos
+from .erros import MSG_ATALHO, ArquivoDanificado, Conflito, DadosInvalidos
 from .resultados import COLUNAS_DOS_TERMOS, TERMOS
 from .rodadas import MANIFESTO_DA_CHD, PASTA_DO_TESTE, Rodada
 from .tabelas import ler_csv
@@ -76,8 +76,13 @@ def preparar_pasta(rodada: Rodada, k: int) -> None:
     Args:
         rodada: rodada da interface, preparada.
         k: número de classes.
+
+    Raises:
+        Conflito: se a pasta dos testes é um atalho para fora da rodada.
     """
     pasta = achar_pasta(rodada, k)
+    if not conferir_dentro(pasta.parent, rodada.pasta):
+        raise Conflito(MSG_ATALHO.format(pasta=PASTA_DO_TESTE))
     if pasta.is_symlink():
         pasta.unlink()
     elif pasta.is_dir():

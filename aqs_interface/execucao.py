@@ -30,7 +30,7 @@ from . import (
 from .ambiente import Ambiente
 from .arquivos import gravar_json
 from .conferencia import montar_conflito
-from .erros import Conflito, NaoEncontrado
+from .erros import Conflito, ErroInterface, NaoEncontrado
 from .estudos import RAIZ, Estudo
 from .planos import Plano
 from .rodadas import Rodada
@@ -369,6 +369,8 @@ class Executor:
                 tarefa.situacao, tarefa.inicio = registros.RODANDO, agora_iso()
             try:
                 self._rodar(tarefa)
+            except ErroInterface as erro:
+                tarefa.mensagem, tarefa.codigo = str(erro), tarefa.codigo or 1
             except Exception as erro:  # noqa: BLE001 - ponto de entrada da linha
                 # a fila não pode parar, e o texto do erro pode ter fala
                 tarefa.mensagem = f"{MSG_FALHOU} ({type(erro).__name__})"
@@ -393,7 +395,8 @@ class Executor:
         antes = _fotografar_preparo(rodada) if prepara else None
         nomes = nomes_do_relatorio.gravar(rodada, plano.processos[0])
         relatorio = nomes_do_relatorio.ler_marca(rodada)
-        tarefa.guarda = guarda.guardar(rodada, tarefa.id, plano.comando)
+        tarefa.guarda = guarda.guardar(
+            rodada, tarefa.id, plano.comando, plano.proprios)
         tarefa.devolvida = False
         try:
             with (rodada.registros / f"{tarefa.id}.log").open(
@@ -416,8 +419,7 @@ class Executor:
         if valeu:
             tarefa.guarda.descartar()
         else:
-            tarefa.guarda.devolver()
-            tarefa.devolvida = True
+            tarefa.devolvida = tarefa.guarda.devolver()
         tarefa.guarda = None
 
     def _rodar_processos(self, tarefa: Tarefa, registro: TextIO) -> None:

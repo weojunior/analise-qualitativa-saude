@@ -480,6 +480,7 @@ class Aplicacao:
             **rodadas.ler_nomes(rodada),
             "relatorio_sem_os_nomes": nomes_do_relatorio.conferir_faltando(rodada),
             "aviso_da_ficha": rodadas.descrever_ficha(rodada),
+            "aviso_da_guarda": guarda.descrever_dano(rodada),
             "editavel": not rodada.do_terminal, "congelada": motivo is not None,
             "motivo_congelada": motivo,
             "listas": {lista: len(rodadas.ler_lista(rodada, lista).itens)

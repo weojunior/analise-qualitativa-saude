@@ -11,7 +11,7 @@ const ESPERA_DA_ORFA = 5000;
 
 /**
  * Recados que valem para a rodada inteira, em qualquer tela dela: a análise que sobrou
- * de outra sessão e o dano na ficha. Devolve `{elemento, mostrarEm(lido, temRodada)}`.
+ * de outra sessão, o dano na ficha e a cópia de segurança recusada. Devolve `{elemento, mostrarEm(lido, temRodada)}`.
  */
 export function recadosDaRodada() {
   const elemento = h("div", { class: "avisos recados" });
@@ -23,11 +23,12 @@ export function recadosDaRodada() {
     const { rodada } = estado;
     const orfa = onde.estudo ? rodada?.tarefa_orfa : null;
     const dano = onde.rodada && !fechado() ? lerDanoDaFicha() : "";
-    const marca = [rodada?.id, orfa?.id, dano].join("|");
+    const guarda = onde.rodada && rodada?.aviso_da_guarda !== ler(chaveDaGuarda()) ? rodada?.aviso_da_guarda : null;
+    const marca = [rodada?.id, orfa?.id, dano, guarda].join("|");
     // a mesma situação fica como está: a pessoa pode estar confirmando ou escrevendo
     if (marca !== vista) {
       vista = marca;
-      trocar(elemento, orfa && recadoDaOrfa(orfa), dano === "danificada" && recadoDaDanificada(), dano === "refeita" && recadoDaRefeita(atualizar));
+      trocar(elemento, orfa && recadoDaOrfa(orfa), dano === "danificada" && recadoDaDanificada(), dano === "refeita" && recadoDaRefeita(atualizar), guarda && recadoDaGuarda(guarda, atualizar));
     }
     clearTimeout(relogio);
     if (orfa) relogio = setTimeout(perguntar, ESPERA_DA_ORFA);
@@ -99,8 +100,16 @@ function recadoDaRefeita(aoFechar) {
   });
 }
 
+function recadoDaGuarda(aviso, aoFechar) {
+  return recado("aviso", aviso, {
+    titulo: "Uma cópia de segurança desta rodada está danificada.",
+    aoFechar: () => { guardar(chaveDaGuarda(), aviso); aoFechar(); focarNaTela(); },
+  });
+}
+
 /** O recado saiu com o botão que tinha o foco. */
 const focarNaTela = () => document.querySelector(".tela h1")?.focus({ preventScroll: true });
 const chaveDoFechado = () => `aqs.ficha.${estado.estudo?.id}.${estado.rodada?.id}`;
+const chaveDaGuarda = () => `aqs.guarda.${estado.estudo?.id}.${estado.rodada?.id}`;
 /** A frase traz o nome da cópia: um dano novo aparece mesmo com o antigo fechado. */
 const fechado = () => Boolean(estado.rodada?.aviso_da_ficha) && ler(chaveDoFechado()) === estado.rodada.aviso_da_ficha;

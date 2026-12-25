@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any
 
 import run_all
-from labiialex_pipeline.kwic import kwic_file_name
+from labiialex_pipeline.kwic import kwic_file_name, kwic_variant
+from labiialex_pipeline.manifesto import nome_manifesto
 from labiialex_pipeline.situacao_etapas import data_da_preparacao
 
 from . import catalogo, listas_da_rodada, nomes_do_relatorio, preparo, teste_classes
@@ -90,6 +91,8 @@ class Plano:
         passos: passos mostrados na tela.
         arquivos: CSV principal, quando dá para saber antes de rodar.
         copias: cópia das listas que a preparação vai ler.
+        proprios: os únicos arquivos da pasta da análise que são desta tarefa,
+            ou None quando a pasta é toda dela.
     """
 
     comando: catalogo.Comando
@@ -98,6 +101,7 @@ class Plano:
     passos: list[dict[str, Any]]
     arquivos: list[str] = field(default_factory=list)
     copias: dict[str, listas_da_rodada.Copia] = field(default_factory=dict)
+    proprios: list[str] | None = None
 
 
 def montar(
@@ -148,12 +152,16 @@ def montar(
         passos = _listar_passos(argumentos, str(rodada.saida))
     else:
         passos = [_montar_passo(identificador, comando["titulo"], identificador)]
-    arquivos = []
+    arquivos, proprios = [], None
     if identificador == catalogo.KWIC:
         argumentos.append(SEM_TRECHOS)
-        nome = kwic_file_name(validas["query"], validas.get("mode", "lemma"))
+        termo = validas["query"], validas.get("mode", "lemma")
+        nome = kwic_file_name(*termo)
         arquivos = [f"kwic/{nome}"]
-    return Plano(comando, validas, [base + argumentos], passos, arquivos, copias)
+        # a busca grava outros termos na mesma pasta, fora da fila
+        proprios = [nome, nome_manifesto(catalogo.KWIC, kwic_variant(*termo))]
+    return Plano(comando, validas, [base + argumentos], passos, arquivos, copias,
+                 proprios)
 
 
 def escrever_terminal(plano: Plano, ambiente: Ambiente) -> str:

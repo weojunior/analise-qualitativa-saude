@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from aqs_interface import analises, catalogo, execucao, guarda, registros
+from aqs_interface import analises, busca, catalogo, execucao, guarda, registros
 from aqs_interface.estudos import Estudo
 from aqs_interface.execucao import Executor
 from aqs_interface.rodadas import Rodada
@@ -169,3 +170,121 @@ def test_devolver_can_be_repeated(rodada: Rodada) -> None:
     (rodada.saida / "chd" / "chd_classes.csv").unlink()
     guardada.devolver()
     assert _fotografar(rodada.saida) == antes
+
+
+def _plantar(rodada: Rodada, inventario: Any, **copias: str) -> Path:
+    """Deixa uma guarda feita à mão, como a de um estudo adulterado."""
+    pasta = rodada.pasta / guarda.PASTA_GUARDADA / "t9"
+    (pasta / guarda.PASTA_DOS_ARQUIVOS).mkdir(parents=True)
+    for nome, texto in copias.items():
+        gravar(pasta / guarda.PASTA_DOS_ARQUIVOS / nome, texto)
+    gravar(pasta / guarda.INVENTARIO, inventario)
+    return pasta
+
+
+@pytest.mark.parametrize("inventario", [
+    {"pasta": "{fora}", "arquivos": {}}, {"pasta": "../../../../fora", "arquivos": {}},
+    {"pasta": "chd/../../../../../fora", "arquivos": {}},
+    {"pasta": "chd", "arquivos": {"../../../../../fora/novo": [1, 1]}},
+    {"pasta": "chd", "arquivos": {"{fora}/novo": [1, 1]}},
+    {"pasta": "chd", "arquivos": {"atalho/novo": [1, 1]}},
+    {"pasta": "simi", "arquivos": {}}, {"pasta": "logs", "arquivos": {}},
+    {"pasta": "chd", "arquivos": {}, "so": ["../dtm.csv"]},
+    {"pasta": "chd", "arquivos": {}, "so": 5},
+    {"pasta": ".", "arquivos": {"chd/novo": [1, 1]}},
+    {"pasta": "chd", "arquivos": {}}, {"pasta": "chd", "arquivos": {"novo": 1}},
+    {}, [], "", {"pasta": 5, "arquivos": []}, {"pasta": "chd"}, {"pasta": ["chd"]},
+])
+def test_forged_inventory_touches_nothing(
+    rodada: Rodada, tmp_path: Path, inventario: Any,
+) -> None:
+    """Inventário que sai da saída, ou torto, não apaga, não move e não grava."""
+    # Arrange
+    gravar_chd(rodada.saida)
+    fora = tmp_path / "fora"
+    gravar(fora / "manuscrito.docx", "meu")
+    (rodada.saida / "chd" / "atalho").symlink_to(fora)
+    (rodada.saida / "simi").symlink_to(fora)
+    texto = json.dumps(inventario) if inventario != "" else ""
+    pasta = _plantar(rodada, texto.replace("{fora}", str(fora)), novo="plantado")
+    antes = _fotografar(rodada.saida), _fotografar(fora)
+
+    # Act
+    guarda.recuperar(rodada, list)
+    guarda.recuperar(rodada, list)
+
+    # Assert
+    assert (_fotografar(rodada.saida), _fotografar(fora)) == antes
+    assert not pasta.exists()
+    aviso = guarda.descrever_dano(rodada)
+    assert aviso is not None and "t9.danificada" in aviso
+
+
+@pytest.mark.parametrize("nome", ["t9", "t9.metade", ""])
+def test_guard_folder_that_is_a_link_is_not_followed(
+    rodada: Rodada, tmp_path: Path, nome: str,
+) -> None:
+    """A guarda trocada por um atalho não é lida nem apagada."""
+    gravar(tmp_path / "fora" / "x.metade" / "manuscrito.docx", "meu")
+    atalho = rodada.pasta / guarda.PASTA_GUARDADA / nome
+    atalho.parent.mkdir(exist_ok=True)
+    atalho.symlink_to(tmp_path / "fora")
+    guarda.recuperar(rodada, list)
+    assert (tmp_path / "fora" / "x.metade" / "manuscrito.docx").read_text() == "meu"
+    assert guarda.descrever_dano(rodada) is not None
+
+
+def test_round_without_damage_has_no_notice(rodada: Rodada) -> None:
+    """Sem guarda recusada, não há recado."""
+    assert guarda.descrever_dano(rodada) is None
+
+
+def test_analysis_folder_that_is_a_link_is_refused(
+    executor: Executor, estudo: Estudo, rodada: Rodada, tmp_path: Path,
+) -> None:
+    """Pasta de análise que aponta para fora não roda, e a frase diz por quê."""
+    gravar(tmp_path / "fora" / "manuscrito.docx", "meu")
+    (rodada.saida / "chd").symlink_to(tmp_path / "fora")
+    feita = _terminar(executor, executor.enfileirar(estudo, rodada, "chd", {}))
+    assert feita["situacao"] == "falhou" and "atalho" in feita["mensagem"]
+    assert [p.name for p in (tmp_path / "fora").iterdir()] == ["manuscrito.docx"]
+
+
+def test_record_with_another_id_is_ignored(rodada: Rodada) -> None:
+    """O id lido do registro não vira nome de outro arquivo."""
+    gravar(rodada.registros / "t9.json", {
+        "id": "../../rodada", "comando": "chd", "situacao": "rodando", "passos": []})
+    antes = (rodada.pasta / "rodada.json").read_bytes()
+    registros.marcar_devolvida(rodada.registros, "t9")
+    assert registros.listar(rodada.registros) == []
+    assert (rodada.pasta / "rodada.json").read_bytes() == antes
+
+
+def test_cancelled_kwic_keeps_the_search_made_meanwhile(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Cancelar um termo não apaga nem troca o CSV de outro termo."""
+    buscador = busca.Buscador(executor.ambiente)
+    buscador.buscar(rodada, "antiga")
+    tarefa = executor.enfileirar(estudo, rodada, "kwic", {"query": "lenta"})
+    _esperar(lambda: "gravou" in executor.descrever_tarefa(tarefa["id"])["linhas"])
+    for termo in ("dor", "antiga"):
+        buscador.buscar(rodada, termo)
+    antes = _fotografar(rodada.saida)
+    executor.cancelar(tarefa["id"])
+    assert _terminar(executor, tarefa)["devolvida"] is True
+    antes.pop("kwic/kwic_lenta_lemma.csv")
+    antes.pop("kwic/manifesto_kwic_lenta_lemma.json")
+    assert _fotografar(rodada.saida) == antes
+
+
+def test_class_test_folder_that_is_a_link_is_refused(
+    executor: Executor, estudo: Estudo, rodada: Rodada, tmp_path: Path,
+) -> None:
+    """O teste de classes não apaga pasta fora da rodada."""
+    gravar(tmp_path / "fora" / "k3" / "manuscrito.docx", "meu")
+    (rodada.pasta / "teste_classes").symlink_to(tmp_path / "fora")
+    feita = _terminar(executor, executor.enfileirar(
+        estudo, rodada, "testar_classes", {"de": 3, "ate": 3}))
+    assert feita["situacao"] == "falhou" and "atalho" in feita["mensagem"]
+    assert (tmp_path / "fora" / "k3" / "manuscrito.docx").read_text() == "meu"
