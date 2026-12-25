@@ -1556,3 +1556,68 @@ def test_main_records_its_warnings_in_the_manifest_without_labels(
         assert part in warning
     assert not any("g0" in w or "fantasma" in w for w in warnings)
     assert not any("g0" in line for line in printed)
+
+
+# ------------------------------------------------------ o que a figura diz
+
+
+def _passos(*novas: float | None) -> list[dict]:
+    return [{"k": k, "new_ratio": valor, "chd_ari": valor, "char_jaccard": valor}
+            for k, valor in enumerate(novas, 1)]
+
+
+def _texto_da_figura(fig: Figure) -> str:
+    return " ".join(fig.get_supxlabel().split())
+
+
+@pytest.mark.parametrize(("k_sat", "ressalva"), [(3, True), (2, False), (None, False)])
+def test_plot_warns_when_only_the_last_step_reaches_the_threshold(
+    tmp_path: Path, figures: list[Figure], k_sat: int | None, ressalva: bool,
+) -> None:
+    """RN-13 No último grupo não há passo seguinte que confirme a saturação."""
+    # Act
+    run_saturation.plot(_passos(None, 0.3, 0.1),
+                        {"estrutural": k_sat, "combinada": k_sat}, None,
+                        tmp_path / "s.png")
+
+    # Assert
+    nota = _texto_da_figura(figures[0])
+    assert ("último grupo, sem passo seguinte que a confirme" in nota) is ressalva
+
+
+def test_plot_names_and_explains_the_measures(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-13 O nome da medida é o da conta, e a nota diz o que ela mede."""
+    # Act
+    run_saturation.plot(_passos(None, 0.3), {"estrutural": None, "combinada": None},
+                        None, tmp_path / "s.png")
+
+    # Assert
+    assert [ax.get_title(loc="left") for ax in figures[0].axes] == [
+        "Palavras novas (proporção)", "Estabilidade das classes (Rand ajustado)",
+        "Palavras características em comum (Jaccard)"]
+    nota = _texto_da_figura(figures[0])
+    assert "Rand ajustado:" in nota and "Jaccard:" in nota
+
+
+def test_main_with_one_group_writes_no_figure_and_warns(
+    tmp_path: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-13 Com um grupo só não há passo a comparar, e a figura antiga sai."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", ["g01"], per_group=12)
+    antiga = prepared / "saturation" / "saturation_curve.png"
+    antiga.parent.mkdir()
+    antiga.write_bytes(b"velha")
+
+    # Act
+    code = _saturar(rodar, prepared)
+
+    # Assert
+    assert code == 0
+    assert not antiga.exists()
+    assert (prepared / "saturation" / "saturation_chronological.csv").is_file()
+    avisos = [li for li in capsys.readouterr().out.splitlines()
+              if li.startswith(">>> AVISO: ") and "saturation_curve.png" in li]
+    assert len(avisos) == 1

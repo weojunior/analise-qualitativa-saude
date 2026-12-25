@@ -1120,3 +1120,29 @@ def test_desenhar_escolha_de_k_names_every_measure_and_the_suggested_k(
                            "Arun2010", "média das quatro"}
     assert all(c.x1 <= borda for c in caixas)
     assert not any(a.overlaps(b) for i, a in enumerate(caixas) for b in caixas[:i])
+
+
+@pytest.mark.parametrize(("ks", "sugerido", "trecho"), [
+    ([2, 3, 4], 4, "é o maior testado, e o melhor pode estar acima dele"),
+    ([3, 4, 5], 3, "é o menor testado, e o melhor pode estar abaixo dele"),
+    ([2, 3, 4], 2, None), ([2, 3, 4], 3, None)])
+def test_nota_da_escolha_de_k_diz_o_k_na_ponta_da_faixa(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ks: list[int], sugerido: int,
+    trecho: str | None,
+) -> None:
+    """RN-11 O k na ponta da faixa pode não ser o melhor, e a figura avisa."""
+    # Arrange
+    abertas: list = []
+    fechar = figuras.plt.close
+    monkeypatch.setattr(figuras.plt, "close", abertas.append)
+    norm = pd.DataFrame({"k": ks, "Griffiths2004": 0.5, "suporte_medio": 0.8})
+
+    # Act
+    run_lda._desenhar_escolha_de_k(norm, sugerido, tmp_path / "k.png")
+
+    # Assert
+    nota = " ".join(abertas[0].get_supxlabel().split())
+    fechar(abertas[0])
+    assert ("pode estar" in nota) is (trecho is not None)
+    assert (trecho or "") in nota
+    assert "ldatuning" in nota
