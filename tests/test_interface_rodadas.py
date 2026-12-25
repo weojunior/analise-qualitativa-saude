@@ -322,6 +322,29 @@ def test_names_saved_before_the_division_existed(estudo: Estudo) -> None:
     assert rodadas.ler_nomes(rodada)["nomes_classes"] == nomes
 
 
+@pytest.mark.parametrize("classe, nome", [
+    ("99", "Dor"), ("0", "Dor"), ("²", "Dor"), ("1", "x" * 121),
+    ("1", "Dor\u202eroD"), ("1", "Dor\x07"), ("1", "Dor\ud800")])
+def test_class_names_refuse_what_the_report_cannot_show(
+    estudo: Estudo, classe: str, nome: str,
+) -> None:
+    """Classe que não existe, nome longo e caractere invisível são recusados."""
+    rodada = rodadas.criar(estudo, "Um")
+    gravar_chd(rodada.saida)
+    with pytest.raises(RequisicaoInvalida):
+        dar_nomes(rodada, {classe: {"nome": nome}})
+    assert rodadas.ler_nomes(rodada)["nomes_classes"] == {}
+
+
+def test_class_name_is_one_line(estudo: Estudo) -> None:
+    """Quebra de linha colada no nome vira espaço."""
+    rodada = rodadas.criar(estudo, "Um")
+    gravar_chd(rodada.saida)
+    dar_nomes(rodada, {"1": {"nome": " Dor\n na\tperna\u2028", "nota": "a\nb"}})
+    assert rodadas.ler_nomes(rodada)["nomes_classes"] == {
+        "1": {"nome": "Dor na perna", "nota": "a\nb"}}
+
+
 @pytest.mark.parametrize("nomes", [[], {"um": {}}, {"1": "Dor"}, {"1": {"nome": 3}}])
 def test_class_names_refuse_wrong_shape(estudo: Estudo, nomes: Any) -> None:
     """Nome fora do formato é recusado."""

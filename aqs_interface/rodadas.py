@@ -29,6 +29,7 @@ from .erros import (
     RequisicaoInvalida,
 )
 from .estudos import PASTA_DAS_RODADAS, PASTA_DE_COPIAS, RAIZ, Estudo
+from .tabelas import ler_csv
 
 ARQUIVO_DA_RODADA = "rodada.json"
 PASTA_DAS_LISTAS = "listas"
@@ -57,6 +58,10 @@ STOPWORDS_INICIAIS = RAIZ / "config_med" / "stopwords.txt"
 MAX_NOME = 120
 MAX_SLUG = 40
 MAX_NOTAS = 20_000
+#: Controle, direção do texto, separador de linha e metade de par UTF-16.
+CATEGORIAS_INVISIVEIS = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+#: ``classe_py`` do trecho que ficou sem classe.
+FORA_DAS_CLASSES = "0"
 CABECALHO_VAZIO = {listas.SINONIMOS: "variante,canonico\n", listas.EXPRESSOES: ""}
 #: Chave de cada lista no ``prepared.json`` e no manifesto, e a opção do script.
 CHAVE_DA_LISTA = {listas.STOPWORDS: "stopwords", listas.SINONIMOS: "synonyms",
@@ -573,6 +578,20 @@ def _conferir_nome(nome: Any) -> str:
     return limpo
 
 
+def _conferir_linha(texto: str, campo: str) -> str:
+    """Junta o texto numa linha e recusa o que não se vê ou não cabe.
+
+    Caractere de controle ou de direção muda a ordem das letras no relatório.
+    """
+    limpo = " ".join(texto.split())
+    if len(limpo) > MAX_NOME:
+        raise RequisicaoInvalida(f"{campo} têm até {MAX_NOME} caracteres.")
+    if any(unicodedata.category(letra) in CATEGORIAS_INVISIVEIS for letra in limpo):
+        raise RequisicaoInvalida(
+            f"{campo} não aceitam caractere invisível. Digite de novo, sem colar.")
+    return limpo
+
+
 def _conferir_texto(texto: Any, campo: str) -> str:
     """Recusa o que não é texto ou passa do limite."""
     if not isinstance(texto, str) or len(texto) > MAX_NOTAS:
@@ -740,15 +759,20 @@ def _trocar_nomes(
         raise Conflito(MSG_DIVISAO_MUDOU)
     if not isinstance(nomes, dict):
         raise RequisicaoInvalida("Os nomes precisam vir por número de classe.")
+    existentes = {linha["classe_py"] for linha in ler_csv(
+        rodada.saida, CLASSES_DA_CHD, ("classe_py",), "Rode de novo.")}
+    existentes.discard(FORA_DAS_CLASSES)
     limpos = {}
     for classe, dado in nomes.items():
-        if not str(classe).isdigit() or not isinstance(dado, dict):
+        if classe not in existentes or not isinstance(dado, dict):
             raise RequisicaoInvalida(
-                "Cada classe precisa do número e de um objeto com nome e nota.")
-        nome = _conferir_texto(dado.get("nome") or "", "Os nomes").strip()
+                "Cada nome precisa do número de uma classe que existe e de um "
+                "objeto com nome e nota.")
+        nome = _conferir_linha(
+            _conferir_texto(dado.get("nome") or "", "Os nomes"), "Os nomes")
         nota = _conferir_texto(dado.get("nota") or "", "As notas").strip()
         if nome or nota:
-            limpos[str(classe)] = {"nome": nome, "nota": nota}
+            limpos[classe] = {"nome": nome, "nota": nota}
     _guardar_antigos(rodada, ficha)
     ficha["nomes_classes"] = {
         "em": ler_data_da_chd(rodada), "divisao": atual, "nomes": limpos}
