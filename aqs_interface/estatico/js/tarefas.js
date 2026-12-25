@@ -81,7 +81,8 @@ export function acompanhar(tarefa) {
   if (seguida === tarefa.id) return;
   seguida = tarefa.id;
   mudar({ tarefa: { passos: [], avisos: [], linhas: [], proxima: 0, ...tarefa } });
-  perguntar();
+  // no fim de uma tarefa, a pergunta sobre ela ainda está aberta, e a da seguinte se perderia
+  if (emCurso) emCurso.finally(perguntar); else perguntar();
 }
 
 /** Chama `aoTerminar(tarefa)` depois que a rodada já foi relida. */
