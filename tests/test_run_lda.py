@@ -658,7 +658,8 @@ def test_main_keeps_the_old_lda_files_and_adds_only_phi_and_theta(
     formas = _formas(preparada)
     assert nomes == {"_counts.csv", "lda_comparison.json", "lda_doc_topics.csv",
                      "lda_topics_py.csv", "manifesto_lda.json", "lda_phi.csv",
-                     "lda_theta.csv"}
+                     "lda_theta.csv", "lda_palavras.png",
+                     "lda_topicos_por_tema.csv", "lda_topicos_por_tema.png"}
     for linha in topicos.itertuples():
         bruto = lda.components_[linha.topico - 1, formas.index(linha.forma)]
         assert linha.peso == round(float(bruto), 3)
@@ -1010,3 +1011,79 @@ def test_main_when_the_ktuning_fails_says_that_the_choice_of_k_is_missing(
     assert "ldatuning" in linhas[0]
     assert "comparação com o R" not in linhas[0]
     assert len(_avisos(preparada)) == 1
+
+
+# ------------------------------------------------- figuras dos tópicos (RF-06)
+
+
+def _mudar_meta(preparada: Path, mudar: Callable[[pd.DataFrame], None]) -> pd.DataFrame:
+    caminho = preparada / "uce_meta.csv"
+    meta = pd.read_csv(caminho, sep=";", dtype=str, keep_default_na=False)
+    mudar(meta)
+    meta.to_csv(caminho, sep=";", index=False)
+    return meta
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+def test_main_writes_the_mean_weight_of_each_group(
+    preparada: Path, rodar: Callable[..., int], nivel: str,
+) -> None:
+    """RF-06 A média sai do theta gravado, com o n de cada grupo, nos dois níveis."""
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", "--level", nivel)
+
+    lda = preparada / "lda"
+    theta = pd.read_csv(lda / "lda_theta.csv", sep=";")
+    meta = pd.read_csv(preparada / "uce_meta.csv", sep=";", dtype=str)
+    chave = {"uce": "uce_id", "uci": "uci_id"}[nivel]
+    temas = meta.drop_duplicates(chave).set_index(chave)["tema"]
+    theta["grupo"] = theta["doc_id"].map(temas)
+    esperado = theta.groupby(["grupo", "topico"])["peso"].mean()
+    saida = pd.read_csv(lda / "lda_topicos_por_tema.csv", sep=";")
+    assert list(saida.columns) == ["grupo", "n", "topico", "peso_medio"]
+    for linha in saida.itertuples():
+        assert linha.peso_medio == pytest.approx(
+            esperado[linha.grupo, linha.topico], abs=1e-5)
+        assert linha.n == (temas == linha.grupo).sum()
+    assert (lda / "lda_topicos_por_tema.png").is_file()
+
+
+def test_main_leaves_out_the_uce_without_value(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-05 A UCE sem valor na variável não vira um grupo."""
+    def esvaziar(meta: pd.DataFrame) -> None:
+        meta.loc[:4, "tema"] = " "
+    meta = _mudar_meta(preparada, esvaziar)
+
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    saida = pd.read_csv(preparada / "lda" / "lda_topicos_por_tema.csv", sep=";")
+    assert saida.drop_duplicates("grupo")["n"].sum() == len(meta) - 5
+
+
+def test_main_clears_the_files_of_a_variable_that_left(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RF-06 Variável que saiu, ou ficou com um grupo só, não deixa figura velha."""
+    args = ("--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+    rodar(run_lda, *args)
+    (preparada / "lda" / "lda_topicos_por_sexo.png").write_bytes(b"velha")
+    (preparada / "lda" / "lda_topicos_por_sexo.csv").write_text("x", encoding="utf-8")
+    _mudar_meta(preparada, lambda meta: meta.__setitem__("tema", "um só"))
+
+    rodar(run_lda, *args)
+
+    assert not list((preparada / "lda").glob("lda_topicos_por_*"))
+
+
+def test_main_draws_the_same_bytes_twice(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RF-06 As figuras dos tópicos repetem byte a byte."""
+    args = ("--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+    rodar(run_lda, *args)
+    figuras = {p: p.read_bytes() for p in (preparada / "lda").glob("*.png")}
+
+    rodar(run_lda, *args)
+
+    assert {p: p.read_bytes() for p in figuras} == figuras

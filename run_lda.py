@@ -10,6 +10,11 @@ O phi (tópico x forma, linhas somando 1) e o theta (documento x tópico) do
 sklearn ficam completos em ``lda_phi.csv`` e ``lda_theta.csv``, com o ``repr`` do
 peso, para o ``run_extras.py --what mapa_topicos``.
 
+As figuras são a ``lda_palavras.png``, com as palavras de cada tópico, e uma
+``lda_topicos_por_<variável>.png`` por variável do corpus com dois grupos ou mais,
+com o peso médio de cada tópico no grupo. O número dela fica no CSV de mesmo nome
+(``grupo;n;topico;peso_medio``).
+
 Uso:
     python run_lda.py --prepared OUT_DIR --k 3 [--level uci] [--n-terms 10]
 """
@@ -34,7 +39,12 @@ from labiialex_pipeline import (  # noqa: E402
     manifesto,
     segment_uces,
 )
+from labiialex_pipeline.arquivos_de_variavel import (  # noqa: E402
+    NOME_UCE_META, PREFIXO_LDA, ler_variaveis, nomear_nas_emocoes)
 from labiialex_pipeline.corpus import import_prepared  # noqa: E402
+from labiialex_pipeline.figuras_classes import (  # noqa: E402
+    FIGURA_DOS_TOPICOS, calcular_media_por_grupo, desenhar_palavras_dos_topicos,
+    desenhar_topicos_por_grupo)
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
@@ -43,6 +53,7 @@ from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from labiialex_pipeline.saida_r import r_gravou_dados  # noqa: E402
+from labiialex_pipeline.variaveis import uces_com_valor  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 #: Arquivo da pasta preparada com as formas ativas, colunas da matriz da LDA.
@@ -95,6 +106,17 @@ NOME_THETA = "lda_theta.csv"
 #: Cabeçalhos do phi e do theta, em formato longo.
 COLUNAS_PHI = ("topico", "forma", "peso")
 COLUNAS_THETA = ("doc_id", "topico", "peso")
+#: Peso médio de cada tópico nos grupos de uma variável, um CSV por variável.
+COLUNAS_POR_GRUPO = ("grupo", "n", "topico", "peso_medio")
+CASAS_DA_MEDIA = 6
+#: Coluna do ``uce_meta.csv`` com o documento da LDA e o nome dele, por nível.
+DOCUMENTO_DO_NIVEL = {"uci": ("uci_id", "documentos"), "uce": ("uce_id", "trechos")}
+#: Com um grupo só não há o que comparar.
+MIN_GRUPOS = 2
+MSG_SEM_META = (
+    "falta o {arquivo} na pasta preparada. O peso dos tópicos por grupo não foi "
+    "calculado."
+)
 
 
 def jaccard(a: set[str], b: set[str]) -> float:
@@ -375,6 +397,10 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     phi = topic_term / topic_term.sum(axis=1, keepdims=True)
     _gravar_longo(out_dir / NOME_PHI, COLUNAS_PHI, forms, phi)
     _gravar_longo(out_dir / NOME_THETA, COLUNAS_THETA, doc_ids, doc_topic)
+    if sem_figura := desenhar_palavras_dos_topicos(
+            out_dir / FIGURA_DOS_TOPICOS, rows):
+        _avisar(avisos, sem_figura)
+    _gravar_por_grupo(prepared, out_dir, doc_topic, doc_ids, args.level, avisos)
 
     # ----- R: topicmodels -----
     counts_path = out_dir / "_counts.csv"
@@ -479,6 +505,51 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nResultados em {out_dir}/")
     return 0, avisos
+
+
+def _gravar_por_grupo(
+    prepared: Path, out_dir: Path, pesos: np.ndarray, doc_ids: list[str],
+    nivel: str, avisos: list[str],
+) -> None:
+    """Grava a tabela e a figura do peso médio dos tópicos por grupo.
+
+    O documento sem valor na variável fica fora (``uces_com_valor``). A variável
+    com um grupo só não tem arquivo, e os da rodada anterior saem antes.
+
+    Args:
+        prepared: pasta preparada, com o ``uce_meta.csv``.
+        out_dir: pasta ``lda``.
+        pesos: um documento por linha e um tópico por coluna.
+        doc_ids: documentos, na ordem das linhas.
+        nivel: ``uci`` ou ``uce``.
+        avisos: recebe o aviso da tabela que falta.
+    """
+    for velho in [*out_dir.glob(f"{PREFIXO_LDA}*.csv"),
+                  *out_dir.glob(f"{PREFIXO_LDA}*.png")]:
+        velho.unlink()
+    if not (prepared / NOME_UCE_META).is_file():
+        _avisar(avisos, MSG_SEM_META.format(arquivo=NOME_UCE_META))
+        return
+    coluna, unidade = DOCUMENTO_DO_NIVEL[nivel]
+    meta = pd.read_csv(prepared / NOME_UCE_META, sep=";", dtype=str,
+                       encoding="utf-8")
+    meta = meta.drop_duplicates(coluna).set_index(coluna).reindex(doc_ids)
+    nomes = nomear_nas_emocoes(ler_variaveis(prepared) or [])
+    for variavel, trecho in nomes.items():
+        com_valor, valores = uces_com_valor(meta[variavel])
+        medias = calcular_media_por_grupo(pesos[com_valor], valores)
+        if len(medias) < MIN_GRUPOS:
+            continue
+        pd.DataFrame(
+            [(grupo, n, topico, round(float(peso), CASAS_DA_MEDIA))
+             for grupo, n, linha in medias
+             for topico, peso in enumerate(linha, start=1)],
+            columns=COLUNAS_POR_GRUPO,
+        ).to_csv(out_dir / f"{PREFIXO_LDA}{trecho}.csv", sep=";", index=False,
+                 encoding="utf-8")
+        desenhar_topicos_por_grupo(
+            out_dir / f"{PREFIXO_LDA}{trecho}.png", medias, unidade,
+            int((~com_valor).sum()))
 
 
 if __name__ == "__main__":
