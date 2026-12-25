@@ -19,6 +19,7 @@ from . import (
     corpus,
     estudos,
     guarda,
+    leitura,
     listas,
     listas_da_rodada,
     registros,
@@ -355,7 +356,8 @@ class Aplicacao:
 
     def ver_teste_de_classes(self, pedido: Pedido) -> dict[str, Any]:
         """Os números de classes já testados."""
-        return teste_classes.descrever(self._achar_rodada(pedido)[1])
+        teste = teste_classes.descrever(self._achar_rodada(pedido)[1])
+        return {**teste, "interpretacao": leitura.ler_teste(teste["valores"])}
 
     def comparar(self, pedido: Pedido) -> dict[str, Any]:
         """Duas a quatro rodadas lado a lado."""

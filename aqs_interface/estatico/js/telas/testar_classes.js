@@ -4,6 +4,7 @@ import { acharComando, assinar, estado, gravarRodada, situacaoDe, tarefaDaRodada
 import { numero, percentual, plural } from "../formato.js";
 import { botao, botaoDeIr, desligar } from "../partes/acao.js";
 import { faixa } from "../partes/faixa.js";
+import { blocoDaInterpretacao } from "../partes/interpretacao.js";
 import { formularioDeOpcoes } from "../partes/opcoes.js";
 import { razaoDoPreparo } from "../partes/preparo.js";
 import { frasearProblema, recado } from "../partes/recado.js";
@@ -92,6 +93,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
         h("thead", null, h("tr", null, ["classes", "tamanho das classes"].map((t) => h("th", { scope: "col" }, t)),
           ["menor classe", "trechos (UCE) classificados", "concordância com o R", "estabilidade"].map((t) => h("th", { scope: "col", class: "num" }, t)), h("th", null, h("span", { class: "so-leitor" }, "Ações")))),
         h("tbody", null, valores.map((v) => linhas(v, proximo))))),
+      blocoDaInterpretacao(teste.interpretacao, { nivel: "h3" }),
       h("p", { class: "ajuda" }, "Concordância e estabilidade vão de 0 a 1, e perto de 1 é melhor. A concordância compara a divisão com a do R. A estabilidade mede quanto a divisão se repete quando parte dos trechos muda."));
   }
 

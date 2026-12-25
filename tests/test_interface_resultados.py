@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
 from aqs_interface import (
     comparacao,
+    leitura,
     listas_da_rodada,
     registros,
     resultados,
@@ -20,6 +22,7 @@ from aqs_interface.erros import NaoEncontrado, RequisicaoInvalida
 from aqs_interface.estudos import Estudo
 from aqs_interface.rodadas import Rodada
 from labiialex_pipeline import reinert
+from labiialex_pipeline.interpretacao import Interpretacao
 from run_chd import fragile_counts
 from test_interface_apoio import (
     DATA_DA_CHD,
@@ -207,6 +210,47 @@ def test_preparation_says_how_much_the_speaker_filter_took(rodada: Rodada) -> No
         "arquivo": "turnos_retirados.csv"}
     assert "turnos_retirados.csv" in [t["arquivo"] for t in ficha["tabelas"]]
     assert ficha["numeros"][-1]["valor"] == 3
+
+
+def _interpretar(pasta: Path, etapa: str, variante: str | None, nomes: Any) -> Any:
+    """Interpretação de mentira, que repete o que recebeu."""
+    return Interpretacao(
+        (f"{etapa}|{variante}|{nomes}",), "cuidado",
+        {"chd/dendrogram.png": ("da figura",), f"kwic/{variante}.png": ("da busca",)})
+
+
+def test_montar_brings_the_reading_of_the_pipeline(
+    rodada: Rodada, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A análise atual traz a interpretação, com os nomes dados às classes."""
+    monkeypatch.setattr(leitura, "interpretar", _interpretar)
+    dar_nomes(rodada, {"1": {"nome": "Dor", "nota": "x"}, "2": {"nota": "sem nome"}})
+    gravar(rodada.saida / "chd" / "dendrogram.png", "png")
+    ficha = resultados.montar(rodada, "chd")
+    assert ficha["interpretacao"] == {
+        "frases": ["chd|None|{'1': 'Dor'}"], "cautela": "cuidado"}
+    assert [f["interpretacao"] for f in ficha["figuras"]] == [["da figura"]]
+    assert resultados.montar(rodada, "prepare")["interpretacao"]["frases"]
+    assert resultados.montar(rodada, "lda")["interpretacao"] is None
+    assert leitura.ler_teste([]) is None
+    gravar_preparo(rodada.saida, Path("x"), data="2026-12-24T11:00:00-03:00")
+    velha = resultados.montar(rodada, "chd")
+    assert velha["interpretacao"] is None
+    assert all(f["interpretacao"] == [] for f in velha["figuras"])
+
+
+def test_each_search_has_its_own_reading(
+    rodada: Rodada, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Com várias buscas, cada uma traz a sua, e o topo é o da mais recente."""
+    monkeypatch.setattr(leitura, "interpretar", _interpretar)
+    for nome, minuto in (("dor_lemma", 5), ("medo_lemma", 6)):
+        gravar(rodada.saida / "kwic" / f"manifesto_kwic_{nome}.json",
+               {"data": f"2026-12-24T10:0{minuto}:00-03:00"})
+    ficha = resultados.montar(rodada, "kwic")
+    frases = [v["interpretacao"]["frases"][0] for v in ficha["variantes"]]
+    assert frases == ["kwic|medo_lemma|{}", "kwic|dor_lemma|{}"]
+    assert ficha["interpretacao"]["frases"] == frases[:1]
 
 
 def test_montar_flags_files_older_than_the_preparation(rodada: Rodada) -> None:

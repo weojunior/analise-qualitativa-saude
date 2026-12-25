@@ -18,11 +18,12 @@ from labiialex_pipeline.arquivos_de_variavel import (
     nomear_nas_emocoes,
 )
 from labiialex_pipeline.errors import PipelineError
+from labiialex_pipeline.interpretacao import Interpretacao
 from labiialex_pipeline.readers import decode_text
 from labiialex_pipeline.rotulos import SEPARADOR_TERMOS
 from labiialex_pipeline.situacao_etapas import e_de_preparacao_anterior
 
-from . import catalogo, listas, palavras, preparo, registros
+from . import catalogo, leitura, listas, palavras, preparo, registros
 from .analises import (
     DESATUALIZADA,
     MSG_EM_CURSO,
@@ -101,6 +102,14 @@ def montar(
         raise NaoEncontrado(f"A análise {analise!r} não tem resultado próprio.")
     situacao = calcular_situacoes(rodada, vivas)[analise]
     ultimo = situacao.manifestos[0] if situacao.manifestos else {}
+    lidas = leitura.ler_analise(rodada, comando, situacao)
+    variantes = _listar_variantes(rodada.saida, comando, situacao, lidas)
+    arquivos = _listar_arquivos(
+        rodada.saida, comando, situacao.situacao == DESATUALIZADA)
+    for figura in arquivos["figuras"]:
+        figura["interpretacao"] = [
+            frase for lida in lidas.values()
+            for frase in lida.figuras.get(figura["arquivo"], ())]
     ficha = {
         **situacao.para_json(),
         "parametros": ultimo.get("parametros") or {},
@@ -108,11 +117,13 @@ def montar(
         "numeros": _ler_numeros(rodada.saida, comando),
         "turnos_retirados": preparo.ler_turnos(rodada.saida)
         if analise == catalogo.PREPARACAO else None,
-        **_listar_arquivos(rodada.saida, comando,
-                           situacao.situacao == DESATUALIZADA),
+        # com várias rodadas guardadas, vale a mais recente
+        "interpretacao": variantes[0]["interpretacao"] if variantes
+        else leitura.para_json(next(iter(lidas.values()), None)),
+        **arquivos,
         "como_ler": comando["como_ler"],
         "cuidados": comando["cuidados"],
-        "variantes": _listar_variantes(rodada.saida, comando, situacao),
+        "variantes": variantes,
     }
     if analise == catalogo.CHD:
         ficha.update(_descrever_classes(rodada, situacao))
@@ -301,6 +312,7 @@ def _ler_variavel(
 
 def _listar_variantes(
     saida: Path, comando: catalogo.Comando, situacao: Situacao,
+    lidas: dict[str | None, Interpretacao],
 ) -> list[dict[str, Any]]:
     """Lista cada rodada guardada de uma análise que aceita várias."""
     if not comando["varias"]:
@@ -316,6 +328,7 @@ def _listar_variantes(
             "variante": variante.nome, "rodada_em": variante.rodada_em,
             "situacao": variante.situacao, "motivo": variante.motivo,
             "parametros": parametros.get(variante.nome) or {},
+            "interpretacao": leitura.para_json(lidas.get(variante.nome)),
             "arquivos": sorted(
                 p.relative_to(saida).as_posix() for p in pasta.iterdir()
                 if p.stem == base and not p.name.startswith(PREFIXO_DO_MANIFESTO)),
