@@ -382,6 +382,11 @@ class Aplicacao:
         teste = teste_classes.descrever(self._achar_rodada(pedido)[1])
         return {**teste, "interpretacao": leitura.ler_teste(teste["valores"])}
 
+    def ver_figura_do_teste(self, pedido: Pedido) -> Arquivo:
+        """A figura que compara os números de classes já testados."""
+        return Arquivo(teste_classes.desenhar(self._achar_rodada(pedido)[1]),
+                       pedido.consulta.get("baixar", ["0"])[-1] == "1")
+
     def comparar(self, pedido: Pedido) -> dict[str, Any]:
         """Duas a quatro rodadas lado a lado."""
         estudo = self._achar_estudo(pedido)
@@ -578,6 +583,7 @@ ROTAS: tuple[Rota, ...] = (
     ("POST", (*_RODADA, "revelar"), Aplicacao.revelar_arquivo),
     ("POST", (*_RODADA, "buscar"), Aplicacao.buscar),
     ("GET", (*_RODADA, "teste-classes"), Aplicacao.ver_teste_de_classes),
+    ("GET", (*_RODADA, "teste-classes", "figura"), Aplicacao.ver_figura_do_teste),
     ("POST", (*_RODADA, "tarefas"), Aplicacao.criar_tarefa),
     ("POST", (*_RODADA, "comando"), Aplicacao.ver_comando),
     ("GET", ("tarefas", "{t}"), Aplicacao.ver_tarefa),

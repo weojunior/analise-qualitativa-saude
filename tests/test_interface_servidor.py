@@ -27,7 +27,7 @@ from aqs_interface.configuracao import Configuracao
 from aqs_interface.erros import ErroInterface
 from aqs_interface.rotas import Aplicacao
 from aqs_interface.servidor import MAX_CORPO, Servidor
-from test_interface_apoio import gravar, gravar_preparo
+from test_interface_apoio import gravar, gravar_chd, gravar_preparo
 
 RAIZ = Path(__file__).resolve().parent.parent
 FALA = "fala secreta do participante"
@@ -692,3 +692,34 @@ def test_atalho_finds_python(tmp_path: Path) -> None:
     assert achado.returncode == 0
     assert f"rodou {clone.resolve()}/run_interface.py" in achado.stdout
     assert os.access(RAIZ / "AQS.command", os.X_OK)
+
+
+def test_figure_of_the_class_test(cliente: Cliente, estudo: dict[str, Any]) -> None:
+    """RF-06 A figura sai dos testes já feitos, e sem teste a rota dá 404."""
+    pasta = Path(estudo["caminho"]) / "rodadas" / estudo["rodadas"][0]["id"]
+    rota = f"/api/{_rota(estudo)}/teste-classes/figura"
+    assert cliente.pedir("GET", rota)[0] == 404
+    for k in (2, 3):
+        gravar_chd(pasta / "teste_classes" / f"k{k}", classes=k)
+
+    status, cabecalhos, primeira = cliente.pedir("GET", rota)
+
+    assert (status, cabecalhos["Content-Type"]) == (200, "image/png")
+    assert primeira.startswith(b"\x89PNG")
+    _, cabecalhos, segunda = cliente.pedir("GET", f"{rota}?baixar=1")
+    assert "numero_de_classes.png" in cabecalhos["Content-Disposition"]
+    assert segunda == primeira
+    assert {p.name for p in (pasta / "teste_classes").iterdir()} == {
+        "k2", "k3", "numero_de_classes.png"}
+
+
+def test_figure_of_the_class_test_does_not_leave_the_round(
+    cliente: Cliente, estudo: dict[str, Any], tmp_path: Path,
+) -> None:
+    """Pasta dos testes trocada por um atalho não recebe a figura."""
+    pasta = Path(estudo["caminho"]) / "rodadas" / estudo["rodadas"][0]["id"]
+    gravar_chd(tmp_path / "fora" / "k2")
+    (pasta / "teste_classes").symlink_to(tmp_path / "fora")
+    status, _, _ = cliente.pedir("GET", f"/api/{_rota(estudo)}/teste-classes/figura")
+    assert status == 409
+    assert [p.name for p in (tmp_path / "fora").iterdir()] == ["k2"]

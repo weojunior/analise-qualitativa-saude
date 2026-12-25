@@ -96,7 +96,20 @@ export async function mostrar({ alvo, e, r, sinal }) {
           ["menor classe", "trechos (UCE) classificados", "concordância com o R", "estabilidade"].map((t) => h("th", { scope: "col", class: "num" }, t)), h("th", null, h("span", { class: "so-leitor" }, "Ações")))),
         h("tbody", null, valores.map((v) => linhas(v, proximo))))),
       blocoDaInterpretacao(teste.interpretacao, { nivel: "h3" }),
-      h("p", { class: "ajuda" }, "Concordância e estabilidade vão de 0 a 1, e perto de 1 é melhor. A concordância compara a divisão com a do R. A estabilidade mede quanto a divisão se repete quando parte dos trechos muda."));
+      h("p", { class: "ajuda" }, "Concordância e estabilidade vão de 0 a 1, e perto de 1 é melhor. A concordância compara a divisão com a do R. A estabilidade mede quanto a divisão se repete quando parte dos trechos muda."),
+      figuraDoTeste(valores.filter((v) => !v.desatualizado)));
+  }
+
+  /** As medidas lado a lado, na folha branca, para publicar. O servidor desenha na hora do pedido. */
+  function figuraDoTeste(atuais) {
+    if (!atuais.length) return null;
+    const src = rota`/api/estudos/${e}/rodadas/${r}/teste-classes/figura`;
+    // a data do último teste e os números prontos evitam a figura antiga guardada no navegador
+    const versao = new URLSearchParams({ v: atuais.map((v) => `${v.k}:${v.rodada_em}`).join(",") });
+    return h("div", { class: "secao" }, h("figure", { class: "figura" },
+      h("img", { src: `${src}?${versao}`, alt: "Medidas de cada número de classes testado", loading: "lazy", decoding: "async" }),
+      h("figcaption", null, "As mesmas medidas da tabela, uma por quadro. Procure o número em que a estabilidade e a concordância são altas sem deixar uma classe minúscula. ",
+        h("a", { href: `${src}?baixar=1`, download: "" }, "Baixar a figura"))));
   }
 
   function linhas(v, proximo) {
