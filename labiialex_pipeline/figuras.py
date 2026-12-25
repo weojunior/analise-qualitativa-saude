@@ -493,12 +493,22 @@ def desenhar_calor(
     if escrever:
         for (i, j), valor in np.ndenumerate(matriz):
             if np.isfinite(valor):
-                fundo = to_rgb(imagem.cmap(imagem.norm(valor)))
-                claro = float(np.dot(fundo, (0.2126, 0.7152, 0.0722)))
                 ax.text(j + 0.5, i + 0.5, escrever_numero(valor, casas),
                         ha="center", va="center", fontsize=CORPO_MENOR,
-                        color="white" if claro < LUMINANCIA_DO_BRANCO else TINTA)
+                        color=_letra_da_celula(imagem.cmap(imagem.norm(valor))))
     return imagem
+
+
+def _letra_da_celula(fundo: Any) -> str:
+    """Cor do número sobre a célula do mapa de calor.
+
+    O corte fixo foi acertado no azul original. As outras cores têm outra
+    luminância no meio do mapa, e vale a letra de maior contraste.
+    """
+    if COR_PRINCIPAL != escolhidas.ORIGINAL.principal:
+        return letra_sobre(to_hex(fundo))
+    claro = float(np.dot(to_rgb(fundo), (0.2126, 0.7152, 0.0722)))
+    return "white" if claro < LUMINANCIA_DO_BRANCO else TINTA
 
 
 def encolher_nomes(nomes: Sequence[Text], espaco: float) -> None:
