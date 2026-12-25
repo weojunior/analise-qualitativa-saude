@@ -66,6 +66,20 @@ def ler_iso(data: Any) -> datetime | None:
         return None
 
 
+def ler_marca(saida: Path) -> tuple[int, ...]:
+    """Data exata dos arquivos da preparação, para notar a troca.
+
+    Args:
+        saida: pasta de saída.
+
+    Returns:
+        Uma data por arquivo que existe.
+    """
+    return tuple(caminho.stat().st_mtime_ns
+                 for nome in (PREPARADO, MANIFESTO_DO_PREPARO)
+                 if (caminho := saida / nome).is_file())
+
+
 def ler_preparado(saida: Path) -> dict[str, Any] | None:
     """Lê o ``prepared.json``.
 

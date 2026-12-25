@@ -5,7 +5,8 @@ from __future__ import annotations
 import secrets
 import subprocess
 import threading
-from collections import deque
+from collections import Counter, deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -83,6 +84,7 @@ class Tarefa:
         codigo: código de saída do último processo.
         mensagem: o que deu errado.
         avisos: linhas de aviso da saída.
+        preparando: se ela ainda mexe na preparação da rodada.
         cancelada: pedido de cancelamento, com a mensagem.
         decidida: se os processos acabaram, e o cancelamento não vale mais.
         devolvida: se a pasta tem o resultado de antes da tarefa, inteiro.
@@ -104,6 +106,7 @@ class Tarefa:
     codigo: int | None = None
     mensagem: str | None = None
     avisos: list[str] = field(default_factory=list)
+    preparando: bool = False
     cancelada: str | None = None
     decidida: bool = False
     devolvida: bool = True
@@ -153,6 +156,7 @@ class Executor:
         self._tarefas: dict[str, Tarefa] = {}
         self._fila: deque[Tarefa] = deque()
         self._atual: Tarefa | None = None
+        self._preparos: Counter[Path] = Counter()
         self._encerrado = False
         self._condicao = threading.Condition(threading.RLock())
         self._linha = threading.Thread(target=self._trabalhar, daemon=True)
@@ -303,6 +307,25 @@ class Executor:
         with self._condicao:
             return [t.id for t in self._listar_vivas(rodada)]
 
+    def contar_preparos(self, rodada: Rodada) -> int | None:
+        """Conta as preparações da rodada que começaram nesta sessão.
+
+        Args:
+            rodada: rodada.
+
+        Returns:
+            Quantas foram, ou None enquanto uma roda, desta sessão ou de outra.
+        """
+        with self._condicao:
+            if any(t.preparando for t in self._listar_vivas(rodada)):
+                return None
+            vezes = self._preparos[rodada.pasta]
+        orfa = None if rodada.do_terminal else registros.achar_orfa(
+            rodada.registros, self.listar_vivas(rodada))
+        if orfa and orfa.get("comando") in catalogo.QUE_PREPARAM:
+            return None
+        return vezes
+
     def exigir_livre(self, estudo: Estudo, rodada: Rodada | None = None) -> None:
         """Recusa mudança enquanto uma tarefa usa os mesmos arquivos.
 
@@ -367,6 +390,9 @@ class Executor:
                     return
                 tarefa = self._atual = self._fila.popleft()
                 tarefa.situacao, tarefa.inicio = registros.RODANDO, agora_iso()
+                if tarefa.plano.comando["id"] in catalogo.QUE_PREPARAM:
+                    tarefa.preparando = True
+                    self._preparos[tarefa.rodada.pasta] += 1
             try:
                 self._rodar(tarefa)
             except ErroInterface as erro:
@@ -400,7 +426,7 @@ class Executor:
         tarefa.devolvida = False
         try:
             with (rodada.registros / f"{tarefa.id}.log").open(
-                    "w", encoding="utf-8") as registro:
+                    "w+", encoding="utf-8") as registro:
                 self._rodar_processos(tarefa, registro)
         finally:
             self._decidir(tarefa)
@@ -453,6 +479,10 @@ class Executor:
     def _acompanhar(self, tarefa: Tarefa, registro: TextIO) -> str | None:
         """Copia a saída para o registro, sem as falas, e segue os passos.
 
+        O filtro sai dos trechos da preparação. Quando a tarefa prepara, ele é
+        montado de novo no fim da preparação, e o que já estava no registro
+        passa por ele.
+
         Returns:
             A última mensagem de erro do pipeline, sem o prefixo.
         """
@@ -475,8 +505,14 @@ class Executor:
                     tarefa.avisos.append(aviso)
                 if completa:
                     _seguir_passo(tarefa.plano.passos, limpa)
-                    _soltar_guarda(tarefa)
-        return erro
+                    if tarefa.preparando and _conferir_preparada(tarefa):
+                        _soltar_guarda(tarefa)
+                        filtrar = _filtrar_de_novo(tarefa, registro)
+                        with self._condicao:
+                            tarefa.preparando = False
+        if tarefa.preparando:
+            filtrar = _filtrar_de_novo(tarefa, registro)
+        return erro and filtrar(erro).strip()
 
     def _fechar(self, tarefa: Tarefa) -> None:
         """Decide a situação final, grava o registro e avisa quem espera."""
@@ -498,6 +534,7 @@ class Executor:
         if tarefa.plano.comando["id"] == catalogo.ANALISE_COMPLETA:
             _explicar_falhas(tarefa)
         tarefa.processo = tarefa.ficha = None
+        tarefa.preparando = False
         tarefa.fim = agora_iso()
         try:
             registros.gravar(tarefa.rodada.registros, tarefa.para_json())
@@ -581,21 +618,15 @@ def _guardar_opcoes(rodada: Rodada, plano: Plano) -> None:
 
 def _fotografar_preparo(rodada: Rodada) -> dict[str, Any]:
     """Guarda em memória o que a preparação vai substituir."""
-    return {"data": _ler_marca(rodada), "resumo": preparo.resumir(rodada.saida)}
+    return {"marca": preparo.ler_marca(rodada.saida), "resumo": preparo.resumir(rodada.saida)}
 
 
 def _guardar_preparo(rodada: Rodada, antes: dict[str, Any]) -> None:
     """Se a preparação foi trocada, guarda os números da anterior."""
-    if _ler_marca(rodada) in (None, antes["data"]):
+    if preparo.ler_marca(rodada.saida) in ((), antes["marca"]):
         return
     if antes["resumo"] and not antes["resumo"]["danificado"]:
         gravar_json(rodada.pasta / rodadas.ARQUIVO_ANTERIOR, antes["resumo"])
-
-
-def _ler_marca(rodada: Rodada) -> int | None:
-    """Data exata do manifesto da preparação, para notar a troca."""
-    caminho = rodada.saida / preparo.MANIFESTO_DO_PREPARO
-    return caminho.stat().st_mtime_ns if caminho.is_file() else None
 
 
 def _comecar_passo(passo: dict[str, Any]) -> None:
@@ -623,28 +654,53 @@ def _seguir_passo(passos: list[dict[str, Any]], linha: str) -> None:
         rodando["situacao"] = registros.PASSO_FALHOU
 
 
+def _conferir_preparada(tarefa: Tarefa) -> bool:
+    """Se a análise completa já passou da preparação."""
+    return any(p["analise"] == catalogo.PREPARACAO
+               and p["situacao"] == registros.PASSO_CONCLUIDO
+               for p in tarefa.plano.passos)
+
+
 def _soltar_guarda(tarefa: Tarefa) -> None:
     """Na análise completa, a preparação que terminou não volta mais."""
-    if tarefa.guarda is not None and any(
-            p["analise"] == catalogo.PREPARACAO
-            and p["situacao"] == registros.PASSO_CONCLUIDO
-            for p in tarefa.plano.passos):
+    if tarefa.guarda is not None:
         tarefa.guarda.descartar()
         tarefa.guarda = None
+
+
+def _filtrar_de_novo(tarefa: Tarefa, registro: TextIO) -> Callable[[str], str]:
+    """Passa o registro e os avisos pelo filtro da preparação nova.
+
+    Returns:
+        O filtro, para as linhas seguintes.
+    """
+    filtrar = sigilo.montar_filtro(tarefa.rodada.saida)
+    registro.seek(0)
+    limpas = [filtrar(linha) for linha in registro.readlines()]
+    registro.seek(0)
+    registro.writelines(limpas)
+    registro.truncate()
+    registro.flush()
+    tarefa.avisos[:] = [filtrar(aviso).strip() for aviso in tarefa.avisos]
+    return filtrar
 
 
 def _explicar_falhas(tarefa: Tarefa) -> None:
     """Põe em cada etapa que falhou a mensagem do registro dela."""
     ruins = [p for p in tarefa.plano.passos
              if p["situacao"] == registros.PASSO_FALHOU]
+    if not ruins:
+        return
+    filtrar = sigilo.montar_filtro(tarefa.rodada.saida)
     for passo in ruins:
         nome = passo["nome"].replace(" ", "_").lower()
         caminho = tarefa.rodada.saida / "logs" / f"{nome}.log"
         linhas = (caminho.read_text(encoding="utf-8", errors="replace").splitlines()
                   if caminho.is_file() else [])
         passo["mensagem"] = next(
-            (linha.strip().removeprefix(PREFIXO_DO_ERRO) for linha in reversed(linhas)
+            (filtrar(linha.strip().removeprefix(PREFIXO_DO_ERRO)).strip()
+             for linha in reversed(linhas)
              if linha.strip().startswith(PREFIXO_DO_ERRO)), MSG_FALHOU)
-    if ruins and tarefa.situacao == registros.FALHOU:
+    if tarefa.situacao == registros.FALHOU:
         tarefa.mensagem = MSG_ETAPAS.format(
             etapas=", ".join(p["titulo"] for p in ruins))

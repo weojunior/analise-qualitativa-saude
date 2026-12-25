@@ -140,7 +140,7 @@ class Aplicacao:
         self.exemplo = exemplo
         self.ambiente = Ambiente(configuracao)
         self.executor = Executor(self.ambiente)
-        self.buscador = Buscador(self.ambiente)
+        self.buscador = Buscador(self.ambiente, self.executor.contar_preparos)
         self._versao = ler_versao()
         self._abertos: dict[str, Estudo] = {}
         self._trava = threading.Lock()

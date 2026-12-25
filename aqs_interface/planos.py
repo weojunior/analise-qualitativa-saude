@@ -155,13 +155,25 @@ def montar(
     arquivos, proprios = [], None
     if identificador == catalogo.KWIC:
         argumentos.append(SEM_TRECHOS)
-        termo = validas["query"], validas.get("mode", "lemma")
-        nome = kwic_file_name(*termo)
-        arquivos = [f"kwic/{nome}"]
         # a busca grava outros termos na mesma pasta, fora da fila
-        proprios = [nome, nome_manifesto(catalogo.KWIC, kwic_variant(*termo))]
+        proprios = listar_do_termo(validas["query"], validas.get("mode", "lemma"))
+        arquivos = [f"kwic/{proprios[0]}"]
     return Plano(comando, validas, [base + argumentos], passos, arquivos, copias,
                  proprios)
+
+
+def listar_do_termo(consulta: str, modo: str) -> list[str]:
+    """Arquivos que o KWIC de um termo grava na pasta ``kwic/``.
+
+    Args:
+        consulta: termo buscado.
+        modo: modo de casamento.
+
+    Returns:
+        O CSV e o manifesto.
+    """
+    return [kwic_file_name(consulta, modo),
+            nome_manifesto(catalogo.KWIC, kwic_variant(consulta, modo))]
 
 
 def escrever_terminal(plano: Plano, ambiente: Ambiente) -> str:

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ from .conferencia import MSG_DOCUMENTO_MUDOU, conferir_lugar, montar_conflito
 from .corpus import conferir_pasta, montar_problema
 from .erros import Conflito, DadosInvalidos, ErroInterface
 from .estudos import RAIZ
+from .planos import listar_do_termo
 from .resultados import separar_variaveis
 from .rodadas import MSG_LISTA_PERDIDA, Rodada, conferir_perdida
 from .tabelas import ler_csv
@@ -54,19 +56,28 @@ MSG_DEMOROU = "A busca passou de {tempo} segundos e foi encerrada."
 MSG_TEXTO_DE_AGORA = (
     "Um documento mudou depois da preparação. A busca mostra o texto de agora."
 )
+MSG_PREPARANDO = "O corpus está sendo preparado. Busque quando terminar."
+#: Uma busca, e mais uma se a preparação trocou no meio.
+TENTATIVAS = 2
 MSG_ENCERRADA = "A interface está sendo encerrada."
 
 
 class Buscador:
     """Roda uma busca por vez, sem esperar a fila de tarefas."""
 
-    def __init__(self, ambiente: Ambiente) -> None:
+    def __init__(
+        self, ambiente: Ambiente,
+        contar_preparos: Callable[[Rodada], int | None] = lambda _: 0,
+    ) -> None:
         """Prepara a pista de busca.
 
         Args:
             ambiente: ambiente com as pastas em uso.
+            contar_preparos: função que dá quantas preparações da rodada já
+                começaram, ou None enquanto uma roda.
         """
         self.ambiente = ambiente
+        self._contar_preparos = contar_preparos
         self._pista = threading.Lock()
         self._estado = threading.Lock()
         self._processo: subprocess.Popen[str] | None = None
@@ -93,8 +104,8 @@ class Buscador:
             valor de cada variável.
 
         Raises:
-            Conflito: se a rodada não foi preparada, ou se é da interface e o
-                corpus mudou depois.
+            Conflito: se a rodada não foi preparada, se está sendo, ou se é da
+                interface e o corpus mudou depois.
             CorpusAusente: se a pasta do corpus não está no lugar.
             DadosInvalidos: se a consulta é inválida.
             ErroInterface: se a busca não terminou.
@@ -108,19 +119,9 @@ class Buscador:
         except PipelineError as erro:
             frase = _explicar_expressao(erro)
             raise DadosInvalidos(frase, [montar_problema(frase)]) from erro
-        if not rodada.preparada:
-            raise Conflito(preparo.MSG_SEM_PREPARO)
-        avisos = _conferir_preparacao(rodada)
         arquivo = f"kwic/{kwic_file_name(opcoes['query'], modo)}"
         with self._pista:
-            if rodada.do_terminal:
-                with tempfile.TemporaryDirectory(prefix="aqs_busca_") as pasta:
-                    for nome in ARQUIVOS_DO_PREPARO:
-                        if (rodada.saida / nome).is_file():
-                            shutil.copyfile(rodada.saida / nome, Path(pasta) / nome)
-                    linhas = self._rodar(comando, opcoes, Path(pasta), arquivo)
-            else:
-                linhas = self._rodar(comando, opcoes, rodada.saida, arquivo)
+            linhas, avisos = self._repetir(rodada, comando, opcoes, arquivo)
         return {
             "consulta": opcoes["query"], "modo": modo,
             "janela": opcoes.get("window", JANELA_PADRAO),
@@ -139,6 +140,53 @@ class Buscador:
             processo = self._processo
         if processo is not None:
             processos.encerrar_grupo(processo)
+
+    def _repetir(
+        self, rodada: Rodada, comando: catalogo.Comando, opcoes: dict[str, Any],
+        arquivo: str,
+    ) -> tuple[list[dict[str, str]], list[str]]:
+        """Busca e, se a preparação trocou no meio, busca mais uma vez.
+
+        O KWIC grava a data do fim. Sem esta conferência, o número da
+        preparação antiga ficaria no disco com data de depois da nova.
+        """
+        for _ in range(TENTATIVAS):
+            antes = self._marcar_preparo(rodada)
+            if antes is None:
+                break
+            if not rodada.preparada:
+                raise Conflito(preparo.MSG_SEM_PREPARO)
+            avisos = _conferir_preparacao(rodada)
+            erro = None
+            try:
+                linhas = self._buscar_uma_vez(rodada, comando, opcoes, arquivo)
+            except ErroInterface as falha:
+                erro = falha
+            if self._marcar_preparo(rodada) == antes:
+                if erro is not None:
+                    raise erro
+                return linhas, avisos
+            if not rodada.do_terminal:
+                _apagar_termo(rodada, opcoes)
+        raise Conflito(MSG_PREPARANDO)
+
+    def _marcar_preparo(self, rodada: Rodada) -> tuple[int, ...] | None:
+        """O que muda quando a rodada é preparada, ou None durante o preparo."""
+        vezes = self._contar_preparos(rodada)
+        return None if vezes is None else (vezes, *preparo.ler_marca(rodada.saida))
+
+    def _buscar_uma_vez(
+        self, rodada: Rodada, comando: catalogo.Comando, opcoes: dict[str, Any],
+        arquivo: str,
+    ) -> list[dict[str, str]]:
+        """Roda na saída da rodada, ou numa cópia se ela é do terminal."""
+        if not rodada.do_terminal:
+            return self._rodar(comando, opcoes, rodada.saida, arquivo)
+        with tempfile.TemporaryDirectory(prefix="aqs_busca_") as pasta:
+            for nome in ARQUIVOS_DO_PREPARO:
+                if (rodada.saida / nome).is_file():
+                    shutil.copyfile(rodada.saida / nome, Path(pasta) / nome)
+            return self._rodar(comando, opcoes, Path(pasta), arquivo)
 
     def _rodar(
         self, comando: catalogo.Comando, opcoes: dict[str, Any], saida: Path,
@@ -168,6 +216,12 @@ class Buscador:
                            if linha.startswith(PREFIXO_DO_ERRO)]
             raise ErroInterface(do_pipeline[-1] if do_pipeline else MSG_FALHOU)
         return ler_csv(saida, arquivo, COLUNAS_DO_CONTEXTO, REFAZER)
+
+
+def _apagar_termo(rodada: Rodada, opcoes: dict[str, Any]) -> None:
+    """Tira o que a busca gravou com a preparação que já não vale."""
+    for nome in listar_do_termo(opcoes["query"], opcoes.get("mode", MODO_PADRAO)):
+        (rodada.saida / catalogo.KWIC / nome).unlink(missing_ok=True)
 
 
 def _explicar_expressao(erro: PipelineError) -> str:

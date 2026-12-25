@@ -10,6 +10,7 @@ import shutil
 import textwrap
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +70,10 @@ def estragar(pasta, *some):
     gravar(pasta / "comparison.json", "pela metade")
     gravar(pasta / "typical_segments.csv", "a fala do participante")
     print("estragado", flush=True)
+FALA = "dói quando eu ando"
+def falar(saida):
+    print("  AVISO: fala", FALA, "OK -> 2 classes: 3", flush=True)
+    gravar(saida / "uce_texts.csv", "uce_id;texto\\nu1;" + FALA + "\\n")
 """
 SCRIPTS = {
     "run_prepare.py": """
@@ -78,6 +83,14 @@ SCRIPTS = {
         if opcao("--min-freq") == "8":
             estragar(Path(opcao("--out")), "manifesto_prepare.json", "forms.csv")
             time.sleep(60)
+        if opcao("--min-freq") == "7":
+            falar(Path(opcao("--out")))
+            print("ERRO: em", FALA)
+            raise SystemExit(2)
+        if opcao("--min-freq") == "6":
+            falar(Path(opcao("--out")))
+        if opcao("--min-freq") == "5":
+            time.sleep(1.5)
         gravar_preparo(Path(opcao("--out")), Path(opcao("--corpus")), data=agora,
                        formas=(("dor", 9, 4), ("novo", 2, 2)), **listas)
         print("  AVISO: poucos documentos.")
@@ -119,14 +132,19 @@ SCRIPTS = {
                 if opcao("--min-freq") == "8":
                     estragar(saida, "manifesto_prepare.json", "forms.csv")
                     time.sleep(60)
+                if opcao("--min-freq") == "6":
+                    falar(saida)
                 gravar_preparo(saida, Path(opcao("--corpus")), data=agora, **listas)
             if nome == "chd":
                 if opcao("--n-classes") == "11":
                     estragar(saida / "chd", "manifesto_chd.json")
                     time.sleep(60)
+                if opcao("--min-freq") == "6":
+                    print("  OK", FALA)
                 gravar_chd(saida, data=agora)
             if nome == "lda":
-                gravar(saida / "logs" / "lda.log", "ERRO: Tópicos demais.\\n")
+                fim = FALA if opcao("--min-freq") == "6" else "Tópicos demais."
+                gravar(saida / "logs" / "lda.log", f"ERRO: {fim}\\n")
                 print("  [FALHOU] ver lda.log")
             elif nome != "checagem do ambiente":
                 print("  [ok] log: x.log")
@@ -148,9 +166,15 @@ SCRIPTS = {
             gravar(pasta / "manifesto_kwic_lenta_lemma.json", "pela metade")
             print("gravou", flush=True)
             time.sleep(60)
+        preparo = Path(opcao("--prepared"), "prepared.json").read_text()
+        if opcao("--query") == "devagar":
+            Path(opcao("--prepared"), "comecou.txt").write_text("x")
+            time.sleep(1)
         texto = "uci_id;sexo;esquerda;palavra;direita\\nA1;F;na;dor;forte\\n"
         if opcao("--query") == "muitas":
             texto += "A2;M;a;dor;b\\nA3;M;a;dor;b\\n" * 1500 + "A4;;a;dor;b\\n"
+        if '"n_active_forms": 3' in preparo:
+            texto += "A2;M;a;dor;b\\n"
         gravar(Path(opcao("--prepared"), "kwic",
                f"kwic_{opcao('--query')}_lemma.csv"), texto)
     """,
@@ -778,3 +802,71 @@ def test_encerrar_grupo_forces_a_stubborn_process(
     processos.encerrar_grupo(teimoso)
     assert teimoso.wait(timeout=5) == -9
     teimoso.stdout.close()
+
+
+@pytest.mark.parametrize("comando, minimo", [("prepare", 8), ("run_all", 8)])
+def test_buscar_waits_for_the_preparation(
+    executor: Executor, estudo: Estudo, rodada: Rodada, comando: str, minimo: int,
+) -> None:
+    """Durante a preparação, a busca é recusada e não grava nada."""
+    buscador = busca.Buscador(executor.ambiente, executor.contar_preparos)
+    tarefa = executor.enfileirar(estudo, rodada, comando, {"min_freq": minimo})
+    _esperar(lambda: "estragado" in executor.descrever_tarefa(tarefa["id"])["linhas"])
+    with pytest.raises(Conflito) as recusa:
+        buscador.buscar(rodada, "dor")
+    assert str(recusa.value) == busca.MSG_PREPARANDO
+    assert not (rodada.saida / "kwic").exists()
+    executor.cancelar(tarefa["id"])
+    assert buscador.buscar(rodada, "dor")["total"] == 1
+
+
+def test_buscar_works_after_the_preparation_of_the_complete_run(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Na análise completa, só a preparação impede a busca."""
+    buscador = busca.Buscador(executor.ambiente, executor.contar_preparos)
+    tarefa = executor.enfileirar(estudo, rodada, "run_all", {"n_classes": 11})
+    _esperar(lambda: "estragado" in executor.descrever_tarefa(tarefa["id"])["linhas"])
+    assert buscador.buscar(rodada, "dor")["total"] == 1
+
+
+def test_buscar_repeats_when_the_preparation_changes_meanwhile(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """A busca que atravessou uma preparação inteira é refeita com a nova."""
+    buscador = busca.Buscador(executor.ambiente, executor.contar_preparos)
+    with ThreadPoolExecutor(1) as linha:
+        pedida = linha.submit(buscador.buscar, rodada, "devagar")
+        _esperar(lambda: (rodada.saida / "comecou.txt").is_file())
+        gravar_preparo(rodada.saida, estudo.corpus, data=execucao.agora_iso(),
+                       formas=(("dor", 9, 4), ("medo", 5, 3), ("nova", 2, 2)))
+        assert pedida.result()["total"] == 2
+
+
+def test_buscar_caught_by_a_preparation_leaves_no_old_number(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """A preparação que começa no meio da busca invalida o que ela gravou."""
+    buscador = busca.Buscador(executor.ambiente, executor.contar_preparos)
+    with ThreadPoolExecutor(1) as linha:
+        pedida = linha.submit(buscador.buscar, rodada, "devagar")
+        _esperar(lambda: (rodada.saida / "comecou.txt").is_file())
+        tarefa = executor.enfileirar(estudo, rodada, "prepare", {"min_freq": 5})
+        with pytest.raises(Conflito, match="sendo preparado"):
+            pedida.result()
+    assert _terminar(executor, tarefa)["situacao"] == "concluida"
+    assert not list((rodada.saida / "kwic").glob("*"))
+
+
+@pytest.mark.parametrize("comando, minimo", [
+    ("prepare", 6), ("prepare", 7), ("run_all", 6)])
+def test_first_preparation_leaves_no_line_of_the_corpus(
+    executor: Executor, estudo: Estudo, comando: str, minimo: int,
+) -> None:
+    """Sem preparação antes, a fala também não fica no registro da tarefa."""
+    nova = rodadas.criar(estudo, "Nova")
+    tarefa = _terminar(executor, executor.enfileirar(
+        estudo, nova, comando, {"min_freq": minimo}))
+    registro = (nova.registros / f"{tarefa['id']}.log").read_text(encoding="utf-8")
+    assert "dói quando" not in registro and sigilo.LINHA_RETIRADA in registro
+    assert "dói quando" not in json.dumps(tarefa, ensure_ascii=False)
