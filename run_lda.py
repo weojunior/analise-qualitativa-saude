@@ -116,6 +116,9 @@ CASAS_DA_MEDIA = 6
 DOCUMENTO_DO_NIVEL = {"uci": ("uci_id", "documentos"), "uce": ("uce_id", "trechos")}
 #: Com um grupo só não há o que comparar.
 MIN_GRUPOS = 2
+#: Variável que o import cria sem o metadata.csv, com um valor por documento. O
+#: peso por documento já está no lda_theta.csv.
+VARIAVEL_DO_IMPORT = "source"
 MSG_SEM_META = (
     "falta o {arquivo} na pasta preparada. O peso dos tópicos por grupo não foi "
     "calculado."
@@ -495,12 +498,12 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         print(f">>> Estabilidade dos tópicos entre sementes: "
               f"{comparison['topic_stability_jaccard']} (perto de 1 = tópicos reprodutíveis)")
 
+    # a rodada sem k-tuning também não deixa o da anterior
+    kt_out, kt_png = out_dir / "lda_ktuning.csv", out_dir / "lda_ktuning.png"
+    for velho in (kt_out, kt_png):
+        velho.unlink(missing_ok=True)
     if args.ktuning:
         print(f"\n[k-tuning] ldatuning (Gibbs), k={args.k_min}..{args.k_max} ...")
-        kt_out = out_dir / "lda_ktuning.csv"
-        kt_png = out_dir / "lda_ktuning.png"
-        for velho in (kt_out, kt_png):   # nada da rodada anterior fica
-            velho.unlink(missing_ok=True)
         kp = run_rscript(R_DIR / "lda_ktuning.R", counts_path, str(args.k_min),
                          str(args.k_max), kt_out, str(args.seed + 1), "Gibbs")
         print(kp.stdout.strip() or kp.stderr.strip()[:300])
@@ -546,7 +549,8 @@ def _gravar_por_grupo(
     """Grava a tabela e a figura do peso médio dos tópicos por grupo.
 
     O documento sem valor na variável fica fora (``uces_com_valor``). A variável
-    com um grupo só não tem arquivo, e os da rodada anterior saem antes.
+    com um grupo só não tem arquivo, nem a que o import cria sem o metadata.csv.
+    Os da rodada anterior saem antes.
 
     Args:
         prepared: pasta preparada, com o ``uce_meta.csv``.
@@ -565,9 +569,13 @@ def _gravar_por_grupo(
     coluna, unidade = DOCUMENTO_DO_NIVEL[nivel]
     meta = pd.read_csv(prepared / NOME_UCE_META, sep=";", dtype=str,
                        encoding="utf-8")
+    do_import = VARIAVEL_DO_IMPORT in meta and bool(
+        (meta[VARIAVEL_DO_IMPORT] == meta["uci_id"]).all())
     meta = meta.drop_duplicates(coluna).set_index(coluna).reindex(doc_ids)
     nomes = nomear_nas_emocoes(ler_variaveis(prepared) or [])
     for variavel, trecho in nomes.items():
+        if do_import and variavel == VARIAVEL_DO_IMPORT:
+            continue
         com_valor, valores = uces_com_valor(meta[variavel])
         medias = calcular_media_por_grupo(pesos[com_valor], valores)
         if len(medias) < MIN_GRUPOS:

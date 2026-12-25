@@ -350,6 +350,20 @@ def _r_com_ktuning(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(run_lda, "run_rscript", falso)
 
 
+def test_main_without_ktuning_clears_the_ktuning_of_another_run(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 A sugestão de k de outra rodada não aparece ao lado da LDA nova."""
+    _r_com_ktuning(monkeypatch)
+    args = ("--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+    rodar(run_lda, *args, "--ktuning", "--k-min", "2", "--k-max", "4")
+    assert (preparada / "lda" / "lda_ktuning.png").exists()
+
+    rodar(run_lda, *args)
+
+    assert not list((preparada / "lda").glob("lda_ktuning.*"))
+
+
 def test_main_second_ktuning_run_without_r_does_not_reuse_the_old_metrics(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1073,6 +1087,24 @@ def test_main_clears_the_files_of_a_variable_that_left(
     _mudar_meta(preparada, lambda meta: meta.__setitem__("tema", "um só"))
 
     rodar(run_lda, *args)
+
+    assert not list((preparada / "lda").glob("lda_topicos_por_*"))
+
+
+def test_main_skips_the_source_that_the_import_creates(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RF-06 Sem o metadata.csv, cada documento seria um grupo, já no lda_theta."""
+    def trocar(meta: pd.DataFrame) -> None:
+        meta["source"] = meta["uci_id"]
+        meta.drop(columns="tema", inplace=True)
+    _mudar_meta(preparada, trocar)
+    caminho = preparada / "prepared.json"
+    caminho.write_text(
+        caminho.read_text(encoding="utf-8").replace('"tema"', '"source"'),
+        encoding="utf-8")
+
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
 
     assert not list((preparada / "lda").glob("lda_topicos_por_*"))
 

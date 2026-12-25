@@ -825,7 +825,7 @@ traz também o que o corte deixou de fora.
 | `chd/estabilidade_pares.png` | Proporção de vezes em que trechos de cada par de classes caíram juntos. Só com `--stability`. |
 | `afc_spec/specificities_<variavel>.png` | Palavras que cada grupo usa mais e menos que o esperado. |
 | `lda/lda_palavras.png` | Palavras de maior peso em cada tópico. |
-| `lda/lda_topicos_por_<variavel>.png` | Peso médio de cada tópico por grupo. Os números vão no CSV de mesmo nome (`grupo;n;topico;peso_medio`). |
+| `lda/lda_topicos_por_<variavel>.png` | Peso médio de cada tópico por grupo do `metadata.csv`. Os números vão no CSV de mesmo nome (`grupo;n;topico;peso_medio`). |
 | `kwic/kwic_<consulta>_<modo>.png` | Onde a palavra aparece em cada documento, do começo ao fim, com a contagem. |
 | `embeddings/topicos_embeddings_similaridade.png` | Semelhança (cosseno) entre os tópicos por sentido. |
 | `extras/wordtree_<consulta>_<direção>.png` | Árvore de palavras: o que vem antes e depois da consulta. Traz trechos do corpus. |
