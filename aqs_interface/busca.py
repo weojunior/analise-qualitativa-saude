@@ -28,7 +28,7 @@ from .erros import Conflito, DadosInvalidos, ErroInterface
 from .estudos import RAIZ
 from .planos import listar_do_termo
 from .resultados import separar_variaveis
-from .rodadas import MSG_LISTA_PERDIDA, Rodada, conferir_perdida
+from .rodadas import MSG_LISTA_PERDIDA, Rodada, achar_citada, conferir_perdida
 from .tabelas import ler_csv
 
 MAX_LINHAS = 2000
@@ -52,6 +52,12 @@ MSG_CASA_VAZIO = (
     "A expressão aceita qualquer palavra. Escreva pelo menos uma letra obrigatória."
 )
 MSG_FALHOU = "A busca não terminou. Prepare o corpus de novo e repita a busca."
+MSG_SEM_A_LISTA = (
+    "Uma lista usada na preparação não está mais no lugar, e a busca precisa dela. "
+    "Ponha o arquivo de volta e busque de novo."
+)
+#: Como o Python escreve um erro do sistema, em inglês e com o caminho.
+SINAL_DO_SISTEMA = "[Errno "
 MSG_DEMOROU = "A busca passou de {tempo} segundos e foi encerrada."
 MSG_TEXTO_DE_AGORA = (
     "Um documento mudou depois da preparação. A busca mostra o texto de agora."
@@ -181,16 +187,16 @@ class Buscador:
     ) -> list[dict[str, str]]:
         """Roda na saída da rodada, ou numa cópia se ela é do terminal."""
         if not rodada.do_terminal:
-            return self._rodar(comando, opcoes, rodada.saida, arquivo)
+            return self._rodar(rodada, comando, opcoes, rodada.saida, arquivo)
         with tempfile.TemporaryDirectory(prefix="aqs_busca_") as pasta:
             for nome in ARQUIVOS_DO_PREPARO:
                 if (rodada.saida / nome).is_file():
                     shutil.copyfile(rodada.saida / nome, Path(pasta) / nome)
-            return self._rodar(comando, opcoes, Path(pasta), arquivo)
+            return self._rodar(rodada, comando, opcoes, Path(pasta), arquivo)
 
     def _rodar(
-        self, comando: catalogo.Comando, opcoes: dict[str, Any], saida: Path,
-        arquivo: str,
+        self, rodada: Rodada, comando: catalogo.Comando, opcoes: dict[str, Any],
+        saida: Path, arquivo: str,
     ) -> list[dict[str, str]]:
         """Roda o script e lê o CSV gravado."""
         argumentos = [
@@ -214,7 +220,7 @@ class Buscador:
             do_pipeline = [linha.removeprefix(PREFIXO_DO_ERRO)
                            for linha in texto.splitlines()
                            if linha.startswith(PREFIXO_DO_ERRO)]
-            raise ErroInterface(do_pipeline[-1] if do_pipeline else MSG_FALHOU)
+            raise ErroInterface(_explicar_falha(do_pipeline, rodada, saida))
         return ler_csv(saida, arquivo, COLUNAS_DO_CONTEXTO, REFAZER)
 
 
@@ -222,6 +228,19 @@ def _apagar_termo(rodada: Rodada, opcoes: dict[str, Any]) -> None:
     """Tira o que a busca gravou com a preparação que já não vale."""
     for nome in listar_do_termo(opcoes["query"], opcoes.get("mode", MODO_PADRAO)):
         (rodada.saida / catalogo.KWIC / nome).unlink(missing_ok=True)
+
+
+def _explicar_falha(frases: list[str], rodada: Rodada, saida: Path) -> str:
+    """Escolhe a frase do erro, sem código do sistema e sem caminho inteiro."""
+    if not frases or SINAL_DO_SISTEMA in frases[-1]:
+        perdida = any(conferir_perdida(rodada, lista) for lista in listas.ARQUIVOS)
+        return MSG_SEM_A_LISTA if frases and perdida else MSG_FALHOU
+    citadas = [achar_citada(rodada, lista) for lista in listas.ARQUIVOS]
+    frase = frases[-1]
+    for pasta in (saida, rodada.saida, rodada.corpus, *(
+            c.parent for c in citadas if c), RAIZ, Path.home()):
+        frase = frase.replace(f"{pasta}/", "")
+    return frase
 
 
 def _explicar_expressao(erro: PipelineError) -> str:

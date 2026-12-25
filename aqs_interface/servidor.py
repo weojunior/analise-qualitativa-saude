@@ -20,7 +20,14 @@ from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .arquivos import resolver_arquivo
-from .erros import AcessoNegado, ErroInterface, NaoEncontrado, RequisicaoInvalida
+from .erros import (
+    MSG_DISCO_CHEIO,
+    AcessoNegado,
+    ErroInterface,
+    NaoEncontrado,
+    RequisicaoInvalida,
+    conferir_disco_cheio,
+)
 from .rotas import MAX_DIGITOS, Aplicacao, Arquivo
 
 ENDERECO = "127.0.0.1"
@@ -194,7 +201,8 @@ class Tratador(BaseHTTPRequestHandler):
             self.close_connection = True
         except OSError as erro:
             self._recusar(HTTPStatus.INTERNAL_SERVER_ERROR, {
-                "erro": MSG_ERRO_DE_ARQUIVO.format(tipo=type(erro).__name__)})
+                "erro": MSG_DISCO_CHEIO if conferir_disco_cheio(erro)
+                else MSG_ERRO_DE_ARQUIVO.format(tipo=type(erro).__name__)})
         except Exception as erro:  # noqa: BLE001 - a conexão precisa de resposta
             # só o tipo e o lugar: o texto do erro pode ter fala do corpus
             local = _localizar(erro)
@@ -276,6 +284,8 @@ class Tratador(BaseHTTPRequestHandler):
             raise RequisicaoInvalida("O pedido é grande demais.")
         try:
             corpo = json.loads(self.rfile.read(int(tamanho)) or b"{}")
+            # metade de par UTF-16 passa no JSON e não vira nome de arquivo
+            json.dumps(corpo, ensure_ascii=False).encode()
         except (ValueError, RecursionError) as erro:
             raise RequisicaoInvalida("O pedido não é um JSON válido.") from erro
         if not isinstance(corpo, dict):

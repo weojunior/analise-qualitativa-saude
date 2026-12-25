@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 from typing import Any
 
 from labiialex_pipeline.errors import PipelineError
@@ -10,6 +11,20 @@ MSG_ATALHO = (
     "A pasta {pasta} da rodada é um atalho para outro lugar. Tire o atalho e rode "
     "de novo."
 )
+
+MSG_DISCO_CHEIO = "O disco está cheio. Libere espaço e tente de novo."
+
+
+def conferir_disco_cheio(erro: BaseException) -> bool:
+    """Diz se o erro do sistema é falta de espaço ou de cota.
+
+    Args:
+        erro: erro capturado.
+
+    Returns:
+        True se a gravação falhou porque não cabe.
+    """
+    return isinstance(erro, OSError) and erro.errno in (errno.ENOSPC, errno.EDQUOT)
 
 
 class ErroInterface(PipelineError):

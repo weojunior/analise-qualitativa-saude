@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -27,6 +28,7 @@ from aqs_interface import (
     nomes_do_relatorio,
     planos,
     processos,
+    registros,
     rodadas,
     sigilo,
     teste_classes,
@@ -35,6 +37,7 @@ from aqs_interface.ambiente import Ambiente
 from aqs_interface.conferencia import MSG_MUDOU_DE_LUGAR
 from aqs_interface.configuracao import Configuracao
 from aqs_interface.erros import (
+    MSG_DISCO_CHEIO,
     Conflito,
     DadosInvalidos,
     ErroInterface,
@@ -112,6 +115,13 @@ SCRIPTS = {
             print("AVISO: fala dói quando eu ando")
             print("ERRO: na linha 'dói quando eu ando'")
             raise SystemExit(2)
+        if n == 5:
+            filho = subprocess.Popen(["sleep", "60"], stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+            Path(opcao("--prepared"), "filho.txt").write_text(str(filho.pid))
+            os.kill(os.getpid(), 9)
+        if n == 12:
+            raise OSError(28, "No space left on device")
         if n == 7:
             filho = subprocess.Popen(["sleep", "60"])
             Path(opcao("--prepared"), "filho.txt").write_text(str(filho.pid))
@@ -135,6 +145,7 @@ SCRIPTS = {
                 if opcao("--min-freq") == "6":
                     falar(saida)
                 gravar_preparo(saida, Path(opcao("--corpus")), data=agora, **listas)
+                (saida / "report.html").unlink(missing_ok=True)
             if nome == "chd":
                 if opcao("--n-classes") == "11":
                     estragar(saida / "chd", "manifesto_chd.json")
@@ -160,6 +171,12 @@ SCRIPTS = {
     "run_kwic.py": """
         if opcao("--query") == "quebra":
             print("ERRO: Dicionário ausente."); raise SystemExit(2)
+        if opcao("--query") == "sumiu":
+            print("ERRO: [Errno 2] No such file or directory: '/x/y/stop.txt'")
+            raise SystemExit(2)
+        if opcao("--query") == "caminho":
+            print("ERRO: Não abre: " + str(Path(opcao("--prepared"), "forms.csv")))
+            raise SystemExit(2)
         if opcao("--query") == "lenta":
             pasta = Path(opcao("--prepared"), "kwic")
             gravar(pasta / "kwic_lenta_lemma.csv", "pela metade")
@@ -780,6 +797,73 @@ def test_buscar_errors(
     buscador.encerrar()
     with pytest.raises(ErroInterface, match="encerrada"):
         buscador.buscar(rodada, "dor")
+
+
+def test_buscar_error_has_no_code_and_no_path(
+    clone: Path, ambiente: Ambiente, rodada: Rodada, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O erro do sistema vira frase, e o caminho inteiro não aparece."""
+    buscador = busca.Buscador(ambiente)
+    with pytest.raises(ErroInterface) as erro:
+        buscador.buscar(rodada, "caminho")
+    assert str(erro.value) == "Não abre: forms.csv"
+    with pytest.raises(ErroInterface) as erro:
+        buscador.buscar(rodada, "sumiu")
+    assert str(erro.value) == busca.MSG_FALHOU
+    monkeypatch.setattr(busca, "conferir_perdida", lambda *_: True)
+    with pytest.raises(ErroInterface) as erro:
+        buscador.buscar(rodada, "sumiu")
+    assert str(erro.value) == busca.MSG_SEM_A_LISTA
+
+
+def test_child_does_not_outlive_the_leader(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Se o Python morre no meio, o R dele também é encerrado."""
+    feita = _terminar(executor, executor.enfileirar(
+        estudo, rodada, "chd", {"n_classes": 5}))
+    assert feita["situacao"] == "falhou"
+    filho = int((rodada.saida / "filho.txt").read_text())
+    _esperar(lambda: not _vivo(filho))
+
+
+def test_full_disk_is_said(
+    executor: Executor, estudo: Estudo, rodada: Rodada, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Disco cheio aparece como disco cheio, até quando o registro não grava."""
+    feita = _terminar(executor, executor.enfileirar(
+        estudo, rodada, "chd", {"n_classes": 12}))
+    assert feita["mensagem"] == MSG_DISCO_CHEIO
+
+    original, cheio = registros.gravar_json, [False]
+
+    def gravar_json(destino: Path, dados: Any) -> Path:
+        if cheio[0]:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return original(destino, dados)
+
+    monkeypatch.setattr(registros, "gravar_json", gravar_json)
+    tarefa = executor.enfileirar(estudo, rodada, "chd", {"n_classes": 12})
+    cheio[0] = True
+    feita = _terminar(executor, tarefa)
+    assert feita["mensagem"] == MSG_DISCO_CHEIO
+    assert registros.listar(rodada.registros)[0]["mensagem"] == MSG_DISCO_CHEIO
+    cheio[0] = False
+    registros.listar(rodada.registros)
+    gravado = json.loads((rodada.registros / f"{tarefa['id']}.json").read_text())
+    assert (gravado["situacao"], gravado["mensagem"]) == ("falhou", MSG_DISCO_CHEIO)
+
+
+def test_cancelled_complete_run_says_the_report_is_gone(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """Depois da preparação nova, o relatório antigo não existe mais."""
+    gravar(rodada.saida / "report.html", "velho")
+    tarefa = executor.enfileirar(estudo, rodada, "run_all", {"n_classes": 11})
+    _esperar(lambda: "estragado" in executor.descrever_tarefa(tarefa["id"])["linhas"])
+    executor.cancelar(tarefa["id"])
+    mensagem = _terminar(executor, tarefa)["mensagem"]
+    assert mensagem == f"{execucao.MSG_CANCELADA} {execucao.MSG_SEM_RELATORIO}"
 
 
 def test_unknown_task(executor: Executor) -> None:

@@ -31,7 +31,13 @@ from . import (
 from .ambiente import Ambiente
 from .arquivos import gravar_json
 from .conferencia import montar_conflito
-from .erros import Conflito, ErroInterface, NaoEncontrado
+from .erros import (
+    MSG_DISCO_CHEIO,
+    Conflito,
+    ErroInterface,
+    NaoEncontrado,
+    conferir_disco_cheio,
+)
 from .estudos import RAIZ, Estudo
 from .planos import Plano
 from .rodadas import Rodada
@@ -53,6 +59,12 @@ CAMPOS_DO_RESUMO = (
     "total_de_passos", "passo_titulo", "criada_em", "inicio", "fim",
 )
 MSG_CANCELADA = "Tarefa cancelada. O que estava pela metade não vale."
+MSG_SEM_RELATORIO = (
+    "O relatório anterior era de antes da preparação nova e foi apagado. Gere outro "
+    "quando as análises terminarem."
+)
+#: Como o Python do pipeline escreve a falta de espaço.
+SINAL_DE_DISCO_CHEIO = "No space left on device"
 MSG_CANCELADA_NO_FIM = "A interface foi encerrada durante a tarefa. Rode de novo."
 MSG_FALHOU = "A análise parou com erro. Veja o registro da tarefa."
 MSG_ETAPAS = "Etapas com falha: {etapas}. Veja o registro da tarefa."
@@ -85,6 +97,7 @@ class Tarefa:
         mensagem: o que deu errado.
         avisos: linhas de aviso da saída.
         preparando: se ela ainda mexe na preparação da rodada.
+        sem_relatorio: se ela apagou o relatório anterior e não fez outro.
         cancelada: pedido de cancelamento, com a mensagem.
         decidida: se os processos acabaram, e o cancelamento não vale mais.
         devolvida: se a pasta tem o resultado de antes da tarefa, inteiro.
@@ -107,6 +120,7 @@ class Tarefa:
     mensagem: str | None = None
     avisos: list[str] = field(default_factory=list)
     preparando: bool = False
+    sem_relatorio: bool = False
     cancelada: str | None = None
     decidida: bool = False
     devolvida: bool = True
@@ -399,7 +413,9 @@ class Executor:
                 tarefa.mensagem, tarefa.codigo = str(erro), tarefa.codigo or 1
             except Exception as erro:  # noqa: BLE001 - ponto de entrada da linha
                 # a fila não pode parar, e o texto do erro pode ter fala
-                tarefa.mensagem = f"{MSG_FALHOU} ({type(erro).__name__})"
+                tarefa.mensagem = (
+                    MSG_DISCO_CHEIO if conferir_disco_cheio(erro)
+                    else f"{MSG_FALHOU} ({type(erro).__name__})")
                 tarefa.codigo = tarefa.codigo or 1
             finally:
                 with self._condicao:
@@ -432,6 +448,9 @@ class Executor:
             self._decidir(tarefa)
             if antes is not None:
                 _guardar_preparo(rodada, antes)
+            tarefa.sem_relatorio = (
+                relatorio is not None
+                and nomes_do_relatorio.ler_marca(rodada) is None)
             if nomes_do_relatorio.ler_marca(rodada) not in (None, relatorio):
                 nomes_do_relatorio.registrar(rodada, nomes)
 
@@ -466,6 +485,8 @@ class Executor:
             _guardar_ficha(tarefa, argumentos)
             erro = self._acompanhar(tarefa, registro)
             tarefa.codigo = tarefa.processo.wait()
+            # morto o Python, o R que ele abriu seguiria gravando
+            processos.encerrar_grupo(tarefa.processo)
             tarefa.processo = tarefa.ficha = None
             if por_passo and not tarefa.cancelada:
                 certo = tarefa.codigo == 0
@@ -496,7 +517,9 @@ class Executor:
                 registro.write(linha)
                 registro.flush()
                 limpa = linha.strip()
-                if limpa.startswith(PREFIXO_DO_ERRO):
+                if SINAL_DE_DISCO_CHEIO in limpa:
+                    erro = MSG_DISCO_CHEIO
+                elif limpa.startswith(PREFIXO_DO_ERRO) and erro != MSG_DISCO_CHEIO:
                     erro = limpa.removeprefix(PREFIXO_DO_ERRO)
                 aviso = limpa.removeprefix(PREFIXO_DO_AVISO)
                 if (any(m in limpa for m in MARCAS_DE_AVISO)
@@ -533,14 +556,12 @@ class Executor:
                 }.get(tarefa.situacao, registros.PASSO_FALHOU)
         if tarefa.plano.comando["id"] == catalogo.ANALISE_COMPLETA:
             _explicar_falhas(tarefa)
+        if tarefa.sem_relatorio and tarefa.situacao != registros.CONCLUIDA:
+            tarefa.mensagem = f"{tarefa.mensagem or MSG_FALHOU} {MSG_SEM_RELATORIO}"
         tarefa.processo = tarefa.ficha = None
         tarefa.preparando = False
         tarefa.fim = agora_iso()
-        try:
-            registros.gravar(tarefa.rodada.registros, tarefa.para_json())
-        except OSError:
-            # a pasta do estudo sumiu no meio, e a tela ainda mostra a tarefa
-            tarefa.mensagem = tarefa.mensagem or MSG_FALHOU
+        registros.fechar(tarefa.rodada.registros, tarefa.para_json())
         self._condicao.notify_all()
 
 
@@ -697,6 +718,9 @@ def _explicar_falhas(tarefa: Tarefa) -> None:
         caminho = tarefa.rodada.saida / "logs" / f"{nome}.log"
         linhas = (caminho.read_text(encoding="utf-8", errors="replace").splitlines()
                   if caminho.is_file() else [])
+        if any(SINAL_DE_DISCO_CHEIO in linha for linha in linhas):
+            passo["mensagem"] = MSG_DISCO_CHEIO
+            continue
         passo["mensagem"] = next(
             (filtrar(linha.strip().removeprefix(PREFIXO_DO_ERRO)).strip()
              for linha in reversed(linhas)

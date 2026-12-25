@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import http.client
 import json
 import os
@@ -179,6 +180,10 @@ def test_absurd_values_are_bad_requests(
         status, resposta = cliente.api("POST", caminho, corpo)
         assert status == 400 and "caractere" in resposta["erro"]
     assert cliente.api("PUT", "ambiente", {"dicionarios": "/a\0"})[0] == 400
+    for caminho in ("estudos/abrir", "estudos/criar"):
+        status, resposta = cliente.api("POST", caminho, {
+            "caminho": "/tmp/a\ud800", "nome": "x", "pasta": "/tmp/a\ud800"})
+        assert status == 400 and "JSON" in resposta["erro"]
     assert cliente.api("GET", f"tarefas/x?desde={enorme}")[0] == 400
     assert cliente.api("GET", (
         f"{_rota(estudo)}/tabela?arquivo=forms.csv&inicio={enorme}"))[0] == 400
@@ -412,6 +417,13 @@ def test_file_system_error_is_explained(
     monkeypatch.setattr(rotas.corpus, "descrever", expirar)
     status, erro = cliente.api("GET", f"estudos/{estudo['id']}/corpus")
     assert status == 500 and "iCloud" in erro["erro"] and FALA not in erro["erro"]
+
+    def encher(*_: Any) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device", FALA)
+
+    monkeypatch.setattr(rotas.corpus, "descrever", encher)
+    status, erro = cliente.api("GET", f"estudos/{estudo['id']}/corpus")
+    assert status == 500 and "disco está cheio" in erro["erro"]
 
 
 def test_study_deleted_while_open(cliente: Cliente, estudo: dict[str, Any]) -> None:

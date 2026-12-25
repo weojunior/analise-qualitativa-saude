@@ -126,7 +126,7 @@ function contarUltima(tarefa) {
   const noPreparo = tarefa.passos.some((p) => p.analise === PREPARO && p.situacao === "cancelado");
   const frase = {
     concluida: `Terminou ${data(tarefa.fim)}${tempo}.`,
-    cancelada: `Foi cancelada ${data(tarefa.fim)}${noPreparo ? ", na preparação do corpus." : ". O que já estava pronto continua valendo."}`,
+    cancelada: `Foi cancelada ${data(tarefa.fim)}${noPreparo ? ", na preparação do corpus." : `. O que já estava pronto continua valendo${/relatório anterior/.test(tarefa.mensagem) ? ", menos o relatório anterior, que foi apagado" : ""}.`}`,
   }[tarefa.situacao] ?? `${tarefa.passos.some((p) => p.situacao === "nao_rodou") ? "Parou com erro" : "Terminou"} ${data(tarefa.fim)}${tempo}.`;
   const usadas = descrever(tarefa.opcoes);
   const passos = andamento(tarefa).elemento;

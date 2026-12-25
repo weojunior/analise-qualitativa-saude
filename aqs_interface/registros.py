@@ -29,6 +29,9 @@ MSG_INTERROMPIDA = (
     "A interface foi fechada antes do fim desta tarefa. Rode de novo."
 )
 
+#: Registros finais que o disco cheio não deixou gravar, pelo arquivo.
+_POR_GRAVAR: dict[Path, dict[str, Any]] = {}
+
 MSG_ORFA_ENCERRADA = "Tarefa de antes encerrada. O que estava pela metade não vale."
 
 
@@ -40,6 +43,36 @@ def gravar(pasta: Path, registro: dict[str, Any]) -> None:
         registro: dados da tarefa, com ``id``.
     """
     gravar_json(pasta / f"{registro['id']}.json", registro)
+
+
+def fechar(pasta: Path, registro: dict[str, Any]) -> None:
+    """Grava o registro final, ou o guarda na memória para gravar depois.
+
+    Sem isso, a tarefa que parou com o disco cheio apareceria como se a
+    interface tivesse sido fechada.
+
+    Args:
+        pasta: pasta ``registros/`` da rodada.
+        registro: dados da tarefa já terminada.
+    """
+    try:
+        gravar(pasta, registro)
+    except OSError:
+        if pasta.is_dir():
+            _POR_GRAVAR[pasta / f"{registro['id']}.json"] = registro
+
+
+def _ler(caminho: Path) -> Any:
+    """Lê um registro, e antes tenta gravar o que ficou na memória."""
+    pendente = _POR_GRAVAR.get(caminho)
+    if pendente is None:
+        return ler_json(caminho)
+    try:
+        gravar(caminho.parent, pendente)
+        _POR_GRAVAR.pop(caminho, None)
+    except OSError:
+        pass  # o disco segue cheio, e a memória tem o que mostrar
+    return pendente
 
 
 def listar(pasta: Path, vivas: Collection[str] = ()) -> list[dict[str, Any]]:
@@ -57,7 +90,7 @@ def listar(pasta: Path, vivas: Collection[str] = ()) -> list[dict[str, Any]]:
         return []
     registros = []
     for caminho in pasta.glob("*.json"):
-        dados = ler_json(caminho)
+        dados = _ler(caminho)
         # o id vira nome de arquivo, então precisa ser o deste
         if not _conferir_forma(dados) or dados["id"] != caminho.stem:
             continue
