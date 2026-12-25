@@ -3,26 +3,37 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Collection
 from typing import Any
 
 from . import catalogo, listas, preparo
+from .analises import calcular_situacoes
 from .arquivos import ler_json
-from .erros import NaoEncontrado, RequisicaoInvalida
+from .erros import Conflito, NaoEncontrado, RequisicaoInvalida
 from .rodadas import Rodada, conferir_perdida, descrever, ler_lista
 
 MIN_RODADAS = 2
 MAX_RODADAS = 4
 NAO_RODADA = "não rodada"
+MSG_NAO_TERMINOU = (
+    "{analise} não terminou na rodada {rodada}. Rode de novo antes de comparar."
+)
+MSG_EM_CURSO = (
+    "{analise} está rodando na rodada {rodada}. Espere terminar para comparar."
+)
 MSG_NAO_COMPARA = (
     "A lista usada em {rodadas} não está mais no lugar, e não dá para comparar."
 )
 
 
-def comparar(rodadas: list[Rodada]) -> dict[str, Any]:
+def comparar(
+    rodadas: list[Rodada], vivas: Collection[str] = (),
+) -> dict[str, Any]:
     """Põe duas a quatro rodadas lado a lado.
 
     Args:
         rodadas: rodadas do mesmo estudo.
+        vivas: ids das tarefas em curso.
 
     Returns:
         ``numeros`` e ``opcoes`` com um valor por rodada, e em ``listas`` e
@@ -31,12 +42,14 @@ def comparar(rodadas: list[Rodada]) -> dict[str, Any]:
         rodou.
 
     Raises:
+        Conflito: se a preparação ou as classes de uma delas não terminaram.
         RequisicaoInvalida: se a quantidade de rodadas não serve.
     """
     if (not MIN_RODADAS <= len(rodadas) <= MAX_RODADAS
             or len({r.id for r in rodadas}) < len(rodadas)):
         raise RequisicaoInvalida(
             f"Escolha de {MIN_RODADAS} a {MAX_RODADAS} rodadas diferentes.")
+    _conferir_completas(rodadas, vivas)
     return {
         "rodadas": [{"id": r.id, "nome": descrever(r)["nome"]} for r in rodadas],
         "numeros": _comparar_numeros(rodadas),
@@ -45,6 +58,18 @@ def comparar(rodadas: list[Rodada]) -> dict[str, Any]:
                    for lista in listas.ARQUIVOS},
         "formas": _comparar_conjuntos([_ler_formas(r) for r in rodadas]),
     }
+
+
+def _conferir_completas(rodadas: list[Rodada], vivas: Collection[str]) -> None:
+    """Recusa a rodada em que a preparação ou a CHD parou no meio."""
+    for rodada in rodadas:
+        situacoes = calcular_situacoes(rodada, vivas)
+        for comando in (catalogo.PREPARACAO, catalogo.CHD):
+            situacao = situacoes[comando]
+            if situacao.incompleta:
+                frase = MSG_EM_CURSO if situacao.em_curso else MSG_NAO_TERMINOU
+                raise Conflito(frase.format(
+                    analise=situacao.titulo, rodada=descrever(rodada)["nome"]))
 
 
 def _comparar_listas(rodadas: list[Rodada], lista: str) -> dict[str, Any]:

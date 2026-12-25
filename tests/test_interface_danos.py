@@ -21,7 +21,7 @@ from aqs_interface import (
     tabelas,
     teste_classes,
 )
-from aqs_interface.erros import ArquivoDanificado
+from aqs_interface.erros import ArquivoDanificado, Conflito
 from aqs_interface.estudos import Estudo
 from aqs_interface.rodadas import Rodada
 from test_interface_apoio import gravar, gravar_chd, montar_estudo, preparar
@@ -92,6 +92,8 @@ def _ler_tudo(estudo: Estudo, rodada: Rodada) -> None:
             leitura()
         except ArquivoDanificado as erro:
             assert "danificado" in str(erro)
+        except Conflito as erro:
+            assert "não terminou" in str(erro)
 
 
 @pytest.mark.parametrize("dano", DANOS)

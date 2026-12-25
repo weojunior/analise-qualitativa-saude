@@ -115,7 +115,7 @@ def montar(
         "variantes": _listar_variantes(rodada.saida, comando, situacao),
     }
     if analise == catalogo.CHD:
-        ficha.update(_descrever_classes(rodada, situacao.em_curso))
+        ficha.update(_descrever_classes(rodada, situacao))
     return ficha
 
 
@@ -372,9 +372,14 @@ def _ler_classes(
             "n_sem_classe": tamanhos[SEM_CLASSE]}
 
 
-def _descrever_classes(rodada: Rodada, em_curso: bool) -> dict[str, Any]:
-    """Classes da CHD e os números delas, ou o arquivo que está danificado."""
-    comparacao = ler_json(rodada.saida / COMPARACAO)
+def _descrever_classes(rodada: Rodada, situacao: Situacao) -> dict[str, Any]:
+    """Classes da CHD e os números delas, ou o arquivo que está danificado.
+
+    A CHD que não terminou fica sem classes, porque as tabelas podem ser de
+    tentativas diferentes.
+    """
+    comparacao = (None if situacao.incompleta
+                  else ler_json(rodada.saida / COMPARACAO))
     nomes = ler_nomes(rodada)
     ficha = {
         "classes": [], "n_total": 0, "n_sem_classe": 0, "danificado": None,
@@ -386,12 +391,15 @@ def _descrever_classes(rodada: Rodada, em_curso: bool) -> dict[str, Any]:
         "nomes_de_outra_analise": nomes["nomes_de_outra_analise"],
         "nomes_antigos": nomes["nomes_antigos"],
     }
+    if situacao.incompleta:
+        return ficha
     try:
         if (rodada.saida / COMPARACAO).is_file() and not isinstance(comparacao, dict):
             raise ArquivoDanificado(COMPARACAO, REFAZER)
         ficha.update(_ler_classes(rodada, comparacao, nomes["nomes_classes"]))
     except ArquivoDanificado as erro:
-        ficha |= {"situacao": DESATUALIZADA, "motivo": MSG_EM_CURSO} if em_curso else {
+        ficha |= {"situacao": DESATUALIZADA, "motivo": MSG_EM_CURSO} if (
+            situacao.em_curso) else {
             "danificado": erro.arquivo, "situacao": DESATUALIZADA,
             "motivo": str(erro)}
     return ficha

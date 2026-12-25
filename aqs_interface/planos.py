@@ -35,6 +35,7 @@ PYTHON_DOS_EMBEDDINGS = RAIZ / ".venv-embeddings" / "bin" / "python"
 EMBEDDINGS = "embeddings"
 SIMILITUDE = "simi"
 OPCAO_DA_JANELA = "janela"
+OPCAO_DA_CLASSE = "classe"
 #: O texto da tela sai da tabela gravada, e o registro fica sem fala.
 SEM_TRECHOS = "--sem-trechos"
 SCRIPT_DOS_EXTRAS = "extras"
@@ -59,6 +60,7 @@ MSG_RELOGIO = (
 #: Diferença de relógio que não conta como data no futuro.
 FOLGA_DO_RELOGIO = timedelta(minutes=1)
 MSG_FALTA_BASE = "Rode antes: {base}."
+MSG_BASE_PELA_METADE = "{base} não terminou na última vez. Rode de novo antes."
 MSG_BASE_VELHA = "{base} é de antes da última preparação. Rode de novo antes."
 MSG_SEM_DICIONARIO = (
     "Não achei o dicionário do IRaMuTeQ ({arquivo}) em {pasta}. Abra a tela "
@@ -306,6 +308,10 @@ def _impedir_analise(
                 return MSG_CORPUS_SUMIU.format(pasta=rodada.corpus)
             if conferir_corpus(rodada)[0]:
                 return MSG_DOCUMENTO_MUDOU
+    classes = situacoes[catalogo.CHD]
+    if (_conferir_uso_das_classes(plano) and classes.incompleta
+            and catalogo.CHD not in na_frente):
+        return MSG_BASE_PELA_METADE.format(base=classes.titulo)
     for base in comando["depende_de"]:
         if base in na_frente or base == catalogo.PREPARACAO:
             continue
@@ -319,6 +325,14 @@ def _impedir_analise(
             for base in catalogo.BASES_DO_EXPLORADOR):
         return MSG_SEM_EXPLORADOR
     return None
+
+
+def _conferir_uso_das_classes(plano: Plano) -> bool:
+    """Diz se o plano lê as classes, sozinhas ou numa opção."""
+    comando = plano.comando
+    return (comando["id"] == catalogo.RELATORIO
+            or catalogo.CHD in comando["depende_de"]
+            or OPCAO_DA_CLASSE in plano.opcoes)
 
 
 def _conferir_releitura(plano: Plano, comandos: Collection[str]) -> bool:
