@@ -10,11 +10,12 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from labiialex_pipeline import doctor
+from labiialex_pipeline import cores, doctor
 from labiialex_pipeline.errors import PipelineError
 from labiialex_pipeline.manifesto import agora_iso, commit_git
 
 from .configuracao import Configuracao
+from .cores import CoresDaInterface
 from .corpus import montar_problema
 from .erros import DadosInvalidos
 from .estudos import RAIZ
@@ -55,6 +56,7 @@ class Ambiente:
             configuracao: configuração com as pastas escolhidas.
         """
         self.configuracao = configuracao
+        self.cores = CoresDaInterface(configuracao)
         self._trava = threading.Lock()
         self._ultimo: dict[str, Any] | None = None
 
@@ -78,10 +80,11 @@ class Ambiente:
         return variaveis
 
     def listar_trocadas(self) -> dict[str, str]:
-        """Lista as variáveis do IRaMuTeQ em uso, para o comando equivalente.
+        """Lista as variáveis do pipeline em uso, para o comando equivalente.
 
         Returns:
-            ``LABIIALEX_DICT`` e ``LABIIALEX_RSCRIPTS``, as que existem.
+            ``LABIIALEX_DICT``, ``LABIIALEX_RSCRIPTS`` e ``LABIIALEX_CORES``, as
+            que existem.
         """
         return {
             nome: valor
@@ -90,6 +93,7 @@ class Ambiente:
                  or os.environ.get(doctor.ENV_DICT)),
                 (doctor.ENV_RSCRIPTS, self.configuracao.rscripts
                  or os.environ.get(doctor.ENV_RSCRIPTS)),
+                (cores.ENV, self.cores.achar_arquivo()),
             ) if valor
         }
 

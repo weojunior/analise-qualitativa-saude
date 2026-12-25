@@ -132,11 +132,13 @@ def descrever(rodada: Rodada) -> dict[str, Any]:
             "valores": sorted(valores, key=lambda v: v["k"])}
 
 
-def desenhar(rodada: Rodada) -> Path:
+def desenhar(rodada: Rodada, tinta: str) -> Path:
     """Grava a figura que compara os números de classes testados.
 
     Args:
         rodada: rodada da interface.
+        tinta: cor das linhas, a de agora, porque o programa pode ter aberto antes
+            de a pessoa a trocar.
 
     Returns:
         O caminho do PNG, com os testes feitos até agora.
@@ -155,7 +157,7 @@ def desenhar(rodada: Rodada) -> Path:
     if not conferir_dentro(pasta, rodada.pasta):
         raise Conflito(MSG_ATALHO.format(pasta=PASTA_DO_TESTE))
     with _TRAVA_DO_DESENHO:
-        if not desenhar_teste_de_classes(pasta / FIGURA_PARCIAL, valores):
+        if not desenhar_teste_de_classes(pasta / FIGURA_PARCIAL, valores, tinta):
             (pasta / FIGURA).unlink(missing_ok=True)
             raise NaoEncontrado(MSG_SEM_FIGURA)
         os.replace(pasta / FIGURA_PARCIAL, pasta / FIGURA)

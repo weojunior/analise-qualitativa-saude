@@ -18,6 +18,7 @@ from labiialex_pipeline.arquivos_de_variavel import (
     ler_variaveis,
     nomear_nas_emocoes,
 )
+from labiialex_pipeline.cores import CHAVE_DO_MANIFESTO, ORIGINAL
 from labiialex_pipeline.errors import PipelineError
 from labiialex_pipeline.interpretacao import Interpretacao
 from labiialex_pipeline.readers import decode_text
@@ -120,6 +121,8 @@ def montar(
     ficha = {
         **situacao.para_json(),
         "parametros": ultimo.get("parametros") or {},
+        # só o manifesto de figura com cor trocada traz a chave
+        "cores": ultimo.get(CHAVE_DO_MANIFESTO) or ORIGINAL.para_json(),
         "avisos": _reunir_avisos(rodada, situacao, ultimo),
         "numeros": _ler_numeros(rodada.saida, comando),
         "turnos_retirados": preparo.ler_turnos(rodada.saida)
