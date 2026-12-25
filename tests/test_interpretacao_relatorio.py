@@ -1,5 +1,5 @@
 # Requisitos: RNF-02, RNF-06, RNF-08, RN-04
-"""Testes da interpretação breve no report.html e do --nomes-classes."""
+"""Testes da interpretação breve no relatório e no caderno, e do --nomes-classes."""
 
 from __future__ import annotations
 
@@ -207,3 +207,41 @@ def test_identificar_divisao_is_the_start_of_the_hash_of_the_classes(
 
 def test_identificar_divisao_without_classes_is_none(tmp_path: Path) -> None:
     assert interpretacao_relatorio.identificar_divisao(tmp_path) is None
+
+
+# --------------------------------------------------------------------- caderno
+
+
+def test_escrever_no_caderno_lists_the_sentences_and_the_figure(pasta: Path) -> None:
+    texto = interpretacao_relatorio.escrever_no_caderno(pasta, "chd", set())
+
+    linhas = texto.splitlines()
+    assert linhas[0] == interpretacao_relatorio.TITULO_DO_BLOCO
+    assert all(linha.startswith("- ") for linha in linhas[1:])
+    assert any(linha.startswith("- Figura chd/dendrogram.png: ") for linha in linhas)
+
+
+def test_escrever_no_caderno_does_not_repeat_the_same_result(pasta: Path) -> None:
+    vistas: set[tuple[str, str | None, str | None]] = set()
+    primeira = interpretacao_relatorio.escrever_no_caderno(pasta, "chd", vistas)
+    repetida = interpretacao_relatorio.escrever_no_caderno(pasta, "chd", vistas)
+    _manifesto(pasta, "chd", "2026-12-24T10:09:00-03:00")
+    refeita = interpretacao_relatorio.escrever_no_caderno(pasta, "chd", vistas)
+
+    assert repetida == ""
+    assert refeita == primeira != ""
+
+
+def test_escrever_no_caderno_is_silent_on_an_old_or_missing_step(pasta: Path) -> None:
+    _manifesto(pasta, "chd", ANTES)
+
+    assert interpretacao_relatorio.escrever_no_caderno(pasta, "chd", set()) == ""
+    assert interpretacao_relatorio.escrever_no_caderno(pasta, "lda", set()) == ""
+
+
+def test_escrever_no_caderno_reads_the_preparation(pasta: Path) -> None:
+    _gravar(pasta, "prepared_diagnostics.json", '{"n_uci": 4, "n_uce": 20}')
+
+    texto = interpretacao_relatorio.escrever_no_caderno(pasta, "prepare", set())
+
+    assert "4 documentos" in texto

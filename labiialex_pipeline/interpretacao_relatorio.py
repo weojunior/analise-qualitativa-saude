@@ -1,8 +1,8 @@
-"""Interpretação breve no ``report.html`` e nome dado às classes.
+"""Interpretação breve no ``report.html`` e no caderno, e nome dado às classes.
 
-O texto vem de ``labiialex_pipeline/interpretacao``. Aqui ele vira HTML, só para
-a etapa que é da preparação atual, porque aquele pacote lê a pasta e não confere
-datas.
+O texto vem de ``labiialex_pipeline/interpretacao``. Aqui ele vira HTML ou texto
+de console, só para a etapa que é da preparação atual, porque aquele pacote lê a
+pasta e não confere datas.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from pathlib import Path
 from .errors import ConfigError, PipelineError
 from .interpretacao import AVISO_DA_INTERPRETACAO, Interpretacao, interpretar
 from .manifesto import ETAPA_PREPARACAO, sha256_arquivo
-from .situacao_etapas import ATUAL, SituacaoEtapa, procurar
+from .situacao_etapas import ATUAL, SituacaoEtapa, procurar, situar_etapas
 
 #: Estilo do bloco e da legenda, junto do CSS do relatório.
 CSS_DA_INTERPRETACAO = """
@@ -173,7 +173,50 @@ class InterpretacaoDoRelatorio:
     @staticmethod
     def _escrever(lida: Interpretacao) -> str:
         cautela = "" if not lida.cautela else (
-            f"<p class='warn'>Cuidado: {html.escape(lida.cautela, quote=False)}</p>")
+            f"<p class='warn'>{html.escape(lida.cautela, quote=False)}</p>")
         frases = _paragrafos(lida.frases) if lida.frases else ""
         return (f"<div class='interpretacao'><p><strong>{TITULO_DO_BLOCO}</strong></p>"
                 f"{frases}{cautela}</div>")
+
+
+def escrever_no_caderno(
+    out_dir: Path, etapa: str, vistas: set[tuple[str, str | None, str | None]],
+) -> str:
+    """Interpretação de uma etapa em texto simples, para a célula do caderno.
+
+    Args:
+        out_dir: pasta de saída do estudo.
+        etapa: nome da etapa. No KWIC e nos extras entram todas as variantes.
+        vistas: etapa, variante e data do que já saiu, que não se repete. A
+            função acrescenta o que escreveu.
+
+    Returns:
+        O texto, ou vazio quando a etapa não é atual ou não há o que dizer.
+    """
+    out_dir = Path(out_dir)
+    if etapa == ETAPA_PREPARACAO:
+        return "\n".join(_linhas_do_caderno(out_dir, etapa, None))
+    linhas: list[str] = []
+    for situacao in situar_etapas(out_dir):
+        chave = (situacao.etapa, situacao.variante, situacao.data)
+        if situacao.etapa != etapa or situacao.situacao != ATUAL or chave in vistas:
+            continue
+        vistas.add(chave)
+        linhas += _linhas_do_caderno(out_dir, etapa, situacao.variante)
+    return "\n".join(linhas)
+
+
+def _linhas_do_caderno(
+    out_dir: Path, etapa: str, variante: str | None,
+) -> list[str]:
+    """Título, frases, frase de cada figura e cautela, uma por linha."""
+    lida = interpretar(out_dir, etapa, variante)
+    linhas = [f"- {frase}" for frase in lida.frases]
+    linhas += [f"- Figura {figura}: {' '.join(textos)}"
+               for figura, textos in lida.figuras.items()
+               if (out_dir / figura).exists()]
+    if lida.cautela:
+        linhas.append(f"- {lida.cautela}")
+    if not linhas:
+        return []
+    return [f"{TITULO_DO_BLOCO} ({variante})" if variante else TITULO_DO_BLOCO, *linhas]
