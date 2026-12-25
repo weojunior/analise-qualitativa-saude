@@ -330,7 +330,7 @@ def test_wordtree_com_a_consulta_em_nfd_e_nfc_grava_um_manifesto_so(
 
     # Assert
     nomes = [p.name for p in (preparada / "extras").glob("manifesto_*.json")]
-    assert nomes == ["manifesto_extras_wordtree_alimentação_right.json"]
+    assert nomes == ["manifesto_extras_wordtree_alimentação_both.json"]
 
 
 def test_saturation_grava_o_manifesto(

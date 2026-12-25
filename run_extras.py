@@ -4,9 +4,8 @@
 Uso:
     python run_extras.py --prepared OUT_DIR --what wordcloud
     python run_extras.py --prepared OUT_DIR --what ngrams --n 2
-    python run_extras.py --prepared OUT_DIR --what wordtree --query criança --direction right
     python run_extras.py --prepared OUT_DIR --what wordtree --query criança \
-        --direction both --depth 2              (fora do run_all)
+        --direction both --depth 2 --min-ramo 2   (fora do run_all)
     python run_extras.py --prepared OUT_DIR --what heatmap        (requer Parte 2)
     python run_extras.py --prepared OUT_DIR --what yake --n 3
     python run_extras.py --prepared OUT_DIR --what ngram_net --n 2 --indice g2 \
@@ -70,6 +69,7 @@ from labiialex_pipeline import (  # noqa: E402
     corpus_colorido,
     expressoes,
     extras,
+    figuras_palavras,
     keyness,
     lda_mapa,
     manifesto,
@@ -170,10 +170,13 @@ OPCOES_DO_MAPA = ("frases",)
 OPCOES_DO_MAPA_TEMATICO = ("min_cooc", "max_arestas", "resolucao")
 #: Opções que só a nuvem por classe usa.
 OPCOES_DA_NUVEM_POR_CLASSE = ("tamanho",)
+#: Opções que só a árvore de palavras usa.
+OPCOES_DA_ARVORE = ("min_ramo",)
 #: Opções próprias de cada subcomando. As que aparecem aqui ficam fora do
 #: manifesto dos subcomandos que não as listam.
 OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
     "ngram_net": OPCOES_DA_REDE_NGRAMAS,
+    "wordtree": OPCOES_DA_ARVORE,
     "associacoes": OPCOES_DAS_ASSOCIACOES,
     "expressoes": OPCOES_DAS_EXPRESSOES,
     "resumo": OPCOES_DO_RESUMO,
@@ -227,6 +230,8 @@ COLUNAS_DOS_TERMOS = ("classe", "forma", "qui2", "sinal", "n_classe", "n_total")
 ARQUIVO_DA_FREQUENCIA_DOS_CONCEITOS = "conceitos_frequencia.csv"
 ARQUIVO_DAS_ARESTAS_DOS_CONCEITOS = "conceitos_arestas.csv"
 ARQUIVO_DO_GRAFO_DOS_CONCEITOS = "conceitos.gexf"
+FIGURA_DA_FREQUENCIA_DOS_CONCEITOS = "conceitos_frequencia.png"
+FIGURA_DA_REDE_DOS_CONCEITOS = "conceitos_rede.png"
 #: Arquivo da preparação com as formas da matriz e a coluna delas.
 ARQUIVO_DAS_FORMAS = "forms.csv"
 #: N-gramas mais frequentes que o CSV do ``ngrams`` traz.
@@ -300,6 +305,21 @@ def _avisar(avisos: list[str], texto: str) -> None:
         print(linha)
 
 
+def _avisar_sem_figura(avisos: list[str], motivo: str | None) -> bool:
+    """Mostra por que a figura não saiu, se ela não saiu.
+
+    Args:
+        avisos: avisos desta chamada, que vão para o manifesto.
+        motivo: o que a função da figura devolveu, None quando ela desenhou.
+
+    Returns:
+        Se há figura.
+    """
+    if motivo:
+        _avisar(avisos, motivo)
+    return motivo is None
+
+
 def _load(prepared: Path):
     info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
@@ -353,6 +373,8 @@ def do_ngrams(prepared, out_dir, processor, ucis, info, n, avisos):
     if len(counts) > len(rows):
         _avisar(avisos, f"o {path.name} traz {len(rows)} de {len(counts)} "
                         f"{label} distintos, os mais frequentes.")
+    _avisar_sem_figura(avisos, figuras_palavras.figura_das_sequencias(
+        path.with_suffix(".png"), [(r["ngrama"], r["frequencia"]) for r in rows]))
 
 
 def _nome_da_rede_ngramas(n: int, indice: str) -> str:
@@ -476,15 +498,45 @@ def _nome_da_arvore(query: str, direction: str) -> str:
     return cortar_nome(f"wordtree_{query_file_stem(query)}", f"_{direction}")
 
 
+def _figura_da_arvore(
+    caminho: Path, trees: dict[str, extras.WordTreeNode], min_ramo: int, depth: int,
+    avisos: list[str],
+) -> bool:
+    """Desenha a árvore e avisa se nenhum ramo chega ao corte da figura.
+
+    Args:
+        caminho: arquivo PNG.
+        trees: árvore de cada lado, pelo nome do lado.
+        min_ramo: o ``--min-ramo``.
+        depth: o ``--depth``.
+        avisos: avisos desta chamada, que vão para o manifesto.
+
+    Returns:
+        Se há figura. Sem ocorrência da consulta não há, e o aviso é o da consulta.
+    """
+    motivo = figuras_palavras.figura_da_arvore(caminho, trees, min_ramo, depth)
+    if not any(tree.count for tree in trees.values()):
+        return False
+    return _avisar_sem_figura(avisos, motivo)
+
+
 def do_wordtree(prepared, out_dir, processor, ucis, query, direction, depth,
-                avisos):
+                avisos, min_ramo=figuras_palavras.CORTE_DOS_RAMOS):
     tree = extras.word_tree(ucis, processor, query, direction=direction, depth=depth)
     lines = extras.render_word_tree(tree)
     path = out_dir / f"{_nome_da_arvore(query, direction)}.txt"
     path.write_text("\n".join(lines), encoding="utf-8")
     print(f"Árvore de palavras ('{query}', {direction}) -> {path}\n")
     print("\n".join(lines[:25]))
-    if tree.count:
+    lado = next(nome for nome, direcao in extras.WORD_TREE_BOTH_SIDES
+                if direcao == direction)
+    png = path.with_suffix(".png")
+    if _figura_da_arvore(png, {lado: tree}, min_ramo, depth, avisos):
+        print(f"  -> {png}")
+        _avisar(avisos, f"o {path.name} e o {png.name} trazem trechos do corpus "
+                        f"(até {depth} palavras de contexto). Não os versione nem "
+                        "os compartilhe.")
+    elif tree.count:
         _avisar(avisos, f"o {path.name} traz trechos do corpus (até {depth} "
                         "palavras de contexto). Não o versione nem o "
                         "compartilhe.")
@@ -497,7 +549,7 @@ def _conferir_saidas_da_arvore(out_dir: Path, caminhos: tuple[Path, ...]) -> Non
 
     Args:
         out_dir: pasta ``extras``.
-        caminhos: TXT e CSV da árvore dos dois lados.
+        caminhos: TXT, CSV e PNG da árvore dos dois lados.
 
     Raises:
         ConfigError: ``extras`` existe e não é pasta, ou o caminho de uma
@@ -562,12 +614,14 @@ def _texto_das_arestas(
 
 def do_wordtree_both(
     prepared: Path, out_dir: Path, query: str, depth: int, avisos: list[str],
+    min_ramo: int = figuras_palavras.CORTE_DOS_RAMOS,
 ) -> None:
     """Grava a árvore da esquerda e a da direita da mesma consulta.
 
     Confere a consulta e os caminhos, lê o corpus e monta as duas árvores
     antes de criar a pasta: com erro, nada é gravado. A consulta ausente e o
-    lado sem ramo gravam os dois arquivos, com ``>>> AVISO``. O console
+    lado sem ramo gravam o TXT e o CSV, com ``>>> AVISO``. A figura só traz os
+    ramos que chegam ao ``min_ramo``, e o TXT e o CSV trazem todos. O console
     mostra só as ocorrências da raiz, o número de ramos de cada lado e os
     caminhos.
 
@@ -577,14 +631,15 @@ def do_wordtree_both(
         query: palavra-chave ou expressão, como na árvore de um lado.
         depth: quantos tokens cada árvore desce a partir da consulta.
         avisos: recebe os avisos mostrados, para o manifesto.
+        min_ramo: ocorrências a partir das quais o ramo entra na figura.
 
     Raises:
         ConfigError: com a pasta ``extras`` ou uma saída
             ocupada por outro tipo de arquivo.
     """
     nome = _nome_da_arvore(query, extras.WORD_TREE_BOTH)
-    txt, csv_ = out_dir / f"{nome}.txt", out_dir / f"{nome}.csv"
-    _conferir_saidas_da_arvore(out_dir, (txt, csv_))
+    txt, csv_, png = (out_dir / f"{nome}.{tipo}" for tipo in ("txt", "csv", "png"))
+    _conferir_saidas_da_arvore(out_dir, (txt, csv_, png))
     _info, processor, ucis = _load(prepared)
     trees = extras.word_tree_both(ucis, processor, query, depth=depth)
     arestas = extras.word_tree_both_edges(
@@ -601,7 +656,11 @@ def do_wordtree_both(
         print(f"  {lado}: {ramos[lado]} ramos")
     print(f"  -> {txt}")
     print(f"  -> {csv_}")
-    _avisar(avisos, f"o {txt.name} e o {csv_.name} trazem trechos do corpus "
+    nomes = f"o {txt.name} e o {csv_.name}"
+    if _figura_da_arvore(png, trees, min_ramo, depth, avisos):
+        print(f"  -> {png}")
+        nomes = f"o {txt.name}, o {csv_.name} e o {png.name}"
+    _avisar(avisos, f"{nomes} trazem trechos do corpus "
                     f"(até {depth} palavras de cada lado da consulta). Não os "
                     "versione nem os compartilhe.")
     for aviso in _avisos_das_arvores(trees, ucis, processor, query):
@@ -678,6 +737,9 @@ def do_yake(prepared, out_dir, processor, ucis, info, n, avisos):
     print(f"YAKE (menor score = mais relevante) -> {path}")
     for r in rows[:15]:
         print(f"  {r['score_yake']:.4f}  {r['expressao']}")
+    # o escore inteiro, porque no corpus grande as quatro casas do CSV empatam
+    _avisar_sem_figura(avisos, figuras_palavras.figura_do_yake(
+        path.with_suffix(".png"), kws))
 
 
 def _ler_tabela(
@@ -910,7 +972,8 @@ def do_associacoes(
         query: o ``--query``, de 1 a 6 termos separados por vírgula.
         top: K, colocados por foco.
         min_freq: mínimo de UCEs com o colocado.
-        avisos_da_etapa: recebe o aviso do CSV de outro foco que foi trocado.
+        avisos_da_etapa: recebe o aviso do CSV de outro foco que foi trocado e
+            o do foco sem figura.
 
     Returns:
         A variante do manifesto de cada foco, igual ao nome do CSV sem a
@@ -962,6 +1025,8 @@ def do_associacoes(
                   f"mínima {min_freq}; o CSV saiu só com o cabeçalho.")
         for a in lista[:COLOCADOS_NO_CONSOLE]:
             print(f"  {a.g2:10.4f} {a.sinal}  {a.colocado}")
+        _avisar_sem_figura(avisos_da_etapa, figuras_palavras.figura_das_associacoes(
+            caminho.with_suffix(".png"), lista, foco))
     return [Path(nome).stem for nome in nomes]
 
 
@@ -1252,6 +1317,7 @@ def _contagem(numeros: tuple[int, ...], singular: str, plural: str) -> str:
 
 def do_conceitos(
     prepared: Path, out_dir: Path, caminho: str | None, janela: int,
+    avisos: list[str],
 ) -> None:
     """Grava a frequência e a rede de conceitos de um dicionário manual.
 
@@ -1267,6 +1333,7 @@ def do_conceitos(
         out_dir: pasta ``extras``.
         caminho: o ``--conceitos``, CSV ``conceito;termo``.
         janela: o ``--janela``, em lemas.
+        avisos: recebe os avisos das figuras, para o manifesto.
 
     Raises:
         ConfigError: sem ``--conceitos``, janela menor que 2, dicionário
@@ -1311,6 +1378,10 @@ def do_conceitos(
         print(f">>> AVISO: nenhum par de conceitos dividiu uma janela de {janela} "
               "lemas; o CSV das arestas saiu só com o cabeçalho e o GEXF sem "
               "aresta.")
+    _avisar_sem_figura(avisos, figuras_palavras.figura_da_frequencia_dos_conceitos(
+        out_dir / FIGURA_DA_FREQUENCIA_DOS_CONCEITOS, rede))
+    _avisar_sem_figura(avisos, figuras_palavras.figura_da_rede_dos_conceitos(
+        out_dir / FIGURA_DA_REDE_DOS_CONCEITOS, rede, janela))
 
 
 def _nfc(texto: str) -> str:
@@ -1513,7 +1584,10 @@ def _outro_alvo_no_mesmo_nome(
                for opcao in ("classe", "variavel", "valor"))
 
 
-def do_keyness(prepared: Path, out_dir: Path, args: argparse.Namespace) -> list[str]:
+def do_keyness(
+    prepared: Path, out_dir: Path, args: argparse.Namespace,
+    avisos_da_etapa: list[str],
+) -> list[str]:
     """Grava o keyness do alvo contra a referência (o resto da matriz).
 
     Confere o alvo e as opções e lê a matriz e a CHD (ou o ``uce_meta.csv``)
@@ -1525,6 +1599,7 @@ def do_keyness(prepared: Path, out_dir: Path, args: argparse.Namespace) -> list[
         prepared: pasta preparada.
         out_dir: pasta ``extras``.
         args: argumentos da linha de comando, já com os padrões.
+        avisos_da_etapa: recebe o aviso da figura, para o manifesto.
 
     Returns:
         A variante do manifesto, igual ao nome do CSV sem a extensão.
@@ -1573,6 +1648,10 @@ def do_keyness(prepared: Path, out_dir: Path, args: argparse.Namespace) -> list[
         print(f"  Formas do lado {titulo} (até {args.top}):")
         for f in lista:
             print(f"    {f.estatistica:12.4f}  {f.forma}")
+    _avisar_sem_figura(avisos_da_etapa, figuras_palavras.figura_do_keyness(
+        caminho.with_suffix(".png"), resultado, args.medida,
+        f"da {rotulo}" if args.classe is not None
+        else f"de {args.variavel} = {args.valor}"))
     for aviso in avisos:
         print(f">>> AVISO: {aviso}")
     print(">>> AVISO: as formas são vocabulário do corpus e podem trazer nome "
@@ -1583,6 +1662,7 @@ def do_keyness(prepared: Path, out_dir: Path, args: argparse.Namespace) -> list[
 
 def do_ppmi(
     prepared: Path, out_dir: Path, alpha: float, min_cooc: int, top: int,
+    avisos: list[str],
 ) -> list[str]:
     """Grava o PPMI dos pares de formas da matriz de presença.
 
@@ -1598,6 +1678,7 @@ def do_ppmi(
         alpha: expoente da suavização do contexto, em (0, 1].
         min_cooc: mínimo de UCEs com as duas formas.
         top: pares gravados.
+        avisos: recebe o aviso da figura, para o manifesto.
 
     Returns:
         A variante do manifesto, igual ao nome do CSV sem a extensão.
@@ -1629,6 +1710,8 @@ def do_ppmi(
     if not resultado.pares:
         print(f">>> AVISO: nenhum par tem PPMI > 0 e coocorrência de pelo "
               f"menos {min_cooc}; o CSV saiu só com o cabeçalho.")
+    _avisar_sem_figura(avisos, figuras_palavras.figura_do_ppmi(
+        caminho.with_suffix(".png"), resultado.pares))
     print(">>> AVISO: as formas são vocabulário do corpus e podem trazer nome "
           "próprio que escapou da anonimização. Revise a lista antes de "
           "publicá-la.")
@@ -2402,11 +2485,16 @@ def main() -> int:
                    help="palavra-chave (wordtree); de 1 a 6 termos separados "
                         "por vírgula (associacoes)")
     p.add_argument("--direction", choices=list(extras.WORD_TREE_DIRECTIONS),
-                   default="right",
-                   help="lado da árvore de palavras: right (o que segue), left "
-                        "(o que precede) ou both (os dois, com o CSV das "
-                        "arestas)")
+                   default=extras.WORD_TREE_BOTH,
+                   help="lado da árvore de palavras: both (os dois, com o CSV "
+                        "das arestas, o padrão), right (o que segue) ou left "
+                        "(o que precede)")
     p.add_argument("--depth", type=positive_int, default=2)
+    p.add_argument("--min-ramo", type=positive_int,
+                   default=figuras_palavras.CORTE_DOS_RAMOS,
+                   help="ocorrências a partir das quais o ramo entra na figura "
+                        "da árvore de palavras (wordtree). O TXT e o CSV trazem "
+                        "todos")
     p.add_argument("--top", type=positive_int, default=None,
                    help="formas no heatmap; n-gramas na rede (ngram_net); "
                         "colocados por foco (associacoes); candidatos de "
@@ -2643,15 +2731,15 @@ def _executar_os_outros(
         return 0, [_variante(args)]
     if args.what == "conceitos":
         # lê o dicionário e a matriz antes do corpus e calcula antes de gravar
-        do_conceitos(prepared, out_dir, args.conceitos, args.janela)
+        do_conceitos(prepared, out_dir, args.conceitos, args.janela, avisos)
         return 0, [_variante(args)]
     if args.what == "keyness":
         # confere o alvo e lê a matriz antes do corpus; calcula antes de gravar
-        return 0, do_keyness(prepared, out_dir, args)
+        return 0, do_keyness(prepared, out_dir, args, avisos)
     if args.what == "ppmi":
         # lê só a matriz e calcula antes de criar a pasta
         return 0, do_ppmi(prepared, out_dir, args.alpha, args.min_cooc,
-                          args.top)
+                          args.top, avisos)
     if args.what == "mapa_tematico":
         # lê só a matriz e calcula antes de criar a pasta
         do_mapa_tematico(prepared, out_dir, args.top, args.min_cooc,
@@ -2664,7 +2752,8 @@ def _executar_os_outros(
     if args.what == "wordtree" and args.direction == extras.WORD_TREE_BOTH:
         # confere a consulta, lê o corpus e monta as duas árvores antes de
         # criar a pasta: com erro, nada é gravado
-        do_wordtree_both(prepared, out_dir, args.query, args.depth, avisos)
+        do_wordtree_both(prepared, out_dir, args.query, args.depth, avisos,
+                         args.min_ramo)
         return 0, [_variante(args)]
     if args.what == "expressoes":
         # relê o corpus e calcula antes de criar a pasta
@@ -2684,7 +2773,7 @@ def _executar_os_outros(
         do_ngrams(prepared, out_dir, processor, ucis, info, args.n, avisos)
     elif args.what == "wordtree":
         do_wordtree(prepared, out_dir, processor, ucis, args.query,
-                    args.direction, args.depth, avisos)
+                    args.direction, args.depth, avisos, args.min_ramo)
     elif args.what == "yake":
         do_yake(prepared, out_dir, processor, ucis, info, args.n, avisos)
     elif args.what == "ngram_net":

@@ -2273,6 +2273,10 @@
     {
      "opcao": "--tamanho",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -2414,12 +2418,32 @@
     {
      "opcao": "--tamanho",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
     "extras/manifesto_extras_ngrams_*.json"
    ],
    "saidas": [
+    {
+     "arquivo": "extras/bigramas.png",
+     "tipo": "figura",
+     "titulo": "Pares mais frequentes",
+     "descricao": "A barra mede quantas vezes o par aparece. A figura traz os do topo, e a tabela traz mais.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/trigramas.png",
+     "tipo": "figura",
+     "titulo": "Trios mais frequentes",
+     "descricao": "A barra mede quantas vezes o trio aparece. Sai com 3 palavras por sequência.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
     {
      "arquivo": "extras/bigramas.csv",
      "tipo": "tabela",
@@ -2439,6 +2463,8 @@
    ],
    "numeros": [],
    "como_ler": [
+    "A barra mede quantas vezes o par aparece. A figura traz os do topo, e a tabela traz mais.",
+    "A barra mede quantas vezes o trio aparece. Sai com 3 palavras por sequência.",
     "Olhe os pares do topo e a contagem de cada um. As palavras estão na forma de dicionário e as palavras sem valor ativo saíram, então o par pode não ser vizinho na fala.",
     "Sai com 3 palavras por sequência. Contagem baixa, de 1 ou 2, não sustenta interpretação."
    ],
@@ -2566,12 +2592,24 @@
     {
      "opcao": "--tamanho",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
     "extras/manifesto_extras_yake_*.json"
    ],
    "saidas": [
+    {
+     "arquivo": "extras/yake_keyphrases.png",
+     "tipo": "figura",
+     "titulo": "Expressões-chave",
+     "descricao": "A barra maior é a expressão mais relevante. Na ponta está o escore original, em que o menor é o melhor, e o escore acima de 1 vira barra para a esquerda.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
     {
      "arquivo": "extras/yake_keyphrases.csv",
      "tipo": "tabela",
@@ -2583,6 +2621,7 @@
    ],
    "numeros": [],
    "como_ler": [
+    "A barra maior é a expressão mais relevante. Na ponta está o escore original, em que o menor é o melhor, e o escore acima de 1 vira barra para a esquerda.",
     "Escore menor quer dizer mais relevante. As palavras saem como foram ditas, sem redução à forma de dicionário, e o escore não é significância estatística."
    ],
    "cuidados": [
@@ -2720,6 +2759,10 @@
     {
      "opcao": "--tamanho",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -2790,7 +2833,7 @@
      "opcao": "--direction",
      "rotulo": "Lado da árvore",
      "tipo": "escolha",
-     "padrao": "right",
+     "padrao": "both",
      "padrao_texto": null,
      "minimo": null,
      "maximo": null,
@@ -2810,7 +2853,7 @@
      ],
      "obrigatoria": false,
      "basica": true,
-     "ajuda": "Mostra o que vem depois da palavra, antes dela ou os dois lados."
+     "ajuda": "Mostra os dois lados da palavra, só o que vem depois dela ou só o que vem antes."
     },
     {
      "nome": "depth",
@@ -2825,6 +2868,20 @@
      "obrigatoria": false,
      "basica": false,
      "ajuda": "Quantas palavras de cada lado entram na árvore."
+    },
+    {
+     "nome": "min_ramo",
+     "opcao": "--min-ramo",
+     "rotulo": "Mínimo de vezes do ramo na figura",
+     "tipo": "inteiro",
+     "padrao": 2,
+     "padrao_texto": null,
+     "minimo": 1,
+     "maximo": null,
+     "valores": null,
+     "obrigatoria": false,
+     "basica": false,
+     "ajuda": "O ramo que aparece menos vezes do que isso não é desenhado. O texto e a tabela trazem todos."
     }
    ],
    "omitidas": [
@@ -2910,10 +2967,18 @@
    ],
    "saidas": [
     {
+     "arquivo": "extras/wordtree_*_*.png",
+     "tipo": "figura",
+     "titulo": "Árvore de palavras",
+     "descricao": "A palavra buscada fica no centro, com o que vem antes à esquerda e o que vem depois à direita. A espessura do ramo e o número acompanham as vezes em que ele aparece. Os ramos mais raros ficam só na contagem.",
+     "principal": true,
+     "tem_texto_do_corpus": true
+    },
+    {
      "arquivo": "extras/wordtree_*_*.txt",
      "tipo": "outro",
-     "titulo": "Árvore de palavras",
-     "descricao": "Cada nível recuado é a palavra seguinte, com a contagem entre parênteses. Ramo com contagem 1 é uma ocorrência só, não um padrão.",
+     "titulo": "Árvore em texto",
+     "descricao": "Traz todos os ramos. Cada nível recuado é a palavra seguinte, com a contagem entre parênteses. Ramo com contagem 1 é uma ocorrência só, não um padrão.",
      "principal": true,
      "tem_texto_do_corpus": true
     },
@@ -2921,17 +2986,18 @@
      "arquivo": "extras/wordtree_*_both.csv",
      "tipo": "tabela",
      "titulo": "Ramos dos dois lados",
-     "descricao": "Sai só com a opção both. Traz uma linha por ramo, com o lado, a profundidade e a contagem.",
+     "descricao": "Sai só com os dois lados. Traz uma linha por ramo, com o lado, a profundidade e a contagem.",
      "principal": false,
      "tem_texto_do_corpus": true
     }
    ],
    "numeros": [],
    "como_ler": [
-    "Cada nível recuado é a palavra seguinte, com a contagem entre parênteses. Ramo com contagem 1 é uma ocorrência só, não um padrão."
+    "A palavra buscada fica no centro, com o que vem antes à esquerda e o que vem depois à direita. A espessura do ramo e o número acompanham as vezes em que ele aparece. Os ramos mais raros ficam só na contagem.",
+    "Traz todos os ramos. Cada nível recuado é a palavra seguinte, com a contagem entre parênteses. Ramo com contagem 1 é uma ocorrência só, não um padrão."
    ],
    "cuidados": [
-    "O arquivo traz texto do corpus. Não o versione nem o compartilhe.",
+    "A figura, o texto e a tabela trazem texto do corpus. Não os versione nem os compartilhe.",
     "A consulta precisa do acento e da grafia do corpus.",
     "Esta análise relê o corpus. Se um arquivo mudou depois da preparação, sai um aviso e a preparação precisa ser refeita."
    ]
@@ -3074,12 +3140,24 @@
     {
      "opcao": "--tamanho",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
     "extras/manifesto_extras_associacoes_*.json"
    ],
    "saidas": [
+    {
+     "arquivo": "extras/associacoes_*.png",
+     "tipo": "figura",
+     "titulo": "Palavras associadas ao termo",
+     "descricao": "A barra para a direita é palavra que aparece com o termo mais do que o esperado, e a barra para a esquerda, menos. Na ponta estão o G² e os trechos em comum, observados e esperados.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
     {
      "arquivo": "extras/associacoes_*.csv",
      "tipo": "tabela",
@@ -3091,6 +3169,7 @@
    ],
    "numeros": [],
    "como_ler": [
+    "A barra para a direita é palavra que aparece com o termo mais do que o esperado, e a barra para a esquerda, menos. Na ponta estão o G² e os trechos em comum, observados e esperados.",
     "Olhe o g2 junto com o sinal. O sinal + indica presença conjunta acima do esperado e o sinal - indica abaixo. Associação no mesmo trecho não diz o sentido da relação."
    ],
    "cuidados": [
@@ -3258,6 +3337,10 @@
     },
     {
      "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
      "motivo": "Não vale para esta análise."
     }
    ],
@@ -3430,12 +3513,24 @@
     {
      "opcao": "--tamanho",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
     "extras/manifesto_extras_ppmi_pares.json"
    ],
    "saidas": [
+    {
+     "arquivo": "extras/ppmi_pares.png",
+     "tipo": "figura",
+     "titulo": "Rede dos pares",
+     "descricao": "A linha liga duas palavras que se atraem, e a espessura acompanha a força da atração. A distância entre elas não é medida.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
     {
      "arquivo": "extras/ppmi_pares.csv",
      "tipo": "tabela",
@@ -3447,6 +3542,7 @@
    ],
    "numeros": [],
    "como_ler": [
+    "A linha liga duas palavras que se atraem, e a espessura acompanha a força da atração. A distância entre elas não é medida.",
     "Valor maior é atração mais forte dentro do mesmo trecho. Leia junto com a coocorrência, porque par raro pode ter valor alto."
    ],
    "cuidados": [
@@ -3728,12 +3824,32 @@
     {
      "opcao": "--tamanho",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
     "extras/manifesto_extras_conceitos.json"
    ],
    "saidas": [
+    {
+     "arquivo": "extras/conceitos_frequencia.png",
+     "tipo": "figura",
+     "titulo": "Frequência dos conceitos",
+     "descricao": "A barra mede as ocorrências de cada conceito, e o número entre parênteses é o de trechos.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/conceitos_rede.png",
+     "tipo": "figura",
+     "titulo": "Rede dos conceitos",
+     "descricao": "A linha liga conceitos que aparecem na mesma janela, e a espessura acompanha o número de janelas. A distância entre eles não é medida.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
     {
      "arquivo": "extras/conceitos_frequencia.csv",
      "tipo": "tabela",
@@ -3761,6 +3877,8 @@
    ],
    "numeros": [],
    "como_ler": [
+    "A barra mede as ocorrências de cada conceito, e o número entre parênteses é o de trechos.",
+    "A linha liga conceitos que aparecem na mesma janela, e a espessura acompanha o número de janelas. A distância entre eles não é medida.",
     "Mostra as ocorrências e o número de trechos de cada conceito. O resultado depende dos termos que você listou."
    ],
    "cuidados": [
@@ -3886,6 +4004,10 @@
     },
     {
      "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
      "motivo": "Não vale para esta análise."
     }
    ],
@@ -4056,6 +4178,10 @@
     {
      "opcao": "--resolucao",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -4207,6 +4333,10 @@
     {
      "opcao": "--tamanho",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -4338,6 +4468,10 @@
     },
     {
      "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
      "motivo": "Não vale para esta análise."
     }
    ],
@@ -4481,6 +4615,10 @@
     },
     {
      "opcao": "--tamanho",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
      "motivo": "Não vale para esta análise."
     }
    ],
@@ -4829,6 +4967,10 @@
     {
      "opcao": "--tamanho",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -5072,12 +5214,32 @@
     {
      "opcao": "--tamanho",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
     "extras/manifesto_extras_keyness_*.json"
    ],
    "saidas": [
+    {
+     "arquivo": "extras/keyness_classe_*.png",
+     "tipo": "figura",
+     "titulo": "Palavras típicas da classe",
+     "descricao": "A barra para a direita é palavra típica da classe e a barra para a esquerda é palavra típica do resto. Na ponta estão a medida e as contagens nos dois lados.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/keyness_*_*.png",
+     "tipo": "figura",
+     "titulo": "Palavras típicas do grupo",
+     "descricao": "A barra para a direita é palavra típica do grupo e a barra para a esquerda é palavra típica do resto. Na ponta estão a medida e as contagens nos dois lados.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
     {
      "arquivo": "extras/keyness_classe_*.csv",
      "tipo": "tabela",
@@ -5097,6 +5259,8 @@
    ],
    "numeros": [],
    "como_ler": [
+    "A barra para a direita é palavra típica da classe e a barra para a esquerda é palavra típica do resto. Na ponta estão a medida e as contagens nos dois lados.",
+    "A barra para a direita é palavra típica do grupo e a barra para a esquerda é palavra típica do resto. Na ponta estão a medida e as contagens nos dois lados.",
     "Valor positivo é palavra mais usada na classe e negativo é mais usada no resto. Como a classe já foi montada pelo vocabulário, valores altos são esperados e não provam nada novo.",
     "Valor positivo é palavra mais usada no grupo e negativo é mais usada no resto. Confira o KWIC antes de interpretar a diferença."
    ],
