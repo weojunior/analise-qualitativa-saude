@@ -186,7 +186,13 @@ GRAY_WARNING = (
 #: Nome do índice na nota da figura. Os demais saem como na linha de comando.
 INDEX_NAMES = {TREE_INVERSE_INDEX: "coocorrência"}
 #: Começo da nota da figura por tipo de grafo.
-PLOT_NOTES = {GRAPH_TREE: "Árvore máxima", GRAPH_COMPLETE: "Grafo completo"}
+PLOT_NOTES = {
+    GRAPH_TREE: "Árvore máxima, {n} palavras: só as ligações mais fortes que unem "
+                "todas, sem formar volta.",
+    GRAPH_COMPLETE: "Grafo completo, {n} palavras: toda ligação que existe entre elas."}
+#: E o da rede de uma palavra, que só tem as ligações dela.
+WORD_NOTE = ('Ligações de "{word}" com {n}. As ligações entre elas não aparecem. A '
+             "palavra buscada está em preto, com um tamanho mínimo.")
 
 
 def load_dtm(path: Path):
@@ -256,24 +262,33 @@ def gray_communities(communities: np.ndarray) -> int:
     return max(0, int(max(communities)) + 1 - MAX_COLORED)
 
 
-def plot_note(graph, n_words: int, communities: np.ndarray | None) -> str:
+def plot_note(
+    graph, n_words: int, communities: np.ndarray | None, highlight: str | None = None,
+) -> str:
     """Nota da figura: o que é o tamanho, a espessura e a cor.
 
     Args:
         graph: resultado da similitude.
         n_words: palavras desenhadas.
         communities: comunidade por forma, ou None sem comunidades.
+        highlight: a palavra da busca, na rede de uma palavra só.
 
     Returns:
         O texto do rodapé.
     """
     index = INDEX_NAMES.get(graph.index, graph.index)
-    note = (f"{PLOT_NOTES[graph.grafo]}, {n_words} palavras. Tamanho: trechos com a "
-            f"palavra. Espessura: força da ligação ({index}).")
+    if highlight is None:
+        start = PLOT_NOTES[graph.grafo].format(n=n_words)
+    else:
+        linked = "1 palavra" if n_words == 2 else f"{n_words - 1} palavras"
+        start = WORD_NOTE.format(word=figuras.encurtar(highlight), n=linked)
+    note = (f"{start} Tamanho: trechos com a palavra. Espessura: força da ligação "
+            f"({index}).")
     if communities is None or max(communities) == 0:
         return note
     gray = gray_communities(communities)
-    return note + (" Cor: comunidade." if not gray else
+    return note + (" Cor: comunidade, o grupo de palavras mais ligadas entre si."
+                   if not gray else
                    f" Cor: as {MAX_COLORED} maiores comunidades, com "
                    + ("a outra" if gray == 1 else f"as outras {gray}") + " em cinza.")
 
@@ -289,7 +304,8 @@ def plot_graph(graph, g, pos, freq, communities, out_path,
         [figuras.No(graph.forms[n], *pos[n], float(f), colors[n])
          for n, f in zip(nodes, freq)],
         [(graph.forms[u], graph.forms[v], g[u][v]["weight"]) for u, v in g.edges()],
-        nota=plot_note(graph, len(nodes), communities), destaque=highlight)
+        nota=plot_note(graph, len(nodes), communities, highlight),
+        destaque=highlight)
 
 
 def gexf_positions(pos) -> dict[int, dict[str, dict[str, float]]]:
