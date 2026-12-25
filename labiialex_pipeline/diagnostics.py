@@ -8,6 +8,9 @@ import numpy as np
 
 from .corpus import Uce, Uci
 
+#: Barras do histograma do tamanho das UCEs, no máximo.
+MAX_BINS = 40
+
 
 def corpus_diagnostics(
     ucis: list[Uci], uces: list[Uce], min_freq: int
@@ -86,15 +89,33 @@ def suggest_parameters(diag: dict) -> list[str]:
 
 
 def plot_uce_sizes(uces: list[Uce], path) -> None:
-    """Histograma do tamanho das UCEs (em tokens)."""
-    import matplotlib
-    matplotlib.use("Agg")
-    matplotlib.rcParams["text.parse_math"] = False
-    import matplotlib.pyplot as plt
+    """Histograma do tamanho das UCEs (em tokens), com a mediana marcada.
 
-    sizes = [len(u.tokens) for u in uces]
-    fig, ax = plt.subplots(figsize=(8, 4))
-    ax.hist(sizes, bins=min(30, max(5, len(set(sizes)))), color="steelblue")
-    ax.set_xlabel("tokens por UCE"); ax.set_ylabel("nº de UCEs")
-    ax.set_title("Distribuição do tamanho das UCEs")
-    fig.tight_layout(); fig.savefig(path, dpi=120); plt.close(fig)
+    Cada barra cobre um número inteiro de tokens, e a mediana é a mesma do
+    ``corpus_diagnostics``.
+    """
+    from . import figuras
+
+    sizes = np.array([len(u.tokens) for u in uces]) if uces else np.array([0])
+    first, last = int(sizes.min()), int(sizes.max())
+    step = max(1, -(-(last - first + 1) // MAX_BINS))
+    edges = np.arange(first, last + step + 1, step) - 0.5
+    median = float(np.median(sizes))
+    with figuras.estilo():
+        fig, ax = figuras.nova(figuras.LARGURA_MEDIA, 2.9)
+        ax.hist(sizes, bins=edges, color=figuras.COR_PRINCIPAL, edgecolor="white",
+                linewidth=0.6)
+        ax.axvline(median, color=figuras.TINTA, lw=1.1, ls=(0, (4, 2)))
+        # em cima do gráfico, para não cobrir nenhuma barra
+        ax.annotate(
+            f"mediana = {median:.1f}".replace(".0", "").replace(".", ","),
+            (median, 1), xycoords=("data", "axes fraction"), xytext=(0, 3),
+            textcoords="offset points", ha="center", va="bottom")
+        ax.set_xlabel("palavras por trecho (UCE)")
+        ax.set_ylabel("trechos (UCE)")
+        for axis in (ax.xaxis, ax.yaxis):
+            axis.set_major_locator(figuras.MaxNLocator(integer=True, nbins=7))
+        ax.grid(axis="y")
+        if step > 1:
+            figuras.anotar(fig, f"Cada barra cobre {step} tamanhos seguidos.")
+        figuras.salvar(fig, path)
