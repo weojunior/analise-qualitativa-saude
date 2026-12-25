@@ -12,15 +12,18 @@ import { recado } from "./recado.js";
  */
 export function corpoGenerico(resultado, { id, sinal, semTitulo = false }) {
   const comando = acharComando(id);
-  const montar = (visivel) => [
-    paginasDo(visivel),
-    figurasDo(visivel, { semTitulo }),
-    comando.traz_texto_do_corpus
-      ? h("div", { class: "tabela-principal" }, h("p", { class: "ajuda" }, "Traz texto do corpus. Abra para ler."),
-        listaDeArquivos({ tabelas: visivel.tabelas.filter((t) => t.principal), outros: [] }, { analise: id, sinal }))
-      : visivel.tabelas.filter((t) => t.principal).map((t) => h("div", { class: "tabela-principal" },
-      h(semTitulo ? "h3" : "h2", null, tituloDoArquivo(t, id)), tabelaDoArquivo(t, { analise: id, sinal }))),
-  ];
+  const montar = (visivel) => {
+    const principais = visivel.tabelas.filter((t) => t.principal);
+    return [
+      paginasDo(visivel),
+      figurasDo(visivel, { semTitulo }),
+      comando.traz_texto_do_corpus
+        ? principais.length > 0 && h("div", { class: "tabela-principal" }, h("p", { class: "ajuda" }, "Traz texto do corpus. Abra para ler."),
+          listaDeArquivos({ tabelas: principais, outros: [] }, { analise: id, sinal }))
+        : principais.map((t) => h("div", { class: "tabela-principal" },
+          h(semTitulo ? "h3" : "h2", null, tituloDoArquivo(t, id)), tabelaDoArquivo(t, { analise: id, sinal }))),
+    ];
+  };
   const variantes = juntarPorPedido(resultado.variantes);
   if (!comando.varias || !variantes.length) return h("div", { class: "figuras" }, montar(resultado));
   const alvo = h("div", { class: "figuras" });
