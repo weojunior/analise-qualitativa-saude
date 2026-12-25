@@ -208,6 +208,30 @@ def test_do_heatmap_with_two_classes_shows_the_share_of_uces_per_class(
     assert np.asarray(ax.images[0].get_array()) == pytest.approx(
         np.array([[1.0, 1.0], [0.0, 2 / 3]]))
     assert (tmp_path / "heatmap_forms_classes.png").is_file()
+    assert (tmp_path / "heatmap_forms_classes.csv").read_text(encoding="utf-8") == (
+        "forma;classe;proporcao\ncomida;1;1.000000\ncomida;2;1.000000\n"
+        "sonda;1;0.000000\nsonda;2;0.666667\n")
+
+
+def test_do_heatmap_that_stops_leaves_no_file_of_the_previous_run(
+    tmp_path: Path, figures: list[Figure], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-01 A figura e a tabela antigas saem antes do cálculo."""
+    # Arrange
+    _write_study(tmp_path, ["comida", "sonda"], [([1, 0], 1), ([1, 1], 2)])
+    run_extras.do_heatmap(tmp_path, tmp_path, 30)
+
+    def falhar(*args: object, **kwargs: object) -> None:
+        raise ChdError("falha simulada")
+
+    monkeypatch.setattr(run_extras.extras, "form_class_proportions", falhar)
+
+    # Act
+    with pytest.raises(ChdError):
+        run_extras.do_heatmap(tmp_path, tmp_path, 30)
+
+    # Assert
+    assert not list(tmp_path.glob("heatmap_forms_classes.*"))
 
 
 def test_do_heatmap_without_the_chd_raises_and_writes_nothing(

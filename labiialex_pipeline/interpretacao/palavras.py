@@ -5,8 +5,12 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Sequence
+from typing import Any
 
 from .base import (
+    CORTE_DO_P,
+    CORTE_DO_P_POR_EXTENSO,
+    ERROS_DE_DADO,
     MAX_ITENS,
     PALAVRAS_DE_UM_TRECHO,
     Contexto,
@@ -15,6 +19,7 @@ from .base import (
     SemDado,
     achar_extremos,
     citar,
+    citar_grupos,
     contar,
     dizer_alcance,
     dizer_primeiros,
@@ -29,9 +34,11 @@ from .base import (
     ler_texto,
     montar,
 )
+from .grupos import avisar_grupo_de_um_documento
 
 ARQUIVO_PREPARADO = "prepared.json"
 ARQUIVO_FORMAS = "forms.csv"
+ARQUIVO_DOS_TEXTOS = "uce_texts.csv"
 ARQUIVO_YAKE = "extras/yake_keyphrases.csv"
 ARQUIVO_EXPRESSOES = "extras/expressoes_candidatas.csv"
 ARQUIVO_PPMI = "extras/ppmi_pares.csv"
@@ -49,6 +56,9 @@ METADE = 0.5
 #: Palavras de menor associação citadas.
 MAX_AFASTADAS = 2
 MODO_REGEX = "regex"
+SEQUENCIA_FORA_DA_FALA = (
+    'A conta pula palavras como "e" e "de" e usa a forma de dicionário, então a '
+    "sequência pode não estar assim na fala.")
 #: Nome do arquivo por tamanho da sequência, como no ``run_extras.py``.
 NOME_DO_NGRAMA: dict[int, str] = {2: "bigramas", 3: "trigramas"}
 NOME_DO_INDICE: dict[str, str] = {
@@ -56,7 +66,8 @@ NOME_DO_INDICE: dict[str, str] = {
 LADO_ALVO, LADO_REFERENCIA = "alvo", "referencia"
 ESQUERDA, DIREITA = "left", "right"
 _FILHO_DA_RAIZ = re.compile(r"^  (\S.*) \((\d+)\)$")
-_RAIZ_DA_ARVORE = re.compile(r"^\[(.+)\] \(\d+\)$")
+_RAIZ_DA_ARVORE = re.compile(r"^\[(.+)\] \((\d+)\)$")
+_PALAVRA = re.compile(r"[^\W_]+(?:-[^\W_]+)*")
 
 #: Primeiros ramos da árvore e a contagem de cada um, por lado.
 Ramos = dict[str, list[tuple[str, float]]]
@@ -87,7 +98,7 @@ def _busca(ctx: Contexto) -> tuple[str, Counter[str], int]:
     artigo = ("pelo padrão" if ctx.ler_parametro(manifesto, "mode") == MODO_REGEX
               else "por")
     ocorrencias = Counter(ler_texto(linha["uci_id"]) for linha in
-                          ctx.ler_tabela(f"kwic/kwic_{variante}.csv"))
+                          ctx.ler_tabela(f"kwic/kwic_{variante}.csv", "uci_id"))
     documentos = ler_inteiro(ctx.ler_objeto(ARQUIVO_PREPARADO)["n_uci"])
     return f'{artigo} "{consulta}"', ocorrencias, documentos
 
@@ -168,12 +179,14 @@ def _ngramas(ctx: Contexto) -> tuple[int, list[tuple[str, float]]]:
     return n, _pares(ctx.ler_tabela(f"extras/{nome}.csv"), "ngrama", "frequencia")
 
 
-def _sequencia_mais_repetida(ctx: Contexto) -> str:
+def _sequencia_mais_repetida(ctx: Contexto) -> str | None:
     n, pares = _ngramas(ctx)
     primeiras, vezes = achar_extremos(pares)
-    quantas = contar(int(vezes), "vez", "vezes")
     if vezes == 1:
         return "Nenhuma sequência se repete: cada uma aparece 1 vez."
+    if vezes < VEZES_QUE_REPETEM:
+        return None
+    quantas = contar(int(vezes), "vez", "vezes")
     if n >= PALAVRAS_DE_UM_TRECHO:
         return f"A sequência mais repetida aparece {quantas}."
     if len(primeiras) > 1:
@@ -181,10 +194,9 @@ def _sequencia_mais_repetida(ctx: Contexto) -> str:
         return (f"As sequências mais repetidas, empatadas, são {lista}, com {quantas} "
                 "cada uma.")
     frase = f"A sequência mais repetida é {citar(primeiras[0])}, com {quantas}"
-    outras = [p for p, _ in sorted(pares, key=lambda par: -par[1])[1:MAX_ITENS]]
-    if not outras:
-        return f"{frase}."
-    return f"{frase}, seguida de {juntar([citar(p) for p in outras])}."
+    ordem = sorted(pares, key=lambda par: -par[1])[1:MAX_ITENS]
+    outras = [citar(p) for p, vezes in ordem if vezes >= VEZES_QUE_REPETEM]
+    return f"{frase}, seguida de {juntar(outras)}." if outras else f"{frase}."
 
 
 def _sequencias_repetidas(ctx: Contexto) -> str | None:
@@ -193,6 +205,8 @@ def _sequencias_repetidas(ctx: Contexto) -> str | None:
     if repetidas == len(pares):
         return None
     if repetidas == 0:
+        if achar_extremos(pares)[1] == 1:
+            return None
         return f"Nenhuma sequência aparece {VEZES_QUE_REPETEM} vezes ou mais."
     verbo = "aparece" if repetidas == 1 else "aparecem"
     return (f"Das {escrever_inteiro(len(pares))} sequências da lista, "
@@ -206,31 +220,62 @@ def _sequencia_rara(ctx: Contexto) -> str | None:
     return "Contagem tão baixa não sustenta interpretação."
 
 
+def _sequencia_fora_da_fala(ctx: Contexto) -> str | None:
+    return None if _numero_da_variante(ctx) < 2 else SEQUENCIA_FORA_DA_FALA
+
+
 def interpretar_ngrams(ctx: Contexto) -> Interpretacao:
     """Interpreta a lista de sequências de palavras."""
     return montar(ctx, [_sequencia_mais_repetida, _sequencias_repetidas],
-                  [_sequencia_rara])
+                  [_sequencia_rara, _sequencia_fora_da_fala])
+
+
+def _pode_ter_nome(_: Contexto) -> str:
+    return ("A lista pode trazer nome de pessoa que escapou da anonimização, então "
+            "confira antes de publicar.")
+
+
+def _contar_na_fala(ctx: Contexto, expressoes: Sequence[str]) -> dict[str, int]:
+    """Conta as vezes de cada expressão no texto dos trechos."""
+    textos = [" ".join(_PALAVRA.findall(linha["texto"].lower()))
+              for linha in ctx.ler_tabela(ARQUIVO_DOS_TEXTOS, "texto")]
+    vezes = {}
+    for expressao in expressoes:
+        procurada = " ".join(_PALAVRA.findall(expressao.lower()))
+        if procurada:
+            padrao = re.compile(rf"(?<!\S){re.escape(procurada)}(?!\S)")
+            vezes[expressao] = sum(len(padrao.findall(texto)) for texto in textos)
+    return vezes
 
 
 def _expressoes_do_yake(ctx: Contexto) -> str:
     # no YAKE a pontuação menor é a melhor
     pares = [(expressao, -valor) for expressao, valor in
              _pares(ctx.ler_tabela(ARQUIVO_YAKE), "expressao", "score_yake")]
-    return dizer_primeiros("A expressão mais bem colocada pelo YAKE",
-                           "As expressões mais bem colocadas pelo YAKE", pares)
+    vezes = _contar_na_fala(ctx, [expressao for expressao, _ in pares])
+    citaveis = [par for par in pares if vezes.get(par[0], 0) >= VEZES_QUE_REPETEM]
+    if not citaveis:
+        return f"Nenhuma expressão da lista aparece {VEZES_QUE_REPETEM} vezes ou mais."
+    return dizer_primeiros(
+        f"Entre as que aparecem {VEZES_QUE_REPETEM} vezes ou mais, a mais bem colocada "
+        "pelo YAKE",
+        f"Entre as que aparecem {VEZES_QUE_REPETEM} vezes ou mais, as mais bem "
+        "colocadas pelo YAKE", citaveis)
 
 
 def interpretar_yake(ctx: Contexto) -> Interpretacao:
     """Interpreta as expressões do YAKE."""
-    return montar(ctx, [_expressoes_do_yake])
+    return montar(ctx, [_expressoes_do_yake], [_pode_ter_nome])
 
 
 def _expressao_mais_frequente(ctx: Contexto) -> str:
-    linhas = ctx.ler_tabela(ARQUIVO_EXPRESSOES)
+    linhas = ctx.ler_tabela(ARQUIVO_EXPRESSOES, "expressao", "frequencia")
     if not linhas:
         return "Nenhuma sequência passou dos cortes para virar candidata."
     pares = _pares(linhas, "expressao", "frequencia")
     primeiras, vezes = achar_extremos(pares)
+    if vezes < VEZES_QUE_REPETEM:
+        return f"Nenhuma candidata aparece {VEZES_QUE_REPETEM} vezes ou mais."
     quantas = contar(int(vezes), "vez", "vezes")
     if len(primeiras) > 1:
         lista = juntar_ate([citar(p) for p in primeiras])
@@ -242,22 +287,34 @@ def _expressao_mais_frequente(ctx: Contexto) -> str:
             f"{contar(trechos, 'trecho')}.")
 
 
-def _expressao_mais_presa(ctx: Contexto) -> str:
-    pares = _pares(ctx.ler_tabela(ARQUIVO_EXPRESSOES), "expressao", "pmi")
-    primeiras, pmi = achar_extremos(pares)
+def _expressao_mais_presa(ctx: Contexto) -> str | None:
+    """Diz a de maior PMI entre as de duas palavras.
+
+    O PMI de três palavras é maior por construção, e os dois não se comparam.
+    """
+    linhas = [li for li in ctx.ler_tabela(ARQUIVO_EXPRESSOES, "n", "pmi")
+              if ler_inteiro(li["n"]) == 2
+              and ler_inteiro(li["frequencia"]) >= VEZES_QUE_REPETEM]
+    if not linhas:
+        return None
+    primeiras, pmi = achar_extremos(_pares(linhas, "expressao", "pmi"))
     if len(primeiras) > 1:
         lista = juntar_ate([citar(p) for p in primeiras])
-        return (f"As de palavras mais presas uma à outra, empatadas, são {lista}. "
+        return (f"Entre as de duas palavras, as mais presas, empatadas, são {lista}. "
                 "Se alguma for um termo só no seu estudo, ponha na lista de "
                 "expressões e prepare de novo.")
-    return (f"A de palavras mais presas uma à outra é {citar(primeiras[0])} (PMI "
-            f"{escrever_decimal(pmi, 1)}). Se for um termo só no seu estudo, ponha na "
-            "lista de expressões e prepare de novo.")
+    vezes = next(ler_inteiro(li["frequencia"]) for li in linhas
+                 if li["expressao"] == primeiras[0])
+    return (f"Entre as de duas palavras, a mais presa é {citar(primeiras[0])} (PMI "
+            f"{escrever_decimal(pmi, 1)}), com {contar(vezes, 'vez', 'vezes')}. Se for "
+            "um termo só no seu estudo, ponha na lista de expressões e prepare de "
+            "novo.")
 
 
 def interpretar_expressoes(ctx: Contexto) -> Interpretacao:
     """Interpreta as candidatas a expressão composta."""
-    return montar(ctx, [_expressao_mais_frequente, _expressao_mais_presa])
+    return montar(ctx, [_expressao_mais_frequente, _expressao_mais_presa],
+                  [_pode_ter_nome])
 
 
 # árvore de palavras -------------------------------------------------------------
@@ -299,6 +356,17 @@ def _ler_arvore(ctx: Contexto) -> tuple[str, Ramos]:
     return raiz, _ler_arvore_em_texto(texto, direcao)
 
 
+def _vezes_da_consulta(ctx: Contexto) -> int | None:
+    """Ocorrências da palavra buscada, que só o ``.txt`` da árvore traz."""
+    caminho = ctx.pasta / f"extras/{_ler_variante(ctx)}.txt"
+    try:
+        linhas = caminho.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return None
+    return next((int(m[2]) for linha in linhas
+                 if (m := _RAIZ_DA_ARVORE.match(linha))), None)
+
+
 def _ramo_mais_comum(ctx: Contexto, lado: str) -> str | None:
     try:
         consulta, lados = _ler_arvore(ctx)
@@ -311,12 +379,16 @@ def _ramo_mais_comum(ctx: Contexto, lado: str) -> str | None:
     if not ramos or max(n for _, n in ramos) < 2:
         return f"Nenhuma palavra se repete {onde.lower()} de {citar(consulta)}."
     primeiras, n = achar_extremos(ramos)
+    total = _vezes_da_consulta(ctx)
+    quantas = escrever_inteiro(int(n))
+    if total is not None and total >= n:
+        quantas += f" das {escrever_inteiro(total)}"
     if len(primeiras) > 1:
         lista = juntar_ate([citar(p) for p in primeiras])
         return (f"{onde} de {citar(consulta)} vêm mais, empatadas, {lista} "
-                f"({int(n)} vezes cada uma).")
+                f"({quantas} vezes cada uma).")
     return (f"{onde} de {citar(consulta)} vem mais {citar(primeiras[0])} "
-            f"({int(n)} vezes).")
+            f"({quantas} vezes).")
 
 
 def interpretar_wordtree(ctx: Contexto) -> Interpretacao:
@@ -327,18 +399,24 @@ def interpretar_wordtree(ctx: Contexto) -> Interpretacao:
 
 # associações ---------------------------------------------------------------------
 
+def _passa_do_corte(linha: Linha) -> bool:
+    return ler_real(linha["p_valor"]) <= CORTE_DO_P
+
+
 def _associacoes(ctx: Contexto, sinal: str) -> tuple[list[Linha], str]:
-    """Linhas de um sinal e a palavra em foco."""
+    """Linhas de um sinal que passam do corte, e a palavra em foco."""
     linhas = ctx.ler_tabela(f"extras/{_ler_variante(ctx)}.csv")
     if not linhas:
         raise SemDado("sem associações")
-    return [li for li in linhas if li["sinal"] == sinal], citar(linhas[0]["foco"])
+    return ([li for li in linhas if li["sinal"] == sinal and _passa_do_corte(li)],
+            citar(linhas[0]["foco"]))
 
 
 def _mais_associadas(ctx: Contexto) -> str:
     linhas, foco = _associacoes(ctx, "+")
     if not linhas:
-        return f"Nenhuma palavra acompanha {foco} mais do que o esperado."
+        return (f"Nenhuma palavra acompanha {foco} acima do corte de "
+                f"{CORTE_DO_P_POR_EXTENSO}.")
     return dizer_primeiros(f"A palavra mais associada a {foco}",
                            f"As palavras mais associadas a {foco}",
                            _pares(linhas, "colocado", "g2"))
@@ -358,9 +436,9 @@ def _menos_associadas(ctx: Contexto) -> str | None:
         return None
     ordem = sorted(_pares(linhas, "colocado", "g2"), key=lambda par: -abs(par[1]))
     lista = juntar([citar(p) for p, _ in ordem[:MAX_AFASTADAS]])
-    if len(ordem) == 1:
-        return f"Aparece menos do que o esperado nos trechos com {foco}: {lista}."
-    return f"Aparecem menos do que o esperado nos trechos com {foco}: {lista}."
+    # a tabela guarda só as mais fortes, e outras podem empatar fora dela
+    verbo = "está" if len(ordem) == 1 else "estão"
+    return f"Entre as que menos aparecem com {foco} {verbo} {lista}."
 
 
 def interpretar_associacoes(ctx: Contexto) -> Interpretacao:
@@ -369,17 +447,24 @@ def interpretar_associacoes(ctx: Contexto) -> Interpretacao:
 
 
 def _sequencia_mais_forte(ctx: Contexto) -> str:
-    linhas = ctx.ler_tabela(f"extras/{_ler_variante(ctx)}.csv")
+    linhas = ctx.ler_tabela(f"extras/{_ler_variante(ctx)}.csv", "ngrama", "valor")
     if not linhas:
         return "Nenhuma sequência passou dos cortes, e a rede ficou vazia."
+    citaveis = [li for li in linhas
+                if ler_inteiro(li["frequencia"]) >= VEZES_QUE_REPETEM]
+    if not citaveis:
+        return f"Nenhuma sequência da rede aparece {VEZES_QUE_REPETEM} vezes ou mais."
     medida = NOME_DO_INDICE[linhas[0]["indice"]]
-    fortes, _ = achar_extremos(_pares(linhas, "ngrama", "valor"))
+    fortes, _ = achar_extremos(_pares(citaveis, "ngrama", "valor"))
+    todas, _ = achar_extremos(_pares(linhas, "ngrama", "valor"))
+    entre = "" if todas == fortes else (
+        f"Entre as que aparecem {VEZES_QUE_REPETEM} vezes ou mais, ")
     if len(fortes) > 1:
-        return (f"As sequências mais fortes {medida}, empatadas, são "
+        return (f"{entre}as sequências mais fortes {medida}, empatadas, são "
                 f"{juntar_ate([citar(p) for p in fortes])}.")
-    vezes = next(ler_inteiro(li["frequencia"]) for li in linhas
+    vezes = next(ler_inteiro(li["frequencia"]) for li in citaveis
                  if li["ngrama"] == fortes[0])
-    return (f"A sequência mais forte {medida} é {citar(fortes[0])}, com "
+    return (f"{entre}a sequência mais forte {medida} é {citar(fortes[0])}, com "
             f"{contar(vezes, 'vez', 'vezes')}.")
 
 
@@ -403,12 +488,12 @@ def _palavra_em_mais_sequencias(ctx: Contexto) -> str | None:
 def interpretar_ngram_net(ctx: Contexto) -> Interpretacao:
     """Interpreta a rede de sequências."""
     return montar(
-        ctx, [_sequencia_mais_forte], [],
+        ctx, [_sequencia_mais_forte], [lambda _: SEQUENCIA_FORA_DA_FALA],
         [figura(f"extras/{ctx.variante}.png", _palavra_em_mais_sequencias)])
 
 
 def _par_que_mais_se_atrai(ctx: Contexto) -> str:
-    linhas = ctx.ler_tabela(ARQUIVO_PPMI)
+    linhas = ctx.ler_tabela(ARQUIVO_PPMI, "forma_a", "ppmi")
     if not linhas:
         return "Nenhum par de palavras se atrai mais do que o esperado."
     fortes, _ = achar_extremos(
@@ -465,7 +550,7 @@ def _presenca_dos_conceitos(ctx: Contexto) -> list[str]:
 def _par_de_conceitos(ctx: Contexto) -> str | None:
     if len(ctx.ler_tabela(ARQUIVO_CONCEITOS)) < 2:
         return None
-    linhas = ctx.ler_tabela(ARQUIVO_PARES_DE_CONCEITOS)
+    linhas = ctx.ler_tabela(ARQUIVO_PARES_DE_CONCEITOS, "conceito_a", "janelas")
     if not linhas:
         return "Nenhum par de conceitos apareceu junto na mesma janela."
     pares, n = achar_extremos(
@@ -488,24 +573,34 @@ def interpretar_conceitos(ctx: Contexto) -> Interpretacao:
 # keyness ----------------------------------------------------------------------------
 
 def _lado_do_keyness(ctx: Contexto, lado: str) -> list[Linha]:
-    linhas = ctx.ler_tabela(f"extras/{_ler_variante(ctx)}.csv")
-    return [li for li in linhas if li["lado"] == lado]
+    """Linhas de um lado que passam do corte."""
+    linhas = ctx.ler_tabela(f"extras/{_ler_variante(ctx)}.csv", "forma", "lado")
+    return [li for li in linhas if li["lado"] == lado and _passa_do_corte(li)]
+
+
+def _parametro_do_keyness(ctx: Contexto, nome: str) -> Any:
+    return ctx.ler_parametro(
+        f"extras/manifesto_extras_{_ler_variante(ctx)}.json", nome)
 
 
 def _alvo_do_keyness(ctx: Contexto) -> str:
-    """Diz "da classe 2" ou "do grupo familia"."""
-    manifesto = f"extras/manifesto_extras_{_ler_variante(ctx)}.json"
-    classe = ctx.ler_parametro(manifesto, "classe")
+    """Diz "da classe 2", "do grupo familia" ou "do grupo de idade 11"."""
+    classe = _parametro_do_keyness(ctx, "classe")
     if classe is not None:
         return f"da {ctx.citar_classe(ler_inteiro(classe))}"
-    return f"do grupo {ler_texto(ctx.ler_parametro(manifesto, 'valor'))}"
+    valor = ler_texto(_parametro_do_keyness(ctx, "valor"))
+    try:
+        variavel = ler_texto(_parametro_do_keyness(ctx, "variavel"))
+    except ERROS_DE_DADO:
+        variavel = None
+    return f"d{citar_grupos([valor], variavel)}"
 
 
 def _tipicas_do_alvo(ctx: Contexto) -> str:
     alvo = _alvo_do_keyness(ctx)
     linhas = _lado_do_keyness(ctx, LADO_ALVO)
     if not linhas:
-        return f"Nenhuma palavra fica acima do esperado nos textos {alvo}."
+        return f"Nenhuma palavra {alvo} passa do corte de {CORTE_DO_P_POR_EXTENSO}."
     return dizer_primeiros(f"A palavra mais típica {alvo}",
                            f"As palavras mais típicas {alvo}",
                            _pares(linhas, "forma", "estatistica"))
@@ -542,13 +637,20 @@ def _tipicas_do_resto(ctx: Contexto) -> str | None:
 
 
 def _alvo_e_classe(ctx: Contexto) -> str | None:
-    manifesto = f"extras/manifesto_extras_{_ler_variante(ctx)}.json"
-    if ctx.ler_parametro(manifesto, "classe") is None:
+    if _parametro_do_keyness(ctx, "classe") is None:
         return None
     return "A classe já foi montada pelo vocabulário, então valor alto era esperado."
+
+
+def _alvo_de_um_documento(ctx: Contexto) -> str | None:
+    if _parametro_do_keyness(ctx, "classe") is not None:
+        return None
+    return avisar_grupo_de_um_documento(
+        ctx, {ler_texto(_parametro_do_keyness(ctx, "variavel")):
+              [ler_texto(_parametro_do_keyness(ctx, "valor"))]})
 
 
 def interpretar_keyness(ctx: Contexto) -> Interpretacao:
     """Interpreta as palavras típicas de uma classe ou de um grupo."""
     return montar(ctx, [_tipicas_do_alvo, _taxa_da_tipica, _tipicas_do_resto],
-                  [_alvo_e_classe])
+                  [_alvo_e_classe, _alvo_de_um_documento])

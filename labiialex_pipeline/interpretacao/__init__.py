@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from . import classes, derivados, documentos, palavras, redes
+from . import afc, classes, derivados, documentos, palavras, redes
 from .base import (
     ERROS_DE_DADO,
     MAX_FRASES,
@@ -39,7 +39,7 @@ Interprete = Callable[[Contexto], Interpretacao]
 INTERPRETES: dict[str, Interprete] = {
     ETAPA_PREPARACAO: classes.interpretar_preparacao,
     "chd": classes.interpretar_chd,
-    "afc_spec": classes.interpretar_afc_spec,
+    "afc_spec": afc.interpretar_afc_spec,
     "simi": redes.interpretar_simi,
     "lda": redes.interpretar_lda,
     "labbe": redes.interpretar_labbe,
