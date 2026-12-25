@@ -3,6 +3,7 @@ import { h, novoId, trocar } from "../dom.js";
 import { acharComando, assinar, estado, gravarRodada, situacaoDe, tarefaDaRodada } from "../estado.js";
 import { numero, percentual, plural } from "../formato.js";
 import { botao, botaoDeIr, desligar } from "../partes/acao.js";
+import { razaoDaOrfa } from "../partes/danos.js";
 import { faixa } from "../partes/faixa.js";
 import { blocoDaInterpretacao } from "../partes/interpretacao.js";
 import { formularioDeOpcoes } from "../partes/opcoes.js";
@@ -55,14 +56,15 @@ export async function mostrar({ alvo, e, r, sinal }) {
     const tarefa = tarefaDaRodada();
     const daqui = tarefa?.comando === TESTE;
     const { preparacao, do_terminal: doTerminal, motivo_congelada: motivo } = estado.rodada;
-    const razao = doTerminal ? motivo : !preparacao.atual ? "Prepare o corpus antes, em Calibrar." : daqui ? "O teste está rodando." : tarefa ? "" : razaoDoPreparo();
+    const orfa = razaoDaOrfa();
+    const razao = doTerminal ? motivo : !preparacao.atual ? "Prepare o corpus antes, em Calibrar." : orfa ? orfa : daqui ? "O teste está rodando." : tarefa ? "" : razaoDoPreparo();
     desligar(testar, razao);
     formulario.travar(daqui || doTerminal);
     cancelarTeste.hidden = !daqui;
     const total = tarefa?.passos?.length ?? 0;
     const atual = tarefa?.passos?.find((p) => p.situacao === "rodando");
     trocar(andando, daqui ? (tarefa.situacao === "na_fila" || !atual ? "Na fila." : `Testando ${atual.titulo}, ${tarefa.passos.indexOf(atual) + 1} de ${total}. Pode trocar de tela.`)
-      : razao ? [razao, " ", h("a", { href: endereco("calibrar") }, doTerminal ? "Criar em Calibrar" : "Ir para Calibrar")] : "Leva alguns segundos por número. O teste não muda os resultados da rodada.");
+      : razao && razao === orfa ? razao : razao ? [razao, " ", h("a", { href: endereco("calibrar") }, doTerminal ? "Criar em Calibrar" : "Ir para Calibrar")] : "Leva alguns segundos por número. O teste não muda os resultados da rodada.");
   }
 
   /** O número que a próxima análise completa vai usar. */
@@ -131,7 +133,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
   desenhar();
 
   assinar(async (_, campos) => {
-    if (!campos.includes("tarefa")) return;
+    if (!campos.includes("tarefa") && !campos.includes("rodada")) return;
     atualizarAndamento();
     const tarefa = tarefaDaRodada();
     if (tarefa?.comando !== TESTE) return;

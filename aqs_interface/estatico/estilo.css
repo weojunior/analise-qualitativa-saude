@@ -437,7 +437,7 @@
     .formas tr > * { border-bottom: 0; }
     .formas thead tr { align-items: end; }
     .formas thead th:last-child { display: none; }
-    .formas .acoes-da-linha { grid-column: 1 / -1; padding-inline: 0; }
+    .formas :is(.acoes-da-linha, .lugar-da-uniao) { grid-column: 1 / -1; padding-inline: 0; }
     .acoes-da-linha > div { justify-content: flex-start; }
   }
   .formas tr[tabindex="0"]:focus-visible { outline-offset: -2px; }
@@ -451,10 +451,9 @@
   :is(.acoes-da-linha, .itens) .botao { color: var(--tinta-2); font-weight: 400; }
   :is(.formas tr, .itens li):is(:hover, :focus-within) .botao:not([disabled]) { color: var(--tinta); }
   :is(.acoes-da-linha, .itens) .botao[disabled] { color: var(--tinta-3); opacity: 0.6; }
-  .guardado { visibility: hidden; }
-  .uniao { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e1); padding-left: 6px; }
-  .uniao input { flex: 0 1 150px; min-width: 120px; min-height: 28px; margin-left: var(--e1); padding-block: 2px; }
-  .uniao .erro-da-acao { flex-basis: 100%; font-size: var(--t-mini); }
+  .uniao { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--e1); }
+  .uniao input { flex: 1 1 96px; min-width: 0; max-width: 200px; min-height: 28px; margin-left: var(--e1); padding-block: 2px; }
+  .uniao .erro-da-acao { flex-basis: 100%; text-align: right; font-size: var(--t-mini); }
 
   .editor-da-lista { display: grid; gap: var(--e4); }
   .editor-da-lista > p { max-width: 68ch; }
@@ -651,7 +650,7 @@
   .tabela-principal { display: grid; gap: var(--e3); min-width: 0; }
   .escolha-de-variante { max-width: 480px; }
   .linhas-de-analise > li { display: grid; grid-template-columns: minmax(0, 1fr) 176px 152px; align-items: start; gap: var(--e1) var(--e4); padding: var(--e3) 0; border-top: 1px solid var(--linha); }
-  .linhas-de-analise h3 a { text-decoration: none; }
+  .linhas-de-analise h3 a { display: inline-block; margin-block: -5px; padding-block: 5px; text-decoration: none; }
   .linhas-de-analise h3 a:hover { text-decoration: underline; }
   .linhas-de-analise li > div > p { color: var(--tinta-2); max-width: 75ch; }
   .linhas-de-analise .acoes { justify-content: end; }

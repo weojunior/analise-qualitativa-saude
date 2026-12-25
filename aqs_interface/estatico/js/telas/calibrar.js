@@ -4,6 +4,7 @@ import { acharComando, assinar, carregarRodada, criarRodada, estado, gravarRodad
 import { numero, percentual } from "../formato.js";
 import { abas } from "../partes/abas.js";
 import { botao, desligar } from "../partes/acao.js";
+import { perdaAoCriar, razaoDaOrfa } from "../partes/danos.js";
 import { numeros } from "../partes/numeros.js";
 import { formularioDeOpcoes } from "../partes/opcoes.js";
 import { razaoDoPreparo } from "../partes/preparo.js";
@@ -33,7 +34,8 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
   const ler = async () => {
     [ficha, resposta] = preparada() ? await Promise.all([
       pedir(rota`/api/estudos/${e}/rodadas/${r}/resultados/prepare`, { sinal }),
-      pedir(rota`/api/estudos/${e}/rodadas/${r}/formas`, { sinal }),
+      // com a tabela danificada a tela abre sem as formas, para dar para preparar de novo
+      estado.rodada.preparacao.atual.danificado ? null : pedir(rota`/api/estudos/${e}/rodadas/${r}/formas`, { sinal }),
     ]) : [null, null];
   };
   await ler();
@@ -86,7 +88,8 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
   /** Por que as listas não mudam agora, ou "". */
   function razaoDaTrava() {
     if (tarefaDaRodada()) return "Espere a tarefa em curso terminar.";
-    return estado.rodada.editavel && !estado.rodada.congelada ? "" : "Crie uma rodada para mudar.";
+    if (!estado.rodada.editavel || estado.rodada.congelada) return "Crie uma rodada para mudar.";
+    return razaoDaOrfa();
   }
 
   function mudancasDeOpcoes() {
@@ -110,7 +113,9 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
   const formas = tabelaDeFormas({ listas, razaoDaTrava, aoFalhar: mostrarErroDaLista });
   const lado = bandeja({ listas, mudancasDeOpcoes, desfazerOpcao, razaoDaTrava, aoFalhar: mostrarErroDaLista, botaoDePreparar: cria("Preparar de novo") });
   const editores = Object.fromEntries(["stopwords", "sinonimos", "expressoes"].map((l) => [l, editorDaLista(l, { listas, razaoDaTrava, aoFalhar: mostrarErroDaLista })]));
-  const abaDaLista = (id, nome) => ({ id, titulo: nome, contagem: listas.ver(id).itens.length, montar: () => editores[id].elemento });
+  // a lista perdida não tem zero itens: não se sabe quantos tinha
+  const contarItens = (id) => (listas.ver(id).perdida ? null : listas.ver(id).itens.length);
+  const abaDaLista = (id, nome) => ({ id, titulo: nome, contagem: contarItens(id), montar: () => editores[id].elemento });
   const abasDasListas = [abaDaLista("stopwords", "Palavras tiradas"), abaDaLista("sinonimos", "Sinônimos"), abaDaLista("expressoes", "Expressões")];
   let abasDaTela = null;
 
@@ -119,13 +124,13 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
     const comecar = cria(ficha ? "Preparar de novo" : "Preparar o corpus", "principal-acao");
     if (ficha) {
       abasDaTela = abas({ rotulo: "Calibração", itens: [
-        { id: "formas", titulo: "Formas", contagem: resposta.total, montar: () => formas.elemento }, ...abasDasListas,
+        ...(resposta ? [{ id: "formas", titulo: "Formas", contagem: resposta.total, montar: () => formas.elemento }] : []), ...abasDasListas,
         { id: "opcoes", titulo: "Opções", montar: () => h("div", { class: "opcoes-da-tela" },
           h("p", null, "Valem na próxima preparação."), formulario.elemento, salvo, terminal) },
       ] });
       trocar(alvo, topoDaTela({ titulo, resumo: RESUMO, acoes: [comecar] }), avisoDaTrava, avisoDaRodada, avisoDoPreparo, avisoDoErro, linhaDeNumeros,
         h("div", { class: "calibrar" }, abasDaTela.elemento, lado.elemento));
-      formas.trocarFormas(resposta.formas);
+      if (resposta) formas.trocarFormas(resposta.formas);
     } else {
       abasDaTela = abas({ rotulo: "Listas da rodada", itens: abasDasListas });
       const falha = estado.rodada.analises.find((a) => a.analise === PREPARO)?.ultima_falha;
@@ -149,39 +154,49 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
     }
     formulario.travar(Boolean(trava));
     avisoDaTrava.textContent = !emCurso ? "" : emCurso.comando === PREPARO ? "As listas voltam a abrir quando a preparação terminar." : "As listas voltam a abrir quando a tarefa em curso terminar.";
-    for (const l of ["stopwords", "sinonimos", "expressoes"]) abasDaTela?.contar(l, listas.ver(l).itens.length);
+    for (const l of ["stopwords", "sinonimos", "expressoes"]) abasDaTela?.contar(l, contarItens(l));
     if (!ficha) return;
-    const parado = emCurso ? "" : razaoDoPreparo();
+    const parado = emCurso ? "" : resposta ? razaoDoPreparo() : contarSemFormas();
     if (avisoDoPreparo.textContent !== parado) trocar(avisoDoPreparo, parado && recado("aviso", parado));
-    abasDaTela.contar("formas", resposta.total);
     lado.atualizar();
+    if (!resposta) return;
+    abasDaTela.contar("formas", resposta.total);
     formas.atualizar();
     trocar(linhaDeNumeros, numeros(contarNumeros(ficha, resposta)));
+  }
+
+  function contarSemFormas() {
+    if (estado.rodada.tarefa_orfa) return "";
+    const fechada = !estado.rodada.editavel || estado.rodada.congelada;
+    return `A tabela das formas está danificada e não pode ser lida. As listas continuam inteiras. ${fechada ? "Crie uma rodada nova" : "Prepare de novo"} para ver as formas.`;
   }
 
   function atualizarAvisoDaRodada() {
     const { rodada, estudo } = estado;
     if (rodada.editavel && !rodada.congelada) { trocar(avisoDaRodada); return; }
+    const perda = perdaAoCriar();
     const nome = h("input", { type: "text", "aria-label": "Nome da rodada nova", value: sugerirNome(estudo, rodada), maxlength: 120, autocomplete: "off" });
     const criar = async () => {
       if (!nome.value.trim()) { nome.focus(); return; }
       const nova = await criarRodada(nome.value.trim(), rodada.id);
-      ir(endereco("calibrar", { r: nova.id, busca: { preparar: "1" } }));
+      // com lista perdida, a pessoa completa os itens antes de preparar
+      ir(endereco("calibrar", { r: nova.id, busca: perda ? {} : { preparar: "1" } }));
     };
     const b = botao("Criar rodada e continuar", { emCurso: "Criando", aoClicar: criar });
     nome.addEventListener("keydown", (evento) => { if (evento.key === "Enter") b.click(); });
     trocar(avisoDaRodada, h("div", { class: "recado aviso" }, h("div", null, h("p", null, rodada.motivo_congelada),
-      h("p", null, `A nova leva as listas e as opções de ${nomeDaRodada(rodada)}, e o corpus é preparado em seguida.`),
+      perda ?? h("p", null, `A nova leva as listas e as opções de ${nomeDaRodada(rodada)}, e o corpus é preparado em seguida.`),
       h("div", { class: "nova-daqui" }, nome, b))));
   }
 
   // a lateral diz "listas mudaram" pela rodada, que só o servidor calcula
   const relerRodada = adiar(() => carregarRodada(e, r, { denovo: true, sinal }).catch(() => {}), ESPERA_PARA_SALVAR);
   listas.ouvir(() => { trocar(avisoDoErro); atualizar(); relerRodada(); });
-  let ocupada = Boolean(tarefaDaRodada());
+  const estaOcupada = () => Boolean(tarefaDaRodada() || estado.rodada.tarefa_orfa);
+  let ocupada = estaOcupada();
   assinar((_, campos) => {
     if (!campos.includes("tarefa") && !campos.includes("rodada")) return;
-    const agora = Boolean(tarefaDaRodada());
+    const agora = estaOcupada();
     if (agora === ocupada) return;
     ocupada = agora;
     atualizar();
@@ -189,7 +204,7 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
   }, sinal);
   quandoTerminar(async (tarefa) => {
     if (tarefa.rodada !== r || ![PREPARO, "run_all"].includes(tarefa.comando)) return;
-    const antes = Boolean(ficha);
+    const antes = Boolean(resposta);
     try {
       await Promise.all([ler(), listas.reler()]);
     } catch (erro) {
@@ -197,7 +212,11 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
       return;
     }
     if (sinal.aborted) return;
-    if (!antes || !ficha) { montar(); return; }
+    if (!antes || !resposta) {
+      montar();
+      if (document.activeElement === document.body) alvo.querySelector("h1")?.focus({ preventScroll: true });
+      return;
+    }
     formas.trocarFormas(resposta.formas);
     atualizar();
     atualizarAvisoDaRodada();

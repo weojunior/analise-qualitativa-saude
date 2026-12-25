@@ -2,6 +2,7 @@ import { enderecoDoArquivo, pedir, rota } from "../api.js";
 import { h, trocar } from "../dom.js";
 import { acharComando, assinar, carregarRodada, estado, situacaoDe } from "../estado.js";
 import { data, enumerar } from "../formato.js";
+import { semNomeDeArquivo } from "../frases.js";
 import { lerTarefa } from "../tarefas.js";
 import { botao } from "./acao.js";
 import { listaDeArquivos } from "./arquivos.js";
@@ -45,7 +46,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     const analise = estado.rodada?.analises.find((a) => a.analise === id);
     // sem resultado, a tela muda com a tarefa em curso e com as análises de que esta depende
     const bases = analise?.rodada_em ? [] : [id, ...acharComando(id).depende_de].map(situacaoDe);
-    return [analise?.situacao, analise?.rodada_em, analise?.ultima_falha?.em, ...bases].join("|");
+    return [analise?.situacao, analise?.rodada_em, analise?.ultima_falha?.em, estado.rodada?.tarefa_orfa?.id, ...bases].join("|");
   }
   function dizerAndamento() {
     const texto = { rodando: "Rodando agora. O resultado aparece aqui quando terminar.", na_fila: "Na fila. Começa quando a tarefa atual terminar." }[situacaoDe(id)] ?? "";
@@ -109,7 +110,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     const terminal = comandoDoTerminal(() => ({ comando: id, opcoes: formulario.ler() }));
     const { editavel } = estado.rodada;
     return h("div", { class: "nao-rodada" },
-      resultado.ultima_falha ? recadoDeFalha(resultado.ultima_falha, sinal) : h("p", null, "Esta análise ainda não rodou nesta rodada."),
+      falhou(resultado) ? recadoDeFalha(resultado.ultima_falha, sinal) : h("p", null, "Esta análise ainda não rodou nesta rodada."),
       impedimento(id, opcoesMudadas(id), sinal),
       editavel && formulario.elemento,
       comoLer(resultado.como_ler, resultado.cuidados),
@@ -118,7 +119,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
   function recadosDo(resultado) {
     const avisos = proprio.avisos ? proprio.avisos(resultado) : resultado.avisos;
     return h("div", { class: "recados" },
-      resultado.ultima_falha && recadoDeFalha(resultado.ultima_falha, sinal),
+      falhou(resultado) && recadoDeFalha(resultado.ultima_falha, sinal),
       resultado.situacao === "desatualizada" && [recadoDeVelha(id, resultado), estado.rodada.editavel && proprio.antesDeRefazer?.(resultado, sinal)],
       avisos.length > 0 && recado("aviso", h("ul", { class: "marcadores" }, avisos.map((a) => h("li", null, avisoComDetalhe(a)))), { titulo: avisos.length === 1 ? "Aviso da análise" : "Avisos da análise" }));
   }
@@ -198,12 +199,15 @@ function consequencia(id) {
   return partes.join(" ");
 }
 
-function recadoDeVelha(id, { motivo, parametros }) {
+function recadoDeVelha(id, { motivo, parametros, danificado }) {
   const peloCorpus = !motivo || motivo.startsWith("A preparação");
-  const texto = peloCorpus ? "Esta análise é de antes da última preparação, e os números não são do corpus atual." : motivo;
+  const texto = peloCorpus ? "Esta análise é de antes da última preparação, e os números não são do corpus atual." : semNomeDeArquivo(motivo);
   const acoes = estado.rodada.editavel ? [botao("Refazer com as mesmas opções", { tipo: "pequeno", emCurso: "Enviando", aoClicar: () => repetir(id, parametros) })] : [];
-  return recado("aviso", texto, { titulo: "Desatualizada", acoes });
+  return recado("aviso", texto, { titulo: danificado ? "Resultado danificado" : "Desatualizada", acoes });
 }
+
+/** A análise que sobrou de outra sessão consta como falha, mas ainda roda. */
+const falhou = ({ ultima_falha: falha }) => Boolean(falha) && falha.tarefa !== (estado.rodada.tarefa_orfa?.id ?? null);
 
 function recadoDeFalha(falha, sinal) {
   return h("div", { class: "falha" },

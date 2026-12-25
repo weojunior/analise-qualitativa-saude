@@ -87,6 +87,8 @@ export function nomeDaRodada(rodada) {
   if (!rodada) return "";
   if (rodada.do_terminal) return `${rodada.nome} (terminal)`;
   const numero = rodada.id.match(/^r\d+/)?.[0];
+  // com a ficha danificada, o servidor só tem o nome da pasta
+  if (rodada.nome === rodada.id) return `${numero ?? rodada.id} sem nome`;
   return numero ? `${numero} ${rodada.nome}` : rodada.nome;
 }
 
@@ -112,6 +114,11 @@ export function situacaoDe(analise) {
   if (passos.some((p) => p.situacao === "rodando")) return "rodando";
   if (passos.some((p) => p.situacao === "pendente")) return "na_fila";
   return estado.rodada?.analises.find((a) => a.analise === analise)?.situacao ?? "nao_rodada";
+}
+
+/** Se a análise parou no meio (computador desligado, processo encerrado), em vez de falhar. */
+export function naoTerminou(analise) {
+  return situacaoDe(analise) === "falhou" && Boolean(estado.rodada?.analises.find((a) => a.analise === analise)?.incompleta);
 }
 
 /** Tarefa em curso, só se for da rodada aberta. */

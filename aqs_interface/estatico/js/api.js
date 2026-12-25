@@ -1,3 +1,5 @@
+import { semNomeDeArquivo } from "./frases.js";
+
 const FECHADO = "O AQS foi fechado. Abra de novo pelo atalho.";
 const conexao = new EventTarget();
 let ligado = true;
@@ -36,7 +38,7 @@ export async function pedir(endereco, { corpo, metodo = corpo === undefined ? "G
   }
   avisarConexao(true);
   if (!resposta.ok) {
-    throw new ErroDaApi(dados?.erro ?? `O servidor respondeu com o erro ${resposta.status}. Tente de novo.`, resposta.status, dados?.problemas ?? [], dados?.motivo ?? null);
+    throw new ErroDaApi(dados?.erro ? semNomeDeArquivo(dados.erro) : `O servidor respondeu com o erro ${resposta.status}. Tente de novo.`, resposta.status, dados?.problemas ?? [], dados?.motivo ?? null);
   }
   return dados;
 }

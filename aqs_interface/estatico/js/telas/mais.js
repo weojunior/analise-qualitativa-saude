@@ -1,5 +1,5 @@
 import { h, trocar } from "../dom.js";
-import { assinar, estado, situacaoDe } from "../estado.js";
+import { assinar, estado, naoTerminou, situacaoDe } from "../estado.js";
 import { enumerar } from "../formato.js";
 import { botao, botaoDeIr } from "../partes/acao.js";
 import { repetir } from "../partes/rodar.js";
@@ -31,10 +31,11 @@ function montarLinha(comando) {
   function atualizar() {
     const agora = situacaoDe(comando.id);
     const faltam = comando.depende_de.filter((base) => situacaoDe(base) !== "pronta");
-    const marca = [agora, ...faltam].join();
+    const palavra = naoTerminou(comando.id) ? "não terminou" : PALAVRAS[agora];
+    const marca = [agora, palavra, ...faltam].join();
     if (marca === vista) return;
     vista = marca;
-    trocar(situacao, PALAVRAS[agora], agora === "nao_rodada" && faltam.length > 0 && h("small", null, `usa ${enumerar(faltam.map(nomeCurto))}`));
+    trocar(situacao, palavra, agora === "nao_rodada" && faltam.length > 0 && h("small", null, `usa ${enumerar(faltam.map(nomeCurto))}`));
     situacao.className = ["situacao", TOM[agora]].filter(Boolean).join(" ");
     trocar(acao, escolherAcao(comando, agora, faltam, destino));
   }

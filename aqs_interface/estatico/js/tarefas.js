@@ -27,6 +27,30 @@ export async function cancelar(tarefa) {
   if (seguida === tarefa.id) await perguntar();
 }
 
+/** Encerra a análise que sobrou de outra sessão e relê a rodada. */
+export async function encerrarOrfa(orfa) {
+  try {
+    await pedir(rota`/api/tarefas/${orfa.id}/cancelar`, { corpo: {} });
+  } catch (erro) {
+    // terminou sozinha antes do clique
+    if (erro.status !== 404) throw erro;
+  }
+  await relerOrfa();
+}
+
+let ultimaOrfa = null;
+/** Relê a rodada com uma análise de outra sessão. Quando ela acaba, avisa as telas como num fim comum. */
+export async function relerOrfa() {
+  const { estudo, rodada } = estado;
+  const { id } = rodada?.tarefa_orfa ?? {};
+  if (!id) return;
+  await carregarRodada(estudo.id, rodada.id, { denovo: true });
+  if (estado.rodada?.id !== rodada.id || estado.rodada.tarefa_orfa || ultimaOrfa === id) return;
+  ultimaOrfa = id;
+  const tarefa = await lerTarefa(id);
+  for (const aoTerminar of [...aoFim]) aoTerminar(tarefa);
+}
+
 /** Lê uma tarefa inteira, com todas as linhas do registro. */
 export const lerTarefa = (id, sinal) => pedir(rota`/api/tarefas/${id}?desde=0`, { sinal });
 
