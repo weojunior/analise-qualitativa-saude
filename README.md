@@ -835,12 +835,35 @@ traz também o que o corte deixou de fora.
 | `extras/conceitos_frequencia.png` e `conceitos_rede.png` | Frequência dos conceitos e os que aparecem juntos. |
 | `extras/ppmi_pares.png` | Rede dos pares de palavras que mais se atraem. |
 | `extras/wordcloud.png` | Nuvem das palavras do corpus, com uma cor só. O tamanho segue a frequência. |
-| `extras/wordcloud_classes.png` | A mesma nuvem, com cada palavra na cor da classe em que é mais típica (maior qui-quadrado de sinal `+`). Em cinza, a que não é típica de nenhuma. Sai com `--cores classes`, depois da CHD. |
+| `extras/wordcloud_classes.png` | A mesma nuvem, com cada palavra na cor da classe em que é mais típica (maior qui-quadrado de sinal `+`). A que não é típica de nenhuma tem cor própria na legenda. Sai com `--cores classes`, depois da CHD. |
 | `extras/bigramas.png` e `trigramas.png` | Sequências de duas e de três palavras mais frequentes. |
 | `extras/yake_keyphrases.png` | Expressões-chave. No YAKE, o menor escore é o mais relevante. Por isso a barra é menos o logaritmo na base 10 do escore: a maior é a mais relevante, e o escore acima de 1 dá barra negativa. O escore original fica na ponta. |
 
 Na interface, o teste do número de classes desenha também a comparação das
 soluções testadas.
+
+### Cores das figuras
+
+O padrão é azul e laranja. Para trocar, abra "Cores das figuras" na interface, ou
+"Trocar as cores" ao lado de qualquer análise, e escolha a cor que quiser no
+seletor (RF-07). As paletas prontas, com a de preto, branco e cinza, são só um
+ponto de partida. A figura já pronta não muda sozinha: a tela oferece "Refazer a
+figura com estas cores", com os mesmos números.
+
+No terminal, grave um `cores.json` e aponte para ele antes do comando:
+
+```json
+{"classes": ["#2a78c8", "#e07b16", "#0e9f86", "#c9313f", "#7a55d6",
+             "#a8612a", "#d45aa6", "#8b9612", "#1793b0", "#c99a12"],
+ "principal": "#2a78c8", "acima": "#2a78c8", "abaixo": "#e07b16"}
+```
+
+```bash
+export LABIIALEX_CORES="$HOME/meu_estudo/cores.json"
+```
+
+São sempre 10 cores em `classes`. Crie o arquivo no VS Code ou no nano, nunca no
+TextEdit, que grava em outro formato.
 
 ## Segmentação em UCEs (Parte 1)
 

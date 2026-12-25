@@ -336,6 +336,11 @@ passos, e dá para trocar de tela enquanto roda. "Cancelar" para a análise. As
 análises fora do comando único ficam em "Mais análises". As opções A e B abaixo
 são as do Terminal.
 
+As cores das figuras se escolhem antes, para todas saírem iguais: na interface, em
+"Cores das figuras". Se trocar depois, abra cada resultado e clique em "Refazer a
+figura com estas cores", ou rode a análise completa de novo. Os números não mudam.
+No fim, gere o relatório outra vez.
+
 ### Opção A: um comando (recomendado depois de calibrar)
 
 ```

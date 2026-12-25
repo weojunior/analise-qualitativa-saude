@@ -3,14 +3,14 @@
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
 ## v1.64, 2026-12-25
-Origem: pedidos do Dr. Wilson de 24 e 25/12/2026, com a revisão de todas as figuras e a nuvem de palavras de uma cor ou nas cores das classes.
-Criados: RN-53 (cores da nuvem do corpus). Alterados: RF-06, RN-05, RN-07, RN-09, RN-13, RN-14, RN-16, RN-17, RN-20, RN-25, RN-32, RN-35, RN-36, RN-38. Substituídos: nenhum.
+Origem: pedidos do Dr. Wilson de 24 e 25/12/2026, com a revisão de todas as figuras, a escolha das cores e a nuvem de palavras de uma cor ou nas cores das classes.
+Criados: RF-07 (cores das figuras) e RN-53 (cores da nuvem do corpus). Alterados: RF-06, RN-05, RN-07, RN-09, RN-13, RN-14, RN-16, RN-17, RN-20, RN-25, RN-27, RN-32, RN-35, RN-36, RN-38, RNF-06, RNF-09. Substituídos: nenhum.
 Impacto:
-- Fluxos: a nuvem do corpus ganha a opção `--cores uma|classes`. A segunda precisa da CHD.
+- Fluxos: a nuvem do corpus ganha a opção `--cores uma|classes`. A segunda precisa da CHD. A troca de cor oferece refazer a figura com as mesmas opções.
 - Estados: nenhum.
-- Telas: a análise da nuvem ganha a escolha das cores das palavras.
-- Dados: nenhum número muda. Entra `extras/wordcloud_classes.png` com o manifesto dela. O mapa temático com medida igual em todos os temas troca o diagrama por barras, e o `quadrante` do CSV continua como estava. O `run_lda.py` apaga a `lda_ktuning.csv` antiga quando a rodada não usa `--ktuning`.
-- Testes: `tests/test_run_extras.py`, `tests/test_interpretacao.py`, `tests/test_figuras_classes.py` e os das etapas.
+- Telas: entra "Cores das figuras", e a linha com "Trocar as cores" aparece nos painéis de rodar e nos resultados. A análise da nuvem ganha a escolha das cores das palavras.
+- Dados: nenhum número muda. A escolha fica em `~/.config/aqs/cores.json`, fora do estudo. Entra `extras/wordcloud_classes.png` com o manifesto dela. O mapa temático com medida igual em todos os temas troca o diagrama por barras, e o `quadrante` do CSV continua como estava. O `run_lda.py` apaga a `lda_ktuning.csv` antiga quando a rodada não usa `--ktuning`.
+- Testes: `tests/test_run_extras.py`, `tests/test_interpretacao.py`, `tests/test_figuras_classes.py`, `tests/test_cores.py`, `tests/test_figuras_cores.py`, `tests/test_interface_cores.py`, `tests/interface_pagina/cores.test.mjs` e os das etapas.
 - IA: nenhum.
 
 ## v1.63, 2026-12-25
