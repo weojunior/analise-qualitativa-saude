@@ -13,10 +13,11 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
+from PIL import Image
 
 import run_sentiment
 from conftest import CORPUS_SYNTH
-from labiialex_pipeline import errors
+from labiialex_pipeline import errors, figuras
 from labiialex_pipeline.corpus import Uci
 from labiialex_pipeline.errors import PipelineError
 from labiialex_pipeline.lexique import Lexique
@@ -340,32 +341,21 @@ def _apontar_corpus(preparada: Path, tmp_path: Path,
     info_path.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
 
 
-def _dimensao_png(path: Path) -> tuple[int, int]:
-    """Abre o PNG e devolve a largura e a altura em pixels."""
-    altura, largura = plt.imread(path).shape[:2]
-    return largura, altura
-
-
-def _pixels(figsize: tuple[float, float]) -> tuple[int, int]:
-    """Largura e altura em pixels de uma figura gravada com o DPI da etapa."""
-    return (round(figsize[0] * run_sentiment.DPI_FIGURA),
-            round(figsize[1] * run_sentiment.DPI_FIGURA))
-
-
 @pytest.mark.parametrize("nivel", ["uci", "uce"])
-def test_main_draws_the_overall_and_per_variable_pngs_with_the_expected_size(
+def test_main_draws_the_overall_and_per_variable_pngs_at_print_resolution(
     preparada: Path, rodar: Callable[..., int], nivel: str,
 ) -> None:
+    """RN-14 As duas figuras saem na largura da página, a 600 dpi."""
     # Act
     code = rodar(run_sentiment, "--prepared", str(preparada), "--level", nivel)
 
     # Assert
     pasta = preparada / "sentiment"
     assert code == 0
-    assert _dimensao_png(pasta / f"sentiment_{nivel}_geral.png") == _pixels(
-        run_sentiment.TAMANHO_GERAL)
-    assert _dimensao_png(pasta / f"sentiment_{nivel}_por_tema.png") == _pixels(
-        run_sentiment.TAMANHO_POR_VARIAVEL)
+    for nome in ("geral", "por_tema"):
+        with Image.open(pasta / f"sentiment_{nivel}_{nome}.png") as imagem:
+            assert imagem.width == round(figuras.LARGURA_DA_PAGINA * figuras.DPI)
+            assert round(imagem.info["dpi"][0]) == figuras.DPI
 
 
 @pytest.mark.parametrize("nivel", ["uci", "uce"])
@@ -510,16 +500,15 @@ def test_figures_carry_the_lexical_baseline_caveat() -> None:
                           "rotulo": ["positivo", "negativo"]})
 
     # Act
-    figuras = [
+    desenhos = [
         run_sentiment.figura_geral(run_sentiment.proporcao_geral(frame), "uci"),
         run_sentiment.figura_por_variavel(
             run_sentiment.proporcao_por_variavel(frame, "grupo"), "grupo", "uci"),
     ]
 
     # Assert
-    for figura in figuras:
-        textos = " ".join(ax.get_title() for ax in figura.axes)
-        assert run_sentiment.RESSALVA in textos
+    for figura in desenhos:
+        assert run_sentiment.RESSALVA in figura.get_supxlabel().replace("\n", " ")
         plt.close(figura)
     assert run_sentiment.RESSALVA == "baseline lexical, não validado clinicamente"
 
@@ -916,9 +905,51 @@ def test_figura_por_variavel_shows_the_n_of_each_value() -> None:
         run_sentiment.proporcao_por_variavel(frame, "grupo"), "grupo", "uci")
 
     # Assert
-    rotulos = [t.get_text() for t in figura.axes[0].get_xticklabels()]
+    rotulos = [t.get_text() for t in figura.axes[0].get_yticklabels()]
     plt.close(figura)
-    assert rotulos == ["x (n=2)", "y (n=1)"]
+    assert rotulos == ["x (n = 2)", "y (n = 1)"]
+
+
+def test_figura_por_variavel_writes_the_share_and_the_n_that_fit() -> None:
+    """RN-14 Cada barra soma 100%, e a fatia estreita perde o texto, com aviso."""
+    # Arrange: 1 negativo em 100 no grupo x, metade e metade no y
+    rotulos = ["positivo"] * 99 + ["negativo"] + ["neutro", "positivo"]
+    frame = pd.DataFrame({"doc_id": [str(i) for i in range(102)],
+                          "grupo": ["x"] * 100 + ["y"] * 2, "rotulo": rotulos})
+
+    # Act
+    figura = run_sentiment.figura_por_variavel(
+        run_sentiment.proporcao_por_variavel(frame, "grupo"), "grupo", "uci")
+
+    # Assert
+    ax = figura.axes[0]
+    textos = {t.get_text() for t in ax.texts if t.get_text()}
+    fim = max(barra.get_x() + barra.get_width() for barra in ax.patches)
+    nota = figura.get_supxlabel().replace("\n", " ")
+    plt.close(figura)
+    assert textos == {"99% (99)", "50% (1)"}
+    assert fim == pytest.approx(1.0)
+    assert "está na tabela" in nota
+
+
+def test_figura_por_variavel_cuts_above_30_values() -> None:
+    """RN-14 Com 31 grupos ficam os 30 maiores, e a nota diz o corte."""
+    # Arrange: o grupo g00 é o único com um documento só
+    grupos = ["g00"] + [f"g{i:02d}" for i in range(1, 31) for _ in range(2)]
+    frame = pd.DataFrame({"doc_id": [str(i) for i in range(len(grupos))],
+                          "grupo": grupos, "rotulo": "neutro"})
+
+    # Act
+    figura = run_sentiment.figura_por_variavel(
+        run_sentiment.proporcao_por_variavel(frame, "grupo"), "grupo", "uci")
+
+    # Assert
+    nomes = [t.get_text() for t in figura.axes[0].get_yticklabels()]
+    nota = figura.get_supxlabel().replace("\n", " ")
+    plt.close(figura)
+    assert len(nomes) == 30
+    assert nomes[0] == "g01 (n = 2)"
+    assert "30 de 31 grupos" in nota
 
 
 # ---------------------------------------- console: score médio por variável

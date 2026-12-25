@@ -27,14 +27,9 @@ from pathlib import Path
 
 import pandas as pd
 
-import matplotlib
-matplotlib.use("Agg")
-# o cifrão de um nome ou de um rótulo não é fórmula do matplotlib
-matplotlib.rcParams["text.parse_math"] = False
-import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline import figuras, manifesto  # noqa: E402
 from labiialex_pipeline.arquivos_de_variavel import nomear_nas_emocoes  # noqa: E402
 from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.emotions import (  # noqa: E402
@@ -113,10 +108,11 @@ ERRO_VARIAVEL_INEXISTENTE = (
     "o --variables pede {pedidas}, que o corpus não tem. Variáveis do corpus: "
     "{existentes}."
 )
-#: Com mais valores que isso, a legenda da figura por variável vai para fora
-#: do gráfico, em colunas de até ``VALORES_POR_COLUNA`` valores.
-VALORES_NA_LEGENDA_INTERNA = 10
-VALORES_POR_COLUNA = 25
+#: Nota das duas figuras.
+NOTA_DAS_FIGURAS = "Léxico NRC do pacote syuzhet, sem validação clínica."
+#: Altura de cada grupo e do resto da figura por variável, em polegadas.
+ALTURA_DO_GRUPO = 0.3
+MARGEM_DA_FIGURA = 0.9
 #: Começo do nome do CSV e da figura de cada variável.
 PREFIXO_POR_VARIAVEL = "emotions_by_"
 
@@ -223,14 +219,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     ov = overall.sort_values(ascending=False)
     ov.to_frame("media_corpus").to_csv(out_dir / "emotions_overall.csv",
                                        sep=";", encoding="utf-8")
-    ax = ov.plot(kind="bar", figsize=(9, 5), color="#4C72B0", legend=False)
-    ax.set_title("Emoções médias no corpus (léxico NRC do syuzhet)")
-    ax.set_ylabel(ROTULO_MEDIA)
-    ax.set_xlabel("")
-    ax.bar_label(ax.containers[0], fmt="%.1f", padding=2, fontsize=9)
-    plt.xticks(rotation=30, ha="right")
-    plt.tight_layout(); plt.savefig(out_dir / "emotions_overall.png", dpi=130)
-    plt.close()
+    _desenhar_geral(ov, len(emo), out_dir / "emotions_overall.png")
     print("\nMédia geral -> emotions_overall.csv / emotions_overall.png")
 
     trechos = nomear_nas_emocoes(var_names)
@@ -241,18 +230,8 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
             gravados.append(trechos[var])
             nome = f"{PREFIXO_POR_VARIAVEL}{trechos[var]}"
             grp.to_csv(out_dir / f"{nome}.csv", sep=";", encoding="utf-8")
-            # gráfico de barras agrupadas
-            legenda_fora = len(grp) > VALORES_NA_LEGENDA_INTERNA
-            ax = grp.T.plot(kind="bar", figsize=(11, 6), legend=not legenda_fora)
-            ax.set_title(f"Emoções médias por '{var}' (léxico NRC do syuzhet)")
-            ax.set_ylabel(ROTULO_MEDIA)
-            plt.tight_layout()
-            if legenda_fora:  # depois do tight_layout, que espremeria o gráfico
-                ax.legend(title=var, bbox_to_anchor=(1.01, 1), loc="upper left",
-                          ncols=-(-len(grp) // VALORES_POR_COLUNA), fontsize=8)
-            plt.savefig(out_dir / f"{nome}.png", dpi=130,
-                        bbox_inches="tight" if legenda_fora else None)
-            plt.close()
+            _desenhar_por_variavel(grp[ov.index], emo.groupby(var).size(), var,
+                                   out_dir / f"{nome}.png")
             print(f"\nEmoções por '{var}' -> {nome}.csv / .png")
 
     avisos = apagar_sobras(out_dir, PREFIXO_POR_VARIAVEL, gravados)
@@ -338,6 +317,47 @@ def _exportar_lexico(out_dir: Path) -> tuple[LexicoNrc, str]:
             f"syuzhet (código {proc.returncode}). {detalhe}".rstrip())
     versao = versao_txt.read_text(encoding="utf-8").strip()
     return ler_lexico(lexico_csv), versao
+
+
+def _desenhar_geral(medias: pd.Series, n: int, caminho: Path) -> None:
+    """Desenha a média de cada emoção, da maior para a menor.
+
+    Args:
+        medias: média por emoção, já em ordem.
+        n: documentos do corpus.
+        caminho: arquivo PNG.
+    """
+    figuras.figura_de_barras(
+        caminho,
+        [figuras.Barra(emocao, valor, figuras.escrever_numero(valor))
+         for emocao, valor in medias.items()],
+        ROTULO_MEDIA, f"{NOTA_DAS_FIGURAS} n = {n} documentos.")
+
+
+def _desenhar_por_variavel(
+    medias: pd.DataFrame, documentos: pd.Series, variavel: str, caminho: Path,
+) -> None:
+    """Desenha o mapa de calor de grupos por emoções, com a média em cada célula.
+
+    Args:
+        medias: uma linha por grupo e uma coluna por emoção, na ordem da figura.
+        documentos: documentos de cada grupo.
+        variavel: nome da variável.
+        caminho: arquivo PNG.
+    """
+    grupos, corte = figuras.cortar_grupos(documentos.to_dict())
+    linhas = [f"{figuras.encurtar(str(g))} (n = {documentos[g]})" for g in grupos]
+    with figuras.estilo():
+        fig, ax = figuras.nova(
+            altura=len(grupos) * ALTURA_DO_GRUPO + MARGEM_DA_FIGURA)
+        figuras.desenhar_calor(ax, medias.loc[grupos].to_numpy(), linhas,
+                               list(medias.columns), casas=1)
+        ax.set_yticks(ax.get_yticks(), linhas)   # o n não sai no corte do nome
+        ax.xaxis.tick_top()
+        ax.tick_params(length=0)
+        figuras.anotar(fig, f"Número: {ROTULO_MEDIA}, na variável "
+                            f"{variavel}. n: documentos.{corte} {NOTA_DAS_FIGURAS}")
+        figuras.salvar(fig, caminho)
 
 
 def _quadro_por_documento(contagens: list[ContagemDocumento]) -> pd.DataFrame:
