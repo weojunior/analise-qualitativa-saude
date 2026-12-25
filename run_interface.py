@@ -44,6 +44,9 @@ SINAL_ESCREVER = signal.SIGUSR2
 #: A primeira instância só grava o PID quando já trata os sinais.
 ESPERA_DO_PID = 10.0
 INTERVALO_DO_PID = 0.1
+#: Segundos entre as conferências do pedido de encerrar. O Python só trata o sinal
+#: na linha principal, e uma espera sem prazo perde o que chega ao entrar nela.
+INTERVALO_DO_FIM = 0.5
 
 
 def criar_parser() -> argparse.ArgumentParser:
@@ -173,7 +176,8 @@ def _servir(
         print(AVISO_DO_ENTER, flush=True)
         threading.Thread(target=_reabrir, args=(servidor,), daemon=True).start()
     try:
-        fim.wait()
+        while not fim.wait(INTERVALO_DO_FIM):
+            pass
     finally:
         trava.truncate(0)
         aplicacao.encerrar()

@@ -633,6 +633,29 @@ def test_run_interface_opens_once_and_stops(tmp_path: Path, sinal: int) -> None:
             programa.kill()
 
 
+#: Entrega o sinal a outra linha de execução. Assim ele não acorda a principal,
+#: como acontece quando chega um instante antes de ela entrar em espera.
+SINAL_FORA_DA_PRINCIPAL = """
+import signal, sys, threading, time
+import run_interface
+def mandar():
+    time.sleep(2)
+    signal.pthread_kill(threading.get_ident(), signal.SIGHUP)
+threading.Thread(target=mandar, daemon=True).start()
+sys.exit(run_interface.main(["--porta", "0", "--sem-navegador", "--config",
+                             sys.argv[1]]))
+"""
+
+
+def test_signal_that_does_not_wake_the_wait_still_stops(tmp_path: Path) -> None:
+    """RF-01 O sinal de encerrar vale mesmo quando não interrompe a espera."""
+    feito = subprocess.run(
+        [sys.executable, "-c", SINAL_FORA_DA_PRINCIPAL, str(tmp_path / "c.json")],
+        cwd=RAIZ, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        timeout=20)
+    assert (feito.returncode, feito.stderr) == (0, "")
+
+
 @pytest.mark.parametrize("antes", [None, "/nao/existe/python", 3])
 def test_python_is_saved_when_missing_or_gone(tmp_path: Path, antes: Any) -> None:
     """Chave ausente, morta ou estranha recebe o Python, sem resolver o link."""
