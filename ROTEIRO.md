@@ -2,8 +2,30 @@
 
 Guia prático para rodar a análise no macOS, tanto para grupos focais quanto
 para outros corpora qualitativos (entrevistas, respostas abertas, documentos).
+
+Há dois jeitos de seguir este roteiro, e os dois rodam os mesmos scripts:
+
+- **Interface local**, no navegador. É o caminho para quem não usa o Terminal.
+  Cada passo começa pela linha "Na interface", que diz a tela e o botão.
+- **Terminal**. Os comandos vêm depois, em cada passo, e servem também para
+  repetir uma rodada ou citá-la no método.
+
+### Abrir a interface pela primeira vez
+
+1. Dê dois cliques no `AQS.command`, na pasta do repositório. Abre uma janela do
+   Terminal, que precisa ficar aberta, e a página aparece no navegador.
+2. Clique em "Ver o ambiente", no rodapé, e aponte a pasta do dicionário e a dos
+   Rscripts.
+3. Use "Ver os estudos" para voltar e clique em "Abrir o exemplo", com texto
+   inventado, para conhecer as telas antes de usar dado seu.
+
+O README, seção "Interface local", descreve a primeira abertura tela a tela.
+
+### Preparar o Terminal
+
 Todos os comandos partem da raiz do repositório. O Python do ambiente é
-`./.venv/bin/python` (abreviado abaixo como `PY`). Defina antes, uma vez por sessão:
+`./.venv/bin/python` (abreviado abaixo como `PY`). Defina antes, uma vez por
+sessão:
 
 ```
 PY=./.venv/bin/python
@@ -11,18 +33,14 @@ export LABIIALEX_DICT=/caminho/para/dictionaries
 export LABIIALEX_RSCRIPTS=/caminho/para/Rscripts
 ```
 
-Ver `SETUP_DICIONARIOS.md` para obter os dicionários e os Rscripts do IRaMuTeQ.
-Os Rscripts servem à referência R da CHD. A distância de Labbé roda em Python,
-sem os Rscripts.
+Ver `SETUP_DICIONARIOS.md` para obter os dicionários e os Rscripts do IRaMuTeQ,
+que a interface também usa. Os Rscripts servem à referência R da CHD. A distância
+de Labbé roda em Python, sem os Rscripts.
 
 Para reproduzir a v1.0.0 com as versões em que os números foram medidos, crie
 o ambiente com `python3.12 -m venv .venv` e instale pelo
 `requirements.lock.txt` (README, seção "Instalação"). O `docs/RUNBOOK.md` reúne
 em uma página como rodar, publicar e o que fazer quando algo falha.
-
-Quem prefere não usar o Terminal pode seguir os mesmos passos na interface local
-(README, seção "Interface local"). Cada passo abaixo diz, na linha "Na
-interface", onde ele fica.
 
 ## Visão geral do fluxo
 
@@ -33,9 +51,13 @@ interface", onde ele fica.
 
 ## Antes do passo 0. Conferir o ambiente
 
-Rode o diagnóstico uma vez antes de começar. Ele não altera nada e diz, etapa
-por etapa, o que vai falhar, o que vai rodar com aviso e o que não deu para
-conferir.
+Na interface: tela Ambiente. Escolha a pasta do dicionário e a dos Rscripts e use
+"Conferir de novo". Quando está tudo certo, a tela diz "Tudo certo para rodar as
+análises.".
+
+No Terminal, rode o diagnóstico uma vez antes de começar. Ele não altera nada e
+diz, etapa por etapa, o que vai falhar, o que vai rodar com aviso e o que não
+deu para conferir.
 
 ```
 $PY run_doctor.py --corpus meu_corpus --out output/estudo
@@ -50,14 +72,15 @@ Resolva as linhas FALHA antes de seguir. Um AVISO não impede a análise, mas
 indica uma etapa que roda sem a referência R ou com um recurso a menos. Os
 detalhes estão no README, na seção "Conferir o ambiente antes de analisar".
 
-Na interface: tela Ambiente. Escolha a pasta do dicionário e a dos Rscripts e
-use "Conferir de novo".
-
 O `run_all.py` repete essa conferência antes de cada estudo e acrescenta a
 paridade com o R deste computador. Para conferir a paridade sem começar um
 estudo, use `$PY run_doctor.py --paridade`.
 
 ## Passo 0. Anonimização (antes de tudo)
+
+Na interface e no Terminal, a troca dos nomes no texto é manual e vem antes de
+copiar os arquivos para a pasta do estudo. A tela Corpus traz o lembrete, em "Como
+fazer".
 
 Anonimize os arquivos originais. Substitua nomes de pessoas, da criança,
 profissionais, instituições, cidades e datas que identifiquem, por marcadores
@@ -101,16 +124,17 @@ A opção não resolve tudo:
   compartilhar uma pasta de saída antiga. Na versão atual, o log do KWIC traz só
   as contagens.
 
-Na interface: a troca dos nomes no texto continua manual e vem antes de copiar
-os arquivos para o estudo.
-
 ## Passo 1. Montar o corpus
 
-Crie uma pasta (por exemplo `meu_corpus/`) e coloque os documentos. Formatos
-aceitos: `.txt`, `.md`, `.pdf`, `.docx`, `.odt` (um arquivo por documento) e
-`.csv`/`.xlsx` (uma linha por documento). O `.xls` antigo não é lido: salve como
-`.xlsx`. Opcional: um `metadata.csv` com a coluna `file` e demais colunas como
-variáveis (por exemplo grupo, sexo, idade).
+Na interface: "Criar um estudo" na abertura e depois a tela Corpus. "Abrir a
+pasta no Finder" mostra onde pôr os arquivos. Depois de copiá-los, clique em "Já
+copiei", preencha a tabela e use "Salvar variáveis", que grava o `metadata.csv`.
+
+No Terminal, crie uma pasta (por exemplo `meu_corpus/`) e coloque os documentos.
+Formatos aceitos: `.txt`, `.md`, `.pdf`, `.docx`, `.odt` (um arquivo por
+documento) e `.csv`/`.xlsx` (uma linha por documento). O `.xls` antigo não é
+lido: salve como `.xlsx`. Opcional: um `metadata.csv` com a coluna `file` e
+demais colunas como variáveis (por exemplo grupo, sexo, idade).
 
 ```
 file,grupo
@@ -120,10 +144,6 @@ grupo1.docx,G1
 Sem `metadata.csv`, cada arquivo recebe a variável `source` igual ao nome do
 arquivo, útil para comparar documentos. O repositório traz o corpus sintético
 `corpus_synth` para teste.
-
-Na interface: "Criar um estudo" na abertura e depois a tela Corpus. "Abrir a
-pasta no Finder" mostra onde pôr os arquivos, e "Salvar variáveis" grava o
-`metadata.csv`.
 
 Cuidados com os arquivos:
 
@@ -179,16 +199,22 @@ O filtro não se aplica a planilha.
 
 ## Passo 2. Preparar e curar as stopwords
 
-Rode a preparação:
+Na interface: tela Calibrar, botão "Preparar o corpus". As abas trazem as formas e
+as listas de palavras tiradas, de sinônimos e de expressões. "Tirar" e "Unir a",
+ao lado de cada forma, preenchem as listas. Depois de mudar uma lista, use
+"Preparar de novo". Rodada que já tem análise não aceita mudança nas listas:
+escolha "Nova rodada" no seletor de rodadas.
+
+No Terminal, rode a preparação:
 
 ```
 $PY run_prepare.py --corpus meu_corpus --out output/ESTUDO \
     --stopwords config_med/stopwords.txt
 ```
 
-Na interface: tela Calibrar, botão "Preparar o corpus". As abas trazem as formas
-e as listas de palavras tiradas, de sinônimos e de expressões. Depois de mudar
-uma lista, use "Preparar de novo".
+Se a preparação for interrompida, a pasta deixa de estar pronta. Rode o
+`run_prepare.py` até o fim. Se o resultado sair igual ao de antes, as análises da
+pasta voltam a valer.
 
 Leia primeiro os `>>> AVISO`, a linha "turnos retirados" e o arquivo
 `turnos_retirados.csv`, que mostra a fala que saiu. Se houver fala de
@@ -305,8 +331,10 @@ ou suplementar pelo lema (Parte 1)".
 
 ## Passo 3. Rodar a análise
 
-Na interface: tela Analisar, botão "Rodar a análise completa". As análises fora
-do comando único ficam em "Mais análises".
+Na interface: tela Analisar, botão "Rodar a análise completa". A tela mostra os
+passos, e dá para trocar de tela enquanto roda. "Cancelar" para a análise. As
+análises fora do comando único ficam em "Mais análises". As opções A e B abaixo
+são as do Terminal.
 
 ### Opção A: um comando (recomendado depois de calibrar)
 
@@ -577,16 +605,19 @@ parâmetros e ressalvas no README, seção "Caderno passo a passo".
 
 ## Passo 4. Escolher o número de classes da CHD
 
-Na interface: tela Analisar, bloco "Testar números de classes". "Testar" roda os
-valores e "Usar este número" leva o escolhido para a análise.
+Na interface: tela Analisar, "Testar números de classes". "Testar" roda os valores
+e mostra uma tabela com o tamanho das classes, a concordância com o R e a
+estabilidade. O teste não muda os resultados da rodada. "Usar este número" leva o
+escolhido para a análise.
 
-Refez a preparação? Rode de novo a CHD e depois a AFC. A AFC para com `ERRO:` se
-a CHD for da preparação anterior. Refaça também a LDA. O heatmap, o keyness por
-classe, o resumo, a nuvem por classe e o mapa entre tópicos param enquanto a CHD
-ou a LDA for da preparação anterior.
+Preparar de novo com o mesmo corpus, o mesmo dicionário e as mesmas listas não
+invalida as análises da pasta. Se algo mudou, mesmo uma palavra, rode de novo a
+CHD, depois a AFC, e também a LDA. A AFC, o heatmap, o keyness por classe, o
+resumo, a nuvem por classe, o corpus colorido e o mapa entre tópicos param com
+`ERRO:` enquanto a CHD ou a LDA for de outra preparação.
 
-Rode a CHD para alguns valores e compare tamanhos das classes, concordância
-Python versus R e estabilidade:
+No Terminal, rode a CHD para alguns valores e compare tamanhos das classes,
+concordância Python versus R e estabilidade:
 
 ```
 for k in 2 3 4 5; do $PY run_chd.py --prepared output/ESTUDO --n-classes $k --stability 2>&1 | grep -E "classes:|classificadas|Rand|Estabilidade"; done
@@ -610,6 +641,13 @@ classe. No método, registre o modo usado e o percentual de UCEs classificadas.
 Prefira a solução com classes não minúsculas, maior concordância com o R e maior
 estabilidade, e cujas palavras e segmentos típicos sejam interpretáveis.
 
+O índice de estabilidade é uma média de todas as classes. O
+`chd/estabilidade_pares.csv` mostra cada par. No `corpus_synth`, com o comando
+do `run_all.py` do README, trechos da mesma classe caem juntos em 82% das
+repetições, em média, mas os das classes 3 e 4 também caem juntos em 75%: a
+separação entre essas duas se repete pouco. Na interface, a frase sai na tela
+Classes, em "Interpretação".
+
 A CHD segue o `CHD.R` e aceita classes de qualquer tamanho. Classes de poucas UCEs,
 classes que não puderam ser divididas e UCEs que saíram da classificação (classe 0)
 aparecem nos avisos do console e em `chd/comparison.json`.
@@ -618,7 +656,29 @@ aparecem nos avisos do console e em `chd/comparison.json`.
 
 Na interface: grupo Resultados do menu (Classes, Mapa das classes, Rede de
 palavras, Tópicos, Distância entre grupos, Emoções, Palavras e expressões). O
-KWIC fica em "Buscar no texto", e o `report.html`, em Relatório.
+KWIC fica em "Buscar no texto", e o `report.html`, em Relatório. Em Classes, dê um
+nome a cada classe e anote a sua leitura: os nomes entram no relatório.
+
+### A interpretação automática
+
+A interface, o relatório e o caderno trazem uma interpretação breve de cada etapa.
+Ela é um ponto de partida. O texto é feito por regras fixas a partir dos números
+da rodada, sem inteligência artificial. Use-a para saber onde olhar primeiro. Ela
+não diz:
+
+- o nome nem o tema de cada classe ou tópico
+- quantas classes ou tópicos escolher
+- por que um resultado apareceu, nem se um grupo causou a diferença
+- o que alguém falou: o texto traz palavras soltas e sequências curtas, nunca um
+  trecho com quatro palavras ou mais, nem nome de documento
+- se o resultado vale para o seu estudo
+
+O "Cuidado" que acompanha algumas frases aponta um limite do número, como grupo
+pequeno ou divisão que se repete pouco. Volte às falas antes de levar qualquer
+frase ao artigo. Os critérios deste passo continuam valendo, e a decisão é da
+leitura das falas.
+
+### Onde está cada resultado
 
 - CHD: `chd/characteristic_terms.csv` (palavras por classe: sinal `+` para a
   forma sobre-representada, sinal `-` para a sub-representada ou ausente da

@@ -57,35 +57,70 @@ export LABIIALEX_RSCRIPTS=/caminho/para/Rscripts
 ## Interface local
 
 A interface é uma página no navegador que roda os mesmos scripts deste README.
-Ela atende só este computador (endereço 127.0.0.1) e não envia nada para fora.
-Na primeira vez, abra pelo Terminal, com o Python que já roda o pipeline:
+É o caminho para quem não quer usar o Terminal no dia a dia. Ela atende só este
+computador (endereço 127.0.0.1) e não envia nada para fora.
 
-```
-$PY run_interface.py
-```
+### Primeira abertura
 
-Esse Python fica gravado na configuração. Nas vezes seguintes, dê dois cliques
-no `AQS.command`, na pasta do repositório. O caminho de um estudo é este:
+1. Dê dois cliques no `AQS.command`, na pasta do repositório. Ele usa o Python do
+   `.venv` criado na instalação. Se o seu Python fica em outro lugar, abra a
+   primeira vez pelo Terminal, e ele fica gravado para as próximas:
 
-1. Na abertura, "Abrir o exemplo" roda com o corpus sintético. "Criar um
-   estudo" pede uma pasta fora do Git.
-2. Em Ambiente, aponte o dicionário e os Rscripts do IRaMuTeQ e resolva o que a
-   tela apontar.
-3. Em Corpus, ponha os arquivos na pasta e confira as variáveis.
-4. Em Calibrar, prepare o corpus e ajuste as listas de palavras tiradas, de
-   sinônimos e de expressões.
-5. Em Analisar, teste os números de classes e rode a análise completa.
-6. Em Resultados, leia as classes, as redes e os tópicos. O Relatório tem tela
-   própria.
+   ```
+   $PY run_interface.py
+   ```
+
+2. Abre uma janela do Terminal com o endereço e a frase "Mantenha esta janela
+   aberta. Para encerrar, feche a janela ou aperte Control+C.". Em seguida o
+   navegador abre a página.
+3. A página mostra "Abrir um estudo", "Criar um estudo" e, em "Como começar", o
+   botão "Abrir o exemplo". No rodapé fica o link "Ver o ambiente". Se faltar
+   algo no computador, a frase "Falta algo no computador para rodar todas as
+   análises" aparece ao lado dele.
+4. Em Ambiente, aponte o "Dicionário do IRaMuTeQ" e os "Rscripts do IRaMuTeQ" com
+   "Escolher pasta" ou "Procurar neste computador". Sem o dicionário, a preparação
+   não roda. Quando está tudo certo, a tela diz "Tudo certo para rodar as
+   análises.".
+5. Use "Ver os estudos" para voltar e clique em "Abrir o exemplo". Ele tem 12
+   textos inventados e abre na tela Calibrar.
+6. Clique em "Preparar o corpus". Aparecem o número de trechos (71) e a tabela
+   com as formas na análise (39).
+7. Em Analisar, clique em "Rodar a análise completa". A tela mostra os passos, do
+   primeiro ao relatório, e a página avisa que leva cerca de 1 minuto. No fim, use
+   "Ver as classes" ou "Ver o relatório".
+
+### O caminho de um estudo
+
+1. "Criar um estudo" pede um nome, sem nome de pessoa, e uma pasta fora de
+   repositório Git.
+2. Em Corpus, "Abrir a pasta no Finder" mostra onde pôr as transcrições, já
+   anonimizadas. Depois de copiar, clique em "Já copiei", preencha as variáveis e
+   use "Salvar variáveis".
+3. Em Calibrar, prepare o corpus e ajuste as palavras tiradas, os sinônimos e as
+   expressões. Cada mudança vale na preparação seguinte, em "Preparar de novo".
+4. Em Analisar, use "Testar números de classes" para comparar e "Usar este número"
+   para escolher. Depois, rode a análise completa.
+5. Em Resultados, leia as classes, dê um nome a cada uma e veja as outras telas.
+   O KWIC fica em "Buscar no texto".
+6. Em Relatório, gere o `report.html`, com os nomes que você deu às classes.
 
 Cada rodada guarda as listas, as saídas e os registros na pasta dela, dentro do
-estudo, em `rodadas/`. Uma rodada nova não apaga a anterior. O bloco "Comando
-no terminal" de cada tela mostra o comando equivalente. Para fechar, feche a
-janela do Terminal ou use Control+C nela.
+estudo, em `rodadas/`. Uma rodada nova não apaga a anterior, e "Comparar rodadas"
+mostra o que mudou. A rodada que já tem análise não aceita mudança nas listas:
+crie uma rodada nova a partir dela.
+
+A análise cancelada devolve o resultado que havia antes. Fechar a página não para
+a análise. Fechar a janela do Terminal, ou apertar Control+C nela, encerra o
+programa. Se a página diz "O AQS foi fechado. Abra de novo pelo atalho.", dê dois
+cliques no `AQS.command`.
+
+O bloco "Comando no terminal" de cada tela mostra o comando equivalente, para
+quem quer repetir a rodada fora da página ou citá-la no método.
 
 A porta é a 8765, ou outra livre. O `--porta N` escolhe outra, e o
 `--sem-navegador` só mostra o endereço. As pastas, a configuração e o que fazer
-quando algo falha estão no `docs/RUNBOOK.md`.
+quando algo falha estão no `docs/RUNBOOK.md`. O resto deste README descreve o uso
+pelo Terminal e o método de cada análise.
 
 ## Dicionários do lexique
 
@@ -562,6 +597,12 @@ Na CHD (`run_chd.py`):
 - Grava `perfil_oficial.csv`, com o perfil e o antiperfil de cada classe como o
   IRaMuTeQ 0.8a7 os calcula, com corte 2 (ver "Perfil oficial das classes
   (Parte 2)").
+- Grava `divisoes.csv`, com as divisões da árvore na ordem em que aconteceram
+  (`ordem;qui2;lado_a;lado_b;n_a;n_b`). Com `--stability`, grava também o
+  `estabilidade_pares.csv` (`classe_a;classe_b;proporcao`), com a
+  proporção de vezes em que trechos de cada par de classes caíram juntos. Na
+  seleção do IRaMuTeQ, `n_a` e `n_b` contam também os trechos que depois saíram
+  das classes.
 - Gera `typical_segments.csv` (trechos reais mais representativos de cada classe) e
   **avisos** (classes pequenas, qui-quadrado com célula esperada <5, classe que não
   pôde ser dividida, UCEs que saíram da classificação).
@@ -595,11 +636,11 @@ no texto mesmo sem estar no `--expressions`, e no modo `lemma` acha também as
 flexões. A frase não atravessa pontuação nem número. O modo `regex` e a árvore
 de palavras não acham frase.
 
-Consulta vazia para com `ERRO:` e código 2. Consulta cujo nome de arquivo
-passaria de 200 bytes entra cortada em 40 caracteres, com `_` e os 8 primeiros
-hexadecimais do SHA-256. Sem ocorrência, o CSV sai só com o cabeçalho e um
-`>>> AVISO`, que diz para conferir o acento quando o corpus tem palavra que só
-difere nele.
+Consulta vazia para com `ERRO:` e código 2. O nome de arquivo que passaria de
+120 bytes é cortado, com `_` e seis letras do hash do nome inteiro. O mesmo
+corte vale para os arquivos das outras etapas. Sem ocorrência, o CSV sai só com
+o cabeçalho e um `>>> AVISO`, que diz para conferir o acento quando o corpus tem
+palavra que só difere nele.
 
 Com `--sem-trechos`, o terminal mostra só as contagens e o caminho do CSV. O
 `run_all.py` usa essa opção, e o log do KWIC não traz fala. Os
@@ -738,12 +779,13 @@ arquivo, com `>>> AVISO`, e apaga o manifesto da rodada trocada. São sempre at�
 No heatmap do `run_extras.py`, entram as `--top` formas presentes em mais UCEs.
 No empate da frequência, decide a forma em ordem alfabética (comparação em
 NFC), e não a posição da coluna na matriz. As linhas saem em ordem alfabética
-(RN-17).
+(RN-17). O `extras/heatmap_forms_classes.csv` traz os números da figura
+(`forma;classe;proporcao`, de 0 a 1).
 
-O heatmap, o resumo por classe, o keyness por classe e a nuvem por classe leem a
-CHD, e o mapa entre tópicos lê a LDA. Se a preparação foi refeita depois delas,
-a entrada para com `ERRO:` e código 2. Rode de novo o `run_chd.py` (ou o
-`run_lda.py`, no mapa).
+O heatmap, o resumo por classe, o keyness por classe, a nuvem por classe e o
+corpus colorido leem a CHD, e o mapa entre tópicos lê a LDA. Se a preparação
+mudou depois delas, a entrada para com `ERRO:` e código 2. Rode de novo o
+`run_chd.py` (ou o `run_lda.py`, no mapa).
 
 Número inválido na linha de comando (`--uce-size 0`, `--min-freq 0`,
 `--window -1`, `--n 0`) para no `argparse`, com o nome da opção e código 2.
@@ -1159,11 +1201,13 @@ eles mesmos gravaram na rodada anterior, e uma linha `>>> AVISO` diz quantos.
 Arquivo que você criou na pasta com outro nome fica. Para guardar uma rodada,
 copie a pasta antes de rodar de novo.
 
-A AFC para com `ERRO:` quando a CHD da pasta é de outra preparação. Rode o
-`run_chd.py` e depois o `run_afc_spec.py`. Rodar só a CHD não apaga a
-`afc_spec/` antiga, então rode as duas. Com `--variables`, os resultados das
-outras variáveis saem da pasta. Para tê-los, rode de novo sem a opção. Variável
-que o estudo não tem para com `ERRO:` e a lista das que existem.
+Preparar de novo com o mesmo corpus, o mesmo dicionário e as mesmas listas não
+invalida as análises da pasta. Se algo mudou, mesmo uma palavra, rode de novo as
+etapas que o console cita. A AFC para com `ERRO:` quando a CHD da pasta é de
+outra preparação. Rode o `run_chd.py` e depois o `run_afc_spec.py`. Rodar só a
+CHD não apaga a `afc_spec/` antiga, então rode as duas. Com `--variables`, os
+resultados das outras variáveis saem da pasta. Para tê-los, rode de novo sem a
+opção. Variável que o estudo não tem para com `ERRO:` e a lista das que existem.
 
 A concordância com o R só aparece quando o R rodou na mesma rodada. Sem isso,
 sai um `>>> AVISO`, e o resultado em Python vale sem a conferência.
@@ -1809,16 +1853,14 @@ O arquivo:
 | `extras/corpus_colorido.html` | Corpus colorido por classe, com o texto do corpus. Fora do Git. |
 | `extras/manifesto_extras_corpus_colorido.json` | Manifesto da chamada, sem texto do corpus. |
 
-O console mostra só o caminho, o total de UCEs e a contagem por selo (Sem
-classe e Fora da matriz aparecem mesmo com zero), nunca o texto de uma UCE, e
-repete o aviso de que o arquivo não deve ser versionado.
-Sem o `chd/chd_classes.csv` (CHD não rodada), ou com coluna faltando num dos
-CSV lidos, a entrada para com "ERRO: ..." e código 2 antes de gravar. Sem o
-`chd/rotulos_classes.csv`, segue com um `>>> AVISO`, e a legenda mostra "sem
-rótulo sugerido". Quando o `chd_classes.csv` traz UCE ausente do
-`uce_meta.csv`, ou o `n_tokens` de uma UCE difere entre os dois, a CHD pode ser
-de outra preparação, e a entrada segue com um `>>> AVISO` que traz só o número
-de UCEs afetadas.
+O console mostra só o caminho, o total de UCEs e a contagem por selo (Sem classe
+e Fora da matriz aparecem mesmo com zero), nunca o texto de uma UCE, e repete o
+aviso de que o arquivo não deve ser versionado. Sem o `chd/chd_classes.csv` (CHD
+não rodada), ou com coluna faltando num dos CSV lidos, a entrada para com "ERRO:
+..." e código 2 antes de gravar. Sem o `chd/rotulos_classes.csv`, segue com um
+`>>> AVISO`, e a legenda mostra "sem rótulo sugerido". Quando a CHD é de outra
+preparação, a entrada para com "ERRO: ..." e código 2, e o arquivo que já estava
+na pasta fica como estava.
 
 A conferência relê o HTML com o `html.parser` da biblioteca padrão do Python e
 compara, UCE por UCE, o texto com o `uce_texts.csv` e o selo com o
@@ -3156,7 +3198,9 @@ criar a pasta `embeddings/`, e a mensagem diz o que instalar ou baixar.
   o rótulo segue a regra do "Rótulo sugerido das classes (Parte 2)". O
   1.20.1 usa TF-IDF do texto bruto.
 - Quando há `chd/chd_classes.csv`, o JSON traz o Rand ajustado entre os
-  tópicos e as classes da CHD (UCEs com classe maior que 0), com 4 casas.
+  tópicos e as classes da CHD (UCEs com classe maior que 0), com 4 casas. Se a
+  CHD é de outra preparação, a comparação fica de fora, com `>>> AVISO`, e os
+  tópicos saem do mesmo jeito.
 
 ### Saídas
 
@@ -3408,7 +3452,8 @@ ou com um grupo só, não há par e a etapa é pulada com aviso (código 0). Com
 grupo sem nenhuma ocorrência, termina com falha (código 3).
 
 Os quatro arquivos de uma rodada anterior são apagados antes do cálculo, também
-quando a rodada é pulada (por exemplo com o nome errado no `--by`). O console
+quando a rodada é pulada. O `--by` com nome que não é variável do corpus para
+com `ERRO:` e código 2 antes de apagar qualquer arquivo. O console
 avisa com `>>>` o que saiu. O título das figuras traz a variável. O `--by` aceita
 qualquer variável do metadata, inclusive as que começam com `n_`. Sem o `--by` e
 sem a variável `grupo`, a etapa usa a primeira variável do metadata, e as que
@@ -3704,8 +3749,8 @@ grupos. Sem ela, ou com um grupo só, essa etapa é pulada com aviso. Sem `LABII
 cruzamento com o `CHD.R`.
 
 Se a pasta de saída já tem uma rodada, a rodada nova grava por cima. O relatório
-só mostra etapa da preparação atual. A que ficou de uma rodada anterior, ou que
-não terminou, aparece com uma frase que diz o que rodar, e as etapas que falharam
+só mostra etapa da preparação atual. A que é de outra preparação, ou que não
+terminou, aparece com uma frase que diz o que rodar, e as etapas que falharam
 ficam listadas no alto. O `report.html` antigo sai da pasta quando a preparação
 nova termina. Se a preparação falha, os resultados anteriores ficam.
 
@@ -3728,6 +3773,33 @@ Cada etapa e o `run_all.py` gravam um manifesto com o que a rodada usou (ver
 "Manifesto da rodada").
 
 Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
+
+### Interpretação breve
+
+O `report.html` traz, abaixo do título de cada seção, um bloco curto com o que os
+números da rodada mostram, e embaixo de cada figura uma frase sobre ela. A
+interface e o caderno mostram o mesmo texto. Ele é feito por regras fixas a partir
+dos arquivos da pasta, sem inteligência artificial. A mesma rodada dá sempre o
+mesmo texto, e nenhum dado sai da máquina.
+
+O bloco ajuda a começar a leitura e não substitui a volta às falas. Ele não dá
+nome às classes, não escolhe o número de classes e não diz o porquê de um
+resultado. Confira cada frase nos segmentos antes de levar ao artigo.
+
+Na interface, os nomes que você dá às classes entram no relatório. Pelo Terminal,
+grave um arquivo como este e rode o `report.py` de novo:
+
+```json
+{"divisao": "0a1b2c3d4e5f", "nomes": {"1": "Rotina do hospital", "2": "Família"}}
+```
+
+```
+$PY report.py --prepared output/ESTUDO --nomes-classes nomes.json
+```
+
+O campo `divisao` são as 12 primeiras letras do SHA-256 do `chd/chd_classes.csv`
+(`shasum -a 256 output/ESTUDO/chd/chd_classes.csv` no macOS). Se a CHD for refeita
+e a divisão mudar, os nomes não entram, e o console avisa.
 
 ## Caderno passo a passo
 
@@ -3902,8 +3974,14 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
 - `configuracao`: nome, tamanho e SHA-256 dos arquivos de stopwords, sinônimos
   e expressões, do léxico extra do `run_sentiment.py` e do dicionário de
   conceitos do `run_extras.py --what conceitos`.
-- `data`: a única chave com data e hora. As demais não mudam entre duas
-  rodadas com a mesma entrada, salvo `commit` e `commit_sujo`.
+- `impressao`, só no `manifesto_prepare.json`: o SHA-256 do conteúdo da
+  preparação (os cinco CSV que as etapas leem, o corpus, o dicionário e as
+  listas). Não depende da pasta nem da data. O manifesto de cada etapa a repete em
+  `preparacao`, e é assim que o relatório sabe se a etapa é da preparação atual.
+- `data`: data e hora da rodada. Quando a preparação é refeita sem mudança, o
+  `manifesto_prepare.json` traz também `impressao_desde`, a data da primeira. As
+  demais chaves não mudam entre duas rodadas com a mesma entrada, salvo `commit` e
+  `commit_sujo`.
 - `avisos`: os avisos da etapa, descritos abaixo.
 
 ### Hash normalizado do dicionário
