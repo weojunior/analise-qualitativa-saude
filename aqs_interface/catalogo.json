@@ -876,7 +876,7 @@
      "arquivo": "chd/palavras_das_classes.png",
      "tipo": "figura",
      "titulo": "Palavras características de cada classe",
-     "descricao": "Um painel por classe, com as formas que aparecem nela mais que o esperado. A barra é o qui-quadrado: quanto mais comprida, mais a forma é típica da classe.",
+     "descricao": "Um painel por classe, com as palavras que aparecem nela mais que o esperado. A barra é o qui-quadrado: quanto mais comprida, mais a palavra é típica da classe.",
      "principal": false,
      "tem_texto_do_corpus": false
     },
@@ -1162,7 +1162,7 @@
      "arquivo": "afc_spec/specificities_*.png",
      "tipo": "figura",
      "titulo": "Palavras mais e menos usadas em cada grupo",
-     "descricao": "Um painel por grupo da variável. Para um lado, as formas mais usadas nele que o esperado, e para o outro, as menos usadas. A barra é o escore de especificidade: 2 equivale a uma probabilidade de 0,01.",
+     "descricao": "Um painel por grupo da variável. Para um lado, as palavras mais usadas nele que o esperado, e para o outro, as menos usadas. A barra é o escore de especificidade: 2 equivale a uma probabilidade de 0,01.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -1539,7 +1539,7 @@
      "arquivo": "simi/simi_graph.png",
      "tipo": "figura",
      "titulo": "Rede de palavras",
-     "descricao": "Círculo maior é palavra em mais trechos, e cada cor é um grupo. Com mais de 10 grupos, só os 10 maiores têm cor, e os outros ficam em cinza. Olhe quais palavras ligam um grupo a outro. A distância no desenho não mede a força da ligação.",
+     "descricao": "Círculo maior é palavra em mais trechos, e cada cor é um grupo. Com mais de 10 grupos, só os 10 maiores têm cor, e os outros ficam em cinza. Com muitas palavras, só as mais frequentes têm o nome escrito. Olhe quais palavras ligam um grupo a outro. A distância no desenho não mede a força da ligação.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -1715,7 +1715,7 @@
     }
    ],
    "como_ler": [
-    "Círculo maior é palavra em mais trechos, e cada cor é um grupo. Com mais de 10 grupos, só os 10 maiores têm cor, e os outros ficam em cinza. Olhe quais palavras ligam um grupo a outro. A distância no desenho não mede a força da ligação."
+    "Círculo maior é palavra em mais trechos, e cada cor é um grupo. Com mais de 10 grupos, só os 10 maiores têm cor, e os outros ficam em cinza. Com muitas palavras, só as mais frequentes têm o nome escrito. Olhe quais palavras ligam um grupo a outro. A distância no desenho não mede a força da ligação."
    ],
    "cuidados": [
     "Palavras juntas no mesmo trecho não provam relação de sentido. Leia as falas nas concordâncias antes de interpretar."
@@ -1882,7 +1882,7 @@
      "arquivo": "lda/lda_palavras.png",
      "tipo": "figura",
      "titulo": "Palavras de cada tópico",
-     "descricao": "Um painel por tópico, com as palavras de maior peso. A mesma palavra pode pesar em mais de um tópico. Tópico com todas as barras quase em zero ficou sem uso.",
+     "descricao": "Um painel por tópico, com as palavras de maior peso. A mesma palavra pode pesar em mais de um tópico. O tópico marcado como sem uso não ficou com palavra nenhuma.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -2343,14 +2343,14 @@
      "arquivo": "extras/wordcloud.png",
      "tipo": "figura",
      "titulo": "Nuvem de palavras do corpus",
-     "descricao": "O tamanho cresce com a frequência da forma na matriz. O tom acompanha o tamanho, a posição não tem significado, e a nuvem não mostra contexto nem tema.",
+     "descricao": "O tamanho cresce com a frequência da palavra na matriz. O tom acompanha o tamanho, a posição não tem significado, e a nuvem não mostra contexto nem tema.",
      "principal": true,
      "tem_texto_do_corpus": false
     }
    ],
    "numeros": [],
    "como_ler": [
-    "O tamanho cresce com a frequência da forma na matriz. O tom acompanha o tamanho, a posição não tem significado, e a nuvem não mostra contexto nem tema."
+    "O tamanho cresce com a frequência da palavra na matriz. O tom acompanha o tamanho, a posição não tem significado, e a nuvem não mostra contexto nem tema."
    ],
    "cuidados": [
     "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
@@ -4075,7 +4075,7 @@
      "arquivo": "extras/heatmap_forms_classes.png",
      "tipo": "figura",
      "titulo": "Presença das palavras por classe",
-     "descricao": "A cor é a proporção de trechos da classe que têm a palavra. As palavras vêm agrupadas pela classe em que a proporção é maior. Linha com a mesma cor em todas as classes não diferencia classe. A figura não traz teste estatístico.",
+     "descricao": "A cor é a proporção de trechos da classe que têm a palavra. As palavras vêm agrupadas pela classe em que a proporção é maior. Entram as presentes em mais trechos, então a palavra característica de uma classe pode faltar. Linha com a mesma cor em todas as classes não diferencia classe. A figura não traz teste estatístico.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -4090,7 +4090,7 @@
    ],
    "numeros": [],
    "como_ler": [
-    "A cor é a proporção de trechos da classe que têm a palavra. As palavras vêm agrupadas pela classe em que a proporção é maior. Linha com a mesma cor em todas as classes não diferencia classe. A figura não traz teste estatístico."
+    "A cor é a proporção de trechos da classe que têm a palavra. As palavras vêm agrupadas pela classe em que a proporção é maior. Entram as presentes em mais trechos, então a palavra característica de uma classe pode faltar. Linha com a mesma cor em todas as classes não diferencia classe. A figura não traz teste estatístico."
    ],
    "cuidados": [
     "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
@@ -4686,7 +4686,7 @@
      "arquivo": "extras/mapa_topicos.png",
      "tipo": "figura",
      "titulo": "Mapa dos tópicos",
-     "descricao": "Círculos próximos têm vocabulário parecido e a área é a proporção do tópico, com um tamanho mínimo para o círculo aparecer. Os eixos não têm significado próprio, e a projeção em dois eixos perde parte da distância.",
+     "descricao": "Círculos próximos têm vocabulário parecido e a área é a proporção do tópico, com um tamanho mínimo para o círculo aparecer. Os eixos não têm significado próprio, e a projeção em dois eixos perde parte da distância. O tópico marcado como sem uso não ficou com palavra nenhuma.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -4717,7 +4717,7 @@
    ],
    "numeros": [],
    "como_ler": [
-    "Círculos próximos têm vocabulário parecido e a área é a proporção do tópico, com um tamanho mínimo para o círculo aparecer. Os eixos não têm significado próprio, e a projeção em dois eixos perde parte da distância."
+    "Círculos próximos têm vocabulário parecido e a área é a proporção do tópico, com um tamanho mínimo para o círculo aparecer. Os eixos não têm significado próprio, e a projeção em dois eixos perde parte da distância. O tópico marcado como sem uso não ficou com palavra nenhuma."
    ],
    "cuidados": [
     "Tópico com proporção perto de zero quase não tem texto e não deve ser interpretado.",
@@ -5045,7 +5045,7 @@
      "arquivo": "extras/mapa_tematico.png",
      "tipo": "figura",
      "titulo": "Diagrama estratégico",
-     "descricao": "À direita estão os temas mais ligados aos outros e acima os mais coesos. As linhas são as medianas do próprio corpus, então o quadrante é relativo. Tema em cima da linha não pertence com segurança a nenhum lado.",
+     "descricao": "À direita estão os temas mais ligados aos outros e acima os mais coesos. As linhas são as medianas do próprio corpus, então o quadrante é relativo. Tema em cima da linha fica sem quadrante. Quando todos têm a mesma centralidade ou a mesma densidade, a figura traz só barras, sem quadrantes.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -5076,7 +5076,7 @@
    ],
    "numeros": [],
    "como_ler": [
-    "À direita estão os temas mais ligados aos outros e acima os mais coesos. As linhas são as medianas do próprio corpus, então o quadrante é relativo. Tema em cima da linha não pertence com segurança a nenhum lado."
+    "À direita estão os temas mais ligados aos outros e acima os mais coesos. As linhas são as medianas do próprio corpus, então o quadrante é relativo. Tema em cima da linha fica sem quadrante. Quando todos têm a mesma centralidade ou a mesma densidade, a figura traz só barras, sem quadrantes."
    ],
    "cuidados": [
     "O agrupamento muda com a resolução. Compare com as comunidades da similitude antes de interpretar.",
@@ -5738,7 +5738,7 @@
      "arquivo": "saturation/saturation_curve.png",
      "tipo": "figura",
      "titulo": "Curva de saturação",
-     "descricao": "Procure o ponto em que as formas novas ficam abaixo de 0,05 e as outras duas medidas ficam em 0,80 ou mais até o fim. A linha vertical escura só aparece quando o critério é atingido.",
+     "descricao": "Procure o ponto em que as palavras novas ficam abaixo de 0,05 e as outras duas medidas ficam em 0,80 ou mais até o fim. A linha vertical escura só aparece quando o critério é atingido, e no último grupo falta um passo seguinte que o confirme.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -5770,7 +5770,7 @@
     }
    ],
    "como_ler": [
-    "Procure o ponto em que as formas novas ficam abaixo de 0,05 e as outras duas medidas ficam em 0,80 ou mais até o fim. A linha vertical escura só aparece quando o critério é atingido.",
+    "Procure o ponto em que as palavras novas ficam abaixo de 0,05 e as outras duas medidas ficam em 0,80 ou mais até o fim. A linha vertical escura só aparece quando o critério é atingido, e no último grupo falta um passo seguinte que o confirme.",
     "Diz após quantos grupos cada critério se mantém, na ordem dada e em ordens sorteadas. O valor null quer dizer critério não atingido."
    ],
    "cuidados": [
