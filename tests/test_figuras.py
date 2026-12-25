@@ -206,10 +206,11 @@ def test_rede_diz_na_nota_quantos_nomes_faltam(
     abertas: list = []
     fechar = plt.close
     monkeypatch.setattr(plt, "close", abertas.append)
-    nos = [No(f"palavra{i}", 0, 0, 1) for i in range(100)]
+    nos = [No(f"palavra{i}", 0, 0, 1) for i in range(400)]
     fora = figuras.figura_de_rede(tmp_path / "a.png", nos, [], nota="Rede.")
     nota = abertas[0].get_supxlabel()
     fechar(abertas[0])
+    assert fora
     assert nota.endswith(figuras.NOTA_SEM_NOME.format(n=len(fora)))
 
 
