@@ -171,8 +171,10 @@ UMA_COR = "uma"
 CORES_DAS_CLASSES = "classes"
 CORES_DA_NUVEM = (UMA_COR, CORES_DAS_CLASSES)
 VARIANTE_DA_NUVEM_COLORIDA = "wordcloud_classes"
-NOTA_DAS_CORES = (
-    "Cor: classe de maior qui-quadrado. Cinza: palavra que não é típica de nenhuma.")
+NOTA_DAS_CORES = "Cor: classe de maior qui-quadrado."
+SEM_CLASSE_TIPICA = "sem classe típica"
+#: Itens por linha da legenda da nuvem.
+LEGENDA_POR_LINHA = 6
 COR_SEM_CLASSE = figuras.NEUTRO
 #: Altura, em polegadas, da faixa com o nome das classes.
 ALTURA_DA_LEGENDA_DA_NUVEM = 0.28
@@ -451,22 +453,34 @@ def _pintar_nuvem(nuvem: Any) -> np.ndarray:
 
 
 def _gravar_nuvem(
-    nuvem: Any, caminho: Path, nota: str, classes: Sequence[int] = (),
+    nuvem: Any, caminho: Path, nota: str,
+    legenda: Sequence[tuple[str, str]] = (),
 ) -> None:
-    """Grava a nuvem, ponto a ponto, com a nota embaixo e as classes em cima."""
+    """Grava a nuvem, ponto a ponto, com a nota embaixo e a legenda em cima.
+
+    Args:
+        nuvem: nuvem montada.
+        caminho: arquivo PNG.
+        nota: texto do rodapé.
+        legenda: nome e cor de cada item, na ordem de leitura.
+    """
     imagem = _pintar_nuvem(nuvem)
     altura, largura = imagem.shape[:2]
     embaixo = ALTURA_DA_NOTA_DA_NUVEM
-    em_cima = ALTURA_DA_LEGENDA_DA_NUVEM if classes else 0
+    linhas = math.ceil(len(legenda) / LEGENDA_POR_LINHA)
+    em_cima = ALTURA_DA_LEGENDA_DA_NUVEM * linhas
     with figuras.estilo():
         fig = figuras.plt.figure(figsize=(
             largura / figuras.DPI, altura / figuras.DPI + embaixo + em_cima))
         fig.figimage(imagem, 0, round(embaixo * figuras.DPI))
-        if classes:
+        if legenda:
+            colunas = min(len(legenda), LEGENDA_POR_LINHA)
+            # o matplotlib preenche por coluna, e a leitura é por linha
+            itens = [item for c in range(colunas) for item in legenda[c::colunas]]
             fig.legend(
-                [figuras.marca_da_legenda(figuras.CORES[c - 1]) for c in classes],
-                [f"Classe {c}" for c in classes],
-                loc="upper left", ncols=len(classes), borderaxespad=0.2,
+                [figuras.marca_da_legenda(cor) for _, cor in itens],
+                [nome for nome, _ in itens],
+                loc="upper left", ncols=colunas, borderaxespad=0.2,
                 handlelength=0.9, handletextpad=0.4, columnspacing=1.0)
         figuras.anotar(fig, nota)
         figuras.salvar(fig, caminho)
@@ -508,8 +522,8 @@ def do_wordcloud(prepared: Path, out_dir: Path, cores: str = UMA_COR) -> None:
     Args:
         prepared: pasta preparada.
         out_dir: pasta ``extras``.
-        cores: um de ``CORES_DA_NUVEM``. As classes acima da paleta saem em cinza,
-            porque cor repetida pareceria a mesma classe.
+        cores: um de ``CORES_DA_NUVEM``. As classes acima da paleta saem na cor
+            das palavras sem classe, porque cor repetida pareceria a mesma classe.
 
     Raises:
         ChdError: com as cores das classes, sem o perfil da CHD.
@@ -535,11 +549,16 @@ def do_wordcloud(prepared: Path, out_dir: Path, cores: str = UMA_COR) -> None:
     if por_classe:
         nota += " " + NOTA_DAS_CORES
         if len(com_cor) < len(classes):
-            nota += f" Classe acima da {len(figuras.CORES)} também em cinza."
+            nota += (f" Classe acima da {len(figuras.CORES)} na cor das palavras "
+                     f"{SEM_CLASSE_TIPICA}.")
     caminho = out_dir / f"{variante}.png"
-    na_nuvem = {palavra for (palavra, _), *_ in wc.layout_} if por_classe else set()
-    _gravar_nuvem(wc, caminho, nota,
-                  sorted({com_cor[p] for p in na_nuvem if p in com_cor}))
+    legenda: list[tuple[str, str]] = []
+    if por_classe:
+        na_nuvem = {com_cor.get(palavra, 0) for (palavra, _), *_ in wc.layout_}
+        legenda = [(f"Classe {c}", figuras.CORES[c - 1]) for c in sorted(na_nuvem) if c]
+        if 0 in na_nuvem:
+            legenda.append((SEM_CLASSE_TIPICA, COR_SEM_CLASSE))
+    _gravar_nuvem(wc, caminho, nota, legenda)
     print(f"Nuvem de palavras -> {caminho} ({total})")
 
 

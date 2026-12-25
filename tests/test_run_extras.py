@@ -6839,23 +6839,26 @@ def test_main_wordtree_figure_has_the_warning_of_the_corpus_text(
 def _cores_da_nuvem(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
     *opcoes: str,
-) -> tuple[dict[str, str], str]:
-    """Cor de cada palavra desenhada e nota da figura."""
-    guardadas: list[tuple[Any, str]] = []
+) -> tuple[dict[str, str], str, list[tuple[str, str]]]:
+    """Cor de cada palavra desenhada, nota e legenda da figura."""
+    guardadas: list[tuple[Any, str, list[tuple[str, str]]]] = []
     monkeypatch.setattr(run_extras, "_gravar_nuvem",
-                        lambda nuvem, caminho, nota, *resto: (
-                            guardadas.append((nuvem, nota)), caminho.touch()))
+                        lambda nuvem, caminho, nota, legenda: (
+                            guardadas.append((nuvem, nota, legenda)),
+                            caminho.touch()))
     assert rodar(run_extras, "--prepared", str(preparada), "--what", "wordcloud",
                  *opcoes) == 0
-    nuvem, nota = guardadas[0]
-    return {palavra: cor for (palavra, _), _, _, _, cor in nuvem.layout_}, nota
+    nuvem, nota, legenda = guardadas[0]
+    return ({palavra: cor for (palavra, _), _, _, _, cor in nuvem.layout_}, nota,
+            legenda)
 
 
 def test_wordcloud_has_one_flat_color(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """RN-53 A nuvem do corpus sai numa cor só, sem tom por tamanho."""
-    cores, nota = _cores_da_nuvem(preparada, rodar, monkeypatch)
+    cores, nota, legenda = _cores_da_nuvem(preparada, rodar, monkeypatch)
+    assert not legenda
     assert set(cores.values()) == {figuras.COR_PRINCIPAL}
     assert nota.startswith("Tamanho: frequência da palavra.")
 
@@ -6871,7 +6874,7 @@ def test_wordcloud_paints_each_word_with_its_class(
         ["3", formas[0], "30.0", "-", "0", "4"], ["1", formas[1], "7.0", "+", "3", "4"],
         ["2", formas[1], "7.0", "+", "3", "4"], ["2", formas[2], "8.0", "-", "0", "4"]])
 
-    cores, nota = _cores_da_nuvem(
+    cores, nota, legenda = _cores_da_nuvem(
         preparada, rodar, monkeypatch, "--cores", "classes")
 
     esperadas = dict(zip(formas, [figuras.CORES[1], figuras.CORES[0],
@@ -6880,7 +6883,9 @@ def test_wordcloud_paints_each_word_with_its_class(
     assert {f: cores[f] for f in formas if f in cores} == {
         f: c for f, c in esperadas.items() if f in cores}
     assert len(set(cores.values())) == 3
-    assert "Cinza: palavra que não é típica de nenhuma" in nota
+    assert "Cor: classe de maior qui-quadrado." in nota
+    assert legenda == [("Classe 1", figuras.CORES[0]), ("Classe 2", figuras.CORES[1]),
+                       ("sem classe típica", run_extras.COR_SEM_CLASSE)]
 
 
 def test_wordcloud_by_class_keeps_the_one_color_file(
