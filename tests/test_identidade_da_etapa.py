@@ -341,6 +341,7 @@ def test_embeddings_leave_out_the_comparison_with_a_stale_chd(
     assert codigo == 0
     assert dados["rand_ajustado_chd"] is None and dados["n_uce_comparadas_chd"] == 0
     assert "run_chd.py" in aviso
+    assert "rode de novo o run_embeddings.py" in aviso
     assert f">>> AVISO: {aviso}" in capsys.readouterr().out
     assert _situacao(pasta, "embeddings") == ATUAL
 
