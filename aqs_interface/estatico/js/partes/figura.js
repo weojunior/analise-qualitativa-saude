@@ -13,11 +13,13 @@ export function mostrarNoFinder(arquivo) {
  * Figura do pipeline, na folha branca. Clique amplia. `ficha` é o item de
  * `figuras` da rota de resultados, e `versao` (a data da análise) evita a
  * figura antiga guardada no navegador. Embaixo vai a leitura desta rodada ou, sem
- * ela, a frase fixa do catálogo.
+ * ela, a frase fixa do catálogo. Com `medidas`, o lugar da figura fica guardado
+ * antes de ela carregar, e a página não pula.
  */
 export function figura(ficha, { alt = ficha.titulo, largura, versao } = {}) {
   const src = enderecoDoArquivo(estado.estudo.id, estado.rodada.id, ficha.arquivo, { versao });
-  return h("figure", { class: "figura" },
+  const m = ficha.medidas;
+  return h("figure", { class: ["figura", m && "medida"], variaveis: m && { "--razao": String(m.largura / m.altura), "--largura": `${m.largura}px` } },
     h("button", { type: "button", class: "ampliar", "aria-label": `Ampliar a figura: ${ficha.titulo}`, onclick: () => ampliar(ficha, src, alt) },
       h("img", { src, alt, width: largura, loading: "lazy", decoding: "async" })),
     h("figcaption", null, leituraDaFigura(ficha) || ficha.descricao || ficha.titulo));

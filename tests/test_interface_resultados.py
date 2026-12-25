@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import struct
 from pathlib import Path
 from typing import Any
 
@@ -378,3 +379,24 @@ def test_comparar_needs_different_rounds(rodada: Rodada) -> None:
     for escolhidas in ([rodada], [rodada, rodada]):
         with pytest.raises(RequisicaoInvalida):
             comparacao.comparar(escolhidas)
+
+
+def test_medir_png_reads_the_size_from_the_header(tmp_path: Path) -> None:
+    """A página guarda o lugar da figura antes de ela carregar."""
+    figura = tmp_path / "f.png"
+    figura.write_bytes(resultados.CABECALHO_DO_PNG + struct.pack(">II", 1600, 900))
+
+    assert resultados.medir_png(figura) == {"largura": 1600, "altura": 900}
+
+
+@pytest.mark.parametrize("dados", [
+    b"", b"isto nao e uma imagem de verdade", resultados.CABECALHO_DO_PNG + b"\x00",
+    resultados.CABECALHO_DO_PNG + struct.pack(">II", 0, 900),
+])
+def test_medir_png_ignores_a_broken_file(tmp_path: Path, dados: bytes) -> None:
+    """Figura cortada ou de outro formato aparece sem medida, e não com erro."""
+    figura = tmp_path / "f.png"
+    figura.write_bytes(dados)
+
+    assert resultados.medir_png(figura) is None
+    assert resultados.medir_png(tmp_path / "sumiu.png") is None

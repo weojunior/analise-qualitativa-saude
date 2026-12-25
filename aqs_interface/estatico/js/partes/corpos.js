@@ -44,7 +44,8 @@ export const PROPRIO_DA_REDE = {
     const iguais = Math.round(estabilidade * repeticoes);
     return [
       numeros(demais),
-      repeticoes > 0 && typeof estabilidade === "number" && h("p", { class: "limite" },
+      // com divisão incerta, o cuidado da interpretação já diz a contagem
+      repeticoes > 0 && typeof estabilidade === "number" && (iguais === repeticoes || !resultado.interpretacao) && h("p", { class: "limite" },
         `A divisão em grupos foi repetida ${plural(repeticoes, "vez", "vezes")}: ${numero(iguais)} de ${numero(repeticoes)} ${iguais === 1 ? "repetição deu" : "repetições deram"} esta mesma divisão.`),
     ];
   },

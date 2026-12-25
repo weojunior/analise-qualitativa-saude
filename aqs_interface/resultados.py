@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import re
+import struct
 from collections import Counter
 from collections.abc import Collection
 from fnmatch import fnmatchcase
@@ -68,6 +69,9 @@ VALOR_ESCRITO = {("n_communities", 0): "sem comunidades"}
 AFC = "afc_spec"
 POR_VARIAVEL = frozenset({AFC, "emotions"})
 
+#: Começo de todo PNG: a assinatura, o tamanho do bloco IHDR e o nome dele.
+CABECALHO_DO_PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+
 REFAZER = "Rode de novo."
 REFAZER_A_TABELA = "Rode de novo a análise que o grava."
 CLASSES = "chd/chd_classes.csv"
@@ -107,6 +111,7 @@ def montar(
     arquivos = _listar_arquivos(
         rodada.saida, comando, situacao.situacao == DESATUALIZADA)
     for figura in arquivos["figuras"]:
+        figura["medidas"] = medir_png(rodada.saida / figura["arquivo"])
         figura["interpretacao"] = [
             frase for lida in lidas.values()
             for frase in lida.figuras.get(figura["arquivo"], ())]
@@ -283,6 +288,28 @@ def _listar_arquivos(
                     achados[nome], saida),
             })
     return grupos
+
+
+def medir_png(arquivo: Path) -> dict[str, int] | None:
+    """Lê a largura e a altura de um PNG, sem decodificar a imagem.
+
+    Args:
+        arquivo: figura gravada pelo pipeline.
+
+    Returns:
+        ``{"largura": ..., "altura": ...}`` em pixels, ou None se o arquivo
+        sumiu ou não começa como um PNG.
+    """
+    inicio = len(CABECALHO_DO_PNG)
+    try:
+        with arquivo.open("rb") as aberto:
+            dados = aberto.read(inicio + 8)
+    except OSError:
+        return None
+    if len(dados) < inicio + 8 or not dados.startswith(CABECALHO_DO_PNG):
+        return None
+    largura, altura = struct.unpack(">II", dados[inicio:])
+    return {"largura": largura, "altura": altura} if largura and altura else None
 
 
 def _ler_variavel(
