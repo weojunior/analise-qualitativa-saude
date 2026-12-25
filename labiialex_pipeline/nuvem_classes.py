@@ -34,7 +34,6 @@ import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from labiialex_pipeline.corpus_colorido import PALETA_DAS_CLASSES
 from labiialex_pipeline.errors import ChdError, ConfigError
 from labiialex_pipeline.reinert import CharacteristicTerm
 from labiialex_pipeline.rotulos import SINAL_POSITIVO, forma_entra_no_rotulo
@@ -213,18 +212,6 @@ def frequencias_da_nuvem(palavras: Sequence[PalavraDaNuvem]) -> dict[str, float]
         com ordenação estável, e o empate fica nessa ordem.
     """
     return {p.forma: p.tamanho for p in palavras}
-
-
-def cor_da_classe(classe: int) -> str:
-    """Cor da classe, a mesma do corpus colorido.
-
-    Args:
-        classe: classe da CHD, de 1 em diante.
-
-    Returns:
-        A cor de ``PALETA_DAS_CLASSES``. A classe 11 volta à primeira cor.
-    """
-    return PALETA_DAS_CLASSES[(classe - 1) % len(PALETA_DAS_CLASSES)]
 
 
 def _formatar(valor: float, tamanho: str) -> str:

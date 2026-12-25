@@ -21,6 +21,7 @@ import pandas as pd
 import pytest
 
 import run_afc_spec
+from labiialex_pipeline import figuras
 
 FORMS = ["comida", "enjoo", "sonda"]
 DTM_ROWS = [[1, 0, 1], [1, 1, 0], [0, 1, 1], [1, 1, 1]]
@@ -1782,14 +1783,19 @@ def test_main_with_equal_scores_writes_strict_json(
 
 def _plano(
     monkeypatch: pytest.MonkeyPatch, path: Path, table: np.ndarray,
-    rows: list[str], cols: list[str], title: str = "AFC",
+    rows: list[str], cols: list[str], note: str = "AFC.",
 ) -> object:
     """Desenha o plano da tabela e devolve a figura, sem fechá-la."""
     figures = []
-    monkeypatch.setattr(run_afc_spec.plt, "close", figures.append)
+    monkeypatch.setattr(figuras.plt, "close", figures.append)
     res = run_afc_spec.correspondence_analysis(table, rows, cols)
-    run_afc_spec._plot_plane(res, path, title)
+    run_afc_spec._plot_plane(res, path, note)
     return figures[0]
+
+
+def _nota(fig: object) -> str:
+    """Nota da figura, numa linha só."""
+    return fig.get_supxlabel().replace("\n", " ")
 
 
 def _caixas(fig: object) -> dict[str, object]:
@@ -1847,13 +1853,14 @@ def test_plot_plane_keeps_the_label_lines_away_from_every_point(
     # Assert
     assert chamadas
     assert {len(c["evitar"]) for c in chamadas} == {len(rows) + 3}
-    assert {c["raio"] for c in chamadas} == {run_afc_spec.LEADER_CLEARANCE}
+    folga = run_afc_spec.LEADER_CLEARANCE * figuras.DPI / 72
+    assert all(c["raio"] == pytest.approx(folga) for c in chamadas)
 
 
-def test_plot_plane_title_counts_the_forms_of_highest_contribution(
+def test_plot_plane_note_counts_the_forms_of_highest_contribution(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """RN-04 O título diz quantas das formas estão no plano."""
+    """RN-04 A nota diz quantas das formas estão no plano."""
     # Arrange
     rows = [f"palavra{i:02d}" for i in range(60)]
 
@@ -1862,13 +1869,13 @@ def test_plot_plane_title_counts_the_forms_of_highest_contribution(
                  ["a", "b", "c"])
 
     # Assert
-    assert "30 de 60 formas, as de maior contribuição" in fig.axes[0].get_title()
+    assert "30 de 60 formas, as de maior contribuição" in _nota(fig)
 
 
 def test_plot_plane_without_room_shows_fewer_forms_and_says_so(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """RN-04 A forma que não cabe fica fora, e a contagem do título diminui."""
+    """RN-04 A forma que não cabe fica fora, e a contagem da nota diminui."""
     # Arrange: rótulos mais largos que o gráfico a partir da primeira forma
     rows = ["x" * 200 + str(i) for i in range(9)]
 
@@ -1877,28 +1884,28 @@ def test_plot_plane_without_room_shows_fewer_forms_and_says_so(
                  ["a", "b", "c"])
 
     # Assert
-    assert "0 de 9 formas" in fig.axes[0].get_title()
+    assert "0 de 9 formas" in _nota(fig)
     assert set(_caixas(fig)) == {"a", "b", "c"}
 
 
 @pytest.mark.parametrize(("n", "cores"), [(4, 4), (10, 10), (14, 1)])
-def test_star_colors_never_repeat_for_some_columns_only(n: int, cores: int) -> None:
+def test_column_colors_never_repeat_for_some_columns_only(n: int, cores: int) -> None:
     """RN-04 Ou cada coluna tem a sua cor, ou todas têm a mesma."""
-    assert len(set(run_afc_spec._star_colors(n))) == cores
+    assert len(set(run_afc_spec._column_colors(n))) == cores
 
 
-def test_plot_plane_breaks_the_title_of_a_long_question(
+def test_plot_plane_breaks_the_note_of_a_long_question(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """RN-04 A pergunta inteira no título não passa da borda da figura."""
+    """RN-04 A pergunta inteira na nota não passa da borda da figura."""
     # Act
     fig = _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 3),
                  [f"p{i}" for i in range(9)], ["a", "b", "c"],
-                 title="AFC por variável: " + "qual foi o motivo da vinda " * 10)
+                 note="AFC por variável: " + "qual foi o motivo da vinda " * 10)
 
     # Assert
     fig.canvas.draw()
-    box = fig.axes[0].title.get_window_extent()
+    box = fig._supxlabel.get_window_extent()
     assert 0 <= box.x0 and box.x1 <= fig.bbox.x1
     assert 0 <= box.y0 and box.y1 <= fig.bbox.y1
 
@@ -1910,13 +1917,13 @@ def test_plot_plane_writes_the_dollar_sign_as_text(
     # Act
     fig = _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 3),
                  [f"p{i}" for i in range(9)], ["R$ 1.000 a R$ 2.000", "b", "c"],
-                 title="Renda de R$ 1 a R$ 2")
+                 note="Renda de R$ 1 a R$ 2.")
 
     # Assert
     ax = fig.axes[0]
     name = next(t for t in ax.texts if "1.000" in t.get_text())
     assert not name.get_parse_math()
-    assert not ax.title.get_parse_math()
+    assert not fig._supxlabel.get_parse_math()
 
 
 def test_plot_plane_draws_the_forms_of_highest_contribution_in_the_csv(
@@ -1930,7 +1937,7 @@ def test_plot_plane_draws_the_forms_of_highest_contribution_in_the_csv(
     rates = rng.uniform(0.02, 0.9, size=(3, len(forms)))
     dtm = (rng.random((len(classes), len(forms))) < rates[classes - 1]).astype(np.int8)
     figures: list = []
-    monkeypatch.setattr(run_afc_spec.plt, "close", figures.append)
+    monkeypatch.setattr(figuras.plt, "close", figures.append)
     monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r_ca_two_axes)
 
     # Act
@@ -1944,16 +1951,29 @@ def test_plot_plane_draws_the_forms_of_highest_contribution_in_the_csv(
     assert drawn == set(contribution.index[:len(drawn)])
 
 
-def test_star_colors_do_not_change_with_the_number_of_columns() -> None:
+def test_column_colors_do_not_change_with_the_number_of_columns() -> None:
     """RN-04 A coluna k tem sempre a cor k, a ordem do corpus colorido."""
     # Act
-    full = run_afc_spec._star_colors(10)
+    full = run_afc_spec._column_colors(10)
 
     # Assert
     assert len(set(full)) == 10
-    assert all(run_afc_spec._star_colors(n) == full[:n] for n in range(1, 11))
-    gray = run_afc_spec.plt.cm.tab10(7)
-    assert full[-1] == gray
+    assert all(run_afc_spec._column_colors(n) == full[:n] for n in range(1, 11))
+    assert full == [figuras.cor(k - 1, 10) for k in range(1, 11)]
+
+
+def test_plot_plane_names_the_classes_in_their_colors(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-04 "classe2" sai "Classe 2", na cor da classe 2 do dendrograma."""
+    # Act
+    fig = _plano(monkeypatch, tmp_path / "p.png", _tabela_em_blocos(3, 3),
+                 [f"p{i}" for i in range(9)], ["classe1", "classe2", "classe3"])
+
+    # Assert
+    nomes = {t.get_text(): t.get_color() for t in fig.axes[0].texts
+             if t.get_text().startswith("Classe")}
+    assert nomes == {f"Classe {k}": figuras.cor(k - 1, 3) for k in (1, 2, 3)}
 
 
 def test_main_records_its_warnings_in_the_manifest(

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from itertools import combinations
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,13 +23,16 @@ from matplotlib.text import Annotation, Text
 from scipy import sparse
 
 from labiialex_pipeline import dendrogram, reinert
+from labiialex_pipeline.figuras import cor
 
 #: Guarda o ``plt.close`` verdadeiro, para fechar as figuras capturadas.
 _REAL_CLOSE = plt.close
 #: Assinatura da PNG, para conferir que o arquivo gravado é uma imagem.
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-#: Folha: "Classe n", "(n=tamanho)" e as formas características.
-LEAF_HEAD = re.compile(r"Classe (\d+)\n\(n=(\d+)\)")
+#: Começo do texto escrito em cada divisão.
+CHI2 = "χ² = "
+#: Folha: "Classe n", "n = tamanho (percentual)" e as formas características.
+LEAF_HEAD = re.compile(r"Classe (\d+)\nn = (\d+) \(\d+,\d%\)")
 
 
 @pytest.fixture
@@ -71,12 +75,16 @@ def _three_splits() -> SimpleNamespace:
 
 
 def _leaf_texts(fig: Figure) -> list[str]:
-    """Textos das folhas: os rótulos que não são anotação de χ²."""
-    return [t.get_text() for t in fig.axes[0].texts if not isinstance(t, Annotation)]
+    """Textos das folhas: a classe, o n e as formas de cada uma, em linhas."""
+    texts = [t.get_text() for t in fig.axes[0].texts
+             if not t.get_text().startswith(CHI2)]
+    starts = [i for i, text in enumerate(texts) if text.startswith("Classe")]
+    return ["\n".join(filter(None, texts[a:b]))
+            for a, b in zip(starts, [*starts[1:], len(texts)])]
 
 
 def _annotations(fig: Figure) -> list[Annotation]:
-    return [t for t in fig.axes[0].texts if isinstance(t, Annotation)]
+    return [t for t in fig.axes[0].texts if t.get_text().startswith(CHI2)]
 
 
 def _synth_result(synth_dtm: tuple, n_classes: int) -> reinert.ChdResult:
@@ -118,7 +126,7 @@ def test_render_dendrogram_draws_one_chi2_annotation_per_split(
     # Assert
     texts = sorted(a.get_text() for a in _annotations(figures[0]))
     expected = sorted(
-        f"χ²={node['chi2']:.0f}" for node in result.tree
+        f"{CHI2}{node['chi2']:.0f}" for node in result.tree
         if node["children"] is not None
     )
     assert texts == expected
@@ -132,9 +140,9 @@ def test_render_dendrogram_leaf_label_has_size_and_characteristic_terms(
 
     # Assert
     texts = _leaf_texts(figures[0])
-    assert "Classe 1\n(n=10)\nalfa\nbeta" in texts
-    assert "Classe 2\n(n=8)\ndelta" in texts
-    assert "Classe 3\n(n=6)" in texts
+    assert "Classe 1\nn = 10 (35,7%)\nalfa, beta" in texts
+    assert "Classe 2\nn = 8 (28,6%)\ndelta" in texts
+    assert "Classe 3\nn = 6 (21,4%)" in texts
 
 
 def test_render_dendrogram_leaf_label_skips_negative_terms(
@@ -154,7 +162,7 @@ def test_render_dendrogram_leaf_label_keeps_only_top_terms(
     dendrogram.render_dendrogram(_three_splits(), tmp_path / "d.png", top_terms=1)
 
     # Assert
-    assert "Classe 1\n(n=10)\nalfa" in _leaf_texts(figures[0])
+    assert "Classe 1\nn = 10 (35,7%)\nalfa" in _leaf_texts(figures[0])
 
 
 def test_render_dendrogram_returns_the_path_of_a_png_file(tmp_path: Path) -> None:
@@ -170,16 +178,50 @@ def test_render_dendrogram_returns_the_path_of_a_png_file(tmp_path: Path) -> Non
     assert target.read_bytes().startswith(PNG_SIGNATURE)
 
 
-def test_render_dendrogram_uses_the_given_title(
+def test_render_dendrogram_has_a_note_instead_of_a_title(
     tmp_path: Path, figures: list[Figure],
 ) -> None:
+    """RN-03 O que a posição quer dizer fica na nota, e a figura não tem título."""
     # Act
-    dendrogram.render_dendrogram(
-        _three_splits(), tmp_path / "d.png", title="Minha árvore",
-    )
+    dendrogram.render_dendrogram(_three_splits(), tmp_path / "d.png")
 
     # Assert
-    assert figures[0].axes[0].get_title() == "Minha árvore"
+    assert figures[0].axes[0].get_title() == ""
+    assert "só a ordem das divisões" in figures[0].get_supxlabel().replace("\n", " ")
+
+
+def test_render_dendrogram_paints_each_class_with_its_color(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-03 A classe k tem a cor k, a mesma das outras figuras."""
+    # Act
+    dendrogram.render_dendrogram(_three_splits(), tmp_path / "d.png")
+
+    # Assert
+    names = {t.get_text(): t.get_color() for t in figures[0].axes[0].texts
+             if t.get_text().startswith("Classe")}
+    assert names == {f"Classe {k}": cor(k - 1, 4) for k in range(1, 5)}
+
+
+def test_render_dendrogram_no_line_crosses_a_chi2(
+    tmp_path: Path, figures: list[Figure], synth_dtm: tuple,
+) -> None:
+    """RN-03 O número da divisão fica no vão, longe dos ramos."""
+    # Act
+    dendrogram.render_dendrogram(_synth_result(synth_dtm, 8), tmp_path / "d.png")
+
+    # Assert
+    fig = figures[0]
+    fig.canvas.draw()
+    ax = fig.axes[0]
+    traces = [ax.transData.transform(line.get_xydata()) for line in ax.lines]
+    for note in _annotations(fig):
+        box = note.get_window_extent()
+        for trace in traces:
+            for (x0, y0), (x1, y1) in zip(trace, trace[1:]):
+                apart = (max(x0, x1) < box.x0 or min(x0, x1) > box.x1
+                         or max(y0, y1) < box.y0 or min(y0, y1) > box.y1)
+                assert apart, note.get_text()
 
 
 # --------------------------------------------------------------- sem divisão
@@ -231,15 +273,15 @@ def test_render_dendrogram_draws_the_tree_of_the_iramuteq_selection(
 # ---------------------------------------------------------- eixo da divisão
 
 
-def _tick_label_at(fig: Figure, height: float) -> str:
-    """Rótulo da marca do eixo vertical que está na altura dada."""
+def _tick_label_at(fig: Figure, place: float) -> str:
+    """Rótulo da marca do eixo horizontal que está na posição dada."""
     fig.canvas.draw()
     ax = fig.axes[0]
-    ticks = [t for t in ax.get_yticks() if np.isclose(t, height)]
-    assert len(ticks) == 1, f"sem marca na altura {height}"
+    ticks = [t for t in ax.get_xticks() if np.isclose(t, place)]
+    assert len(ticks) == 1, f"sem marca na posição {place}"
     labels = {
         float(pos): label.get_text()
-        for pos, label in zip(ax.get_yticks(), ax.get_yticklabels())
+        for pos, label in zip(ax.get_xticks(), ax.get_xticklabels())
     }
     return labels[float(ticks[0])]
 
@@ -252,8 +294,8 @@ def test_render_dendrogram_axis_mark_of_each_split_is_its_order(
 
     # Act
     found = {
-        int(a.get_text().removeprefix("χ²=")) // 100:
-        _tick_label_at(figures[0], a.xy[1])
+        int(a.get_text().removeprefix(CHI2)) // 100:
+        _tick_label_at(figures[0], a.xy[0])
         for a in _annotations(figures[0])
     }
 
@@ -261,22 +303,22 @@ def test_render_dendrogram_axis_mark_of_each_split_is_its_order(
     assert found == {1: "1", 2: "2", 3: "3"}
 
 
-def test_render_dendrogram_puts_the_root_split_above_the_others(
+def test_render_dendrogram_puts_the_root_split_left_of_the_others(
     tmp_path: Path, figures: list[Figure],
 ) -> None:
     # Arrange
     dendrogram.render_dendrogram(_three_splits(), tmp_path / "d.png")
     ax = figures[0].axes[0]
 
-    # Act: altura na tela, que vale com o eixo invertido ou não
-    screen_height = {
-        int(a.get_text().removeprefix("χ²=")) // 100:
-        ax.transData.transform((0.0, a.xy[1]))[1]
+    # Act: posição na tela, que vale com o eixo invertido ou não
+    screen_place = {
+        int(a.get_text().removeprefix(CHI2)) // 100:
+        ax.transData.transform((a.xy[0], 0.0))[0]
         for a in _annotations(figures[0])
     }
 
     # Assert
-    assert screen_height[1] > screen_height[2] > screen_height[3]
+    assert screen_place[1] < screen_place[2] < screen_place[3]
 
 
 # ------------------------------------------------ forma longa na folha
@@ -291,7 +333,7 @@ def test_render_dendrogram_puts_the_root_split_above_the_others(
 ])
 def test_wrap_form_breaks_only_the_long_form(form: str, expected: str) -> None:
     # Act
-    wrapped = dendrogram.wrap_form(form)
+    wrapped = dendrogram.wrap_form(form, 20)
 
     # Assert
     assert wrapped == expected
@@ -314,10 +356,10 @@ def test_render_dendrogram_long_forms_do_not_touch_the_next_leaf(
     # Assert
     fig = figures[0]
     fig.canvas.draw()
-    boxes = sorted((t.get_window_extent() for t in fig.axes[0].texts
-                    if t.get_text().startswith("Classe")), key=lambda b: b.x0)
-    assert len(boxes) == 4
-    assert all(a.x1 < b.x0 for a, b in zip(boxes, boxes[1:]))
+    boxes = [t.get_window_extent() for t in fig.axes[0].texts if t.get_text()]
+    assert len(boxes) == 4 * 3 + 3
+    assert not any(a.overlaps(b) for a, b in combinations(boxes, 2))
+    assert all(b.x1 <= fig.bbox.x1 for b in boxes)
 
 
 def test_render_dendrogram_writes_the_dollar_sign_as_text(
@@ -333,6 +375,6 @@ def test_render_dendrogram_writes_the_dollar_sign_as_text(
     dendrogram.render_dendrogram(result, tmp_path / "d.png")
 
     # Assert
-    leaves = [t for t in figures[0].axes[0].texts if t.get_text().startswith("Classe")]
+    leaves = [t for t in figures[0].axes[0].texts if "r$_10, r$_20" in t.get_text()]
     assert len(leaves) == 4
     assert not any(t.get_parse_math() for t in leaves)

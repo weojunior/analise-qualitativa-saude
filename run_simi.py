@@ -81,19 +81,11 @@ import io
 import json
 import re
 import sys
-from collections import Counter
-from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-import matplotlib
-matplotlib.use("Agg")
-# o cifrão de um nome ou de um rótulo não é fórmula do matplotlib
-matplotlib.rcParams["text.parse_math"] = False
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.colors import to_rgba  # noqa: E402
 import networkx as nx  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -102,6 +94,7 @@ from labiialex_pipeline import (  # noqa: E402
     build_lemma_states,
     segment_uces,
 )
+from labiialex_pipeline import figuras  # noqa: E402
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline import similitude_centralidades  # noqa: E402
 from labiialex_pipeline import similitude_exportacao  # noqa: E402
@@ -182,27 +175,18 @@ MANIFEST_DEFAULTS: dict[str, object] = {**SELECTION_DEFAULTS,
                                         "palavra": WORD_DEFAULT}
 #: Arquivos de grafo da rede da palavra, além do json.
 WORD_GRAPH_SUFFIXES = ("_arestas.csv", "_nos.csv", ".png", ".gexf")
-#: Título da figura da rede padrão e da rede da palavra.
-PLOT_HEADING = "Análise de similitude"
-WORD_PLOT_HEADING = "Rede da palavra '{forma}'"
-#: Até 10 comunidades a figura usa a tab10, e até 20 a tab20. Acima disso, só as
-#: 20 maiores têm cor.
-MAX_TAB10 = 10
-MAX_COLORED = 20
-#: Cinza das comunidades sem cor. Os dois cinzas da tab20 (posições 14 e 15) dão
-#: lugar a duas cores, para não se confundirem com ele.
-OTHER_COMMUNITIES_COLOR = "darkgray"
-TAB20_GRAY_REPLACEMENTS = {14: "gold", 15: "springgreen"}
+#: Uma cor por comunidade, até o tamanho da paleta das figuras. Acima disso, só
+#: as maiores têm cor, e as demais ficam em cinza.
+MAX_COLORED = len(figuras.CORES)
 #: Aviso das comunidades sem cor própria na figura.
 GRAY_WARNING = (
     "a rede tem {total} comunidades, e a figura {figura} só tem cor para as "
     "{coloridas} maiores. {resto} em cinza. O arquivo de nós "
     "traz a comunidade de cada forma.")
-#: Espessura da ligação na figura: mínima, e o que a mais forte soma a ela.
-EDGE_WIDTH_BASE = 1
-EDGE_WIDTH_RANGE = 2
-#: Título da figura por tipo de grafo.
-PLOT_TITLES = {GRAPH_TREE: "árvore máxima", GRAPH_COMPLETE: "grafo completo"}
+#: Nome do índice na nota da figura. Os demais saem como na linha de comando.
+INDEX_NAMES = {TREE_INVERSE_INDEX: "coocorrência"}
+#: Começo da nota da figura por tipo de grafo.
+PLOT_NOTES = {GRAPH_TREE: "Árvore máxima", GRAPH_COMPLETE: "Grafo completo"}
 
 
 def load_dtm(path: Path):
@@ -272,80 +256,40 @@ def gray_communities(communities: np.ndarray) -> int:
     return max(0, int(max(communities)) + 1 - MAX_COLORED)
 
 
-def community_colors(
-    communities: np.ndarray, nodes: Sequence[int],
-) -> list[object]:
-    """Escolhe a cor de cada nó pela comunidade, sem repetir cor.
+def plot_note(graph, n_words: int, communities: np.ndarray | None) -> str:
+    """Nota da figura: o que é o tamanho, a espessura e a cor.
 
     Args:
-        communities: comunidade por forma, numeradas de 0 em diante.
-        nodes: índices das formas desenhadas, na ordem do desenho.
+        graph: resultado da similitude.
+        n_words: palavras desenhadas.
+        communities: comunidade por forma, ou None sem comunidades.
 
     Returns:
-        Uma cor por nó. Acima de ``MAX_COLORED`` comunidades, as maiores em
-        número de formas têm cor (no empate, a de menor número) e as demais
-        ficam em cinza.
+        O texto do rodapé.
     """
-    total = int(max(communities)) + 1
-    if total <= MAX_TAB10:
-        palette = plt.cm.tab10(np.linspace(0, 1, total))
-        return [palette[communities[n]] for n in nodes]
-    if total <= MAX_COLORED:
-        return [plt.cm.tab20(int(communities[n])) for n in nodes]
-    sizes = Counter(int(communities[n]) for n in nodes)
-    largest = sorted(sizes, key=lambda c: (-sizes[c], c))[:MAX_COLORED]
-    color_of = {
-        community: to_rgba(TAB20_GRAY_REPLACEMENTS.get(k, plt.cm.tab20(k)))
-        for k, community in enumerate(largest)
-    }
-    gray = to_rgba(OTHER_COMMUNITIES_COLOR)
-    return [color_of.get(int(communities[n]), gray) for n in nodes]
-
-
-def edge_widths(
-    weights: Sequence[float], index: str, max_frequency: float,
-) -> list[float]:
-    """Espessura de cada ligação da figura.
-
-    Args:
-        weights: peso de cada ligação.
-        index: índice de associação do grafo.
-        max_frequency: maior frequência entre as formas desenhadas.
-
-    Returns:
-        Na coocorrência, a espessura relativa à maior frequência. Nos demais
-        índices, à ligação mais forte, porque um peso de 0 a 1 dividido pela
-        frequência deixaria todas iguais.
-    """
-    if not weights:
-        return []
-    top = (max(1, max_frequency) if index == TREE_INVERSE_INDEX
-           else max(weights))
-    return [EDGE_WIDTH_BASE + EDGE_WIDTH_RANGE * w / top for w in weights]
+    index = INDEX_NAMES.get(graph.index, graph.index)
+    note = (f"{PLOT_NOTES[graph.grafo]}, {n_words} palavras. Tamanho: trechos com a "
+            f"palavra. Espessura: força da ligação ({index}).")
+    if communities is None or max(communities) == 0:
+        return note
+    gray = gray_communities(communities)
+    return note + (" Cor: comunidade." if not gray else
+                   f" Cor: as {MAX_COLORED} maiores comunidades, com "
+                   + ("a outra" if gray == 1 else f"as outras {gray}") + " em cinza.")
 
 
 def plot_graph(graph, g, pos, freq, communities, out_path,
-               heading: str = PLOT_HEADING):
+               highlight: str | None = None):
     """Desenha o grafo; ``freq`` traz a frequência só das formas desenhadas."""
-    fig, ax = plt.subplots(figsize=(11, 9))
-    sizes = 120 + 700 * (freq / freq.max())
-    title = f"{heading} ({PLOT_TITLES[graph.grafo]}"
-    if communities is None:           # sem igraph ou sem ligação: uma cor só
-        colors = [plt.cm.tab10(0)] * len(g.nodes())
-        title += ")"
-    else:
-        colors = community_colors(communities, list(g.nodes()))
-        title += ("; cor = comunidade)" if not gray_communities(communities)
-                  else f"; cor = {MAX_COLORED} maiores comunidades)")
-    widths = edge_widths([g[u][v]["weight"] for u, v in g.edges()], graph.index,
-                         freq.max())
-    nx.draw_networkx_edges(g, pos, ax=ax, width=widths, edge_color="lightgray")
-    nx.draw_networkx_nodes(g, pos, ax=ax, node_size=sizes, node_color=colors)
-    nx.draw_networkx_labels(g, pos, ax=ax,
-                            labels={i: graph.forms[i] for i in g.nodes()}, font_size=8)
-    ax.set_title(title)
-    ax.axis("off")
-    fig.tight_layout(); fig.savefig(out_path, dpi=300); plt.close(fig)
+    nodes = list(g.nodes())
+    colors = ([figuras.COR_PRINCIPAL] * len(graph.forms) if communities is None else
+              figuras.cores_dos_grupos([int(c) for c in communities]))
+    figuras.figura_de_rede(
+        out_path,
+        [figuras.No(graph.forms[n], *pos[n], float(f), colors[n])
+         for n, f in zip(nodes, freq)],
+        [(graph.forms[u], graph.forms[v], g[u][v]["weight"]) for u, v in g.edges()],
+        nota=plot_note(graph, len(nodes), communities), destaque=highlight)
 
 
 def gexf_positions(pos) -> dict[int, dict[str, dict[str, float]]]:
@@ -642,7 +586,7 @@ def write_word_network(
     pos, layout_info = compute_positions(rede, g, args.layout)
     plot_graph(rede, g, pos, rede.frequency[rede.nodes], rede.communities,
                graph_files[".png"],
-               heading=WORD_PLOT_HEADING.format(forma=rede.forma))
+               highlight=rede.forma)
     _avisar_cinza(avisos, rede.communities, "da rede da palavra")
     nx.set_node_attributes(g, gexf_positions(pos), "viz")
     write_gexf_without_date(g, graph_files[".gexf"])

@@ -33,19 +33,16 @@ import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
-
-import matplotlib
-matplotlib.use("Agg")
-# o cifrão de um nome ou de um rótulo não é fórmula do matplotlib
-matplotlib.rcParams["text.parse_math"] = False
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.figure import Figure  # noqa: E402
+from matplotlib.figure import Figure
+from matplotlib.text import Text
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import (  # noqa: E402
     Lexique,
     build_lemma_states,
+    figuras,
     manifesto,
     segment_uces,
 )
@@ -97,7 +94,12 @@ AVISO_ENTRADAS_AUSENTES = (
 ROTULOS: tuple[str, ...] = ("positivo", "neutro", "negativo")
 #: Cor de cada classe nas figuras.
 CORES: dict[str, str] = {
-    "positivo": "#4C72B0", "neutro": "#B0B0B0", "negativo": "#DD8452",
+    "positivo": figuras.COR_ACIMA, "neutro": figuras.LINHA,
+    "negativo": figuras.COR_ABAIXO,
+}
+#: Cor do texto escrito sobre cada classe.
+TINTAS: dict[str, str] = {
+    "positivo": "white", "neutro": figuras.TINTA, "negativo": figuras.TINTA,
 }
 #: Colunas do sentimento que não são variável do corpus, na ordem da mensagem.
 ORDEM_COLUNAS_FIXAS: tuple[str, ...] = (
@@ -135,12 +137,11 @@ AVISO_SOBRAS = (
 SEM_VALOR = "(sem valor)"
 #: Variável que o import cria quando o corpus não tem metadata.csv.
 VARIAVEL_DO_IMPORT = "source"
-#: Ressalva que vai no título de toda figura, como no README.
+#: Ressalva que vai na nota de toda figura, como no README.
 RESSALVA = "baseline lexical, não validado clinicamente"
-#: Tamanho das figuras em polegadas e resolução, como nas emoções.
-TAMANHO_GERAL: tuple[float, float] = (9, 5)
-TAMANHO_POR_VARIAVEL: tuple[float, float] = (11, 6)
-DPI_FIGURA = 130
+#: Altura de cada barra e do resto da figura, em polegadas.
+ALTURA_DA_BARRA = 0.32
+MARGEM_DA_FIGURA = 1.05
 #: Formato dos CSV de apoio, como os demais CSV do pacote.
 SEPARADOR_CSV = ";"
 FIM_DE_LINHA = "\n"
@@ -559,26 +560,17 @@ def nomes_de_arquivo(variaveis: list[str]) -> dict[str, str]:
 
 
 def figura_geral(tabela: pd.DataFrame, nivel: str) -> Figure:
-    """Desenha a proporção de cada classe no corpus.
+    """Desenha a proporção de cada classe no corpus, numa barra só.
 
     Args:
         tabela: saída de ``proporcao_geral``.
-        nivel: nível do sentimento (``uci`` ou ``uce``), para o título.
+        nivel: nível do sentimento (``uci`` ou ``uce``), para o eixo.
 
     Returns:
         A figura, que o chamador grava e fecha.
     """
-    figura, ax = plt.subplots(figsize=TAMANHO_GERAL)
-    barras = ax.bar(tabela[COL_ROTULO], tabela[COL_PROPORCAO],
-                    color=[CORES[r] for r in tabela[COL_ROTULO]])
-    ax.bar_label(barras, labels=[f"{p:.2f} (n={n})" for p, n in
-                                 zip(tabela[COL_PROPORCAO], tabela[COL_N])],
-                 padding=2, fontsize=9)
-    ax.set_ylim(0, 1.1)
-    ax.set_ylabel(f"proporção de {_unidade(nivel)}")
-    ax.set_title(f"Sentimento no corpus, nível {nivel}\n({RESSALVA})")
-    figura.tight_layout()
-    return figura
+    return _figura_empilhada({"corpus": dict(zip(tabela[COL_ROTULO], tabela[COL_N]))},
+                             nivel, "")
 
 
 def figura_por_variavel(tabela: pd.DataFrame, variavel: str, nivel: str) -> Figure:
@@ -589,28 +581,91 @@ def figura_por_variavel(tabela: pd.DataFrame, variavel: str, nivel: str) -> Figu
     Args:
         tabela: saída de ``proporcao_por_variavel``.
         variavel: nome da variável.
-        nivel: nível do sentimento (``uci`` ou ``uce``), para o título.
+        nivel: nível do sentimento (``uci`` ou ``uce``), para o eixo.
 
     Returns:
         A figura, que o chamador grava e fecha.
     """
-    ordem = list(dict.fromkeys(tabela[COL_VALOR]))
-    largura = tabela.pivot(index=COL_VALOR, columns=COL_ROTULO,
-                           values=COL_PROPORCAO)
-    largura = largura.loc[ordem, list(ROTULOS)]
-    totais = tabela.groupby(COL_VALOR, sort=False)[COL_N].sum()
-    largura.index = [f"{valor} (n={int(totais[valor])})" for valor in ordem]
-    figura, ax = plt.subplots(figsize=TAMANHO_POR_VARIAVEL)
-    largura.plot(kind="bar", stacked=True, ax=ax,
-                 color=[CORES[r] for r in ROTULOS])
-    ax.set_ylim(0, 1)
-    ax.set_ylabel(f"proporção de {_unidade(nivel)}")
-    ax.set_xlabel(variavel)
-    ax.set_title(f"Sentimento por '{variavel}', nível {nivel}\n({RESSALVA})")
-    ax.legend(title="sentimento", bbox_to_anchor=(1.01, 1), loc="upper left")
-    plt.setp(ax.get_xticklabels(), rotation=30, ha="right")
-    figura.tight_layout()
+    contagens: dict[str, dict[str, int]] = {}
+    for valor, rotulo, n in zip(tabela[COL_VALOR], tabela[COL_ROTULO], tabela[COL_N]):
+        contagens.setdefault(valor, {})[rotulo] = int(n)
+    grupos, corte = figuras.cortar_grupos(
+        {valor: sum(partes.values()) for valor, partes in contagens.items()})
+    return _figura_empilhada({g: contagens[g] for g in grupos}, nivel,
+                             f" Variável: {variavel}.{corte}")
+
+
+def _figura_empilhada(
+    contagens: dict[str, dict[str, int]], nivel: str, complemento: str,
+) -> Figure:
+    """Desenha uma barra deitada de 100% por grupo, com o percentual e o n.
+
+    Args:
+        contagens: por grupo, quantos de cada classe.
+        nivel: nível do sentimento, para o eixo.
+        complemento: fim da nota.
+
+    Returns:
+        A figura.
+    """
+    with figuras.estilo():
+        figura, ax = figuras.nova(
+            altura=len(contagens) * ALTURA_DA_BARRA + MARGEM_DA_FIGURA)
+        inicio = np.zeros(len(contagens))
+        textos: list[tuple[float, str, Text]] = []
+        for rotulo in ROTULOS:
+            ns = np.array([partes.get(rotulo, 0) for partes in contagens.values()])
+            totais = np.array([max(sum(p.values()), 1) for p in contagens.values()])
+            fatias = ns / totais
+            ax.barh(range(len(contagens)), fatias, left=inicio, color=CORES[rotulo],
+                    edgecolor="white", linewidth=0.8, label=rotulo,
+                    height=figuras.ESPESSURA_DA_BARRA)
+            for y, (fatia, n) in enumerate(zip(fatias, ns)):
+                if n:
+                    percentual = f"{figuras.escrever_numero(100 * fatia, 0)}%"
+                    textos.append((fatia, percentual, ax.text(
+                        inicio[y] + fatia / 2, y, f"{percentual} ({n})",
+                        ha="center", va="center", fontsize=figuras.CORPO_MENOR,
+                        color=TINTAS[rotulo])))
+            inicio += fatias
+        ax.set_yticks(range(len(contagens)), [
+            f"{figuras.encurtar(str(grupo))} (n = {sum(partes.values())})"
+            for grupo, partes in contagens.items()])
+        ax.set_xlim(0, 1)
+        ax.set_ylim(len(contagens) - 0.5, -0.5)
+        ax.set_xticks(np.linspace(0, 1, 5), ["0%", "25%", "50%", "75%", "100%"])
+        ax.set_xlabel(f"proporção de {_unidade(nivel)}")
+        ax.tick_params(axis="y", length=0)
+        ax.spines["left"].set_visible(False)
+        figura.legend(*ax.get_legend_handles_labels(), loc="outside upper left",
+                      ncols=len(ROTULOS), handlelength=1.0)
+        nota = f"Sentimento: {RESSALVA}.{complemento}"
+        rodape = figuras.anotar(figura, nota)
+        figura.canvas.draw()   # posição final, para medir as fatias
+        if _encurtar_textos(textos, ax.get_window_extent().width):
+            rodape.set_text(figuras.quebrar_nota(
+                figura, f"{nota} O número que não cabe na fatia está na tabela."))
     return figura
+
+
+def _encurtar_textos(textos: list[tuple[float, str, Text]], largura: float) -> bool:
+    """Tira o n, e depois o percentual, do texto mais largo que a fatia.
+
+    Args:
+        textos: fatia, percentual escrito e texto desenhado.
+        largura: largura do gráfico, em pixels.
+
+    Returns:
+        Se algum texto foi encurtado.
+    """
+    encurtou = False
+    for fatia, percentual, texto in textos:
+        for menor in (percentual, ""):
+            if texto.get_window_extent().width <= fatia * largura * 0.92:
+                break
+            texto.set_text(menor)
+            encurtou = True
+    return encurtou
 
 
 def gravar_graficos(
@@ -819,8 +874,8 @@ def _gravar_figura(figura: Figure, destino: Path) -> None:
         figura: figura desenhada.
         destino: caminho do PNG.
     """
-    figura.savefig(destino, dpi=DPI_FIGURA)
-    plt.close(figura)
+    with figuras.estilo():
+        figuras.salvar(figura, destino)
 
 
 if __name__ == "__main__":

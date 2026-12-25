@@ -31,15 +31,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import matplotlib
-
-matplotlib.use("Agg")
-# o cifrão de um nome ou de um rótulo não é fórmula do matplotlib
-matplotlib.rcParams["text.parse_math"] = False
-import matplotlib.pyplot as plt  # noqa: E402
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import Lexique, manifesto  # noqa: E402
+from labiialex_pipeline import Lexique, figuras, manifesto  # noqa: E402
 from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.corpus import (  # noqa: E402
     build_lemma_states, import_prepared, segment_uces,
@@ -76,10 +69,13 @@ SEPARADOR = ";"
 FIM_DE_LINHA = "\n"
 #: Unidade da janela, registrada no JSON.
 UNIDADE = "lemas ativos"
-#: Figura: tamanho em polegadas, DPI e cor das fronteiras.
-TAMANHO_DA_FIGURA = (11, 5)
-DPI = 150
-COR_DA_FRONTEIRA = "lightgray"
+#: Altura do painel de cada termo e do resto da figura, em polegadas.
+ALTURA_DO_PAINEL = 1.05
+MARGEM_DA_FIGURA = 1.1
+#: Trecho com mais janelas que isto sai só com a linha, sem a marca de cada uma.
+MAX_PONTOS_COM_MARCA = 40
+#: Maior nome de documento escrito na figura.
+MAX_NOME_DO_DOCUMENTO = 24
 
 
 def main() -> int:
@@ -282,26 +278,69 @@ def _desenhar(resultado: ResultadoDaJanela, caminho: Path) -> None:
         chave = janela.uci_id if resultado.modo == MODO_POR_UCI else ""
         trechos.setdefault(chave, []).append(
             (centro, [c / efetivo for c in janela.contagens]))
-    fig, ax = plt.subplots(figsize=TAMANHO_DA_FIGURA)
-    cores = plt.rcParams["axes.prop_cycle"].by_key()["color"]
-    for fronteira in resultado.fronteiras[1:]:
-        ax.axvline(fronteira.inicio - 0.5, color=COR_DA_FRONTEIRA, lw=0.8)
-    for indice, termo in enumerate(resultado.termos):
-        cor = cores[indice % len(cores)]
-        for numero, pontos in enumerate(trechos.values()):
-            ax.plot([p[0] for p in pontos], [p[1][indice] for p in pontos],
-                    color=cor, marker="." if len(pontos) == 1 else None,
-                    label=termo if numero == 0 else None)
-    ax.set_xlabel("posição no corpus (lemas ativos; linhas: início de cada UCI)")
-    ax.set_ylabel("proporção na janela")
-    modo = ("por UCI" if resultado.modo == MODO_POR_UCI
-            else "global, atravessa as UCIs")
-    ax.set_title(f"Janela deslizante de termos ({modo}; tamanho "
-                 f"{resultado.tamanho}, passo {resultado.passo})")
-    ax.legend()
-    fig.tight_layout()
-    fig.savefig(caminho, dpi=DPI)
-    plt.close(fig)
+    with figuras.estilo():
+        fig, eixos = figuras.nova(
+            altura=len(resultado.termos) * ALTURA_DO_PAINEL + MARGEM_DA_FIGURA,
+            nrows=len(resultado.termos), sharex=True, sharey=True, squeeze=False)
+        for indice, (ax, termo) in enumerate(zip(eixos[:, 0], resultado.termos)):
+            for fronteira in resultado.fronteiras[1:]:
+                ax.axvline(fronteira.inicio - 0.5, color=figuras.LINHA, lw=0.6,
+                           zorder=0)
+            for pontos in trechos.values():
+                xs, ys = zip(*((x, valores[indice]) for x, valores in pontos))
+                ax.fill_between(xs, ys, color=figuras.COR_PRINCIPAL, alpha=0.15,
+                                linewidth=0)
+                ax.plot(xs, ys, "o-", color=figuras.COR_PRINCIPAL, lw=1.2,
+                        ms=2.2 if len(pontos) <= MAX_PONTOS_COM_MARCA else 0,
+                        clip_on=False, zorder=3)
+            # altura fixa: os nomes dos documentos ficam acima do título
+            ax.set_title(figuras.encurtar(termo), fontsize=figuras.CORPO, y=1.0, pad=3)
+        ultimo = eixos[-1, 0]
+        ultimo.set_ylim(0)
+        ultimo.locator_params(axis="y", nbins=3)
+        ultimo.set_xlim(0.5, resultado.fronteiras[-1].fim + 0.5)
+        ultimo.set_xlabel("posição no corpus (palavras ativas)")
+        fig.supylabel("proporção na janela", fontsize=figuras.CORPO)
+        for ax in eixos[:, 0]:
+            figuras.usar_virgula(ax.yaxis)
+            ax.tick_params(axis="x", bottom=ax is ultimo)
+        _nomear_documentos(eixos[0, 0], resultado)
+        modo = ("A janela não passa de um documento a outro."
+                if resultado.modo == MODO_POR_UCI
+                else "A janela atravessa os documentos.")
+        figuras.anotar(
+            fig, f"Janela de {resultado.tamanho} palavras ativas, a cada "
+                 f"{resultado.passo}. Linha vertical: começo de um documento. {modo}")
+        figuras.salvar(fig, caminho)
+
+
+def _nomear_documentos(ax: Any, resultado: ResultadoDaJanela) -> None:
+    """Escreve o nome de cada documento no alto do primeiro painel.
+
+    Deitado quando todos cabem no trecho deles, em pé quando só assim cabem, e
+    nenhum quando o trecho é mais estreito que a letra.
+
+    Args:
+        ax: primeiro painel, com os limites finais.
+        resultado: o cálculo, com o começo e o fim de cada documento.
+    """
+    alto = ax.secondary_xaxis("top")
+    alto.spines["top"].set_visible(False)
+    alto.tick_params(length=0, pad=figuras.CORPO * 1.7, labelsize=figuras.CORPO_MENOR,
+                     labelcolor=figuras.TINTA_SECUNDARIA)
+    fig = ax.figure
+    fig.canvas.draw()
+    fronteiras = resultado.fronteiras
+    ponto = ax.get_window_extent().width / fronteiras[-1].fim * 72 / fig.dpi
+    trechos = [(f.fim - f.inicio + 1) * ponto for f in fronteiras]
+    nomes = [figuras.encurtar(f.uci_id, MAX_NOME_DO_DOCUMENTO) for f in fronteiras]
+    if min(trechos) < figuras.CORPO_MENOR * 1.1:
+        alto.set_xticks([])
+        return
+    cabem = all(len(nome) * figuras.CORPO_MENOR * 0.55 < trecho
+                for nome, trecho in zip(nomes, trechos))
+    alto.set_xticks([(f.inicio + f.fim) / 2 for f in fronteiras], nomes,
+                    rotation=0 if cabem else 90)
 
 
 def _imprimir(resumo: dict[str, Any], avisos: list[str], out_dir: Path) -> None:

@@ -152,3 +152,36 @@ def test_force_atlas2_without_nodes_returns_empty_positions(
     # Assert
     assert result.positions.shape == (0, 2)
     assert [w for w in recwarn if issubclass(w.category, RuntimeWarning)] == []
+
+
+# ---------------------------------------------------- pedaços soltos da rede
+
+
+def test_juntar_pedacos_keeps_a_connected_graph_as_it_is() -> None:
+    # Arrange
+    positions = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]])
+
+    # Act / Assert
+    assert layout.juntar_pedacos(positions, [(0, 1), (1, 2)]) is positions
+
+
+def test_juntar_pedacos_brings_loose_pieces_near_without_overlap() -> None:
+    """Dois pares e um nó solto, a 1000 de distância, ficam lado a lado."""
+    # Arrange
+    positions = np.array([[0, 0], [2, 0], [1000, 0], [1000, 2], [0, 1000]], float)
+
+    # Act
+    novas = layout.juntar_pedacos(positions, [(0, 1), (2, 3)])
+
+    # Assert: cada ligação mede 1, e nenhum nó cobre o outro
+    distancias = np.linalg.norm(novas[:, None] - novas[None], axis=2)
+    assert distancias[0, 1] == pytest.approx(1)
+    assert distancias[2, 3] == pytest.approx(1)
+    assert distancias.max() < 6
+    assert distancias[np.triu_indices(5, 1)].min() > 0.3
+
+
+@pytest.mark.parametrize("n", [0, 1])
+def test_juntar_pedacos_accepts_an_empty_or_single_node_graph(n: int) -> None:
+    # Act / Assert
+    assert layout.juntar_pedacos(np.zeros((n, 2)), []).shape == (n, 2)

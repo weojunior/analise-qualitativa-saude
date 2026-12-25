@@ -27,7 +27,7 @@ matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib import font_manager, patheffects  # noqa: E402
-from matplotlib.colors import LinearSegmentedColormap, to_rgb  # noqa: E402
+from matplotlib.colors import LinearSegmentedColormap, to_hex, to_rgb  # noqa: E402
 from matplotlib.ticker import FuncFormatter, MaxNLocator  # noqa: E402
 from matplotlib.transforms import ScaledTranslation  # noqa: E402
 
@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
+    from matplotlib.text import Text
 
 #: Larguras usuais de revista, em polegadas: uma coluna e meia e a página.
 LARGURA_MEDIA = 5.5
@@ -50,6 +51,9 @@ DPI = 600
 FONTES = ("Arial", "Helvetica", "Liberation Sans", "DejaVu Sans")
 CORPO = 8.0
 CORPO_MENOR = 7.0
+CORPO_MINIMO = 5.0
+#: Parte da largura da figura que uma linha da nota ocupa, no máximo.
+LARGURA_DA_NOTA = 0.93
 
 TINTA = "#1f2328"
 TINTA_SECUNDARIA = "#5b636b"
@@ -82,8 +86,18 @@ CORPOS_DO_NO = (6.5, 9.5)
 ESPESSURAS_DA_LIGACAO = (0.5, 3.0)
 MARGEM_DA_REDE = 0.08
 RAIO_DO_LACO = 5.0
+#: A partir desta espessura, em pontos, o nome não cobre o começo da ligação.
+LIGACAO_GROSSA = 2.0
+#: Tamanho da ponta da seta, em pontos.
+PONTA_DA_SETA = 7.0
 #: Contorno branco da letra, para a ligação não riscar o nome.
 CONTORNO_DA_LETRA = 2.0
+#: Grupos na figura, no máximo. Acima disso o nome não cabe na linha.
+MAX_GRUPOS = 30
+#: Menor distância entre dois nomes na ponta das linhas, em pontos.
+ENTRE_PONTAS = CORPO + 1.5
+#: Aviso, na nota da rede, das palavras cujo nome não coube.
+NOTA_SEM_NOME = "{n} sem o nome escrito, por falta de espaço."
 
 
 class Barra(NamedTuple):
@@ -133,6 +147,33 @@ def estilo() -> Iterator[None]:
         "figure.facecolor": "white", "savefig.facecolor": "white",
     }):
         yield
+
+
+def caminho_da_fonte() -> str:
+    """Arquivo da letra das figuras, para quem desenha sem o matplotlib."""
+    return font_manager.findfont(_fonte_instalada()[0])
+
+
+def escurecer(tinta: str, fracao: float) -> str:
+    """Mistura a cor com o preto. ``fracao`` 0 é a cor e 1 é o preto."""
+    return to_hex(np.array(to_rgb(tinta)) * (1 - fracao))
+
+
+def cortar_grupos(tamanhos: Mapping[str, int]) -> tuple[list[str], str]:
+    """Escolhe os grupos que cabem na figura.
+
+    Args:
+        tamanhos: grupos na ordem da figura, com o número de documentos.
+
+    Returns:
+        Os ``MAX_GRUPOS`` maiores, sem mudar a ordem (no empate, os primeiros),
+        e a frase da nota, vazia quando todos couberam.
+    """
+    if len(tamanhos) <= MAX_GRUPOS:
+        return list(tamanhos), ""
+    maiores = set(sorted(tamanhos, key=lambda g: -tamanhos[g])[:MAX_GRUPOS])
+    return ([g for g in tamanhos if g in maiores],
+            f" {MAX_GRUPOS} de {len(tamanhos)} grupos, os maiores.")
 
 
 def cor(indice: int, total: int | None = None) -> str:
@@ -206,13 +247,22 @@ def nova(
         layout="constrained", **opcoes)
 
 
-def anotar(fig: Figure, nota: str | None) -> None:
+def anotar(fig: Figure, nota: str | None) -> Text | None:
     """Escreve a nota no rodapé, à esquerda, na largura da figura."""
     if not nota:
-        return
-    largura = int(fig.get_figwidth() * 72 / (CORPO_MENOR * 0.5))
-    fig.supxlabel(textwrap.fill(nota, largura), x=0.01, ha="left",
-                  fontsize=CORPO_MENOR, color=TINTA_SECUNDARIA)
+        return None
+    rodape = fig.supxlabel(nota, x=0.01, ha="left", fontsize=CORPO_MENOR,
+                           color=TINTA_SECUNDARIA)
+    rodape.set_text(quebrar_nota(fig, nota))
+    return rodape
+
+
+def quebrar_nota(fig: Figure, nota: str) -> str:
+    """Quebra a nota em linhas da largura da figura, medida na letra em uso."""
+    medida = fig.text(0, 0, nota, fontsize=CORPO_MENOR)
+    ocupa = medida.get_window_extent().width / (fig.bbox.width * LARGURA_DA_NOTA)
+    medida.remove()
+    return textwrap.fill(nota, max(20, int(len(nota) / ocupa))) if ocupa > 1 else nota
 
 
 def salvar(fig: Figure, caminho: Path) -> None:
@@ -401,6 +451,22 @@ def desenhar_calor(
     return imagem
 
 
+def encolher_nomes(nomes: Sequence[Text], espaco: float) -> None:
+    """Põe os nomes do eixo no corpo que o espaço permite.
+
+    Abaixo de ``CORPO_MINIMO`` os nomes se cobririam, e fica um a cada tantos.
+
+    Args:
+        nomes: rótulos do eixo, na ordem.
+        espaco: distância entre dois rótulos vizinhos, em pontos tipográficos.
+    """
+    corpo = min(CORPO, max(espaco * 0.9, CORPO_MINIMO))
+    passo = max(1, math.ceil(CORPO_MINIMO / max(espaco, 0.1)))
+    for posicao, nome in enumerate(nomes):
+        nome.set_fontsize(corpo)
+        nome.set_visible(posicao % passo == 0)
+
+
 def barra_de_cor(fig: Figure, imagem: Any, ax: Axes, nome: str) -> None:
     """Põe a escala de cor à direita, fina e sem moldura."""
     escala = fig.colorbar(imagem, ax=ax, shrink=0.6, aspect=22, pad=0.02)
@@ -415,7 +481,7 @@ def barra_de_cor(fig: Figure, imagem: Any, ax: Axes, nome: str) -> None:
 def por_rotulos(
     ax: Axes, textos: Sequence[str], pontos: np.ndarray, raios: Sequence[float],
     corpos: Sequence[float], negrito: Sequence[bool] | None = None,
-    tintas: Sequence[str] | None = None,
+    tintas: Sequence[str] | None = None, reservadas: Sequence[Caixa] = (),
 ) -> list[bool]:
     """Escreve cada rótulo ao lado do seu ponto, sem cobrir ponto nem rótulo.
 
@@ -430,6 +496,7 @@ def por_rotulos(
         corpos: tamanho da letra de cada rótulo.
         negrito: quais rótulos saem em negrito.
         tintas: cor de cada rótulo.
+        reservadas: caixas em pixels que nenhum rótulo cobre.
 
     Returns:
         Quais rótulos couberam.
@@ -437,7 +504,7 @@ def por_rotulos(
     escala = ax.figure.dpi / 72
     centros = [tuple(p) for p in ax.transData.transform(np.asarray(pontos))]
     ocupadas = [Caixa(x - r * escala, y - r * escala, x + r * escala, y + r * escala)
-                for (x, y), r in zip(centros, raios)]
+                for (x, y), r in zip(centros, raios)] + list(reservadas)
     area = Caixa(*ax.bbox.extents)
     para_os_dados = ax.transData.inverted().transform
     folga_do_texto = 1.2 * escala
@@ -463,11 +530,48 @@ def por_rotulos(
             (lugar.x0 + folga_do_texto / 2, lugar.y0 + folga_do_texto / 2)))
         if tem_linha(centros[i], lugar, folga):
             fim = para_os_dados(lugar.mais_perto_de(centros[i]))
-            inicio = para_os_dados(centros[i])
+            inicio = para_os_dados(_borda(centros[i], lugar, raios[i] * escala))
             ax.plot([inicio[0], fim[0]], [inicio[1], fim[1]], color=NEUTRO, lw=0.5,
                     zorder=1)
         ocupadas.append(lugar)
     return postos
+
+
+def _borda(
+    centro: tuple[float, float], lugar: Caixa, raio: float,
+) -> tuple[float, float]:
+    """Ponto da borda do marcador de onde sai a linha até o rótulo."""
+    x, y = lugar.mais_perto_de(centro)
+    dx, dy = x - centro[0], y - centro[1]
+    parte = min(raio / (math.hypot(dx, dy) or 1.0), 1.0)
+    return centro[0] + dx * parte, centro[1] + dy * parte
+
+
+def escrever_nas_pontas(
+    ax: Axes, x: float, pontas: Sequence[tuple[float, str, str]],
+) -> None:
+    """Escreve o nome de cada linha à direita da ponta, sem um cobrir o outro.
+
+    Os eixos já precisam estar com os limites finais e o arranjo parado.
+
+    Args:
+        ax: eixos do desenho.
+        x: posição da ponta das linhas.
+        pontas: altura da ponta, nome e cor de cada linha.
+    """
+    escala = ax.figure.dpi / 72
+    ordem = sorted(pontas, key=lambda ponta: ponta[0])
+    alturas = [ax.transData.transform((x, y))[1] / escala for y, _, _ in ordem]
+    postas: list[float] = []
+    for altura in alturas:
+        postas.append(max(altura, postas[-1] + ENTRE_PONTAS) if postas else altura)
+    # centra a pilha nas pontas, sem passar do alto do gráfico
+    sobra = max((sum(postas) - sum(alturas)) / max(len(postas), 1),
+                max(postas, default=0) - ax.bbox.y1 / escala + ENTRE_PONTAS / 2)
+    for altura, posta, (y, nome, tinta) in zip(alturas, postas, ordem):
+        ax.annotate(nome, (x, y), xytext=(6, posta - sobra - altura),
+                    textcoords="offset points", va="center", ha="left",
+                    color=tinta, annotation_clip=False)
 
 
 def parar_arranjo(fig: Figure) -> None:
@@ -519,18 +623,37 @@ def figura_de_rede(
         ax.axis("off")
         for (origem, destino, _), espessura in zip(ligacoes, larguras):
             _ligar(ax, lugar, raio_de, origem, destino, espessura, dirigida)
-        ax.scatter(pontos[:, 0], pontos[:, 1], s=(2 * raios) ** 2, 
+        ax.scatter(pontos[:, 0], pontos[:, 1], s=(2 * raios) ** 2,
                    c=[no.tinta for no in ordem], edgecolors="white",
                    linewidths=0.8, zorder=3)
         ax.margins(MARGEM_DA_REDE)
-        anotar(fig, nota)
+        rodape = anotar(fig, nota)
         parar_arranjo(fig)
+        pontas = [_caixa_da_ponta(ax, lugar[longe], lugar[perto], raio_de[perto])
+                  for (o, d, _), espessura in zip(ligacoes, larguras) if o != d
+                  for longe, perto in ((o, d), (d, o))
+                  if espessura >= LIGACAO_GROSSA or (dirigida and perto == d)]
         couberam = por_rotulos(
             ax, [no.nome for no in ordem], pontos, raios,
             _entre([no.peso for no in ordem], CORPOS_DO_NO),
-            negrito=[no.nome == destaque for no in ordem])
+            negrito=[no.nome == destaque for no in ordem], reservadas=pontas)
+        if rodape and not all(couberam):
+            sem_nome = NOTA_SEM_NOME.format(n=couberam.count(False))
+            rodape.set_text(f"{rodape.get_text()}\n{sem_nome}")
         salvar(fig, caminho)
     return [no.nome for no, coube in zip(ordem, couberam) if not coube]
+
+
+def _caixa_da_ponta(
+    ax: Axes, origem: np.ndarray, destino: np.ndarray, raio: float,
+) -> Caixa:
+    """Começo da ligação, em pixels, colado ao nó: o nome não pode cobrir."""
+    escala = ax.figure.dpi / 72
+    inicio, fim = ax.transData.transform([origem, destino])
+    distancia = float(np.hypot(*(fim - inicio))) or 1.0
+    centro = fim + (inicio - fim) / distancia * (raio + PONTA_DA_SETA / 2) * escala
+    lado = PONTA_DA_SETA / 2 * escala
+    return Caixa(centro[0] - lado, centro[1] - lado, centro[0] + lado, centro[1] + lado)
 
 
 def _ligar(
@@ -555,5 +678,5 @@ def _ligar(
         "", xy=lugar[destino], xytext=lugar[origem], zorder=1,
         arrowprops={"arrowstyle": "-|>", "color": NEUTRO, "lw": espessura,
                     "shrinkA": raios[origem] + 1, "shrinkB": raios[destino] + 1,
-                    "mutation_scale": 7 + espessura,
+                    "mutation_scale": PONTA_DA_SETA + espessura,
                     "connectionstyle": "arc3,rad=0.08"})
