@@ -1,4 +1,4 @@
-# Requisitos: RNF-02, RNF-06, RNF-08, RN-04
+# Requisitos: RF-05, RNF-02, RNF-06, RNF-08, RN-04
 """Testes da interpretação breve no relatório e no caderno, e do --nomes-classes."""
 
 from __future__ import annotations

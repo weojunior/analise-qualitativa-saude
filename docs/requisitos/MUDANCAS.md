@@ -2,6 +2,28 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.61, 2026-12-24
+Origem: interface local do AQS, correções do servidor e da página (B8-2), e testes que passam a citar os IDs.
+Criados: nenhum. Alterados: RF-01 (exemplo, estudos recentes e Ambiente), RF-02 (lista que não abre), RF-03 (cancelar devolve o resultado, tarefa de outra sessão e registro sem fala), RF-04 (nome das classes no relatório), RN-49 (listas da rodada congelada), RN-51 (análise não terminada e arquivo danificado). Substituídos: nenhum.
+Impacto: nenhum. A verificação de RF-01 a RF-04, RN-48 a RN-51 e RNF-09 passa de `manual` a `teste`. O duplo clique no `AQS.command` pelo Finder segue sem conferência.
+
+## v1.60, 2026-12-24
+Origem: interpretação breve dos resultados, etapa B8-4 do Bloco 8.
+Criados: RF-05 (interpretação breve), RN-52 (o que ela pode dizer). Alterados: RN-26 (`chd/divisoes.csv` e `chd/estabilidade_pares.csv`), RN-44 (interpretação no caderno). Substituídos: nenhum.
+Impacto: nenhum. As três tabelas novas (com a `extras/heatmap_forms_classes.csv`) saem do que a rodada já calculava, e nenhum arquivo que já existia muda de número.
+
+## v1.59, 2026-12-24
+Origem: identidade da etapa, B8-1f, revisão do Bloco 8.
+Criados: nenhum. Alterados: RNF-02 (impressão igual em outra pasta), RNF-06 (impressão da preparação no lugar da data, etapa e preparação interrompidas), RNF-08 (preparação interrompida, CHD ou LDA sem fim, `--by` e `--nomes-classes`), RN-05, RN-15 e RN-37 (corte de nome em 120 bytes), RN-09 (`--by` com variável que não existe), RN-27 (o corpus colorido para com a CHD de outra preparação), RN-30 (quebra de linha no `metadata.csv`), RN-41 (comparação dos embeddings com a CHD que não é atual). Substituídos: nenhum.
+Impacto:
+- Fluxos: preparar de novo sem mudar nada não obriga a refazer as análises. Mudar o texto obriga, mesmo quando as contagens ficam iguais.
+- Estados: a etapa e a preparação interrompidas passam a ser reconhecidas.
+- Telas: mensagens novas no console e na interface.
+- Dados: nenhum número muda. O valor de variável com quebra de linha ganha um espaço, e o arquivo de nome longo muda de nome.
+- Testes: `tests/test_identidade_da_etapa.py`, `tests/test_nome_de_arquivo.py`, `tests/test_run_prepare.py` e `tests/test_situacao_etapas.py`.
+- IA: nenhum.
+- Requisitos vizinhos: RN-10 fica como está. RN-47 (aviso de etapas de outra preparação) usa a mesma regra.
+
 ## v1.58, 2026-12-24
 Origem: interface local do AQS, etapa B8-2 do Bloco 8.
 Criados: RF-01 (abrir a interface), RF-02 (estudo, documentos, variáveis, listas e preparação), RF-03 (rodar, acompanhar e cancelar), RF-04 (testar classes, ler, buscar, comparar e relatar), RN-48 (pastas do estudo e da rodada), RN-49 (rodada congelada), RN-50 (rodada do terminal só para leitura), RN-51 (situação das análises), RNF-09 (escuta só em 127.0.0.1). Alterados: nenhum. Substituídos: nenhum.

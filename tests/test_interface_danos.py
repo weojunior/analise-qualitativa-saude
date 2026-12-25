@@ -1,3 +1,4 @@
+# Requisitos: RN-51
 """Testes com arquivo danificado: a rodada abre e diz qual é e o que refazer."""
 
 from __future__ import annotations

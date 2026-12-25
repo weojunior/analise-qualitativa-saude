@@ -1,3 +1,4 @@
+# Requisitos: RF-04, RF-05
 """Testes da leitura de resultados, tabelas, formas e comparação."""
 
 from __future__ import annotations
@@ -65,7 +66,7 @@ def rodada(estudo: Estudo) -> Rodada:
 
 
 def test_montar_chd_joins_everything_of_a_class(rodada: Rodada) -> None:
-    """A classe traz palavras, trecho com as variáveis e o nome dado."""
+    """RF-04 A classe traz palavras, trecho com as variáveis e o nome dado."""
     dar_nomes(rodada, {"1": {"nome": "Dor", "nota": "x"}})
     ficha = resultados.montar(rodada, "chd")
     um, dois = ficha["classes"]

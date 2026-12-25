@@ -1,3 +1,4 @@
+# Requisitos: RN-48, RN-49, RN-50, RF-04
 """Testes das rodadas: criar, achar, mudar, congelar e nomear classes."""
 
 from __future__ import annotations
@@ -96,7 +97,7 @@ def test_listar_finds_terminal_rounds_up_to_two_levels(estudo: Estudo) -> None:
 
 
 def test_terminal_round_is_read_only(estudo: Estudo) -> None:
-    """Rodada do terminal não aceita lista, nome nem opção."""
+    """RN-50 Rodada do terminal não aceita lista, nome nem opção."""
     gravar_preparo(estudo.pasta / "run_1", estudo.corpus)
     rodada = rodadas.obter(estudo, "ext:run_1")
     with pytest.raises(Conflito):
@@ -189,7 +190,7 @@ def test_listar_when_study_folder_vanished(estudo: Estudo) -> None:
 
 
 def test_round_with_analysis_is_frozen(estudo: Estudo) -> None:
-    """Depois da CHD, as listas não mudam. KWIC não congela."""
+    """RN-49 Depois da CHD, as listas não mudam. KWIC não congela."""
     rodada = rodadas.criar(estudo, "Um")
     gravar_preparo(rodada.saida, estudo.corpus)
     gravar(rodada.saida / "kwic" / "manifesto_kwic_dor_lemma.json", {"data": "x"})

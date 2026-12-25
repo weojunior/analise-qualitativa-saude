@@ -1,3 +1,4 @@
+# Requisitos: RF-03, RN-51
 """Testes do que se sabe de uma tarefa depois que a interface caiu."""
 
 from __future__ import annotations

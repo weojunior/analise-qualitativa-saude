@@ -1,3 +1,4 @@
+# Requisitos: RF-03
 """Testes da volta do resultado anterior quando a tarefa não termina."""
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ def _parar(executor: Executor, tarefa: dict[str, Any]) -> dict[str, Any]:
 def test_analysis_that_stops_gives_back_the_result(
     executor: Executor, estudo: Estudo, rodada: Rodada, classes: int, cancelada: bool,
 ) -> None:
-    """A CHD que falha ou é cancelada deixa a anterior igual, com as datas."""
+    """RF-03 A CHD que falha ou é cancelada deixa a anterior igual, com as datas."""
     _terminar(executor, executor.enfileirar(estudo, rodada, "chd", {"n_classes": 4}))
     _envelhecer(rodada.saida / "chd")
     antes = _fotografar(rodada.saida)

@@ -1,3 +1,4 @@
+# Requisitos: RF-05, RN-52
 """Testes da interpretação breve.
 
 Os números esperados saem de contas feitas à mão sobre as tabelas pequenas

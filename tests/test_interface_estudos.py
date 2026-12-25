@@ -1,3 +1,4 @@
+# Requisitos: RF-02, RN-48
 """Testes da abertura e da criação de estudos e da leitura do corpus."""
 
 from __future__ import annotations
@@ -114,7 +115,7 @@ def test_git_check_follows_symlink(tmp_path: Path) -> None:
 
 
 def test_exemplo_is_the_only_study_allowed_in_repository(tmp_path: Path) -> None:
-    """O exemplo abre dentro do clone, e a pasta ao lado dele não."""
+    """RN-48 O exemplo abre dentro do clone, e a pasta ao lado dele não."""
     # Arrange
     (tmp_path / ".git").mkdir()
     exemplo = tmp_path / "output" / "exemplo_interface"
@@ -177,7 +178,7 @@ def test_descrever_corpus_lists_documents_and_problems(estudo: estudos.Estudo) -
 
 
 def test_gravar_metadata_is_read_back_by_the_pipeline(estudo: estudos.Estudo) -> None:
-    """A tabela gravada é a que o pipeline lê, e a versão antiga fica guardada."""
+    """RF-02 A tabela gravada é a que o pipeline lê, e a versão antiga fica guardada."""
     # Arrange
     destino = estudo.corpus / "metadata.csv"
     destino.write_text("file;tema\na.txt;antigo\n", encoding="utf-8")

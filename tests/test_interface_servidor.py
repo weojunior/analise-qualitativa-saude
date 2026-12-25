@@ -1,3 +1,4 @@
+# Requisitos: RF-01, RNF-09, RN-50
 """Testes do servidor: sessão, origem, rotas, arquivos e entrada do programa."""
 
 from __future__ import annotations
@@ -116,7 +117,7 @@ def _achar_lista(estudo: dict[str, Any]) -> Path:
 
 
 def test_token_works_once(servidor: Servidor) -> None:
-    """O bilhete da URL vale uma vez, e o cookie sai protegido."""
+    """RNF-09 O bilhete da URL vale uma vez, e o cookie sai protegido."""
     novo = Cliente(servidor)
     caminho = "/" + servidor.criar_url().split("/")[-1]
     _, cabecalhos, _ = novo.pedir("GET", caminho)
@@ -210,7 +211,7 @@ def test_method_not_accepted(cliente: Cliente, metodo: str) -> None:
 
 
 def test_listens_only_on_this_computer(servidor: Servidor) -> None:
-    """O endereço é o local."""
+    """RNF-09 O endereço é o local."""
     assert servidor.server_address[0] == "127.0.0.1"
 
 
@@ -611,7 +612,7 @@ def test_leftover_pid_is_erased_with_the_lock(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("sinal", [signal.SIGINT, signal.SIGHUP])
 def test_run_interface_opens_once_and_stops(tmp_path: Path, sinal: int) -> None:
-    """Mostra só a URL e o aviso, e encerra limpo."""
+    """RF-01 Mostra só a URL e o aviso, e encerra limpo."""
     programa = _abrir_programa(tmp_path / "c.json")
     try:
         assert programa.stdout is not None

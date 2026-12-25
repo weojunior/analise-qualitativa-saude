@@ -50,6 +50,7 @@ package "labiialex_pipeline/ (Python 3.12, P-01)" {
   [variaveis.py\nRN-05, RN-13\nUCE sem valor] as variaveis
   [situacao_etapas.py\nRNF-06, RN-51\netapa da preparação atual] as situacao
   [relato_importacao.py\nRN-47] as relato
+  [interpretacao/\nRF-05, RN-52\nfrases por regras, sem IA] as interp
   [similitude.py\nRN-06, RN-07, RN-19, RNF-01] as simil
   [similitude_indices.py\nRN-18] as indices
   [similitude_palavra.py\nRN-20] as palavra
@@ -109,6 +110,10 @@ interface --> prep
 interface ..> outras : uma análise por vez
 interface --> situacao
 relatorio ..> situacao
+interp ..> saidas : lê os CSV e JSON
+interp --> relatorio
+interface --> interp
+caderno --> interp
 expl --> situacao
 prep --> relato
 corpus --> prep
