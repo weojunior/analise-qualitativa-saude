@@ -28,6 +28,8 @@ ORIGEM_PADRAO = "padrão"
 #: Pastas de programas que o Terminal conhece e o Finder não.
 PASTAS_DE_PROGRAMAS = ("/usr/local/bin", "/opt/homebrew/bin")
 LINGUA_PADRAO = "pt_BR.UTF-8"
+#: O ambiente dos embeddings não tem o matplotlib e desenha com este Python.
+VARIAVEL_DO_PYTHON = "LABIIALEX_PYTHON"
 VARIAVEIS_DE_LINGUA = ("LC_ALL", "LC_CTYPE", "LANG")
 
 PASTAS_DA_BUSCA = ("Documents", "Downloads")
@@ -66,7 +68,7 @@ class Ambiente:
             As variáveis do processo, com as pastas configuradas.
         """
         variaveis = {**os.environ, **self.listar_trocadas(),
-                     "PYTHONUNBUFFERED": "1"}
+                     "PYTHONUNBUFFERED": "1", VARIAVEL_DO_PYTHON: sys.executable}
         pastas = variaveis.get("PATH", os.defpath).split(os.pathsep)
         pastas += [p for p in PASTAS_DE_PROGRAMAS if p not in pastas]
         variaveis["PATH"] = os.pathsep.join(pastas)
