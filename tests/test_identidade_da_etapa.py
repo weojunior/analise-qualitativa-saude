@@ -293,8 +293,59 @@ def test_afc_stops_when_a_word_changed_without_changing_the_counts(
     assert _situacao(pasta, "chd") == DESATUALIZADA
 
 
+@pytest.mark.parametrize("subcomando", [
+    "heatmap", "corpus_colorido", "resumo", "keyness", "nuvem_classes"])
+def test_extras_that_reads_the_classes_stops_when_only_the_text_changed(
+    pasta: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], subcomando: str,
+) -> None:
+    """RN-27 O corpus colorido pintava o texto novo com as classes antigas."""
+    # Arrange
+    _trocar_texto(monkeypatch, pasta, tmp_path)
+    capsys.readouterr()
+
+    # Act
+    codigo = _rodar(pasta, monkeypatch, "extras", SUBCOMANDOS[subcomando][0])
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert codigo == 2
+    assert erro.startswith("ERRO: ") and "run_chd.py" in erro
+    assert not (pasta / "extras").exists()
+
+
+@pytest.mark.parametrize("caso", ["texto trocado", "CHD interrompida"])
+def test_embeddings_leave_out_the_comparison_with_a_stale_chd(
+    pasta: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], caso: str,
+) -> None:
+    """RN-41 O resto da análise segue, com aviso no console e no manifesto."""
+    # Arrange
+    if caso == "texto trocado":
+        _trocar_texto(monkeypatch, pasta, tmp_path)
+    else:
+        _interromper(pasta, monkeypatch, "chd", CASOS["chd"].certo)
+    capsys.readouterr()
+
+    # Act
+    codigo = _rodar(pasta, monkeypatch, "embeddings", "--k 2")
+
+    # Assert
+    dados = json.loads((pasta / "embeddings" / "topicos_embeddings.json").read_text(
+        encoding="utf-8"))
+    registrado = json.loads((
+        pasta / "embeddings" / "manifesto_embeddings.json").read_text(encoding="utf-8"))
+    (aviso,) = [a for a in registrado["avisos"] if "comparados com a CHD" in a]
+    assert codigo == 0
+    assert dados["rand_ajustado_chd"] is None and dados["n_uce_comparadas_chd"] == 0
+    assert "run_chd.py" in aviso
+    assert f">>> AVISO: {aviso}" in capsys.readouterr().out
+    assert _situacao(pasta, "embeddings") == ATUAL
+
+
 @pytest.mark.parametrize(("etapa", "opcoes", "script"), [
     ("chd", "--what heatmap", "run_chd.py"),
+    ("chd", "--what corpus_colorido", "run_chd.py"),
     ("lda", "--what mapa_topicos", "run_lda.py"),
 ])
 def test_step_that_reads_an_interrupted_result_stops(

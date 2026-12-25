@@ -6,7 +6,7 @@ Uso:
         [--threads 1] [--sem-vetores]
 
 Lê ``uce_texts.csv`` e ``dtm.csv`` da preparação (e ``chd/chd_classes.csv``,
-quando existe), codifica cada UCE com o modelo local
+quando existe e é da preparação atual), codifica cada UCE com o modelo local
 ``paraphrase-multilingual-MiniLM-L12-v2`` (baixado antes pelo
 ``baixar_modelo_embeddings.py``; sem rede aqui), agrupa os vetores em K tópicos
 pelo k-means e tira os termos de cada tópico pelo qui-quadrado sobre a matriz.
@@ -82,8 +82,14 @@ from labiialex_pipeline.errors import (  # noqa: E402
     PipelineError,
 )
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
-from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
+from labiialex_pipeline.saida_etapa import abrir_etapa, avisar  # noqa: E402
 from labiialex_pipeline.rotulos import rotular_classes  # noqa: E402
+from labiialex_pipeline.situacao_etapas import (  # noqa: E402
+    FORA_DO_RELATORIO,
+    descrever,
+    procurar,
+    situar_etapas,
+)
 
 #: Nome da etapa no manifesto e pasta das saídas.
 ETAPA = "embeddings"
@@ -131,6 +137,8 @@ AVISO_VETORES = (
     "compartilhe, e apague a pasta da rodada ao terminar; use --sem-vetores "
     "para não gravá-lo."
 )
+#: Aviso da comparação que fica de fora, com a frase de ``descrever``.
+AVISO_SEM_A_CHD = "os tópicos não foram comparados com a CHD: {motivo}"
 
 
 def main() -> int:
@@ -151,22 +159,23 @@ def main() -> int:
                         help="não grava vetores.npy nem vetores_ids.csv")
     args = parser.parse_args()
 
+    avisos: list[str] = []
     try:
-        codigo = _executar(args)
+        codigo = _executar(args, avisos)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             ETAPA, args, Path(args.prepared), le_dicionario=False,
-            pacotes_extras=DISTRIBUICOES_DO_MODELO,
+            pacotes_extras=DISTRIBUICOES_DO_MODELO, avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace, avisos: list[str]) -> int:
     """Confere as entradas, codifica, agrupa e grava as saídas.
 
     Tudo o que pode parar a etapa é conferido antes de criar a pasta
@@ -175,6 +184,7 @@ def _executar(args: argparse.Namespace) -> int:
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
+        avisos: recebe os avisos da etapa, para o manifesto.
 
     Returns:
         0. O manifesto é gravado pelo ``main``.
@@ -188,7 +198,7 @@ def _executar(args: argparse.Namespace) -> int:
     ids, textos, sem_texto = separar_textos(_ler_textos(prepared / ARQUIVO_DOS_TEXTOS))
     conferir_k(args.k, len(ids))
     matriz, formas, ids_da_matriz = _ler_matriz(prepared / ARQUIVO_DA_MATRIZ)
-    classes = _ler_classes_da_chd(prepared / ARQUIVO_DA_CHD)
+    classes = _classes_da_chd_atual(prepared, avisos)
     out_dir = prepared / PASTA_DA_SAIDA
     _conferir_saidas(out_dir)
     pasta_modelo = (Path(args.modelo).expanduser() if args.modelo
@@ -302,6 +312,31 @@ def _ler_matriz(caminho: Path) -> tuple[np.ndarray, list[str], list[str]]:
             "número de colunas diferente do cabeçalho") from erro
     ids = [unicodedata.normalize(FORMA_NORMAL, linha[0]) for linha in linhas[1:]]
     return matriz, formas, ids
+
+
+def _classes_da_chd_atual(prepared: Path, avisos: list[str]) -> dict[str, int] | None:
+    """Lê as classes da CHD, ou avisa quando ela não é da preparação atual.
+
+    A conferência é a dos manifestos, sem a das tabelas, porque o ambiente desta
+    etapa não tem o pandas.
+
+    Args:
+        prepared: pasta preparada.
+        avisos: recebe o aviso da comparação que fica de fora.
+
+    Returns:
+        O resultado de ``_ler_classes_da_chd``, ou None quando a CHD é de outra
+        preparação ou não chegou ao fim.
+
+    Raises:
+        EmbeddingError: ver ``_ler_classes_da_chd``.
+    """
+    caminho = prepared / ARQUIVO_DA_CHD
+    chd = procurar(situar_etapas(prepared), "chd")
+    if caminho.is_file() and chd is not None and chd.situacao in FORA_DO_RELATORIO:
+        avisar(avisos, AVISO_SEM_A_CHD.format(motivo=descrever(chd)))
+        return None
+    return _ler_classes_da_chd(caminho)
 
 
 def _ler_classes_da_chd(caminho: Path) -> dict[str, int] | None:

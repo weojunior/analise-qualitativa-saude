@@ -690,43 +690,9 @@ def _ler_tabela(
         return list(leitor)
 
 
-def _conferir_chd_contra_meta(
-    chd: list[dict[str, str]], meta: list[dict[str, str]],
-) -> list[str]:
-    """Avisa quando o ``chd_classes.csv`` parece de outra preparação.
-
-    Conta as UCEs do ``chd_classes.csv`` ausentes do ``uce_meta.csv`` e as
-    UCEs presentes nos dois com ``n_tokens`` diferente (só quando as duas
-    tabelas têm a coluna). A saída não muda.
-
-    Args:
-        chd: linhas do ``chd/chd_classes.csv``.
-        meta: linhas do ``uce_meta.csv``.
-
-    Returns:
-        Os avisos, sem o marcador ``>>>``, só com números.
-    """
-    tokens_meta = {linha["uce_id"]: linha.get("n_tokens") for linha in meta}
-    fora = sum(linha["uce_id"] not in tokens_meta for linha in chd)
-    diferentes = sum(
-        linha["uce_id"] in tokens_meta
-        and None not in (linha.get("n_tokens"), tokens_meta[linha["uce_id"]])
-        and linha["n_tokens"] != tokens_meta[linha["uce_id"]]
-        for linha in chd)
-    avisos = []
-    if fora:
-        avisos.append("UCEs do chd/chd_classes.csv fora do uce_meta.csv: "
-                      f"{fora}. A CHD pode ser de outra preparação.")
-    if diferentes:
-        avisos.append("UCEs com n_tokens diferente entre o chd/chd_classes.csv "
-                      f"e o uce_meta.csv: {diferentes}. A CHD pode ser de outra "
-                      "preparação.")
-    return avisos
-
-
 def ler_corpus_colorido(
     prepared: Path,
-) -> tuple[list[UceDoCorpus], dict[str, int], dict[int, str] | None, list[str]]:
+) -> tuple[list[UceDoCorpus], dict[str, int], dict[int, str] | None]:
     """Lê da pasta preparada o que o corpus colorido usa, sem reler o corpus.
 
     Args:
@@ -734,12 +700,12 @@ def ler_corpus_colorido(
 
     Returns:
         As UCEs na ordem do ``uce_meta.csv``, a classe de cada UCE do
-        ``chd/chd_classes.csv``, o rótulo de cada classe do
-        ``chd/rotulos_classes.csv`` (None quando esse arquivo não existe) e os
-        avisos de ``_conferir_chd_contra_meta``.
+        ``chd/chd_classes.csv`` e o rótulo de cada classe do
+        ``chd/rotulos_classes.csv`` (None quando esse arquivo não existe).
 
     Raises:
         ChdError: sem o ``chd/chd_classes.csv``.
+        PastaPreparadaError: a CHD é de outra preparação.
         CorpusImportError: sem o ``uce_meta.csv`` ou o ``uce_texts.csv``,
             com UCE do ``uce_meta.csv`` sem texto ou com coluna faltando.
     """
@@ -751,8 +717,9 @@ def ler_corpus_colorido(
         if not (prepared / nome).is_file():
             raise CorpusImportError(
                 f"o corpus colorido requer a preparação: falta {prepared / nome}")
-    linhas_chd = _ler_tabela(chd, ("uce_id", COLUNA_DA_CLASSE))
-    classes = {linha["uce_id"]: int(linha[COLUNA_DA_CLASSE]) for linha in linhas_chd}
+    exigir_chd_atual(prepared)
+    classes = {linha["uce_id"]: int(linha[COLUNA_DA_CLASSE])
+               for linha in _ler_tabela(chd, ("uce_id", COLUNA_DA_CLASSE))}
     textos = {linha["uce_id"]: linha["texto"]
               for linha in _ler_tabela(prepared / "uce_texts.csv",
                                        ("uce_id", "texto"))}
@@ -775,7 +742,7 @@ def ler_corpus_colorido(
     if caminho_rotulos.is_file():
         rotulos = {int(linha["classe"]): linha["rotulo"]
                    for linha in _ler_tabela(caminho_rotulos, ("classe", "rotulo"))}
-    return uces, classes, rotulos, _conferir_chd_contra_meta(linhas_chd, meta)
+    return uces, classes, rotulos
 
 
 def do_corpus_colorido(prepared: Path, out_dir: Path) -> None:
@@ -790,9 +757,10 @@ def do_corpus_colorido(prepared: Path, out_dir: Path) -> None:
 
     Raises:
         ChdError: sem o ``chd/chd_classes.csv``.
+        PastaPreparadaError: a CHD é de outra preparação.
         CorpusImportError: preparação incompleta.
     """
-    uces, classes, rotulos, avisos = ler_corpus_colorido(prepared)
+    uces, classes, rotulos = ler_corpus_colorido(prepared)
     abrir_pasta(out_dir, "extras", "corpus_colorido")
     caminho = out_dir / ARQUIVO_DO_CORPUS_COLORIDO
     caminho.write_text(
@@ -804,8 +772,6 @@ def do_corpus_colorido(prepared: Path, out_dir: Path) -> None:
     por_classe = [f"{corpus_colorido.selo(c)}: {contagem.get(c, 0)}" for c in selos]
     print(f"Corpus colorido por classe -> {caminho}")
     print(f"  {len(uces)} UCEs ({'; '.join(por_classe)})")
-    for aviso in avisos:
-        print(f">>> AVISO: {aviso}")
     if rotulos is None:
         print(">>> AVISO: sem chd/rotulos_classes.csv; a legenda segue sem "
               "rótulo sugerido.")
