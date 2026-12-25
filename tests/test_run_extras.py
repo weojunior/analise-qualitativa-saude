@@ -447,6 +447,28 @@ def test_mapa_tematico_without_separation_has_no_quadrant(
     assert not any(nome in textos for nome, *_ in run_extras.CANTOS_DO_TEMATICO)
 
 
+def test_mapa_tematico_keeps_the_label_off_the_circle(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-36 Tirar marcas do eixo não anda com o círculo para cima do nome."""
+    # Act: medidas de um caso em que as marcas de fora esticavam o eixo
+    run_extras._desenhar_mapa_tematico(
+        _mapa_tematico((167, 259), (90.5, 295), (76, 287.7)), tmp_path / "m.png")
+
+    # Assert
+    ax = figures[0].axes[0]
+    figures[0].canvas.draw()
+    circulos = ax.collections[0]
+    centros = ax.transData.transform(circulos.get_offsets())
+    raios = np.sqrt(circulos.get_sizes()) / 2 * figures[0].dpi / 72
+    nomes = [t for t in ax.texts if t.get_text()[0].isdigit()]
+    for nome in nomes:
+        caixa = nome.get_window_extent()
+        for (x, y), raio in zip(centros, raios):
+            perto = (np.clip(x, caixa.x0, caixa.x1), np.clip(y, caixa.y0, caixa.y1))
+            assert np.hypot(perto[0] - x, perto[1] - y) >= raio
+
+
 def test_mapa_tematico_names_the_themes_on_the_median(
     tmp_path: Path, figures: list[Figure],
 ) -> None:

@@ -2553,8 +2553,11 @@ def _desenhar_mapa_tematico(
             fig, ax, pontos, [c.n_formas for c in comunidades], rotulos,
             [str(c.numero) for c in comunidades], nota, medianas, cantos)
         # a margem dos círculos passa do zero, e as duas medidas, não
-        for eixo, (_, fim) in ((ax.xaxis, ax.get_xlim()), (ax.yaxis, ax.get_ylim())):
-            eixo.set_ticks([v for v in eixo.get_majorticklocs() if 0 <= v <= fim])
+        for eixo, (inicio, fim) in (
+                (ax.xaxis, ax.get_xlim()), (ax.yaxis, ax.get_ylim())):
+            # marca fora dos limites esticaria o eixo depois dos rótulos postos
+            eixo.set_ticks([v for v in eixo.get_majorticklocs()
+                            if max(0, inicio) <= v <= fim])
         figuras.salvar(fig, caminho)
 
 
