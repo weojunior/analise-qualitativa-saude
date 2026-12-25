@@ -1,4 +1,4 @@
-# Requisitos: RF-07, RN-20, RN-27
+# Requisitos: RF-06, RF-07, RN-53
 """A escolha de cores nas figuras: regras de contorno, tinta e processo novo."""
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ def test_a_figura_sai_na_cor_escolhida(tmp_path: Path) -> None:
 
 
 def test_arquivo_invalido_desenha_igual_ao_original(tmp_path: Path) -> None:
-    """RF-07 RN-27 Escolha inválida avisa e a figura sai igual, byte a byte."""
+    """RF-07 RF-06 Escolha inválida avisa e a figura sai igual, byte a byte."""
     ruim = tmp_path / "cores.json"
     ruim.write_text('{"classes": ["red"]}', encoding="utf-8")
     assert ">>> AVISO" not in _desenhar(tmp_path / "a.png", None)
@@ -110,7 +110,7 @@ def test_letra_clara_da_nuvem_ganha_contorno_e_fica_na_cor() -> None:
 
 
 def test_nuvem_nas_cores_originais_nao_muda() -> None:
-    """RF-07 RN-27 Sem cor clara, a imagem é a do ``wordcloud``."""
+    """RF-07 RN-53 Sem cor clara, a imagem é a do ``wordcloud``."""
     pytest.importorskip("wordcloud")
     nuvem = run_extras._montar_nuvem(
         {"fome": 3.0, "casa": 2.0, "sal": 1.0},

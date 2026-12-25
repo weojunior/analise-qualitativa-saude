@@ -1,4 +1,4 @@
-# Requisitos: RF-07, RN-20, RN-27
+# Requisitos: RF-06, RF-07, RNF-06
 """Testes da escolha de cores das figuras (``labiialex_pipeline/cores.py``)."""
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ def test_conferir_recusa_outro_formato(dados: object) -> None:
 
 
 def test_sem_a_variavel_valem_as_originais(capsys: pytest.CaptureFixture) -> None:
-    """RN-27 Quem não escolhe tem as figuras de sempre, sem aviso."""
+    """RF-06 Quem não escolhe tem as figuras de sempre, sem aviso."""
     assert cores.escolha() == cores.ORIGINAL
     assert capsys.readouterr().out == ""
 
@@ -113,7 +113,7 @@ def test_arquivo_fora_do_utf8_avisa(
 def test_o_manifesto_so_registra_cor_trocada(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """RN-20 A paleta entra no manifesto de quem desenha, e só se não é a original."""
+    """RNF-06 A paleta entra no manifesto de quem desenha, e só se não é a original."""
     monkeypatch.setenv(cores.ENV, str(_gravar(tmp_path, _dados(acima="#7b1e3a"))))
     assert cores.para_o_manifesto() == {}, "a etapa que não desenha não lê a cor"
     cores.escolha()
@@ -149,7 +149,7 @@ def test_intensidade_vai_do_claro_ao_escuro() -> None:
 
 
 def test_intensidade_original_e_a_de_sempre() -> None:
-    """RN-27 A cor original usa as cinco paradas de antes, sem nova conta."""
+    """RF-06 A cor original usa as cinco paradas de antes, sem nova conta."""
     assert cores.fazer_intensidade(cores.ORIGINAL.principal) == (
         "#f4f8fc", "#bcd6ef", "#6ea8dc", "#2a78c8", "#123f73")
 

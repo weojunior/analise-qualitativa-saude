@@ -1,4 +1,4 @@
-# Requisitos: RF-07, RN-20, RNF-09
+# Requisitos: RF-07, RNF-09
 """Testes da escolha de cores na interface: rotas, gravação e tarefas."""
 
 from __future__ import annotations
