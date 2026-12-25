@@ -504,6 +504,8 @@ def montar(
         por_figura.update(
             (caminho, tuple(_arrumar(t) for t in textos[:MAX_FRASES_DA_FIGURA]))
             for caminho, textos in achadas.items() if textos)
+    if not bloco and not any(por_figura.values()):
+        return Interpretacao()  # cautela sem leitura não avisa de nada
     return Interpretacao(
         frases=tuple(bloco[:MAX_FRASES]),
         cautela=" ".join(cuidado[:MAX_CAUTELAS]) or None, figuras=por_figura)

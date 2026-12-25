@@ -33,6 +33,12 @@ PASTA_DO_PACOTE = RAIZ / "labiialex_pipeline" / "interpretacao"
 #: Regras 1, 2 e 5 do texto.
 PROIBIDAS = ("comprova", "demonstra", "revela", "evidencia", "significativ")
 SEM_VALOR = re.compile(r"\b(nan|None|null|inf)\b")
+FORA_DA_FALA = (
+    'A conta pula palavras como "e" e "de" e usa a forma de dicionário, então a '
+    "sequência pode não estar assim na fala.")
+PODE_TER_NOME = (
+    "A lista pode trazer nome de pessoa que escapou da anonimização, então confira "
+    "antes de publicar.")
 MAX_PALAVRAS_DA_FRASE = 32
 
 #: Análise do catálogo -> etapa e variante com que a interpretação é pedida.
@@ -161,6 +167,10 @@ def rodada(tmp_path: Path) -> Path:
         "exame;médico;7.0;+;9;2", "fé;pai;-3.0;-;1;5"))
     _gravar(p, "afc_spec/specificities_turno.csv",
             "form;part;score;sign;observed;expected\n")
+
+    _gravar(p, "uce_texts.csv", _linhas(
+        "uce_id;texto", "a;fome sal dor. Prato frio.", "b;fome sal prato frio",
+        "c;fome sal prato frio dor"))
 
     # Ligadas: fome, prato, sal, dor e febre. Grupos: 3 e 2 palavras.
     _gravar(p, "simi/simi_comparison.json", {
@@ -821,17 +831,21 @@ def test_ngramas(rodada: Path) -> None:
         'A sequência mais repetida é "fome noite", com 6 vezes, seguida de "prato '
         'frio" e "sal grosso".',
         "Das 4 sequências da lista, 3 aparecem 3 vezes ou mais.")
-    assert lida.cautela is None
+    assert lida.cautela == FORA_DA_FALA
 
 
 def test_ngramas_de_contagem_baixa_tem_cautela(rodada: Path) -> None:
     _gravar(rodada, "extras/trigramas.csv", _linhas(
         "ngrama;frequencia", "a b c;2", "d e f;2", "g h i;1"))
     lida = interpretar(rodada, "extras", "ngrams_n3")
-    assert lida.frases == (
-        'As sequências mais repetidas, empatadas, são "a b c" e "d e f", com 2 vezes '
-        "cada uma.", "Nenhuma sequência aparece 3 vezes ou mais.")
-    assert lida.cautela == "Contagem tão baixa não sustenta interpretação."
+    # sequência rara pode ser nome de pessoa, e não é citada
+    assert lida.frases == ("Nenhuma sequência aparece 3 vezes ou mais.",)
+    assert lida.cautela == (
+        f"Contagem tão baixa não sustenta interpretação. {FORA_DA_FALA}")
+    _gravar(rodada, "extras/trigramas.csv", _linhas(
+        "ngrama;frequencia", "a b c;4", "d e f;2"))
+    assert interpretar(rodada, "extras", "ngrams_n3").frases[0] == (
+        'A sequência mais repetida é "a b c", com 4 vezes.')
 
 
 def test_ngramas_de_quatro_palavras_nao_sao_citados(rodada: Path) -> None:
@@ -841,16 +855,42 @@ def test_ngramas_de_quatro_palavras_nao_sao_citados(rodada: Path) -> None:
         "A sequência mais repetida aparece 5 vezes.")
 
 
-def test_yake_poe_a_menor_pontuacao_primeiro(rodada: Path) -> None:
+def test_yake_so_cita_o_que_aparece_tres_vezes_na_fala(rodada: Path) -> None:
+    # "fome" 4 vezes, com maiúscula. "sal" 3, sem contar "salada". "prato frio" 2.
+    _gravar(rodada, "uce_texts.csv", _linhas(
+        "uce_id;texto", "a;Fome, fome e sal. Prato frio.", "b;fome sal salada fome",
+        "c;o sal no prato frio"))
+    lida = interpretar(rodada, "extras", "yake_n3")
+    assert lida.frases == (
+        "Entre as que aparecem 3 vezes ou mais, as mais bem colocadas pelo YAKE são "
+        '"fome" e "sal".',)
+    assert lida.cautela == PODE_TER_NOME
+    _gravar(rodada, "uce_texts.csv", _linhas("uce_id;texto", "a;fome"))
     assert interpretar(rodada, "extras", "yake_n3").frases == (
-        'As expressões mais bem colocadas pelo YAKE são "fome", "prato frio" e "sal".',)
+        "Nenhuma expressão da lista aparece 3 vezes ou mais.",)
 
 
 def test_expressoes_candidatas(rodada: Path) -> None:
     assert interpretar(rodada, "extras", "expressoes_candidatas").frases == (
         'A candidata mais frequente é "prato frio", com 6 vezes em 5 trechos.',
-        'A de palavras mais presas uma à outra é "sonda nasal" (PMI 8,3). Se for um '
-        "termo só no seu estudo, ponha na lista de expressões e prepare de novo.")
+        'Entre as de duas palavras, a mais presa é "sonda nasal" (PMI 8,3), com 4 '
+        "vezes. Se for um termo só no seu estudo, ponha na lista de expressões e "
+        "prepare de novo.")
+
+
+def test_expressoes_nao_comparam_o_pmi_de_duas_com_o_de_tres(rodada: Path) -> None:
+    # o PMI de três é maior por construção, e a de 2 vezes não é citada
+    _gravar(rodada, "extras/expressoes_candidatas.csv", _linhas(
+        "expressao;n;frequencia;n_uce;pmi;g2", "prato frio;2;6;5;2.0;9",
+        "sonda nasal velha;3;5;4;11.6;7", "maria silva;2;2;2;9.1;7"))
+    lida = interpretar(rodada, "extras", "expressoes_candidatas")
+    assert lida.frases[1].startswith(
+        'Entre as de duas palavras, a mais presa é "prato frio" (PMI 2), com 6 vezes.')
+    assert lida.cautela == PODE_TER_NOME
+    _gravar(rodada, "extras/expressoes_candidatas.csv", _linhas(
+        "expressao;n;frequencia;n_uce;pmi;g2", "maria silva;2;2;2;9.1;7"))
+    assert interpretar(rodada, "extras", "expressoes_candidatas").frases == (
+        "Nenhuma candidata aparece 3 vezes ou mais.",)
 
 
 def test_arvore_le_o_csv_e_so_o_primeiro_ramo(rodada: Path) -> None:
@@ -863,7 +903,8 @@ def test_arvore_le_o_txt_quando_so_ele_existe(rodada: Path) -> None:
     _gravar(rodada, "extras/wordtree_dor_right.txt", _linhas(
         "[dor] (9)", "  forte (4)", "    demais (8)", "  leve (4)", "  sempre (1)"))
     assert interpretar(rodada, "extras", "wordtree_dor_right").frases == (
-        'Depois de "dor" vêm mais, empatadas, "forte" e "leve" (4 vezes cada uma).',)
+        'Depois de "dor" vêm mais, empatadas, "forte" e "leve" (4 das 9 vezes '
+        "cada uma).",)
     _gravar(rodada, "extras/wordtree_dor_left.txt", _linhas(
         "[dor] (2)", "  muita (1)", "  pouca (1)"))
     assert interpretar(rodada, "extras", "wordtree_dor_left").frases == (
@@ -874,7 +915,16 @@ def test_associacoes_dos_dois_sinais(rodada: Path) -> None:
     assert interpretar(rodada, "extras", "associacoes_fome").frases == (
         'As palavras mais associadas a "fome" são "prato" e "sal".',
         '"prato" está em 9 dos 24 trechos com "fome".',
-        'Aparecem menos do que o esperado nos trechos com "fome": "febre" e "dor".')
+        # "dor" tem p de 0,05
+        'Entre as que menos aparecem com "fome" está "febre".')
+
+
+def test_associacoes_abaixo_do_corte_nao_sao_citadas(rodada: Path) -> None:
+    _gravar(rodada, "extras/associacoes_fome.csv", _linhas(
+        "foco;colocado;g2;sinal;conjunto;n_foco;n_colocado;n_uce;esperado;p_valor",
+        "fome;prato;0.02;+;9;24;10;40;6;0.88"))
+    assert interpretar(rodada, "extras", "associacoes_fome").frases == (
+        'Nenhuma palavra acompanha "fome" acima do corte de 0,01.',)
 
 
 def test_rede_de_sequencias(rodada: Path) -> None:
@@ -883,6 +933,16 @@ def test_rede_de_sequencias(rodada: Path) -> None:
                            "6 vezes.",)
     assert lida.figuras["extras/ngram_net_n2_frequencia.png"] == (
         'A palavra que entra em mais sequências da rede é "fome", com 2.',)
+    assert lida.cautela == FORA_DA_FALA
+
+
+def test_rede_pelo_pmi_nao_cita_a_sequencia_rara(rodada: Path) -> None:
+    _gravar(rodada, "extras/ngram_net_n2_pmi.csv", _linhas(
+        "ngrama;frequencia;indice;valor", "maria silva;2;pmi;9.0",
+        "fome noite;6;pmi;4.0"))
+    assert interpretar(rodada, "extras", "ngram_net_n2_pmi").frases == (
+        "Entre as que aparecem 3 vezes ou mais, a sequência mais forte pelo PMI é "
+        '"fome noite", com 6 vezes.',)
 
 
 def test_rede_de_sequencias_sem_palavra_central(rodada: Path) -> None:
@@ -924,8 +984,8 @@ def test_keyness_de_classe(rodada: Path) -> None:
 
 def test_keyness_de_grupo_nao_tem_a_cautela_da_classe(rodada: Path) -> None:
     _gravar(rodada, "extras/keyness_papel_mae.csv", _linhas(
-        "forma;estatistica;por_milhao_alvo;por_milhao_referencia;lado",
-        "fome;9.0;4500.0;0.0;alvo"))
+        "forma;estatistica;p_valor;por_milhao_alvo;por_milhao_referencia;lado",
+        "fome;9.0;0.0027;4500.0;0.0;alvo", "sal;3.5;0.061;900.0;0.0;alvo"))
     _gravar(rodada, "extras/manifesto_extras_keyness_papel_mae.json",
             {"parametros": {"variavel": "papel", "valor": "mae"}})
     lida = interpretar(rodada, "extras", "keyness_papel_mae")
@@ -934,6 +994,21 @@ def test_keyness_de_grupo_nao_tem_a_cautela_da_classe(rodada: Path) -> None:
         'A cada mil palavras analisadas, "fome" aparece 4,5 vezes no grupo e nenhuma '
         "no resto.")
     assert lida.cautela is None
+
+
+def test_keyness_sem_palavra_acima_do_corte(rodada: Path) -> None:
+    _gravar(rodada, "extras/keyness_idade_15.csv", _linhas(
+        "forma;estatistica;p_valor;por_milhao_alvo;por_milhao_referencia;lado",
+        "dieta;3.5;0.061;9.0;0.0;alvo", "peso;3.5;0.061;9.0;0.0;alvo"))
+    _gravar(rodada, "extras/manifesto_extras_keyness_idade_15.json",
+            {"parametros": {"variavel": "idade", "valor": "15"}})
+    _gravar(rodada, "uce_meta.csv", _linhas(
+        "uce_id;uci_id;idade", "a;d1;15", "b;d1;15", "c;d2;11", "d;d3;11"))
+    lida = interpretar(rodada, "extras", "keyness_idade_15")
+    assert lida.frases == (
+        "Nenhuma palavra do grupo de idade 15 passa do corte de 0,01.",)
+    assert lida.cautela == (
+        "O grupo de idade 15 tem 1 documento só: o resultado é dele, e não do grupo.")
 
 
 # o que sai das classes ----------------------------------------------------------------
