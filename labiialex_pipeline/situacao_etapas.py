@@ -345,7 +345,7 @@ def e_de_preparacao_anterior(caminho: str | Path, pasta: str | Path) -> bool:
     de uma variável que saiu do estudo ou o dendrograma do corpus anterior.
     Basta um dos dois sinais: a variável do arquivo não está no cabeçalho do
     ``uce_meta.csv``, que vale também na pasta copiada, ou o arquivo é mais
-    antigo que a preparação.
+    antigo que a preparação. Com a preparação interrompida, todos são de antes.
 
     Args:
         caminho: arquivo a conferir.
@@ -359,7 +359,8 @@ def e_de_preparacao_anterior(caminho: str | Path, pasta: str | Path) -> bool:
     caminho = Path(caminho)
     if caminho.parent == Path(pasta) and caminho.name != NOME_RELATORIO:
         return False
-    return (e_de_variavel_ausente(caminho, pasta)
+    return (preparacao_interrompida(pasta)
+            or e_de_variavel_ausente(caminho, pasta)
             or e_mais_antigo_que_a_preparacao(caminho, pasta))
 
 

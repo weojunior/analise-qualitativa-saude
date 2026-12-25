@@ -1684,6 +1684,8 @@ def test_run_prepare_interrompida_nao_deixa_pasta_que_pareca_pronta(
     # Arrange
     saida = _rodar(tmp_path, monkeypatch)
     _gravar_analise(saida)
+    relatorio = saida / "report.html"
+    relatorio.write_text("x", encoding="utf-8")
 
     def parar(*args: object, **kwargs: object) -> None:
         raise KeyboardInterrupt
@@ -1698,6 +1700,7 @@ def test_run_prepare_interrompida_nao_deixa_pasta_que_pareca_pronta(
     (chd,) = situacao_etapas.situar_etapas(saida)
     assert chd.situacao == situacao_etapas.DESATUALIZADA
     assert "Rode de novo o run_prepare.py" in situacao_etapas.descrever(chd)
+    assert situacao_etapas.e_de_preparacao_anterior(relatorio, saida)
     with pytest.raises(PastaPreparadaError, match=r"run_prepare\.py"):
         ler_pasta_preparada(saida)
 
