@@ -77,8 +77,10 @@ ARQUIVOS_DA_PREPARACAO = (
 #: preparação saiu igual à anterior, a data da primeira com esse conteúdo.
 CHAVE_IMPRESSAO = "impressao"
 CHAVE_IMPRESSAO_DESDE = "impressao_desde"
-#: Chave do manifesto das etapas: a impressão da preparação que estava na pasta.
+#: Chaves do manifesto das etapas: a impressão da preparação que estava na pasta
+#: e a data da primeira com esse conteúdo. O arquivo mais velho que ela é sobra.
 CHAVE_PREPARACAO = "preparacao"
+CHAVE_PREPARACAO_DESDE = "preparacao_desde"
 ROTULO_PYTHON = "Python"
 LINGUA_PADRAO = "pt"
 NOME_KEY_CFG = "key.cfg"
@@ -1090,7 +1092,11 @@ def registrar_etapa(
         dicionario = _dicionario_da_preparacao(pasta)
     if etapa != ETAPA_PREPARACAO:
         da_preparacao = ler_json(pasta / NOME_MANIFESTO_PREPARACAO) or {}
-        identidade = {CHAVE_PREPARACAO: da_preparacao.get(CHAVE_IMPRESSAO)}
+        identidade = {
+            CHAVE_PREPARACAO: da_preparacao.get(CHAVE_IMPRESSAO),
+            CHAVE_PREPARACAO_DESDE: (da_preparacao.get(CHAVE_IMPRESSAO_DESDE)
+                                     or da_preparacao.get("data")),
+        }
     commit, sujo = commit_git(raiz)
     dados = montar_manifesto(
         etapa=etapa,

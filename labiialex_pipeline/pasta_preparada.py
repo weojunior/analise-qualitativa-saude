@@ -163,8 +163,9 @@ def motivo_chd_de_outra_preparacao(pasta: str | Path) -> str | None:
     """Diz em que a CHD da pasta difere da preparação que está nela.
 
     Vale a impressão da preparação que a CHD registrou no manifesto (ver
-    ``situacao_etapas.explicar_diferenca``). A comparação abaixo dá o motivo e
-    decide sozinha na pasta de versão anterior, sem a impressão.
+    ``situacao_etapas.explicar_diferenca``). A comparação abaixo dá o motivo. Na
+    pasta de versão anterior, sem a impressão, a CHD também não pode ter data
+    anterior à da preparação.
 
     O ``chd_classes.csv`` é o ``uce_meta.csv`` da preparação, só com as UCEs da
     matriz, mais as colunas da classe. A conferência refaz essa relação: as
@@ -175,8 +176,8 @@ def motivo_chd_de_outra_preparacao(pasta: str | Path) -> str | None:
     troca só do ``--min-freq`` aparece no ``n_forms``, porque o vocabulário de
     um corte contém o do corte maior.
 
-    Sem a impressão, não acusa a troca que mantém todas essas contagens, como a
-    de um sinônimo por outro nome no mesmo grupo de formas.
+    Não acusa a edição à mão do ``dtm.csv`` que mantém essas contagens, porque a
+    impressão é lida do manifesto, e não refeita.
 
     Args:
         pasta: pasta gravada pelo ``run_prepare.py`` (o ``--prepared``).
