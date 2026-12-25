@@ -2384,7 +2384,7 @@
    "numeros": [],
    "como_ler": [
     "O tamanho cresce com a frequência da palavra na matriz. A posição não tem significado, e a nuvem não mostra contexto nem tema.",
-    "O tamanho cresce com a frequência no corpus inteiro. A cor é a da classe em que a palavra é mais típica. A palavra que não é típica de nenhuma tem cor própria na legenda."
+    "Na nuvem com as cores das classes, a cor é a da classe em que a palavra é mais típica. A palavra que não é típica de nenhuma tem cor própria na legenda."
    ],
    "cuidados": [
     "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
