@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
+    ConfigError,
     LabbeError,
     PipelineError,
 )
@@ -72,6 +73,11 @@ CRESCIMENTO_MAXIMO = 18.0
 #: Maior nome de variável no título das figuras, para ele caber na largura.
 MAX_NOME_NO_TITULO = 30
 
+#: Erro do ``--by`` com nome que não é variável do corpus.
+MSG_VARIAVEL_AUSENTE = (
+    "o --by pede '{pedida}', que o corpus não tem. Variáveis do corpus: "
+    "{disponiveis}. Nada foi apagado."
+)
 #: Aviso das saídas antigas que esta rodada apagou e não gravou de novo.
 MSG_SAIDAS_APAGADAS = (
     "a pasta labbe/ tinha saídas de uma rodada anterior que esta rodada não "
@@ -423,9 +429,15 @@ def _executar(
     Raises:
         PastaPreparadaError: pasta inexistente ou sem um dos arquivos que a
             etapa lê, conferida antes de criar a subpasta ``labbe/``.
+        ConfigError: o ``--by`` não é variável do corpus, conferido antes de
+            apagar qualquer saída.
     """
     prepared = Path(args.prepared)
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_META))
+    disponiveis = _variaveis_disponiveis(prepared)
+    if args.by and args.by not in disponiveis:
+        raise ConfigError(MSG_VARIAVEL_AUSENTE.format(
+            pedida=args.by, disponiveis=", ".join(disponiveis) or "nenhuma"))
     out_dir = prepared / "labbe"
     antigas = [nome for nome in (*SAIDAS, NOME_MANIFESTO)
                if (out_dir / nome).exists()]
@@ -451,7 +463,8 @@ def _calcular(
     """Calcula e grava a distância, ou pula quando não há par de grupos.
 
     Args:
-        pedida: variável do ``--by``, ou None para escolher uma do metadata.
+        pedida: variável do ``--by``, já conferida, ou None para escolher uma
+            do metadata.
         prepared: pasta preparada, já conferida.
         out_dir: pasta ``labbe/``, sem as saídas de uma rodada anterior.
         avisos: recebe as frases que vão ao manifesto, sem nome de grupo.
@@ -463,16 +476,10 @@ def _calcular(
     """
     registro: dict[str, str | None] = {"matriz": None, "matriz_motivo": None}
 
-    disponiveis = _variaveis_disponiveis(prepared)
-    if pedida:
-        by = pedida if pedida in disponiveis else None
-    else:
-        by = _escolher_variavel(disponiveis)
+    by = pedida or _escolher_variavel(_variaveis_disponiveis(prepared))
     if by is None:
-        alvo = f"'{pedida}'" if pedida else "de grupo"
-        disp = ", ".join(disponiveis) or "nenhuma"
-        print(f"[pulado] distância de Labbé: variável {alvo} não encontrada no "
-              f"metadata (disponíveis: {disp}). Informe --by NOME.")
+        print("[pulado] distância de Labbé: variável de grupo não encontrada no "
+              "metadata (disponíveis: nenhuma). Informe --by NOME.")
         return 0, registro
     if not pedida and by != VARIAVEL_PADRAO:
         print(f"Variável de grupo detectada automaticamente: '{by}'")
