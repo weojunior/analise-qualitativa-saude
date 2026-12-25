@@ -40,6 +40,8 @@ ARQUIVO_EMOCOES_GERAL = "emotions/emotions_overall.csv"
 ARQUIVO_EMOCOES_POR_DOCUMENTO = "emotions/emotions_per_doc.csv"
 MANIFESTO_SENTIMENTO = "sentiment/manifesto_sentiment.json"
 ARQUIVO_AUDITORIA = "auditoria_preparo.json"
+ARQUIVO_FORMAS = "forms.csv"
+MANIFESTO_SATURACAO = "saturation/manifesto_saturation.json"
 ARQUIVO_SATURACAO = "saturation/saturation_summary.json"
 ARQUIVO_SATURACAO_PASSOS = "saturation/saturation_chronological.csv"
 
@@ -53,6 +55,9 @@ EMOCOES = ("raiva", "antecipação", "nojo", "medo", "alegria", "tristeza", "sur
            "confiança")
 #: Valores da variável para os quais a comparação de emoções cabe numa frase.
 MIN_VALORES, MAX_VALORES = 2, 6
+#: Diferença, em décimos de palavra a cada cem e já arredondada, até a qual os
+#: grupos quase não diferem.
+DECIMOS_QUASE_IGUAIS = 1
 SALDOS = ("positivo", "neutro", "negativo")
 SENTIDO_DO_SALDO = {
     "positivo": "há mais palavras positivas do que negativas do léxico",
@@ -231,13 +236,12 @@ def _emocoes_mais_presentes(ctx: Contexto) -> str:
     menos, menor = achar_extremos(medias, menor=True)
     if maior == menor:
         raise SemDado("todas as emoções empatadas")
-    ultima = (f"a menos presente é {menos[0]}" if len(menos) == 1
-              else f"as menos presentes são {juntar_ate(menos)}")
+    ultima = f"{'a' if len(menos) == 1 else 'as'} com menos, {juntar_ate(menos)}"
+    inicio = "As emoções com mais palavras contadas"
     if len(mais) > 1:
-        return (f"As emoções mais presentes, empatadas, são {juntar_ate(mais)}, e "
-                f"{ultima}.")
+        return f"{inicio}, empatadas, são {juntar_ate(mais)}, e {ultima}."
     ordem = [e for e, _ in sorted(medias, key=lambda par: -par[1])[:MAX_ITENS]]
-    return f"As emoções mais presentes são {juntar(ordem)}, e {ultima}."
+    return f"{inicio} são {juntar(ordem)}, e {ultima}."
 
 
 def _media_por_documento(ctx: Contexto) -> str:
@@ -280,11 +284,10 @@ def _maior_diferenca(ctx: Contexto, variavel: str) -> str | None:
     pares = [(grupo, t[emocao]) for grupo, t in taxas.items()]
     altos, alta = achar_extremos(pares)
     baixos, baixa = achar_extremos(pares, menor=True)
+    if round(10 * alta) - round(10 * baixa) <= DECIMOS_QUASE_IGUAIS:
+        return ("Descontado o tamanho dos textos, os grupos quase não diferem em "
+                "nenhuma emoção.")
     x, y = escrever_decimal(alta, 1), escrever_decimal(baixa, 1)
-    if x == y:
-        x, y = escrever_decimal(alta), escrever_decimal(baixa)
-    if x == y:
-        return None
     return (f"Descontado o tamanho dos textos, a maior diferença é em {emocao}: {x} a "
             f"cada cem palavras n{citar_grupos(altos, variavel)} e {y} "
             f"n{citar_grupos(baixos, variavel)}.")
@@ -400,6 +403,8 @@ def _saldo_que_predomina(ctx: Contexto) -> str:
 
 
 def _figura_geral_do_sentimento(ctx: Contexto) -> dict[str, list[str]]:
+    if len(+_saldos(ctx)[0]) == 1:
+        return {}  # a frase do bloco já diz que todos têm o mesmo saldo
     return {f"sentiment/sentiment_{_nivel(ctx)}_geral.png": [_saldo_que_predomina(ctx)]}
 
 
@@ -559,26 +564,55 @@ def _saturacao_dos_temas(ctx: Contexto) -> str:
     return f"{frase}, que você declarou em {contar(declarada, 'grupo')}."
 
 
-def _corte_da_preparacao(ctx: Contexto) -> str:
-    """Aposto com a frequência mínima, ou nada quando ela não está gravada."""
-    try:
-        corte = ler_inteiro(
-            ctx.ler_objeto(ARQUIVO_AUDITORIA)["abaixo_do_min_freq"]["min_freq"])
-    except ERROS_DE_DADO:
-        return ""
-    return f", que aparecem {corte} vezes ou mais no corpus" if corte > 1 else ""
+def _corte_da_saturacao(ctx: Contexto) -> int | None:
+    """Mínimo de trechos da palavra na saturação, ou nada sem o manifesto.
+
+    A saturação tem o próprio corte, e soma a matriz de presença: ele conta
+    trechos, e não vezes.
+    """
+    corte = ctx.ler_parametro(MANIFESTO_SATURACAO, "min_freq")
+    return None if corte is None else ler_inteiro(corte)
 
 
 def _palavras_raras(ctx: Contexto) -> str | None:
-    """Cautela fixa: a palavra que falta saturar é a rara, que saiu antes."""
+    """Cautela: a palavra que falta saturar é a rara, que os cortes tiraram.
+
+    Saem as que a preparação cortou e as que a saturação corta depois.
+    """
     ctx.ler_objeto(ARQUIVO_SATURACAO)
-    frase = "As palavras raras saíram na preparação e não entram nesta conta"
+    frase = "As palavras raras não entram nesta conta"
     try:
-        raras = ctx.ler_objeto(ARQUIVO_AUDITORIA)["abaixo_do_min_freq"]
-        n = ler_inteiro(raras["formas"])
+        corte = _corte_da_saturacao(ctx)
+        n = ler_inteiro(ctx.ler_objeto(ARQUIVO_AUDITORIA)
+                        ["abaixo_do_min_freq"]["formas"])
+        n += sum(ler_inteiro(li["n_uce"]) < corte
+                 for li in ctx.ler_tabela(ARQUIVO_FORMAS, "n_uce"))
     except ERROS_DE_DADO:
         return f"{frase}."
-    return f"{frase}: {contar(n, 'palavra')}." if n else None
+    if not n:
+        return None
+    verbo = "ficou" if n == 1 else "ficaram"
+    return f"{frase}: {contar(n, 'palavra')} {verbo} abaixo do corte."
+
+
+def _dizer_palavras_da_conta(ctx: Contexto) -> str:
+    """Diz que palavras a curva conta, pelo corte da saturação.
+
+    Com o corte da preparação maior, ela já tirou palavras que passariam do
+    corte da saturação, e a frase fala só das palavras da análise.
+    """
+    corte = _corte_da_saturacao(ctx)
+    if corte is None:
+        return "que entram nesta conta"
+    if corte <= 1:
+        return "da análise"
+    try:
+        da_preparacao = ler_inteiro(
+            ctx.ler_objeto(ARQUIVO_AUDITORIA)["abaixo_do_min_freq"]["min_freq"])
+    except ERROS_DE_DADO:
+        da_preparacao = corte
+    quais = "" if da_preparacao <= corte else "da análise "
+    return f"{quais}que estão em {contar(corte, 'trecho')} ou mais"
 
 
 def _curva_das_novas(ctx: Contexto) -> str | None:
@@ -586,8 +620,8 @@ def _curva_das_novas(ctx: Contexto) -> str | None:
     if len(passos) < 2:
         return None
     if all(novas == 0 for _, novas in passos):
-        return (f"Entre as palavras da análise{_corte_da_preparacao(ctx)}, nenhuma "
-                "nova entrou depois do 1º grupo.")
+        return (f"Entre as palavras {_dizer_palavras_da_conta(ctx)}, nenhuma nova "
+                "entrou depois do 1º grupo.")
     (k_a, a), (k_b, b) = passos[0], passos[-1]
     return (f"O {k_a}º grupo trouxe {escrever_porcento(100 * a)} do vocabulário "
             f"da análise reunido até ali, e o {k_b}º, {escrever_porcento(100 * b)}.")

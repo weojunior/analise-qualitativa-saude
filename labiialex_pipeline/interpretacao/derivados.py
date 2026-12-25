@@ -26,10 +26,12 @@ from .base import (
 )
 from .classes import (
     SEM_CLASSE,
+    contar_documentos,
     contar_documentos_por_classe,
     ler_classe_e_documento,
 )
 
+ARQUIVO_DOS_TRECHOS = "uce_meta.csv"
 ARQUIVO_MAPA_DE_CALOR = "extras/heatmap_forms_classes.csv"
 ARQUIVO_NUVENS = "extras/nuvem_classes.csv"
 MANIFESTO_NUVENS = "extras/manifesto_extras_nuvem_classes.json"
@@ -154,12 +156,14 @@ def interpretar_resumo(ctx: Contexto) -> Interpretacao:
 
 def _documentos_de_uma_classe(ctx: Contexto) -> str:
     pares = ler_classe_e_documento(ctx)
-    totais = Counter(documento for _, documento in pares)
-    if not totais:
-        raise SemDado("nenhum documento")
+    # a tabela das classes não tem o trecho sem palavra da análise
+    totais = Counter(ler_texto(li["uci_id"]) for li in
+                     ctx.ler_tabela(ARQUIVO_DOS_TRECHOS, "uci_id"))
+    if not totais or Counter(documento for _, documento in pares) - totais:
+        raise SemDado("trechos de outra preparação")
     presos = {documento for (classe, documento), n in Counter(pares).items()
               if classe != SEM_CLASSE and 2 * n > totais[documento]}
-    total = len(totais)
+    total = contar_documentos(ctx)
     if not presos:
         return "Nenhum documento tem mais da metade dos trechos numa classe só."
     if total == 1:

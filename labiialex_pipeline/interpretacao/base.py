@@ -31,6 +31,8 @@ PALAVRAS_DE_UM_TRECHO = 4
 
 SEPARADOR = ";"
 CODIFICACAO = "utf-8-sig"
+#: Variável que o importador põe no documento sem nenhuma, com o nome dele.
+VARIAVEL_DO_IMPORTADOR = "source"
 #: Textos que o pandas e o Python gravam no lugar do valor ausente.
 VALORES_AUSENTES = frozenset({"", "nan", "none", "null", "inf", "-inf"})
 #: Nome dado que termina em pontuação perde a dela.
@@ -394,23 +396,39 @@ def dizer_alcance(parte: int, total: int) -> str:
 
 
 def nomear_variavel(variavel: object) -> str:
-    """Nome da variável, com espaço no lugar do ``_``."""
+    """Nome da variável, com espaço no lugar do ``_``.
+
+    A do importador vira "documento", porque ninguém deu nome a ela.
+    """
+    if variavel == VARIAVEL_DO_IMPORTADOR:
+        return "documento"
     return ler_texto(variavel).replace("_", " ")
+
+
+def contar_grupos(numero: int, variavel: str) -> str:
+    """Diz "6 grupos de idade", ou "6 documentos" na variável do importador."""
+    if variavel == VARIAVEL_DO_IMPORTADOR:
+        return contar(numero, "documento")
+    return f"{contar(numero, 'grupo')} de {nomear_variavel(variavel)}"
 
 
 def citar_grupos(grupos: Sequence[str], variavel: str | None = None) -> str:
     """Diz "o grupo mae", "os grupos mae e pai" ou "o grupo de idade 11".
 
+    Na variável do importador, cada grupo é um documento.
+
     O grupo que é só um número leva o nome da variável, porque "o grupo 11"
     parece a ordem do grupo.
     """
-    qual = ""
-    if variavel and all(grupo.replace(",", "").replace(".", "").isdigit()
+    qual, nome = "", "grupo"
+    if variavel == VARIAVEL_DO_IMPORTADOR:
+        nome = "documento"
+    elif variavel and all(grupo.replace(",", "").replace(".", "").isdigit()
                         for grupo in grupos):
         qual = f" de {nomear_variavel(variavel)}"
     if len(grupos) == 1:
-        return f"o grupo{qual} {grupos[0]}"
-    return f"os grupos{qual} {juntar_ate(grupos)}"
+        return f"o {nome}{qual} {grupos[0]}"
+    return f"os {nome}s{qual} {juntar_ate(grupos)}"
 
 
 def achar_extremos(

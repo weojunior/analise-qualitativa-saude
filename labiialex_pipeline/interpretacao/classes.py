@@ -11,11 +11,8 @@ from .base import (
     MAX_ITENS,
     Contexto,
     Interpretacao,
-    Linha,
     SemDado,
     achar_extremos,
-    citar,
-    citar_grupos,
     citar_termos,
     contar,
     dizer_alcance,
@@ -30,10 +27,12 @@ from .base import (
     ler_real,
     ler_texto,
     montar,
+    tentar,
 )
 
 ARQUIVO_DIAGNOSTICO = "prepared_diagnostics.json"
 ARQUIVO_AUDITORIA = "auditoria_preparo.json"
+ARQUIVO_PREPARADO = "prepared.json"
 ARQUIVO_COMPARACAO = "chd/comparison.json"
 ARQUIVO_CLASSES = "chd/chd_classes.csv"
 ARQUIVO_ROTULOS = "chd/rotulos_classes.csv"
@@ -43,6 +42,8 @@ MANIFESTO_CHD = "chd/manifesto_chd.json"
 
 #: Modo em que o número de classes sai da seleção, e não do pedido.
 MODO_DO_ALGORITMO = "iramuteq"
+#: Base do percentual da estabilidade na seleção, em que trecho fica de fora.
+BASE_DA_SELECAO = " em que os dois foram classificados"
 #: Classe da UCE que ficou fora da classificação.
 SEM_CLASSE = 0
 #: Mínimo de trechos por classe do ``run_chd.py`` quando o manifesto não traz.
@@ -151,38 +152,52 @@ def _tamanhos(ctx: Contexto) -> dict[int, int]:
     return ler_tamanhos(ctx.ler_objeto(ARQUIVO_COMPARACAO))
 
 
+def _contar_trechos_do_corpus(comparacao: Mapping[str, Any]) -> int:
+    """Total de trechos, com os que não têm nenhuma palavra da análise.
+
+    O ``n_uce`` é o número de linhas da matriz, que não tem esses trechos, e só
+    serve quando falta o total da seleção.
+    """
+    selecao = comparacao.get("selecao") or {}
+    return ler_inteiro(selecao.get("n_uce_total", comparacao["n_uce"]))
+
+
 def _divisao(ctx: Contexto) -> str:
     comparacao = ctx.ler_objeto(ARQUIVO_COMPARACAO)
     tamanhos = ler_tamanhos(comparacao)
     selecao = comparacao.get("selecao") or {}
     pedido = selecao.get("n_classes_pedido")
+    dentro = sum(tamanhos.values())
+    total = _contar_trechos_do_corpus(comparacao)
+    if len(tamanhos) == 1 and dentro < total:
+        return (f"Só uma classe ficou, com {escrever_inteiro(dentro)} dos "
+                f"{contar(total, 'trecho')}.")
     if len(tamanhos) == 1:
         frase = "O corpus não se dividiu: todos os trechos ficaram numa classe só."
         if pedido == 1:
             return frase
         return (f"{frase} Isso acontece quando há poucas palavras por trecho ou "
                 "quando o vocabulário dos trechos é muito parecido.")
-    dentro, total = sum(tamanhos.values()), ler_inteiro(comparacao["n_uce"])
     trechos = (f"Os {contar(total, 'trecho')} foram divididos" if dentro == total else
                f"Dos {contar(total, 'trecho')}, {escrever_inteiro(dentro)} foram "
                "divididos")
     classes = contar(len(tamanhos), "classe")
-    if selecao.get("modo") == MODO_DO_ALGORITMO:
+    if _veio_do_algoritmo(comparacao):
         return f"{trechos} pelo vocabulário, e o algoritmo ficou com {classes}."
     if pedido is None:
         return f"{trechos} em {classes}, pelo vocabulário."
     if pedido == len(tamanhos):
         return f"{trechos} em {classes}, o número pedido."
     return (f"{trechos} em {classes}, e não nas {ler_inteiro(pedido)} pedidas, porque "
-            "as outras não puderam ser divididas.")
+            "as que saíram não puderam ser divididas de novo.")
 
 
 def _termos_da_classe(ctx: Contexto, classe: int) -> str:
-    """Diz "em torno de" e três termos, ou nada sem os rótulos."""
+    """Diz três termos da classe depois de dois pontos, ou nada sem os rótulos."""
     try:
         termos = {ler_inteiro(linha["classe"]): linha["termos"]
                   for linha in ctx.ler_tabela(ARQUIVO_ROTULOS)}
-        return f", em torno de {citar_termos(termos[classe])}"
+        return f": {citar_termos(termos[classe])}"
     except (OSError, ValueError, KeyError, TypeError, csv.Error):
         return ""
 
@@ -208,23 +223,34 @@ def _maior_e_menor(ctx: Contexto) -> str | None:
         trechos = contar(int(maior), "trecho")
         return f"As classes têm o mesmo tamanho: {trechos} cada uma."
     # o percentual é dos classificados, e a frase diz isso quando sobra trecho
-    todos = total == ler_inteiro(ctx.ler_objeto(ARQUIVO_COMPARACAO)["n_uce"])
+    todos = total == _contar_trechos_do_corpus(ctx.ler_objeto(ARQUIVO_COMPARACAO))
     de_que = "dos trechos" if todos else "dos trechos classificados"
     parte, sobra = (escrever_porcento(100 * n / total) for n in (maior, menor))
     inicio = _dizer_extremo(ctx, maiores, f"{parte} {de_que}", "A maior é",
                             "As maiores, empatadas, são")
-    fim = _dizer_extremo(ctx, menores, sobra, "a menor,",
-                         "as menores, empatadas,")
-    return f"{inicio}, e {fim}."
+    fim = _dizer_extremo(ctx, menores, sobra, "A menor é",
+                         "As menores, empatadas, são")
+    return f"{inicio}. {fim}."
+
+
+def _veio_do_algoritmo(comparacao: Mapping[str, Any]) -> bool:
+    """Diz se o número de classes saiu da seleção, e não do pedido."""
+    return (comparacao.get("selecao") or {}).get("modo") == MODO_DO_ALGORITMO
 
 
 def _estabilidade(ctx: Contexto) -> str | None:
     if len(_tamanhos(ctx)) == 1:
         return None
-    medida = ctx.ler_objeto(ARQUIVO_COMPARACAO)["stability"]
+    comparacao = ctx.ler_objeto(ARQUIVO_COMPARACAO)
+    medida = comparacao["stability"]
     dentro = escrever_porcento(100 * ler_real(medida["within_class_coassoc"]))
     entre = escrever_porcento(100 * ler_real(medida["between_class_coassoc"]))
     repeticoes = contar(ler_inteiro(medida["n_runs"]), "repetição", "repetições")
+    if _veio_do_algoritmo(comparacao):
+        # na seleção, o trecho que ficou fora das classes na repetição não conta
+        return (f"Em {repeticoes}, os trechos da mesma classe caíram juntos em "
+                f"{dentro} das vezes{BASE_DA_SELECAO}, e os de classes diferentes, em "
+                f"{entre}.")
     return (f"Em {repeticoes} com parte dos trechos, os da mesma classe caíram juntos "
             f"em {dentro} das vezes, em média, e os de classes diferentes, em {entre}.")
 
@@ -243,8 +269,10 @@ def _ponto_fraco(ctx: Contexto) -> str | None:
     São as que se misturam em mais da metade das vezes e as que se repetem em
     menos da metade.
     """
-    if len(_tamanhos(ctx)) == 1 or not ctx.ler_objeto(ARQUIVO_COMPARACAO)["stability"]:
+    comparacao = ctx.ler_objeto(ARQUIVO_COMPARACAO)
+    if len(ler_tamanhos(comparacao)) == 1 or not comparacao["stability"]:
         return None
+    base = BASE_DA_SELECAO if _veio_do_algoritmo(comparacao) else ""
     try:
         pares = _ler_pares(ctx)
     except OSError:
@@ -257,7 +285,7 @@ def _ponto_fraco(ctx: Contexto) -> str | None:
     if juntas:
         (classes, valor), *outros = juntas
         frase = (f"trechos d{ctx.citar_classes(sorted(classes))} caíram juntos em "
-                 f"{escrever_porcento(100 * valor)} das vezes")
+                 f"{escrever_porcento(100 * valor)} das vezes{base}")
         if outros:
             frase += f" (e há mais {contar(len(outros), 'par')} assim)"
         partes.append(frase)
@@ -265,6 +293,8 @@ def _ponto_fraco(ctx: Contexto) -> str | None:
         classe, valor = min(soltas, key=lambda par: par[1])
         frase = (f"{'os' if juntas else 'trechos'} da {ctx.citar_classe(classe)} só "
                  f"ficaram juntos em {escrever_porcento(100 * valor)}")
+        if base and not juntas:
+            frase += f" das vezes{base}"
         if len(soltas) > 1:
             frase += f" (e há mais {contar(len(soltas) - 1, 'classe')} assim)"
         partes.append(frase)
@@ -275,14 +305,49 @@ def _ponto_fraco(ctx: Contexto) -> str | None:
     return f"{', e '.join(partes)}: {fim}."
 
 
+def _repeticoes_com_outro_numero(ctx: Contexto) -> str | None:
+    """Diz em quantas repetições a seleção ficou com outro número de classes."""
+    comparacao = ctx.ler_objeto(ARQUIVO_COMPARACAO)
+    classes = len(ler_tamanhos(comparacao))
+    if classes == 1:
+        return None
+    obtidas = [ler_inteiro(n) for n in comparacao["stability"]["n_classes_by_run"]]
+    outras = sum(n != classes for n in obtidas)
+    if not outras:
+        return None
+    if outras == len(obtidas):
+        return (f"Em nenhuma das {contar(outras, 'repetição', 'repetições')} o "
+                f"algoritmo ficou com {contar(classes, 'classe')}.")
+    return (f"Em {outras} das {contar(len(obtidas), 'repetição', 'repetições')}, o "
+            f"algoritmo não ficou com {contar(classes, 'classe')}.")
+
+
+def _o_que_a_media_esconde(ctx: Contexto) -> str | None:
+    """Junta o ponto fraco e as repetições com outro número de classes.
+
+    Ficam num item só do bloco, para o corte em quatro não tirar um deles.
+    """
+    frases = [*tentar(_ponto_fraco, ctx), *tentar(_repeticoes_com_outro_numero, ctx)]
+    return " ".join(frases) or None
+
+
 def ler_classe_e_documento(ctx: Contexto) -> list[tuple[int, str]]:
     """Classe e documento de cada trecho, com a classe 0."""
     return [(ler_inteiro(linha["classe_py"]), ler_texto(linha["uci_id"]))
             for linha in ctx.ler_tabela(ARQUIVO_CLASSES)]
 
 
+def contar_documentos(ctx: Contexto) -> int:
+    """Número de documentos do corpus, com os que não têm palavra da análise.
+
+    Vem da preparação, porque a tabela das classes não tem esses documentos.
+    """
+    return ler_inteiro(ctx.ler_objeto(ARQUIVO_PREPARADO)["n_uci"])
+
+
 def contar_documentos_por_classe(ctx: Contexto) -> tuple[dict[int, int], int]:
-    """Número de documentos em que cada classe aparece, e o de documentos."""
+    """Número de documentos em que cada classe aparece, e o do corpus."""
+    total = contar_documentos(ctx)
     pares = ler_classe_e_documento(ctx)
     por_classe: dict[int, set[str]] = {}
     for classe, documento in pares:
@@ -290,8 +355,9 @@ def contar_documentos_por_classe(ctx: Contexto) -> tuple[dict[int, int], int]:
             por_classe.setdefault(classe, set()).add(documento)
     if not por_classe:
         raise SemDado("nenhum trecho classificado")
-    return ({c: len(d) for c, d in sorted(por_classe.items())},
-            len({documento for _, documento in pares}))
+    if len({documento for _, documento in pares}) > total:
+        raise SemDado("classes de outra preparação")
+    return {c: len(d) for c, d in sorted(por_classe.items())}, total
 
 
 def _espalhamento(ctx: Contexto) -> str | None:
@@ -404,7 +470,8 @@ def _ultimo_par(ctx: Contexto) -> str | None:
 def interpretar_chd(ctx: Contexto) -> Interpretacao:
     """Interpreta a divisão em classes."""
     return montar(
-        ctx, [_divisao, _maior_e_menor, _estabilidade, _ponto_fraco, _espalhamento],
+        ctx, [_divisao, _maior_e_menor, _estabilidade, _o_que_a_media_esconde,
+              _espalhamento],
         [_classe_de_um_documento, _classe_pequena, _trechos_fora, _sem_estabilidade,
          _diferenca_do_r],
         [figura("chd/dendrogram.png", _primeira_divisao, _ultimo_par)])
@@ -443,25 +510,41 @@ def frases_do_teste(linhas: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
     vistos = [(k, float(escrever_decimal(v).replace(",", "."))) for k, v in valores]
     melhores, _ = achar_extremos(vistos)
     maior = escrever_decimal(max(v for _, v in valores))
+    # o pedido que deu outro número é chamado de pedido, e não de "5 classes"
+    outros = {k: n for k, n in obtidas.items() if n != k}
+    trocados = [k for k in melhores if k in outros]
     if len(valores) == 1:
-        frases.append(f"Com {contar(melhores[0], 'classe')}, a estabilidade foi "
-                      f"{maior}, em que 1 é a mais firme.")
+        com = (f"o pedido de {contar(melhores[0], 'classe')}, que deu "
+               f"{outros[melhores[0]]}" if trocados
+               else contar(melhores[0], "classe"))
+        frases.append(f"Com {com}, a estabilidade foi {maior}, em que 1 é a mais "
+                      "firme.")
+    elif len(melhores) == 1 and trocados:
+        frases.append(f"A maior estabilidade ({maior}, em que 1 é a mais firme) foi "
+                      f"com o pedido de {contar(melhores[0], 'classe')}, que deu "
+                      f"{outros[melhores[0]]}.")
     elif len(melhores) == 1:
         frases.append(f"A maior estabilidade foi com {contar(melhores[0], 'classe')} "
                       f"({maior}, em que 1 é a mais firme).")
+    elif trocados:
+        pedidos = juntar([f"de {k}" for k in melhores])
+        deram = juntar([f"o de {k} deu {outros[k]}" for k in trocados])
+        frases.append(f"A maior estabilidade ({maior}, em que 1 é a mais firme) "
+                      f"empatou entre os pedidos {pedidos} classes, e {deram}.")
     else:
         frases.append(f"A maior estabilidade ({maior}, em que 1 é a mais firme) "
                       f"empatou entre {juntar([str(k) for k in melhores])} classes.")
     com_menor = [k for k in melhores[:MAX_ITENS] if k in menores]
     if len(com_menor) == 1:
-        frases.append(f"Com {com_menor[0]}, a menor classe tem "
+        pedidas = " pedidas" if trocados else ""
+        frases.append(f"Com {com_menor[0]}{pedidas}, a menor classe tem "
                       f"{contar(menores[com_menor[0]], 'trecho')}.")
     elif com_menor:
         partes = [f"{contar(menores[k], 'trecho')} com {k}" for k in com_menor]
         frases.append(f"A menor classe tem {juntar(partes)}.")
     faltou = [f"com {k} pedidas, {'saiu' if n == 1 else 'saíram'} {n}"
-              for k, n in obtidas.items() if n != k]
+              for k, n in outros.items() if k not in trocados]
     if faltou:
-        frases.append(f"O corpus não chegou ao número pedido em todos os testes: "
+        frases.append("O corpus não chegou ao número pedido em todos os testes: "
                       f"{juntar_ate(faltou)}.")
     return tuple(frases)

@@ -9,20 +9,18 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from .base import (
     ERROS_DE_DADO,
+    VARIAVEL_DO_IMPORTADOR,
     Contexto,
     citar_grupos,
-    contar,
+    contar_grupos,
     e_ausente,
     juntar,
     ler_texto,
-    nomear_variavel,
 )
 
 ARQUIVO_DOS_TRECHOS = "uce_meta.csv"
 #: Colunas do ``uce_meta.csv`` que não são variável do estudo.
 COLUNAS_DO_PIPELINE = frozenset({"uce_id", "uci_id", "n_tokens", "n_active"})
-#: Variável que o importador põe no documento sem nenhuma, com o nome dele.
-VARIAVEL_DO_IMPORTADOR = "source"
 
 
 def contar_documentos_por_grupo(ctx: Contexto, variavel: str) -> dict[str, int]:
@@ -87,7 +85,7 @@ def avisar_grupo_de_um_documento(
             documentos = contar_documentos_por_grupo(ctx, variavel)
         except ERROS_DE_DADO:
             continue
-        if e_nome_de_documento(ctx, variavel):
+        if variavel == VARIAVEL_DO_IMPORTADOR or e_nome_de_documento(ctx, variavel):
             continue
         sozinhos = [g for g, n in documentos.items()
                     if n == 1 and (grupos is None or g in grupos)]
@@ -99,7 +97,6 @@ def avisar_grupo_de_um_documento(
         variavel, sozinhos, _ = achados[0]
         return (f"{citar_grupos(sozinhos, variavel)} tem 1 documento só: o resultado é "
                 "dele, e não do grupo.")
-    partes = juntar([f"{len(sozinhos)} dos {contar(total, 'grupo')} de "
-                     f"{nomear_variavel(variavel)}"
+    partes = juntar([f"{len(sozinhos)} dos {contar_grupos(total, variavel)}"
                      for variavel, sozinhos, total in achados])
     return (f"Têm 1 documento só {partes}: o resultado é do documento, e não do grupo.")

@@ -436,9 +436,10 @@ def _menos_associadas(ctx: Contexto) -> str | None:
         return None
     ordem = sorted(_pares(linhas, "colocado", "g2"), key=lambda par: -abs(par[1]))
     lista = juntar([citar(p) for p, _ in ordem[:MAX_AFASTADAS]])
-    # a tabela guarda só as mais fortes, e outras podem empatar fora dela
-    verbo = "está" if len(ordem) == 1 else "estão"
-    return f"Entre as que menos aparecem com {foco} {verbo} {lista}."
+    # o G2 negativo mede a distância do esperado: a palavra frequente pode ficar
+    # abaixo dele e ainda assim aparecer em muitos trechos com a do foco
+    verbo = "Aparece" if len(ordem) == 1 else "Aparecem"
+    return f"{verbo} com {foco} menos do que o esperado, entre outras, {lista}."
 
 
 def interpretar_associacoes(ctx: Contexto) -> Interpretacao:
