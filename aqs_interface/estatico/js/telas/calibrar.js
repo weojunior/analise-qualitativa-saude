@@ -4,10 +4,10 @@ import { acharComando, assinar, carregarRodada, criarRodada, estado, gravarRodad
 import { enumerar, numero, percentual } from "../formato.js";
 import { abas } from "../partes/abas.js";
 import { botao, desligar } from "../partes/acao.js";
-import { perdaAoCriar, razaoDaOrfa } from "../partes/danos.js";
+import { oQueCopia, perdaAoCriar, razaoDaOrfa } from "../partes/danos.js";
 import { numeros } from "../partes/numeros.js";
 import { formularioDeOpcoes } from "../partes/opcoes.js";
-import { razaoDoPreparo } from "../partes/preparo.js";
+import { pedirRodadaNova, razaoDoPreparo } from "../partes/preparo.js";
 import { frasearProblema, recado, recadoDeErro } from "../partes/recado.js";
 import { comandoDoTerminal } from "../partes/terminal.js";
 import { secao, topoDaTela } from "../partes/topo.js";
@@ -174,7 +174,7 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
     avisarIlegiveis();
     for (const l of LISTAS) abasDaTela?.contar(l, contarItens(l));
     if (!ficha) return;
-    const parado = emCurso ? "" : resposta ? razaoDoPreparo() : contarSemFormas();
+    const parado = emCurso ? "" : pedirRodadaNova(resposta ? razaoDoPreparo() : contarSemFormas());
     if (avisoDoPreparo.textContent !== parado) trocar(avisoDoPreparo, parado && recado("aviso", parado));
     lado.atualizar();
     if (!resposta) return;
@@ -185,8 +185,7 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
 
   function contarSemFormas() {
     if (estado.rodada.tarefa_orfa) return "";
-    const fechada = !estado.rodada.editavel || estado.rodada.congelada;
-    return `A tabela das formas está danificada e não pode ser lida. As listas continuam inteiras. ${fechada ? "Crie uma rodada nova" : "Prepare de novo"} para ver as formas.`;
+    return "A tabela das formas está danificada e não pode ser lida. As listas continuam inteiras. Prepare de novo para ver as formas.";
   }
 
   function atualizarAvisoDaRodada() {
@@ -203,7 +202,7 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
     const b = botao("Criar rodada e continuar", { emCurso: "Criando", aoClicar: criar });
     nome.addEventListener("keydown", (evento) => { if (evento.key === "Enter") b.click(); });
     trocar(avisoDaRodada, h("div", { class: "recado aviso" }, h("div", null, h("p", null, rodada.motivo_congelada),
-      perda ?? h("p", null, `A nova leva as listas e as opções de ${nomeDaRodada(rodada)}, e o corpus é preparado em seguida.`),
+      perda ?? h("p", null, `A nova leva ${oQueCopia()} de ${nomeDaRodada(rodada)}, e o corpus é preparado em seguida.`),
       h("div", { class: "nova-daqui" }, nome, b))));
   }
 
@@ -221,8 +220,15 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
   });
   const estaOcupada = () => Boolean(tarefaDaRodada() || estado.rodada.tarefa_orfa);
   let ocupada = estaOcupada();
+  // o recado da rodada nova cita o nome desta e o que ela leva
+  const verFicha = () => JSON.stringify([estado.rodada.nome, estado.rodada.aviso_da_ficha, estado.rodada.motivo_congelada]);
+  let fichaVista = verFicha();
   assinar((_, campos) => {
     if (!campos.includes("tarefa") && !campos.includes("rodada")) return;
+    if (estado.rodada?.id === r && fichaVista !== verFicha()) {
+      fichaVista = verFicha();
+      atualizarAvisoDaRodada();
+    }
     const agora = estaOcupada();
     if (agora === ocupada) return;
     ocupada = agora;
@@ -284,12 +290,13 @@ const escreverValor = (valor) => (valor === null || valor === "" ? "em branco" :
 function contarNumeros(ficha, { formas, total }) {
   const palavras = ficha.numeros.find((n) => n.chave === "tokens_totais")?.valor;
   const trechos = ficha.numeros.find((n) => n.chave === "n_uce_total")?.valor;
+  const semDado = "O registro da última preparação não traz este número. Prepare de novo para ver.";
   const dentro = formas.reduce((soma, f) => soma + f.vezes, 0);
   const raras = formas.filter((f) => f.trechos < POUCOS_TRECHOS).length;
   return [
-    { rotulo: "trechos (UCE)", valor: numero(trechos) },
+    { rotulo: "trechos (UCE)", valor: trechos === undefined ? "sem dado" : numero(trechos), motivo: trechos === undefined && pedirRodadaNova(semDado) },
     { rotulo: "formas na análise", valor: numero(total) },
-    { rotulo: "das palavras entram", valor: palavras ? percentual((100 * dentro) / palavras) : "sem dado", ajuda: "Vezes que as formas aparecem, sobre todas as palavras do corpus." },
+    { rotulo: "das palavras entram", valor: palavras ? percentual((100 * dentro) / palavras) : "sem dado", ajuda: palavras && "Vezes que as formas aparecem, sobre todas as palavras do corpus.", motivo: !palavras && pedirRodadaNova(semDado) },
     { rotulo: `${raras === 1 ? "forma aparece" : "formas aparecem"} em menos de ${POUCOS_TRECHOS} trechos`, valor: numero(raras) },
   ];
 }

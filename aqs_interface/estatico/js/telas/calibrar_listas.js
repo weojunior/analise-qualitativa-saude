@@ -1,4 +1,4 @@
-import { h, novoId, trocar } from "../dom.js";
+import { escrever, h, novoId, trocar } from "../dom.js";
 import { comparar, plural, simplificar } from "../formato.js";
 import { botao } from "../partes/acao.js";
 import { frasearProblema, recado } from "../partes/recado.js";
@@ -32,6 +32,7 @@ export function editorDaLista(lista, { listas, razaoDaTrava, aoFalhar }) {
   const procura = h("input", { type: "search", placeholder: `procurar ${textos.unidade[0]}`, "aria-label": `Procurar ${textos.unidade[0]}`, autocomplete: "off", spellcheck: "false" });
   const achadas = h("p", { class: "ajuda", role: "status" });
   const salvo = h("p", { class: "ajuda", role: "status" });
+  const origem = h("p", { class: "ajuda" });
   const avisoDaLista = h("div");
   const corpo = h("ul", { class: ["itens", textos.campos.length > 1 && "pares"] });
   const mais = botao(`Mostrar mais ${PASSO}`, { tipo: "discreto pequeno", aoClicar: () => { limite += PASSO; desenhar(); } });
@@ -44,7 +45,7 @@ export function editorDaLista(lista, { listas, razaoDaTrava, aoFalhar }) {
   const blocoDeColar = h("details", { class: "recolhido" }, h("summary", null, "Colar várias"),
     h("div", { class: "campo colagem" }, h("p", { class: "ajuda" }, textos.colar), colagem, errosDaColagem, h("div", { class: "acoes" }, colar)));
   const entrada = h("div", { class: "entrada" }, h("div", { class: "nova-linha" }, novos, acrescentar), erroDoNovo, blocoDeColar);
-  const elemento = h("div", { class: "editor-da-lista" }, h("p", null, textos.explica), avisoDaLista, entrada,
+  const elemento = h("div", { class: "editor-da-lista" }, h("p", null, textos.explica), origem, avisoDaLista, entrada,
     h("div", { class: "procura" }, procura, achadas, salvo), corpo, h("div", { class: "acoes" }, mais));
 
   procura.addEventListener("input", () => { limite = PASSO; desenhar(); });
@@ -59,6 +60,7 @@ export function editorDaLista(lista, { listas, razaoDaTrava, aoFalhar }) {
     const texto = simplificar(procura.value.trim());
     const trava = razaoDaTrava();
     entrada.hidden = Boolean(trava);
+    escrever(origem, contarOrigem(listas.ver(lista), trava));
     // sem linha, o problema é da lista inteira
     const daLista = ilegivel ? [] : problemas.filter((p) => !p.linha).map(frasearProblema);
     if (avisoDaLista.dataset.vista !== daLista.join()) trocar(avisoDaLista, perdida ? recado("aviso", "O arquivo mudou ou saiu do lugar depois da preparação, e os itens que valeram não podem ser lidos. Os resultados desta rodada continuam valendo. Para usar a lista de novo, crie uma rodada e use Colar várias.", { titulo: "A lista usada nesta rodada se perdeu." })
@@ -198,6 +200,14 @@ export function editorDaLista(lista, { listas, razaoDaTrava, aoFalhar }) {
 
   desenhar();
   return { elemento, atualizar: desenhar };
+}
+
+/** De onde vieram as palavras já tiradas, enquanto sobrar alguma das que a rodada nova recebe. */
+function contarOrigem({ iniciais = 0, itens }, trava) {
+  if (!iniciais) return "";
+  const quais = iniciais === itens.length ? "Lista inicial do AQS, com palavras de pouco sentido."
+    : `${plural(iniciais, "palavra veio", "palavras vieram")} da lista inicial do AQS, que tem palavras de pouco sentido.`;
+  return trava ? quais : `${quais} Mude à vontade.`;
 }
 
 function campoDeTexto(rotulo, exemplo, valor = "") {

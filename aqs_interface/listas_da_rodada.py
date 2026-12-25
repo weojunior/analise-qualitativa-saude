@@ -17,6 +17,7 @@ from .rodadas import (
     CHAVE_DA_LISTA,
     MSG_TERMINAL,
     NOME_DA_LISTA,
+    STOPWORDS_INICIAIS,
     TRAVA,
     Rodada,
     achar_citada,
@@ -66,6 +67,7 @@ def descrever(rodada: Rodada, lista: str) -> dict[str, Any]:
                   for i in lida.itens],
         "total": len(lida.itens),
         "editavel": ler_motivo_congelada(rodada) is None,
+        "iniciais": _contar_iniciais(lista, lida.itens),
         "comentarios": lida.comentarios,
         "problemas": lida.problemas,
         "perdida": conferir_perdida(rodada, lista),
@@ -76,6 +78,15 @@ def descrever(rodada: Rodada, lista: str) -> dict[str, Any]:
                       if preparada and not lida.ilegivel
                       else {"incluir": [], "retirar": []}),
     }
+
+
+def _contar_iniciais(lista: str, itens: list[listas.Item]) -> int:
+    """Quantos itens são da lista de palavras tiradas que toda rodada nova recebe."""
+    if lista != listas.STOPWORDS:
+        return 0
+    iniciais = {listas.identificar_item(lista, i)
+                for i in listas.ler_lista(STOPWORDS_INICIAIS, lista).itens}
+    return sum(listas.identificar_item(lista, i) in iniciais for i in itens)
 
 
 def gravar(

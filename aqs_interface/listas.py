@@ -58,7 +58,7 @@ MSG_RTF = (
 MSG_BINARIO = "O arquivo está danificado ou não é de texto puro."
 MSG_SEM_ACESSO = "O computador não deixou abrir o arquivo."
 MSG_NAO_GRAVA = "Esta lista não pode ser lida. Recupere a lista antes de mudar."
-MSG_LISTA = "A lista tem problemas e não foi gravada. Corrija e salve."
+MSG_LISTA = "A mudança não entrou na lista."
 
 Item = dict[str, Any]
 

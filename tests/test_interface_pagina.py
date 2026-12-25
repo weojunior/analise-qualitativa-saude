@@ -443,6 +443,7 @@ console.log(JSON.stringify(oQueCopia()));
 def test_encerrar_a_de_outra_sessao_avisa_a_tela_uma_vez(status: int) -> None:
     fim = _rodar_no_node(f"""
 globalThis.document = {{ addEventListener() {{}} }};
+globalThis.addEventListener = () => {{}};
 const pedidos = [];
 let viva = true;
 globalThis.fetch = async (endereco, {{ method }}) => {{

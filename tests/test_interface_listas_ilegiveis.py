@@ -160,3 +160,21 @@ def test_unreadable_list_is_not_compared(estudo: Estudo, rodada: Rodada) -> None
     _achar(outra).write_bytes(BINARIOS["binario"])
     lado = comparacao.comparar([rodada, outra])["listas"]["stopwords"]
     assert not lado["comparavel"] and "Dois não pode ser lida" in lado["motivo"]
+
+
+def test_list_tells_how_many_words_came_from_the_initial_one(tmp_path: Path) -> None:
+    """A tela usa a conta para dizer de onde vieram as palavras já tiradas."""
+    rodada = rodadas.criar(montar_estudo(tmp_path), "Um")
+    lida = listas_da_rodada.descrever(rodada, "stopwords")
+    assert 0 < lida["iniciais"] == lida["total"]
+    listas_da_rodada.gravar(rodada, "stopwords", [
+        *[{"palavra": i["palavra"]} for i in lida["itens"][1:]],
+        {"palavra": "xilofone"}])
+    outra = listas_da_rodada.descrever(rodada, "stopwords")
+    assert outra["iniciais"] == outra["total"] - 1
+    assert listas_da_rodada.descrever(rodada, "sinonimos")["iniciais"] == 0
+
+
+def test_refused_change_does_not_ask_to_save() -> None:
+    """A tela grava sozinha e não tem botão de salvar."""
+    assert "salve" not in listas.MSG_LISTA.lower()

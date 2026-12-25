@@ -360,7 +360,7 @@
   .classe .selo { justify-self: start; font-weight: 650; }
   .classe .tamanho { font-size: var(--t-mini); color: var(--tinta-2); }
   .classe .nome {
-    min-height: 32px; margin-left: -8px; padding: 3px 7px; border-color: transparent; background: transparent;
+    min-height: 32px; margin-left: -8px; padding: 3px 7px; border-color: transparent transparent var(--linha-forte); background: transparent;
     font-size: var(--t-medio); font-weight: 600;
   }
   .classe .nome:hover { border-color: var(--linha-forte); }
@@ -741,6 +741,7 @@
     .molde, .molde section { display: block; }
     h2, h3 { break-after: avoid; }
     .nome:placeholder-shown { visibility: hidden; }
+    .classe .nome { border-color: transparent; }
     .lateral, .avisos, .gaveta, .lugar-do-painel, .pe-do-resultado, .topo-tela .acoes, .molde .botao, .escolha, .como-ler, .molde details:not([open]), section:has(> .lista-de-arquivos):not(:has(details[open])) { display: none; }
     .faixa, mark, .marca, .termo, .termo::before, .calor > span { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .classe, .trechos > li, .figura, section:has(> .figura), section:has(> .figuras) { break-inside: avoid; }

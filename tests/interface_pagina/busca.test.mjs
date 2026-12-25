@@ -13,7 +13,7 @@ const SUMIU = { status: 404, dados: { erro: "A pasta do corpus não existe mais 
 
 async function buscar(resposta) {
   globalThis.history = { replaceState() {} };
-  mudar({ estudo: { id: "e1" }, rodada: { id: "r01", analises: [{ analise: "prepare", situacao: "desatualizada" }] } });
+  mudar({ estudo: { id: "e1" }, rodada: { id: "r01", editavel: true, analises: [{ analise: "prepare", situacao: "desatualizada" }] } });
   responderCom(() => resposta);
   const alvo = h("div");
   naPagina(alvo);

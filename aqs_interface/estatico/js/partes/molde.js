@@ -30,9 +30,10 @@ export const lerResultado = (id, sinal) =>
  * foco que estava num pedaço trocado vai para o botão igual ou para `titulo`.
  * `corpo(resultado, {id, sinal, recarregar})` devolve os nós próprios da análise, ou uma
  * promessa. `recarregar()` relê a rodada e redesenha.
- * `proprio`: `{antesDeLer?, antesDeRefazer?(resultado, sinal), mostrarNumeros?, pelaMetade?(resultado), avisos?(resultado), acoes?(resultado), resumir?(resultado), recolhido?, soCorpo?, jaNaTela?(tabela)}`.
+ * `proprio`: `{antesDeLer?, antesDeRefazer?(resultado, sinal), mostrarNumeros?, pelaMetade?(resultado), avisos?(resultado), acoes?(resultado), resumir?(resultado), recolhido?, soCorpo?, refazerDireto?, jaNaTela?(tabela)}`.
  * `recolhido` deixa o "Como ler" fechado e as tabelas sem título, para a análise que é seção de outra tela.
  * `pelaMetade` diz se faltam as tabelas de um resultado que o servidor dá como inteiro.
+ * `refazerDireto` é o rótulo do botão que refaz sem painel, na análise sem opção. Ele é o único da tela.
  * `soCorpo` tira "Como ler", tabelas e arquivos.
  * Devolve `{elemento, pronto}`. `pronto` termina quando a primeira leitura acaba.
  */
@@ -93,7 +94,8 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
 
   function acoesDoResultado(resultado, { inteiro = true } = {}) {
     const varias = acharComando(id).varias;
-    const abrir = estado.rodada.editavel && botao(varias ? "Rodar com outras opções" : "Refazer", { "aria-expanded": "false", aoClicar: () => alternarPainel(resultado, abrir) });
+    const direto = proprio.refazerDireto;
+    const abrir = estado.rodada.editavel && (direto ? botao(direto, { emCurso: "Enviando", aoClicar: () => repetir(id) }) : botao(varias ? "Rodar com outras opções" : "Refazer", { "aria-expanded": "false", aoClicar: () => alternarPainel(resultado, abrir) }));
     return [inteiro && proprio.acoes?.(resultado), abrir, botao("Mostrar no Finder", { aoClicar: () => mostrarNoFinder(primeiroArquivo(resultado)) })];
   }
   function alternarPainel(resultado, abridor) {
@@ -112,12 +114,13 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
   /** O que ficou na pasta é de uma análise que parou no meio: nada dela é mostrado como resultado. */
   function semTerminar(resultado) {
     const { ultima_falha: falha } = resultado;
-    const refazer = estado.rodada.editavel && !estado.rodada.tarefa_orfa
+    const { editavel, tarefa_orfa: orfa } = estado.rodada;
+    const refazer = editavel && !orfa && !proprio.refazerDireto
       && botao("Refazer com as mesmas opções", { tipo: "pequeno", emCurso: "Enviando", aoClicar: () => repetir(id, resultado.parametros) });
     const quando = falha ? `Parou ${data(falha.em)}. ` : "";
     return h("div", { class: "recados" },
       h("div", { class: "falha" },
-        recado("erro", `${quando}O que ficou na pasta está pela metade, e a tela não mostra. Refaça para ter o resultado.`, { titulo: `${nomeCurto(id)} não terminou`, acoes: refazer ? [refazer] : [] }),
+        recado("erro", `${quando}O que ficou na pasta está pela metade, e a tela não mostra. ${editavel ? "Refaça para ter o resultado." : "Rode numa rodada nova para ter o resultado."}`, { titulo: `${nomeCurto(id)} não terminou`, acoes: refazer ? [refazer] : [] }),
         registroDaFalha(falha, sinal)));
   }
   function semResultado(resultado) {
@@ -138,7 +141,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     const avisos = proprio.avisos ? proprio.avisos(resultado) : resultado.avisos;
     return h("div", { class: "recados" },
       falhou(resultado) && recadoDeFalha(resultado.ultima_falha, sinal),
-      resultado.situacao === "desatualizada" && [recadoDeVelha(id, resultado), estado.rodada.editavel && proprio.antesDeRefazer?.(resultado, sinal)],
+      resultado.situacao === "desatualizada" && [recadoDeVelha(id, resultado, !proprio.refazerDireto), estado.rodada.editavel && proprio.antesDeRefazer?.(resultado, sinal)],
       avisos.length > 0 && recado("aviso", h("ul", { class: "marcadores" }, avisos.map((a) => h("li", null, avisoComDetalhe(a)))), { titulo: avisos.length === 1 ? "Aviso da análise" : "Avisos da análise" }));
   }
   function numerosDo(resultado) {
@@ -217,10 +220,10 @@ function consequencia(id) {
   return partes.join(" ");
 }
 
-function recadoDeVelha(id, { motivo, parametros, danificado }) {
+function recadoDeVelha(id, { motivo, parametros, danificado }, comBotao) {
   const peloCorpus = !motivo || motivo.startsWith("A preparação");
   const texto = peloCorpus ? "Esta análise é de antes da última preparação, e os números não são do corpus atual." : semNomeDeArquivo(motivo);
-  const acoes = estado.rodada.editavel ? [botao("Refazer com as mesmas opções", { tipo: "pequeno", emCurso: "Enviando", aoClicar: () => repetir(id, parametros) })] : [];
+  const acoes = comBotao && estado.rodada.editavel ? [botao("Refazer com as mesmas opções", { tipo: "pequeno", emCurso: "Enviando", aoClicar: () => repetir(id, parametros) })] : [];
   return recado("aviso", texto, { titulo: danificado ? "Resultado danificado" : "Desatualizada", acoes });
 }
 
