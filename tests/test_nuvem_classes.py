@@ -14,7 +14,6 @@ import unicodedata
 
 import pytest
 
-from labiialex_pipeline.corpus_colorido import PALETA_DAS_CLASSES
 from labiialex_pipeline.errors import ChdError, ConfigError
 from labiialex_pipeline.nuvem_classes import (
     COLUNAS_DO_CSV,
@@ -22,7 +21,6 @@ from labiialex_pipeline.nuvem_classes import (
     TAMANHOS,
     TOP_PADRAO,
     PalavraDaNuvem,
-    cor_da_classe,
     frequencias_da_nuvem,
     montar_nuvens,
     selecionar_palavras,
@@ -239,12 +237,6 @@ def test_frequencias_da_nuvem_keep_the_order_of_the_words() -> None:
 
     # Assert
     assert list(frequencias.items()) == [("b", 9.0), ("a", 9.0), ("c", 1.5)]
-
-
-@pytest.mark.parametrize(("classe", "indice"), [(1, 0), (10, 9), (11, 0), (23, 2)])
-def test_cor_da_classe_follows_the_class_palette(classe: int, indice: int) -> None:
-    # Act / Assert
-    assert cor_da_classe(classe) == PALETA_DAS_CLASSES[indice]
 
 
 def test_texto_do_csv_writes_frequency_as_integer_and_quotes_when_needed() -> None:

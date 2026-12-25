@@ -22,6 +22,7 @@ import pytest
 from matplotlib.figure import Figure
 
 import run_extras
+from labiialex_pipeline import figuras
 from labiialex_pipeline.corpus import Uce
 from labiialex_pipeline.errors import ChdError
 from labiialex_pipeline.preprocess import PreprocessConfig
@@ -87,22 +88,26 @@ def _write_one_class_study(prepared: Path) -> None:
     _gravar_meta_da_chd(prepared, uce_ids, n_formas=2)
 
 
-def test_do_heatmap_with_one_class_keeps_title_inside_figure(
+def test_do_heatmap_with_one_class_keeps_every_text_inside_figure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     # Arrange: guarda a figura que o do_heatmap fecharia no fim
     _write_one_class_study(tmp_path)
     figures = []
-    monkeypatch.setattr(run_extras.plt, "close", figures.append)
+    monkeypatch.setattr(figuras.plt, "close", figures.append)
 
     # Act
     run_extras.do_heatmap(tmp_path, tmp_path, 30)
 
     # Assert
     fig = figures[0]
-    title = fig.axes[0].title.get_window_extent(fig.canvas.get_renderer())
-    assert title.x0 >= 0
-    assert title.x1 <= fig.bbox.width
+    fig.canvas.draw()
+    texts = [fig._supxlabel, *fig.axes[0].get_xticklabels(),
+             *fig.axes[0].get_yticklabels()]
+    boxes = [t.get_window_extent() for t in texts]
+    _REAL_CLOSE(fig)
+    assert all(b.x0 >= 0 and b.x1 <= fig.bbox.width for b in boxes)
+    assert not boxes[0].overlaps(boxes[-1])
 
 
 def _install_fake_wordcloud(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -124,8 +129,9 @@ def _install_fake_wordcloud(monkeypatch: pytest.MonkeyPatch) -> None:
             self.layout_ = self.layout
             return self
 
-        def to_file(self, filename: str) -> None:
-            Path(filename).write_text(repr(self.layout), encoding="utf-8")
+        def to_image(self) -> np.ndarray:
+            tons = np.array([int(255 * sorteio) for sorteio in self.layout], np.uint8)
+            return np.tile(tons[None, :, None], (400, 400, 3))
 
     fake.WordCloud = WordCloud
     monkeypatch.setitem(sys.modules, "wordcloud", fake)
@@ -160,7 +166,7 @@ def test_do_wordcloud_repeats_same_image(
 def figures(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Figure]]:
     """Guarda as figuras que o ``do_heatmap`` fecharia no fim."""
     caught: list[Figure] = []
-    monkeypatch.setattr(run_extras.plt, "close", caught.append)
+    monkeypatch.setattr(figuras.plt, "close", caught.append)
     yield caught
     for fig in caught:
         _REAL_CLOSE(fig)
@@ -203,10 +209,11 @@ def test_do_heatmap_with_two_classes_shows_the_share_of_uces_per_class(
 
     # Assert
     ax = figures[0].axes[0]
-    assert [t.get_text() for t in ax.get_xticklabels()] == ["classe1", "classe2"]
+    assert [t.get_text() for t in ax.get_xticklabels()] == [
+        "Classe 1\n(n = 2)", "Classe 2\n(n = 3)"]
     assert [t.get_text() for t in ax.get_yticklabels()] == ["comida", "sonda"]
-    assert np.asarray(ax.images[0].get_array()) == pytest.approx(
-        np.array([[1.0, 1.0], [0.0, 2 / 3]]))
+    assert np.asarray(ax.collections[0].get_array()).ravel() == pytest.approx(
+        np.array([1.0, 1.0, 0.0, 2 / 3]))
     assert (tmp_path / "heatmap_forms_classes.png").is_file()
     assert (tmp_path / "heatmap_forms_classes.csv").read_text(encoding="utf-8") == (
         "forma;classe;proporcao\ncomida;1;1.000000\ncomida;2;1.000000\n"
@@ -250,6 +257,83 @@ def test_do_heatmap_without_the_chd_raises_and_writes_nothing(
 
     # Assert
     assert not (tmp_path / "heatmap_forms_classes.png").exists()
+
+
+def test_ordenar_por_classe_groups_the_forms_by_their_strongest_class() -> None:
+    """RN-26 Primeiro as formas da classe 1, da maior proporção à menor."""
+    # Arrange: a última empata entre as classes e fica com a primeira
+    proporcoes = np.array([[0.1, 0.9], [0.5, 0.2], [0.8, 0.0], [0.3, 0.3]])
+
+    # Act / Assert
+    assert run_extras.ordenar_por_classe(proporcoes) == [2, 1, 3, 0]
+
+
+def test_desenhar_heatmap_with_100_forms_draws_80_and_says_so(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-26 A figura para em 80 formas, com o critério na nota."""
+    # Arrange
+    proporcoes = np.random.default_rng(0).random((100, 12))
+
+    # Act
+    run_extras._desenhar_heatmap(
+        proporcoes, [f"forma_{i}" for i in range(100)], np.arange(13),
+        tmp_path / "h.png")
+
+    # Assert
+    fig = figures[0]
+    assert len(fig.axes[0].get_yticklabels()) == 80
+    assert "80 de 100 palavras" in fig.get_supxlabel().replace("\n", " ")
+    assert fig.get_size_inches()[1] <= figuras.ALTURA_MAXIMA
+
+
+# --------------------------------------------------- mapas de círculos
+
+
+@pytest.mark.parametrize("proporcional", [True, False])
+@pytest.mark.parametrize("pontos", [
+    [(0.0, 0.0)], [(0.0, 5.0), (0.0, 9.0)], [(1.0, -2.0), (4.0, 7.0), (0.0, 0.0)]])
+def test_limites_do_mapa_leave_room_around_every_circle(
+    pontos: list[tuple[float, float]], proporcional: bool,
+) -> None:
+    """RN-35 Todo centro fica a pelo menos a margem da borda do gráfico."""
+    # Arrange
+    tamanho, margem = np.array([400.0, 300.0]), 40.0
+
+    # Act
+    limites = run_extras.limites_do_mapa(
+        np.array(pontos), tamanho, margem, proporcional)
+
+    # Assert
+    escala = tamanho / (limites[:, 1] - limites[:, 0])
+    em_pontos = (np.array(pontos) - limites[:, 0]) * escala
+    assert (em_pontos >= margem - 1e-6).all()
+    assert (em_pontos <= tamanho - margem + 1e-6).all()
+    assert not proporcional or escala[0] == pytest.approx(escala[1])
+
+
+@pytest.mark.parametrize("n", [1, 5, 25])
+def test_por_circulos_names_or_numbers_every_circle(
+    tmp_path: Path, figures: list[Figure], n: int,
+) -> None:
+    """RN-35 Nenhum círculo fica sem nome nem número, nem o de proporção zero."""
+    # Arrange: todos no mesmo lugar, o caso mais apertado
+    numeros = [str(i + 1) for i in range(n)]
+    with figuras.estilo():
+        fig, ax = figuras.nova(altura=run_extras.ALTURA_DO_MAPA)
+
+        # Act
+        run_extras._por_circulos(
+            fig, ax, np.zeros((n, 2)), [0.0, *[1.0] * (n - 1)],
+            [f"{i}. $palavra$ comprida, outra palavra comprida, mais uma"
+             for i in numeros], numeros, "Nota.")
+        figuras.salvar(fig, tmp_path / "m.png")
+
+    # Assert
+    textos = [t.get_text().split(".")[0] for t in ax.texts]
+    raio = np.sqrt(ax.collections[0].get_sizes()).min() / 2
+    assert sorted(textos, key=int) == numeros
+    assert raio == pytest.approx(run_extras.RAIOS_DO_MAPA[0])
 
 
 # ------------------------------------------------------- main() do wordtree
@@ -5024,7 +5108,10 @@ def test_main_nuvem_classes_writes_csv_of_pure_functions_pngs_and_manifest(
         "manifesto_extras_nuvem_classes.json", CSV_DA_NUVEM, *pngs])
     for nome in pngs:
         assert (extras_dir / nome).read_bytes().startswith(ASSINATURA_PNG)
-        assert _dimensao_png(extras_dir / nome) == (1100, 750)
+        assert _dimensao_png(extras_dir / nome) == (
+            run_extras.LARGURA_DA_NUVEM * run_extras.ESCALA_DA_NUVEM,
+            run_extras.ALTURA_DA_NUVEM * run_extras.ESCALA_DA_NUVEM
+            + round(run_extras.ALTURA_DA_NOTA_DA_NUVEM * figuras.DPI))
     assert "nuvem_classes" not in run_extras.LEEM_O_DICIONARIO
     assert (dados["parametros"]["top"], dados["parametros"]["tamanho"]) == (
         100, "qui2")
@@ -5100,8 +5187,6 @@ def test_main_nuvem_classes_uses_size_and_seed_of_the_global_cloud(
 ) -> None:
     """RN-38 A nuvem da classe usa o tamanho e a semente do do_wordcloud."""
     # Arrange: um wordcloud falso que guarda o que recebe
-    from labiialex_pipeline import nuvem_classes
-
     chamadas: list[dict[str, object]] = []
     fake = types.ModuleType("wordcloud")
 
@@ -5115,8 +5200,8 @@ def test_main_nuvem_classes_uses_size_and_seed_of_the_global_cloud(
             self.layout_ = self.registro["frequencias"]
             return self
 
-        def to_file(self, filename: str) -> None:
-            Path(filename).write_bytes(ASSINATURA_PNG)
+        def to_image(self) -> np.ndarray:
+            return np.full((400, 400, 3), 255, np.uint8)
 
     fake.WordCloud = WordCloud
     monkeypatch.setitem(sys.modules, "wordcloud", fake)
@@ -5133,11 +5218,15 @@ def test_main_nuvem_classes_uses_size_and_seed_of_the_global_cloud(
     assert code == 0
     assert len(das_classes) == len(formas)
     for classe, registro in zip(formas, das_classes):
-        assert {chave: registro[chave] for chave in
-                ("width", "height", "random_state")} == {
-            chave: global_[chave] for chave in ("width", "height", "random_state")}
-        assert registro["background_color"] == nuvem_classes.cor_da_classe(classe)
-        assert registro["color_func"]("x", 10, (0, 0), None, None) == "#000000"
+        iguais = ("width", "height", "scale", "random_state", "font_path",
+                  "background_color", "prefer_horizontal", "min_font_size")
+        assert {chave: registro[chave] for chave in iguais} == {
+            chave: global_[chave] for chave in iguais}
+        assert registro["background_color"] == "white"
+        maior = max(registro["frequencias"], key=lambda par: par[1])[0]
+        assert registro["color_func"](maior, 10, (0, 0), None, None) == (
+            figuras.escurecer(figuras.cor(classe - 1, len(formas)),
+                              run_extras.TONS_DA_NUVEM[1]))
         assert registro["max_words"] == len(formas[classe])
         assert [f for f, _ in registro["frequencias"]] == formas[classe]
 
@@ -5464,10 +5553,8 @@ def _wordcloud_sem_espaco(
             contagem[0] += 1
             if contagem[0] == classe_que_falha:
                 raise ValueError(f"Couldn't find space to draw {list(frequencies)}")
+            self.layout_ = list(frequencies)
             return self
-
-        def to_file(self, filename: str) -> None:
-            Path(filename).write_bytes(ASSINATURA_PNG)
 
     fake.WordCloud = WordCloud
     monkeypatch.setitem(sys.modules, "wordcloud", fake)
