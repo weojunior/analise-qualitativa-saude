@@ -2,7 +2,7 @@
 
 ## O que é e quem usa
 
-Pipeline em Python e R que reimplementa o método Reinert do IRaMuTeQ (CHD, AFC, similitude, Labbé, emoções, LDA e complementares) para pesquisa qualitativa em saúde. Roda no macOS do pesquisador, sem servidor. Quem usa: o Dr. Wilson e os pesquisadores que ele autorizar. Repositório público `weojunior/analise-qualitativa-saude` desde 18/12/2026, ligado ao Zenodo.
+Pipeline em Python e R que reimplementa o método Reinert do IRaMuTeQ (CHD, AFC, similitude, Labbé, emoções, LDA e complementares) para pesquisa qualitativa em saúde. Roda no macOS do pesquisador, sem servidor. Pode ser usado pelo Terminal ou por uma página local no navegador, que só atende este computador. Quem usa: o Dr. Wilson e os pesquisadores que ele autorizar. Repositório público `weojunior/analise-qualitativa-saude` desde 18/12/2026, ligado ao Zenodo.
 
 ## Como rodar localmente
 
@@ -15,6 +15,20 @@ Pipeline em Python e R que reimplementa o método Reinert do IRaMuTeQ (CHD, AFC,
 7. Caderno: `requirements_notebook.lock.txt` depois do núcleo e `notebooks/analise_passo_a_passo.ipynb`.
 8. Embeddings (opcional): `.venv-embeddings` com `requirements_embeddings.lock.txt` e `baixar_modelo_embeddings.py`, único passo com rede.
 9. Pasta preparada antes da v1.0.1: refazer a preparação para o Labbé contar ocorrências (outras mudanças no `CHANGELOG.md`).
+
+### Interface local
+
+1. Primeira vez, pelo Terminal, com o Python que já roda o pipeline: `$PY run_interface.py`. Esse Python fica gravado na configuração.
+2. Depois, duplo clique no `AQS.command`. Ele usa o `.venv` da pasta ou o Python gravado, e diz o que fazer se não achar nenhum.
+3. Manter a janela do Terminal aberta. Enter nela abre a página de novo. Fechar a janela ou Control+C encerra.
+
+| O quê | Onde fica |
+|---|---|
+| Configuração (Python, pastas do dicionário e dos Rscripts, estudos abertos) | `~/.config/aqs/interface.json`, ou o arquivo de `AQS_CONFIG` |
+| Estudo | a pasta escolhida em "Criar um estudo", fora do Git, com `aqs_estudo.json` e `corpus/` |
+| Rodada | `rodadas/<id>/` no estudo, com `listas/`, `saida/` e `registros/` |
+| Registro de cada tarefa | `rodadas/<id>/registros/` |
+| Exemplo | `output/exemplo_interface/`, no repositório |
 
 ## Onde estão os segredos
 
@@ -35,6 +49,16 @@ Dono e único mantenedor: Dr. Wilson Elias de Oliveira Junior. Nenhum substituto
 
 ## Modos de falha conhecidos
 
+- Interface, porta ocupada: sem `--porta`, o programa usa outra porta livre. Com `--porta N` ocupada, para com `ERRO:`. Escolher outro número ou tirar a opção.
+- Interface, "O AQS foi fechado": a janela do Terminal foi fechada. Abrir de novo pelo `AQS.command`. As rodadas gravadas ficam.
+- Interface, "Abra o AQS pela janela do Terminal": o endereço foi aberto sem a chave da sessão. Apertar Enter na janela do Terminal.
+- Interface, dicionário ou Rscripts faltando: tela Ambiente, "Escolher pasta" ou "Procurar neste computador", e depois "Conferir de novo".
+- Interface, tarefa que falha: ler a mensagem e o "Fim do registro" na tela. O registro inteiro fica em `registros/`. O "Comando no terminal" repete a tarefa fora da página.
+- `ERRO:` da AFC ou dos complementares sobre CHD (ou LDA) de outra preparação: rodar de novo o `run_chd.py` (ou o `run_lda.py`) e depois a etapa.
+- `>>> AVISO` de conferência com o R de fora: o R não está instalado, falhou ou não gravou a tabela. O resultado em Python vale, e a concordância não foi medida nessa rodada.
+- Etapa ausente do `report.html`: ela é de outra preparação ou não terminou. O relatório diz o que rodar.
+- `run_all.py` interrompido com Ctrl+C: código 130, com o `manifesto.json` do que rodou.
+- Fala de participante no `turnos_retirados.csv`: corrigir o rótulo na transcrição (`ROTEIRO.md`, passo 1) e preparar de novo.
 - TLS interceptado na rede do hospital (`CERTIFICATE_VERIFY_FAILED` no Python): `import truststore; truststore.inject_into_ssl()` no topo.
 - R ausente ou sem os pacotes: AVISO no doctor, sem conferência com o R e sem emoções. As outras etapas seguem.
 - Dicionário ausente ou errado: FALHA no doctor. O `dicionario.lexique` do `manifesto_prepare.json` diz qual dos dois dicionários de português rodou.
@@ -45,4 +69,4 @@ Dono e único mantenedor: Dr. Wilson Elias de Oliveira Junior. Nenhum substituto
 - Variável pulada na AFC ou nas especificidades: nenhuma UCE com valor, uma modalidade (as duas) ou duas (só a AFC), com o motivo no `afc_spec_comparison.json`. Documento sem a variável, campo vazio ou só com espaço, "NA" e "null" contam como sem valor.
 - Sentimento (opcional, fora do `run_all.py`) sem gráfico de uma variável: ver o `>>> AVISO` do console.
 - Erro de hash ao instalar o lock: quase sempre o venv não é do Python 3.12 (recriar, não é adulteração). O lock vale para Python 3.12 em Linux x86_64 e macOS 14+ arm64. Fora disso, `requirements.txt`, e as comunidades da similitude e os tópicos do LDA podem mudar.
-- LGPD: os nomes de arquivo do corpus entram nos manifestos, e o texto aparece em `corpus_colorido.html`, `emotions_auditoria_tokens.csv`, KWIC e árvore de palavras. Anonimizar o texto antes de rodar. Para os nomes de arquivo, usar códigos como `E01` ou rodar com `--pseudonimizar --chave CAMINHO` (RN-45). A chave é dado sensível e fica fora da saída, do corpus e do Git. Os erros de leitura citam o nome real: apagar a `logs/` de rodada que falhou antes de compartilhar. Manter `output/` fora do Git e não colar saída em PR, issue ou captura. Dado de pessoa em commit: não fazer push e avisar o Dr. Wilson.
+- LGPD: os nomes de arquivo do corpus entram nos manifestos, e o texto aparece em `turnos_retirados.csv`, `uce_texts.csv`, `corpus_iramuteq.txt`, `typical_segments.csv`, `emotions_auditoria_tokens.csv`, `kwic/`, `report.html`, `corpus_colorido.html`, `resumo_classes.csv`, `mapa_topicos_frases.csv`, `topicos_embeddings_representativas.csv` e árvore de palavras. Os `logs/kwic_*.log` de versão anterior também trazem trechos: apagar antes de compartilhar. Na interface, `corpus/`, `copias/` e `rodadas/` (com `registros/` e `saida/kwic/`) recebem o mesmo cuidado. Anonimizar o texto antes de rodar. Para os nomes de arquivo, usar códigos como `E01` ou rodar com `--pseudonimizar --chave CAMINHO` (RN-45). A chave é dado sensível e fica fora da saída, do corpus e do Git. Os erros de leitura citam o nome real: apagar a `logs/` de rodada que falhou antes de compartilhar. Manter `output/` fora do Git e não colar saída em PR, issue ou captura. Dado de pessoa em commit: não fazer push e avisar o Dr. Wilson.
