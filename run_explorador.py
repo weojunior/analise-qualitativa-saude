@@ -31,6 +31,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR, ExploradorError, PipelineError,
 )
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 
 #: Nome da etapa no manifesto e pasta da saída.
 ETAPA = "explorador"
@@ -92,7 +93,7 @@ def _executar(args: argparse.Namespace) -> int:
     dados = explorador.montar_dados(prepared)
     conteudo = explorador.montar_html(dados).encode(explorador.CODIFICACAO)
 
-    out_dir.mkdir(exist_ok=True)
+    abrir_etapa(ETAPA, prepared)
     (out_dir / ARQUIVO_HTML).write_bytes(conteudo)
     _imprimir(dados, len(conteudo), out_dir)
     return 0

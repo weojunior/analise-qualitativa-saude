@@ -625,10 +625,10 @@ def _marcar_textos(preparada: Path) -> None:
 
 
 def _tirar_uma_uce_da_matriz(preparada: Path) -> str:
-    """Apaga a última UCE do chd_classes.csv e devolve o id dela."""
-    caminho = preparada / "chd" / "chd_classes.csv"
-    linhas = caminho.read_text(encoding="utf-8").splitlines()
-    caminho.write_text("\n".join(linhas[:-1]) + "\n", encoding="utf-8")
+    """Apaga a última UCE da matriz e do chd_classes.csv e devolve o id dela."""
+    for caminho in (preparada / "dtm.csv", preparada / "chd" / "chd_classes.csv"):
+        linhas = caminho.read_text(encoding="utf-8").splitlines()
+        caminho.write_text("\n".join(linhas[:-1]) + "\n", encoding="utf-8")
     return linhas[-1].split(";")[0]
 
 
@@ -896,11 +896,11 @@ def test_main_corpus_colorido_without_mismatch_gives_no_preparation_warning(
     assert not any("outra preparação" in a for a in _avisos(capsys.readouterr().out))
 
 
-def test_main_corpus_colorido_warns_count_of_chd_uces_missing_from_meta(
+def test_main_corpus_colorido_with_chd_uces_missing_from_meta_stops(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-27 UCE do chd_classes ausente do uce_meta dá aviso só com o número."""
+    """RN-27 UCE do chd_classes ausente do uce_meta para, só com o número."""
     # Arrange
     caminho = preparada / "chd" / "chd_classes.csv"
     linhas = caminho.read_text(encoding="utf-8").splitlines()
@@ -913,18 +913,18 @@ def test_main_corpus_colorido_warns_count_of_chd_uces_missing_from_meta(
                  "corpus_colorido")
 
     # Assert
-    saida = capsys.readouterr().out
-    assert code == 0
-    assert any("fora do uce_meta.csv: 2." in a for a in _avisos(saida))
-    assert "ZZZ0" not in saida
-    assert (preparada / "extras" / "corpus_colorido.html").is_file()
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ") and "2 UCEs classificadas fora" in erro
+    assert "ZZZ0" not in erro
+    assert not (preparada / "extras").exists()
 
 
-def test_main_corpus_colorido_warns_count_of_uces_with_other_n_tokens(
+def test_main_corpus_colorido_with_other_n_tokens_stops(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-27 n_tokens diferente entre chd_classes e uce_meta dá aviso e segue."""
+    """RN-27 n_tokens diferente entre chd_classes e uce_meta para com ERRO."""
     # Arrange: três UCEs do uce_meta ganham outro n_tokens
     caminho = preparada / "uce_meta.csv"
     cabecalho, *linhas = caminho.read_text(encoding="utf-8").splitlines()
@@ -940,11 +940,10 @@ def test_main_corpus_colorido_warns_count_of_uces_with_other_n_tokens(
                  "corpus_colorido")
 
     # Assert
-    saida = capsys.readouterr().out
-    assert code == 0
-    assert any("n_tokens diferente" in a and ": 3." in a for a in _avisos(saida))
-    assert (preparada / "extras" / "corpus_colorido.html").is_file()
-
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ") and "3 UCEs com n_tokens diferente" in erro
+    assert not (preparada / "extras").exists()
 
 
 def test_main_corpus_colorido_with_missing_column_prints_error_and_returns_2(
@@ -3170,6 +3169,7 @@ def test_main_keyness_counts_lemmas_and_skips_inactive_forms(
         encoding="utf-8")
     (preparada / "chd" / "comparison.json").write_text(
         json.dumps({"n_forms": len(_vocabulario(preparada))}), encoding="utf-8")
+    (preparada / "chd" / "manifesto_chd.json").write_text("{}", encoding="utf-8")
 
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
@@ -6072,6 +6072,29 @@ def test_main_yake_with_another_n_warns_and_removes_the_orphan_manifest(
     assert _avisos_do_manifesto(preparada, "yake_n1") == avisos
 
 
+def test_main_yake_interrupted_does_not_leave_the_csv_with_the_other_manifest(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 O manifesto do outro --n sai antes de o CSV dele ser trocado."""
+    # Arrange
+    base = ("--prepared", str(preparada), "--what", "yake", "--n")
+    assert rodar(run_extras, *base, "3") == 0
+    outro = preparada / "extras" / "manifesto_extras_yake_n3.json"
+    na_gravacao: list[bool] = []
+
+    def parar(self: object, *args: object, **kwargs: object) -> None:
+        na_gravacao.append(outro.exists())
+        raise KeyboardInterrupt
+
+    # Act
+    with monkeypatch.context() as contexto, pytest.raises(KeyboardInterrupt):
+        contexto.setattr(run_extras.pd.DataFrame, "to_csv", parar)
+        rodar(run_extras, *base, "1")
+
+    # Assert
+    assert na_gravacao == [False]
+
+
 def test_main_yake_with_the_same_n_does_not_warn(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
@@ -6246,6 +6269,7 @@ def _refazer_preparacao(preparada: Path, tamanho: str) -> None:
 @pytest.mark.parametrize("tamanho", ["30", "60"])
 @pytest.mark.parametrize("argumentos", [
     ["heatmap"], ["keyness", "--classe", "1"], ["resumo"], ["nuvem_classes"],
+    ["corpus_colorido"],
 ], ids=lambda a: a[0])
 def test_main_with_the_chd_of_another_preparation_returns_2_before_writing(
     preparada: Path, rodar: Callable[..., int],
@@ -6267,19 +6291,16 @@ def test_main_with_the_chd_of_another_preparation_returns_2_before_writing(
     assert not (preparada / "extras").exists()
 
 
-@pytest.mark.parametrize("argumentos", [
-    ["corpus_colorido"],
-    ["keyness", "--variavel", "tema", "--valor", "alimentacao"],
-], ids=lambda a: a[0])
-def test_main_that_only_warns_or_skips_the_chd_still_runs_with_an_old_chd(
-    preparada: Path, rodar: Callable[..., int], argumentos: list[str],
+def test_main_keyness_by_variable_still_runs_with_an_old_chd(
+    preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """RN-27 O corpus colorido só avisa, e o keyness por variável não lê a CHD."""
+    """RN-33 O keyness por variável não lê a CHD."""
     # Arrange
     _refazer_preparacao(preparada, "60")
 
     # Act
-    code = rodar(run_extras, "--prepared", str(preparada), "--what", *argumentos)
+    code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
+                 "--variavel", "tema", "--valor", "alimentacao")
 
     # Assert
     assert code == 0

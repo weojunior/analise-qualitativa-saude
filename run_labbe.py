@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import csv
 import sys
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -28,18 +29,22 @@ from scipy.spatial.distance import squareform
 
 import matplotlib
 matplotlib.use("Agg")
+# o cifrão de um nome ou de um rótulo não é fórmula do matplotlib
+matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
+    ConfigError,
     LabbeError,
     PipelineError,
 )
 from labiialex_pipeline.labbe import MIN_TEXTOS, distancia_labbe  # noqa: E402
 from labiialex_pipeline.matrix import NOME_DTM, NOME_DTM_CONTAGENS  # noqa: E402
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from labiialex_pipeline.variaveis import (  # noqa: E402
     contar_uces_sem_valor,
     uces_com_valor,
@@ -69,6 +74,11 @@ CRESCIMENTO_MAXIMO = 18.0
 #: Maior nome de variável no título das figuras, para ele caber na largura.
 MAX_NOME_NO_TITULO = 30
 
+#: Erro do ``--by`` com nome que não é variável do corpus.
+MSG_VARIAVEL_AUSENTE = (
+    "o --by pede '{pedida}', que o corpus não tem. Variáveis do corpus: "
+    "{disponiveis}. Nada foi apagado."
+)
 #: Aviso das saídas antigas que esta rodada apagou e não gravou de novo.
 MSG_SAIDAS_APAGADAS = (
     "a pasta labbe/ tinha saídas de uma rodada anterior que esta rodada não "
@@ -297,6 +307,32 @@ def _variaveis_disponiveis(prepared: Path) -> list[str]:
             if c not in COLUNAS_NAO_VARIAVEIS]
 
 
+def _achar_variavel(pedida: str, disponiveis: list[str]) -> str:
+    """Acha a variável do ``--by``, escrita com qualquer forma de acento.
+
+    O cabeçalho da planilha e o terminal podem guardar a mesma letra acentuada
+    como um caractere ou como dois.
+
+    Args:
+        pedida: nome do ``--by``.
+        disponiveis: variáveis do metadata.
+
+    Returns:
+        O nome como está no ``uce_meta.csv``.
+
+    Raises:
+        ConfigError: nenhuma variável tem esse nome.
+    """
+    if pedida in disponiveis:
+        return pedida
+    nfc = unicodedata.normalize("NFC", pedida)
+    for variavel in disponiveis:
+        if unicodedata.normalize("NFC", variavel) == nfc:
+            return variavel
+    raise ConfigError(MSG_VARIAVEL_AUSENTE.format(
+        pedida=pedida, disponiveis=", ".join(disponiveis) or "nenhuma"))
+
+
 def _encurtar(nome: str) -> str:
     """Corta o nome acima de ``MAX_NOME_NO_TITULO``, com reticências no fim."""
     if len(nome) <= MAX_NOME_NO_TITULO:
@@ -420,19 +456,23 @@ def _executar(
     Raises:
         PastaPreparadaError: pasta inexistente ou sem um dos arquivos que a
             etapa lê, conferida antes de criar a subpasta ``labbe/``.
+        ConfigError: o ``--by`` não é variável do corpus, conferido antes de
+            apagar qualquer saída.
     """
     prepared = Path(args.prepared)
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_META))
+    pedida = (_achar_variavel(args.by, _variaveis_disponiveis(prepared))
+              if args.by else None)
     out_dir = prepared / "labbe"
-    out_dir.mkdir(parents=True, exist_ok=True)
     antigas = [nome for nome in (*SAIDAS, NOME_MANIFESTO)
                if (out_dir / nome).exists()]
+    abrir_etapa("labbe", prepared)   # o manifesto sai antes das outras
     for nome in antigas:
-        (out_dir / nome).unlink()
+        (out_dir / nome).unlink(missing_ok=True)
     avisos: list[str] = []
     codigo: int | None = None
     try:
-        codigo, registro = _calcular(args.by, prepared, out_dir, avisos)
+        codigo, registro = _calcular(pedida, prepared, out_dir, avisos)
     finally:   # também no erro inesperado, para a perda não passar em silêncio
         apagadas = [nome for nome in antigas if not (out_dir / nome).exists()
                     and not (nome == NOME_MANIFESTO and codigo == 0)]
@@ -448,7 +488,8 @@ def _calcular(
     """Calcula e grava a distância, ou pula quando não há par de grupos.
 
     Args:
-        pedida: variável do ``--by``, ou None para escolher uma do metadata.
+        pedida: variável do ``--by``, já conferida, ou None para escolher uma
+            do metadata.
         prepared: pasta preparada, já conferida.
         out_dir: pasta ``labbe/``, sem as saídas de uma rodada anterior.
         avisos: recebe as frases que vão ao manifesto, sem nome de grupo.
@@ -460,16 +501,10 @@ def _calcular(
     """
     registro: dict[str, str | None] = {"matriz": None, "matriz_motivo": None}
 
-    disponiveis = _variaveis_disponiveis(prepared)
-    if pedida:
-        by = pedida if pedida in disponiveis else None
-    else:
-        by = _escolher_variavel(disponiveis)
+    by = pedida or _escolher_variavel(_variaveis_disponiveis(prepared))
     if by is None:
-        alvo = f"'{pedida}'" if pedida else "de grupo"
-        disp = ", ".join(disponiveis) or "nenhuma"
-        print(f"[pulado] distância de Labbé: variável {alvo} não encontrada no "
-              f"metadata (disponíveis: {disp}). Informe --by NOME.")
+        print("[pulado] distância de Labbé: variável de grupo não encontrada no "
+              "metadata (disponíveis: nenhuma). Informe --by NOME.")
         return 0, registro
     if not pedida and by != VARIAVEL_PADRAO:
         print(f"Variável de grupo detectada automaticamente: '{by}'")

@@ -34,6 +34,8 @@ from typing import Any
 import matplotlib
 
 matplotlib.use("Agg")
+# o cifrão de um nome ou de um rótulo não é fórmula do matplotlib
+matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -51,6 +53,7 @@ from labiialex_pipeline.janela import (  # noqa: E402
     separar_termos, validar_tamanho_e_passo,
 )
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 
 #: Nome da etapa no manifesto e pasta das saídas.
@@ -146,7 +149,7 @@ def _executar(args: argparse.Namespace) -> int:
     n_sem_lema = sum(not lemas for _, lemas in unidades)
     resumo = _resumo(resolvidos, avisos, resultado, len(unidades), n_sem_lema)
 
-    out_dir.mkdir(exist_ok=True)
+    abrir_etapa(ETAPA, prepared)
     with (out_dir / ARQUIVO_CSV).open("w", encoding="utf-8", newline="") as saida:
         escritor = csv.writer(saida, delimiter=SEPARADOR,
                               lineterminator=FIM_DE_LINHA)

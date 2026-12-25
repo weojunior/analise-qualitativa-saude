@@ -70,6 +70,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.afc import class_form_table, correspondence_analysis  # noqa: E402
+from labiialex_pipeline.nome_de_arquivo import cortar_nome  # noqa: E402
 from labiialex_pipeline.pasta_preparada import (  # noqa: E402
     NOME_DTM,
     NOME_UCE_META,
@@ -83,6 +84,7 @@ from labiialex_pipeline.rotulos_plano import (  # noqa: E402
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.saida_etapa import (  # noqa: E402
+    abrir_etapa,
     apagar_saidas_anteriores,
     avisar,
     aviso_de_apagados,
@@ -159,9 +161,6 @@ REMOVED_WARNING = ("{n} {noun} {analysis} de {var} de uma rodada anterior foram 
                    "apagados, porque a variável foi pulada nesta rodada.")
 #: Caracteres que o nome de um arquivo não aceita no macOS, no Linux ou no Windows.
 FILE_NAME_FORBIDDEN = re.compile(r"[/:\\]")
-#: Maior nome de variável num arquivo, em bytes UTF-8. O disco aceita 255 no nome
-#: inteiro, e a pergunta de um formulário no cabeçalho da planilha passa disso.
-FILE_STEM_MAX_BYTES = 120
 #: Prefixo e nome das colunas nos arquivos da AFC das classes.
 CLASS_PREFIX = "afc"
 CLASS_COL_KIND = "classes"
@@ -295,22 +294,15 @@ def afc_var_output_names(var: str) -> list[str]:
 
 
 def _file_stem(var: str) -> str:
-    """Nome da variável sem os caracteres proibidos e cortado no limite.
-
-    O corte não parte uma letra, nem a acentuada escrita em dois caracteres.
-    """
-    stem = FILE_NAME_FORBIDDEN.sub("_", var)
-    cut = stem.encode("utf-8")[:FILE_STEM_MAX_BYTES].decode("utf-8", errors="ignore")
-    while len(cut) < len(stem) and unicodedata.combining(stem[len(cut)]):
-        cut = cut[:-1]
-    return cut
+    """Nome da variável sem os caracteres proibidos e cortado no limite."""
+    return cortar_nome(FILE_NAME_FORBIDDEN.sub("_", var))
 
 
 def output_stems(variables: list[str]) -> dict[str, str]:
     """Dá a cada variável o nome que ela leva nos arquivos.
 
     É o nome da variável, com ``/``, ``:`` e barra invertida trocados por
-    ``_`` e cortado em ``FILE_STEM_MAX_BYTES``. Se um arquivo dela teria o nome
+    ``_`` e cortado por ``cortar_nome``. Se um arquivo dela teria o nome
     de um arquivo de outra variável, o nome ganha ``_2``, ``_3`` e assim por
     diante. Isso vale para duas que ficam iguais depois da troca ou do corte,
     para duas que só diferem na caixa ou na forma de acentuar (o disco do macOS
@@ -375,9 +367,9 @@ def _previous_stems(out_dir: Path) -> dict[str, str]:
 def previous_output_names(out_dir: Path, stems: dict[str, str]) -> list[str]:
     """Diz os arquivos de rodada anterior que esta rodada tem de apagar.
 
-    Entram os da AFC das classes, os de todas as variáveis do estudo, também as
-    que estão fora desta rodada (``--variables``), os de cada variável do json
-    anterior, o manifesto e, por último, o próprio json.
+    Entram o manifesto, que sai primeiro, os da AFC das classes, os de todas as
+    variáveis do estudo, também as que estão fora desta rodada (``--variables``),
+    os de cada variável do json anterior e, por último, o próprio json.
 
     Args:
         out_dir: pasta de saída da etapa.
@@ -389,7 +381,7 @@ def previous_output_names(out_dir: Path, stems: dict[str, str]) -> list[str]:
     names = [name for stem in [*stems.values(), *_previous_stems(out_dir).values()]
              for name in spec_output_names(stem) + afc_var_output_names(stem)]
     names += afc_output_names(CLASS_PREFIX, CLASS_COL_KIND)
-    return list(dict.fromkeys([*names, MANIFEST_FILE, COMPARISON_FILE]))
+    return list(dict.fromkeys([MANIFEST_FILE, *names, COMPARISON_FILE]))
 
 
 def _clean_previous_run(
@@ -981,12 +973,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
     chd_path = prepared / "chd" / "chd_classes.csv"
     out_dir = prepared / "afc_spec"
-    try:
-        exigir_chd_atual(prepared)
-    except PipelineError:
-        # a AFC da pasta veio de uma CHD que não é a da preparação atual
-        _clean_previous_run(out_dir, [], {}, avisos)
-        raise
+    exigir_chd_atual(prepared)
     dtm_vals, forms, uce_ids = load_dtm(prepared / NOME_DTM)
     meta = pd.read_csv(chd_path, sep=";", dtype=str, encoding="utf-8")
     meta = meta.set_index("uce_id").reindex(uce_ids).reset_index()
@@ -1002,7 +989,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     study_vars = list(dict.fromkeys([*study_vars, *var_cols]))
     stems = output_stems(study_vars)
     removed = _clean_previous_run(out_dir, var_cols, stems, avisos)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    abrir_etapa("afc_spec", prepared)
 
     skip_reason = afc_skip_reason(assignments)
     if skip_reason:

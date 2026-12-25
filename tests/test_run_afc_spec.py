@@ -7,6 +7,7 @@ variável roda sempre e pula a variável com menos de 3 modalidades.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -1198,7 +1199,7 @@ def test_main_when_previous_file_cannot_be_removed_stops_with_error(
     err = capsys.readouterr().err
     assert code == 2
     assert err.startswith("ERRO: ")
-    assert "specificities_tema.csv" in err
+    assert "manifesto_afc_spec.json" in err
     assert json_path.read_bytes() == previous_json
 
 
@@ -1325,6 +1326,11 @@ def test_main_without_the_r_does_not_read_the_previous_r_output(
 # ------------------------------------------------ nome da variável nos arquivos
 
 
+def _cut(begin: str, name: str) -> str:
+    """Nome cortado: o começo e letras do hash do nome inteiro."""
+    return f"{begin}_{hashlib.sha256(name.encode()).hexdigest()[:6]}"
+
+
 @pytest.mark.parametrize(
     ("variables", "expected"),
     [
@@ -1336,10 +1342,12 @@ def test_main_without_the_r_does_not_read_the_previous_r_output(
         (["regi\u00e3o", "regia\u0303o"], ["regi\u00e3o", "regia\u0303o_2"]),
         (["tema", "tema_r"], ["tema", "tema_r_2"]),
         (["tema_r", "tema"], ["tema_r", "tema_2"]),
-        (["a" * 121, "tema"], ["a" * 120, "tema"]),
-        (["a" * 130 + "x", "a" * 130 + "y"], ["a" * 120, "a" * 120 + "_2"]),
-        (["a" * 119 + "ç" * 5], ["a" * 119]),
-        (["a" * 119 + "a\u0303" * 5], ["a" * 119]),
+        (["a" * 121, "tema"], [_cut("a" * 113, "a" * 121), "tema"]),
+        (["a" * 130 + "x", "a" * 130 + "y"],
+         [_cut("a" * 113, "a" * 130 + "x"), _cut("a" * 113, "a" * 130 + "y")]),
+        (["a" * 112 + "ç" * 5], [_cut("a" * 112, "a" * 112 + "ç" * 5)]),
+        (["a" * 112 + "a\u0303" * 5],
+         [_cut("a" * 112, "a" * 112 + "a\u0303" * 5)]),
     ],
     ids=["sem_troca", "proibidos", "iguais_depois_da_troca", "limpo_primeiro",
          "caixa", "acento_nfd", "sufixo_r", "sufixo_r_antes",
@@ -1541,16 +1549,20 @@ def test_main_with_typo_in_the_variables_keeps_the_previous_result(
     assert _names(tmp_path / "afc_spec") == antes
 
 
-def test_main_with_the_chd_of_another_preparation_stops_without_old_results(
+def test_main_with_the_chd_of_another_preparation_stops_and_keeps_the_folder(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-04 CHD de outra preparação: ERRO, código 2 e nada da AFC antiga."""
+    """RN-04 CHD de outra preparação: ERRO e código 2, sem tocar na pasta.
+
+    Quem volta ao primeiro corpus recupera a AFC dele, como as outras etapas.
+    """
     # Arrange: a preparação nova corta uma forma, e a CHD é a de antes
     _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
     _rodar_main(monkeypatch, tmp_path)
     dtm = pd.read_csv(tmp_path / "dtm.csv", sep=";", dtype=str)
     dtm.iloc[:, :-1].to_csv(tmp_path / "dtm.csv", sep=";", index=False)
+    antes = {p.name: p.read_bytes() for p in (tmp_path / "afc_spec").iterdir()}
     capsys.readouterr()
 
     # Act
@@ -1561,7 +1573,8 @@ def test_main_with_the_chd_of_another_preparation_stops_without_old_results(
     assert code == 2
     assert err.startswith("ERRO: ")
     assert "run_chd.py" in err
-    assert _names(tmp_path / "afc_spec") == set()
+    assert antes == {
+        p.name: p.read_bytes() for p in (tmp_path / "afc_spec").iterdir()}
 
 
 # ------------------------------------------------ número de classes e tabela sem eixo
