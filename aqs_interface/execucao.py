@@ -17,6 +17,7 @@ from . import (
     catalogo,
     guarda,
     listas_da_rodada,
+    nomes_do_relatorio,
     nuvem,
     planos,
     preparo,
@@ -221,6 +222,7 @@ class Executor:
         if impedimento is None:
             # quem cola o comando no terminal precisa da cópia no lugar
             listas_da_rodada.guardar_copias(plano.copias)
+            nomes_do_relatorio.gravar(rodada, plano.processos[0])
         return {
             "comando": comando,
             "comando_terminal": planos.escrever_terminal(plano, self.ambiente),
@@ -389,6 +391,8 @@ class Executor:
         listas_da_rodada.guardar_copias(plano.copias)
         prepara = plano.comando["id"] in catalogo.QUE_PREPARAM
         antes = _fotografar_preparo(rodada) if prepara else None
+        nomes = nomes_do_relatorio.gravar(rodada, plano.processos[0])
+        relatorio = nomes_do_relatorio.ler_marca(rodada)
         tarefa.guarda = guarda.guardar(rodada, tarefa.id, plano.comando)
         tarefa.devolvida = False
         try:
@@ -399,6 +403,8 @@ class Executor:
             self._decidir(tarefa)
             if antes is not None:
                 _guardar_preparo(rodada, antes)
+            if nomes_do_relatorio.ler_marca(rodada) not in (None, relatorio):
+                nomes_do_relatorio.registrar(rodada, nomes)
 
     def _decidir(self, tarefa: Tarefa) -> None:
         """Fica com o resultado novo, ou devolve o de antes da tarefa."""

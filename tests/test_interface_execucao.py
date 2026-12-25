@@ -23,6 +23,7 @@ from aqs_interface import (
     estudos,
     execucao,
     listas_da_rodada,
+    nomes_do_relatorio,
     planos,
     processos,
     rodadas,
@@ -42,6 +43,7 @@ from aqs_interface.estudos import RAIZ, Estudo
 from aqs_interface.execucao import Executor
 from aqs_interface.rodadas import Rodada
 from test_interface_apoio import (
+    dar_nomes,
     gravar,
     gravar_chd,
     gravar_preparo,
@@ -129,6 +131,13 @@ SCRIPTS = {
             elif nome != "checagem do ambiente":
                 print("  [ok] log: x.log")
         raise SystemExit(1)
+    """,
+    "report.py": """
+        nomes = opcao("--nomes-classes")
+        texto = Path(nomes).read_text(encoding="utf-8") if nomes else "sem nomes"
+        if "quebra" in texto:
+            raise SystemExit(2)
+        gravar(Path(opcao("--prepared")) / "report.html", texto)
     """,
     "run_kwic.py": """
         if opcao("--query") == "quebra":
@@ -303,6 +312,29 @@ def test_encerrar_stops_everything(
     proprio.encerrar()
     assert {proprio.descrever_tarefa(t["id"])["situacao"]
             for t in (um, dois)} == {"cancelada"}
+
+
+def test_report_carries_the_names_of_the_classes(
+    executor: Executor, estudo: Estudo, rodada: Rodada,
+) -> None:
+    """O relatório recebe os nomes de agora, e a rodada diz quando faltam."""
+    def gerar() -> dict[str, Any]:
+        return _terminar(executor, executor.enfileirar(estudo, rodada, "report", {}))
+
+    gravar_chd(rodada.saida)
+    relatorio = rodada.saida / "report.html"
+    gerar()
+    assert relatorio.read_text() == "sem nomes"
+    assert not nomes_do_relatorio.conferir_faltando(rodada)
+    dar_nomes(rodada, {"1": {"nome": "Família"}, "2": {"nota": "só nota"}})
+    assert nomes_do_relatorio.conferir_faltando(rodada)
+    assert gerar()["situacao"] == "concluida"
+    assert json.loads(relatorio.read_text(encoding="utf-8")) == {
+        "divisao": rodadas.identificar_divisao(rodada), "nomes": {"1": "Família"}}
+    assert not nomes_do_relatorio.conferir_faltando(rodada)
+    dar_nomes(rodada, {"1": {"nome": "quebra"}})
+    assert gerar()["situacao"] == "falhou"
+    assert nomes_do_relatorio.conferir_faltando(rodada)
 
 
 def test_prepare_keeps_before_and_applied_lists(

@@ -69,12 +69,13 @@ test("aviso técnico longo vira uma frase, com o resto em Saiba mais", () => {
 
 test("com nome dado, a tela diz quando ele entra no relatório e gera de novo", async () => {
   const comando = { id: "report", opcoes: [], depende_de: ["prepare"] };
-  const abrir = (nomes, situacao) => {
-    mudar({ catalogo: { comandos: [comando] }, tarefa: null, estudo: { id: "e1" }, rodada: { id: "r01", editavel: true, opcoes: {}, nomes_classes: nomes, analises: [{ analise: "report", situacao }] } });
+  const abrir = (nomes, situacao, faltam = true) => {
+    mudar({ catalogo: { comandos: [comando] }, tarefa: null, estudo: { id: "e1" }, rodada: { id: "r01", editavel: true, opcoes: {}, nomes_classes: nomes, relatorio_sem_os_nomes: faltam && situacao === "pronta" && Boolean(nomes[1]), analises: [{ analise: "report", situacao }] } });
     return naPagina(nomesNoRelatorio(new AbortController().signal));
   };
   assert.equal(abrir({}, "pronta").textContent, "");
   assert.match(abrir({ 1: { nome: "Lazer", nota: "" } }, "nao_rodada").textContent, /quando ele é gerado\..*Ir para o relatório/);
+  assert.match(abrir({ 1: { nome: "Lazer", nota: "" } }, "pronta", false).textContent, /já tem os nomes atuais/);
   const pagina = abrir({ 1: { nome: "Lazer", nota: "" } }, "pronta");
   assert.match(pagina.textContent, /só entra no relatório quando ele é gerado de novo/);
   responderCom(({ metodo }) => (metodo === "POST" ? { dados: { id: "t1", situacao: "na_fila", estudo: "e1", rodada: "r01", comando: "report" } } : { status: 404, dados: { erro: "Acabou." } }));

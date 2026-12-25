@@ -17,7 +17,7 @@ import run_all
 from labiialex_pipeline.kwic import kwic_file_name
 from labiialex_pipeline.situacao_etapas import data_da_preparacao
 
-from . import catalogo, listas_da_rodada, preparo, teste_classes
+from . import catalogo, listas_da_rodada, nomes_do_relatorio, preparo, teste_classes
 from .ambiente import Ambiente
 from .analises import (
     DESATUALIZADA,
@@ -141,6 +141,9 @@ def montar(
             *listas_da_rodada.montar_argumentos(copias), *argumentos]
     else:
         argumentos = ["--prepared", str(rodada.saida), *argumentos]
+    if identificador == catalogo.RELATORIO:
+        argumentos += nomes_do_relatorio.montar_argumentos(
+            rodada, RAIZ / comando["script"])
     if identificador == catalogo.ANALISE_COMPLETA:
         passos = _listar_passos(argumentos, str(rodada.saida))
     else:
