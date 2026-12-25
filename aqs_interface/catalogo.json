@@ -254,7 +254,7 @@
      "arquivo": "uce_sizes.png",
      "tipo": "figura",
      "titulo": "Tamanho dos trechos (UCE)",
-     "descricao": "Mostra quantos trechos têm cada número de palavras. Muitos trechos curtos pedem um tamanho maior. A figura não diz nada sobre o conteúdo das falas.",
+     "descricao": "Mostra quantos trechos têm cada número de palavras. A linha tracejada é a mediana. Muitos trechos curtos pedem um tamanho maior. A figura não diz nada sobre o conteúdo das falas.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -406,7 +406,7 @@
     }
    ],
    "como_ler": [
-    "Mostra quantos trechos têm cada número de palavras. Muitos trechos curtos pedem um tamanho maior. A figura não diz nada sobre o conteúdo das falas.",
+    "Mostra quantos trechos têm cada número de palavras. A linha tracejada é a mediana. Muitos trechos curtos pedem um tamanho maior. A figura não diz nada sobre o conteúdo das falas.",
     "Olhe o número de trechos, a proporção de formas ativas, o percentual de trechos retidos e a mediana de formas por trecho. O AQS não fixa limiar para a mediana, então compare preparações.",
     "Lista cada forma com a frequência e o número de trechos em que aparece. Leia as mais frequentes para decidir o que é ruído. Frequência alta não indica importância do tema.",
     "Conta as palavras que ficaram fora da matriz por motivo, os sinônimos e as expressões aplicados. Zero sinônimo aplicado indica arquivo com problema. O bloco limpeza conta o que o filtro de falantes e a limpeza tiraram antes."
@@ -868,7 +868,7 @@
      "arquivo": "chd/dendrogram.png",
      "tipo": "figura",
      "titulo": "Dendrograma das classes",
-     "descricao": "Olhe quais classes se separaram primeiro e quais ficaram juntas até o fim. A altura mostra só a ordem das divisões, não o tamanho da diferença entre as classes.",
+     "descricao": "Olhe quais classes se separaram primeiro e quais ficaram juntas até o fim. A árvore se lê da esquerda para a direita, e a posição da bifurcação mostra só a ordem das divisões. O qui-quadrado escrito em cada uma mede a diferença entre os dois lados.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -988,7 +988,7 @@
     }
    ],
    "como_ler": [
-    "Olhe quais classes se separaram primeiro e quais ficaram juntas até o fim. A altura mostra só a ordem das divisões, não o tamanho da diferença entre as classes.",
+    "Olhe quais classes se separaram primeiro e quais ficaram juntas até o fim. A árvore se lê da esquerda para a direita, e a posição da bifurcação mostra só a ordem das divisões. O qui-quadrado escrito em cada uma mede a diferença entre os dois lados.",
     "Traz as 3 formas mais ligadas a cada classe e o número de trechos. É sugestão automática: dê o nome final depois de ler as palavras e os trechos típicos.",
     "Leia os 5 trechos com mais formas características de cada classe para entender do que ela fala. O score soma os qui-quadrados das formas do trecho e não se compara entre corpora.",
     "Sinal + é a forma mais presente na classe que o esperado, e sinal - a menos presente ou ausente. Entram as formas com qui-quadrado a partir de 3,84. Com célula esperada abaixo de 5, o qui-quadrado é frágil."
@@ -1515,7 +1515,7 @@
      "arquivo": "simi/simi_graph.png",
      "tipo": "figura",
      "titulo": "Rede de palavras",
-     "descricao": "Círculo maior é palavra em mais trechos, e cada cor é um grupo. Olhe quais palavras ligam um grupo a outro. A distância no desenho não mede a força da ligação.",
+     "descricao": "Círculo maior é palavra em mais trechos, e cada cor é um grupo. Com mais de 10 grupos, só os 10 maiores têm cor, e os outros ficam em cinza. Olhe quais palavras ligam um grupo a outro. A distância no desenho não mede a força da ligação.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -1691,7 +1691,7 @@
     }
    ],
    "como_ler": [
-    "Círculo maior é palavra em mais trechos, e cada cor é um grupo. Olhe quais palavras ligam um grupo a outro. A distância no desenho não mede a força da ligação."
+    "Círculo maior é palavra em mais trechos, e cada cor é um grupo. Com mais de 10 grupos, só os 10 maiores têm cor, e os outros ficam em cinza. Olhe quais palavras ligam um grupo a outro. A distância no desenho não mede a força da ligação."
    ],
    "cuidados": [
     "Palavras juntas no mesmo trecho não provam relação de sentido. Leia as falas nas concordâncias antes de interpretar."
@@ -1866,7 +1866,7 @@
      "arquivo": "lda/lda_ktuning.png",
      "tipo": "figura",
      "titulo": "Escolha do número de tópicos",
-     "descricao": "Só sai com a sugestão ligada. Procure onde a linha tracejada é alta e veja se as quatro medidas concordam. Se o sugerido for o maior valor testado, amplie a faixa.",
+     "descricao": "Só sai com a sugestão ligada. Procure onde a linha grossa, a média das quatro medidas, é alta e veja se as quatro medidas concordam. Se o sugerido for o maior valor testado, amplie a faixa.",
      "principal": false,
      "tem_texto_do_corpus": false
     },
@@ -2008,7 +2008,7 @@
      "arquivo": "labbe/labbe_heatmap.png",
      "tipo": "figura",
      "titulo": "Distância entre os grupos",
-     "descricao": "Valor perto de 0 indica vocabulário parecido, e valor maior indica vocabulário diferente. A cor segue a escala desta figura, então compare os números, não as cores, entre estudos.",
+     "descricao": "Valor perto de 0 indica vocabulário parecido, e valor maior indica vocabulário diferente. A escala de cor vai sempre de 0 a 1, então a mesma cor vale a mesma distância em outro estudo.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -2016,7 +2016,7 @@
      "arquivo": "labbe/labbe_clusters.png",
      "tipo": "figura",
      "titulo": "Agrupamento dos grupos",
-     "descricao": "Só sai com três grupos ou mais. Grupos que se juntam mais embaixo têm vocabulário mais próximo. A figura não testa se a diferença é significativa.",
+     "descricao": "Só sai com três grupos ou mais. Grupos que se juntam mais à esquerda têm vocabulário mais próximo, e o número é a distância da junção. A figura não testa se a diferença é significativa.",
      "principal": false,
      "tem_texto_do_corpus": false
     },
@@ -2039,7 +2039,7 @@
    ],
    "numeros": [],
    "como_ler": [
-    "Valor perto de 0 indica vocabulário parecido, e valor maior indica vocabulário diferente. A cor segue a escala desta figura, então compare os números, não as cores, entre estudos."
+    "Valor perto de 0 indica vocabulário parecido, e valor maior indica vocabulário diferente. A escala de cor vai sempre de 0 a 1, então a mesma cor vale a mesma distância em outro estudo."
    ],
    "cuidados": [
     "O método pede grupos com mais de 1.000 palavras e razão de até 10 vezes entre o maior e o menor. A análise avisa e calcula assim mesmo.",
@@ -2283,14 +2283,14 @@
      "arquivo": "extras/wordcloud.png",
      "tipo": "figura",
      "titulo": "Nuvem de palavras do corpus",
-     "descricao": "O tamanho cresce com a frequência da forma na matriz. A cor e a posição não têm significado, e a nuvem não mostra contexto nem tema.",
+     "descricao": "O tamanho cresce com a frequência da forma na matriz. O tom acompanha o tamanho, a posição não tem significado, e a nuvem não mostra contexto nem tema.",
      "principal": true,
      "tem_texto_do_corpus": false
     }
    ],
    "numeros": [],
    "como_ler": [
-    "O tamanho cresce com a frequência da forma na matriz. A cor e a posição não têm significado, e a nuvem não mostra contexto nem tema."
+    "O tamanho cresce com a frequência da forma na matriz. O tom acompanha o tamanho, a posição não tem significado, e a nuvem não mostra contexto nem tema."
    ],
    "cuidados": [
     "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
@@ -3551,7 +3551,7 @@
      "arquivo": "janela/janela_termos.png",
      "tipo": "figura",
      "titulo": "Termos ao longo do corpus",
-     "descricao": "Cada linha vertical cinza abre um documento. Olhe os picos dentro de um mesmo documento. A ordem dos documentos é a dos arquivos e não representa tempo.",
+     "descricao": "Há um quadro por palavra, todos na mesma escala, e cada linha vertical cinza abre um documento. Olhe os picos dentro de um mesmo documento. A ordem dos documentos é a dos arquivos e não representa tempo.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -3591,7 +3591,7 @@
     }
    ],
    "como_ler": [
-    "Cada linha vertical cinza abre um documento. Olhe os picos dentro de um mesmo documento. A ordem dos documentos é a dos arquivos e não representa tempo."
+    "Há um quadro por palavra, todos na mesma escala, e cada linha vertical cinza abre um documento. Olhe os picos dentro de um mesmo documento. A ordem dos documentos é a dos arquivos e não representa tempo."
    ],
    "cuidados": [
     "A contagem usa as palavras analisadas, sem as ignoradas. O tamanho 50 não equivale a 50 palavras faladas.",
@@ -3897,7 +3897,7 @@
      "arquivo": "extras/heatmap_forms_classes.png",
      "tipo": "figura",
      "titulo": "Presença das palavras por classe",
-     "descricao": "A cor é a proporção de trechos da classe que têm a palavra. Linha com a mesma cor em todas as classes não diferencia classe. A figura não traz teste estatístico.",
+     "descricao": "A cor é a proporção de trechos da classe que têm a palavra. As palavras vêm agrupadas pela classe em que a proporção é maior. Linha com a mesma cor em todas as classes não diferencia classe. A figura não traz teste estatístico.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -3912,7 +3912,7 @@
    ],
    "numeros": [],
    "como_ler": [
-    "A cor é a proporção de trechos da classe que têm a palavra. Linha com a mesma cor em todas as classes não diferencia classe. A figura não traz teste estatístico."
+    "A cor é a proporção de trechos da classe que têm a palavra. As palavras vêm agrupadas pela classe em que a proporção é maior. Linha com a mesma cor em todas as classes não diferencia classe. A figura não traz teste estatístico."
    ],
    "cuidados": [
     "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
@@ -4066,7 +4066,7 @@
      "arquivo": "extras/nuvem_classe_*.png",
      "tipo": "figura",
      "titulo": "Nuvem da classe",
-     "descricao": "Entram só palavras que a classe usa mais do que o esperado. É figura de apoio. Interprete a classe pelo perfil completo.",
+     "descricao": "Entram só palavras que a classe usa mais do que o esperado, na cor da classe. É figura de apoio. Interprete a classe pelo perfil completo.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -4081,7 +4081,7 @@
    ],
    "numeros": [],
    "como_ler": [
-    "Entram só palavras que a classe usa mais do que o esperado. É figura de apoio. Interprete a classe pelo perfil completo."
+    "Entram só palavras que a classe usa mais do que o esperado, na cor da classe. É figura de apoio. Interprete a classe pelo perfil completo."
    ],
    "cuidados": [
     "O tamanho não se compara entre nuvens de classes diferentes.",
@@ -4492,7 +4492,7 @@
      "arquivo": "extras/mapa_topicos.png",
      "tipo": "figura",
      "titulo": "Mapa dos tópicos",
-     "descricao": "Círculos próximos têm vocabulário parecido e a área é a proporção do tópico. Os eixos não têm significado próprio, e a projeção em dois eixos perde parte da distância.",
+     "descricao": "Círculos próximos têm vocabulário parecido e a área é a proporção do tópico, com um tamanho mínimo para o círculo aparecer. Os eixos não têm significado próprio, e a projeção em dois eixos perde parte da distância.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -4523,7 +4523,7 @@
    ],
    "numeros": [],
    "como_ler": [
-    "Círculos próximos têm vocabulário parecido e a área é a proporção do tópico. Os eixos não têm significado próprio, e a projeção em dois eixos perde parte da distância."
+    "Círculos próximos têm vocabulário parecido e a área é a proporção do tópico, com um tamanho mínimo para o círculo aparecer. Os eixos não têm significado próprio, e a projeção em dois eixos perde parte da distância."
    ],
    "cuidados": [
     "Tópico com proporção perto de zero quase não tem texto e não deve ser interpretado.",
@@ -5160,7 +5160,7 @@
      "arquivo": "emotions/emotions_by_*.png",
      "tipo": "figura",
      "titulo": "Emoções por variável",
-     "descricao": "Compare grupos com documentos de tamanho parecido. A figura não traz n nem teste. Com mais de 10 valores, as cores se repetem.",
+     "descricao": "Compare grupos com documentos de tamanho parecido. O n ao lado do nome é o número de documentos do grupo, e a figura não traz teste. Com mais de 30 grupos, só os 30 com mais documentos aparecem.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -5225,7 +5225,7 @@
    ],
    "como_ler": [
     "Cada barra é a média de ocorrências por documento. Documento mais longo conta mais, porque o número não é dividido pelo tamanho do texto.",
-    "Compare grupos com documentos de tamanho parecido. A figura não traz n nem teste. Com mais de 10 valores, as cores se repetem."
+    "Compare grupos com documentos de tamanho parecido. O n ao lado do nome é o número de documentos do grupo, e a figura não traz teste. Com mais de 30 grupos, só os 30 com mais documentos aparecem."
    ],
    "cuidados": [
     "O léxico é traduzido automaticamente e não vê negação nem contexto. Trate como exploratório.",
@@ -5311,7 +5311,7 @@
      "arquivo": "sentiment/sentiment_*_por_*.png",
      "tipo": "figura",
      "titulo": "Sentimento por variável",
-     "descricao": "Compare as barras olhando o n de cada valor. Diferença com n pequeno não sustenta conclusão, e a figura não traz teste.",
+     "descricao": "Cada barra soma 100% dos documentos (ou trechos) do grupo. Compare as barras olhando o n de cada valor. Diferença com n pequeno não sustenta conclusão, e a figura não traz teste.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -5343,7 +5343,7 @@
    "numeros": [],
    "como_ler": [
     "Mostra a proporção de documentos ou trechos com saldo positivo, neutro e negativo. Neutro pode ser saldo zero, com palavras dos dois lados.",
-    "Compare as barras olhando o n de cada valor. Diferença com n pequeno não sustenta conclusão, e a figura não traz teste."
+    "Cada barra soma 100% dos documentos (ou trechos) do grupo. Compare as barras olhando o n de cada valor. Diferença com n pequeno não sustenta conclusão, e a figura não traz teste."
    ],
    "cuidados": [
     "É uma contagem de palavras com léxico pequeno, não validada clinicamente. Não serve para diagnóstico nem para avaliar uma pessoa.",
@@ -5510,7 +5510,7 @@
      "arquivo": "saturation/saturation_curve.png",
      "tipo": "figura",
      "titulo": "Curva de saturação",
-     "descricao": "Procure o ponto em que as formas novas ficam abaixo de 0,05 e as outras duas curvas ficam em 0,80 ou mais até o fim. A linha verde só aparece quando o critério é atingido.",
+     "descricao": "Procure o ponto em que as formas novas ficam abaixo de 0,05 e as outras duas medidas ficam em 0,80 ou mais até o fim. A linha vertical escura só aparece quando o critério é atingido.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -5542,7 +5542,7 @@
     }
    ],
    "como_ler": [
-    "Procure o ponto em que as formas novas ficam abaixo de 0,05 e as outras duas curvas ficam em 0,80 ou mais até o fim. A linha verde só aparece quando o critério é atingido.",
+    "Procure o ponto em que as formas novas ficam abaixo de 0,05 e as outras duas medidas ficam em 0,80 ou mais até o fim. A linha vertical escura só aparece quando o critério é atingido.",
     "Diz após quantos grupos cada critério se mantém, na ordem dada e em ordens sorteadas. O valor null quer dizer critério não atingido."
    ],
    "cuidados": [
