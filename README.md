@@ -421,6 +421,7 @@ $PY run_simi.py --prepared output/MEU --top 80 --janela 3
 
 # Parte 9. Complementares
 $PY run_extras.py --prepared output/MEU --what wordcloud
+$PY run_extras.py --prepared output/MEU --what wordcloud --cores classes   # depois da CHD
 $PY run_extras.py --prepared output/MEU --what ngrams --n 2   # e --n 3
 $PY run_extras.py --prepared output/MEU --what wordtree --query criança
 $PY run_extras.py --prepared output/MEU --what heatmap
@@ -719,8 +720,8 @@ valor da variável, contagem e proporção), com `;`, UTF-8 e LF, e nenhum texto
 do corpus. Os valores passam a NFC e saem em ordem de ponto de código: "10"
 vem antes de "2", e maiúscula e letra acentuada vêm depois da minúscula sem
 acento ("ação" antes de "Água"). O documento sem a variável conta como "(sem
-valor)", no fim. A nota de cada figura traz a ressalva "baseline lexical,
-não validado clinicamente". Ficam sem gráfico e sem CSV, com `>>> AVISO` no
+valor)", no fim. A nota de cada figura traz a ressalva "contagem por léxico,
+não validada clinicamente". Ficam sem gráfico e sem CSV, com `>>> AVISO` no
 terminal que não cita valor: a variável `source` que o import cria com o nome
 de cada documento quando ele não está no `metadata.csv`, a variável `uci_id`
 no nível `uci` (onde o quadro não tem essa coluna), a variável de um valor só
@@ -833,6 +834,8 @@ traz também o que o corte deixou de fora.
 | `extras/associacoes_<palavra>.png` | Palavras que aparecem mais e menos perto da palavra que o esperado. |
 | `extras/conceitos_frequencia.png` e `conceitos_rede.png` | Frequência dos conceitos e os que aparecem juntos. |
 | `extras/ppmi_pares.png` | Rede dos pares de palavras que mais se atraem. |
+| `extras/wordcloud.png` | Nuvem das palavras do corpus, com uma cor só. O tamanho segue a frequência. |
+| `extras/wordcloud_classes.png` | A mesma nuvem, com cada palavra na cor da classe em que é mais típica (maior qui-quadrado de sinal `+`). Em cinza, a que não é típica de nenhuma. Sai com `--cores classes`, depois da CHD. |
 | `extras/bigramas.png` e `trigramas.png` | Sequências de duas e de três palavras mais frequentes. |
 | `extras/yake_keyphrases.png` | Expressões-chave. No YAKE, o menor escore é o mais relevante. Por isso a barra é menos o logaritmo na base 10 do escore: a maior é a mais relevante, e o escore acima de 1 dá barra negativa. O escore original fica na ponta. |
 
@@ -2990,7 +2993,7 @@ classe no `wordcloud.py` (`run_per_class`). A ideia é reescrita sem copiar
 código, e a definição abaixo é própria do projeto. A entrada lê só as classes
 (`chd/chd_classes.csv`) e o perfil da CHD, sem o dicionário e sem o corpus. O `run_all.py` não chama esta
 entrada, o `report.html` não a mostra, e a nuvem global (`--what
-wordcloud`) não muda.
+wordcloud`) é outra figura.
 
 ```bash
 $PY run_extras.py --prepared output/MEU --what nuvem_classes
@@ -3012,7 +3015,7 @@ $PY run_extras.py --prepared output/MEU --what nuvem_classes \
   nesta entrada).
 - A figura usa o `WordCloud` do pacote `wordcloud` com o tamanho, a letra das
   figuras e a semente (0) da nuvem global. O fundo é branco, e as formas saem
-  em tons escuros da cor da classe. O `max_words` é o número de
+  na cor da classe. O `max_words` é o número de
   formas, para o pacote não cortar em 200.
 - A classe sem forma de sinal `+` que passe fica sem PNG, com aviso no
   console. Vale também para a classe sem linha no perfil, porque nenhuma
@@ -3972,7 +3975,7 @@ compartilhe o manifesto.
 | `manifesto.json` | Raiz da saída, só no `run_all.py`. Lista as etapas, com o resultado e o manifesto de cada uma. |
 | `manifesto_prepare.json` | Raiz da saída. É o registro da preparação, que as demais etapas usam como referência. |
 | `manifesto_<etapa>.json` | Pasta de cada etapa: `chd`, `afc_spec`, `simi`, `lda`, `labbe`, `emotions`, `saturation` e `sentiment`. |
-| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC e a direção `right`, `left` ou `both`, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, `mapa_topicos`, `mapa_tematico` e `nuvem_classes`. |
+| `extras/manifesto_extras_<chamada>.json` | Um por chamada do `run_extras.py`: `wordcloud`, `wordcloud_classes`, `ngrams_n2`, `ngrams_n3`, `heatmap`, `yake_n3`, `wordtree_<termo>_<direção>`, com o termo em NFC e a direção `right`, `left` ou `both`, `ngram_net_n<n>_<índice>` quando a rede de n-gramas é pedida, `corpus_colorido`, `associacoes_<foco>`, um por foco da consulta, `expressoes_candidatas`, com o nome do CSV e do TXT, `resumo`, `conceitos`, `keyness_<alvo>`, com o nome do CSV, `ppmi_pares`, com o nome do CSV, `mapa_topicos`, `mapa_tematico` e `nuvem_classes`. |
 | `janela/manifesto_janela.json` | Pasta `janela`, só no `run_janela.py`. |
 | `explorador/manifesto_explorador.json` | Pasta `explorador`, só no `run_explorador.py`. Não traz parâmetro, porque a única opção é a pasta. |
 | `embeddings/manifesto_embeddings.json` | Pasta `embeddings`, só no `run_embeddings.py`. Traz também as versões de sentence-transformers, tokenizers, torch e transformers. |

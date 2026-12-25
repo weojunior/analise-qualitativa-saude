@@ -367,7 +367,7 @@ $PY run_lda.py       --prepared output/ESTUDO --k 4 --level uce --stability
 $PY run_emotions.py  --prepared output/ESTUDO
 $PY run_kwic.py      --prepared output/ESTUDO --query PALAVRA
 $PY run_kwic.py      --prepared output/ESTUDO --query "PADRÃO.*" --mode regex
-$PY run_extras.py    --prepared output/ESTUDO --what wordcloud
+$PY run_extras.py    --prepared output/ESTUDO --what wordcloud   # --cores classes: cada palavra na cor da classe
 $PY run_extras.py    --prepared output/ESTUDO --what ngrams --n 2
 $PY run_extras.py    --prepared output/ESTUDO --what wordtree --query PALAVRA
 $PY run_extras.py    --prepared output/ESTUDO --what heatmap
@@ -567,8 +567,8 @@ do que o esperado (sinal `+` no perfil), e lê só as saídas da CHD:
 $PY run_extras.py    --prepared output/ESTUDO --what nuvem_classes
 ```
 
-Saem uma figura por classe, `extras/nuvem_classe_<k>.png`, em tons da cor
-da classe, e o `extras/nuvem_classes.csv`, com as formas e o tamanho de cada
+Saem uma figura por classe, `extras/nuvem_classe_<k>.png`, na cor da
+classe, e o `extras/nuvem_classes.csv`, com as formas e o tamanho de cada
 uma. Entram até 100 formas por classe (`--top 100`), com o tamanho pelo
 qui-quadrado. Para o tamanho pela frequência na classe, use `--tamanho
 frequencia`. A nuvem é figura de apoio: interprete a classe pelo perfil

@@ -2,6 +2,17 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.64, 2026-12-25
+Origem: pedidos do Dr. Wilson de 24 e 25/12/2026, com a revisão de todas as figuras e a nuvem de palavras de uma cor ou nas cores das classes.
+Criados: RN-53 (cores da nuvem do corpus). Alterados: RF-06, RN-05, RN-07, RN-09, RN-13, RN-14, RN-16, RN-17, RN-20, RN-25, RN-32, RN-35, RN-36, RN-38. Substituídos: nenhum.
+Impacto:
+- Fluxos: a nuvem do corpus ganha a opção `--cores uma|classes`. A segunda precisa da CHD.
+- Estados: nenhum.
+- Telas: a análise da nuvem ganha a escolha das cores das palavras.
+- Dados: nenhum número muda. Entra `extras/wordcloud_classes.png` com o manifesto dela. O mapa temático com medida igual em todos os temas troca o diagrama por barras, e o `quadrante` do CSV continua como estava. O `run_lda.py` apaga a `lda_ktuning.csv` antiga quando a rodada não usa `--ktuning`.
+- Testes: `tests/test_run_extras.py`, `tests/test_interpretacao.py`, `tests/test_figuras_classes.py` e os das etapas.
+- IA: nenhum.
+
 ## v1.63, 2026-12-25
 Origem: decisão do Dr. Wilson de 24/12/2026 sobre os gráficos que faltavam e a qualidade das figuras para publicação.
 Criados: RF-06 (figuras para publicação). Alterados: RNF-01, RN-03, RN-04, RN-07, RN-09, RN-12, RN-13, RN-14, RN-17, RN-28, RN-32, RN-33, RN-34, RN-35, RN-36, RN-38, RN-39, RN-41, RN-42. Substituídos: nenhum.
