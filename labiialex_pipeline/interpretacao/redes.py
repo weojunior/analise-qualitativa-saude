@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
+from math import comb
 from pathlib import PurePosixPath
 
 from .base import (
+    ERROS_DE_DADO,
     MAX_ITENS,
     Contexto,
     Interpretacao,
@@ -19,6 +21,7 @@ from .base import (
     dizer_primeiros,
     e_ausente,
     escrever_decimal,
+    escrever_distancias,
     escrever_porcento,
     figura,
     juntar,
@@ -28,6 +31,11 @@ from .base import (
     ler_texto,
     montar,
     tirar_acentos,
+)
+from .grupos import (
+    achar_variavel_dos_grupos,
+    avisar_grupo_de_um_documento,
+    e_nome_de_documento,
 )
 
 ARQUIVO_SIMI = "simi/simi_comparison.json"
@@ -43,7 +51,8 @@ ARQUIVO_LABBE = "labbe/labbe_distance.csv"
 MANIFESTO_LABBE = "labbe/manifesto_labbe.json"
 ARQUIVO_TEMAS = "extras/mapa_tematico_comunidades.csv"
 ARQUIVO_EMBEDDINGS = "embeddings/topicos_embeddings_rotulos.csv"
-ARQUIVO_EMBEDDINGS_RESUMO = "embeddings/topicos_embeddings.json"
+ARQUIVO_DOS_TOPICOS = "embeddings/topicos_embeddings.csv"
+ARQUIVO_DAS_CLASSES = "chd/chd_classes.csv"
 
 #: Palavras citadas do maior grupo da rede.
 MAX_PALAVRAS_DO_GRUPO = 5
@@ -54,6 +63,8 @@ MAX_DE_POUCOS_TEMAS = 3
 #: Maior distância de Jensen-Shannon com o logaritmo natural (ln 2).
 MAIOR_DISTANCIA_ENTRE_TOPICOS = "0,69"
 NIVEL_POR_DOCUMENTO = "uci"
+#: Desenho padrão da similitude. O JSON só traz a chave ``grafo`` fora dele.
+GRAFO_EM_ARVORE = "arvore"
 NUMEROS_POR_EXTENSO: dict[int, str] = {2: "duas", 3: "três", 4: "quatro"}
 #: Leitura dos quadrantes, na ordem em que saem.
 QUADRANTES: tuple[tuple[str, str], ...] = (
@@ -73,6 +84,28 @@ def _citar_par(par: Par) -> str:
 def _citar_pares(pares: Sequence[Par]) -> str:
     """Cita pares empatados como "a" com "b"."""
     return juntar_ate([f"{citar(a)} com {citar(b)}" for a, b in pares])
+
+
+def _dizer_pares(pares: Sequence[Par], distancia: str) -> str:
+    """Diz "entre a e b (0,78)", ou "entre a e b e entre c e d (0,78 cada)"."""
+    lista = juntar_ate([f"entre {a} e {b}" for a, b in pares])
+    return f"{lista} ({distancia}{' cada' if len(pares) > 1 else ''})"
+
+
+def _menor_e_maior(pares: Sequence[tuple[Par, float]]) -> str:
+    """Diz o par de menor e o de maior distância, sem chamar nada de parecido.
+
+    A menor de várias distâncias altas ainda é alta.
+    """
+    perto, menor = achar_extremos(pares, menor=True)
+    longe, maior = achar_extremos(pares)
+    a_menor, a_maior = escrever_distancias(menor, maior)
+    if menor == maior:
+        return f"Todos os pares têm a mesma distância, {a_menor}."
+    if a_menor == a_maior:
+        return f"As distâncias são quase iguais, em torno de {a_menor}."
+    return (f"A menor distância é {_dizer_pares(perto, a_menor)}, e a maior, "
+            f"{_dizer_pares(longe, a_maior)}.")
 
 
 # similitude -----------------------------------------------------------------
@@ -108,6 +141,14 @@ def _tamanho_da_rede(ctx: Contexto) -> str:
     return f"{frase} e forma {contar(len(grupos), 'grupo')}."
 
 
+def _no_desenho(ctx: Contexto) -> str:
+    """Começo da frase das ligações, que na árvore não são todas."""
+    grafo = ctx.ler_objeto(ARQUIVO_SIMI).get("grafo", GRAFO_EM_ARVORE)
+    if grafo != GRAFO_EM_ARVORE:
+        return ""
+    return "No desenho, que guarda só as ligações mais fortes, "
+
+
 def _mais_ligadas(ctx: Contexto) -> str | None:
     graus = [(linha["forma"], ler_inteiro(linha["grau"]))
              for linha in ctx.ler_tabela(ARQUIVO_CENTRALIDADES)]
@@ -115,11 +156,12 @@ def _mais_ligadas(ctx: Contexto) -> str | None:
     if maior == 0:
         return None
     if len(primeiras) > 1:
-        return (f"As palavras com mais ligações, empatadas, são "
+        return (f"{_no_desenho(ctx)}as palavras com mais ligações, empatadas, são "
                 f"{juntar_ate([citar(p) for p in primeiras])}, com "
                 f"{int(maior)} cada uma.")
     seguintes = sorted(graus, key=lambda par: -par[1])[1:MAX_ITENS]
-    frase = f"A palavra com mais ligações é {citar(primeiras[0])}, com {int(maior)}"
+    frase = (f"{_no_desenho(ctx)}a palavra com mais ligações é {citar(primeiras[0])}, "
+             f"com {int(maior)}")
     if not seguintes:
         return f"{frase}."
     lista = juntar([f"{citar(p)} ({n})" for p, n in seguintes])
@@ -212,7 +254,8 @@ def interpretar_simi(ctx: Contexto) -> Interpretacao:
 # LDA ------------------------------------------------------------------------
 
 def _palavras_do_topico(ctx: Contexto, topico: int) -> str:
-    formas = [(ler_inteiro(li["rank"]), li["forma"])
+    # o empate sai pela ordem da palavra, como no rótulo do mapa de tópicos
+    formas = [(-ler_real(li["peso"]), li["forma"])
               for li in ctx.ler_tabela(ARQUIVO_LDA_TOPICOS)
               if ler_inteiro(li["topico"]) == topico]
     return juntar([citar(forma) for _, forma in sorted(formas)[:MAX_ITENS]])
@@ -264,7 +307,8 @@ def _topico_menos_presente(ctx: Contexto) -> str | None:
 def _topicos_entre_sorteios(ctx: Contexto) -> str:
     valor = ler_real(ctx.ler_objeto(ARQUIVO_LDA)["topic_stability_jaccard"])
     return ("Entre sorteios, a semelhança das palavras de cada tópico foi de "
-            f"{escrever_decimal(valor)}, em que 1 é igual e 0 é nenhuma em comum.")
+            f"{escrever_decimal(valor)}, em que 1 é igual. Quanto menor, menos firmes "
+            "são as palavras de cada tópico.")
 
 
 def _numero_sugerido(ctx: Contexto) -> str:
@@ -284,14 +328,17 @@ def _numero_sugerido(ctx: Contexto) -> str:
 
 
 def _medidas_sozinhas(ctx: Contexto) -> str:
-    busca = ctx.ler_objeto(ARQUIVO_LDA)["ktuning"]["k_otimo_por_metrica"]
-    valores = [ler_inteiro(v) for v in busca.values()]
+    busca = ctx.ler_objeto(ARQUIVO_LDA)["ktuning"]
+    valores = [ler_inteiro(v) for v in busca["k_otimo_por_metrica"].values()]
     if len(valores) < 2:
         raise SemDado("uma medida só")
     if len(set(valores)) == 1:
         return f"Sozinhas, todas apontam {valores[0]}."
+    maior, sugerido = (ler_inteiro(busca[c]) for c in ("k_max", "k_sugerido_combinado"))
+    limite = (f". O {maior} é o maior número testado" if maior in valores
+              and maior != sugerido else "")
     return (f"Sozinhas, elas apontam {juntar([str(v) for v in valores])}, ou seja, não "
-            "concordam.")
+            f"concordam{limite}.")
 
 
 def interpretar_lda(ctx: Contexto) -> Interpretacao:
@@ -322,20 +369,14 @@ def _tamanho_dos_topicos(ctx: Contexto) -> str:
 
 
 def _distancia_entre_topicos(ctx: Contexto) -> list[str]:
-    pares = [(f"o {ler_inteiro(li['topico_a'])} e o {ler_inteiro(li['topico_b'])}",
+    pares = [((f"o {ler_inteiro(li['topico_a'])}", f"o {ler_inteiro(li['topico_b'])}"),
               ler_real(li["js"])) for li in ctx.ler_tabela(ARQUIVO_DISTANCIAS)]
-    perto, menor = achar_extremos(pares, menor=True)
-    longe, maior = achar_extremos(pares)
     escala = ("A distância vai de 0, tópicos iguais, a "
               f"{MAIOR_DISTANCIA_ENTRE_TOPICOS}, nenhuma palavra em comum.")
     if len(pares) == 1:
-        return [f"A distância entre os dois tópicos é {escrever_decimal(menor)}.",
-                escala]
-    if len(perto) > 1 or len(longe) > 1:
-        raise SemDado("empate entre pares de tópicos")
-    return [f"Os tópicos mais parecidos são {perto[0]} (distância "
-            f"{escrever_decimal(menor)}). Os mais diferentes, {longe[0]} "
-            f"({escrever_decimal(maior)}).", escala]
+        unica = escrever_distancias(pares[0][1])[0]
+        return [f"A distância entre os dois tópicos é {unica}.", escala]
+    return [_menor_e_maior(pares), escala]
 
 
 def interpretar_mapa_topicos(ctx: Contexto) -> Interpretacao:
@@ -350,6 +391,8 @@ def _distancias(ctx: Contexto) -> tuple[list[str], list[tuple[Par, float]]]:
     """Grupos e distância de cada par, da matriz simétrica."""
     linhas = ctx.ler_tabela(ARQUIVO_LABBE)
     grupos = [ler_texto(li[""]) for li in linhas]
+    if (variavel := _variavel_do_labbe(ctx)) and e_nome_de_documento(ctx, variavel):
+        raise SemDado("o grupo é o nome do documento")
     pares = [((a, b), ler_real(linhas[i][b]))
              for i, a in enumerate(grupos) for b in grupos[i + 1:]]
     if not pares:
@@ -357,39 +400,48 @@ def _distancias(ctx: Contexto) -> tuple[list[str], list[tuple[Par, float]]]:
     return grupos, pares
 
 
+def _variavel_do_labbe(ctx: Contexto) -> str | None:
+    """Variável dos grupos, do manifesto ou dos valores da tabela."""
+    try:
+        pedida = ctx.ler_parametro(MANIFESTO_LABBE, "by")
+    except ERROS_DE_DADO:
+        pedida = None
+    if pedida:
+        return str(pedida)
+    grupos = [li[""] for li in ctx.ler_tabela(ARQUIVO_LABBE)]
+    try:
+        return achar_variavel_dos_grupos(ctx, grupos)
+    except ERROS_DE_DADO:
+        return None
+
+
 def _grupo_mais_afastado(ctx: Contexto) -> list[str]:
     grupos, pares = _distancias(ctx)
+    variavel = _variavel_do_labbe(ctx)
     escala = "0 é o uso igual das mesmas palavras e 1 é nenhuma palavra em comum"
     if len(grupos) == 2:
-        return ["A distância entre o vocabulário dos grupos "
-                f"{grupos[0]} e {grupos[1]} é {escrever_decimal(pares[0][1])}, em "
-                f"que {escala}."]
+        return [f"A distância entre o vocabulário d{citar_grupos(grupos, variavel)} é "
+                f"{escrever_distancias(pares[0][1])[0]}, em que {escala}."]
     medias = [(g, sum(d for par, d in pares if g in par) / (len(grupos) - 1))
               for g in grupos]
-    longe, media = achar_extremos(medias)
+    # empate é o que a pessoa vê igual nas duas casas
+    vistas = [(g, escrever_distancias(m)[0]) for g, m in medias]
+    maior = max(texto for _, texto in vistas)
+    longe = [g for g, texto in vistas if texto == maior]
     if len(longe) == len(grupos):
-        inicio = "Nenhum grupo se afasta mais do que os outros."
+        inicio = ("Nenhum grupo se afasta mais do que os outros: a distância média "
+                  f"fica em torno de {maior}.")
     else:
         verbo = ("é o que mais se afasta" if len(longe) == 1
                  else "são os que mais se afastam")
-        inicio = (f"{citar_grupos(longe)} {verbo} dos outros, com distância média de "
-                  f"{escrever_decimal(media)}.")
+        inicio = (f"{citar_grupos(longe, variavel)} {verbo} dos outros, com distância "
+                  f"média de {maior}.")
     return [inicio, f"Na escala, {escala}."]
 
 
 def _pares_extremos(ctx: Contexto) -> str | None:
     grupos, pares = _distancias(ctx)
-    if len(grupos) == 2:
-        return None
-    perto, menor = achar_extremos(pares, menor=True)
-    longe, maior = achar_extremos(pares)
-    if menor == maior:
-        return f"Todos os pares têm a mesma distância, {escrever_decimal(menor)}."
-    a, b = (juntar_ate([f"{x} e {y}" if len(lista) == 1 else f"{x} com {y}"
-                        for x, y in lista]) for lista in (perto, longe))
-    return (f"Os vocabulários mais parecidos são os de {a} (distância "
-            f"{escrever_decimal(menor)}). Os mais distantes são os de {b} "
-            f"({escrever_decimal(maior)}).")
+    return None if len(grupos) == 2 else _menor_e_maior(pares)
 
 
 def _primeira_juncao(ctx: Contexto) -> str | None:
@@ -397,8 +449,9 @@ def _primeira_juncao(ctx: Contexto) -> str | None:
     perto, _ = achar_extremos(pares, menor=True)
     if len(grupos) == 2 or len(perto) > 1:
         return None
-    return (f"{citar_grupos(perto[0])} são os primeiros a se juntar, porque têm a "
-            "menor distância.")
+    grupos_citados = citar_grupos(perto[0], _variavel_do_labbe(ctx))
+    return (f"{grupos_citados} são os primeiros a se juntar, porque têm a menor "
+            "distância.")
 
 
 def _tamanho_fora_do_metodo(ctx: Contexto) -> str | None:
@@ -409,10 +462,19 @@ def _tamanho_fora_do_metodo(ctx: Contexto) -> str | None:
             "cuidado.")
 
 
+def _grupo_de_um_documento(ctx: Contexto) -> str | None:
+    grupos, _ = _distancias(ctx)
+    variavel = _variavel_do_labbe(ctx)
+    if variavel is None:
+        return None
+    return avisar_grupo_de_um_documento(ctx, {variavel: grupos})
+
+
 def interpretar_labbe(ctx: Contexto) -> Interpretacao:
     """Interpreta a distância de vocabulário entre os grupos."""
     return montar(
-        ctx, [_grupo_mais_afastado], [_tamanho_fora_do_metodo],
+        ctx, [_grupo_mais_afastado],
+        [_grupo_de_um_documento, _tamanho_fora_do_metodo],
         [figura("labbe/labbe_heatmap.png", _pares_extremos),
          figura("labbe/labbe_clusters.png", _primeira_juncao)])
 
@@ -460,8 +522,8 @@ def _topicos_por_sentido(ctx: Contexto) -> str:
     tamanhos = [(i, ler_inteiro(li["n_uce"])) for i, li in enumerate(linhas)]
     maiores, n = achar_extremos(tamanhos)
     parte = escrever_porcento(100 * n / sum(t for _, t in tamanhos))
-    inicio = (f"Os trechos se juntaram em {contar(len(linhas), 'tópico')}, pela "
-              "proximidade de sentido.")
+    inicio = (f"Os trechos foram agrupados em {contar(len(linhas), 'tópico')}, o "
+              "número pedido, pela proximidade de sentido.")
     rotulos = [citar_termos(linhas[i]["rotulo"], "/") for i in maiores]
     if len(linhas) == 1:
         return inicio
@@ -472,8 +534,38 @@ def _topicos_por_sentido(ctx: Contexto) -> str:
     return f"{inicio} Os maiores, empatados, têm {parte} deles cada um: {lista}."
 
 
+def _rand_ajustado(pares: Sequence[tuple[int, int]]) -> float:
+    """Rand ajustado (Hubert e Arabie) entre duas divisões dos mesmos trechos.
+
+    Args:
+        pares: o grupo de cada trecho em cada uma das divisões.
+
+    Returns:
+        O índice, em que 1 é a mesma divisão e 0 é o esperado ao acaso.
+    """
+    juntos = sum(comb(n, 2) for n in Counter(pares).values())
+    de_a, de_b = (sum(comb(n, 2) for n in Counter(lado).values())
+                  for lado in zip(*pares))
+    esperado = de_a * de_b / comb(len(pares), 2)
+    maximo = (de_a + de_b) / 2
+    return 1.0 if maximo == esperado else (juntos - esperado) / (maximo - esperado)
+
+
 def _comparacao_com_a_chd(ctx: Contexto) -> str:
-    rand = ler_real(ctx.ler_objeto(ARQUIVO_EMBEDDINGS_RESUMO)["rand_ajustado_chd"])
+    """Compara com a CHD que está na pasta, e não com o número gravado.
+
+    O número do ``topicos_embeddings.json`` pode ser de uma CHD anterior.
+    """
+    classes = {li["uce_id"]: ler_inteiro(li["classe_py"]) for li in
+               ctx.ler_tabela(ARQUIVO_DAS_CLASSES, "uce_id", "classe_py")}
+    topicos = {li["uce_id"]: ler_inteiro(li["topico"]) for li in
+               ctx.ler_tabela(ARQUIVO_DOS_TOPICOS, "uce_id", "topico")}
+    if not topicos.keys() <= classes.keys():
+        raise SemDado("trechos de outra preparação")
+    pares = [(classes[u], t) for u, t in topicos.items() if classes[u] > 0]
+    if len(pares) < 2:
+        raise SemDado("menos de dois trechos classificados")
+    rand = _rand_ajustado(pares)
     if rand >= 1:
         return "A divisão é a mesma das classes da CHD (Rand ajustado 1)."
     return ("Comparado às classes da CHD, o Rand ajustado foi "

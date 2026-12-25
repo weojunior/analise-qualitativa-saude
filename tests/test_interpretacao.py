@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import json
+import random
 import re
 import sys
 from collections.abc import Callable, Mapping
@@ -86,6 +87,12 @@ def _chd(contagens: Mapping[tuple[int, str], int]) -> str:
     corpo = [f"{doc}__{classe}_{i};{doc};{classe}"
              for (classe, doc), n in contagens.items() for i in range(n)]
     return _linhas("uce_id;uci_id;classe_py", *corpo)
+
+
+def _ler_classes(pasta: Path) -> list[tuple[str, int]]:
+    """Trecho e classe de cada linha do ``chd_classes.csv`` da pasta."""
+    linhas = (pasta / "chd/chd_classes.csv").read_text(encoding="utf-8").split()[1:]
+    return [(li.split(";")[0], int(li.split(";")[2])) for li in linhas]
 
 
 def _comparacao(tamanhos: Mapping[int, int], **campos: Any) -> dict[str, Any]:
@@ -216,7 +223,12 @@ def rodada(tmp_path: Path) -> Path:
     _gravar(p, "embeddings/topicos_embeddings_rotulos.csv", _linhas(
         "topico;n_uce;rotulo;termos", "1;30;fome / prato / sal;x",
         "2;10;dor / febre / soro;x"))
-    _gravar(p, "embeddings/topicos_embeddings.json", {"rand_ajustado_chd": 0.42})
+    # o Rand gravado é de outra CHD. Tópico 1 = classes 1 e 2 mais 2 da 3.
+    _gravar(p, "embeddings/topicos_embeddings.json", {"rand_ajustado_chd": 1.0})
+    _gravar(p, "embeddings/topicos_embeddings.csv", _linhas(
+        "uce_id;topico;similaridade",
+        *[f"{uce};{1 if i < 30 else 2};0.9"
+          for i, (uce, _) in enumerate(_ler_classes(p))]))
     _gravar(p, "extras/mapa_tematico_comunidades.csv", _linhas(
         "comunidade;n_formas;centralidade;densidade;quadrante;rotulo;formas",
         "1;9;5;5;motor;fome, prato;x", "2;4;1;1;periférico;dor, febre;x",
@@ -644,8 +656,8 @@ def test_simi_diz_a_rede_o_centro_e_a_ligacao(rodada: Path) -> None:
     lida = interpretar(rodada, "simi")
     assert lida.frases == (
         "A rede liga 5 palavras e forma 2 grupos.",
-        'A palavra com mais ligações é "fome", com 3, seguida de "dor" (2) e "prato" '
-        "(1).",
+        "No desenho, que guarda só as ligações mais fortes, a palavra com mais "
+        'ligações é "fome", com 3, seguida de "dor" (2) e "prato" (1).',
         'A ligação mais forte é entre "fome" e "prato", juntas em 9 trechos.')
     assert lida.cautela == (
         "A divisão em grupos saiu igual em 7 de 20 tentativas. Quanto menos, mais "
@@ -669,6 +681,12 @@ def test_simi_sem_ligacao_diz_que_nao_ha_grupos(rodada: Path) -> None:
     assert "simi/simi_graph.png" not in lida.figuras
 
 
+def test_simi_do_grafo_completo_nao_fala_em_ligacoes_que_sobraram(rodada: Path) -> None:
+    _atualizar(rodada, "simi/simi_comparison.json", grafo="completo")
+    assert interpretar(rodada, "simi").frases[1].startswith(
+        'A palavra com mais ligações é "fome", com 3')
+
+
 def test_simi_empate_e_janela(rodada: Path) -> None:
     _atualizar(rodada, "simi/simi_comparison.json", janela=5)
     assert interpretar(rodada, "simi").frases[2] == (
@@ -689,11 +707,29 @@ def test_lda_diz_topicos_e_numero_sugerido(rodada: Path) -> None:
         '"prato" e "sal".',
         'O menos presente é o 3, com 5%: "dor" e "febre".',
         "Entre sorteios, a semelhança das palavras de cada tópico foi de 0,8, em que 1 "
-        "é igual e 0 é nenhuma em comum.")
+        "é igual. Quanto menor, menos firmes são as palavras de cada tópico.")
     assert lida.figuras["lda/lda_ktuning.png"] == (
         "As quatro medidas, juntas, sugerem 10 tópicos, o maior número testado, e o "
         "melhor pode estar acima dele. Esta rodada usou 3.",
         "Sozinhas, elas apontam 10, 3, 3 e 9, ou seja, não concordam.")
+
+
+def test_lda_medida_no_limite_testado(rodada: Path) -> None:
+    dados = {"k_min": 2, "k_max": 10, "k_sugerido_combinado": 7,
+             "k_otimo_por_metrica": {"a": 10, "b": 3, "c": 3, "d": 10}}
+    _atualizar(rodada, "lda/lda_comparison.json", ktuning=dados)
+    assert interpretar(rodada, "lda").figuras["lda/lda_ktuning.png"][1] == (
+        "Sozinhas, elas apontam 10, 3, 3 e 10, ou seja, não concordam. O 10 é o maior "
+        "número testado.")
+
+
+def test_lda_empate_de_peso_sai_como_no_mapa_de_topicos(rodada: Path) -> None:
+    # as três empatam no 2º lugar, e o rótulo do mapa desempata pela palavra
+    _gravar(rodada, "lda/lda_topics_py.csv", _linhas(
+        "topico;rank;forma;peso", "2;1;conseguir;9", "2;2;água;5", "2;3;mucosite;5",
+        "2;4;doer;5", "3;1;dor;2"))
+    assert interpretar(rodada, "lda").frases[0].endswith(
+        '"conseguir", "doer" e "mucosite".')
 
 
 def test_lda_empate_traz_as_palavras_dos_dois(rodada: Path) -> None:
@@ -727,23 +763,56 @@ def test_mapa_de_topicos_usa_a_tabela_de_distancias(rodada: Path) -> None:
         'O maior tópico é o 1, com 55% das palavras analisadas: "fome", "prato" e '
         '"sal". O menor é o 3, com 5%: "dor", "febre" e "soro".',)
     assert lida.figuras["extras/mapa_topicos.png"] == (
-        "Os tópicos mais parecidos são o 1 e o 3 (distância 0,15). Os mais diferentes, "
-        "o 2 e o 3 (0,5).",
+        "A menor distância é entre o 1 e o 3 (0,15), e a maior, entre o 2 e o 3 "
+        "(0,50).",
         "A distância vai de 0, tópicos iguais, a 0,69, nenhuma palavra em comum.")
+
+
+@pytest.mark.parametrize(("js", "frase"), [
+    ((0.281, 0.284, 0.283), "A menor distância é entre o 1 e o 2 (0,281), e a maior, "
+     "entre o 1 e o 3 (0,284)."),
+    ((0.3, 0.3000000001, 0.3),
+     "As distâncias são quase iguais, em torno de 0,30."),
+    ((0.4, 0.4, 0.4), "Todos os pares têm a mesma distância, 0,40."),
+    ((0.2, 0.2, 0.6), "A menor distância é entre o 1 e o 2 e entre o 1 e o 3 (0,20 cada), "
+     "e a maior, entre o 2 e o 3 (0,60).")])
+def test_distancias_proximas_ou_empatadas(
+    rodada: Path, js: tuple[float, float, float], frase: str,
+) -> None:
+    _gravar(rodada, "extras/mapa_topicos_distancias.csv", _linhas(
+        "topico_a;topico_b;js", f"1;2;{js[0]}", f"1;3;{js[1]}", f"2;3;{js[2]}"))
+    assert interpretar(rodada, "extras", "mapa_topicos").figuras[
+        "extras/mapa_topicos.png"][0] == frase
 
 
 def test_embeddings_diz_o_maior_topico_e_o_rand(rodada: Path) -> None:
     # 30 de 40 = 75%
     assert interpretar(rodada, "embeddings").frases == (
-        "Os trechos se juntaram em 2 tópicos, pela proximidade de sentido. O maior tem "
-        '75% deles: "fome", "prato" e "sal".',
-        "Comparado às classes da CHD, o Rand ajustado foi 0,42, em que 1 é a mesma "
+        "Os trechos foram agrupados em 2 tópicos, o número pedido, pela proximidade "
+        'de sentido. O maior tem 75% deles: "fome", "prato" e "sal".',
+        "Comparado às classes da CHD, o Rand ajustado foi 0,34, em que 1 é a mesma "
         "divisão e 0 é o esperado ao acaso.")
-    _atualizar(rodada, "embeddings/topicos_embeddings.json", rand_ajustado_chd=1.0)
+    _gravar(rodada, "embeddings/topicos_embeddings.csv", _linhas(
+        "uce_id;topico;similaridade",
+        *[f"{uce};{5 - classe};0.9" for uce, classe in _ler_classes(rodada)]))
     assert interpretar(rodada, "embeddings").frases[1] == (
         "A divisão é a mesma das classes da CHD (Rand ajustado 1).")
-    _atualizar(rodada, "embeddings/topicos_embeddings.json", rand_ajustado_chd=None)
+    # trecho que a CHD não tem: as duas tabelas são de preparações diferentes
+    _gravar(rodada, "embeddings/topicos_embeddings.csv", _linhas(
+        "uce_id;topico;similaridade",
+        *[f"{uce};1;0.9" for uce, _ in _ler_classes(rodada)], "outro;2;0.9"))
     assert len(interpretar(rodada, "embeddings").frases) == 1
+
+
+def test_rand_recalculado_e_o_do_scikit_learn() -> None:
+    metricas = pytest.importorskip("sklearn.metrics")
+    from labiialex_pipeline.interpretacao.redes import _rand_ajustado
+
+    sorteio = random.Random(7)
+    for grupos in (1, 2, 4):
+        pares = [(sorteio.randint(1, grupos), sorteio.randint(1, 3)) for _ in range(60)]
+        assert _rand_ajustado(pares) == pytest.approx(
+            metricas.adjusted_rand_score(*map(list, zip(*pares))))
 
 
 def test_mapa_tematico_diz_so_os_quadrantes_com_tema(rodada: Path) -> None:
@@ -768,11 +837,42 @@ def test_labbe_diz_o_mais_afastado_e_os_pares(rodada: Path) -> None:
                             "distâncias com cuidado.")
     assert lida.figuras == {
         "labbe/labbe_heatmap.png": (
-            "Os vocabulários mais parecidos são os de mae e pai (distância 0,1). Os "
-            "mais distantes são os de mae e médico (0,4).",),
+            "A menor distância é entre mae e pai (0,10), e a maior, entre mae e médico "
+            "(0,40).",),
         "labbe/labbe_clusters.png": (
             "Os grupos mae e pai são os primeiros a se juntar, porque têm a menor "
             "distância.",)}
+
+
+def test_labbe_avisa_do_grupo_de_um_documento_e_nomeia_a_idade(rodada: Path) -> None:
+    _gravar(rodada, "labbe/labbe_distance.csv", _linhas(
+        ";11;14;16", "11;0.0;0.7949;0.7951", "14;0.7949;0.0;0.7851",
+        "16;0.7951;0.7851;0.0"))
+    _gravar(rodada, "uce_meta.csv", _linhas(
+        "uce_id;uci_id;idade", "a;d1;11", "b;d2;14", "c;d3;16", "d;d4;14", "e;d5;16"))
+    lida = interpretar(rodada, "labbe")
+    # médias 0,795, 0,79 e 0,7901: a primeira é 0,80 com duas casas
+    assert lida.frases[0] == ("O grupo de idade 11 é o que mais se afasta dos outros, "
+                              "com distância média de 0,80.")
+    assert lida.cautela and lida.cautela.startswith(
+        "O grupo de idade 11 tem 1 documento só: o resultado é dele, e não do grupo.")
+
+
+def test_labbe_medias_iguais_em_duas_casas_empatam(rodada: Path) -> None:
+    _gravar(rodada, "labbe/labbe_distance.csv", _linhas(
+        ";mae;pai;médico", "mae;0.0;0.791;0.792", "pai;0.791;0.0;0.793",
+        "médico;0.792;0.793;0.0"))
+    assert interpretar(rodada, "labbe").frases[0] == (
+        "Nenhum grupo se afasta mais do que os outros: a distância média fica em torno "
+        "de 0,79.")
+
+
+def test_labbe_entre_documentos_nao_cita_o_nome_deles(rodada: Path) -> None:
+    _gravar(rodada, "labbe/labbe_distance.csv", _linhas(
+        ";d1;d2", "d1;0.0;0.28", "d2;0.28;0.0"))
+    _gravar(rodada, "uce_meta.csv", _linhas(
+        "uce_id;uci_id;source", "a;d1;d1", "b;d2;d2"))
+    assert interpretar(rodada, "labbe") == Interpretacao()
 
 
 def test_labbe_de_dois_grupos_tem_uma_frase_so(rodada: Path) -> None:
