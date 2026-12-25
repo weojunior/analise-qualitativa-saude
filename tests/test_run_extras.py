@@ -6072,6 +6072,29 @@ def test_main_yake_with_another_n_warns_and_removes_the_orphan_manifest(
     assert _avisos_do_manifesto(preparada, "yake_n1") == avisos
 
 
+def test_main_yake_interrupted_does_not_leave_the_csv_with_the_other_manifest(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 O manifesto do outro --n sai antes de o CSV dele ser trocado."""
+    # Arrange
+    base = ("--prepared", str(preparada), "--what", "yake", "--n")
+    assert rodar(run_extras, *base, "3") == 0
+    outro = preparada / "extras" / "manifesto_extras_yake_n3.json"
+    na_gravacao: list[bool] = []
+
+    def parar(self: object, *args: object, **kwargs: object) -> None:
+        na_gravacao.append(outro.exists())
+        raise KeyboardInterrupt
+
+    # Act
+    with monkeypatch.context() as contexto, pytest.raises(KeyboardInterrupt):
+        contexto.setattr(run_extras.pd.DataFrame, "to_csv", parar)
+        rodar(run_extras, *base, "1")
+
+    # Assert
+    assert na_gravacao == [False]
+
+
 def test_main_yake_with_the_same_n_does_not_warn(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str],

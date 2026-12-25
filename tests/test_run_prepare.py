@@ -1662,6 +1662,30 @@ def test_run_prepare_muda_a_impressao_com_a_lista_sem_mudar_a_matriz(
     assert (saida / "dtm.csv").read_bytes() == matriz
 
 
+def test_run_prepare_muda_a_impressao_com_o_lexique_sem_mudar_a_matriz(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 A palavra nova que não está no corpus muda só o dicionário."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    primeira = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
+    info = _json(saida / "prepared.json")
+    lexique = Path(info["dictionaries"]) / "lexique_pt.txt"
+    conteudo = lexique.read_text(encoding="utf-8")
+    matriz = (saida / "dtm.csv").read_bytes()
+    campos = conteudo.splitlines()[-1].split("\t")
+    lexique.write_text(conteudo + "\t".join(["zzsonda", *campos[1:]]) + "\n",
+                       encoding="utf-8")
+
+    # Act: a mesma linha de comando, porque o _rodar copia o dicionário de novo
+    assert run_prepare.main() == 0
+
+    # Assert
+    ultima = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
+    assert (saida / "dtm.csv").read_bytes() == matriz
+    assert ultima[manifesto.CHAVE_IMPRESSAO] != primeira[manifesto.CHAVE_IMPRESSAO]
+
+
 def test_run_prepare_da_a_mesma_impressao_em_pastas_diferentes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
