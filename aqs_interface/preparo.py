@@ -242,9 +242,9 @@ def resumir(saida: Path) -> dict[str, Any] | None:
         saida: pasta de saída.
 
     Returns:
-        ``em``, ``numeros``, ``formas``, ``turnos_retirados`` (de
-        ``ler_turnos``), ``opcoes`` (as usadas, sem as que têm o valor padrão) e ``danificado`` (a frase, quando a tabela de formas não
-        pode ser lida), ou None sem preparação.
+        ``em``, ``numeros``, ``formas``, ``turnos_retirados`` (de ``ler_turnos``),
+        ``opcoes`` (as usadas, sem as que têm o valor padrão) e ``danificado`` (a frase,
+        quando a tabela de formas não pode ser lida), ou None sem preparação.
     """
     if not (saida / PREPARADO).is_file() or not (saida / FORMAS).is_file():
         return None

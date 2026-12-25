@@ -429,7 +429,8 @@ def _usar_nomes_do_disco(
     """Troca o nome digitado pelo do disco, para a tabela dizer o arquivo certo."""
     posicao = _posicao_do_arquivo(colunas)
     return [
-        [_achar_no_corpus(c, documentos) or c if i == posicao else c for i, c in enumerate(linha)]
+        [_achar_no_corpus(c, documentos) or c if i == posicao else c
+         for i, c in enumerate(linha)]
         for linha in linhas
     ]
 
