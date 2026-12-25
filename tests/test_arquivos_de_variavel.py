@@ -99,6 +99,20 @@ def test_e_de_variavel_ausente_by_file(
     assert e_de_variavel_ausente(_gravar(pasta, relativo), pasta) is esperado
 
 
+def test_e_de_variavel_ausente_accepts_the_long_name_of_an_older_version(
+    tmp_path: Path,
+) -> None:
+    """RNF-06 As emoções gravavam a pergunta longa inteira, com o e/ou trocado."""
+    # Arrange
+    pergunta = "O que mais pesou durante todo o tratamento da criança " * 3
+    pasta = _preparar(tmp_path, f"{pergunta}no sono e/ou na comida")
+
+    # Act and assert
+    for fim, esperado in (("no sono e_ou na comida", False), ("na escola", True)):
+        arquivo = _gravar(pasta, f"emotions/emotions_by_{pergunta}{fim}.png")
+        assert e_de_variavel_ausente(arquivo, pasta) is esperado
+
+
 def test_e_de_variavel_ausente_without_uce_meta_is_false(tmp_path: Path) -> None:
     pasta = _preparar(tmp_path)
     (pasta / "uce_meta.csv").unlink()

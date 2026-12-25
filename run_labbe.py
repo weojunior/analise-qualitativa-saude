@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import csv
 import sys
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -306,6 +307,32 @@ def _variaveis_disponiveis(prepared: Path) -> list[str]:
             if c not in COLUNAS_NAO_VARIAVEIS]
 
 
+def _achar_variavel(pedida: str, disponiveis: list[str]) -> str:
+    """Acha a variável do ``--by``, escrita com qualquer forma de acento.
+
+    O cabeçalho da planilha e o terminal podem guardar a mesma letra acentuada
+    como um caractere ou como dois.
+
+    Args:
+        pedida: nome do ``--by``.
+        disponiveis: variáveis do metadata.
+
+    Returns:
+        O nome como está no ``uce_meta.csv``.
+
+    Raises:
+        ConfigError: nenhuma variável tem esse nome.
+    """
+    if pedida in disponiveis:
+        return pedida
+    nfc = unicodedata.normalize("NFC", pedida)
+    for variavel in disponiveis:
+        if unicodedata.normalize("NFC", variavel) == nfc:
+            return variavel
+    raise ConfigError(MSG_VARIAVEL_AUSENTE.format(
+        pedida=pedida, disponiveis=", ".join(disponiveis) or "nenhuma"))
+
+
 def _encurtar(nome: str) -> str:
     """Corta o nome acima de ``MAX_NOME_NO_TITULO``, com reticências no fim."""
     if len(nome) <= MAX_NOME_NO_TITULO:
@@ -434,10 +461,8 @@ def _executar(
     """
     prepared = Path(args.prepared)
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_META))
-    disponiveis = _variaveis_disponiveis(prepared)
-    if args.by and args.by not in disponiveis:
-        raise ConfigError(MSG_VARIAVEL_AUSENTE.format(
-            pedida=args.by, disponiveis=", ".join(disponiveis) or "nenhuma"))
+    pedida = (_achar_variavel(args.by, _variaveis_disponiveis(prepared))
+              if args.by else None)
     out_dir = prepared / "labbe"
     antigas = [nome for nome in (*SAIDAS, NOME_MANIFESTO)
                if (out_dir / nome).exists()]
@@ -447,7 +472,7 @@ def _executar(
     avisos: list[str] = []
     codigo: int | None = None
     try:
-        codigo, registro = _calcular(args.by, prepared, out_dir, avisos)
+        codigo, registro = _calcular(pedida, prepared, out_dir, avisos)
     finally:   # também no erro inesperado, para a perda não passar em silêncio
         apagadas = [nome for nome in antigas if not (out_dir / nome).exists()
                     and not (nome == NOME_MANIFESTO and codigo == 0)]

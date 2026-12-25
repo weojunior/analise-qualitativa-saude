@@ -1549,16 +1549,20 @@ def test_main_with_typo_in_the_variables_keeps_the_previous_result(
     assert _names(tmp_path / "afc_spec") == antes
 
 
-def test_main_with_the_chd_of_another_preparation_stops_without_old_results(
+def test_main_with_the_chd_of_another_preparation_stops_and_keeps_the_folder(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-04 CHD de outra preparação: ERRO, código 2 e nada da AFC antiga."""
+    """RN-04 CHD de outra preparação: ERRO e código 2, sem tocar na pasta.
+
+    Quem volta ao primeiro corpus recupera a AFC dele, como as outras etapas.
+    """
     # Arrange: a preparação nova corta uma forma, e a CHD é a de antes
     _write_prepared_vars(tmp_path, {"tema": VAR_TEMAS})
     _rodar_main(monkeypatch, tmp_path)
     dtm = pd.read_csv(tmp_path / "dtm.csv", sep=";", dtype=str)
     dtm.iloc[:, :-1].to_csv(tmp_path / "dtm.csv", sep=";", index=False)
+    antes = {p.name: p.read_bytes() for p in (tmp_path / "afc_spec").iterdir()}
     capsys.readouterr()
 
     # Act
@@ -1569,7 +1573,8 @@ def test_main_with_the_chd_of_another_preparation_stops_without_old_results(
     assert code == 2
     assert err.startswith("ERRO: ")
     assert "run_chd.py" in err
-    assert _names(tmp_path / "afc_spec") == set()
+    assert antes == {
+        p.name: p.read_bytes() for p in (tmp_path / "afc_spec").iterdir()}
 
 
 # ------------------------------------------------ número de classes e tabela sem eixo

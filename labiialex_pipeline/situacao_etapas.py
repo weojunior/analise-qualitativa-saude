@@ -31,6 +31,7 @@ from .manifesto import (
     CHAVE_IMPRESSAO,
     CHAVE_IMPRESSAO_DESDE,
     CHAVE_PREPARACAO,
+    CHAVE_PREPARACAO_DESDE,
     ETAPA_PREPARACAO,
     NOME_MANIFESTO_PREPARACAO,
     PASTA_DA_ETAPA,
@@ -161,6 +162,10 @@ DIFERENCA_INTERROMPIDA = "a última rodada não chegou ao fim (falta o manifesto
 DIFERENCA_DE_CONTEUDO = (
     "o texto, o dicionário ou as listas mudaram desde então, sem mudar as contagens"
 )
+DIFERENCA_DE_DATA = (
+    "a última rodada é de antes desta preparação, e a pasta de versão anterior "
+    "não guarda a impressão que diria se o conteúdo mudou"
+)
 
 
 @dataclass(frozen=True)
@@ -231,8 +236,9 @@ def explicar_diferenca(
 
     Serve à etapa que lê o resultado de outra (a AFC lê a CHD). A impressão
     acusa o que mudou sem mudar as contagens. A comparação das tabelas dá o
-    motivo, acusa a tabela trocada à mão e decide sozinha quando falta a
-    impressão em um dos lados, na pasta de versão anterior.
+    motivo e acusa a tabela trocada à mão. Quando falta a impressão em um dos
+    lados, na pasta de versão anterior, vale também a data, como em
+    ``situar_etapas``.
 
     Args:
         pasta: pasta de saída do estudo.
@@ -244,15 +250,20 @@ def explicar_diferenca(
     """
     pasta = Path(pasta)
     preparacao = _ler_preparacao(pasta)
-    if preparacao is None or preparacao.impressao is None:
+    if preparacao is None:
         return comparar()
     registrado = ler_json(_caminho_do_manifesto(pasta, etapa, None))
     if registrado is None:
-        return DIFERENCA_INTERROMPIDA
-    diferenca = comparar()
-    if diferenca is None and _comparar_impressao(registrado, preparacao) is False:
+        return comparar() if preparacao.impressao is None else DIFERENCA_INTERROMPIDA
+    if diferenca := comparar():
+        return diferenca
+    igual = _comparar_impressao(registrado, preparacao)
+    if igual is False:
         return DIFERENCA_DE_CONTEUDO
-    return diferenca
+    data = data_do_manifesto(registrado)
+    if igual is None and data is not None and data < preparacao.data:
+        return DIFERENCA_DE_DATA
+    return None
 
 
 def _situar_todas(
@@ -434,7 +445,8 @@ def _e_de_etapa_que_voltou_a_valer(
     """Diz se o arquivo é de uma etapa atual mais antiga que a preparação.
 
     Acontece quando a preparação é interrompida ou trocada e depois refeita como
-    era. Nesse caso a data do arquivo não diz nada.
+    era. Vale então a data da preparação que a etapa usou: a rede de uma palavra
+    gravada antes dela é de outro corpus, mesmo na pasta da etapa atual.
     """
     preparacao = _ler_preparacao(pasta)
     etapa = next((e for e, nome in PASTA_DA_ETAPA.items()
@@ -448,8 +460,10 @@ def _e_de_etapa_que_voltou_a_valer(
             do_arquivo == VARIANTE_DO_YAKE and str(v).startswith("yake_"))), None)
     registrado = ler_json(_caminho_do_manifesto(pasta, etapa, variante)) or {}
     data = data_do_manifesto(registrado)
-    return (data is not None and data < inicio
-            and _comparar_impressao(registrado, preparacao) is True)
+    desde = data_do_manifesto({"data": registrado.get(CHAVE_PREPARACAO_DESDE)})
+    return (data is not None and desde is not None and data < inicio
+            and _comparar_impressao(registrado, preparacao) is True
+            and caminho.stat().st_mtime >= desde.timestamp())
 
 
 def _situar(
