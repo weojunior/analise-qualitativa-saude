@@ -40,6 +40,8 @@ export async function pedir(endereco, { corpo, metodo = corpo === undefined ? "G
   if (!resposta.ok) {
     throw new ErroDaApi(dados?.erro ? semNomeDeArquivo(dados.erro) : `O servidor respondeu com o erro ${resposta.status}. Tente de novo.`, resposta.status, dados?.problemas ?? [], dados?.motivo ?? null);
   }
+  // o motivo que desliga um botão vem numa resposta certa
+  if (typeof dados?.impedimento === "string") dados.impedimento = semNomeDeArquivo(dados.impedimento);
   return dados;
 }
 

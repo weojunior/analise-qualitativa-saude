@@ -7,8 +7,22 @@ from pathlib import Path
 import pytest
 
 from aqs_interface import avisos
+from labiialex_pipeline.pasta_preparada import (
+    MSG_ARQUIVO_AUSENTE,
+    MSG_PREPARED_INVALIDO,
+)
+from labiialex_pipeline.saida_etapa import aviso_de_apagados
 from labiialex_pipeline.similitude import MISSING_IGRAPH_WARNING
+from run_prepare import MSG_ETAPAS_ANTIGAS
 from run_simi import LAYOUT_WARNING
+
+#: Avisos de rotina escritos pelo próprio pipeline. Se a frase dele mudar, o teste
+#: cai e o filtro é revisto.
+DE_ROTINA = [
+    aviso_de_apagados(Path("chd"), ["a.csv"]),
+    aviso_de_apagados(Path("saida/afc_spec"), ["a.csv", "b.csv"]),
+    MSG_ETAPAS_ANTIGAS.format(etapas="kwic, chd"),
+]
 
 
 @pytest.mark.parametrize(("texto", "frase"), [
@@ -58,6 +72,30 @@ def test_the_original_sentence_still_exists(arquivo: str, trecho: str) -> None:
     """Cada frase traduzida ainda é escrita pelo pipeline."""
     raiz = Path(__file__).resolve().parents[1]
     assert trecho in (raiz / arquivo).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("marca", ["", "AVISO: ", ">>> AVISO: "])
+@pytest.mark.parametrize("texto", DE_ROTINA)
+def test_routine_warning_stays_out_of_the_screen(texto: str, marca: str) -> None:
+    """O aviso de rotina sai da tela e continua no registro."""
+    registro = {"id": "t", "avisos": [marca + texto, "Aviso que fica."]}
+    assert avisos.conferir_rotina(marca + texto)
+    assert avisos.traduzir_registro(registro)["avisos"] == ["Aviso que fica."]
+    assert len(registro["avisos"]) == 2
+
+
+def test_other_warnings_are_not_routine() -> None:
+    """Só os dois avisos de rotina ficam de fora."""
+    assert not avisos.conferir_rotina(LAYOUT_WARNING.format(iterations=9))
+    assert not avisos.conferir_rotina("Classes pequenas (<10 UCEs): [12].")
+
+
+@pytest.mark.parametrize("modelo", [MSG_ARQUIVO_AUSENTE, MSG_PREPARED_INVALIDO])
+def test_damaged_preparation_never_shows_path_or_script(modelo: str) -> None:
+    """O erro que cita o ``prepared.json`` vira a frase de Calibrar."""
+    texto = modelo.format(caminho="/a/b/saida/prepared.json", pasta="/a/b/saida")
+    assert avisos.traduzir(texto) == (
+        "Um arquivo da preparação está danificado. Prepare de novo.")
 
 
 def test_traduzir_registro_changes_only_the_copy() -> None:

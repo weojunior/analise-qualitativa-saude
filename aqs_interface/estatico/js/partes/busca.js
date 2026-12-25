@@ -8,6 +8,8 @@ const PREPARO_NAO_SERVE = 409;
 /** `motivo` do erro quando a pasta do estudo mudou, e quando a do corpus sumiu. */
 const ESTUDO_MUDOU = "estudo_mudou";
 const CORPUS_AUSENTE = "corpus_ausente";
+/** A busca espera a preparação em curso, e preparar de novo não ajuda. */
+const PREPARANDO = /está sendo preparado/;
 
 /** Procura no corpus da rodada: `{consulta, modo, janela}`. */
 export const procurar = (estudo, rodada, corpo, sinal) =>
@@ -25,6 +27,7 @@ export function recadoDaPreparacao(erro, tentarDeNovo) {
     });
   }
   if (erro.status !== PREPARO_NAO_SERVE) return null;
+  if (PREPARANDO.test(erro.message)) return recado("aviso", erro.message, { acoes: [botao("Tentar de novo", { tipo: "pequeno", aoClicar: tentarDeNovo })] });
   const mudou = erro.motivo === ESTUDO_MUDOU;
   return recado("erro", mudou ? "A pasta do estudo mudou de lugar depois da última preparação. Prepare de novo, e a busca passa a ler a pasta de agora." : erro.message, {
     titulo: mudou ? "A pasta do corpus não foi achada onde estava" : "A preparação não serve para a busca",

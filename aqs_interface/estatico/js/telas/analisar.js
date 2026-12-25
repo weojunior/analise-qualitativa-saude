@@ -2,6 +2,7 @@ import { pedir, rota } from "../api.js";
 import { adiar, h, trocar } from "../dom.js";
 import { acharComando, assinar, estado, tarefaDaRodada } from "../estado.js";
 import { data, duracao, enumerar, plural, segundosEntre } from "../formato.js";
+import { semNomeDeArquivo } from "../frases.js";
 import { botao, botaoDeIr, desligar } from "../partes/acao.js";
 import { andamento } from "../partes/andamento.js";
 import { razaoDaOrfa } from "../partes/danos.js";
@@ -139,7 +140,7 @@ function contarUltima(tarefa) {
   const passos = andamento(tarefa).elemento;
   return h("div", { class: "ultima-execucao" },
     falhas.length ? recado("erro", `${frase} ${plural(falhas.length, "passo falhou", "passos falharam")}: ${enumerar(falhas.map((p) => p.titulo))}.`)
-      : tarefa.situacao === "falhou" ? recado("erro", `${frase} ${tarefa.mensagem ?? ""}`) : h("p", null, frase),
+      : tarefa.situacao === "falhou" ? recado("erro", `${frase} ${semNomeDeArquivo(tarefa.mensagem ?? "")}`) : h("p", null, frase),
     h("p", { class: "ajuda" }, usadas.length ? `Opções: ${usadas.join(", ")}.` : "Opções: todas no padrão."),
     tarefa.situacao === "concluida" && h("div", { class: "acoes" }, botaoDeIr("Ver as classes", endereco("analise", { id: "chd" })), botaoDeIr("Ver o relatório", endereco("relatorio"))),
     falhas.length || tarefa.situacao !== "concluida" ? passos : h("details", { class: "recolhido" }, h("summary", null, plural(tarefa.passos.length, "passo concluído", "passos concluídos")), passos));

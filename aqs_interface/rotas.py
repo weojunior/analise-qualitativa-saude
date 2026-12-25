@@ -34,8 +34,10 @@ from .ambiente import procurar_pastas as procurar_no_computador
 from .arquivos import ler_json, resolver_arquivo
 from .avisos import traduzir_registro
 from .busca import JANELA_PADRAO, MODO_PADRAO, Buscador
+from .conferencia import conferir_danos
 from .configuracao import Configuracao
 from .erros import (
+    Conflito,
     ErroInterface,
     MetodoRecusado,
     NaoEncontrado,
@@ -366,6 +368,11 @@ class Aplicacao:
     def buscar(self, pedido: Pedido) -> dict[str, Any]:
         """Busca uma palavra nas falas, fora da fila."""
         _, rodada = self._achar_rodada(pedido)
+        # com tarefa em curso, arquivo pela metade é o normal
+        danos = (None if self.executor.listar_vivas(rodada)
+                 else conferir_danos(rodada.saida))
+        if danos:
+            raise Conflito(danos)
         return self.buscador.buscar(
             rodada, pedido.ler("consulta", str), pedido.ler("modo", str, MODO_PADRAO),
             pedido.ler("janela", int, JANELA_PADRAO))

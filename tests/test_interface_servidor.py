@@ -419,6 +419,16 @@ def test_file_system_error_is_explained(
     assert status == 500 and "iCloud" in erro["erro"] and FALA not in erro["erro"]
 
 
+def test_search_with_damaged_preparation_asks_to_prepare(
+    cliente: Cliente, estudo: dict[str, Any],
+) -> None:
+    """A busca responde como Calibrar, e não com o erro do script."""
+    saida = _achar_lista(estudo).parents[1] / "saida"
+    gravar(saida / "prepared.json", '{"n_uci": 2')
+    status, erro = cliente.api("POST", f"{_rota(estudo)}/buscar", {"consulta": "dor"})
+    assert status == 409 and erro["erro"].endswith("está danificado. Prepare de novo.")
+
+
 def test_study_deleted_while_open(cliente: Cliente, estudo: dict[str, Any]) -> None:
     """Pasta movida com a interface aberta vira 404, e o recente avisa."""
     pasta = Path(estudo["caminho"])
