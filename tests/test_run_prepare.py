@@ -1697,6 +1697,7 @@ def test_run_prepare_interrompida_nao_deixa_pasta_que_pareca_pronta(
         _rodar(tmp_path, contexto)
 
     # Assert
+    assert (saida / "prepared.json").exists() is (onde != "export_for_r")
     (chd,) = situacao_etapas.situar_etapas(saida)
     assert chd.situacao == situacao_etapas.DESATUALIZADA
     assert "Rode de novo o run_prepare.py" in situacao_etapas.descrever(chd)
@@ -1710,6 +1711,30 @@ def test_run_prepare_interrompida_nao_deixa_pasta_que_pareca_pronta(
     # Assert
     (chd,) = situacao_etapas.situar_etapas(saida)
     assert chd.situacao == situacao_etapas.ATUAL
+
+
+def test_run_prepare_igual_a_antes_da_interrompida_nao_tira_arquivo_da_etapa(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-47 A etapa volta a valer inteira, e o que é de antes dela não volta."""
+    # Arrange: a CHD de uma hora atrás e a preparação que se perdeu no meio
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    _envelhecer(saida, 3600)
+    tabela = saida / "chd" / "chd_classes.csv"
+    os.utime(tabela, (time.time() - 3700,) * 2)
+    solto = saida / "simi" / "simi_graph.png"
+    solto.parent.mkdir()
+    solto.write_bytes(b"x")
+    os.utime(solto, (time.time() - 3700,) * 2)
+    (saida / manifesto.NOME_MANIFESTO_PREPARACAO).unlink()
+
+    # Act
+    _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    assert not situacao_etapas.e_de_preparacao_anterior(tabela, saida)
+    assert situacao_etapas.e_de_preparacao_anterior(solto, saida)
 
 
 def test_run_prepare_que_falha_antes_de_gravar_nao_toca_na_pasta(
