@@ -77,6 +77,7 @@ CHAVE_DO_RAND_DA_CHD = "rand_ajustado_chd"
 DEPENDENCIA_DO_EXTRA: dict[str, str] = {
     "heatmap": "chd",
     "nuvem_classes": "chd",
+    "wordcloud_classes": "chd",
     "corpus_colorido": "chd",
     "resumo": "chd",
     "mapa_topicos": "lda",
@@ -89,7 +90,7 @@ VARIANTE_DO_YAKE = "yake"
 #: Nome dos arquivos do ``run_extras.py`` cuja variante não é o próprio nome.
 _VARIANTE_DO_ARQUIVO: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(padrao), variante) for padrao, variante in (
-        (r"wordcloud\.png", "wordcloud"),
+        (r"(wordcloud(?:_classes)?)\.png", r"\1"),
         (r"heatmap_forms_classes\.(csv|png)", "heatmap"),
         (r"bigramas\.(csv|png)", "ngrams_n2"),
         (r"trigramas\.(csv|png)", "ngrams_n3"),

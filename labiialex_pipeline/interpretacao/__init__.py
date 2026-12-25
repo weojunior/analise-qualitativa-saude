@@ -54,6 +54,7 @@ INTERPRETES: dict[str, Interprete] = {
 #: Quem interpreta cada variante dos extras. A chave é a variante inteira ou o
 #: começo dela, quando a variante leva opção no nome.
 INTERPRETES_DOS_EXTRAS: dict[str, Interprete] = {
+    "wordcloud_classes": palavras.interpretar_wordcloud_classes,
     "wordcloud": palavras.interpretar_wordcloud,
     "ngrams_n": palavras.interpretar_ngrams,
     "yake": palavras.interpretar_yake,

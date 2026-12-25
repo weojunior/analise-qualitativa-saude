@@ -37,6 +37,9 @@ EMBEDDINGS = "embeddings"
 SIMILITUDE = "simi"
 OPCAO_DA_JANELA = "janela"
 OPCAO_DA_CLASSE = "classe"
+#: Opção da nuvem do corpus, que lê as classes quando pinta por elas.
+OPCAO_DAS_CORES = "cores"
+CORES_DAS_CLASSES = "classes"
 #: O texto da tela sai da tabela gravada, e o registro fica sem fala.
 SEM_TRECHOS = "--sem-trechos"
 SCRIPT_DOS_EXTRAS = "extras"
@@ -357,7 +360,8 @@ def _conferir_uso_das_classes(plano: Plano) -> bool:
     comando = plano.comando
     return (comando["id"] == catalogo.RELATORIO
             or catalogo.CHD in comando["depende_de"]
-            or OPCAO_DA_CLASSE in plano.opcoes)
+            or OPCAO_DA_CLASSE in plano.opcoes
+            or plano.opcoes.get(OPCAO_DAS_CORES) == CORES_DAS_CLASSES)
 
 
 def _conferir_releitura(plano: Plano, comandos: Collection[str]) -> bool:

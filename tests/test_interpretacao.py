@@ -1977,6 +1977,8 @@ def test_toda_analise_e_toda_figura_do_catalogo_tem_interpretacao(rodada: Path) 
         figuras = dict(lida.figuras)
         if nome == "ngrams":   # a figura dos trios é de outra variante
             figuras |= interpretar(rodada, "extras", "ngrams_n3").figuras
+        if nome == "wordcloud":   # e a nuvem nas cores das classes também
+            figuras |= interpretar(rodada, "extras", "wordcloud_classes").figuras
         if not _frases(lida):
             faltam.append(nome)
         faltam += [saida["arquivo"] for saida in comando["saidas"]
@@ -2146,3 +2148,16 @@ def test_chd_com_trecho_e_documento_vazios_conta_os_do_corpus(rodada: Path) -> N
     assert colorido == (
         "Nenhum documento tem mais da metade dos trechos numa classe só.",
         "Cada classe aparece em 4 dos 13 documentos.")
+
+
+def test_nuvem_nas_cores_das_classes(rodada: Path) -> None:
+    """RN-53 Diz de que classe são as mais usadas, com o empate na menor classe."""
+    _gravar(rodada, "forms.csv", _linhas(
+        "forme;frequencia;n_uce", "fome;9;4", "sal;8;4", "dor;7;4", "avô;2;2"))
+    _gravar(rodada, "chd/characteristic_terms.csv", _linhas(
+        "classe;forma;qui2;sinal", "1;fome;9;+", "2;fome;4;+", "2;dor;5;+",
+        "1;dor;5;+", "2;sal;8;+", "1;avô;8;-"))
+    figuras = interpretar(rodada, "extras", "wordcloud_classes", {1: "Comer"}).figuras
+    assert figuras["extras/wordcloud_classes.png"] == (
+        "Das 4 palavras mais usadas, 2 são mais típicas da classe 1, Comer, 1 é mais "
+        "típica da classe 2 e 1 não é típica de nenhuma classe.",)

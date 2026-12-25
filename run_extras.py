@@ -2,7 +2,7 @@
 """Parte 9: análises complementares (nuvem, n-gramas, árvore de palavras, heatmap, YAKE).
 
 Uso:
-    python run_extras.py --prepared OUT_DIR --what wordcloud
+    python run_extras.py --prepared OUT_DIR --what wordcloud [--cores classes]
     python run_extras.py --prepared OUT_DIR --what ngrams --n 2
     python run_extras.py --prepared OUT_DIR --what wordtree --query criança \
         --direction both --depth 2 --min-ramo 2   (fora do run_all)
@@ -163,8 +163,16 @@ MAIOR_LETRA_DA_NUVEM = 130
 MARGENS_DA_NUVEM = (18, 10)
 #: Altura, em polegadas, da nota embaixo da nuvem.
 ALTURA_DA_NOTA_DA_NUVEM = 0.24
-#: Quanto a cor escurece, da menor à maior palavra da nuvem.
-TONS_DA_NUVEM = (0.2, 0.6)
+#: Cores da nuvem do corpus: uma só, ou a da classe típica de cada palavra.
+UMA_COR = "uma"
+CORES_DAS_CLASSES = "classes"
+CORES_DA_NUVEM = (UMA_COR, CORES_DAS_CLASSES)
+VARIANTE_DA_NUVEM_COLORIDA = "wordcloud_classes"
+NOTA_DAS_CORES = (
+    "Cor: classe de maior qui-quadrado. Cinza: palavra que não é típica de nenhuma.")
+COR_SEM_CLASSE = figuras.NEUTRO
+#: Altura, em polegadas, da faixa com o nome das classes.
+ALTURA_DA_LEGENDA_DA_NUVEM = 0.28
 #: Saídas da nuvem por classe, na pasta ``extras``.
 MEDIDAS_DA_NUVEM = {
     nuvem_classes.TAMANHO_PELO_QUI2: "qui-quadrado da palavra na classe",
@@ -216,6 +224,7 @@ OPCOES_PROPRIAS: dict[str, tuple[str, ...]] = {
     "mapa_topicos": OPCOES_DO_MAPA,
     "mapa_tematico": OPCOES_DO_MAPA_TEMATICO,
     "nuvem_classes": OPCOES_DA_NUVEM_POR_CLASSE,
+    "wordcloud": ("cores",),
 }
 #: Padrão do ``--top`` em todos os subcomandos menos o keyness, o PPMI, o
 #: mapa temático e a nuvem por classe.
@@ -377,13 +386,14 @@ def _segment(ucis, processor, info):
 
 
 def _montar_nuvem(
-    pesos: dict[str, float], tinta: str, max_words: int = MAX_FORMAS_DA_NUVEM,
+    pesos: dict[str, float], tinta: str | dict[str, str],
+    max_words: int = MAX_FORMAS_DA_NUVEM,
 ) -> Any:
     """Põe as palavras no lugar, deitadas, com a letra das figuras.
 
     Args:
         pesos: palavra e tamanho.
-        tinta: cor da nuvem. A palavra maior sai no tom mais escuro.
+        tinta: cor da nuvem, ou a de cada palavra.
         max_words: palavras desenhadas, no máximo.
 
     Returns:
@@ -393,12 +403,9 @@ def _montar_nuvem(
         ValueError: o ``wordcloud`` não acha espaço para desenhar.
     """
     from wordcloud import WordCloud
-    maior = max(pesos.values(), default=0) or 1
 
     def pintar(word: str, *_args: object, **_opcoes: object) -> str:
-        claro, escuro = TONS_DA_NUVEM
-        return figuras.escurecer(
-            tinta, claro + (escuro - claro) * pesos.get(word, 0) / maior)
+        return tinta if isinstance(tinta, str) else tinta[word]
 
     for margem in MARGENS_DA_NUVEM:
         nuvem = WordCloud(
@@ -415,14 +422,24 @@ def _montar_nuvem(
     return nuvem
 
 
-def _gravar_nuvem(nuvem: Any, caminho: Path, nota: str) -> None:
-    """Grava a nuvem, ponto a ponto, com a nota embaixo."""
+def _gravar_nuvem(
+    nuvem: Any, caminho: Path, nota: str, classes: Sequence[int] = (),
+) -> None:
+    """Grava a nuvem, ponto a ponto, com a nota embaixo e as classes em cima."""
     imagem = np.asarray(nuvem.to_image())
     altura, largura = imagem.shape[:2]
+    embaixo = ALTURA_DA_NOTA_DA_NUVEM
+    em_cima = ALTURA_DA_LEGENDA_DA_NUVEM if classes else 0
     with figuras.estilo():
         fig = figuras.plt.figure(figsize=(
-            largura / figuras.DPI, altura / figuras.DPI + ALTURA_DA_NOTA_DA_NUVEM))
-        fig.figimage(imagem, 0, round(ALTURA_DA_NOTA_DA_NUVEM * figuras.DPI))
+            largura / figuras.DPI, altura / figuras.DPI + embaixo + em_cima))
+        fig.figimage(imagem, 0, round(embaixo * figuras.DPI))
+        if classes:
+            fig.legend(
+                [figuras.plt.Rectangle((0, 0), 1, 1, color=figuras.CORES[c - 1])
+                 for c in classes], [f"Classe {c}" for c in classes],
+                loc="upper left", ncols=len(classes), borderaxespad=0.2,
+                handlelength=0.9, handletextpad=0.4, columnspacing=1.0)
         figuras.anotar(fig, nota)
         figuras.salvar(fig, caminho)
 
@@ -433,22 +450,69 @@ def _dizer_palavras(desenhadas: int, total: int) -> str:
     return f"{de_quantas}{total} {'palavra' if total == 1 else 'palavras'}."
 
 
-def do_wordcloud(prepared, out_dir):
+def _classe_de_cada_palavra(prepared: Path) -> dict[str, int]:
+    """Classe em que cada palavra é mais típica, pelo perfil da CHD.
+
+    Args:
+        prepared: pasta preparada, com a CHD feita.
+
+    Returns:
+        ``nuvem_classes.achar_classe_tipica`` do perfil.
+
+    Raises:
+        ChdError: sem o perfil da CHD.
+        PastaPreparadaError: a CHD é de outra preparação.
+        CorpusImportError: coluna faltando ou célula não numérica no perfil.
+    """
+    perfil = prepared / "chd" / ARQUIVO_DOS_TERMOS
+    if not perfil.is_file():
+        raise ChdError("a nuvem nas cores das classes requer a Parte 2 "
+                       f"(run_chd.py): falta {perfil}")
+    exigir_chd_atual(prepared)
+    return nuvem_classes.achar_classe_tipica(
+        (classe, t.form, t.chi2, t.sign)
+        for classe, termos in _ler_perfis_da_chd(perfil).items() for t in termos)
+
+
+def do_wordcloud(prepared: Path, out_dir: Path, cores: str = UMA_COR) -> None:
+    """Grava a nuvem do corpus, numa cor só ou nas cores das classes.
+
+    Args:
+        prepared: pasta preparada.
+        out_dir: pasta ``extras``.
+        cores: um de ``CORES_DA_NUVEM``. As classes acima da paleta saem em cinza,
+            porque cor repetida pareceria a mesma classe.
+
+    Raises:
+        ChdError: com as cores das classes, sem o perfil da CHD.
+    """
+    por_classe = cores == CORES_DAS_CLASSES
+    classes = _classe_de_cada_palavra(prepared) if por_classe else {}
+    variante = VARIANTE_DA_NUVEM_COLORIDA if por_classe else "wordcloud"
     # como texto: as formas "nan" e "null" não são valor ausente
     forms = pd.read_csv(prepared / ARQUIVO_DAS_FORMAS, sep=";", dtype=str,
                         encoding="utf-8", keep_default_na=False)
     freq = dict(zip(forms["forme"], forms["frequencia"].astype(int)))
-    wc = _montar_nuvem(freq, figuras.COR_PRINCIPAL)
-    abrir_pasta(out_dir, "extras", "wordcloud")
+    com_cor = {f: c for f, c in classes.items() if c <= len(figuras.CORES)}
+    wc = _montar_nuvem(freq, {
+        f: figuras.CORES[com_cor[f] - 1] if f in com_cor else COR_SEM_CLASSE
+        for f in freq} if por_classe else figuras.COR_PRINCIPAL)
+    abrir_pasta(out_dir, "extras", variante)
     # o wordcloud desenha no máximo 200 e deixa fora a que não cabe
     desenhadas = len(wc.layout_)
     total = f"{len(freq)} formas"
     if desenhadas < len(freq):
         total = f"{desenhadas} de {total}"
-    _gravar_nuvem(wc, out_dir / "wordcloud.png",
-                  "Tamanho e tom: frequência da palavra. "
-                  + _dizer_palavras(desenhadas, len(freq)))
-    print(f"Nuvem de palavras -> {out_dir / 'wordcloud.png'} ({total})")
+    nota = f"Tamanho: frequência da palavra. {_dizer_palavras(desenhadas, len(freq))}"
+    if por_classe:
+        nota += " " + NOTA_DAS_CORES
+        if len(com_cor) < len(classes):
+            nota += f" Classe acima da {len(figuras.CORES)} também em cinza."
+    caminho = out_dir / f"{variante}.png"
+    na_nuvem = {palavra for (palavra, _), *_ in wc.layout_} if por_classe else set()
+    _gravar_nuvem(wc, caminho, nota,
+                  sorted({com_cor[p] for p in na_nuvem if p in com_cor}))
+    print(f"Nuvem de palavras -> {caminho} ({total})")
 
 
 def do_ngrams(prepared, out_dir, processor, ucis, info, n, avisos):
@@ -2720,7 +2784,7 @@ def do_nuvem_classes(
         desenhadas, formas = len(desenhos[classe].layout_), len(nuvens[classe])
         _gravar_nuvem(
             desenhos[classe], caminho,
-            f"Classe {classe}. Tamanho e tom: {MEDIDAS_DA_NUVEM[tamanho]}. "
+            f"Classe {classe}. Tamanho: {MEDIDAS_DA_NUVEM[tamanho]}. "
             + _dizer_palavras(desenhadas, formas))
     for caminho in antigas:
         caminho.unlink()
@@ -2759,6 +2823,8 @@ def _variante(args: argparse.Namespace) -> str:
         return _nome_da_arvore(args.query, args.direction)
     if args.what == "expressoes":
         return NOME_DAS_EXPRESSOES
+    if args.what == "wordcloud" and args.cores == CORES_DAS_CLASSES:
+        return VARIANTE_DA_NUVEM_COLORIDA
     return args.what
 
 
@@ -2797,6 +2863,9 @@ def main() -> int:
                         f"{ppmi.TOP_PADRAO} no ppmi, "
                         f"{mapa_tematico.TOP_PADRAO} no mapa_tematico e "
                         f"{nuvem_classes.TOP_PADRAO} no nuvem_classes")
+    p.add_argument("--cores", choices=list(CORES_DA_NUVEM), default=UMA_COR,
+                   help="cores da nuvem do corpus: uma só ou a da classe em que "
+                        "a palavra é mais típica, que requer a CHD (wordcloud)")
     p.add_argument("--indice", choices=list(ngramas_rede.INDICES_DA_REDE),
                    default=INDICE_PADRAO_DA_REDE,
                    help="índice da rede de n-gramas (g2 só com --n 2)")
@@ -3052,7 +3121,7 @@ def _executar_os_outros(
         do_expressoes(out_dir, processor, ucis, info, args.top, args.min_freq)
         return 0, [_variante(args)]
     if args.what == "wordcloud":
-        do_wordcloud(prepared, out_dir)
+        do_wordcloud(prepared, out_dir, args.cores)
         return 0, [_variante(args)]
     if args.what == "heatmap":
         do_heatmap(prepared, out_dir, args.top)

@@ -242,6 +242,7 @@ TITULO_DA_ETAPA = {
 #: Título de cada variante do run_extras.py que o relatório mostra.
 TITULO_DO_EXTRA = {
     "wordcloud": "Nuvem de palavras",
+    "wordcloud_classes": "Nuvem de palavras nas cores das classes",
     "heatmap": "Heatmap das formas por classe",
     "ngrams_n2": "Bigramas",
     "ngrams_n3": "Trigramas",
@@ -1529,8 +1530,8 @@ def _conteudo_do_extra(
     def mostrar(nome: str, alt: str) -> str:
         return _figura(extras / f"{nome}.png", alt, leitura)
 
-    if variante == "wordcloud":
-        return mostrar("wordcloud", "nuvem de palavras")
+    if variante in ("wordcloud", "wordcloud_classes"):
+        return mostrar(variante, "nuvem de palavras")
     if variante == "heatmap":
         return mostrar("heatmap_forms_classes", "heatmap")
     if variante == "conceitos":

@@ -2237,10 +2237,34 @@
    ],
    "precisa_de_r": "nao",
    "congela": true,
-   "varias": false,
+   "varias": true,
    "interno": false,
    "traz_texto_do_corpus": false,
-   "opcoes": [],
+   "opcoes": [
+    {
+     "nome": "cores",
+     "opcao": "--cores",
+     "rotulo": "Cores das palavras",
+     "tipo": "escolha",
+     "padrao": "uma",
+     "padrao_texto": null,
+     "minimo": null,
+     "maximo": null,
+     "valores": [
+      {
+       "valor": "uma",
+       "rotulo": "Uma cor só"
+      },
+      {
+       "valor": "classes",
+       "rotulo": "As cores das classes"
+      }
+     ],
+     "obrigatoria": false,
+     "basica": true,
+     "ajuda": "Com as cores das classes, cada palavra leva a cor da classe em que é mais típica, e a que não é típica de nenhuma sai em cinza. Precisa das classes (CHD) prontas."
+    }
+   ],
    "omitidas": [
     {
      "opcao": "--prepared",
@@ -2336,21 +2360,31 @@
     }
    ],
    "manifestos": [
-    "extras/manifesto_extras_wordcloud.json"
+    "extras/manifesto_extras_wordcloud.json",
+    "extras/manifesto_extras_wordcloud_classes.json"
    ],
    "saidas": [
     {
      "arquivo": "extras/wordcloud.png",
      "tipo": "figura",
      "titulo": "Nuvem de palavras do corpus",
-     "descricao": "O tamanho cresce com a frequência da forma na matriz. O tom acompanha o tamanho, a posição não tem significado, e a nuvem não mostra contexto nem tema.",
+     "descricao": "O tamanho cresce com a frequência da forma na matriz. A posição não tem significado, e a nuvem não mostra contexto nem tema.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/wordcloud_classes.png",
+     "tipo": "figura",
+     "titulo": "Nuvem de palavras nas cores das classes",
+     "descricao": "O tamanho cresce com a frequência no corpus inteiro. A cor é a da classe em que a palavra é mais típica, e o cinza é palavra que não é típica de nenhuma.",
      "principal": true,
      "tem_texto_do_corpus": false
     }
    ],
    "numeros": [],
    "como_ler": [
-    "O tamanho cresce com a frequência da forma na matriz. O tom acompanha o tamanho, a posição não tem significado, e a nuvem não mostra contexto nem tema."
+    "O tamanho cresce com a frequência da forma na matriz. A posição não tem significado, e a nuvem não mostra contexto nem tema.",
+    "O tamanho cresce com a frequência no corpus inteiro. A cor é a da classe em que a palavra é mais típica, e o cinza é palavra que não é típica de nenhuma."
    ],
    "cuidados": [
     "As formas são vocabulário do corpus e podem trazer nome próprio que escapou da anonimização. Revise antes de publicar."
@@ -2477,6 +2511,10 @@
     },
     {
      "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
      "motivo": "Não vale para esta análise."
     }
    ],
@@ -2652,6 +2690,10 @@
     {
      "opcao": "--min-ramo",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -2818,6 +2860,10 @@
     },
     {
      "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
      "motivo": "Não vale para esta análise."
     }
    ],
@@ -3016,6 +3062,10 @@
     {
      "opcao": "--tamanho",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -3199,6 +3249,10 @@
     },
     {
      "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
      "motivo": "Não vale para esta análise."
     }
    ],
@@ -3398,6 +3452,10 @@
     {
      "opcao": "--min-ramo",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -3572,6 +3630,10 @@
     },
     {
      "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
      "motivo": "Não vale para esta análise."
     }
    ],
@@ -3884,6 +3946,10 @@
     {
      "opcao": "--min-ramo",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -4065,6 +4131,10 @@
     {
      "opcao": "--min-ramo",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -4238,6 +4308,10 @@
     {
      "opcao": "--min-ramo",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -4393,6 +4467,10 @@
     {
      "opcao": "--min-ramo",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -4528,6 +4606,10 @@
     },
     {
      "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
      "motivo": "Não vale para esta análise."
     }
    ],
@@ -4675,6 +4757,10 @@
     },
     {
      "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
      "motivo": "Não vale para esta análise."
     }
    ],
@@ -5035,6 +5121,10 @@
     {
      "opcao": "--min-ramo",
      "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
+     "motivo": "Não vale para esta análise."
     }
    ],
    "manifestos": [
@@ -5281,6 +5371,10 @@
     },
     {
      "opcao": "--min-ramo",
+     "motivo": "Não vale para esta análise."
+    },
+    {
+     "opcao": "--cores",
      "motivo": "Não vale para esta análise."
     }
    ],

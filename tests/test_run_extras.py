@@ -19,6 +19,7 @@ from random import Random
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import pytest
 from matplotlib.figure import Figure
 from matplotlib.text import Text
@@ -5402,8 +5403,7 @@ def test_main_nuvem_classes_uses_size_and_seed_of_the_global_cloud(
         assert registro["background_color"] == "white"
         maior = max(registro["frequencias"], key=lambda par: par[1])[0]
         assert registro["color_func"](maior, 10, (0, 0), None, None) == (
-            figuras.escurecer(figuras.cor(classe - 1, len(formas)),
-                              run_extras.TONS_DA_NUVEM[1]))
+            figuras.cor(classe - 1, len(formas)))
         assert registro["max_words"] == len(formas[classe])
         assert [f for f, _ in registro["frequencias"]] == formas[classe]
 
@@ -6803,3 +6803,77 @@ def test_main_wordtree_figure_has_the_warning_of_the_corpus_text(
         avisos = _avisos_do_manifesto(preparada, f"wordtree_sonda_{direcao}")
         assert len([a for a in avisos if "trechos do corpus" in a]) == 1
         assert f"wordtree_sonda_{direcao}.png" in " ".join(avisos)
+
+
+# --------------------------------------------- cores da nuvem do corpus (RN-53)
+
+
+def _cores_da_nuvem(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    *opcoes: str,
+) -> tuple[dict[str, str], str]:
+    """Cor de cada palavra desenhada e nota da figura."""
+    guardadas: list[tuple[Any, str]] = []
+    monkeypatch.setattr(run_extras, "_gravar_nuvem",
+                        lambda nuvem, caminho, nota, *resto: (
+                            guardadas.append((nuvem, nota)), caminho.touch()))
+    assert rodar(run_extras, "--prepared", str(preparada), "--what", "wordcloud",
+                 *opcoes) == 0
+    nuvem, nota = guardadas[0]
+    return {palavra: cor for (palavra, _), _, _, _, cor in nuvem.layout_}, nota
+
+
+def test_wordcloud_has_one_flat_color(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-53 A nuvem do corpus sai numa cor só, sem tom por tamanho."""
+    cores, nota = _cores_da_nuvem(preparada, rodar, monkeypatch)
+    assert set(cores.values()) == {figuras.COR_PRINCIPAL}
+    assert nota.startswith("Tamanho: frequência da palavra.")
+
+
+def test_wordcloud_paints_each_word_with_its_class(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-53 Vale a classe de maior qui-quadrado com sinal +, e sem ela, cinza."""
+    formas = pd.read_csv(preparada / "forms.csv", sep=";")["forme"].tolist()[:4]
+    _regravar_perfil(preparada, [
+        ["classe", "forma", "qui2", "sinal", "n_classe", "n_total"],
+        ["1", formas[0], "5.0", "+", "3", "4"], ["2", formas[0], "9.0", "+", "3", "4"],
+        ["3", formas[0], "30.0", "-", "0", "4"], ["1", formas[1], "7.0", "+", "3", "4"],
+        ["2", formas[1], "7.0", "+", "3", "4"], ["2", formas[2], "8.0", "-", "0", "4"]])
+
+    cores, nota = _cores_da_nuvem(
+        preparada, rodar, monkeypatch, "--cores", "classes")
+
+    esperadas = dict(zip(formas, [figuras.CORES[1], figuras.CORES[0],
+                                  run_extras.COR_SEM_CLASSE,
+                                  run_extras.COR_SEM_CLASSE]))
+    assert {f: cores[f] for f in formas if f in cores} == {
+        f: c for f, c in esperadas.items() if f in cores}
+    assert len(set(cores.values())) == 3
+    assert "Cinza: palavra que não é típica de nenhuma" in nota
+
+
+def test_wordcloud_by_class_keeps_the_one_color_file(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-53 As duas nuvens ficam na pasta, cada uma com o seu manifesto."""
+    base = ("--prepared", str(preparada), "--what", "wordcloud")
+    assert rodar(run_extras, *base) == 0
+    assert rodar(run_extras, *base, "--cores", "classes") == 0
+    nomes = {p.name for p in (preparada / "extras").iterdir()}
+    assert {"wordcloud.png", "wordcloud_classes.png",
+            "manifesto_extras_wordcloud.json",
+            "manifesto_extras_wordcloud_classes.json"} <= nomes
+
+
+def test_wordcloud_by_class_without_the_chd_returns_2(
+    preparada: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-53 Sem as classes, a mensagem diz o que rodar, e nada é gravado."""
+    _caminho_do_perfil(preparada).unlink()
+    assert rodar(run_extras, "--prepared", str(preparada), "--what", "wordcloud",
+                 "--cores", "classes") == 2
+    assert "run_chd.py" in capsys.readouterr().err
+    assert not (preparada / "extras").exists()

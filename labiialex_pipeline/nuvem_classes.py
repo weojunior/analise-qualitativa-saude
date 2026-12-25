@@ -201,6 +201,26 @@ def montar_nuvens(
     return nuvens
 
 
+def achar_classe_tipica(
+    termos: Iterable[tuple[int, str, float, str]],
+) -> dict[str, int]:
+    """Classe em que cada forma é mais típica, para pintar a nuvem do corpus.
+
+    Args:
+        termos: classe, forma, qui-quadrado e sinal de cada linha do perfil.
+
+    Returns:
+        Por forma, a classe de maior qui-quadrado entre as de sinal ``+``. No
+        empate, a de menor número. A forma sem sinal ``+`` e a classe 0 ficam fora.
+    """
+    melhores: dict[str, tuple[float, int]] = {}
+    for classe, forma, qui2, sinal in termos:
+        if classe > 0 and sinal == SINAL_POSITIVO:
+            melhores[forma] = max(melhores.get(forma, (0.0, -classe)),
+                                  (qui2, -classe))
+    return {forma: -negativa for forma, (_, negativa) in melhores.items()}
+
+
 def frequencias_da_nuvem(palavras: Sequence[PalavraDaNuvem]) -> dict[str, float]:
     """Pesos que o ``WordCloud.generate_from_frequencies`` recebe.
 
