@@ -163,8 +163,8 @@ DIFERENCA_DE_CONTEUDO = (
     "o texto, o dicionário ou as listas mudaram desde então, sem mudar as contagens"
 )
 DIFERENCA_DE_DATA = (
-    "a última rodada é de antes desta preparação, e a pasta de versão anterior não "
-    "guarda a impressão que diria se o conteúdo mudou"
+    "a última rodada é de antes desta preparação, e a pasta de versão anterior "
+    "não guarda a impressão que diria se o conteúdo mudou"
 )
 
 

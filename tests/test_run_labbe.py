@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -890,6 +891,27 @@ def test_main_com_by_que_nao_existe_para_sem_tocar_na_pasta(
     assert erro.startswith("ERRO: ") and "'zzsetor'" in erro and "grupo" in erro
     assert {p.name: p.read_bytes()
             for p in (prepared / "labbe").iterdir()} == antes
+
+
+@pytest.mark.parametrize(("no_corpus", "no_terminal"), [
+    ("NFD", "NFC"), ("NFC", "NFD")])
+def test_main_com_by_aceita_o_acento_nas_duas_formas(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, no_corpus: str,
+    no_terminal: str,
+) -> None:
+    """RN-09 A planilha feita no macOS guarda a letra e o acento separados."""
+    # Arrange
+    regiao = unicodedata.normalize(no_corpus, "região")
+    meta = f"uce_id;uci_id;{regiao}\n1;1;a\n2;2;b\n3;3;c\n"
+    prepared = _write_prepared(tmp_path / "prepared", meta)
+
+    # Act
+    code = _run_main(monkeypatch, prepared, "--by",
+                     unicodedata.normalize(no_terminal, "região"))
+
+    # Assert
+    assert code == 0
+    assert (prepared / "labbe" / run_labbe.NOME_TABELA).is_file()
 
 
 def test_main_com_dois_grupos_apaga_o_dendrograma_da_rodada_anterior(
