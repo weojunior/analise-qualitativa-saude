@@ -27,7 +27,7 @@ from matplotlib.path import Path as Curva
 from labiialex_pipeline import figuras
 from labiialex_pipeline.figuras import Barra, No, encurtar, escrever_numero
 from labiialex_pipeline.interpretacao.base import (
-    CORTE_DO_P, CORTE_DO_P_POR_EXTENSO)
+    CORTE_DO_P, CORTE_DO_P_POR_EXTENSO, juntar_ate)
 from labiialex_pipeline.layout import force_atlas2
 
 if TYPE_CHECKING:
@@ -99,6 +99,8 @@ ESCORE_COM_CASAS = 0.0001
 ESCORE_MINIMO = 1e-12
 SOBRESCRITOS = str.maketrans("-0123456789", "\u207b\u2070\u00b9\u00b2\u00b3\u2074"
                              "\u2075\u2076\u2077\u2078\u2079")
+#: O que o valor quer dizer no keyness, com o nome da medida na frente.
+SENTIDO_DO_SINAL = "quanto a frequência da palavra se afasta da esperada ao acaso"
 NOME_DA_MEDIDA = {"lr": "G\u00b2", "chi2": "qui-quadrado"}
 
 
@@ -509,9 +511,10 @@ def figura_do_keyness(
         return f"o keyness não tem figura: nenhuma palavra tem {SO_COM_P}."
     figuras.figura_de_dois_sentidos(
         caminho, acima, abaixo, f"{NOME_DA_MEDIDA[medida]} com sinal",
-        (f"típicas {encurtar(alvo, 40)}", "típicas do resto"),
-        f"Até {BARRAS_POR_SENTIDO} palavras de cada lado, com {SO_COM_P}. Entre "
-        "parênteses, as ocorrências no alvo e no resto.")
+        (f"típicas {alvo}", "típicas do resto"),
+        f"{NOME_DA_MEDIDA[medida]}: {SENTIDO_DO_SINAL}, negativo quando ela é mais "
+        f"usada no resto. Até {BARRAS_POR_SENTIDO} palavras de cada lado, com "
+        f"{SO_COM_P}. Entre parênteses, as ocorrências no alvo e no resto.")
     return None
 
 
@@ -560,8 +563,9 @@ def figura_das_associacoes(
         caminho, acima, abaixo, "G\u00b2 com sinal",
         (f'mais juntas de "{encurtar(foco, MAX_PALAVRA)}" que o esperado',
          "menos juntas"),
-        f"Até {BARRAS_POR_SENTIDO} palavras de cada lado, com {SO_COM_P}. Entre "
-        "parênteses, os trechos com as duas palavras e os esperados ao acaso.")
+        "G\u00b2: quanto o número de trechos com as duas se afasta do esperado ao "
+        f"acaso. Até {BARRAS_POR_SENTIDO} palavras de cada lado, com {SO_COM_P}. "
+        "Entre parênteses, os trechos com as duas palavras e os esperados.")
     return None
 
 
@@ -651,8 +655,9 @@ def figura_do_yake(
     barras = barras_do_yake(expressoes)
     if not barras:
         return "o YAKE não tem figura: nenhuma expressão foi achada."
-    nota = ("Na ponta, o escore do YAKE, em que o menor é o mais relevante. A barra é "
-            "\u2212log10 do escore, para a maior ser a mais relevante.")
+    nota = f"As {len(barras)} expressões de menor escore. " if len(barras) > 1 else ""
+    nota += ("Na ponta, o escore do YAKE, em que o menor é o mais relevante. A barra é "
+             "\u2212log10 do escore, para a maior ser a mais relevante.")
     if any(barra.valor < 0 for barra in barras):
         nota += " Escore acima de 1 vai para a esquerda."
     figuras.figura_de_barras(caminho, barras,
@@ -663,13 +668,14 @@ def figura_do_yake(
 # redes --------------------------------------------------------------------------------
 
 def figura_da_frequencia_dos_conceitos(
-    caminho: Path, rede: RedeDeConceitos,
+    caminho: Path, rede: RedeDeConceitos, sem_palavra: Sequence[str] = (),
 ) -> str | None:
     """Desenha quantas vezes cada conceito aparece.
 
     Args:
         caminho: arquivo PNG.
         rede: saída da análise de conceitos.
+        sem_palavra: conceitos que ficaram fora por não ter palavra na matriz.
 
     Returns:
         None, ou o motivo de não haver figura.
@@ -683,6 +689,9 @@ def figura_da_frequencia_dos_conceitos(
     if len(ordem) > CONCEITOS_NAS_BARRAS:
         nota += (f" A figura traz os {CONCEITOS_NAS_BARRAS} mais frequentes dos "
                  f"{len(ordem)} conceitos.")
+    if sem_palavra:
+        nota += (" Sem palavra entre as analisadas, fora da figura: "
+                 f"{juntar_ate([encurtar(nome) for nome in sem_palavra])}.")
     figuras.figura_de_barras(
         caminho, [Barra(f.conceito, f.ocorrencias, f"{f.ocorrencias} ({f.n_uce})")
                   for f in ordem[:CONCEITOS_NAS_BARRAS]], "ocorrências", nota)
@@ -745,6 +754,8 @@ def figura_do_ppmi(caminho: Path, pares: Sequence[ParDoPpmi]) -> str | None:
 
     def anotar(dentro: Sequence[tuple[str, str, float]]) -> str:
         return (f"Os {len(dentro)} pares de maior PPMI, dos {len(pares)} da tabela. "
+                "PPMI: quanto o par aparece a mais do que o acaso daria. Um a mais é "
+                "o dobro de vezes. "
                 f"A espessura segue o PPMI, de {escrever_numero(dentro[-1][2], 2)} a "
                 f"{escrever_numero(dentro[0][2], 2)}. O tamanho do ponto segue o "
                 "número de pares da palavra na figura.")
@@ -851,7 +862,8 @@ def _desenhar_rede_com_numeros(
         couberam = figuras.por_rotulos(
             ax, list(lugar), np.array([*lugar.values(), *meios]),
             [RAIO_DO_CONCEITO] * len(nos) + [RAIO_DO_NUMERO] * len(meios),
-            [CORPO_DO_CONCEITO] * len(nos))
+            [CORPO_DO_CONCEITO] * len(nos),
+            linhas=[(lugar[a], lugar[b]) for a, b, _ in ligacoes])
         for (x, y), (*_, valor) in zip(meios, ligacoes):
             ax.text(x, y, str(valor), ha="center", va="center", zorder=2,
                     fontsize=figuras.CORPO_MENOR, color=figuras.TINTA_SECUNDARIA,

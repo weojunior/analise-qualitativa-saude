@@ -83,6 +83,10 @@ ESPESSURA_DA_BARRA = 0.66
 MAX_ROTULO = 34
 FOLGA_DO_VALOR = 3
 MARGEM_DO_VALOR = 0.16
+#: Letras por linha de um nome comprido na legenda, e quantas cabem lado a lado.
+LETRAS_DA_LEGENDA = 68
+#: Altura de cada linha a mais da legenda, em polegadas.
+ALTURA_DA_LEGENDA = 0.17
 #: Até quantas casas a mais o número ganha para não virar 1 sem ser.
 MAX_CASAS_A_MAIS = 3
 #: Escala de cor: altura da figura fora do mapa e a de cada marca, em polegadas, e
@@ -394,15 +398,19 @@ def figura_de_dois_sentidos(
     """
     barras = [*acima, *reversed(abaixo)]
     cores = [COR_ACIMA] * len(acima) + [COR_ABAIXO] * len(abaixo)
+    textos = [quebrar_nome(nome, LETRAS_DA_LEGENDA)
+              for nome, lado in zip(nomes, (acima, abaixo)) if lado]
+    lado_a_lado = sum(map(len, textos)) <= LETRAS_DA_LEGENDA
+    linhas = 1 if lado_a_lado else sum(t.count("\n") + 1 for t in textos)
     with estilo():
-        fig, ax = nova(LARGURA_MEDIA, _altura_das_barras(len(barras)) + 1.0)
+        fig, ax = nova(LARGURA_MEDIA, _altura_das_barras(len(barras)) + 1.0
+                       + (linhas - 1) * ALTURA_DA_LEGENDA)
         desenhar_barras(ax, barras, cores)
         ax.set_xlabel(eixo)
         marcas = [plt.Rectangle((0, 0), 1, 1, color=c)
                   for c, lado in ((COR_ACIMA, acima), (COR_ABAIXO, abaixo)) if lado]
-        textos = [n for n, lado in zip(nomes, (acima, abaixo)) if lado]
-        fig.legend(marcas, textos, loc="outside upper left", ncols=2,
-                   handlelength=1.0)
+        fig.legend(marcas, textos, loc="outside upper left",
+                   ncols=2 if lado_a_lado else 1, handlelength=1.0)
         anotar(fig, nota)
         salvar(fig, caminho)
 

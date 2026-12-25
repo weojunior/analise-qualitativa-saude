@@ -705,8 +705,9 @@ def desenhar_semelhanca(
         ax.set_xlabel("tópico")
         barra_de_cor(fig, imagem, ax, "cosseno")
         anotar(fig, (
-            "Cosseno entre os centros dos tópicos, medida de semelhança. Perto de 1, os "
-            "trechos dos dois têm sentido parecido. As palavras são as do rótulo sugerido. Tópico só "
+            "Cosseno entre os centros dos tópicos, medida de semelhança. Perto de "
+            "1, os trechos dos dois têm sentido parecido. As palavras são as do "
+            "rótulo sugerido. Tópico só "
             f"com coluna: {encurtar(nomes[0], MAX_ROTULO_DO_TOPICO)}."
             + _dizer_corte(len(nomes), total, "tópicos, os primeiros")))
         salvar(fig, caminho)

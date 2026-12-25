@@ -260,8 +260,8 @@ def test_barras_das_associacoes_dao_sinal_ao_g2() -> None:
     acima, abaixo = fp.barras_das_associacoes([
         _associacao("pai", 30.0, "-"), _associacao("dor", 9.0, "+"),
         _associacao("fé", 8.0, "-"), _associacao("sol", 0.1, "+", p=0.7)])
-    assert acima == [figuras.Barra("dor", 9.0, "9,0 (4 / 1,2)")]
-    assert [b.texto for b in abaixo] == ["\u221230,0 (4 / 1,2)", "\u22128,0 (4 / 1,2)"]
+    assert acima == [figuras.Barra("dor", 9.0, "9,0 (4 / 1,3)")]
+    assert [b.texto for b in abaixo] == ["\u221230,0 (4 / 1,3)", "\u22128,0 (4 / 1,3)"]
 
 
 def test_sequencias_param_no_maximo_e_contam_as_empatadas(
@@ -298,6 +298,63 @@ def test_yake_explica_a_escala_na_nota(
     assert not any("esquerda" in t for t in textos)
     fp.figura_do_yake(tmp_path / "a.png", [("dor", 2.0)])
     assert any("Escore acima de 1" in t.replace("\n", " ") for t in textos)
+
+
+@pytest.mark.parametrize(("nome", "explica"), [
+    ("keyness", "G\u00b2: quanto a frequência da palavra se afasta da esperada"),
+    ("associacoes", "G\u00b2: quanto o número de trechos com as duas se afasta"),
+    ("ppmi", "PPMI: quanto o par aparece a mais do que o acaso daria"),
+])
+def test_nota_explica_a_medida_de_nome_tecnico(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nome: str, explica: str,
+) -> None:
+    """RF-06 Quem lê o artigo sabe o que a medida diz."""
+    textos = _textos(monkeypatch)
+    CHAMADAS[nome][0](tmp_path / "a.png")
+    assert any(explica in " ".join(t.split()) for t in textos)
+
+
+def test_yake_diz_quantas_expressoes_traz(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RF-06 O extrator só devolve as primeiras, e a nota diz quantas são."""
+    textos = _textos(monkeypatch)
+    fp.figura_do_yake(tmp_path / "a.png", [("dor", 0.02), ("sal", 0.03)])
+    assert any("As 2 expressões de menor escore." in " ".join(t.split())
+               for t in textos)
+
+
+def test_nome_longo_do_alvo_sai_inteiro_na_legenda(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RF-06 O nome do grupo usa a largura e uma segunda linha antes do corte."""
+    alvo = ("da classe 2 (alimentação durante a internação prolongada na unidade de "
+            "terapia)")
+    vistos: list[tuple[str, Any, Any]] = []
+    salvar = figuras.salvar
+
+    def medir(fig: Any, caminho: Path) -> None:
+        fig.canvas.draw()
+        vistos.extend((" ".join(t.get_text().split()), t.get_window_extent(), fig.bbox)
+                      for t in fig.legends[0].get_texts())
+        salvar(fig, caminho)
+
+    monkeypatch.setattr(figuras, "salvar", medir)
+    fp.figura_do_keyness(tmp_path / "a.png", _keyness(
+        ("dor", 9, 0.001), ("sal", -9, 0.001)), "lr", alvo)
+    assert vistos[0][0] == f"típicas {alvo}"
+    assert all(caixa.x1 <= folha.x1 for _, caixa, folha in vistos)
+
+
+def test_conceito_sem_palavra_na_analise_sai_na_nota(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-33 O conceito que não entrou na conta não some da figura."""
+    textos = _textos(monkeypatch)
+    fp.figura_da_frequencia_dos_conceitos(
+        tmp_path / "a.png", _conceitos(), ["sintoma", "febre"])
+    assert any("Sem palavra entre as analisadas, fora da figura: sintoma e febre."
+               in " ".join(t.split()) for t in textos)
 
 
 # redes --------------------------------------------------------------------------------
