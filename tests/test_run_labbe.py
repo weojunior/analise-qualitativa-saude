@@ -1190,6 +1190,27 @@ def test_desenhar_heatmap_ate_doze_grupos_cabe_na_pagina_com_numeros(
     assert numeros == n_grupos * (n_grupos - 1)
 
 
+def test_desenhar_heatmap_com_doze_grupos_escreve_o_nome_inteiro(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RF-06 Com 12 grupos a linha comporta o nome em duas linhas, sem corte."""
+    # Arrange
+    nomes = [f"Assistentes sociais do ambulatório {i:02d}" for i in range(12)]
+    abertas: list = []
+    fechar = figuras.plt.close
+    monkeypatch.setattr(figuras.plt, "close", abertas.append)
+
+    # Act
+    run_labbe.desenhar_heatmap(0.5 * (1 - np.eye(12)), nomes, "tema",
+                               tmp_path / "h.png")
+
+    # Assert
+    eixo = abertas[0].axes[0]
+    escritos = [" ".join(t.get_text().split()) for t in eixo.get_yticklabels()]
+    fechar(abertas[0])
+    assert escritos == nomes
+
+
 def test_desenhar_heatmap_com_vinte_grupos_nao_passa_da_pagina(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:

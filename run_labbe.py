@@ -78,7 +78,7 @@ MARGEM_DO_EIXO = 0.95
 #: Maior nome de variável na nota das figuras.
 MAX_NOME_NA_NOTA = 60
 #: Grupos com altura para um nome de duas linhas, no mapa de calor e na árvore.
-MAX_CELULAS_EM_DUAS_LINHAS = 10
+MAX_CELULAS_EM_DUAS_LINHAS = 12
 MAX_GRUPOS_EM_DUAS_LINHAS = 25
 SENTIDO_DA_DISTANCIA = ("A distância vai de 0, uso igual das palavras, a 1, nenhuma "
                         "palavra em comum.")
