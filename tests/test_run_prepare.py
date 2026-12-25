@@ -1520,6 +1520,7 @@ def _gravar_analise(saida: Path) -> None:
     (saida / "chd" / "manifesto_chd.json").write_text(json.dumps({
         "data": preparacao["data"],
         manifesto.CHAVE_PREPARACAO: preparacao[manifesto.CHAVE_IMPRESSAO],
+        manifesto.CHAVE_PREPARACAO_DESDE: preparacao["data"],
     }), encoding="utf-8")
 
 
@@ -1528,7 +1529,7 @@ def _tirar_impressao(saida: Path) -> None:
     for caminho in saida.rglob("manifesto_*.json"):
         conteudo = _json(caminho)
         for chave in (manifesto.CHAVE_IMPRESSAO, manifesto.CHAVE_IMPRESSAO_DESDE,
-                      manifesto.CHAVE_PREPARACAO):
+                      manifesto.CHAVE_PREPARACAO, manifesto.CHAVE_PREPARACAO_DESDE):
             conteudo.pop(chave, None)
         caminho.write_text(json.dumps(conteudo), encoding="utf-8")
 
@@ -1537,8 +1538,9 @@ def _envelhecer(saida: Path, segundos: int = 60) -> None:
     """Recua a data dos manifestos da saída, porque eles guardam até o segundo."""
     for caminho in saida.rglob("manifesto_*.json"):
         conteudo = _json(caminho)
-        data = datetime.fromisoformat(conteudo["data"]) - timedelta(seconds=segundos)
-        conteudo["data"] = data.isoformat()
+        for chave in {"data", manifesto.CHAVE_PREPARACAO_DESDE} & set(conteudo):
+            data = datetime.fromisoformat(conteudo[chave])
+            conteudo[chave] = (data - timedelta(seconds=segundos)).isoformat()
         caminho.write_text(json.dumps(conteudo), encoding="utf-8")
 
 
@@ -1722,7 +1724,10 @@ def test_run_prepare_igual_a_antes_da_interrompida_nao_tira_arquivo_da_etapa(
     _gravar_analise(saida)
     _envelhecer(saida, 3600)
     tabela = saida / "chd" / "chd_classes.csv"
-    os.utime(tabela, (time.time() - 3700,) * 2)
+    os.utime(tabela, (time.time() - 3500,) * 2)
+    sobra = saida / "chd" / "chd_dendrogram_afc.png"
+    sobra.write_bytes(b"x")
+    os.utime(sobra, (time.time() - 3700,) * 2)
     solto = saida / "simi" / "simi_graph.png"
     solto.parent.mkdir()
     solto.write_bytes(b"x")
@@ -1734,6 +1739,7 @@ def test_run_prepare_igual_a_antes_da_interrompida_nao_tira_arquivo_da_etapa(
 
     # Assert
     assert not situacao_etapas.e_de_preparacao_anterior(tabela, saida)
+    assert situacao_etapas.e_de_preparacao_anterior(sobra, saida)
     assert situacao_etapas.e_de_preparacao_anterior(solto, saida)
 
 

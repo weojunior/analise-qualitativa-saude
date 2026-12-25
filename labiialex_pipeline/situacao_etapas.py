@@ -31,6 +31,7 @@ from .manifesto import (
     CHAVE_IMPRESSAO,
     CHAVE_IMPRESSAO_DESDE,
     CHAVE_PREPARACAO,
+    CHAVE_PREPARACAO_DESDE,
     ETAPA_PREPARACAO,
     NOME_MANIFESTO_PREPARACAO,
     PASTA_DA_ETAPA,
@@ -444,7 +445,8 @@ def _e_de_etapa_que_voltou_a_valer(
     """Diz se o arquivo é de uma etapa atual mais antiga que a preparação.
 
     Acontece quando a preparação é interrompida ou trocada e depois refeita como
-    era. Nesse caso a data do arquivo não diz nada.
+    era. Vale então a data da preparação que a etapa usou: a rede de uma palavra
+    gravada antes dela é de outro corpus, mesmo na pasta da etapa atual.
     """
     preparacao = _ler_preparacao(pasta)
     etapa = next((e for e, nome in PASTA_DA_ETAPA.items()
@@ -458,8 +460,10 @@ def _e_de_etapa_que_voltou_a_valer(
             do_arquivo == VARIANTE_DO_YAKE and str(v).startswith("yake_"))), None)
     registrado = ler_json(_caminho_do_manifesto(pasta, etapa, variante)) or {}
     data = data_do_manifesto(registrado)
-    return (data is not None and data < inicio
-            and _comparar_impressao(registrado, preparacao) is True)
+    desde = data_do_manifesto({"data": registrado.get(CHAVE_PREPARACAO_DESDE)})
+    return (data is not None and desde is not None and data < inicio
+            and _comparar_impressao(registrado, preparacao) is True
+            and caminho.stat().st_mtime >= desde.timestamp())
 
 
 def _situar(

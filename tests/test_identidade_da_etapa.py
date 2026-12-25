@@ -11,10 +11,12 @@ from __future__ import annotations
 import csv
 import importlib
 import json
+import os
 import shutil
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -365,6 +367,78 @@ def test_step_that_reads_an_interrupted_result_stops(
     erro = capsys.readouterr().err
     assert codigo == 2
     assert "não chegou ao fim" in erro and script in erro
+
+
+def _recuar(pasta: Path, horas: int = 1) -> None:
+    """Põe a pasta inteira horas atrás: as datas dos manifestos e as do disco."""
+    for caminho in [p for p in pasta.rglob("*") if p.is_file()]:
+        do_disco = caminho.stat().st_mtime - 3600 * horas
+        if caminho.name.startswith("manifesto_"):
+            dados = json.loads(caminho.read_text(encoding="utf-8"))
+            for chave in {"data", "impressao_desde", "preparacao_desde"} & set(dados):
+                dados[chave] = (datetime.fromisoformat(dados[chave])
+                                - timedelta(hours=horas)).isoformat()
+            caminho.write_text(json.dumps(dados), encoding="utf-8")
+        os.utime(caminho, (do_disco, do_disco))
+
+
+@pytest.mark.parametrize("volta_ao_primeiro", [False, True])
+def test_word_network_of_another_corpus_does_not_come_back_with_the_step(
+    pasta: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    volta_ao_primeiro: bool,
+) -> None:
+    """RNF-06 A sobra de antes da etapa voltava depois da preparação interrompida."""
+    # Arrange: a rede da palavra e, depois de trocar o texto, a similitude sem ela
+    opcoes = "--top 40 --layout spring"
+    assert _rodar(pasta, monkeypatch, "simi", f"{opcoes} --palavra comida") == 0
+    _recuar(pasta)
+    _trocar_texto(monkeypatch, pasta, tmp_path)
+    if volta_ao_primeiro:
+        _recuar(pasta)
+        assert _preparar(pasta, monkeypatch) == 0
+    assert _rodar(pasta, monkeypatch, "simi", opcoes) == 0
+    _recuar(pasta)
+
+    # Act: a preparação interrompida e refeita igual
+    (pasta / manifesto.NOME_MANIFESTO_PREPARACAO).unlink()
+    corpus = CORPUS_SYNTH if volta_ao_primeiro else tmp_path / "corpus_corrigido"
+    assert _preparar(pasta, monkeypatch, corpus) == 0
+    monkeypatch.setattr(sys, "argv", ["report.py", "--prepared", str(pasta)])
+    assert report.main() == 0
+
+    # Assert
+    html = (pasta / "report.html").read_text(encoding="utf-8")
+    assert _situacao(pasta, "simi") == ATUAL
+    assert "Rede da palavra" not in html
+    assert not situacao_etapas.e_de_preparacao_anterior(
+        pasta / "simi" / "simi_nodes.csv", pasta)
+    assert situacao_etapas.e_de_preparacao_anterior(
+        pasta / "simi" / "simi_palavra_comida.json", pasta)
+
+
+@pytest.mark.parametrize("interrompida", [False, True])
+def test_file_of_a_variant_comes_back_only_with_its_own_preparation(
+    pasta: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    interrompida: bool,
+) -> None:
+    """RNF-06 Cada chamada do KWIC tem a impressão dela."""
+    # Arrange: um termo no primeiro texto e outro no corrigido
+    assert _rodar(pasta, monkeypatch, "kwic", "--query comida") == 0
+    _recuar(pasta)
+    _trocar_texto(monkeypatch, pasta, tmp_path)
+    assert _rodar(pasta, monkeypatch, "kwic", "--query dor") == 0
+    _recuar(pasta)
+
+    # Act
+    if interrompida:
+        (pasta / manifesto.NOME_MANIFESTO_PREPARACAO).unlink()
+    assert _preparar(pasta, monkeypatch, tmp_path / "corpus_corrigido") == 0
+
+    # Assert
+    antigo, atual = (pasta / "kwic" / f"kwic_{termo}_lemma.csv"
+                     for termo in ("comida", "dor"))
+    assert situacao_etapas.e_de_preparacao_anterior(antigo, pasta)
+    assert not situacao_etapas.e_de_preparacao_anterior(atual, pasta)
 
 
 def _tirar_chaves(caminho: Path) -> None:
