@@ -416,7 +416,8 @@ def figura_de_paineis(
 
     Args:
         caminho: arquivo PNG.
-        paineis: barras de cada grupo, na ordem de leitura.
+        paineis: barras de cada grupo, na ordem de leitura. O grupo sem barras fica
+            só com o nome.
         eixo: nome da medida, comum aos painéis.
         nota: texto do rodapé.
         colunas: máximo de painéis por linha.
@@ -434,6 +435,10 @@ def figura_de_paineis(
             linhas * (_altura_das_barras(maiores) + 0.45) + 0.4,
             nrows=linhas, ncols=colunas, squeeze=False)
         for posicao, (ax, nome) in enumerate(zip(eixos.flat, paineis)):
+            if not paineis[nome]:
+                ax.set_title(encurtar(nome))
+                ax.set_axis_off()
+                continue
             tinta = cores[nome] if cores else cor(posicao, total)
             desenhar_barras(ax, paineis[nome], tinta,
                             limite if mesma_escala else None)

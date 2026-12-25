@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+from statistics import median
 from typing import Any, TypeVar
 
 #: Limites da interpretação de uma etapa.
@@ -44,6 +45,10 @@ FOLGA_DO_PERCENTUAL = 1e-6
 #: Casas de uma distância, e até quantas ela ganha para se distinguir de outra.
 CASAS_DA_DISTANCIA = 2
 MAX_CASAS_DA_DISTANCIA = 6
+#: Maior peso abaixo do qual o tópico da LDA não tem nem uma ocorrência.
+PESO_DE_UMA_OCORRENCIA = 1.0
+#: Casas da centralidade e da densidade no CSV do mapa temático.
+CASAS_DA_MEDIDA = 6
 #: Corte do p, o mesmo do escore 2 das especificidades (10 elevado a -2).
 CORTE_DO_P = 0.01
 CORTE_DO_P_POR_EXTENSO = "0,01"
@@ -342,6 +347,46 @@ def contar(numero: int, singular: str, plural: str | None = None) -> str:
         raise SemDado("contagem negativa")
     nome = singular if numero == 1 else plural or f"{singular}s"
     return f"{escrever_inteiro(numero)} {nome}"
+
+
+# medidas que a figura e o texto leem do mesmo jeito ---------------------------
+
+def achar_topicos_sem_uso(linhas: Iterable[Mapping[str, Any]]) -> set[int]:
+    """Tópicos da LDA que o modelo não usou.
+
+    O peso é a contagem esperada mais um valor fixo. Abaixo de
+    ``PESO_DE_UMA_OCORRENCIA``, nenhuma palavra do tópico chega a uma ocorrência,
+    e a ordem das palavras dele é só o desempate.
+
+    Args:
+        linhas: linhas do ``lda_topics_py.csv``.
+
+    Returns:
+        Os números dos tópicos.
+    """
+    maiores: dict[int, float] = {}
+    for linha in linhas:
+        topico = ler_inteiro(linha["topico"])
+        maiores[topico] = max(maiores.get(topico, 0.0), ler_real(linha["peso"]))
+    return {topico for topico, peso in maiores.items() if peso < PESO_DE_UMA_OCORRENCIA}
+
+
+def situar_na_mediana(valores: Sequence[float]) -> list[int] | None:
+    """Lado de cada valor em relação à mediana de todos.
+
+    Args:
+        valores: ao menos um valor.
+
+    Returns:
+        1 acima, -1 abaixo e 0 na mediana, na ordem, ou None quando os valores
+        são todos iguais e a mediana não separa nada. Comparam-se os valores com
+        ``CASAS_DA_MEDIDA`` casas, as do CSV.
+    """
+    vistos = [round(valor, CASAS_DA_MEDIDA) for valor in valores]
+    if len(set(vistos)) < 2:
+        return None
+    meio = round(median(vistos), CASAS_DA_MEDIDA)
+    return [(valor > meio) - (valor < meio) for valor in vistos]
 
 
 # listas e citações ----------------------------------------------------------

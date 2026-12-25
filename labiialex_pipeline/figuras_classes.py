@@ -32,7 +32,8 @@ from .figuras import (
     CORPO_MENOR, GRADE, LARGURA_DA_PAGINA, LARGURA_MEDIA, TINTA,
     TINTA_SECUNDARIA, Barra, anotar, barra_de_cor, cor, desenhar_barras,
     desenhar_calor, encurtar, escrever_numero, estilo, figura_de_paineis, nova,
-    salvar, usar_virgula)
+    quebrar_nome, salvar, usar_virgula)
+from .interpretacao.base import achar_topicos_sem_uso
 
 #: Nomes das figuras, na pasta de cada etapa.
 FIGURA_DAS_PALAVRAS = "palavras_das_classes.png"
@@ -58,10 +59,14 @@ PARTE_DAS_EVITADAS = 1 / 3
 #: Com barra nos dois sentidos, o painel é mais largo e cabem menos.
 COLUNAS_COM_SENTIDO = 2
 MAX_PAINEIS_COM_SENTIDO = 10
-#: Letras do nome do grupo no alto do painel.
+#: Letras por linha do nome do grupo no alto do painel, em até duas linhas, e a
+#: altura que a segunda pede, em polegadas.
 MAX_TITULO = 32
-#: Letras do nome do grupo ou do documento à esquerda de uma linha.
+ALTURA_DA_SEGUNDA_LINHA = 0.15
+#: Letras por linha do nome do grupo à esquerda, em até duas linhas.
 MAX_NOME_DA_LINHA = 30
+#: Letras do nome do documento, que fica numa linha só.
+MAX_NOME_DO_DOCUMENTO = 45
 #: Maior escore que a conta distingue de zero: -log10 de 1e-300.
 TETO_DO_ESCORE = 300.0
 #: Quanto a barra do escore no teto passa da maior das outras.
@@ -83,15 +88,18 @@ MAX_TOPICOS = 25
 MAX_COLUNAS_COM_NUMERO = 16
 
 SEM_PALAVRAS = (
-    "nenhuma classe tem forma acima do esperado. A figura das palavras de cada "
+    "nenhuma classe tem palavra acima do esperado. A figura das palavras de cada "
     "classe não foi gravada.")
 SEM_PARES = (
     "a estabilidade não tem nenhum par de classes com proporção. A figura dos "
     "pares não foi gravada.")
 SEM_ESPECIFICIDADES = (
-    "nenhuma forma passa do corte nas especificidades de {variavel}. A figura "
+    "nenhuma palavra passa do corte nas especificidades de {variavel}. A figura "
     "dessa variável não foi gravada.")
 SEM_TOPICOS = "a LDA não tem palavras por tópico. A figura não foi gravada."
+SEM_TOPICO_EM_USO = (
+    "nenhum tópico da LDA tem palavra que chegue a uma ocorrência. A figura não foi "
+    "gravada.")
 SEM_SEMELHANCA = (
     "não há par de tópicos para comparar. A figura da semelhança entre os "
     "tópicos não foi gravada.")
@@ -137,6 +145,22 @@ def abreviar_nomes(nomes: Sequence[str], maximo: int) -> list[str]:
                 for nome, curto in zip(nomes, curtos)]
     return [curto if sem_meio.count(curto) == 1 else f"{curto} ({i})"
             for i, curto in enumerate(sem_meio, start=1)]
+
+
+def escrever_em_duas_linhas(nomes: Sequence[str], largura: int) -> list[str]:
+    """Quebra os nomes em até duas linhas sem deixar dois iguais.
+
+    Args:
+        nomes: nomes diferentes entre si.
+        largura: letras de cada linha.
+
+    Returns:
+        Os nomes, na ordem. Os que ficariam iguais em duas linhas saem numa só, por
+        ``abreviar_nomes``.
+    """
+    em_duas = [quebrar_nome(nome, largura) for nome in nomes]
+    return [nome if em_duas.count(nome) == 1 else curto
+            for nome, curto in zip(em_duas, abreviar_nomes(nomes, largura))]
 
 
 def _contar(numero: int, singular: str, plural: str) -> str:
@@ -198,16 +222,17 @@ def desenhar_palavras_das_classes(
     if not escolhidas:
         return SEM_PALAVRAS
     quantas = contar_formas_por_painel(len(escolhidas))
-    nota = (f"Só formas mais presentes na classe que o esperado, até {quantas} por "
-            "classe. Entre parênteses, os trechos da classe com a forma.")
+    nota = (f"Só palavras mais presentes na classe que o esperado, até {quantas} por "
+            "classe. O qui-quadrado mede quanto a presença se afasta do esperado. "
+            "Entre parênteses, os trechos da classe com a palavra.")
     com_forma = {int(linha["classe"]) for linha in linhas if linha["sinal"] == ACIMA}
     sem_forma = [str(c) for c in range(1, n_classes + 1) if c not in com_forma]
     if sem_forma:
-        nota += f" Sem forma acima do esperado: classe {', '.join(sem_forma)}."
+        nota += f" Sem palavra acima do esperado: classe {', '.join(sem_forma)}."
     nota += _dizer_corte(len(escolhidas), len(com_forma), "classes, as primeiras")
     figura_de_paineis(
         caminho, {f"Classe {c}": barras for c, barras in escolhidas.items()},
-        "qui-quadrado da forma na classe", nota,
+        "qui-quadrado da palavra na classe", nota,
         cores={f"Classe {c}": cor(c - 1, n_classes) for c in escolhidas})
     return None
 
@@ -346,9 +371,11 @@ def desenhar_especificidades(
     if not grupos:
         return SEM_ESPECIFICIDADES.format(variavel=variavel)
     nota = (
-        "Escore: menos o log na base 10 da probabilidade. Escore 2 é uma chance em "
-        f"100, e 3, uma em 1.000. Até {max(map(len, grupos.values()))} formas por "
-        "grupo. Entre parênteses, os trechos do grupo com a forma.")
+        "O escore mostra como é pequena a chance de uma diferença assim ou maior, se "
+        "a palavra se distribuísse ao acaso entre os grupos. Escore 2 é uma chance "
+        "em 100, e 3, uma em 1.000. Só entram escores a partir de 2. Até "
+        f"{max(map(len, grupos.values()))} palavras por grupo. Entre parênteses, os "
+        "trechos do grupo com a palavra.")
     if any(_passa_do_teto(linha) for linha in linhas):
         nota += (f" A conta não distingue escore acima de {TETO_DO_ESCORE:.0f}, e a "
                  "barra dele vai até o fim da escala, sem proporção com as outras.")
@@ -392,7 +419,9 @@ def _figura_dos_dois_sentidos(
     limites = _limites_dos_dois_sentidos(
         todas, largura / colunas - ESPACO_ENTRE_PAINEIS
         - LARGURA_DA_LETRA * nome_mais_longo)
-    altura = linhas * (maiores * ALTURA_DA_BARRA + ALTURA_FORA_DAS_BARRAS)
+    titulos = escrever_em_duas_linhas(list(grupos), MAX_TITULO)
+    altura = linhas * (maiores * ALTURA_DA_BARRA + ALTURA_FORA_DAS_BARRAS
+                       + ALTURA_DA_SEGUNDA_LINHA * any("\n" in t for t in titulos))
     sentidos = ((COR_ACIMA, "mais usadas que o esperado", 1),
                 (COR_ABAIXO, "menos usadas que o esperado", -1))
     presentes = [(tinta, texto) for tinta, texto, lado in sentidos
@@ -401,7 +430,6 @@ def _figura_dos_dois_sentidos(
         fig, eixos = nova(
             largura, altura + ALTURA_DO_RODAPE, nrows=linhas, ncols=colunas,
             squeeze=False)
-        titulos = abreviar_nomes(list(grupos), MAX_TITULO)
         for ax, titulo, barras in zip(eixos.flat, titulos, grupos.values()):
             desenhar_barras(
                 ax, barras, [COR_ABAIXO if b.valor < 0 else COR_ACIMA for b in barras])
@@ -430,8 +458,10 @@ def escolher_palavras_dos_topicos(linhas: Sequence[Linha]) -> dict[int, list[Bar
         linhas: linhas do ``lda_topics_py.csv``.
 
     Returns:
-        Por tópico, as barras na ordem do posto.
+        Por tópico, as barras na ordem do posto. O tópico sem uso fica sem nenhuma,
+        porque as palavras dele são só o desempate.
     """
+    vazios = achar_topicos_sem_uso(linhas)
     por_topico: dict[int, list[Linha]] = {}
     for linha in linhas:
         por_topico.setdefault(int(linha["topico"]), []).append(linha)
@@ -439,7 +469,8 @@ def escolher_palavras_dos_topicos(linhas: Sequence[Linha]) -> dict[int, list[Bar
     quantas = contar_formas_por_painel(len(topicos))
     return {topico: [
         Barra(str(li["forma"]), float(li["peso"]), escrever_numero(float(li["peso"])))
-        for li in sorted(por_topico[topico], key=lambda li: int(li["rank"]))[:quantas]]
+        for li in sorted(por_topico[topico], key=lambda li: int(li["rank"]))[:quantas]
+        if topico not in vazios]
         for topico in topicos}
 
 
@@ -459,16 +490,22 @@ def desenhar_palavras_dos_topicos(
     topicos = escolher_palavras_dos_topicos(linhas)
     if not topicos:
         return SEM_TOPICOS
+    if not any(topicos.values()):
+        return SEM_TOPICO_EM_USO
     total = max(int(linha["topico"]) for linha in linhas)
     nota = (
         "O peso é quantas vezes o modelo pôs a palavra no tópico, mais um valor fixo "
         "e pequeno. A mesma palavra pode pesar em mais de um tópico. Até "
         f"{max(map(len, topicos.values()))} palavras por tópico.")
     nota += _dizer_corte(len(topicos), total, "tópicos, os primeiros")
+    if not all(topicos.values()):
+        nota += " Sem uso: nenhuma palavra chega a uma ocorrência no tópico."
+    titulos = {t: f"Tópico {t}" if barras else f"Tópico {t} (sem uso)"
+               for t, barras in topicos.items()}
     figura_de_paineis(
-        caminho, {f"Tópico {t}": barras for t, barras in topicos.items()},
+        caminho, {titulos[t]: barras for t, barras in topicos.items()},
         "peso da palavra no tópico", nota,
-        cores={f"Tópico {t}": cor(t - 1, total) for t in topicos})
+        cores={titulos[t]: cor(t - 1, total) for t in topicos})
     return None
 
 
@@ -517,7 +554,8 @@ def desenhar_topicos_por_grupo(
         nota += f" Fora da conta, sem valor na variável: {sem_valor}."
     nota += _dizer_corte(len(mostrados), len(medias), "grupos, os maiores")
     nota += _dizer_corte(n_topicos, inteira.shape[1], "tópicos, os primeiros")
-    curtos = abreviar_nomes([nome for nome, _, _ in mostrados], MAX_NOME_DA_LINHA)
+    curtos = escrever_em_duas_linhas(
+        [nome for nome, _, _ in mostrados], MAX_NOME_DA_LINHA)
     with estilo():
         fig, ax = nova(
             LARGURA_MEDIA if n_topicos <= COLUNAS_DE_PAINEIS * 2
@@ -597,7 +635,7 @@ def desenhar_ocorrencias(
         ax.set_xlim(0, 100)
         ax.set_ylim(len(faixas) - 0.4, -0.6)
         ax.set_yticks(range(len(faixas)), abreviar_nomes(
-            list(faixas), MAX_NOME_DA_LINHA))
+            list(faixas), MAX_NOME_DO_DOCUMENTO))
         ax.set_xticks(range(0, 101, 25), [f"{p}%" for p in range(0, 101, 25)])
         ax.tick_params(axis="y", length=0)
         ax.spines["left"].set_visible(False)
@@ -667,8 +705,8 @@ def desenhar_semelhanca(
         ax.set_xlabel("tópico")
         barra_de_cor(fig, imagem, ax, "cosseno")
         anotar(fig, (
-            "Cosseno entre os centros dos tópicos. Perto de 1, os trechos dos dois "
-            "têm sentido parecido. As palavras são as do rótulo sugerido. Tópico só "
+            "Cosseno entre os centros dos tópicos, medida de semelhança. Perto de 1, os "
+            "trechos dos dois têm sentido parecido. As palavras são as do rótulo sugerido. Tópico só "
             f"com coluna: {encurtar(nomes[0], MAX_ROTULO_DO_TOPICO)}."
             + _dizer_corte(len(nomes), total, "tópicos, os primeiros")))
         salvar(fig, caminho)
@@ -746,7 +784,7 @@ def desenhar_teste_de_classes(caminho: Path, valores: Sequence[Linha]) -> bool:
     Args:
         caminho: arquivo PNG. O anterior é apagado.
         valores: um item por número testado, com ``k``, ``n_classes`` e as
-            medidas. A medida que falta fica sem ponto.
+            medidas. A medida que falta interrompe a linha.
 
     Returns:
         False quando não há medida da preparação atual.
@@ -757,6 +795,8 @@ def desenhar_teste_de_classes(caminho: Path, valores: Sequence[Linha]) -> bool:
         return False
     nota = ("Estabilidade e concordância com o R: perto de 1 é melhor. A "
             "estabilidade mede quanto a divisão se repete com parte dos trechos.")
+    if any(len(pontos) < len(atuais) for pontos in medidas.values()):
+        nota += " Linha interrompida: medida que falta naquele número de classes."
     formaram = [f"{v['k']} (formou {v['n_classes']})" for v in atuais
                 if v.get("n_classes") not in (None, v["k"])]
     if formaram:
@@ -774,7 +814,8 @@ def desenhar_teste_de_classes(caminho: Path, valores: Sequence[Linha]) -> bool:
         presentes = [m for m in MEDIDAS_DO_TESTE if m[0] in medidas]
         for ax, (nome, titulo, casas, ate_um) in zip(eixos.flat, presentes):
             pontos = medidas[nome]
-            ax.plot(*zip(*pontos), "o-", color=COR_PRINCIPAL, clip_on=False)
+            ax.plot(testados, [dict(pontos).get(k, math.nan) for k in testados],
+                    "o-", color=COR_PRINCIPAL, clip_on=False)
             maior = 1.0 if ate_um else max(max(v for _, v in pontos), 1.0)
             for i, (k, valor) in enumerate(pontos):
                 # colado no eixo, o número cairia sobre os valores dele
