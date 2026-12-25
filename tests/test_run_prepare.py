@@ -1586,7 +1586,7 @@ def test_run_prepare_igual_mantem_a_etapa_e_o_relatorio(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-47 Preparar de novo sem mudar nada não tira a etapa nem o relatório."""
+    """RNF-06 Preparar de novo sem mudar nada não tira a etapa nem o relatório."""
     # Arrange
     saida = _rodar(tmp_path, monkeypatch)
     _gravar_analise(saida)
@@ -1617,7 +1617,7 @@ def test_run_prepare_igual_sobre_pasta_sem_impressao_vai_pela_data(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-47 Na pasta de versão anterior, a etapa precisa rodar de novo."""
+    """RNF-06 Na pasta de versão anterior, a etapa precisa rodar de novo."""
     # Arrange
     saida = _rodar(tmp_path, monkeypatch)
     _gravar_analise(saida)
@@ -1640,7 +1640,7 @@ def test_run_prepare_muda_a_impressao_com_a_lista_sem_mudar_a_matriz(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-47 A stopword que não está no corpus muda a lista, e a etapa sai."""
+    """RNF-06 A stopword que não está no corpus muda a lista, e a etapa sai."""
     # Arrange
     lista = tmp_path / "vazias.txt"
     lista.write_text("zzsonda\n", encoding="utf-8")
@@ -1680,7 +1680,7 @@ def test_run_prepare_da_a_mesma_impressao_em_pastas_diferentes(
 def test_run_prepare_interrompida_nao_deixa_pasta_que_pareca_pronta(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, onde: str,
 ) -> None:
-    """RN-47 Parada no meio da gravação ou logo antes do manifesto."""
+    """RNF-06 Parada no meio da gravação ou logo antes do manifesto."""
     # Arrange
     saida = _rodar(tmp_path, monkeypatch)
     _gravar_analise(saida)
@@ -1716,7 +1716,7 @@ def test_run_prepare_interrompida_nao_deixa_pasta_que_pareca_pronta(
 def test_run_prepare_igual_a_antes_da_interrompida_nao_tira_arquivo_da_etapa(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """RN-47 A etapa volta a valer inteira, e o que é de antes dela não volta."""
+    """RNF-06 A etapa volta a valer inteira, e o que é de antes dela não volta."""
     # Arrange: a CHD de uma hora atrás e a preparação que se perdeu no meio
     saida = _rodar(tmp_path, monkeypatch)
     _gravar_analise(saida)
@@ -1740,7 +1740,7 @@ def test_run_prepare_igual_a_antes_da_interrompida_nao_tira_arquivo_da_etapa(
 def test_run_prepare_que_falha_antes_de_gravar_nao_toca_na_pasta(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """RN-47 O erro no corpus ou na lista vem antes da primeira gravação."""
+    """RNF-06 O erro no corpus ou na lista vem antes da primeira gravação."""
     # Arrange
     saida = _rodar(tmp_path, monkeypatch)
     _gravar_analise(saida)

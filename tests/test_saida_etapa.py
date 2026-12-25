@@ -178,7 +178,7 @@ def test_motivo_sem_r_says_what_happened(codigo: int, motivo: str) -> None:
 def test_abrir_etapa_creates_the_folder_and_removes_only_its_manifest(
     tmp_path: Path,
 ) -> None:
-    """RN-47 O manifesto de outra variante e as saídas ficam."""
+    """RNF-06 O manifesto de outra variante e as saídas ficam."""
     # Arrange
     kwic = abrir_etapa("kwic", tmp_path, "comida_lemma")
     for nome in ("manifesto_kwic_comida_lemma.json", "manifesto_kwic_dor_lemma.json",

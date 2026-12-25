@@ -1,4 +1,4 @@
-# Requisitos: RN-47, RNF-02, RNF-08
+# Requisitos: RNF-06, RNF-02, RNF-08
 """Testes da identidade da etapa: de que preparação ela é e se terminou.
 
 Cada etapa do ``PASTA_DA_ETAPA`` roda sobre a cópia da pasta preparada (fixture
