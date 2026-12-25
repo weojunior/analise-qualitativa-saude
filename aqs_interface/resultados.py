@@ -78,6 +78,8 @@ CLASSES = "chd/chd_classes.csv"
 ROTULOS = "chd/rotulos_classes.csv"
 TERMOS = "chd/characteristic_terms.csv"
 SEGMENTOS = "chd/typical_segments.csv"
+#: Quantos trechos o ``run_chd.py`` grava por classe, se ela tem tantos.
+TRECHOS_TIPICOS = 5
 COMPARACAO = "chd/comparison.json"
 COLUNAS_DAS_CLASSES = ("uce_id", "uci_id", "classe_py")
 COLUNAS_DOS_ROTULOS = ("classe", "n_uce", "rotulo", "termos")
@@ -128,8 +130,12 @@ def montar(
         **arquivos,
         "como_ler": comando["como_ler"],
         "cuidados": comando["cuidados"],
-        "variantes": variantes,
+        "variantes": variantes, "danificado": None,
     }
+    if (dano := _achar_resumo_danificado(rodada.saida, comando)) and not (
+            situacao.em_curso or situacao.incompleta):
+        ficha |= {"danificado": dano.arquivo, "situacao": DESATUALIZADA,
+                  "motivo": str(dano)}
     if analise == catalogo.CHD:
         ficha.update(_descrever_classes(rodada, situacao))
     return ficha
@@ -264,6 +270,17 @@ def _ler_numeros(saida: Path, comando: catalogo.Comando) -> list[dict[str, Any]]
     return numeros
 
 
+def _achar_resumo_danificado(
+    saida: Path, comando: catalogo.Comando,
+) -> ArquivoDanificado | None:
+    """Acha o JSON dos números ou dos avisos que existe e não pode ser lido."""
+    arquivos = [n["arquivo"] for n in comando["numeros"]]
+    arquivos += [a for a, _ in AVISOS_NOS_JSON.get(comando["id"], ())]
+    return next((
+        ArquivoDanificado(a, REFAZER) for a in dict.fromkeys(arquivos)
+        if (saida / a).is_file() and not isinstance(ler_json(saida / a), dict)), None)
+
+
 def _listar_arquivos(
     saida: Path, comando: catalogo.Comando, velha: bool,
 ) -> dict[str, list[dict[str, Any]]]:
@@ -382,7 +399,8 @@ def _ler_classes(
     rotulos = ler_csv(saida, ROTULOS, COLUNAS_DOS_ROTULOS, REFAZER,
                       _contar_classes(comparacao))
     termos = _ler_termos(saida, rotulos, tamanhos)
-    segmentos = ler_csv(saida, SEGMENTOS, COLUNAS_DOS_SEGMENTOS, REFAZER)
+    segmentos = ler_csv(saida, SEGMENTOS, COLUNAS_DOS_SEGMENTOS, REFAZER, sum(
+        min(n, TRECHOS_TIPICOS) for c, n in tamanhos.items() if c != SEM_CLASSE))
     leitor = palavras.montar_leitor(preparo.ler_preparado(saida))
     por_classe: dict[str, list[dict[str, Any]]] = {}
     with conferir_valores(SEGMENTOS, REFAZER):

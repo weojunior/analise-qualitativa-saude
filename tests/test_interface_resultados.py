@@ -58,7 +58,8 @@ def rodada(estudo: Estudo) -> Rodada:
            "classe;forma;qui2;sinal;n_classe;n_total\n"
            "1;dor;9.5;+;3;3\n1;medo;4.0;-;0;1\n2;medo;5.0;+;1;1\n")
     gravar(chd / "typical_segments.csv",
-           'classe;rank;uce_id;score;texto\n1;1;a0;9.5;"dor; na perna"\n')
+           'classe;rank;uce_id;score;texto\n1;1;a0;9.5;"dor; na perna"\n'
+           "1;2;a1;3;dor\n1;3;a2;3;dor\n2;1;b0;3;medo\n")
     return nova
 
 
@@ -74,9 +75,10 @@ def test_montar_chd_joins_everything_of_a_class(rodada: Rodada) -> None:
     assert um["antiperfil"][0]["forma"] == "medo"
     # ausente da classe, a forma não entra na conta do pipeline
     assert um["antiperfil"][0]["fragil"] is False
-    assert um["trechos"] == [{
+    assert um["trechos"][0] == {
         "rank": 1, "uce_id": "a0", "uci_id": "A1", "texto": "dor; na perna",
-        "score": 9.5, "variaveis": {"sexo": "F"}, "palavras": None}]
+        "score": 9.5, "variaveis": {"sexo": "F"}, "palavras": None}
+    assert (len(um["trechos"]), len(dois["trechos"])) == (3, 1)
     assert dois["nome"] is None
     assert ficha["divisao"] == rodadas.identificar_divisao(rodada)
     assert (ficha["n_total"], ficha["n_sem_classe"]) == (5, 1)
@@ -96,7 +98,8 @@ def test_montar_chd_marks_the_words_of_the_segment(
     gravar(rodada.saida / "prepared.json",
            {**preparado, "dictionaries": str(tmp_path)})
     gravar(rodada.saida / "chd" / "typical_segments.csv",
-           "classe;rank;uce_id;score;texto\n1;1;a0;9.5;Dores e medo\n")
+           "classe;rank;uce_id;score;texto\n1;1;a0;9.5;Dores e medo\n"
+           "1;2;a1;3;x\n1;3;a2;3;x\n2;1;b0;3;x\n")
     um, _ = resultados.montar(rodada, "chd")["classes"]
     assert um["trechos"][0]["palavras"] == ["Dores"]
 

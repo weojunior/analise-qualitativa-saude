@@ -69,7 +69,8 @@ def rodada(estudo: Estudo) -> Rodada:
            "classe;forma;qui2;sinal;n_classe;n_total\n"
            "1;dor;9.5;+;3;3\n2;medo;5.0;+;1;3\n")
     gravar(chd / "typical_segments.csv",
-           "classe;rank;uce_id;score;texto\n1;1;a0;9.5;dor\n1;2;a1;3;dor\n")
+           "classe;rank;uce_id;score;texto\n1;1;a0;9.5;dor\n1;2;a1;3;dor\n1;3;a2;3;dor\n"
+           "3;1;b0;1;medo\n")
     return nova
 
 
@@ -119,8 +120,6 @@ def test_damaged_class_table(
     assert inteira["danificado"] is None and len(inteira["classes"]) == 2
     caminho = rodada.saida / "chd" / arquivo
     caminho.write_bytes(DANOS[dano](caminho.read_bytes()))
-    if (arquivo, dano) == ("typical_segments.csv", "linha a menos"):
-        pytest.skip("nenhum outro arquivo diz quantos trechos típicos havia")
     ficha = resultados.montar(rodada, "chd")
     assert ficha["danificado"] == f"chd/{arquivo}"
     assert arquivo in ficha["motivo"] and "Rode de novo" in ficha["motivo"]
@@ -145,6 +144,20 @@ def test_damaged_json(
         assert arquivo in (conferencia.conferir_danos(rodada.saida) or "")
         assert analises.calcular_situacoes(rodada)["prepare"].situacao == (
             "desatualizada")
+
+
+def test_damaged_summary_of_another_analysis(rodada: Rodada) -> None:
+    """O resumo cortado de outra análise também marca o resultado."""
+    resumo = rodada.saida / "afc_spec" / "afc_spec_comparison.json"
+    gravar(rodada.saida / "afc_spec" / "manifesto_afc_spec.json", {
+        "etapa": "afc_spec", "data": "2026-12-24T10:02:00-03:00", "avisos": [],
+        "parametros": {}})
+    gravar(resumo, "{}")
+    assert resultados.montar(rodada, "afc_spec")["danificado"] is None
+    gravar(resumo, '{"a": ')
+    ficha = resultados.montar(rodada, "afc_spec")
+    assert ficha["danificado"] == "afc_spec/afc_spec_comparison.json"
+    assert ficha["situacao"] == "desatualizada" and "Rode de novo" in ficha["motivo"]
 
 
 def test_half_written_file_of_a_running_task_is_not_damage(rodada: Rodada) -> None:
