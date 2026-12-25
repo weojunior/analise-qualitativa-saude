@@ -161,6 +161,10 @@ DIFERENCA_INTERROMPIDA = "a última rodada não chegou ao fim (falta o manifesto
 DIFERENCA_DE_CONTEUDO = (
     "o texto, o dicionário ou as listas mudaram desde então, sem mudar as contagens"
 )
+DIFERENCA_DE_DATA = (
+    "a última rodada é de antes desta preparação, e a pasta de versão anterior não "
+    "guarda a impressão que diria se o conteúdo mudou"
+)
 
 
 @dataclass(frozen=True)
@@ -231,8 +235,9 @@ def explicar_diferenca(
 
     Serve à etapa que lê o resultado de outra (a AFC lê a CHD). A impressão
     acusa o que mudou sem mudar as contagens. A comparação das tabelas dá o
-    motivo, acusa a tabela trocada à mão e decide sozinha quando falta a
-    impressão em um dos lados, na pasta de versão anterior.
+    motivo e acusa a tabela trocada à mão. Quando falta a impressão em um dos
+    lados, na pasta de versão anterior, vale também a data, como em
+    ``situar_etapas``.
 
     Args:
         pasta: pasta de saída do estudo.
@@ -244,15 +249,20 @@ def explicar_diferenca(
     """
     pasta = Path(pasta)
     preparacao = _ler_preparacao(pasta)
-    if preparacao is None or preparacao.impressao is None:
+    if preparacao is None:
         return comparar()
     registrado = ler_json(_caminho_do_manifesto(pasta, etapa, None))
     if registrado is None:
-        return DIFERENCA_INTERROMPIDA
-    diferenca = comparar()
-    if diferenca is None and _comparar_impressao(registrado, preparacao) is False:
+        return comparar() if preparacao.impressao is None else DIFERENCA_INTERROMPIDA
+    if diferenca := comparar():
+        return diferenca
+    igual = _comparar_impressao(registrado, preparacao)
+    if igual is False:
         return DIFERENCA_DE_CONTEUDO
-    return diferenca
+    data = data_do_manifesto(registrado)
+    if igual is None and data is not None and data < preparacao.data:
+        return DIFERENCA_DE_DATA
+    return None
 
 
 def _situar_todas(

@@ -316,6 +316,49 @@ def test_step_that_reads_an_interrupted_result_stops(
     assert "não chegou ao fim" in erro and script in erro
 
 
+def _tirar_chaves(caminho: Path) -> None:
+    """Deixa o manifesto como o da versão anterior à impressão."""
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    for chave in [c for c in dados if c.startswith(("impressao", "preparacao"))]:
+        del dados[chave]
+    caminho.write_text(json.dumps(dados), encoding="utf-8")
+
+
+@pytest.mark.parametrize("preparacao_antiga", [False, True])
+@pytest.mark.parametrize(("lida", "etapa", "opcoes"), [
+    ("chd", "afc_spec", ""),
+    ("chd", "extras", "--what resumo"),
+    ("lda", "extras", "--what mapa_topicos"),
+])
+def test_step_stops_when_the_base_without_fingerprint_is_older(
+    pasta: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], lida: str, etapa: str, opcoes: str,
+    preparacao_antiga: bool,
+) -> None:
+    """RNF-06 Estudo de versão anterior com uma palavra corrigida."""
+    # Arrange: a etapa lida, da versão anterior e só a preparação refeita
+    assert _rodar(pasta, monkeypatch, lida, CASOS[lida].certo) == 0
+    _envelhecer(pasta)
+    for caminho in pasta.rglob("manifesto_*.json"):
+        _tirar_chaves(caminho)
+    _preparar(pasta, monkeypatch)
+    if preparacao_antiga:
+        _tirar_chaves(pasta / manifesto.NOME_MANIFESTO_PREPARACAO)
+    antes = _arquivos(pasta)
+    capsys.readouterr()
+
+    # Act
+    codigo = _rodar(pasta, monkeypatch, etapa, opcoes)
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert codigo == 2
+    assert erro.startswith("ERRO: ") and f"run_{lida}.py" in erro
+    assert "é de antes desta preparação" in erro
+    assert _situacao(pasta, lida) == DESATUALIZADA
+    assert _arquivos(pasta) == antes
+
+
 def test_folder_without_the_new_keys_goes_by_the_date(
     pasta: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -323,10 +366,7 @@ def test_folder_without_the_new_keys_goes_by_the_date(
     # Arrange: a etapa e a preparação sem as chaves da impressão
     assert _rodar(pasta, monkeypatch, "labbe", "--by tema") == 0
     for caminho in pasta.rglob("manifesto_*.json"):
-        dados = json.loads(caminho.read_text(encoding="utf-8"))
-        dados.pop(manifesto.CHAVE_IMPRESSAO, None)
-        dados.pop(manifesto.CHAVE_PREPARACAO, None)
-        caminho.write_text(json.dumps(dados), encoding="utf-8")
+        _tirar_chaves(caminho)
 
     # Act and assert
     assert _situacao(pasta, "labbe") == ATUAL

@@ -1808,7 +1808,7 @@ def _exigir_lda_atual(prepared: Path, nivel: str) -> None:
 
     Vale a impressão da preparação que a LDA registrou no manifesto (ver
     ``situacao_etapas.explicar_diferenca``). A comparação das matrizes dá o
-    motivo e decide sozinha na pasta de versão anterior, sem a impressão.
+    motivo. Na pasta de versão anterior, sem a impressão, vale também a data.
 
     Args:
         prepared: pasta preparada, com a LDA já conferida por
