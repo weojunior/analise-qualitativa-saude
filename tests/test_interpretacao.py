@@ -127,13 +127,15 @@ def rodada(tmp_path: Path) -> Path:
                     "suplementar": {"ocorrencias": 60, "formas": 9}},
         "abaixo_do_min_freq": {"min_freq": 3, "formas": 4, "ocorrencias": 10}})
     _gravar(p, "prepared.json", {"n_uci": 4, "n_uce_total": 40})
-    # dois documentos em cada grupo: nenhum grupo pequeno demais
+    # dois documentos em cada grupo: nenhum grupo pequeno demais. De d1 a d4, os
+    # trechos são os 40 das classes.
     _gravar(p, "uce_meta.csv", _linhas(
         "uce_id;uci_id;papel;turno;n_tokens;n_active",
-        *[f"{d}_1;{d};{papel};{turno};9;4" for d, papel, turno in (
-            ("d1", "mae", "dia"), ("d2", "mae", "noite"), ("d3", "pai", "dia"),
-            ("d4", "pai", "noite"), ("d5", "médico", "dia"),
-            ("d6", "médico", "noite"))]))
+        *[f"{d}_{i};{d};{papel};{turno};9;4" for d, papel, turno, n in (
+            ("d1", "mae", "dia", 15), ("d2", "mae", "noite", 11),
+            ("d3", "pai", "dia", 7), ("d4", "pai", "noite", 7),
+            ("d5", "médico", "dia", 1), ("d6", "médico", "noite", 1))
+          for i in range(n)]))
     _gravar(p, "forms.csv", _linhas(
         "forme;frequencia;n_uce", "fome;1200;24", "prato;30;10", "febre;30;8",
         "casa;5;5"))
@@ -333,6 +335,7 @@ def rodada(tmp_path: Path) -> Path:
         "papel;pai;positivo;1;0.5", "papel;pai;neutro;0;0.0",
         "papel;pai;negativo;1;0.5", "papel;(sem valor);positivo;3;1.0"))
 
+    _gravar(p, "saturation/manifesto_saturation.json", {"parametros": {"min_freq": 3}})
     _gravar(p, "saturation/saturation_summary.json", {
         "ordem_dos_grupos": ["g1", "g2", "g3", "g4"],
         "saturacao_por_criterio": {"vocabulario": 2, "chd_estabilidade": 4,
@@ -390,8 +393,8 @@ def test_preparacao_sem_a_auditoria_perde_so_a_frase_dela(rodada: Path) -> None:
 def test_chd_diz_divisao_tamanhos_estabilidade_e_espalhamento(rodada: Path) -> None:
     assert interpretar(rodada, "chd").frases == (
         "Os 40 trechos foram divididos em 4 classes, o número pedido.",
-        'A maior é a classe 1 (40% dos trechos), em torno de "fome", "prato" e "sal", '
-        'e a menor, a classe 4 (10%), em torno de "fé", "bem estar" e "amor".',
+        'A maior é a classe 1 (40% dos trechos): "fome", "prato" e "sal". A menor é a '
+        'classe 4 (10%): "fé", "bem estar" e "amor".',
         "Em 8 repetições com parte dos trechos, os da mesma classe caíram juntos em "
         "80% das vezes, em média, e os de classes diferentes, em 5%.",
         "A classe menos espalhada é a classe 4, que aparece em 1 dos 4 documentos.")
@@ -430,7 +433,8 @@ def test_chd_sem_a_tabela_dos_pares_diz_que_e_media(rodada: Path) -> None:
 
 def test_chd_percentual_e_dos_classificados(rodada: Path) -> None:
     # 24 de 44 = 55% dos classificados, e 24% dos 100 trechos
-    _gravar(rodada, "chd/comparison.json", _comparacao({1: 24, 2: 20}, n_uce=100))
+    _gravar(rodada, "chd/comparison.json", _comparacao(
+        {1: 24, 2: 20}, selecao={"n_uce_total": 100, "classificadas": 44}))
     assert ("A maior é a classe 1 (55% dos trechos classificados)"
             in interpretar(rodada, "chd").frases[1])
 
@@ -438,7 +442,7 @@ def test_chd_percentual_e_dos_classificados(rodada: Path) -> None:
 @pytest.mark.parametrize(("selecao", "frase"), [
     ({"modo": "k", "n_classes_pedido": 6},
      "Os 40 trechos foram divididos em 4 classes, e não nas 6 pedidas, porque as "
-     "outras não puderam ser divididas."),
+     "que saíram não puderam ser divididas de novo."),
     ({"modo": "iramuteq"},
      "Os 40 trechos foram divididos pelo vocabulário, e o algoritmo ficou com 4 "
      "classes."),
@@ -502,8 +506,8 @@ def test_chd_rand_menor_que_um_nao_diz_em_parte(
 def test_chd_empate_no_primeiro_lugar_e_dito(rodada: Path) -> None:
     _gravar(rodada, "chd/comparison.json", _comparacao({1: 15, 2: 5, 3: 15, 4: 5}))
     assert interpretar(rodada, "chd").frases[1] == (
-        "As maiores, empatadas, são as classes 1 e 3 (38% dos trechos cada), e as "
-        "menores, empatadas, as classes 2 e 4 (13% cada).")
+        "As maiores, empatadas, são as classes 1 e 3 (38% dos trechos cada). As "
+        "menores, empatadas, são as classes 2 e 4 (13% cada).")
 
 
 @pytest.mark.parametrize(("pedido", "tem_motivo"), [(4, True), (1, False)])
@@ -521,13 +525,44 @@ def test_chd_de_uma_classe(rodada: Path, pedido: int, tem_motivo: bool) -> None:
     assert lida.cautela is None
 
 
+def test_chd_da_selecao_que_fica_com_uma_classe_diz_quantos_trechos(
+    rodada: Path,
+) -> None:
+    _gravar(rodada, "chd/comparison.json", _comparacao(
+        {1: 40}, stability=None,
+        selecao={"modo": "iramuteq", "n_uce_total": 71, "classificadas": 40}))
+    _gravar(rodada, "chd/chd_classes.csv", _chd({
+        (1, "d1"): 20, (1, "d2"): 20, (0, "d3"): 31}))
+    lida = interpretar(rodada, "chd")
+    assert lida.frases == ("Só uma classe ficou, com 40 dos 71 trechos.",)
+    assert "31 trechos (44%) ficaram fora das classes." in (lida.cautela or "")
+
+
 def test_chd_usa_o_nome_dado_a_classe(rodada: Path) -> None:
     lida = interpretar(rodada, "chd", nomes={1: "Rotina do hospital.", "4": "Fé"})
     assert lida.frases[1].startswith(
-        "A maior é a classe 1, Rotina do hospital (40% dos trechos), em torno de")
+        'A maior é a classe 1, Rotina do hospital (40% dos trechos): "fome"')
     assert "A classe menos espalhada é a classe 4, Fé, que aparece" in lida.frases[3]
     assert "As classes 3 e 4 (Fé) têm menos de 10" in (lida.cautela or "")
     assert ",," not in " ".join(_frases(lida)) and ",." not in " ".join(_frases(lida))
+
+
+@pytest.mark.parametrize(("obtidas", "frase"), [
+    ([4, 4, 4], None), ([4, 3, 4], "Em 1 das 3 repetições, o algoritmo não ficou com 4 "
+                                   "classes."),
+    ([3, 3, 5], "Em nenhuma das 3 repetições o algoritmo ficou com 4 classes.")])
+def test_chd_da_selecao_guarda_o_ponto_fraco_e_as_repeticoes(
+    rodada: Path, obtidas: list[int], frase: str | None,
+) -> None:
+    _atualizar(rodada, "chd/comparison.json", selecao={"modo": "iramuteq"}, stability={
+        "n_runs": 3, "within_class_coassoc": 0.8, "between_class_coassoc": 0.05,
+        "stability": 0.75, "n_classes_by_run": obtidas})
+    _gravar(rodada, "chd/estabilidade_pares.csv", _linhas(
+        "classe_a;classe_b;proporcao", "1;1;0.4", "1;2;0.1"))
+    fraco = ("Trechos da classe 1 só ficaram juntos em 40% das vezes em que os dois "
+             "foram classificados: essa parte da divisão se repete pouco.")
+    assert interpretar(rodada, "chd").frases[3] == (
+        f"{fraco} {frase}" if frase else fraco)
 
 
 def test_dendrograma_diz_a_primeira_divisao_e_o_ultimo_par(rodada: Path) -> None:
@@ -572,7 +607,7 @@ def test_afc_diz_os_lados_de_cada_eixo(rodada: Path) -> None:
 
 def test_afc_avisa_do_ponto_mal_representado(rodada: Path) -> None:
     assert interpretar(rodada, "afc_spec").cautela == (
-        "A classe 3 está mal representada no mapa (só 30% da variação dela aparece), e "
+        "A classe 3 está mal representada no mapa (30% da variação dela aparece), e "
         "a posição dela pode enganar. Nos mapas por variável, está mal representado 1 "
         "dos 3 grupos de papel: a posição dele pode enganar.")
 
@@ -598,8 +633,8 @@ def test_afc_limita_os_grupos_e_diz_quantos_sobraram(rodada: Path) -> None:
     _gravar(rodada, "afc_spec/specificities_turno.csv", _linhas(
         "form;part;score;sign", *[f"p{i};g{i};{9 - i};+" for i in range(6)]))
     assert interpretar(rodada, "afc_spec").frases[2] == (
-        'Por turno, passam do corte de escore 2: g0, até 9 ("p0"), g1, até 8 ("p1"), '
-        'g2, até 7 ("p2"), g3, até 6 ("p3") e mais 2 grupos na tabela.')
+        'Por turno, passam do corte de escore 2: g0 (até 9, "p0"), g1 (8, "p1"), g2 '
+        '(7, "p2"), g3 (6, "p3") e mais 2 grupos na tabela.')
 
 
 def test_afc_de_um_grupo_diz_quanto_passou_do_corte(rodada: Path) -> None:
@@ -617,8 +652,13 @@ def test_afc_diz_quantas_variaveis_ficaram_na_tabela(rodada: Path) -> None:
         _gravar(rodada, f"afc_spec/specificities_{nome}.csv", "form;part;score;sign\n")
     frases = interpretar(rodada, "afc_spec").frases
     assert len(frases) == 4
-    assert frases[3] == ("Nenhum grupo de v2 tem palavra acima do corte (e há mais 2 "
-                         "variáveis na tabela).")
+    assert frases[3] == ("Nenhum grupo de v2 tem palavra acima do corte. Há mais 2 "
+                         "variáveis na tabela.")
+    # com variável de sobra, duas palavras por grupo
+    _gravar(rodada, "afc_spec/specificities_v0.csv", _linhas(
+        "form;part;score;sign", *[f"p{i};mae;{9 - i};+" for i in range(3)]))
+    assert interpretar(rodada, "afc_spec").frases[1].endswith(
+        'mae, até 9 ("p0" e "p1").')
 
 
 def test_afc_avisa_do_grupo_de_um_documento(rodada: Path) -> None:
@@ -646,6 +686,33 @@ def test_afc_nao_cita_a_variavel_que_e_o_nome_do_documento(rodada: Path) -> None
     for _ in range(2):
         assert not [f for f in _frases(interpretar(rodada, "afc_spec")) if "d1" in f]
         (rodada / "uce_meta.csv").unlink(missing_ok=True)
+
+
+def test_afc_chama_de_documento_a_variavel_do_importador(rodada: Path) -> None:
+    # "source" com outro nome que não o do documento: a frase das palavras sai
+    _gravar(rodada, "uce_meta.csv", _linhas(
+        "uce_id;uci_id;source", *[f"{i};d{i};t{i}" for i in range(6)]))
+    _atualizar(rodada, "afc_spec/afc_spec_comparison.json",
+               specificities={"source": {}, "papel": {}}, nomes_de_arquivo={},
+               afc_por_variavel={"source": {"inertia_pct_py": [60.0, 40.0]}})
+    _gravar(rodada, "afc_spec/specificities_source.csv", _linhas(
+        "form;part;score;sign", "dor;t1;9;+", "sal;t2;4;+"))
+    _gravar(rodada, "afc_spec/afc_var_source_coords_modalidades.csv", _linhas(
+        ";eixo1;eixo2;ctr1;ctr2;qualidade_2d",
+        *[f"t{i};0.{i};0.1;0.{i};0.1;{0.004 if i < 3 else 0.9}" for i in range(6)]))
+    _gravar(rodada, "afc_spec/afc_coords_classes.csv", _linhas(
+        ";eixo1;eixo2;eixo3;ctr1;ctr2;ctr3;qualidade_2d",
+        *[f"classe{c};0.1;0.1;0;0.2;0.1;0.2;{0.004 if c == 3 else 0.9}"
+          for c in range(1, 5)]))
+    lida = interpretar(rodada, "afc_spec")
+    assert lida.frases[1] == (
+        'Por documento, passam do corte de escore 2: t1, até 9 ("dor") e t2, até 4 '
+        '("sal").')
+    assert lida.cautela == (
+        "A classe 3 está mal representada no mapa (menos de 1% da variação dela "
+        "aparece), e a posição dela pode enganar. Nos mapas por variável, estão mal "
+        "representados 3 dos 6 documentos: a posição deles pode enganar.")
+    assert not [f for f in _frases(lida) if "source" in f or "só menos" in f]
 
 
 def test_afc_de_idade_escreve_o_nome_da_variavel(rodada: Path) -> None:
@@ -804,6 +871,13 @@ def test_embeddings_diz_o_maior_topico_e_o_rand(rodada: Path) -> None:
         *[f"{uce};{5 - classe};0.9" for uce, classe in _ler_classes(rodada)]))
     assert interpretar(rodada, "embeddings").frases[1] == (
         "A divisão é a mesma das classes da CHD (Rand ajustado 1).")
+    # d4 fora das classes: a divisão só é a mesma nos classificados
+    _gravar(rodada, "chd/chd_classes.csv", _linhas("uce_id;uci_id;classe_py", *[
+        f"{uce};d;{0 if classe == 4 else classe}"
+        for uce, classe in _ler_classes(rodada)]))
+    assert interpretar(rodada, "embeddings").frases[1] == (
+        "A divisão é a mesma das classes da CHD entre os trechos classificados (Rand "
+        "ajustado 1).")
     # trecho que a CHD não tem: as duas tabelas são de preparações diferentes
     _gravar(rodada, "embeddings/topicos_embeddings.csv", _linhas(
         "uce_id;topico;similaridade",
@@ -833,11 +907,10 @@ def test_mapa_tematico_diz_so_os_quadrantes_com_tema(rodada: Path) -> None:
         'O tema com mais palavras é "fome, prato", com 9.',)
 
 
-def test_labbe_diz_o_mais_afastado_e_os_pares(rodada: Path) -> None:
+def test_labbe_diz_a_distancia_media_e_os_pares(rodada: Path) -> None:
     lida = interpretar(rodada, "labbe")
     assert lida.frases == (
-        "O grupo médico é o que mais se afasta dos outros, com distância média de "
-        "0,35.",
+        "A distância média aos outros vai de 0,20 (pai) a 0,35 (médico).",
         "Na escala, 0 é o uso igual das mesmas palavras e 1 é nenhuma palavra em "
         "comum.")
     assert lida.cautela == ("Há grupo fora do tamanho que o método pede, então leia as "
@@ -859,8 +932,8 @@ def test_labbe_avisa_do_grupo_de_um_documento_e_nomeia_a_idade(rodada: Path) -> 
         "uce_id;uci_id;idade", "a;d1;11", "b;d2;14", "c;d3;16", "d;d4;14", "e;d5;16"))
     lida = interpretar(rodada, "labbe")
     # médias 0,795, 0,79 e 0,7901: a primeira é 0,80 com duas casas
-    assert lida.frases[0] == ("O grupo de idade 11 é o que mais se afasta dos outros, "
-                              "com distância média de 0,80.")
+    assert lida.frases[0] == ("A distância média aos outros vai de 0,79 (idade 14 e "
+                              "16) a 0,80 (idade 11).")
     assert lida.cautela and lida.cautela.startswith(
         "O grupo de idade 11 tem 1 documento só: o resultado é dele, e não do grupo.")
 
@@ -1023,7 +1096,7 @@ def test_associacoes_dos_dois_sinais(rodada: Path) -> None:
         'As palavras mais associadas a "fome" são "prato" e "sal".',
         '"prato" está em 9 dos 24 trechos com "fome".',
         # "dor" tem p de 0,05
-        'Entre as que menos aparecem com "fome" está "febre".')
+        'Aparece com "fome" menos do que o esperado, entre outras, "febre".')
 
 
 def test_associacoes_abaixo_do_corte_nao_sao_citadas(rodada: Path) -> None:
@@ -1216,8 +1289,8 @@ def test_emocoes(rodada: Path) -> None:
     assert lida.frases == (
         # 75 e 55 de 500: as outras 20 só têm o polo
         "15% das palavras do corpus estão no léxico, e 11% têm alguma emoção marcada.",
-        "As emoções mais presentes são confiança, medo e tristeza, e a menos presente "
-        "é antecipação.")
+        "As emoções com mais palavras contadas são confiança, medo e tristeza, e a com "
+        "menos, antecipação.")
     assert lida.figuras == {
         "emotions/emotions_overall.png": (
             "Em média, cada documento tem 12,5 palavras ligadas a confiança e 1,3 "
@@ -1226,6 +1299,18 @@ def test_emocoes(rodada: Path) -> None:
             "Descontado o tamanho dos textos, a maior diferença é em medo: 3 a cada "
             "cem palavras no grupo mae e 0,5 no grupo pai.",)}
     assert lida.cautela == LEXICO_DESIGUAL
+
+
+def test_emocoes_com_diferenca_minima_quase_nao_diferem(rodada: Path) -> None:
+    # nojo: 21 e 20 em cada mil palavras, ou 2,1 e 2 a cada cem
+    emocoes = "raiva;antecipação;nojo;medo;alegria;tristeza;surpresa;confiança"
+    _gravar(rodada, "emotions/emotions_per_doc.csv", _linhas(
+        f"doc_id;{emocoes};n_tokens;n_casados;quem é",
+        "d1;0;0;21;0;0;0;0;0;1000;21;mae", "d2;0;0;20;0;0;0;0;0;1000;20;pai"))
+    figuras = interpretar(rodada, "emotions").figuras
+    assert figuras["emotions/emotions_by_quem__.png"] == (
+        "Descontado o tamanho dos textos, os grupos quase não diferem em nenhuma "
+        "emoção.",)
 
 
 def test_emocoes_sem_a_auditoria_diz_so_o_lexico(rodada: Path) -> None:
@@ -1320,6 +1405,8 @@ def test_sentimento_todos_com_o_mesmo_saldo(rodada: Path) -> None:
     assert lida.frases == (
         "Em todos os 3 trechos há mais palavras negativas do que positivas do léxico "
         "(saldo negativo).",)
+    # a figura geral só repetiria a frase
+    assert "sentiment/sentiment_uce_geral.png" not in lida.figuras
     assert lida.figuras["sentiment/sentiment_uce_por_papel.png"] == (
         "O saldo positivo fica em 0% em todos os grupos.",
         "O saldo negativo fica em 100% em todos os grupos.")
@@ -1330,8 +1417,25 @@ def test_saturacao_sem_palavra_nova_depois_do_primeiro_grupo(rodada: Path) -> No
         "k;new_ratio", "1;", "2;0.0", "3;0.0"))
     assert interpretar(rodada, "saturation").figuras[
         "saturation/saturation_curve.png"] == (
-        "Entre as palavras da análise, que aparecem 3 vezes ou mais no corpus, nenhuma "
-        "nova entrou depois do 1º grupo.",)
+        "Entre as palavras que estão em 3 trechos ou mais, nenhuma nova entrou depois "
+        "do 1º grupo.",)
+
+
+@pytest.mark.parametrize(("manifesto", "quais"), [
+    ({"parametros": {"min_freq": 2}}, "da análise que estão em 2 trechos ou mais"),
+    ({"parametros": {"min_freq": 1}}, "da análise"), ({}, "que entram nesta conta")])
+def test_saturacao_diz_as_palavras_da_curva_pelo_corte(
+    rodada: Path, manifesto: dict[str, Any], quais: str,
+) -> None:
+    # a preparação cortou em 3 vezes: com 2 na saturação, faltam palavras de 2 trechos
+    _gravar(rodada, "saturation/manifesto_saturation.json", manifesto)
+    _gravar(rodada, "saturation/saturation_chronological.csv", _linhas(
+        "k;new_ratio", "1;", "2;0.0", "3;0.0"))
+    lida = interpretar(rodada, "saturation")
+    assert lida.figuras["saturation/saturation_curve.png"] == (
+        f"Entre as palavras {quais}, nenhuma nova entrou depois do 1º grupo.",)
+    if not manifesto:
+        assert lida.cautela == "As palavras raras não entram nesta conta."
 
 
 def test_saturacao_atingida_no_ultimo_grupo(rodada: Path) -> None:
@@ -1342,8 +1446,8 @@ def test_saturacao_atingida_no_ultimo_grupo(rodada: Path) -> None:
         "Os três critérios valem juntos a partir de 4 dos 4 grupos. Isso ocorreu no "
         "último grupo, sem passo seguinte que confirme.",
         "A saturação medida aqui é a do vocabulário da análise, e não a dos temas.")
-    assert lida.cautela == ("As palavras raras saíram na preparação e não entram nesta "
-                            "conta: 4 palavras.")
+    assert lida.cautela == ("As palavras raras não entram nesta conta: 4 palavras "
+                            "ficaram abaixo do corte.")
     assert lida.figuras["saturation/saturation_curve.png"] == (
         "O 2º grupo trouxe 38% do vocabulário da análise reunido até ali, e o 4º, "
         "4%.",)
@@ -1412,10 +1516,21 @@ def test_teste_de_classes_diz_quando_saiu_menos_do_que_o_pedido() -> None:
     lida = interpretar_teste_de_classes([
         _linha_do_teste(4, 0.7, 20), _linha_do_teste(5, 0.9, 12, n_classes=4)])
     assert lida.frases == (
-        "A maior estabilidade foi com 5 classes (0,9, em que 1 é a mais firme).",
-        "Com 5, a menor classe tem 12 trechos.",
-        "O corpus não chegou ao número pedido em todos os testes: com 5 pedidas, "
-        "saíram 4.")
+        "A maior estabilidade (0,9, em que 1 é a mais firme) foi com o pedido de 5 "
+        "classes, que deu 4.",
+        "Com 5 pedidas, a menor classe tem 12 trechos.")
+    assert interpretar_teste_de_classes([
+        _linha_do_teste(4, 0.83, 20), _linha_do_teste(5, 0.83, 20, n_classes=4),
+        _linha_do_teste(6, 0.7, 9, n_classes=5)]).frases == (
+        "A maior estabilidade (0,83, em que 1 é a mais firme) empatou entre os pedidos "
+        "de 4 e de 5 classes, e o de 5 deu 4.",
+        "A menor classe tem 20 trechos com 4 e 20 trechos com 5.",
+        "O corpus não chegou ao número pedido em todos os testes: com 6 pedidas, "
+        "saíram 5.")
+    assert interpretar_teste_de_classes(
+        [_linha_do_teste(5, 0.9, 12, n_classes=4)]).frases[0] == (
+        "Com o pedido de 5 classes, que deu 4, a estabilidade foi 0,9, em que 1 é a "
+        "mais firme.")
 
 
 @pytest.mark.parametrize("linhas", [[], [{}], [None], [{"k": "x"}], None])
@@ -1685,3 +1800,75 @@ def test_o_aviso_e_o_combinado() -> None:
     assert AVISO_DA_INTERPRETACAO == (
         "Texto automático, feito por regras a partir dos números desta rodada. Confira "
         "nas falas antes de usar.")
+
+
+# as quatro graves da segunda revisão --------------------------------------------
+
+def test_associacoes_abaixo_do_esperado_nao_e_a_que_menos_aparece(rodada: Path) -> None:
+    # "dose" fica mais abaixo do esperado e está em mais trechos do que "casa"
+    _gravar(rodada, "extras/associacoes_medo.csv", _linhas(
+        "foco;colocado;g2;sinal;conjunto;n_foco;n_colocado;n_uce;esperado;p_valor",
+        "medo;cair;90.0;-;52;700;900;3000;210;0.001",
+        "medo;dose;80.0;-;59;700;982;3000;229;0.001",
+        "medo;casa;12.0;-;3;700;60;3000;14;0.001"))
+    assert interpretar(rodada, "extras", "associacoes_medo").frases[-1] == (
+        'Aparecem com "medo" menos do que o esperado, entre outras, "cair" e "dose".')
+
+
+def test_saturacao_conta_as_raras_que_ela_mesma_corta(rodada: Path) -> None:
+    # preparação sem corte, e 80 palavras em 1 ou 2 trechos cortadas na saturação
+    _atualizar(rodada, "auditoria_preparo.json", abaixo_do_min_freq={
+        "min_freq": 1, "formas": 0, "ocorrencias": 0})
+    _gravar(rodada, "forms.csv", _linhas(
+        "forme;frequencia;n_uce", "fome;30;24", "sal;3;3",
+        *[f"rara{i};4;{1 + i % 2}" for i in range(80)]))
+    _gravar(rodada, "saturation/manifesto_saturation.json",
+            {"parametros": {"min_freq": 3}})
+    _gravar(rodada, "saturation/saturation_chronological.csv", _linhas(
+        "k;new_ratio", "1;", "2;0.0", "3;0.0"))
+    lida = interpretar(rodada, "saturation")
+    assert lida.cautela == ("As palavras raras não entram nesta conta: 80 palavras "
+                            "ficaram abaixo do corte.")
+    assert lida.figuras["saturation/saturation_curve.png"] == (
+        "Entre as palavras que estão em 3 trechos ou mais, nenhuma nova entrou depois "
+        "do 1º grupo.",)
+
+
+def test_chd_da_selecao_diz_a_base_e_as_repeticoes_com_outro_numero(
+    rodada: Path,
+) -> None:
+    _gravar(rodada, "chd/comparison.json", _comparacao(
+        {1: 11, 2: 11, 3: 9, 4: 8, 5: 8, 6: 8, 7: 7}, n_uce=71,
+        selecao={"modo": "iramuteq", "n_uce_total": 71, "classificadas": 62},
+        stability={"n_runs": 8, "within_class_coassoc": 0.9171,
+                   "between_class_coassoc": 0.0163, "stability": 0.9008,
+                   "n_classes_by_run": [6, 7, 6, 6, 7, 7, 7, 7]}))
+    assert interpretar(rodada, "chd").frases[2:] == (
+        "Em 8 repetições, os trechos da mesma classe caíram juntos em 92% das vezes em "
+        "que os dois foram classificados, e os de classes diferentes, em 1,6%.",
+        "Em 3 das 8 repetições, o algoritmo não ficou com 7 classes.")
+
+
+def test_chd_com_trecho_e_documento_vazios_conta_os_do_corpus(rodada: Path) -> None:
+    # 74 trechos e 13 documentos: 3 trechos, um documento inteiro, sem palavra
+    _gravar(rodada, "prepared.json", {"n_uci": 13, "n_uce_total": 74})
+    _gravar(rodada, "chd/comparison.json", _comparacao(
+        {1: 24, 2: 23, 3: 13, 4: 11}, n_uce=71,
+        selecao={"modo": "k", "n_classes_pedido": 4, "n_uce_total": 74,
+                 "classificadas": 71}))
+    # classes 1 e 4 em d1 a d4, 2 em d5 a d8 e 3 em d9 a d12: sobra d13
+    _gravar(rodada, "chd/chd_classes.csv", _chd({
+        (c, f"d{4 * (c - 1) % 12 + i}"): 5 for c in range(1, 5) for i in range(1, 5)}))
+    _gravar(rodada, "uce_meta.csv", _linhas("uce_id;uci_id", *[
+        f"{i}_{j};d{i}" for i in range(1, 14) for j in range(11 if i == 5 else 10)]))
+    lida = interpretar(rodada, "chd")
+    assert lida.frases[0] == (
+        "Dos 74 trechos, 71 foram divididos em 4 classes, o número pedido.")
+    assert "a classe 1 (34% dos trechos classificados)" in lida.frases[1]
+    assert lida.frases[3] == "Cada classe aparece em 4 dos 13 documentos."
+    colorido = interpretar(rodada, "extras", "corpus_colorido").frases
+    # d5 tem 5 dos 11 trechos na classe 2, e os de d5 a d12 têm 5 de 10: não é mais
+    # da metade, embora sejam todos os que têm palavra da análise
+    assert colorido == (
+        "Nenhum documento tem mais da metade dos trechos numa classe só.",
+        "Cada classe aparece em 4 dos 13 documentos.")

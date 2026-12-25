@@ -17,6 +17,16 @@ from labiialex_pipeline import manifesto, preflight
 from labiialex_pipeline.kwic import kwic_variant
 from labiialex_pipeline.preflight import ParityResult, ParityStatus
 
+
+@pytest.fixture(autouse=True)
+def _pasta_de_versao_sem_manifesto(tmp_path: Path) -> None:
+    """Dá à pasta um ``prepared.json`` de antes do manifesto.
+
+    Sem ele nem o manifesto, a preparação conta como interrompida, e o relatório
+    deixa as etapas de fora.
+    """
+    (tmp_path / "prepared.json").write_text("{}", encoding="utf-8")
+
 HEADER = "uci_id;tema;esquerda;palavra;direita\n"
 NO_OCCURRENCE = "Nenhuma ocorrência"
 

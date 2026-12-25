@@ -13,6 +13,7 @@ variáveis (ex.: grupo, sexo, idade). Sem ele, cria-se a variável ``source``.
 from __future__ import annotations
 
 import csv
+import io
 import re
 import shutil
 import tempfile
@@ -166,31 +167,38 @@ class LinhaDoMetadata(NamedTuple):
 
 def _load_metadata(meta_path: Path) -> list[LinhaDoMetadata]:
     """Lê o metadata.csv tolerando o que apps de planilha costumam fazer:
-    separador vírgula ou ponto e vírgula, linhas-lixo antes do cabeçalho e as
-    codificações dos .txt (cp1252 do Excel no Windows, UTF-16 com BOM)."""
+    separador vírgula ou ponto e vírgula, linhas-lixo antes do cabeçalho, quebra
+    de linha dentro da célula, que vira espaço, e as codificações dos .txt
+    (cp1252 do Excel no Windows, UTF-16 com BOM)."""
     text = decode_text(meta_path.read_bytes(), meta_path.name)
     delimiter = ";" if text.count(";") >= text.count(",") else ","
-    reader = csv.reader(text.splitlines(), delimiter=delimiter)
-    rows = [(reader.line_num, r) for r in reader]
+    # newline="" entrega ao csv a quebra de linha que está entre aspas
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+    rows = [(reader.line_num, [_em_uma_linha(c) for c in r]) for r in reader]
     header_idx = next(
         (i for i, (_, r) in enumerate(rows)
-         if any(c.strip().lower() == "file" for c in r)),
+         if any(c.lower() == "file" for c in r)),
         None,
     )
     if header_idx is None:
         raise CorpusImportError("metadata.csv precisa de uma coluna 'file'")
-    header = [c.strip() for c in rows[header_idx][1]]
+    header = rows[header_idx][1]
     file_col = next(j for j, c in enumerate(header) if c.lower() == "file")
     out: list[LinhaDoMetadata] = []
     for number, r in rows[header_idx + 1:]:
-        if len(r) <= file_col or not r[file_col].strip():
+        if len(r) <= file_col or not r[file_col]:
             continue
-        out.append(LinhaDoMetadata(number, r[file_col].strip(), {
-            header[j]: r[j].strip()
+        out.append(LinhaDoMetadata(number, r[file_col], {
+            header[j]: r[j]
             for j in range(len(header))
             if j != file_col and j < len(r) and header[j]
         }))
     return out
+
+
+def _em_uma_linha(celula: str) -> str:
+    """Célula sem espaço nas pontas e com a quebra de linha trocada por espaço."""
+    return " ".join(p for linha in celula.splitlines() if (p := linha.strip()))
 
 
 def _normalizar_nome(nome: str) -> str:

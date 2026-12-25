@@ -41,7 +41,6 @@ chave é conferida antes da checagem do ambiente. O texto do corpus não muda.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import platform
 import shlex
 import signal
@@ -64,6 +63,7 @@ from labiialex_pipeline.errors import (
     PipelineError,
 )
 from labiialex_pipeline.kwic import DEFAULT_KWIC_MODE, kwic_variant
+from labiialex_pipeline.nome_de_arquivo import cortar_nome
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
@@ -108,11 +108,6 @@ MANIFESTO_DO_PASSO: dict[str, tuple[str, str | None]] = {
 }
 PREFIXO_KWIC = "kwic_"
 NOME_RELATORIO = "report.html"
-#: Tamanho máximo do nome do log, em bytes de UTF-8, sem a extensão. O disco
-#: aceita 255. O nome cortado termina com letras do hash do nome inteiro, para
-#: dois termos longos não gravarem o mesmo log.
-MAX_BYTES_DO_LOG = 120
-LETRAS_DO_HASH = 6
 #: Código de saída do Ctrl+C, o mesmo do shell (128 mais o número do sinal).
 CODIGO_INTERROMPIDO = 130
 #: Segundos de espera até a etapa interrompida terminar sozinha e, depois do
@@ -129,6 +124,10 @@ MSG_RELATORIO_APAGADO = (
 )
 MSG_RODADA_ANTERIOR = (
     "A pasta {out} ainda tem os resultados da rodada anterior. Nada foi apagado."
+)
+MSG_PREPARACAO_PELA_METADE = (
+    ">>> AVISO: a preparação parou no meio da gravação. As análises que estavam em "
+    "{out} não valem até uma preparação chegar ao fim. Rode o estudo de novo."
 )
 MSG_ARQUIVOS_REGRAVADOS = (
     ">>> AVISO: a preparação já tinha regravado {arquivos}. Esses arquivos não são "
@@ -166,13 +165,7 @@ def nome_do_log(passo: str) -> str:
     if passo.startswith(PREFIXO_KWIC):
         variante = kwic_variant(passo.removeprefix(PREFIXO_KWIC), DEFAULT_KWIC_MODE)
         passo = PREFIXO_KWIC + variante.removesuffix(f"_{DEFAULT_KWIC_MODE}")
-    nome = passo.replace(" ", "_").lower()
-    dados = nome.encode("utf-8")
-    if len(dados) <= MAX_BYTES_DO_LOG:
-        return nome
-    final = "_" + hashlib.sha256(dados).hexdigest()[:LETRAS_DO_HASH]
-    inicio = dados[:MAX_BYTES_DO_LOG - len(final)].decode("utf-8", errors="ignore")
-    return inicio + final
+    return cortar_nome(passo.replace(" ", "_").lower())
 
 
 def run_step(name: str, script: str, script_args: list[str], log_dir: Path) -> bool:
@@ -608,7 +601,10 @@ def _encerrar_sem_preparacao(
     if manifesto.NOME_PREPARED not in anteriores:
         gravar_manifesto_da_rodada(args, out, results, record)
         return
-    print(MSG_RODADA_ANTERIOR.format(out=out))
+    # o run_prepare.py apaga o prepared.json antes da primeira gravação
+    preparada = (out / manifesto.NOME_PREPARED).is_file()
+    modelo = MSG_RODADA_ANTERIOR if preparada else MSG_PREPARACAO_PELA_METADE
+    print(modelo.format(out=out))
     regravados = sorted(nome for nome, estado in _arquivos_da_raiz(out).items()
                         if anteriores.get(nome) != estado)
     if regravados:

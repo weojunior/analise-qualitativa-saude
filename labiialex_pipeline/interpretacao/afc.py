@@ -8,6 +8,7 @@ from typing import Any
 from .base import (
     ERROS_DE_DADO,
     MAX_ITENS,
+    VARIAVEL_DO_IMPORTADOR,
     Contexto,
     Interpretacao,
     Linha,
@@ -15,6 +16,7 @@ from .base import (
     citar,
     citar_grupos,
     contar,
+    contar_grupos,
     e_ausente,
     escrever_decimal,
     escrever_porcento,
@@ -37,8 +39,10 @@ CORTE_DO_ESCORE = 2
 METADE = 0.5
 MAX_VARIAVEIS = 3
 MAX_GRUPOS = 4
-#: Com mais grupos do que isto na frase, cada um cita uma palavra a menos.
-MAX_GRUPOS_COM_TODAS = 2
+#: Com mais grupos do que isto na frase, cada um cita uma palavra só.
+MAX_GRUPOS_COM_LISTA = 2
+#: Palavras por grupo quando sobra variável e a frase ganha a contagem delas.
+MAX_PALAVRAS_COM_SOBRA = 2
 #: Pontos com que os dois eixos somam 100% por construção.
 PONTOS_SEM_SOBRA = 3
 
@@ -80,18 +84,26 @@ def _palavras_por_grupo(
     return sorted(formas.items(), key=lambda grupo: -grupo[1][0][0])
 
 
-def _palavras_da_variavel(ctx: Contexto, variavel: str, trecho: str) -> str:
+def _palavras_da_variavel(
+    ctx: Contexto, variavel: str, trecho: str, max_palavras: int,
+) -> str:
     grupos = _palavras_por_grupo(ctx.ler_tabela(
         f"afc_spec/specificities_{trecho}.csv", *COLUNAS_DAS_ESPECIFICIDADES))
     nome = nomear_variavel(variavel)
     if not grupos:
-        return f"Nenhum grupo de {nome} tem palavra acima do corte."
+        quem = ("documento" if variavel == VARIAVEL_DO_IMPORTADOR
+                else f"grupo de {nome}")
+        return f"Nenhum {quem} tem palavra acima do corte."
     citados = grupos[:MAX_GRUPOS]
-    n_palavras = MAX_ITENS - (len(citados) > MAX_GRUPOS_COM_TODAS)
     partes = []
     for grupo, pares in citados:
-        palavras = juntar([citar(forma) for _, forma in pares[:n_palavras]])
-        partes.append(f"{grupo}, até {escrever_decimal(pares[0][0], 1)} ({palavras})")
+        escore = escrever_decimal(pares[0][0], 1)
+        if len(citados) > MAX_GRUPOS_COM_LISTA:
+            ate = "" if partes else "até "
+            partes.append(f"{grupo} ({ate}{escore}, {citar(pares[0][1])})")
+        else:
+            palavras = juntar([citar(forma) for _, forma in pares[:max_palavras]])
+            partes.append(f"{grupo}, até {escore} ({palavras})")
     if len(grupos) == 1:
         return (f"Por {nome}, só um grupo passa do corte de escore {CORTE_DO_ESCORE}: "
                 f"{partes[0]}.")
@@ -114,18 +126,20 @@ def _variaveis_analisadas(ctx: Contexto) -> dict[str, str]:
 
 
 def _especificidades(ctx: Contexto) -> list[str]:
+    variaveis = _variaveis_analisadas(ctx)
+    n_palavras = (MAX_PALAVRAS_COM_SOBRA if len(variaveis) > MAX_VARIAVEIS
+                  else MAX_ITENS)
     frases = []
-    for variavel, trecho in _variaveis_analisadas(ctx).items():
+    for variavel, trecho in variaveis.items():
         try:
-            frases.append(_palavras_da_variavel(ctx, variavel, trecho))
+            frases.append(_palavras_da_variavel(ctx, variavel, trecho, n_palavras))
         except ERROS_DE_DADO:
             continue
     sobra = len(frases) - MAX_VARIAVEIS
     if sobra > 0:
         mais = contar(sobra, "variável", "variáveis")
-        ultima = frases[MAX_VARIAVEIS - 1].removesuffix(".")
         return [*frases[:MAX_VARIAVEIS - 1],
-                f"{ultima} (e há mais {mais} na tabela)."]
+                f"{frases[MAX_VARIAVEIS - 1]} Há mais {mais} na tabela."]
     return frases
 
 
@@ -232,9 +246,9 @@ def _classe_mal_representada(ctx: Contexto) -> str | None:
     partes = juntar([escrever_porcento(100 * q) for _, q in ruins])
     classes = ctx.citar_classes([c for c, _ in ruins])
     if len(ruins) == 1:
-        return (f"{classes} está mal representada no mapa (só {partes} da variação "
+        return (f"{classes} está mal representada no mapa ({partes} da variação "
                 "dela aparece), e a posição dela pode enganar.")
-    return (f"{classes} estão mal representadas no mapa (só {partes} da variação "
+    return (f"{classes} estão mal representadas no mapa ({partes} da variação "
             "delas aparece), e a posição delas pode enganar.")
 
 
@@ -250,8 +264,7 @@ def _grupo_mal_representado(ctx: Contexto) -> str | None:
         ruins = sum(ler_real(li["qualidade_2d"]) < METADE for li in linhas)
         if ruins:
             total += ruins
-            partes.append(f"{ruins} dos {len(linhas)} grupos de "
-                          f"{nomear_variavel(variavel)}")
+            partes.append(f"{ruins} dos {contar_grupos(len(linhas), variavel)}")
     if not partes:
         return None
     if total == 1:

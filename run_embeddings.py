@@ -82,6 +82,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
     PipelineError,
 )
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from labiialex_pipeline.rotulos import rotular_classes  # noqa: E402
 
 #: Nome da etapa no manifesto e pasta das saídas.
@@ -209,7 +210,7 @@ def _executar(args: argparse.Namespace) -> int:
                     if classes is not None else (None, 0))
     bytes_dos_vetores = _bytes_npy(vetores)
 
-    out_dir.mkdir(exist_ok=True)
+    abrir_etapa(ETAPA, prepared)
     _gravar_csv(out_dir / ARQUIVO_TOPICOS, COLUNAS_TOPICOS, [
         (uce, int(t), _fmt(s)) for uce, t, s in zip(ids, topicos, similaridades)])
     _gravar_csv(out_dir / ARQUIVO_TERMOS, COLUNAS_TERMOS, [

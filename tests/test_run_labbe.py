@@ -824,8 +824,8 @@ def test_main_recusa_as_contagens_da_preparacao_como_grupo(
     code = _run_main(monkeypatch, prepared, "--by", contagem)
 
     # Assert
-    assert code == 0
-    assert "[pulado]" in capsys.readouterr().out
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
 
 
 # ------------------------------------------- saídas de uma rodada anterior
@@ -845,9 +845,11 @@ def test_main_pulado_apaga_as_saidas_da_rodada_anterior_e_avisa(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-09 A variável ausente não deixa o resultado de outra na pasta."""
+    """RN-09 A variável de um grupo só não deixa o resultado de outra na pasta."""
     # Arrange: rodada completa e um arquivo que a etapa não grava
-    prepared = _write_prepared(tmp_path / "prepared")
+    prepared = _write_prepared(
+        tmp_path / "prepared",
+        "uce_id;uci_id;grupo;setor\n1;1;a;S\n2;2;b;S\n3;3;c;S\n")
     _run_main(monkeypatch, prepared)
     assert _saidas(prepared) == set(run_labbe.SAIDAS)
     (prepared / "labbe" / "anotacao.txt").write_text("minha", encoding="utf-8")
@@ -865,6 +867,29 @@ def test_main_pulado_apaga_as_saidas_da_rodada_anterior_e_avisa(
     assert linhas[0].startswith(">>> AVISO: ")
     assert "setor" not in linhas[0]
     assert linhas[0].removeprefix(">>> AVISO: ") in _manifesto(prepared)["avisos"]
+
+
+def test_main_com_by_que_nao_existe_para_sem_tocar_na_pasta(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-09 RNF-08 O nome digitado errado apagava o resultado, com código 0."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prepared")
+    _run_main(monkeypatch, prepared)
+    antes = {p.name: p.read_bytes() for p in (prepared / "labbe").iterdir()}
+    capsys.readouterr()
+
+    # Act
+    code = _run_main(monkeypatch, prepared, "--by", "zzsetor")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ") and "'zzsetor'" in erro and "grupo" in erro
+    assert {p.name: p.read_bytes()
+            for p in (prepared / "labbe").iterdir()} == antes
 
 
 def test_main_com_dois_grupos_apaga_o_dendrograma_da_rodada_anterior(

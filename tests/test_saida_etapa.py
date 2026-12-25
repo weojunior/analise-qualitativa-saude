@@ -11,6 +11,7 @@ import pytest
 
 from labiialex_pipeline.errors import SaidaError
 from labiialex_pipeline.saida_etapa import (
+    abrir_etapa,
     apagar_saidas_anteriores,
     avisar,
     aviso_de_apagados,
@@ -172,3 +173,29 @@ def test_ler_tabela_do_r_refuses_the_table_of_a_failed_run(tmp_path: Path) -> No
 ])
 def test_motivo_sem_r_says_what_happened(codigo: int, motivo: str) -> None:
     assert motivo_sem_r(_processo(codigo)) == motivo
+
+
+def test_abrir_etapa_creates_the_folder_and_removes_only_its_manifest(
+    tmp_path: Path,
+) -> None:
+    """RNF-06 O manifesto de outra variante e as saídas ficam."""
+    # Arrange
+    kwic = abrir_etapa("kwic", tmp_path, "comida_lemma")
+    for nome in ("manifesto_kwic_comida_lemma.json", "manifesto_kwic_dor_lemma.json",
+                 "kwic_comida_lemma.csv"):
+        (kwic / nome).write_text("{}", encoding="utf-8")
+
+    # Act
+    pasta = abrir_etapa("kwic", tmp_path, "comida_lemma")
+
+    # Assert
+    assert pasta == tmp_path / "kwic"
+    assert {p.name for p in pasta.iterdir()} == {
+        "manifesto_kwic_dor_lemma.json", "kwic_comida_lemma.csv"}
+
+
+def test_abrir_etapa_on_a_file_raises_saida_error(tmp_path: Path) -> None:
+    """RNF-08 O caminho ocupado dá o erro da etapa, sem traceback."""
+    (tmp_path / "chd").write_text("x", encoding="utf-8")
+    with pytest.raises(SaidaError, match="não deu para gravar em"):
+        abrir_etapa("chd", tmp_path)

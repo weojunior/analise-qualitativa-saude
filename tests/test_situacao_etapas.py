@@ -128,6 +128,8 @@ def test_situar_without_preparation_manifest_does_not_check(
     # Arrange
     if preparacao == "sem_data":
         _gravar_manifesto(tmp_path, "prepare", None)
+    else:   # versão que não gravava o manifesto nem o hash do corpus
+        (tmp_path / "prepared.json").write_text("{}", encoding="utf-8")
     _gravar_manifesto(tmp_path, "chd", ANTES)
     (tmp_path / "kwic").mkdir()
     (tmp_path / "kwic" / "kwic_sonda.csv").write_text("a\n", encoding="utf-8")

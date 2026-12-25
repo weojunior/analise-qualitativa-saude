@@ -415,7 +415,13 @@ def _variavel_do_labbe(ctx: Contexto) -> str | None:
         return None
 
 
-def _grupo_mais_afastado(ctx: Contexto) -> list[str]:
+def _nomear_sem_artigo(grupos: Sequence[str], variavel: str | None) -> str:
+    """Diz "mae e pai", ou "idade 11" para o grupo que é só um número."""
+    _, _, citados = citar_grupos(grupos, variavel).split(" ", 2)
+    return citados.removeprefix("de ")
+
+
+def _distancia_media_dos_grupos(ctx: Contexto) -> list[str]:
     grupos, pares = _distancias(ctx)
     variavel = _variavel_do_labbe(ctx)
     escala = "0 é o uso igual das mesmas palavras e 1 é nenhuma palavra em comum"
@@ -426,16 +432,16 @@ def _grupo_mais_afastado(ctx: Contexto) -> list[str]:
               for g in grupos]
     # empate é o que a pessoa vê igual nas duas casas
     vistas = [(g, escrever_distancias(m)[0]) for g, m in medias]
-    maior = max(texto for _, texto in vistas)
-    longe = [g for g, texto in vistas if texto == maior]
-    if len(longe) == len(grupos):
+    textos = [texto for _, texto in vistas]
+    menor, maior = min(textos), max(textos)
+    if menor == maior:
         inicio = ("Nenhum grupo se afasta mais do que os outros: a distância média "
                   f"fica em torno de {maior}.")
     else:
-        verbo = ("é o que mais se afasta" if len(longe) == 1
-                 else "são os que mais se afastam")
-        inicio = (f"{citar_grupos(longe, variavel)} {verbo} dos outros, com distância "
-                  f"média de {maior}.")
+        perto, longe = (_nomear_sem_artigo([g for g, t in vistas if t == extremo],
+                                           variavel) for extremo in (menor, maior))
+        inicio = (f"A distância média aos outros vai de {menor} ({perto}) a {maior} "
+                  f"({longe}).")
     return [inicio, f"Na escala, {escala}."]
 
 
@@ -473,7 +479,7 @@ def _grupo_de_um_documento(ctx: Contexto) -> str | None:
 def interpretar_labbe(ctx: Contexto) -> Interpretacao:
     """Interpreta a distância de vocabulário entre os grupos."""
     return montar(
-        ctx, [_grupo_mais_afastado],
+        ctx, [_distancia_media_dos_grupos],
         [_grupo_de_um_documento, _tamanho_fora_do_metodo],
         [figura("labbe/labbe_heatmap.png", _pares_extremos),
          figura("labbe/labbe_clusters.png", _primeira_juncao)])
@@ -566,9 +572,12 @@ def _comparacao_com_a_chd(ctx: Contexto) -> str:
     if len(pares) < 2:
         raise SemDado("menos de dois trechos classificados")
     rand = _rand_ajustado(pares)
+    todos = len(pares) == len(topicos)
     if rand >= 1:
-        return "A divisão é a mesma das classes da CHD (Rand ajustado 1)."
-    return ("Comparado às classes da CHD, o Rand ajustado foi "
+        base = "" if todos else " entre os trechos classificados"
+        return f"A divisão é a mesma das classes da CHD{base} (Rand ajustado 1)."
+    base = "" if todos else " nos trechos classificados"
+    return (f"Comparado às classes da CHD{base}, o Rand ajustado foi "
             f"{escrever_decimal(rand)}, em que 1 é a mesma divisão e 0 é o "
             "esperado ao acaso.")
 
