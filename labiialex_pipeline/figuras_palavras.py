@@ -25,7 +25,7 @@ from matplotlib.patches import PathPatch, Rectangle
 from matplotlib.path import Path as Curva
 
 from labiialex_pipeline import figuras
-from labiialex_pipeline.figuras import Barra, No, encurtar, escrever_numero
+from labiialex_pipeline.figuras import Barra, No, contar, encurtar, escrever_numero
 from labiialex_pipeline.interpretacao.base import (
     CORTE_DO_P, CORTE_DO_P_POR_EXTENSO, juntar_ate)
 from labiialex_pipeline.layout import force_atlas2
@@ -219,7 +219,7 @@ def figura_da_arvore(
              for lado, raiz in arvores.items()}
     if not any(poda.raiz.filhos for poda in podas.values()):
         return ("a árvore não tem figura: nenhum ramo tem "
-                f"{_contar(corte, 'ocorrência', 'ocorrências')} ou mais.")
+                f"{contar(corte, 'ocorrência', 'ocorrências')} ou mais.")
     with figuras.estilo():
         _desenhar_arvore(caminho, arvores, podas, corte, profundidade)
     return None
@@ -435,7 +435,7 @@ def _clarear(tinta: str) -> tuple[float, ...]:
 
 def _nota_da_arvore(podas: Mapping[str, Poda], corte: int, pedida: int) -> str:
     """Corte, profundidade e o que ficou fora por espaço."""
-    frases = [f"Ramos com {_contar(corte, 'ocorrência', 'ocorrências')} ou mais, "
+    frases = [f"Ramos com {contar(corte, 'ocorrência', 'ocorrências')} ou mais, "
               f"{_escrever_profundidade(podas)}. A espessura segue a contagem, "
               "entre parênteses."]
     if any(len(r.palavras) > 1 for p in podas.values() for r in _listar(p.raiz)):
@@ -445,7 +445,7 @@ def _nota_da_arvore(podas: Mapping[str, Poda], corte: int, pedida: int) -> str:
     fora = sum(poda.no_corte - poda.na_figura for poda in podas.values())
     if fora:
         frases.append("Por espaço, a figura traz os ramos mais frequentes e deixa "
-                      f"{_contar(fora, 'outro', 'outros')} fora.")
+                      f"{contar(fora, 'outro', 'outros')} fora.")
     return " ".join(frases)
 
 
@@ -461,10 +461,6 @@ def _escrever_profundidade(podas: Mapping[str, Poda]) -> str:
 
 def _listar(ramo: Ramo) -> list[Ramo]:
     return [r for filho in ramo.filhos for r in (filho, *_listar(filho))]
-
-
-def _contar(quantos: int, singular: str, plural: str) -> str:
-    return f"{quantos} {singular if quantos == 1 else plural}"
 
 
 # barras -------------------------------------------------------------------------------

@@ -403,3 +403,23 @@ def test_figura_diz_palavra_e_nao_forma(
     vistos = _textos(monkeypatch)
     DESENHOS[nome](tmp_path / "a.png")
     assert not any(re.search(r"\bformas?\b|\bUCE\b", t) for t in vistos)
+
+
+def test_topicos_por_grupo_corta_os_grupos_menores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RF-06 Acima do limite, ficam os grupos com mais documentos."""
+    linhas: list[list[str]] = []
+    original = fc.desenhar_calor
+
+    def guardar(ax: Any, matriz: Any, nomes: Any, *resto: Any, **opcoes: Any) -> Any:
+        linhas.append(list(nomes))
+        return original(ax, matriz, nomes, *resto, **opcoes)
+
+    monkeypatch.setattr(fc, "desenhar_calor", guardar)
+    n = fc.MAX_GRUPOS + 2
+    fc.desenhar_topicos_por_grupo(
+        tmp_path / "a.png", [(f"g{i:02d}", i + 1, np.array([0.4, 0.6]))
+                             for i in range(n)], "documentos")
+    texto = " ".join(linhas[0])
+    assert "g00" not in texto and "g01" not in texto and f"g{n - 1}" in texto

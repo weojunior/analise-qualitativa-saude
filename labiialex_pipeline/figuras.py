@@ -195,6 +195,11 @@ def cortar_grupos(tamanhos: Mapping[str, int]) -> tuple[list[str], str]:
             f" {MAX_GRUPOS} de {len(tamanhos)} grupos, os maiores.")
 
 
+def contar(quantos: int, singular: str, plural: str) -> str:
+    """Número com o nome no singular ou no plural."""
+    return f"{quantos} {singular if quantos == 1 else plural}"
+
+
 def cor(indice: int, total: int | None = None) -> str:
     """Cor do grupo de posição ``indice``, a partir de 0.
 

@@ -30,8 +30,8 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator
 from .figuras import (
     ALTURA_DA_BARRA, ALTURA_MAXIMA, COR_ABAIXO, COR_ACIMA, COR_PRINCIPAL, CORPO,
     CORPO_MENOR, GRADE, LARGURA_DA_PAGINA, LARGURA_MEDIA, TINTA,
-    TINTA_SECUNDARIA, Barra, anotar, barra_de_cor, cor, desenhar_barras,
-    desenhar_calor, encurtar, escrever_numero, estilo, figura_de_paineis, nova,
+    TINTA_SECUNDARIA, Barra, anotar, barra_de_cor, contar, cor,
+    desenhar_barras, desenhar_calor, encurtar, escrever_numero, estilo, figura_de_paineis, nova,
     quebrar_nome, salvar, usar_virgula)
 from .interpretacao.base import achar_topicos_sem_uso
 
@@ -76,7 +76,8 @@ SOBRA_DO_TETO = 1.15
 LARGURA_DA_LETRA = 0.062
 LARGURA_DO_ALGARISMO = 0.052
 ESPACO_ENTRE_PAINEIS = 0.25
-#: Linhas de uma tabela de grupos e de documentos que cabem na página.
+#: Linhas do mapa de calor por grupo e da figura por documento que cabem na
+#: página. A linha do mapa é mais alta que a da barra.
 MAX_GRUPOS = 25
 MAX_DOCUMENTOS = 35
 ALTURA_DA_LINHA = 0.22
@@ -161,10 +162,6 @@ def escrever_em_duas_linhas(nomes: Sequence[str], largura: int) -> list[str]:
     em_duas = [quebrar_nome(nome, largura) for nome in nomes]
     return [nome if em_duas.count(nome) == 1 else curto
             for nome, curto in zip(em_duas, abreviar_nomes(nomes, largura))]
-
-
-def _contar(numero: int, singular: str, plural: str) -> str:
-    return f"{numero} {singular if numero == 1 else plural}"
 
 
 def _dizer_corte(mostrados: int, total: int, quais: str) -> str:
@@ -616,7 +613,7 @@ def desenhar_ocorrencias(
             "qualquer que seja o tamanho dele. Cada traço é uma ocorrência. À "
             "direita, as ocorrências do documento.")
     if com < len(tamanhos):
-        nota += " " + _contar(
+        nota += " " + contar(
             len(tamanhos) - com, "documento não tem", "documentos não têm"
         ) + " ocorrência e não aparece" + ("m" if len(tamanhos) - com > 1 else "") + "."
     nota += _dizer_corte(len(faixas), com,
