@@ -63,6 +63,7 @@ SITUACAO_NA_TELA = {
     etapas.DESATUALIZADA: DESATUALIZADA, etapas.INCOMPLETA: DESATUALIZADA,
 }
 MSG_FALHOU = "A última execução falhou."
+MSG_NAO_TERMINOU = "Esta análise não terminou."
 MSG_ETAPAS = "Etapas com falha: {etapas}."
 
 
@@ -75,12 +76,16 @@ class Variante:
         situacao: ``pronta`` ou ``desatualizada``.
         motivo: frase, ou None quando é da preparação atual.
         rodada_em: data do resultado, ou None.
+        atual: se dá para afirmar que é da preparação atual.
+        incompleta: se há arquivos, mas a análise não terminou.
     """
 
     nome: str | None
     situacao: str
     motivo: str | None
     rodada_em: str | None
+    atual: bool = False
+    incompleta: bool = False
 
 
 @dataclass
@@ -93,10 +98,13 @@ class Situacao:
         situacao: ``nao_rodada``, ``pronta``, ``desatualizada`` ou ``falhou``.
         motivo: frase que explica as duas últimas, ou um aviso na ``pronta``.
         rodada_em: data do último resultado.
-        ultima_falha: ``em``, ``mensagem`` e ``tarefa`` quando a última
-            tentativa não terminou bem.
+        ultima_falha: quando a última tentativa não terminou bem, ``em``,
+            ``mensagem``, ``tarefa``, ``cancelada`` e ``devolvida`` (se a pasta
+            continua com o resultado de antes dela).
         manifestos: manifestos lidos, do mais novo ao mais antigo.
         variantes: situação de cada etapa ou variante com arquivo na pasta.
+        incompleta: se os arquivos da pasta são de uma tentativa que não
+            terminou. Eles não valem como resultado.
         em_curso: se uma tarefa pode estar gravando os arquivos dela agora.
     """
 
@@ -108,6 +116,7 @@ class Situacao:
     ultima_falha: dict[str, Any] | None = None
     manifestos: list[dict[str, Any]] = field(default_factory=list)
     variantes: list[Variante] = field(default_factory=list)
+    incompleta: bool = False
     em_curso: bool = False
 
     def para_json(self) -> dict[str, Any]:
@@ -116,6 +125,7 @@ class Situacao:
             "analise": self.analise, "titulo": self.titulo,
             "situacao": self.situacao, "motivo": self.motivo,
             "rodada_em": self.rodada_em, "ultima_falha": self.ultima_falha,
+            "incompleta": self.incompleta and not self.em_curso,
         }
 
 
@@ -248,6 +258,7 @@ def _ler_resultado(
         situacao.rodada_em = max(datas, default=None)
     if situacao.variantes:
         situacao.situacao, situacao.motivo = _juntar(situacao.variantes)
+        situacao.incompleta = all(v.incompleta for v in situacao.variantes)
     elif situacao.rodada_em:
         situacao.situacao = PRONTA
     return situacao
@@ -270,7 +281,8 @@ def _traduzir(etapa: etapas.SituacaoEtapa) -> Variante:
     motivo = (FRASE_DO_MOTIVO[etapa.motivo].format(base=base)
               if etapa.motivo else None)
     return Variante(etapa.variante, SITUACAO_NA_TELA[etapa.situacao], motivo,
-                    etapa.data)
+                    etapa.data, etapa.situacao == etapas.ATUAL,
+                    etapa.situacao == etapas.INCOMPLETA)
 
 
 def _juntar(variantes: list[Variante]) -> tuple[str, str | None]:
@@ -327,6 +339,8 @@ def _achar_falha(
         if not ruim:
             return None
         return {"em": registro.get("fim"), "tarefa": registro["id"],
+                "cancelada": registro["situacao"] == registros.CANCELADA,
+                "devolvida": registro.get("devolvida") is True,
                 "mensagem": traduzir(
                     str(mensagem or registro.get("mensagem") or MSG_FALHOU))}
     return None
@@ -340,9 +354,13 @@ def _aplicar_falha(atual: Situacao, comando: catalogo.Comando) -> None:
         atual.situacao = FALHOU
         atual.motivo = MSG_ETAPAS.format(etapas=", ".join(map(str, falhas)))
     falha = atual.ultima_falha
-    if falha is None:
+    if falha is None or falha["devolvida"]:
         return
     if comando["varias"] and atual.manifestos:
         return
-    if not conferir_anterior(falha["em"], atual.rodada_em):
+    if atual.incompleta or not conferir_anterior(falha["em"], atual.rodada_em):
         atual.situacao, atual.motivo = FALHOU, falha["mensagem"]
+        # o passo parado no meio da análise completa deixa a pasta misturada
+        atual.incompleta = bool(atual.variantes)
+        if atual.incompleta:
+            atual.motivo = f"{MSG_NAO_TERMINOU} {falha['mensagem']}"

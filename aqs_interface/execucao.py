@@ -15,6 +15,7 @@ from labiialex_pipeline.manifesto import agora_iso
 
 from . import (
     catalogo,
+    guarda,
     listas_da_rodada,
     nuvem,
     planos,
@@ -82,6 +83,9 @@ class Tarefa:
         mensagem: o que deu errado.
         avisos: linhas de aviso da saída.
         cancelada: pedido de cancelamento, com a mensagem.
+        decidida: se os processos acabaram, e o cancelamento não vale mais.
+        devolvida: se a pasta tem o resultado de antes da tarefa, inteiro.
+        guarda: cópia do resultado de antes, enquanto a tarefa roda.
         processo: processo em curso.
         ficha: o que identifica o processo em outra sessão.
     """
@@ -100,6 +104,9 @@ class Tarefa:
     mensagem: str | None = None
     avisos: list[str] = field(default_factory=list)
     cancelada: str | None = None
+    decidida: bool = False
+    devolvida: bool = True
+    guarda: guarda.Guarda | None = None
     processo: subprocess.Popen[str] | None = None
     ficha: dict[str, Any] | None = None
 
@@ -127,6 +134,8 @@ class Tarefa:
             "mensagem": self.mensagem, "avisos": list(self.avisos),
             "passos": [dict(p) for p in passos], "opcoes": self.plano.opcoes,
             "ordem": self.ordem, "processo": self.ficha,
+            "devolvida": self.devolvida and self.situacao in (
+                registros.FALHOU, registros.CANCELADA),
         }
 
 
@@ -267,7 +276,8 @@ class Executor:
                 raise NaoEncontrado("Esta tarefa não existe mais.")
             if not tarefa.viva:
                 return
-            tarefa.cancelada = mensagem
+            if not tarefa.decidida:
+                tarefa.cancelada = mensagem
             if tarefa in self._fila:
                 self._fila.remove(tarefa)
                 self._fechar(tarefa)
@@ -379,13 +389,30 @@ class Executor:
         listas_da_rodada.guardar_copias(plano.copias)
         prepara = plano.comando["id"] in catalogo.QUE_PREPARAM
         antes = _fotografar_preparo(rodada) if prepara else None
+        tarefa.guarda = guarda.guardar(rodada, tarefa.id, plano.comando)
+        tarefa.devolvida = False
         try:
             with (rodada.registros / f"{tarefa.id}.log").open(
                     "w", encoding="utf-8") as registro:
                 self._rodar_processos(tarefa, registro)
         finally:
+            self._decidir(tarefa)
             if antes is not None:
                 _guardar_preparo(rodada, antes)
+
+    def _decidir(self, tarefa: Tarefa) -> None:
+        """Fica com o resultado novo, ou devolve o de antes da tarefa."""
+        with self._condicao:
+            tarefa.decidida = True
+            valeu = tarefa.codigo == 0 and not tarefa.cancelada
+        if tarefa.guarda is None:
+            return
+        if valeu:
+            tarefa.guarda.descartar()
+        else:
+            tarefa.guarda.devolver()
+            tarefa.devolvida = True
+        tarefa.guarda = None
 
     def _rodar_processos(self, tarefa: Tarefa, registro: TextIO) -> None:
         """Roda cada processo e para no primeiro que falha."""
@@ -440,6 +467,7 @@ class Executor:
                     tarefa.avisos.append(aviso)
                 if completa:
                     _seguir_passo(tarefa.plano.passos, limpa)
+                    _soltar_guarda(tarefa)
         return erro
 
     def _fechar(self, tarefa: Tarefa) -> None:
@@ -585,6 +613,16 @@ def _seguir_passo(passos: list[dict[str, Any]], linha: str) -> None:
         rodando["situacao"] = registros.PASSO_CONCLUIDO
     elif rodando is not None and linha.startswith(PASSO_ERRADO):
         rodando["situacao"] = registros.PASSO_FALHOU
+
+
+def _soltar_guarda(tarefa: Tarefa) -> None:
+    """Na análise completa, a preparação que terminou não volta mais."""
+    if tarefa.guarda is not None and any(
+            p["analise"] == catalogo.PREPARACAO
+            and p["situacao"] == registros.PASSO_CONCLUIDO
+            for p in tarefa.plano.passos):
+        tarefa.guarda.descartar()
+        tarefa.guarda = None
 
 
 def _explicar_falhas(tarefa: Tarefa) -> None:

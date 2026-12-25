@@ -18,6 +18,7 @@ from . import (
     comparacao,
     corpus,
     estudos,
+    guarda,
     listas,
     listas_da_rodada,
     registros,
@@ -362,7 +363,8 @@ class Aplicacao:
         pedidas = pedido.consulta.get("rodadas", [])
         if len(pedidas) == 1:
             pedidas = pedidas[0].split(",")
-        return comparacao.comparar([rodadas.obter(estudo, r) for r in pedidas if r])
+        return comparacao.comparar([rodadas.obter(estudo, r) for r in pedidas if r],
+                                   self.executor.listar_vivas())
 
     # ------------------------------------------------------------------ tarefas
 
@@ -439,7 +441,9 @@ class Aplicacao:
     def _achar_rodada(self, pedido: Pedido) -> tuple[Estudo, Rodada]:
         """Estudo e rodada do pedido."""
         estudo = self._achar_estudo(pedido)
-        return estudo, rodadas.obter(estudo, pedido.partes["r"])
+        rodada = rodadas.obter(estudo, pedido.partes["r"])
+        guarda.recuperar(rodada, lambda: self.executor.listar_vivas(rodada))
+        return estudo, rodada
 
     def _descrever_recente(self, pasta: Path) -> dict[str, Any]:
         """Um estudo recente, sem abrir."""

@@ -207,7 +207,7 @@ function recadoDeVelha(id, { motivo, parametros }) {
 
 function recadoDeFalha(falha, sinal) {
   return h("div", { class: "falha" },
-    recado("erro", falha.mensagem, { titulo: `A última tentativa falhou, ${data(falha.em)}` }),
+    recado("erro", falha.mensagem, { titulo: `A última tentativa ${falha.cancelada ? "foi cancelada" : "falhou"}, ${data(falha.em)}` }),
     falha.tarefa && recolhido("Ver o registro", () => {
       const alvo = h("div");
       preencher(alvo, async () => {

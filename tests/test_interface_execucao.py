@@ -61,9 +61,21 @@ def opcao(nome, padrao=None):
     return sys.argv[sys.argv.index(nome) + 1] if nome in sys.argv else padrao
 agora = datetime.now().astimezone().isoformat()
 listas = dict((n, opcao("--" + n)) for n in ("stopwords", "synonyms", "expressions"))
+def estragar(pasta, *some):
+    for nome in some:
+        (pasta / nome).unlink(missing_ok=True)
+    gravar(pasta / "comparison.json", "pela metade")
+    gravar(pasta / "typical_segments.csv", "a fala do participante")
+    print("estragado", flush=True)
 """
 SCRIPTS = {
     "run_prepare.py": """
+        if opcao("--min-freq") == "9":
+            estragar(Path(opcao("--out")), "manifesto_prepare.json", "forms.csv")
+            raise SystemExit(2)
+        if opcao("--min-freq") == "8":
+            estragar(Path(opcao("--out")), "manifesto_prepare.json", "forms.csv")
+            time.sleep(60)
         gravar_preparo(Path(opcao("--out")), Path(opcao("--corpus")), data=agora,
                        formas=(("dor", 9, 4), ("novo", 2, 2)), **listas)
         print("  AVISO: poucos documentos.")
@@ -75,6 +87,11 @@ SCRIPTS = {
             raise SystemExit(2)
         if n == 8:
             raise RuntimeError("fala secreta do participante")
+        if n in (10, 11):
+            estragar(Path(opcao("--prepared"), "chd"), "manifesto_chd.json")
+            if n == 11:
+                time.sleep(60)
+            raise SystemExit(2)
         if n == 6:
             print("  C1 (9.0): dói quando eu ando, disse")
             print("AVISO: fala dói quando eu ando")
@@ -97,8 +114,14 @@ SCRIPTS = {
         for nome in ("checagem do ambiente", "preparacao", "chd", "lda"):
             print(f"\\n=== {nome} ===", flush=True)
             if nome == "preparacao":
+                if opcao("--min-freq") == "8":
+                    estragar(saida, "manifesto_prepare.json", "forms.csv")
+                    time.sleep(60)
                 gravar_preparo(saida, Path(opcao("--corpus")), data=agora, **listas)
             if nome == "chd":
+                if opcao("--n-classes") == "11":
+                    estragar(saida / "chd", "manifesto_chd.json")
+                    time.sleep(60)
                 gravar_chd(saida, data=agora)
             if nome == "lda":
                 gravar(saida / "logs" / "lda.log", "ERRO: Tópicos demais.\\n")

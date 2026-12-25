@@ -105,6 +105,20 @@ def encerrar_orfa(pasta: Path, registro: dict[str, Any]) -> None:
                    "processo": None})
 
 
+def marcar_devolvida(pasta: Path, identificador: str) -> None:
+    """Fecha o registro de uma tarefa morta cujo resultado de antes voltou.
+
+    Args:
+        pasta: pasta ``registros/`` da rodada.
+        identificador: id da tarefa.
+    """
+    registro = ler_json(pasta / f"{identificador}.json")
+    if _conferir_forma(registro):
+        if registro["situacao"] in VIVAS:
+            registro = _fechar_interrompida(registro)
+        gravar(pasta, {**registro, "devolvida": True})
+
+
 def numerar(pasta: Path) -> int:
     """Número da próxima tarefa da rodada.
 
