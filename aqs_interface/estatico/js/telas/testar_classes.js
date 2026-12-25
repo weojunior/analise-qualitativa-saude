@@ -3,6 +3,7 @@ import { h, novoId, trocar } from "../dom.js";
 import { acharComando, assinar, estado, gravarRodada, situacaoDe, tarefaDaRodada } from "../estado.js";
 import { numero, percentual, plural } from "../formato.js";
 import { botao, botaoDeIr, desligar } from "../partes/acao.js";
+import { linhaDasCores } from "../partes/cores.js";
 import { razaoDaOrfa } from "../partes/danos.js";
 import { faixa } from "../partes/faixa.js";
 import { imagemQueAmplia } from "../partes/figura.js";
@@ -101,16 +102,25 @@ export async function mostrar({ alvo, e, r, sinal }) {
       figuraDoTeste(valores.filter((v) => !v.desatualizado)));
   }
 
+  // fora do desenho da tabela, para o botão das cores não perder o foco quando a figura muda
+  const folha = h("div");
+  const cores = linhaDasCores({ sinal, aoGravar: () => desenharFigura(), depois: () => "Cores gravadas. Esta figura já está com elas." });
+  let desenharFigura = () => {};
   /** As medidas lado a lado, na folha branca, para publicar. O servidor desenha na hora do pedido. */
   function figuraDoTeste(atuais) {
     if (!atuais.length) return null;
     const src = rota`/api/estudos/${e}/rodadas/${r}/teste-classes/figura`;
     // a data do último teste e os números prontos evitam a figura antiga guardada no navegador
-    const versao = new URLSearchParams({ v: atuais.map((v) => `${v.k}:${v.rodada_em}`).join(",") });
-    return h("div", { class: "secao" }, h("figure", { class: "figura" },
-      imagemQueAmplia({ titulo: "Medidas de cada número de classes testado" }, `${src}?${versao}`),
-      h("figcaption", null, "As mesmas medidas da tabela, uma por quadro. Procure o número em que a estabilidade e a concordância são altas sem deixar uma classe minúscula. ",
-        h("a", { href: `${src}?baixar=1`, download: "" }, "Baixar a figura"))));
+    const montar = () => {
+      const versao = new URLSearchParams({ v: atuais.map((v) => `${v.k}:${v.rodada_em}`).join(","), cor: estado.geral?.cores?.escolha.principal ?? "" });
+      return h("figure", { class: "figura" },
+        imagemQueAmplia({ titulo: "Medidas de cada número de classes testado" }, `${src}?${versao}`),
+        h("figcaption", null, "As mesmas medidas da tabela, uma por quadro. Procure o número em que a estabilidade e a concordância são altas sem deixar uma classe minúscula. ",
+          h("a", { href: `${src}?baixar=1`, download: "" }, "Baixar a figura")));
+    };
+    desenharFigura = () => trocar(folha, montar());
+    desenharFigura();
+    return h("div", { class: "secao figura-do-teste" }, cores, folha);
   }
 
   function linhas(v, proximo) {

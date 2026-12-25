@@ -17,6 +17,8 @@ const PALAVRA = { rodando: "rodando", na_fila: "na fila", falhou: "falhou", desa
 const TOM = { falhou: "falha", desatualizada: "velha" };
 const GRAVIDADE = ["rodando", "na_fila", "falhou", "desatualizada"];
 const COM_RODADA = new Set(["calibrar", "analisar", "testar-classes", "analise", "palavras", "mais", "buscar", "relatorio"]);
+/** Telas que valem para o programa todo, e não para o estudo aberto. */
+const DO_PROGRAMA = new Set(["ambiente", "cores"]);
 const ITEM_DA_TELA = { "testar-classes": "analisar" };
 
 /**
@@ -48,7 +50,7 @@ export function montarMoldura() {
       app.classList.toggle("sozinha", semEstudo);
       lateral.elemento.hidden = semEstudo;
       lateral.marcar(lido);
-      daRodada.mostrarEm(!semEstudo && lido.tela !== "ambiente", !semEstudo && COM_RODADA.has(lido.tela));
+      daRodada.mostrarEm(!semEstudo && !DO_PROGRAMA.has(lido.tela), !semEstudo && COM_RODADA.has(lido.tela));
       trocar(avisos);
     },
   };
@@ -79,7 +81,7 @@ function montarLateral() {
       PROPRIAS.map((p) => item("analise", p.rotulo, () => lerSituacao(p.id), p.id)),
       item("palavras", "Palavras e expressões", lerPalavras), item("mais", "Mais análises", lerMais)),
     grupo(item("buscar", "Buscar no texto"), item("comparar", "Comparar rodadas"), item("relatorio", "Relatório", () => lerSituacao("report"))));
-  const rodape = h("div", { class: "nav rodape" }, item("ambiente", "Ambiente", lerAmbiente), item("estudos", "Trocar de estudo"));
+  const rodape = h("div", { class: "nav rodape" }, item("cores", "Cores das figuras", lerCores), item("ambiente", "Ambiente", lerAmbiente), item("estudos", "Trocar de estudo"));
   navegacao.append(rodape);
   const elemento = h("div", { class: "lateral" }, contexto, navegacao);
 
@@ -230,6 +232,8 @@ function lerMais() {
   const feitas = situacoes.filter((s) => s === "pronta" || s === "desatualizada").length;
   return feitas ? { texto: plural(feitas, "feita", "feitas") } : {};
 }
+
+const lerCores = () => ({ texto: estado.geral?.cores?.original === false ? "as suas" : "" });
 
 function lerAmbiente() {
   const { situacao, totais } = estado.geral?.ambiente ?? {};

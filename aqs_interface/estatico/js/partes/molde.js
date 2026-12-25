@@ -14,6 +14,7 @@ import { blocoDaInterpretacao, leituraDaFigura } from "./interpretacao.js";
 import { numeros } from "./numeros.js";
 import { recado } from "./recado.js";
 import { recolhido } from "./recolhido.js";
+import { blocoDasCores, porPertoDasFiguras } from "./refazer_cores.js";
 import { emCurso, impedimento, opcoesDoResultado, opcoesMudadas, painelDeRodar, razaoParaEsperar, repetir, valoresGuardados } from "./rodar.js";
 import { nomeCurto } from "./secoes.js";
 import { comandoDoTerminal } from "./terminal.js";
@@ -82,7 +83,12 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     trocarAcoes(temResultado && acoesDoResultado(resultado));
     if (!temResultado) return semResultado(resultado);
     if (proprio.resumir && cabeca.resumo) cabeca.resumo.textContent = proprio.resumir(resultado);
-    return [recadosDo(resultado), await numerosDo(resultado), interpretacaoDo(resultado), await corpo(resultado, { id, sinal, recarregar }), rodapeDo(resultado)];
+    return [recadosDo(resultado), await numerosDo(resultado), interpretacaoDo(resultado), comAsCores(resultado, await corpo(resultado, { id, sinal, recarregar })), rodapeDo(resultado)];
+  }
+  /** O corpo, com as cores em uso e a troca delas perto da primeira figura. */
+  function comAsCores(resultado, partes) {
+    const bloco = blocoDasCores(id, resultado, { sinal, antesDeRefazer: () => proprio.antesDeRefazer?.(resultado, sinal) });
+    return bloco ? porPertoDasFiguras(partes, bloco) : partes;
   }
   const desenhar = () => preencher(conteudo, montar, { forma: "colunas", sinal });
 
@@ -107,7 +113,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     if (aberto) return;
     const fechar = () => { trocar(painel); abridor.setAttribute("aria-expanded", "false"); abridor.focus(); };
     const formulario = painelDeRodar(id, {
-      valores: valoresGuardados(id, resultado.parametros), rotulo: varias ? "Rodar" : "Refazer", aviso: varias ? "O resultado novo se junta aos que já existem." : consequencia(id), aoFechar: fechar,
+      valores: valoresGuardados(id, resultado.parametros), rotulo: varias ? "Rodar" : "Refazer", aviso: varias ? "O resultado novo se junta aos que já existem." : consequencia(id), aoFechar: fechar, sinal,
     });
     trocar(painel, impedimento(id, opcoesMudadas(id, resultado.parametros), sinal), proprio.antesDeRefazer?.(resultado, sinal), formulario.elemento);
     formulario.focar();
@@ -130,7 +136,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     segurarFoco(painel);
     trocar(painel);
     if (emCurso(id)) return null;
-    const formulario = painelDeRodar(id, { valores: valoresGuardados(id), razao: razaoParaEsperar(id), aoMudar: () => terminal.atualizar() });
+    const formulario = painelDeRodar(id, { valores: valoresGuardados(id), razao: razaoParaEsperar(id), aoMudar: () => terminal.atualizar(), sinal });
     const terminal = comandoDoTerminal(() => ({ comando: id, opcoes: formulario.ler() }));
     const { editavel } = estado.rodada;
     return h("div", { class: "nao-rodada" },

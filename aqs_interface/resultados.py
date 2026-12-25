@@ -368,6 +368,7 @@ def _listar_variantes(
     pasta = saida / Path(comando["manifestos"][0]).parent
     prefixo = "kwic_" if comando["id"] == catalogo.KWIC else ""
     parametros = {m["variante"]: m.get("parametros") for m in situacao.manifestos}
+    cores = {m["variante"]: m.get(CHAVE_DO_MANIFESTO) for m in situacao.manifestos}
     variantes = []
     for variante in sorted(situacao.variantes, reverse=True,
                            key=lambda v: (v.rodada_em or "", v.nome or "")):
@@ -376,6 +377,7 @@ def _listar_variantes(
             "variante": variante.nome, "rodada_em": variante.rodada_em,
             "situacao": variante.situacao, "motivo": variante.motivo,
             "parametros": parametros.get(variante.nome) or {},
+            "cores": cores.get(variante.nome) or ORIGINAL.para_json(),
             "interpretacao": leitura.para_json(lidas.get(variante.nome)),
             "arquivos": sorted(
                 p.relative_to(saida).as_posix() for p in pasta.iterdir()

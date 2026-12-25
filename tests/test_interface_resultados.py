@@ -23,7 +23,7 @@ from aqs_interface import (
 from aqs_interface.erros import NaoEncontrado, RequisicaoInvalida
 from aqs_interface.estudos import Estudo
 from aqs_interface.rodadas import Rodada
-from labiialex_pipeline import reinert
+from labiialex_pipeline import cores, reinert
 from labiialex_pipeline.interpretacao import Interpretacao
 from labiialex_pipeline.saida_etapa import aviso_de_apagados
 from run_chd import fragile_counts
@@ -316,6 +316,18 @@ def test_montar_lists_kwic_variants(rodada: Rodada) -> None:
     assert {v["variante"]: v["arquivos"] for v in variantes} == {
         "dor_lemma": ["kwic/kwic_dor_lemma.csv"],
         "medo_lemma": ["kwic/kwic_medo_lemma.csv"]}
+
+
+def test_montar_tells_the_colours_of_each_variant(rodada: Rodada) -> None:
+    """RF-07 Cada resultado guardado diz as cores com que foi desenhado."""
+    pasta = rodada.saida / "extras"
+    trocadas = {**cores.ORIGINAL.para_json(), "principal": "#8a1c6b"}
+    gravar(pasta / "manifesto_extras_ngrams_n2.json", {"data": DATA_DA_CHD})
+    gravar(pasta / "manifesto_extras_ngrams_n3.json",
+           {"data": DATA_DA_CHD, cores.CHAVE_DO_MANIFESTO: trocadas})
+    variantes = resultados.montar(rodada, "ngrams")["variantes"]
+    assert {v["variante"]: v["cores"] for v in variantes} == {
+        "ngrams_n2": cores.ORIGINAL.para_json(), "ngrams_n3": trocadas}
 
 
 def test_descrever_formas_tells_the_lists(rodada: Rodada) -> None:

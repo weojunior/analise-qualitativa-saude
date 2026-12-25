@@ -30,7 +30,7 @@ export function mostrar({ alvo }) {
       h("p", null, "Para conhecer as telas sem usar dado seu, abra o exemplo, com texto inventado."),
       h("div", { class: "acoes" }, botao("Abrir o exemplo", { emCurso: "Abrindo", aoClicar: abrirExemplo }))),
     h("p", { class: "secao ajuda" }, h("span", null, `AQS ${versao}. `, ambiente.situacao === "falha" && "Falta algo no computador para rodar todas as análises. ",
-      h("a", { href: endereco("ambiente") }, "Ver o ambiente"))));
+      h("a", { href: endereco("ambiente") }, "Ver o ambiente"), " ", h("a", { href: endereco("cores") }, "Escolher as cores das figuras"))));
 }
 
 function montarRecente({ id, nome, caminho, existe, ultima_rodada: ultima }, tirar) {

@@ -40,7 +40,7 @@ class Elemento extends No {
     this.className = "";
     this.dataset = {};
     this.variaveis = {};
-    this.style = { setProperty: (nome, valor) => { this.variaveis[nome] = valor; } };
+    this.style = { setProperty: (nome, valor) => { this.variaveis[nome] = valor; }, removeProperty: (nome) => { delete this.variaveis[nome]; } };
     this.classList = {
       add: (c) => { if (!this.classList.contains(c)) this.className = `${this.className} ${c}`.trim(); },
       remove: (c) => { this.className = this.className.split(" ").filter((x) => x !== c).join(" "); },
@@ -77,6 +77,10 @@ globalThis.document = Object.assign(new EventTarget(), {
   createElement: (tag) => new Elemento(tag), focado: null, title: "", hidden: false,
 });
 document.body = new Elemento("body");
+document.documentElement = new Elemento("html");
+/** Tema do sistema na página de teste. Mude `matches` e dispare `change`. */
+export const temaEscuro = Object.assign(new EventTarget(), { matches: false });
+globalThis.matchMedia = () => temaEscuro;
 Object.defineProperty(document, "activeElement", { get: () => (document.focado?.isConnected ? document.focado : document.body) });
 const janela = new EventTarget();
 globalThis.addEventListener = janela.addEventListener.bind(janela);
