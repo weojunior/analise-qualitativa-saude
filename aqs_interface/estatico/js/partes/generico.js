@@ -2,7 +2,7 @@ import { h, novoId, trocar } from "../dom.js";
 import { acharComando } from "../estado.js";
 import { data } from "../formato.js";
 import { listaDeArquivos, tabelaDoArquivo, tituloDoArquivo } from "./arquivos.js";
-import { figurasDo, paginasDo } from "./molde.js";
+import { figurasDo, paginasDo, textoDeVelha } from "./molde.js";
 import { recado } from "./recado.js";
 
 /**
@@ -28,7 +28,7 @@ export function corpoGenerico(resultado, { id, sinal, semTitulo = false }) {
   if (!comando.varias || !variantes.length) return h("div", { class: "figuras" }, montar(resultado));
   const alvo = h("div", { class: "figuras" });
   const mostrar = (variante) => trocar(alvo,
-    variante.situacao === "desatualizada" && recado("aviso", "Este resultado é de antes da última preparação, e os números não são do corpus atual.", { titulo: "Desatualizado" }),
+    variante.situacao === "desatualizada" && recado("aviso", textoDeVelha(variante.motivo), { titulo: "Desatualizado" }),
     montar(soDaVariante(resultado, variante)));
   mostrar(variantes[0]);
   const idDoCampo = novoId("variante");

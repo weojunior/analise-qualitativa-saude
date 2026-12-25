@@ -20,9 +20,14 @@ export function figura(ficha, { alt = ficha.titulo, largura, versao } = {}) {
   const src = enderecoDoArquivo(estado.estudo.id, estado.rodada.id, ficha.arquivo, { versao });
   const m = ficha.medidas;
   return h("figure", { class: ["figura", m && "medida"], variaveis: m && { "--razao": String(m.largura / m.altura), "--largura": `${m.largura}px` } },
-    h("button", { type: "button", class: "ampliar", "aria-label": `Ampliar a figura: ${ficha.titulo}`, onclick: () => ampliar(ficha, src, alt) },
-      h("img", { src, alt, width: largura, loading: "lazy", decoding: "async" })),
+    imagemQueAmplia(ficha, src, { alt, largura }),
     h("figcaption", null, leituraDaFigura(ficha) || ficha.descricao || ficha.titulo));
+}
+
+/** A imagem dentro do botão que a abre em tamanho grande. `ficha.arquivo` falta na figura que não é da pasta de saída. */
+export function imagemQueAmplia(ficha, src, { alt = ficha.titulo, largura } = {}) {
+  return h("button", { type: "button", class: "ampliar", "aria-label": `Ampliar a figura: ${ficha.titulo}`, onclick: () => ampliar(ficha, src, alt) },
+    h("img", { src, alt, width: largura, loading: "lazy", decoding: "async" }));
 }
 
 function ampliar(ficha, src, alt) {
@@ -31,7 +36,7 @@ function ampliar(ficha, src, alt) {
   dialogo.append(
     h("header", null, h("h2", null, ficha.titulo), h("div", { class: "acoes" },
       navigator.clipboard?.write && botao("Copiar imagem", { emCurso: "Copiando", aoClicar: () => copiarImagem(src) }),
-      botao("Mostrar no Finder", { aoClicar: () => mostrarNoFinder(ficha.arquivo) }),
+      ficha.arquivo && botao("Mostrar no Finder", { aoClicar: () => mostrarNoFinder(ficha.arquivo) }),
       botao("Fechar", { aoClicar: fechar }))),
     h("img", { src, alt }));
   dialogo.addEventListener("close", () => dialogo.remove());

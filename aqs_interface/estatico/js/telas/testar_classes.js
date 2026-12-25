@@ -5,6 +5,7 @@ import { numero, percentual, plural } from "../formato.js";
 import { botao, botaoDeIr, desligar } from "../partes/acao.js";
 import { razaoDaOrfa } from "../partes/danos.js";
 import { faixa } from "../partes/faixa.js";
+import { imagemQueAmplia } from "../partes/figura.js";
 import { blocoDaInterpretacao } from "../partes/interpretacao.js";
 import { formularioDeOpcoes } from "../partes/opcoes.js";
 import { razaoDoPreparo } from "../partes/preparo.js";
@@ -107,7 +108,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
     // a data do último teste e os números prontos evitam a figura antiga guardada no navegador
     const versao = new URLSearchParams({ v: atuais.map((v) => `${v.k}:${v.rodada_em}`).join(",") });
     return h("div", { class: "secao" }, h("figure", { class: "figura" },
-      h("img", { src: `${src}?${versao}`, alt: "Medidas de cada número de classes testado", loading: "lazy", decoding: "async" }),
+      imagemQueAmplia({ titulo: "Medidas de cada número de classes testado" }, `${src}?${versao}`),
       h("figcaption", null, "As mesmas medidas da tabela, uma por quadro. Procure o número em que a estabilidade e a concordância são altas sem deixar uma classe minúscula. ",
         h("a", { href: `${src}?baixar=1`, download: "" }, "Baixar a figura"))));
   }

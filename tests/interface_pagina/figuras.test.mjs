@@ -49,3 +49,12 @@ test("sem teste da preparação atual não há figura", async () => {
   assert.deepEqual(imagens(await abrir([])), []);
   assert.deepEqual(imagens(await abrir([valor(2, { desatualizado: true })])), []);
 });
+
+test("a nuvem diz de que classe é, e a figura do teste de classes amplia", async () => {
+  const ficha = { titulo: "Nuvem da classe", descricao: "x", variavel: null };
+  const bloco = figurasDo({ rodada_em: "x", figuras: [1, 12].map((k) => ({ ...ficha, arquivo: `extras/nuvem_classe_${k}.png` })) });
+  assert.deepEqual(bloco.querySelectorAll("h2").map((t) => t.textContent), ["Nuvem da classe 1", "Nuvem da classe 12"]);
+  assert.deepEqual(bloco.querySelectorAll("img").map((i) => i.getAttribute("alt")), ["Nuvem da classe 1", "Nuvem da classe 12"]);
+  const pagina = await abrir([valor(2), valor(3)]);
+  assert.equal(pagina.querySelector("figure").querySelectorAll("button").length, 1);
+});

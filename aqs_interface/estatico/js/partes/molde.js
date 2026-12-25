@@ -187,7 +187,8 @@ export function figurasDo({ figuras, rodada_em: versao }, { semTitulo = false } 
   if (!figuras.length) return null;
   return h("div", { class: "figuras" }, figuras.map((f) => {
     // a mesma figura sai uma vez por variável do corpus
-    const titulo = f.variavel ? `${f.titulo}, ${variavelDoArquivo(f)}` : f.titulo;
+    const classe = /nuvem_classe_(\d+)\.png$/.exec(f.arquivo)?.[1];
+    const titulo = classe ? `${f.titulo} ${classe}` : f.variavel ? `${f.titulo}, ${variavelDoArquivo(f)}` : f.titulo;
     return h("div", null, !semTitulo && h("h2", null, titulo), figura(f, { versao, alt: titulo }));
   }));
 }
@@ -227,9 +228,16 @@ function consequencia(id) {
   return partes.join(" ");
 }
 
+const pelaPreparacao = (motivo) => !motivo || motivo.startsWith("A preparação");
+
+/** Por que o resultado não é o atual: a preparação mudou, ou a etapa de que ele depende. */
+export function textoDeVelha(motivo) {
+  return pelaPreparacao(motivo) ? "Este resultado é de antes da última preparação, e os números não são do corpus atual." : semNomeDeArquivo(motivo);
+}
+
 function recadoDeVelha(id, { motivo, parametros, danificado }, comBotao) {
-  const peloCorpus = !motivo || motivo.startsWith("A preparação");
-  const texto = peloCorpus ? "Esta análise é de antes da última preparação, e os números não são do corpus atual." : semNomeDeArquivo(motivo);
+  const peloCorpus = pelaPreparacao(motivo);
+  const texto = textoDeVelha(motivo);
   const acoes = comBotao && estado.rodada.editavel ? [botao("Refazer com as mesmas opções", { tipo: "pequeno", emCurso: "Enviando", aoClicar: () => repetir(id, parametros) })] : [];
   return recado("aviso", texto, { titulo: danificado ? "Resultado danificado" : "Desatualizada", acoes });
 }

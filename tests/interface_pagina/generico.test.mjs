@@ -24,3 +24,13 @@ test("o convite para abrir a tabela só sai quando há tabela para abrir", () =>
   assert.doesNotMatch(desenhar([{ ...TABELA, principal: false }]).textContent, convite);
   assert.match(desenhar([{ ...TABELA, principal: true }]).textContent, convite);
 });
+
+test("o resultado velho diz a etapa que mudou, e não a preparação", () => {
+  mudar({ catalogo: { comandos: [{ id: "arvore", varias: true, traz_texto_do_corpus: false, opcoes: [], saidas: [] }] } });
+  const velha = (motivo) => h("div", null, corpoGenerico({
+    figuras: [], tabelas: [], paginas: [], variantes: [{ variante: "a", parametros: {}, situacao: "desatualizada", motivo, rodada_em: "2026-12-25T08:00:00", arquivos: [] }],
+  }, { id: "arvore" })).textContent;
+  assert.match(velha("Classes (CHD) mudou depois desta análise."), /Classes \(CHD\) mudou/);
+  assert.doesNotMatch(velha("Classes (CHD) mudou depois desta análise."), /última preparação/);
+  assert.match(velha("A preparação mudou."), /última preparação/);
+});
