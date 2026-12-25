@@ -108,10 +108,11 @@ def _nuvens_por_classe(ctx: Contexto) -> dict[str, list[str]]:
     for classe, pares in classes.items():
         nome = ctx.citar_classe(classe)
         comecos = (
-            (f"Das palavras próprias da {nome}, a mais frequente",
-             f"Das palavras próprias da {nome}, as mais frequentes") if por_frequencia
-            else (f"A palavra mais própria da {nome}",
-                  f"As palavras mais próprias da {nome}"))
+            (f"Das palavras acima do esperado na {nome}, a mais frequente",
+             f"Das palavras acima do esperado na {nome}, as mais frequentes")
+            if por_frequencia
+            else (f"A palavra mais acima do esperado na {nome}",
+                  f"As palavras mais acima do esperado na {nome}"))
         figuras[f"extras/nuvem_classe_{classe}.png"] = [
             dizer_primeiros(*comecos, pares)]
     return figuras
@@ -161,6 +162,8 @@ def _documentos_de_uma_classe(ctx: Contexto) -> str:
     total = len(totais)
     if not presos:
         return "Nenhum documento tem mais da metade dos trechos numa classe só."
+    if total == 1:
+        return "Uma classe sozinha tem mais da metade dos trechos do documento."
     if len(presos) == total:
         return ("Em todos os documentos, uma classe sozinha tem mais da metade dos "
                 "trechos.")
@@ -176,8 +179,8 @@ def _mais_e_menos_espalhada(ctx: Contexto) -> str | None:
     menos, n_menos = achar_extremos(list(espalhadas.items()), menor=True)
     if n_mais == n_menos:
         if n_mais == total:
-            return f"Todas as classes aparecem em todos os {total} documentos."
-        return f"Cada classe aparece em {int(n_mais)} dos {total} documentos."
+            return f"Todas as classes aparecem em {dizer_alcance(total, total)}."
+        return f"Cada classe aparece em {dizer_alcance(int(n_mais), total)}."
     inicio = ("A classe mais espalhada é" if len(mais) == 1
               else "As classes mais espalhadas são")
     meio = "a menos espalhada," if len(menos) == 1 else "as menos espalhadas,"

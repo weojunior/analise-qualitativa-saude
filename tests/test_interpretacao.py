@@ -34,6 +34,9 @@ PASTA_DO_PACOTE = RAIZ / "labiialex_pipeline" / "interpretacao"
 #: Regras 1, 2 e 5 do texto.
 PROIBIDAS = ("comprova", "demonstra", "revela", "evidencia", "significativ")
 SEM_VALOR = re.compile(r"\b(nan|None|null|inf)\b")
+LEXICO_DESIGUAL = (
+    "O léxico tem mais palavras de umas emoções do que de outras, então compare grupos "
+    "na mesma emoção, e não uma emoção com outra.")
 FORA_DA_FALA = (
     'A conta pula palavras como "e" e "de" e usa a forma de dicionário, então a '
     "sequência pode não estar assim na fala.")
@@ -306,6 +309,10 @@ def rodada(tmp_path: Path) -> Path:
     emocoes = "raiva;antecipação;nojo;medo;alegria;tristeza;surpresa;confiança"
     _gravar(p, "emotions/emotions.json",
             {"contagem": {"n_tokens": 500, "n_casados": 75}})
+    _gravar(p, "emotions/emotions_auditoria_tokens.csv", _linhas(
+        "doc_id;posicao;token;sentimentos;variante_de",
+        *["d1;1;x;positivo|medo;"] * 55, *["d1;1;y;positivo;"] * 20,
+        *["d1;1;z;;"] * 425))
     _gravar(p, "emotions/emotions_overall.csv", _linhas(
         ";media_corpus", "positivo;50", "confiança;12.5", "medo;9", "tristeza;8",
         "raiva;4", "alegria;4", "nojo;3", "surpresa;2", "antecipação;1.25"))
@@ -774,8 +781,8 @@ def test_mapa_de_topicos_usa_a_tabela_de_distancias(rodada: Path) -> None:
     ((0.3, 0.3000000001, 0.3),
      "As distâncias são quase iguais, em torno de 0,30."),
     ((0.4, 0.4, 0.4), "Todos os pares têm a mesma distância, 0,40."),
-    ((0.2, 0.2, 0.6), "A menor distância é entre o 1 e o 2 e entre o 1 e o 3 (0,20 cada), "
-     "e a maior, entre o 2 e o 3 (0,60).")])
+    ((0.2, 0.2, 0.6), "A menor distância é entre o 1 e o 2 e entre o 1 e o 3 (0,20 "
+     "cada), e a maior, entre o 2 e o 3 (0,60).")])
 def test_distancias_proximas_ou_empatadas(
     rodada: Path, js: tuple[float, float, float], frase: str,
 ) -> None:
@@ -1132,9 +1139,10 @@ def test_mapa_de_calor_sem_a_tabela_nao_diz_nada(rodada: Path) -> None:
 def test_nuvem_por_classe(rodada: Path) -> None:
     assert interpretar(rodada, "extras", "nuvem_classes").figuras == {
         "extras/nuvem_classe_1.png": (
-            'As palavras mais próprias da classe 1 são "fome" e "prato".',),
+            'As palavras mais acima do esperado na classe 1 são "fome" e "prato".',),
         "extras/nuvem_classe_2.png": (
-            'As palavras mais próprias da classe 2, empatadas, são "febre" e "dor".',)}
+            "As palavras mais acima do esperado na classe 2, empatadas, são "
+            '"febre" e "dor".',)}
 
 
 def test_nuvem_por_classe_pela_frequencia_nao_diz_mais_proprias(rodada: Path) -> None:
@@ -1142,7 +1150,7 @@ def test_nuvem_por_classe_pela_frequencia_nao_diz_mais_proprias(rodada: Path) ->
             {"parametros": {"tamanho": "frequencia"}})
     assert interpretar(rodada, "extras", "nuvem_classes", {1: "Comer"}).figuras[
         "extras/nuvem_classe_1.png"] == (
-        "Das palavras próprias da classe 1, Comer, as mais frequentes são "
+        "Das palavras acima do esperado na classe 1, Comer, as mais frequentes são "
         '"fome" e "prato".',)
 
 
@@ -1185,6 +1193,11 @@ def test_janela_no_modo_global(rodada: Path) -> None:
         "50 palavras analisadas.",)
     assert lida.figuras["janela/janela_termos.png"] == (
         '"comida" chega ao máximo na 2ª das 3 janelas.',)
+    assert lida.cautela is None  # nenhuma janela passa de um documento para outro
+    _atualizar(rodada, "janela/janela_termos.json", n_janelas_que_atravessam=866)
+    assert interpretar(rodada, "janela").cautela == (
+        "866 janelas juntam o fim de um documento com o começo de outro, e o lugar do "
+        "máximo depende da ordem dos arquivos.")
 
 
 @pytest.mark.parametrize(("contagens", "terco"), [
@@ -1201,7 +1214,8 @@ def test_terco_do_pico(contagens: tuple[int, ...], terco: str | None) -> None:
 def test_emocoes(rodada: Path) -> None:
     lida = interpretar(rodada, "emotions")
     assert lida.frases == (
-        "15% das palavras do corpus estão no léxico de emoções.",
+        # 75 e 55 de 500: as outras 20 só têm o polo
+        "15% das palavras do corpus estão no léxico, e 11% têm alguma emoção marcada.",
         "As emoções mais presentes são confiança, medo e tristeza, e a menos presente "
         "é antecipação.")
     assert lida.figuras == {
@@ -1211,21 +1225,77 @@ def test_emocoes(rodada: Path) -> None:
         "emotions/emotions_by_quem__.png": (
             "Descontado o tamanho dos textos, a maior diferença é em medo: 3 a cada "
             "cem palavras no grupo mae e 0,5 no grupo pai.",)}
+    assert lida.cautela == LEXICO_DESIGUAL
+
+
+def test_emocoes_sem_a_auditoria_diz_so_o_lexico(rodada: Path) -> None:
+    (rodada / "emotions/emotions_auditoria_tokens.csv").unlink()
+    assert interpretar(rodada, "emotions").frases[0] == (
+        "15% das palavras do corpus estão no léxico, com emoção ou só com polo "
+        "positivo ou negativo.")
+
+
+def test_emocoes_avisam_do_grupo_de_um_documento(rodada: Path) -> None:
+    _gravar(rodada, "uce_meta.csv", _linhas(
+        "uce_id;uci_id;quem é", "a;d1;mae", "b;d2;mae", "c;d3;pai"))
+    assert interpretar(rodada, "emotions").cautela == (
+        f"{LEXICO_DESIGUAL} O grupo pai tem 1 documento só: o resultado é dele, e não "
+        "do grupo.")
 
 
 def test_sentimento(rodada: Path) -> None:
     lida = interpretar(rodada, "sentiment")
     assert lida.frases == (
-        "De 10 trechos, 6 têm saldo positivo, 2 neutro e 2 negativo.",
+        "Saldo é a conta das palavras positivas menos as negativas do léxico. De 10 "
+        "trechos, 6 têm saldo positivo, 2 neutro e 2 negativo.",
         "Em 1 trecho, nenhuma palavra do léxico apareceu, e por isso conta como "
         "neutro.")
     assert lida.figuras == {
         "sentiment/sentiment_uce_geral.png": ("Predomina o saldo positivo, com 60%.",),
         "sentiment/sentiment_uce_por_papel.png": (
-            "O saldo positivo vai de 50% de 2 trechos no grupo pai a 63% de 8 trechos "
-            "no grupo mae.",
-            "O saldo negativo vai de 13% de 8 trechos no grupo mae a 50% de 2 trechos "
-            "no grupo pai.")}
+            "O saldo positivo vai de 50% no grupo pai (2 trechos) a 63% no grupo mae "
+            "(8 trechos).",
+            "O saldo negativo vai de 13% no grupo mae (8 trechos) a 50% no grupo pai "
+            "(2 trechos).")}
+    assert lida.cautela is None
+
+
+def test_sentimento_diz_o_tamanho_dos_grupos_empatados(rodada: Path) -> None:
+    _gravar(rodada, "sentiment/sentiment_uce_por_papel.csv", _linhas(
+        "variavel;valor;rotulo;n;proporcao", "papel;A;positivo;1;1.0",
+        "papel;A;negativo;0;0.0", "papel;B;positivo;1;1.0", "papel;B;negativo;0;0.0",
+        "papel;C;positivo;10;0.25", "papel;C;negativo;30;0.75"))
+    _gravar(rodada, "uce_meta.csv", _linhas(
+        "uce_id;uci_id;papel", "a;d1;A", "b;d2;B", "c;d3;C", "d;d4;C"))
+    lida = interpretar(rodada, "sentiment")
+    assert lida.figuras["sentiment/sentiment_uce_por_papel.png"][0] == (
+        "O saldo positivo vai de 25% no grupo C (40 trechos) a 100% nos grupos A e B "
+        "(1 trecho cada).")
+    assert lida.cautela == ("Têm 1 documento só 2 dos 3 grupos de papel: o resultado é "
+                            "do documento, e não do grupo.")
+
+
+def test_sentimento_quase_na_metade_e_quase_igual(rodada: Path) -> None:
+    _gravar(rodada, "sentiment/sentiment_uce.csv", _linhas(
+        "doc_id;score;n_pos;n_neg;rotulo", *["a;1;1;0;positivo"] * 198,
+        *["b;-1;0;1;negativo"] * 201))
+    _gravar(rodada, "sentiment/sentiment_uce_por_papel.csv", _linhas(
+        "variavel;valor;rotulo;n;proporcao", "papel;mae;positivo;1;0.2",
+        "papel;mae;negativo;4;0.487", "papel;pai;positivo;1;0.5",
+        "papel;pai;negativo;1;0.494"))
+    figuras = interpretar(rodada, "sentiment").figuras
+    assert figuras["sentiment/sentiment_uce_geral.png"] == (
+        "O saldo negativo passa pouco da metade: 201 de 399 trechos.",)
+    assert figuras["sentiment/sentiment_uce_por_papel.png"][1] == (
+        "O saldo negativo fica em torno de 49% em todos os grupos.")
+
+
+def test_sentimento_de_um_documento_so(rodada: Path) -> None:
+    _gravar(rodada, "sentiment/sentiment_uce.csv", _linhas(
+        "doc_id;score;n_pos;n_neg;rotulo", "a;1;1;0;positivo"))
+    assert interpretar(rodada, "sentiment").frases == (
+        "No único trecho há mais palavras positivas do que negativas do léxico (saldo "
+        "positivo).",)
 
 
 def test_sentimento_na_metade_exata_nao_predomina(rodada: Path) -> None:
@@ -1233,7 +1303,8 @@ def test_sentimento_na_metade_exata_nao_predomina(rodada: Path) -> None:
         "doc_id;score;n_pos;n_neg;rotulo", "a;1;1;0;positivo", "b;-1;0;1;negativo"))
     lida = interpretar(rodada, "sentiment")
     assert lida.frases == (
-        "De 2 trechos, 1 tem saldo positivo e 1 negativo. Nenhum tem saldo neutro.",)
+        "Saldo é a conta das palavras positivas menos as negativas do léxico. De 2 "
+        "trechos, 1 tem saldo positivo e 1 negativo, e nenhum, neutro.",)
     assert lida.figuras["sentiment/sentiment_uce_geral.png"] == (
         "Nenhum saldo passa da metade: positivo 50%, neutro 0% e negativo 50%.",)
 
@@ -1246,7 +1317,9 @@ def test_sentimento_todos_com_o_mesmo_saldo(rodada: Path) -> None:
         "papel;mae;negativo;2;1.0", "papel;pai;positivo;0;0.0",
         "papel;pai;negativo;1;1.0"))
     lida = interpretar(rodada, "sentiment")
-    assert lida.frases == ("Todos os 3 trechos têm saldo negativo.",)
+    assert lida.frases == (
+        "Em todos os 3 trechos há mais palavras negativas do que positivas do léxico "
+        "(saldo negativo).",)
     assert lida.figuras["sentiment/sentiment_uce_por_papel.png"] == (
         "O saldo positivo fica em 0% em todos os grupos.",
         "O saldo negativo fica em 100% em todos os grupos.")
@@ -1257,19 +1330,23 @@ def test_saturacao_sem_palavra_nova_depois_do_primeiro_grupo(rodada: Path) -> No
         "k;new_ratio", "1;", "2;0.0", "3;0.0"))
     assert interpretar(rodada, "saturation").figuras[
         "saturation/saturation_curve.png"] == (
-        "Nenhum grupo depois do 1º trouxe palavra nova ao vocabulário.",)
+        "Entre as palavras da análise, que aparecem 3 vezes ou mais no corpus, nenhuma "
+        "nova entrou depois do 1º grupo.",)
 
 
 def test_saturacao_atingida_no_ultimo_grupo(rodada: Path) -> None:
     lida = interpretar(rodada, "saturation")
     assert lida.frases == (
-        "O vocabulário se estabilizou depois de 2 grupos, as classes depois de 4 e as "
-        "palavras típicas depois de 3.",
+        "O vocabulário da análise se estabilizou depois de 2 grupos, as classes depois "
+        "de 4 e as palavras típicas depois de 3.",
         "Os três critérios valem juntos a partir de 4 dos 4 grupos. Isso ocorreu no "
         "último grupo, sem passo seguinte que confirme.",
-        "A saturação medida aqui é a do vocabulário, e não a dos temas.")
+        "A saturação medida aqui é a do vocabulário da análise, e não a dos temas.")
+    assert lida.cautela == ("As palavras raras saíram na preparação e não entram nesta "
+                            "conta: 4 palavras.")
     assert lida.figuras["saturation/saturation_curve.png"] == (
-        "O 2º grupo trouxe 38% do vocabulário reunido até ali, e o 4º, 4%.",)
+        "O 2º grupo trouxe 38% do vocabulário da análise reunido até ali, e o 4º, "
+        "4%.",)
 
 
 def test_saturacao_nao_atingida_com_a_tematica_declarada(rodada: Path) -> None:
@@ -1281,12 +1358,12 @@ def test_saturacao_nao_atingida_com_a_tematica_declarada(rodada: Path) -> None:
     _gravar(rodada, "saturation/saturation_chronological.csv", _linhas(
         "k;new_ratio", "1;", "2;0.3", "3;0.2", "4;0.12"))
     assert interpretar(rodada, "saturation").frases == (
-        "As classes se estabilizaram depois de 3 grupos. Com 4 grupos, o vocabulário e "
-        "as palavras típicas não se estabilizaram.",
-        "O último grupo ainda trouxe 12% do vocabulário, e o critério é menos de 5%. "
-        "Isso sugere que mais grupos ainda trariam palavras novas.",
-        "A saturação medida aqui é a do vocabulário, e não a dos temas, que você "
-        "declarou em 3 grupos.")
+        "As classes se estabilizaram depois de 3 grupos. Com 4 grupos, o vocabulário "
+        "da análise e as palavras típicas não se estabilizaram.",
+        "O último grupo ainda trouxe 12% do vocabulário da análise, e o critério é "
+        "menos de 5%. Mais grupos ainda podem trazer palavras novas.",
+        "A saturação medida aqui é a do vocabulário da análise, e não a dos temas, que "
+        "você declarou em 3 grupos.")
 
 
 def test_saturacao_so_culpa_o_vocabulario_quando_e_ele_que_falha(rodada: Path) -> None:
