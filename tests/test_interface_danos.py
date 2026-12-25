@@ -69,7 +69,8 @@ def rodada(estudo: Estudo) -> Rodada:
            "classe;forma;qui2;sinal;n_classe;n_total\n"
            "1;dor;9.5;+;3;3\n2;medo;5.0;+;1;3\n")
     gravar(chd / "typical_segments.csv",
-           "classe;rank;uce_id;score;texto\n1;1;a0;9.5;dor\n1;2;a1;3;dor\n1;3;a2;3;dor\n"
+           "classe;rank;uce_id;score;texto\n"
+           "1;1;a0;9.5;dor\n1;2;a1;3;dor\n1;3;a2;3;dor\n"
            "3;1;b0;1;medo\n")
     return nova
 

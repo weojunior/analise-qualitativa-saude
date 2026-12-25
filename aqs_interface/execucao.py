@@ -639,7 +639,8 @@ def _guardar_opcoes(rodada: Rodada, plano: Plano) -> None:
 
 def _fotografar_preparo(rodada: Rodada) -> dict[str, Any]:
     """Guarda em memória o que a preparação vai substituir."""
-    return {"marca": preparo.ler_marca(rodada.saida), "resumo": preparo.resumir(rodada.saida)}
+    return {"marca": preparo.ler_marca(rodada.saida),
+            "resumo": preparo.resumir(rodada.saida)}
 
 
 def _guardar_preparo(rodada: Rodada, antes: dict[str, Any]) -> None:
