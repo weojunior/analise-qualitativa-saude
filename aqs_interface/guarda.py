@@ -21,6 +21,7 @@ from fnmatch import fnmatchcase
 from itertools import count
 from pathlib import Path
 from typing import Any
+from unicodedata import normalize
 
 from . import catalogo, registros
 from .arquivos import conferir_dentro, gravar_json, ler_json
@@ -129,13 +130,16 @@ class Guarda:
         dentro = (
             conferir_dentro(saida / lido.pasta, saida)
             and conferir_dentro(copias, self.pasta)
+            and conferir_dentro(self.parcial, self.rodada.registros)
             and all(conferir_dentro(saida / lido.pasta / n, saida)
                     and conferir_dentro(copias / n, copias) for n in nomes))
         # cópia que o inventário não cita é sinal de que ele mudou
-        if not dentro or any(p.is_file() and p.relative_to(copias).as_posix()
-                             not in lido.arquivos for p in copias.rglob("*")):
-            return None
-        return lido
+        citadas = {normalize("NFC", n) for n in lido.arquivos}
+        soltas = (p for p in copias.rglob("*")
+                  if p.is_file() and not p.name.startswith(".")
+                  and normalize("NFC", p.relative_to(copias).as_posix())
+                  not in citadas)
+        return lido if dentro and not any(soltas) else None
 
     def _afastar(self, caminho: Path, relativo: str) -> None:
         """Leva um arquivo pela metade para os registros, ou apaga o de texto."""
