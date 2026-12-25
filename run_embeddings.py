@@ -138,7 +138,10 @@ AVISO_VETORES = (
     "para não gravá-lo."
 )
 #: Aviso da comparação que fica de fora, com a frase de ``descrever``.
-AVISO_SEM_A_CHD = "os tópicos não foram comparados com a CHD: {motivo}"
+AVISO_SEM_A_CHD = (
+    "os tópicos não foram comparados com a CHD: {motivo} Depois, rode "
+    "de novo o run_embeddings.py para ter a comparação."
+)
 
 
 def main() -> int:
