@@ -131,7 +131,7 @@ PALETAS: tuple[Paleta, ...] = (
     Paleta("preto_branco_cinza", "Preto, branco e cinza",
            "Para revista que não imprime em cor. O branco sai com contorno "
            "escuro. Com mais de 4 ou 5 classes, o nome ao lado diz mais que o tom.",
-           _montar("000000 8e8e8e 404040 ffffff 747474 c6c6c6 262626 ababab "
+           _montar("000000 6e6e6e c6c6c6 ffffff 3c3c3c 8e8e8e 262626 ababab "
                    "595959 e2e2e2", "404040", "262626", "8e8e8e")),
     Paleta("viva", "Viva",
            "Cores fortes, para apresentação e pôster.",

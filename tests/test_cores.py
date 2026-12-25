@@ -232,3 +232,11 @@ def test_paletas_prontas() -> None:
     for tinta in (*cinza.escolha.classes, cinza.escolha.principal,
                   cinza.escolha.acima, cinza.escolha.abaixo):
         assert len({tinta[1:3], tinta[3:5], tinta[5:7]}) == 1
+
+
+def test_cinzas_das_cinco_primeiras_classes_se_distinguem() -> None:
+    """RF-07 Em preto, branco e cinza, nem a palavra sem classe se confunde."""
+    cinza = next(p for p in cores.PALETAS if p.id == "preto_branco_cinza")
+    tons = [*cinza.escolha.classes[:5], cores.NEUTRO]
+    assert min(cores.medir_diferenca(a, b) for i, a in enumerate(tons)
+               for b in tons[:i]) >= 10
