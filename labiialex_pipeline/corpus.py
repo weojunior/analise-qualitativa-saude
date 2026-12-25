@@ -13,9 +13,11 @@ variáveis (ex.: grupo, sexo, idade). Sem ele, cria-se a variável ``source``.
 from __future__ import annotations
 
 import csv
+import io
 import re
 import shutil
 import tempfile
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Mapping
@@ -35,20 +37,42 @@ from .readers import (
     ARCHIVE_SUFFIXES,
     SINGLE_DOC_SUFFIXES,
     SPREADSHEET_SUFFIXES,
-    clean_transcription_artifacts,
+    Planilha,
     decode_text,
     expand_archive,
-    filter_speaker_turns,
+    contar_membros_nao_lidos,
+    contar_rotulos_parecidos,
+    filtrar_turnos,
     is_metadata_file,
     is_system_file,
+    ler_planilha,
+    limpar_anotacoes,
     read_single_document,
-    read_spreadsheet_with_ids,
+    recusar_excel_antigo,
+)
+from .relato_importacao import (
+    LIMITE_DA_PERDA,
+    MSG_VARIAVEIS_IGUAIS,
+    RelatoDaImportacao,
 )
 from .tokenize import normalize_text, tokenize
 
 #: Chave do ``prepared.json`` com a coluna de texto das planilhas escolhida na
 #: preparação (None quando a escolha foi automática).
 PREPARED_TEXT_COLUMN: str = "text_column"
+
+#: Chave do ``prepared.json`` com o nome das colunas de texto escolhidas sem
+#: ``--text-column``, uma por nome distinto. Só existe com planilha no corpus.
+PREPARED_DETECTED_COLUMNS: str = "text_columns_detected"
+
+#: Arquivo de variáveis lido no topo da pasta, sem diferenciar caixa.
+METADATA_FILE: str = "metadata.csv"
+
+#: Colunas que o pipeline grava nas tabelas por UCE e que uma variável do estudo
+#: não pode ter como nome.
+RESERVED_VARIABLES: tuple[str, ...] = (
+    "n_tokens", "n_active", "uce_id", "uci_id", "classe_py", "classe_r",
+)
 
 #: Tamanho-alvo de uma UCE em número de unidades (padrão do IRaMuTeQ/config).
 DEFAULT_UCE_SIZE: int = 40
@@ -87,6 +111,9 @@ _UNIT_RE = re.compile(
 #: Extensões de arquivo aceitas como documentos do corpus.
 TEXT_SUFFIXES: tuple[str, ...] = (".txt", ".text")
 DOCX_SUFFIXES: tuple[str, ...] = (".docx",)
+
+#: Extensões que viram documento, no topo da pasta e dentro do .zip.
+_SUFIXOS_LIDOS: tuple[str, ...] = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES
 
 #: Codificações tentadas ao ler .txt, em ordem.
 _ENCODINGS: tuple[str, ...] = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
@@ -130,37 +157,117 @@ class Uci:
     uces: list[Uce] = field(default_factory=list)
 
 
-def _load_metadata(corpus_dir: Path) -> dict[str, dict[str, str]]:
-    """Lê metadata.csv tolerando o que apps de planilha costumam fazer:
-    separador vírgula ou ponto e vírgula, linhas-lixo antes do cabeçalho e as
-    codificações dos .txt (cp1252 do Excel no Windows, UTF-16 com BOM)."""
-    meta_path = corpus_dir / "metadata.csv"
-    if not meta_path.exists():
-        return {}
+class LinhaDoMetadata(NamedTuple):
+    """Linha do metadata.csv: posição no arquivo, nome e variáveis."""
+
+    numero: int
+    arquivo: str
+    variaveis: dict[str, str]
+
+
+def _load_metadata(meta_path: Path) -> list[LinhaDoMetadata]:
+    """Lê o metadata.csv tolerando o que apps de planilha costumam fazer:
+    separador vírgula ou ponto e vírgula, linhas-lixo antes do cabeçalho, quebra
+    de linha dentro da célula, que vira espaço, e as codificações dos .txt
+    (cp1252 do Excel no Windows, UTF-16 com BOM)."""
     text = decode_text(meta_path.read_bytes(), meta_path.name)
     delimiter = ";" if text.count(";") >= text.count(",") else ","
-    rows = [r for r in csv.reader(text.splitlines(), delimiter=delimiter)]
+    # newline="" entrega ao csv a quebra de linha que está entre aspas
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+    rows = [(reader.line_num, [_em_uma_linha(c) for c in r]) for r in reader]
     header_idx = next(
-        (i for i, r in enumerate(rows) if any(c.strip().lower() == "file" for c in r)),
+        (i for i, (_, r) in enumerate(rows)
+         if any(c.lower() == "file" for c in r)),
         None,
     )
     if header_idx is None:
         raise CorpusImportError("metadata.csv precisa de uma coluna 'file'")
-    header = [c.strip() for c in rows[header_idx]]
+    header = rows[header_idx][1]
     file_col = next(j for j, c in enumerate(header) if c.lower() == "file")
-    out: dict[str, dict[str, str]] = {}
-    for r in rows[header_idx + 1:]:
-        if len(r) <= file_col:
+    out: list[LinhaDoMetadata] = []
+    for number, r in rows[header_idx + 1:]:
+        if len(r) <= file_col or not r[file_col]:
             continue
-        key = r[file_col].strip()
-        if not key:
-            continue
-        out[key] = {
-            header[j]: r[j].strip()
+        out.append(LinhaDoMetadata(number, r[file_col], {
+            header[j]: r[j]
             for j in range(len(header))
             if j != file_col and j < len(r) and header[j]
-        }
+        }))
     return out
+
+
+def _em_uma_linha(celula: str) -> str:
+    """Célula sem espaço nas pontas e com a quebra de linha trocada por espaço."""
+    return " ".join(p for linha in celula.splitlines() if (p := linha.strip()))
+
+
+def _normalizar_nome(nome: str) -> str:
+    """Nome de arquivo em NFC e sem diferença de caixa, para comparar."""
+    return unicodedata.normalize("NFC", nome).casefold()
+
+
+def _achar_documento(arquivo: str, nomes: list[str]) -> str | None:
+    """Acha o documento que uma linha do metadata.csv cita.
+
+    Vale o nome exato, depois o nome em NFC sem diferenciar caixa e, por fim, o
+    nome sem extensão. Nos dois últimos, só quando um documento serve.
+
+    Args:
+        arquivo: valor da coluna ``file``.
+        nomes: nome de cada documento do corpus.
+
+    Returns:
+        O nome do documento, ou None.
+    """
+    if arquivo in nomes:
+        return arquivo
+    procurado = _normalizar_nome(arquivo)
+    for candidatos in (
+        [n for n in nomes if _normalizar_nome(n) == procurado],
+        [n for n in nomes if _normalizar_nome(Path(n).stem) == procurado],
+    ):
+        if candidatos:
+            return candidatos[0] if len(candidatos) == 1 else None
+    return None
+
+
+def _casar_metadata(
+    linhas: list[LinhaDoMetadata], nomes: list[str], relato: RelatoDaImportacao,
+) -> dict[str, dict[str, str]]:
+    """Liga cada documento às variáveis da linha dele no metadata.csv.
+
+    Args:
+        linhas: linhas do metadata.csv.
+        nomes: nome de cada documento de arquivo do corpus.
+        relato: recebe as contagens do que ficou sem par.
+
+    Returns:
+        As variáveis de cada documento que tem linha, pelo nome do arquivo.
+
+    Raises:
+        CorpusImportError: se duas linhas do mesmo arquivo têm valores
+            diferentes. A mensagem dá o número das linhas.
+    """
+    vistas: dict[str, LinhaDoMetadata] = {}
+    casadas: dict[str, dict[str, str]] = {}
+    for linha in linhas:
+        nome = _achar_documento(linha.arquivo, nomes)
+        chave = nome if nome is not None else _normalizar_nome(linha.arquivo)
+        anterior = vistas.setdefault(chave, linha)
+        if anterior is not linha:
+            if anterior.variaveis != linha.variaveis:
+                raise CorpusImportError(
+                    f"metadata.csv: as linhas {anterior.numero} e {linha.numero} "
+                    "são do mesmo arquivo e têm valores diferentes. Deixe uma "
+                    "linha por arquivo."
+                )
+            relato.metadata_repetidas += 1
+        elif nome is None:
+            relato.metadata_sem_arquivo += 1
+        else:
+            casadas[nome] = linha.variaveis
+    relato.docs_sem_metadata = sum(nome not in casadas for nome in nomes)
+    return casadas
 
 
 def _check_document_ids(ids_and_sources: list[tuple[str, str]]) -> None:
@@ -194,6 +301,41 @@ def _check_document_ids(ids_and_sources: list[tuple[str, str]]) -> None:
         )
 
 
+def conferir_variaveis(
+    ucis: list[Uci], colunas_de_planilha: Mapping[str, int] | None = None,
+) -> list[str]:
+    """Confere o nome das variáveis do estudo antes de gravar o uce_meta.csv.
+
+    Args:
+        ucis: Documentos importados, com as variáveis.
+        colunas_de_planilha: Posição das variáveis que vêm de planilha. O aviso
+            dá a posição no lugar do nome, porque sem cabeçalho a primeira linha
+            de dados vira nome de coluna.
+
+    Returns:
+        Um aviso com as variáveis que só diferem na caixa ou na forma Unicode,
+        ou a lista vazia.
+
+    Raises:
+        CorpusImportError: se uma variável tem nome de coluna do pipeline (ver
+            ``RESERVED_VARIABLES``).
+    """
+    names = list(dict.fromkeys(name for uci in ucis for name in uci.variables))
+    reserved = [name for name in names if name in RESERVED_VARIABLES]
+    if reserved:
+        raise CorpusImportError(
+            f"Variável com nome reservado do pipeline: {', '.join(reserved)}. "
+            "Renomeie a coluna no metadata.csv ou na planilha."
+        )
+    positions = colunas_de_planilha or {}
+    groups: dict[str, list[str]] = {}
+    for name in names:
+        shown = f"coluna {positions[name]} da planilha" if name in positions else name
+        groups.setdefault(_normalizar_nome(name), []).append(shown)
+    repeated = [", ".join(group) for group in groups.values() if len(group) > 1]
+    return [MSG_VARIAVEIS_IGUAIS.format(nomes="; ".join(repeated))] if repeated else []
+
+
 #: Linha da chave de pseudônimos: código, arquivo (rótulo) e id original.
 LinhaDaChave = tuple[str, str, str]
 
@@ -203,13 +345,15 @@ def import_directory(
     text_column: str | None = None,
     drop_speakers: list[str] | tuple[str, ...] | None = None,
     pseudonimizar: bool = False,
+    relato: RelatoDaImportacao | None = None,
 ) -> list[Uci]:
     """Importa um diretório de corpus em múltiplos formatos e retorna as UCIs.
 
     Cada .txt/.md/.pdf/.docx/.odt vira uma UCI; cada linha de planilha
     (.csv/.xlsx/.tsv) vira uma UCI; arquivos .zip são extraídos e seu conteúdo
     incorporado. O ``metadata.csv`` (se houver) atribui variáveis aos arquivos
-    de documento único pelo nome de arquivo. Arquivos ``metadata*`` e os do
+    de documento único pelo nome de arquivo, em NFC, sem diferenciar caixa, com
+    ou sem a extensão. Arquivos ``metadata*`` e os do
     sistema (ocultos, ``._nome`` do macOS, trava ``~$`` do Word) ficam fora, no
     topo e dentro do .zip.
 
@@ -220,12 +364,15 @@ def import_directory(
     arquivo (RN-45, ver ``pseudonimos.py``), depois de casar o ``metadata.csv``
     pelo nome real. O texto não muda.
 
+    ``relato``: se informado, recebe as contagens do que entrou e do que ficou
+    de fora (ver ``relato_importacao.py``).
+
     Levanta ``CorpusImportError`` quando dois documentos têm o mesmo id (nome
     base do arquivo ou id da linha da planilha) ou quando o id tem ``;`` ou
     quebra de linha. Com ``pseudonimizar``, a conferência vale para os ids
     originais, para a opção não mudar o corpus aceito.
     """
-    ucis, _ = _importar(corpus_dir, text_column, drop_speakers, pseudonimizar)
+    ucis, _ = _importar(corpus_dir, text_column, drop_speakers, pseudonimizar, relato)
     return ucis
 
 
@@ -233,6 +380,7 @@ def import_directory_pseudonimizado(
     corpus_dir: str | Path,
     text_column: str | None = None,
     drop_speakers: list[str] | tuple[str, ...] | None = None,
+    relato: RelatoDaImportacao | None = None,
 ) -> tuple[list[Uci], list[LinhaDaChave]]:
     """Importa o corpus com os códigos e devolve também as linhas da chave.
 
@@ -240,6 +388,7 @@ def import_directory_pseudonimizado(
         corpus_dir: pasta do corpus.
         text_column: coluna de texto das planilhas, ou None.
         drop_speakers: falantes a remover dos documentos de texto, ou None.
+        relato: recebe as contagens da importação, se informado.
 
     Returns:
         As UCIs, como ``import_directory(..., pseudonimizar=True)``, e uma
@@ -251,7 +400,7 @@ def import_directory_pseudonimizado(
     Raises:
         CorpusImportError: como em ``import_directory``.
     """
-    return _importar(corpus_dir, text_column, drop_speakers, True)
+    return _importar(corpus_dir, text_column, drop_speakers, True, relato)
 
 
 def _listar_o_topo(corpus_dir: Path) -> list[Path]:
@@ -266,15 +415,34 @@ def _importar(
     text_column: str | None,
     drop_speakers: list[str] | tuple[str, ...] | None,
     pseudonimizar: bool,
+    relato: RelatoDaImportacao | None,
 ) -> tuple[list[Uci], list[LinhaDaChave]]:
     """Lê o corpus (ver ``import_directory``) e monta as linhas da chave."""
     corpus_dir = Path(corpus_dir)
     if not corpus_dir.is_dir():
         raise CorpusImportError(f"Diretório de corpus inexistente: {corpus_dir}")
+    relato = relato if relato is not None else RelatoDaImportacao()
+    relato.filtro_ativo = bool(drop_speakers)
 
-    metadata = _load_metadata(corpus_dir)
     visible = _listar_o_topo(corpus_dir)
+    meta_path = next(
+        (p for p in visible if p.name.lower() == METADATA_FILE), None,
+    )
+    relato.metadata_nao_lidos = sum(
+        is_metadata_file(p.name) and p != meta_path for p in visible
+    )
+    # lido antes dos documentos, para o erro dele sair primeiro
+    metadata_rows = _load_metadata(meta_path) if meta_path is not None else None
+    metadata: dict[str, dict[str, str]] = {}
     top_files = [p for p in visible if not is_metadata_file(p.name)]
+    for path in top_files:
+        recusar_excel_antigo(path.name)
+    relato.arquivos_nao_lidos = sum(
+        p.suffix.lower() not in _SUFIXOS_LIDOS + ARCHIVE_SUFFIXES for p in top_files
+    )
+    relato.subpastas = sum(
+        p.is_dir() and not is_system_file(p.name) for p in corpus_dir.iterdir()
+    )
     # o código é função pura dos nomes, igual na preparação e nas etapas
     codes = mapear_arquivos(p.name for p in visible) if pseudonimizar else {}
     key_rows: list[LinhaDaChave] = [
@@ -284,40 +452,52 @@ def _importar(
     # cada arquivo com o rótulo que aparece nas mensagens de erro e o código
     worklist: list[tuple[Path, str, str | None]] = []
     tmp_dirs: list[Path] = []
-    for path in top_files:
-        if path.suffix.lower() in ARCHIVE_SUFFIXES:
-            tmp = Path(tempfile.mkdtemp(prefix="labiialex_zip_"))
-            tmp_dirs.append(tmp)
-            members = [
-                (member, member.relative_to(tmp).as_posix())
-                for member in expand_archive(path, tmp)
-            ]
-            member_codes = (
-                mapear_membros(codes[path.name], [rel for _, rel in members])
-                if pseudonimizar else {}
-            )
-            for member, rel in members:
-                label = f"{path.name}/{rel}"
-                worklist.append((member, label, member_codes.get(rel)))
-                if pseudonimizar:
-                    key_rows.append((member_codes[rel], label, ""))
-        else:
-            worklist.append((path, path.name, codes.get(path.name)))
 
     ucis: list[Uci] = []
     original_ids: list[str] = []
     sources: list[str] = []
     try:
+        for path in top_files:
+            if path.suffix.lower() in ARCHIVE_SUFFIXES:
+                tmp = Path(tempfile.mkdtemp(prefix="labiialex_zip_"))
+                tmp_dirs.append(tmp)
+                members = [
+                    (member, member.relative_to(tmp).as_posix())
+                    for member in expand_archive(path, tmp)
+                ]
+                relato.arquivos_nao_lidos += contar_membros_nao_lidos(tmp)
+                member_codes = (
+                    mapear_membros(codes[path.name], [rel for _, rel in members])
+                    if pseudonimizar else {}
+                )
+                for member, rel in members:
+                    label = f"{path.name}/{rel}"
+                    worklist.append((member, label, member_codes.get(rel)))
+                    if pseudonimizar:
+                        key_rows.append((member_codes[rel], label, ""))
+            else:
+                worklist.append((path, path.name, codes.get(path.name)))
+
+        if metadata_rows is not None:
+            metadata = _casar_metadata(
+                metadata_rows,
+                [path.name for path, _, _ in worklist
+                 if path.suffix.lower() in SINGLE_DOC_SUFFIXES],
+                relato,
+            )
         for path, source, code in worklist:
             suffix = path.suffix.lower()
             if suffix in SPREADSHEET_SUFFIXES:
-                rows, from_column = read_spreadsheet_with_ids(path, text_column)
-                for line, (doc_id, variables, text) in enumerate(rows, start=1):
+                sheet = ler_planilha(path, text_column)
+                _relatar_planilha(relato, sheet, text_column, drop_speakers)
+                for line, (doc_id, variables, text) in enumerate(
+                    sheet.linhas, start=1,
+                ):
                     uci_id = doc_id
                     if code is not None:
                         uci_id = codigo_da_linha(code, line)
                         key_rows.append(
-                            (uci_id, source, doc_id if from_column else "")
+                            (uci_id, source, doc_id if sheet.id_da_planilha else "")
                         )
                     ucis.append(Uci(uci_id=uci_id,
                                     variables=variables or {"source": uci_id},
@@ -325,11 +505,12 @@ def _importar(
                     original_ids.append(doc_id)
                     sources.append(source)
             elif suffix in SINGLE_DOC_SUFFIXES:
-                text = read_single_document(path)
-                if drop_speakers:
-                    text, _ = filter_speaker_turns(text, drop_speakers)
-                text = clean_transcription_artifacts(text)
                 uci_id = code if code is not None else path.stem
+                text = _tirar_turnos(
+                    read_single_document(path), drop_speakers, relato, uci_id,
+                )
+                text, removed = limpar_anotacoes(text)
+                relato.limpeza.update(removed)
                 variables = dict(metadata.get(path.name, {})) or {"source": uci_id}
                 ucis.append(Uci(uci_id=uci_id, variables=variables, text=text))
                 original_ids.append(path.stem)
@@ -345,6 +526,57 @@ def _importar(
         )
     _check_document_ids(list(zip(original_ids, sources)))
     return ucis, sorted(key_rows)
+
+
+def _tirar_turnos(
+    text: str, drop_speakers: list[str] | tuple[str, ...] | None,
+    relato: RelatoDaImportacao, uci_id: str,
+) -> str:
+    """Filtra os turnos de um documento e soma as contagens ao relato."""
+    filtro = filtrar_turnos(text, drop_speakers)
+    relato.textos_retirados.extend(
+        (uci_id, turno.rotulo, turno.texto) for turno in filtro.turnos
+    )
+    relato.turnos_em_paragrafos += sum(
+        turno.em_paragrafos for turno in filtro.turnos
+    )
+    relato.docs_de_texto += 1
+    relato.turnos_retirados += filtro.retirados
+    relato.docs_com_turno_retirado += filtro.retirados > 0
+    relato.rotulos_que_ficaram += filtro.rotulos_que_ficaram
+    relato.docs_com_rotulo_que_ficou += filtro.rotulos_que_ficaram > 0
+    relato.rotulos_que_sairam += filtro.rotulos_que_sairam
+    relato.docs_com_rotulo_que_saiu += filtro.rotulos_que_sairam > 0
+    relato.palavras_do_texto += filtro.palavras
+    relato.palavras_retiradas += filtro.palavras_retiradas
+    relato.docs_com_perda_grande += (
+        filtro.palavras_retiradas > LIMITE_DA_PERDA * filtro.palavras
+    )
+    relato.rotulos_em_duvida += filtro.rotulos_em_duvida
+    relato.docs_com_rotulo_em_duvida += filtro.rotulos_em_duvida > 0
+    relato.linhas_curtas_que_ficaram += filtro.linhas_curtas_que_ficaram
+    relato.docs_com_linha_curta += filtro.linhas_curtas_que_ficaram > 0
+    return filtro.texto
+
+
+def _relatar_planilha(
+    relato: RelatoDaImportacao, sheet: Planilha, text_column: str | None,
+    drop_speakers: list[str] | tuple[str, ...] | None,
+) -> None:
+    """Soma ao relato as linhas, a coluna escolhida e o que ficou de fora."""
+    relato.docs_de_planilha += len(sheet.linhas)
+    relato.abas_nao_lidas += sheet.abas_nao_lidas
+    relato.linhas_curtas += sheet.linhas_curtas
+    if not text_column and sheet.coluna_de_texto not in relato.colunas_detectadas:
+        relato.colunas_detectadas.append(sheet.coluna_de_texto)
+    if sheet.escolha_ambigua:
+        relato.colunas_ambiguas.append((sheet.posicao_do_texto, len(sheet.colunas)))
+    for position, name in enumerate(sheet.colunas, start=1):
+        relato.colunas_de_variavel.setdefault(name, position)
+    for _, _, text in sheet.linhas:
+        rotulos = contar_rotulos_parecidos(text, drop_speakers)
+        relato.rotulos_na_planilha += rotulos
+        relato.docs_com_rotulo_na_planilha += rotulos > 0
 
 
 def import_prepared(info: Mapping[str, Any]) -> list[Uci]:

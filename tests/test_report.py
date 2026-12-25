@@ -17,6 +17,16 @@ from labiialex_pipeline import manifesto, preflight
 from labiialex_pipeline.kwic import kwic_variant
 from labiialex_pipeline.preflight import ParityResult, ParityStatus
 
+
+@pytest.fixture(autouse=True)
+def _pasta_de_versao_sem_manifesto(tmp_path: Path) -> None:
+    """Dá à pasta um ``prepared.json`` de antes do manifesto.
+
+    Sem ele nem o manifesto, a preparação conta como interrompida, e o relatório
+    deixa as etapas de fora.
+    """
+    (tmp_path / "prepared.json").write_text("{}", encoding="utf-8")
+
 HEADER = "uci_id;tema;esquerda;palavra;direita\n"
 NO_OCCURRENCE = "Nenhuma ocorrência"
 
@@ -45,7 +55,48 @@ def test_build_report_diagnostics_shows_median_forms_per_uce(tmp_path: Path) -> 
     html = report.build_report(tmp_path).read_text(encoding="utf-8")
 
     # Assert
-    assert "<tr><th>mediana_formas_retidas_por_uce</th><td>7.0</td></tr>" in html
+    assert ("<span class='muted'>(mediana_formas_retidas_por_uce)</span></th>"
+            "<td>7.0</td></tr>") in html
+
+
+def test_diagnostics_table_speaks_plain_portuguese(tmp_path: Path) -> None:
+    """Toda linha tem nome claro, com o técnico entre parênteses e o mesmo número."""
+    # Arrange
+    diag = {chave: 10 + n for n, chave in enumerate(report.ROTULO_DO_DIAGNOSTICO)}
+    (tmp_path / "prepared_diagnostics.json").write_text(
+        json.dumps({**diag, "hapax": 99}), encoding="utf-8")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    for chave, rotulo in report.ROTULO_DO_DIAGNOSTICO.items():
+        assert (f"<tr><th>{rotulo} <span class='muted'>({chave})</span></th>"
+                f"<td>{diag[chave]}</td></tr>") in html
+    assert "<td>99</td>" not in html
+
+
+@pytest.mark.parametrize(("ok", "recolhido"), [(True, True), (False, False)])
+def test_environment_goes_to_technical_details_unless_it_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ok: bool, recolhido: bool,
+) -> None:
+    """O ambiente certo fica recolhido, e o que tem problema fica à vista."""
+    # Arrange
+    monkeypatch.setattr(report, "record_is_clean", lambda _: ok)
+    monkeypatch.setattr(report, "describe_record", lambda _: "Frase do ambiente.")
+    (tmp_path / report.RECORD_NAME).write_text('{"x": 1}', encoding="utf-8")
+    (tmp_path / manifesto.NOME_MANIFESTO_PREPARACAO).write_text(
+        json.dumps(_manifesto_da_preparacao(None)), encoding="utf-8")
+
+    # Act
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    # Assert
+    dentro = html.split("<details class='tecnicos'>", 1)[1].split("</details>", 1)[0]
+    assert "Detalhes técnicos" in dentro and HASH_LEXIQUE in dentro
+    assert ("Frase do ambiente." in dentro) is recolhido
+    assert "Frase do ambiente." in html
+    assert "beforeprint" in html and "@media print" in html
 
 
 @pytest.mark.parametrize(
@@ -1247,7 +1298,7 @@ def test_build_report_lists_positive_terms_before_negative_in_csv_order(
     ]
 
 
-def test_build_report_caps_characteristic_terms_after_positive_first(
+def test_build_report_caps_the_terms_of_each_class_after_positive_first(
     tmp_path: Path,
 ) -> None:
     # Arrange: uma linha - no topo do CSV e 60 linhas + depois dela
@@ -1257,9 +1308,9 @@ def test_build_report_caps_characteristic_terms_after_positive_first(
     # Act
     section = _chd_section_with_files(tmp_path, {"characteristic_terms.csv": terms})
 
-    # Assert: o teto de 60 linhas corta a linha -
+    # Assert: o teto da classe corta a linha -
     rows = _terms_table_rows(section)
-    assert len(rows) == report.CHARACTERISTIC_TERMS_MAXROWS
+    assert len(rows) == report.TERMOS_POR_CLASSE
     assert {sign for _, _, sign in rows} == {"+"}
 
 
@@ -1357,6 +1408,7 @@ def test_build_report_emotions_without_json_shows_only_the_figures(
 ) -> None:
     # Arrange
     (tmp_path / "emotions").mkdir()
+    (tmp_path / "emotions" / "emotions_overall.png").write_bytes(b"x")
 
     # Act
     html = report.build_report(tmp_path).read_text(encoding="utf-8")

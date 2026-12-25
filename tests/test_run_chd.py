@@ -72,7 +72,10 @@ def test_run_r_reference_without_rscript_returns_none(
 
     # Assert
     assert r_map is None
-    assert "seguindo só com Python" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "seguindo só com Python" in out
+    assert ("O R não foi encontrado neste computador. Instale o R ou siga sem a "
+            "conferência.") in out
 
 
 def test_main_with_single_class_writes_characteristic_terms_header(
@@ -80,6 +83,7 @@ def test_main_with_single_class_writes_characteristic_terms_header(
 ) -> None:
     # Arrange: 6 UCEs iguais, que nenhum corte separa
     uce_ids = [f"ALI01__uce{i:04d}" for i in range(6)]
+    (tmp_path / "prepared.json").write_text("{}", encoding="utf-8")
     (tmp_path / "dtm.csv").write_text(
         "uce_id;comida;enjoo\n" + "".join(f"{u};1;1\n" for u in uce_ids),
         encoding="utf-8")
@@ -106,6 +110,7 @@ def test_main_copies_undivided_class_warning_to_comparison(
 ) -> None:
     # Arrange: 6 UCEs iguais, que a CHD não consegue dividir
     uce_ids = [f"ALI01__uce{i:04d}" for i in range(6)]
+    (tmp_path / "prepared.json").write_text("{}", encoding="utf-8")
     (tmp_path / "dtm.csv").write_text(
         "uce_id;comida;enjoo\n" + "".join(f"{u};1;1\n" for u in uce_ids),
         encoding="utf-8")
@@ -130,6 +135,7 @@ UCE_IDS = [f"ALI01__uce{i:04d}" for i in range(6)]
 
 def _write_prepared(prepared: Path) -> None:
     """Grava o dtm.csv e o uce_meta.csv de 6 UCEs da mesma UCI."""
+    (prepared / "prepared.json").write_text("{}", encoding="utf-8")
     (prepared / "dtm.csv").write_text(
         "uce_id;comida;enjoo\n"
         + "".join(f"{u};1;{i % 2}\n" for i, u in enumerate(UCE_IDS)),
@@ -263,7 +269,7 @@ def test_main_with_one_class_and_stability_writes_strict_json(
 
 def test_stability_skip_reason_with_one_class_returns_reason() -> None:
     # Act
-    reason = run_chd.stability_skip_reason(1)
+    reason = run_chd.stability_skip_reason(1, 71)
 
     # Assert
     assert reason is not None
@@ -272,7 +278,7 @@ def test_stability_skip_reason_with_one_class_returns_reason() -> None:
 
 def test_stability_skip_reason_with_two_classes_returns_none() -> None:
     # Act
-    reason = run_chd.stability_skip_reason(2)
+    reason = run_chd.stability_skip_reason(2, 71)
 
     # Assert
     assert reason is None
@@ -288,6 +294,7 @@ UCES_WITHOUT_FORM = ["SEM01__uce0000", "SEM01__uce0001"]
 
 def _write_synth_prepared(prepared: Path) -> None:
     """Grava a matriz sintética e um uce_meta.csv com 2 UCEs sem forma a mais."""
+    (prepared / "prepared.json").write_text("{}", encoding="utf-8")
     (prepared / "dtm.csv").write_text(
         SYNTH_DTM.read_text(encoding="utf-8"), encoding="utf-8")
     extra = "".join(f"{u};SEM01;alimentacao;3;0\n" for u in UCES_WITHOUT_FORM)
@@ -613,6 +620,7 @@ DOIS_BLOCOS = [f"ALI01__uce{i:04d}" for i in range(12)]
 
 def _write_dois_blocos(prepared: Path) -> None:
     """Grava 12 UCEs: 6 só com ``_ctx`` e ``2024``, 6 com ``enjoo`` e ``dose``."""
+    (prepared / "prepared.json").write_text("{}", encoding="utf-8")
     linhas = [
         f"{u};1;1;0;0\n" if i < 6 else f"{u};0;0;1;1\n"
         for i, u in enumerate(DOIS_BLOCOS)
@@ -695,6 +703,7 @@ def test_main_fragile_warning_leaves_out_forms_absent_from_class(
     # segundo. Em cada classe, a forma presente (+) e a ausente (-) têm
     # qui-quadrado 12 e célula esperada 3, as duas frágeis.
     uce_ids = [f"ALI01__uce{i:04d}" for i in range(12)]
+    (tmp_path / "prepared.json").write_text("{}", encoding="utf-8")
     (tmp_path / "dtm.csv").write_text(
         "uce_id;comida;enjoo\n"
         + "".join(f"{u};{int(i < 6)};{int(i >= 6)}\n" for i, u in enumerate(uce_ids)),
@@ -858,3 +867,227 @@ def test_main_with_malformed_forms_csv_stops_with_error_message(
     assert code == run_chd.EXIT_PIPELINE_ERROR
     assert err.startswith("ERRO:") and "forms.csv" in err
     assert not (tmp_path / "chd" / "perfil_oficial.csv").exists()
+
+
+@pytest.mark.parametrize("ausente", ["prepared.json", "dtm.csv", "uce_meta.csv"])
+def test_main_without_a_prepared_file_stops_before_writing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], ausente: str,
+) -> None:
+    """RNF-08 pasta incompleta para com ERRO: e código 2, sem criar o chd/."""
+    # Arrange
+    _write_prepared(tmp_path)
+    (tmp_path / ausente).unlink()
+    monkeypatch.setattr(sys, "argv", ["run_chd.py", "--prepared", str(tmp_path)])
+
+    # Act
+    code = run_chd.main()
+
+    # Assert
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("ERRO: ")
+    assert ausente in err
+    assert not (tmp_path / "chd").exists()
+
+
+# ------------------------------------------------ saída do R de rodada anterior
+
+
+@pytest.mark.parametrize(("conteudo", "codigo"), [
+    (None, 1), ("uce_id;classe\nA__uce0000;1\n", 1), ("", 0),
+    ("uce_id;grupo\nA__uce0000;1\n", 0),
+], ids=["nao_grava", "grava_e_falha", "vazia_com_codigo_0", "sem_a_coluna"])
+def test_run_r_reference_that_fails_leaves_no_r_classes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], conteudo: str | None, codigo: int,
+) -> None:
+    """RN-03 O chd_classes_r.csv de outra rodada sai quando o R falha."""
+    # Arrange
+    antigo = tmp_path / "chd_classes_r.csv"
+    antigo.write_text("uce_id;classe\nA__uce0000;1\n", encoding="utf-8")
+
+    def falha(*args: object) -> subprocess.CompletedProcess:
+        assert not antigo.exists()
+        if conteudo is not None:
+            antigo.write_text(conteudo, encoding="utf-8")
+        return subprocess.CompletedProcess(args, codigo, "", "Error")
+
+    monkeypatch.setattr(run_chd, "run_rscript", falha)
+
+    # Act
+    r_map = run_chd.run_r_reference(tmp_path, tmp_path / "dtm.csv", 3, tmp_path)
+
+    # Assert
+    assert r_map is None
+    assert not antigo.exists()
+    assert ">>> AVISO: a conferência com o CHD.R ficou de fora" in (
+        capsys.readouterr().out)
+
+
+def test_main_without_the_r_records_that_the_agreement_was_not_measured(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-03 Sem o R, o comparison.json diz que a concordância não foi medida."""
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    # Assert
+    cmp = _comparison(tmp_path)
+    assert cmp["r_reference"] is None
+    assert run_chd.R_FAILED_WARNING in cmp["warnings"]
+
+
+# ------------------------------------------------ a pasta só tem a rodada atual
+
+
+def test_main_that_stops_leaves_no_output_of_the_previous_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-01 A CHD que para no meio não deixa as classes da rodada anterior."""
+    # Arrange
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+    chd = tmp_path / "chd"
+    assert {p.name for p in chd.iterdir()} <= set(run_chd.SAIDAS)
+    nota = chd / "minha_nota.csv"
+    nota.write_text("x", encoding="utf-8")
+    capsys.readouterr()
+
+    def falhar(*args: object, **kwargs: object) -> None:
+        raise run_chd.ChdError("falha simulada")
+
+    monkeypatch.setattr(run_chd, "run_chd", falhar)
+
+    # Act
+    code = run_chd.main()
+
+    # Assert
+    assert code == 2
+    assert [p.name for p in chd.iterdir()] == ["minha_nota.csv"]
+    assert "de uma rodada anterior foram apagados de chd/" in (
+        capsys.readouterr().out)
+
+
+def test_main_without_texts_leaves_no_previous_typical_segments(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-01 O typical_segments.csv antigo sai quando a rodada não o grava."""
+    # Arrange
+    antigo = tmp_path / "chd" / "typical_segments.csv"
+    antigo.parent.mkdir()
+    antigo.write_text("classe;rank\n", encoding="utf-8")
+
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    # Assert
+    assert not (tmp_path / "uce_texts.csv").exists()
+    assert not antigo.exists()
+
+
+# ------------------------------------------------ estabilidade em corpus pequeno
+
+
+@pytest.mark.parametrize(("n_uces", "pulada"), [(8, True), (12, True), (13, False)])
+def test_stability_skip_reason_with_few_uces(n_uces: int, pulada: bool) -> None:
+    """RN-03 Até 12 UCEs a subamostra não chega a 85% e a medida é pulada."""
+    # Act
+    reason = run_chd.stability_skip_reason(3, n_uces)
+
+    # Assert
+    assert (reason is not None) == pulada
+    if reason:
+        assert f"{n_uces} UCEs" in reason
+
+
+@pytest.mark.parametrize(("extra", "relocate"), [([], True),
+                                                  (["--no-relocate"], False)])
+def test_main_measures_the_stability_of_the_requested_method(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, extra: list[str],
+    relocate: bool,
+) -> None:
+    """RN-03 Com --no-relocate, as subamostras também rodam sem realocação."""
+    # Arrange
+    seen: list[bool] = []
+
+    def espiar(*args: object, **kwargs: object) -> reinert.Stability:
+        seen.append(bool(kwargs["relocate"]))
+        return reinert.Stability({"within_class_coassoc": 1.0,
+                                  "between_class_coassoc": 0.0, "stability": 1.0}, {})
+
+    monkeypatch.setattr(run_chd, "measure_stability", espiar)
+
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3", "--stability", *extra)
+
+    # Assert
+    assert seen == [relocate]
+
+
+def test_main_with_undefined_stability_writes_null_in_the_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-03 NaN não é JSON: o valor que falta sai como null."""
+    # Arrange
+    nan = float("nan")
+    monkeypatch.setattr(run_chd, "measure_stability", lambda *a, **k: (
+        {"within_class_coassoc": nan, "between_class_coassoc": 0.1, "stability": nan},
+        {(1, 1): None, (1, 2): 0.1}))
+
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3", "--stability")
+
+    # Assert
+    text = (tmp_path / "chd" / "comparison.json").read_text(encoding="utf-8")
+    assert "NaN" not in text
+    assert json.loads(text)["stability"]["stability"] is None
+    assert (tmp_path / "chd" / "estabilidade_pares.csv").read_text(
+        encoding="utf-8") == "classe_a;classe_b;proporcao\n1;1;\n1;2;0.1\n"
+
+
+# ------------------------------------------------ tabelas das divisões e dos pares
+
+
+def _ler(caminho: Path) -> list[list[str]]:
+    linhas = caminho.read_text(encoding="utf-8").splitlines()
+    return [linha.split(";") for linha in linhas]
+
+
+def test_main_writes_the_divisions_of_the_dendrogram(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    # Assert
+    cabecalho, *linhas = _ler(tmp_path / "chd" / "divisoes.csv")
+    tamanhos = {int(c): n for c, n in
+                _comparison(tmp_path)["python"]["class_sizes"].items()}
+    assert cabecalho == ["ordem", "qui2", "lado_a", "lado_b", "n_a", "n_b"]
+    assert [linha[0] for linha in linhas] == ["1", "2"]
+    lados = [[list(map(int, lado.split())) for lado in linha[2:4]] for linha in linhas]
+    # a primeira divisão reúne todas as classes, e cada lado soma os trechos delas
+    assert sorted(lados[0][0] + lados[0][1]) == [1, 2, 3]
+    for linha, (lado_a, lado_b) in zip(linhas, lados):
+        assert int(linha[4]) == sum(tamanhos[c] for c in lado_a)
+        assert int(linha[5]) == sum(tamanhos[c] for c in lado_b)
+
+
+def test_main_without_stability_leaves_no_pairs_of_the_previous_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-01 A tabela dos pares só existe na rodada que mediu a estabilidade."""
+    # Arrange
+    pares = tmp_path / "chd" / "estabilidade_pares.csv"
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3", "--stability")
+    cabecalho, *linhas = _ler(pares)
+    assert cabecalho == ["classe_a", "classe_b", "proporcao"]
+    assert [linha[:2] for linha in linhas] == [
+        ["1", "1"], ["1", "2"], ["1", "3"], ["2", "2"], ["2", "3"], ["3", "3"]]
+
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    # Assert
+    assert not pares.exists()

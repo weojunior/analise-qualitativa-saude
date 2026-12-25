@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import unicodedata
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
@@ -39,6 +40,18 @@ CAMINHOS = {"corpus", "out", "prepared", "dictionaries", "stopwords", "synonyms"
             "expressions", "rscripts", "lexicon"}
 
 
+#: Aviso da saturação quando a preparação não tem a variável do padrão.
+AVISO_SEM_GRUPO = "a variável 'grupo' não está no uce_meta.csv"
+#: Avisos da AFC sobre a pasta pronta, de uma variável, no computador sem o R.
+AVISOS_DA_AFC = ("da AFC das classes com o R",
+                 "das especificidades de tema com o R",
+                 "da AFC por variável de tema com o R")
+#: A fixture ``preparada`` tira o Rscript do caminho, e a etapa avisa.
+AVISO_SEM_R = "comparação com o R fica de fora"
+#: Trecho do aviso que o KWIC com ocorrência deixa no próprio manifesto.
+AVISO_DO_KWIC = "com texto do corpus"
+
+
 def _rodar(modulo: ModuleType, monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
     monkeypatch.setattr(sys, "argv", [modulo.__name__ + ".py", *args])
     return modulo.main()
@@ -48,13 +61,20 @@ def _ler(caminho: Path) -> dict:
     return json.loads(caminho.read_text(encoding="utf-8"))
 
 
-def _conferir(caminho: Path, etapa: str, esperados: dict[str, object]) -> dict:
-    """Confere o que todo manifesto de etapa traz e devolve o conteúdo."""
+def _conferir(
+    caminho: Path, etapa: str, esperados: dict[str, object],
+    avisos: Sequence[str] = (),
+) -> dict:
+    """Confere o que todo manifesto de etapa traz e devolve o conteúdo.
+
+    Os ``avisos`` são trechos, um por aviso esperado, na ordem.
+    """
     assert caminho.is_file()
     texto = caminho.read_text(encoding="utf-8")
     dados = json.loads(texto)
     assert dados["etapa"] == etapa
-    assert dados["avisos"] == []
+    assert len(dados["avisos"]) == len(avisos)
+    assert all(trecho in a for trecho, a in zip(avisos, dados["avisos"]))
     assert dados["dicionario"]["lexique"]["sha256_normalizado"]
     assert dados["corpus"]["n_arquivos"] > 0
     assert not CAMINHOS & set(dados["parametros"])
@@ -76,6 +96,7 @@ def test_chd_grava_o_manifesto_com_os_parametros_depois_dos_padroes(
     dados = _conferir(
         preparada / "chd" / "manifesto_chd.json", "chd",
         {"n_classes": 3, "no_relocate": True, "selecao": "k", "stability": False},
+        avisos=["de uma rodada anterior", "a concordância não foi medida"],
     )
     assert "min_class_size" in dados["parametros"]
 
@@ -102,7 +123,7 @@ def test_afc_spec_grava_o_manifesto(
 
     assert codigo == 0
     _conferir(preparada / "afc_spec" / "manifesto_afc_spec.json", "afc_spec",
-              {"n_classes": 0, "variables": ""})
+              {"n_classes": 0, "variables": ""}, avisos=AVISOS_DA_AFC)
 
 
 def test_simi_grava_o_manifesto(
@@ -113,7 +134,8 @@ def test_simi_grava_o_manifesto(
 
     assert codigo == 0
     dados = _conferir(preparada / "simi" / "manifesto_simi.json", "simi",
-                      {"top": 20, "layout": "spring", "index": "cooccurrence"})
+                      {"top": 20, "layout": "spring", "index": "cooccurrence"},
+                      avisos=(AVISO_SEM_R,))
     # RN-19 e RN-20: com os padrões, as opções não entram (hash igual)
     assert not {"grafo", "comunidades", "seuil", "palavra"} & set(
         dados["parametros"])
@@ -132,7 +154,7 @@ def test_simi_grava_no_manifesto_as_opcoes_fora_do_padrao(
     assert codigo == 0
     _conferir(preparada / "simi" / "manifesto_simi.json", "simi",
               {"grafo": "completo", "comunidades": "edge_betweenness",
-               "seuil": 0.0})
+               "seuil": 0.0}, avisos=(AVISO_SEM_R,))
 
 
 def test_simi_grava_no_manifesto_a_palavra_pedida(
@@ -152,7 +174,7 @@ def test_simi_grava_no_manifesto_a_palavra_pedida(
     # Assert
     assert codigo == 0
     _conferir(preparada / "simi" / "manifesto_simi.json", "simi",
-              {"palavra": forma})
+              {"palavra": forma}, avisos=(AVISO_SEM_R,))
 
 
 def test_lda_grava_o_manifesto(
@@ -163,7 +185,7 @@ def test_lda_grava_o_manifesto(
 
     assert codigo == 0
     _conferir(preparada / "lda" / "manifesto_lda.json", "lda",
-              {"k": 2, "level": "uce", "seed": 0})
+              {"k": 2, "level": "uce", "seed": 0}, avisos=(AVISO_SEM_R,))
 
 
 def test_labbe_grava_o_manifesto(
@@ -172,7 +194,8 @@ def test_labbe_grava_o_manifesto(
     codigo = _rodar(run_labbe, monkeypatch, "--prepared", str(preparada))
 
     assert codigo == 0
-    _conferir(preparada / "labbe" / "manifesto_labbe.json", "labbe", {"by": None})
+    _conferir(preparada / "labbe" / "manifesto_labbe.json", "labbe", {"by": None},
+              avisos=("menor grupo passe de 1000 palavras",))
 
 
 def test_emotions_grava_o_manifesto(
@@ -191,20 +214,22 @@ def test_emotions_grava_o_manifesto(
 
 
 @pytest.mark.parametrize(
-    ("argumentos", "variante"),
+    ("argumentos", "variante", "avisos"),
     [
-        (["--what", "wordcloud"], "wordcloud"),
-        (["--what", "ngrams", "--n", "2"], "ngrams_n2"),
-        (["--what", "ngrams", "--n", "3"], "ngrams_n3"),
-        (["--what", "heatmap"], "heatmap"),
-        (["--what", "yake", "--n", "3"], "yake_n3"),
+        (["--what", "wordcloud"], "wordcloud", ()),
+        (["--what", "ngrams", "--n", "2"], "ngrams_n2",
+         ("bigramas distintos",)),
+        (["--what", "ngrams", "--n", "3"], "ngrams_n3",
+         ("trigramas distintos",)),
+        (["--what", "heatmap"], "heatmap", ()),
+        (["--what", "yake", "--n", "3"], "yake_n3", ()),
         (["--what", "wordtree", "--query", "fome", "--direction", "left"],
-         "wordtree_fome_left"),
+         "wordtree_fome_left", ("trechos do corpus",)),
     ],
 )
 def test_extras_grava_um_manifesto_por_subcomando_sem_sobrescrever(
     preparada: Path, monkeypatch: pytest.MonkeyPatch,
-    argumentos: list[str], variante: str,
+    argumentos: list[str], variante: str, avisos: tuple[str, ...],
 ) -> None:
     # Act
     codigo = _rodar(run_extras, monkeypatch, "--prepared", str(preparada), *argumentos)
@@ -212,7 +237,7 @@ def test_extras_grava_um_manifesto_por_subcomando_sem_sobrescrever(
     # Assert
     assert codigo == 0
     _conferir(preparada / "extras" / f"manifesto_extras_{variante}.json", "extras",
-              {"what": argumentos[1]})
+              {"what": argumentos[1]}, avisos)
 
 
 def test_extras_com_duas_chamadas_deixa_os_dois_manifestos(
@@ -251,7 +276,7 @@ def test_kwic_grava_um_manifesto_por_termo(
     # Assert
     dados = _conferir(
         preparada / "kwic" / "manifesto_kwic_comida_lemma.json", "kwic",
-        {"query": "comida", "mode": "lemma", "window": 6},
+        {"query": "comida", "mode": "lemma", "window": 6}, (AVISO_DO_KWIC,),
     )
     assert dados["parametros"]["max"] == 40
     assert (preparada / "kwic" / "manifesto_kwic_dor_de_cabeça_lemma.json").is_file()
@@ -316,7 +341,7 @@ def test_saturation_grava_o_manifesto(
 
     assert codigo == 0
     _conferir(preparada / "saturation" / "manifesto_saturation.json", "saturation",
-              {"runs": 2, "seed": 0})
+              {"runs": 2, "seed": 0}, avisos=[AVISO_SEM_GRUPO])
 
 
 def test_saturation_grava_o_manifesto_com_o_arquivo_de_categorias(
@@ -335,7 +360,7 @@ def test_saturation_grava_o_manifesto_com_o_arquivo_de_categorias(
     assert codigo == 0
     dados = _conferir(
         preparada / "saturation" / "manifesto_saturation.json", "saturation",
-        {"runs": 2, "variavel": "grupo"},
+        {"runs": 2, "variavel": "grupo"}, avisos=[AVISO_SEM_GRUPO],
     )
     assert "categorias" not in dados["parametros"]
     assert dados["configuracao"]["categorias"] == {
@@ -378,7 +403,7 @@ def test_sentiment_grava_o_manifesto_com_o_lexico_extra(
     assert codigo == 0
     dados = _conferir(
         preparada / "sentiment" / "manifesto_sentiment.json", "sentiment",
-        {"level": "uci"},
+        {"level": "uci"}, ("2 de 2 entradas do --lexicon",),
     )
     assert dados["configuracao"]["lexicon"] == {
         "nome": "meu_lexico.csv", "tamanho": lexico.stat().st_size,
@@ -421,7 +446,8 @@ def test_etapa_com_lexique_trocado_avisa_no_console_e_no_manifesto(
     dados = _ler(preparada / "kwic" / "manifesto_kwic_comida_lemma.json")
     assert codigo == 0
     assert (preparada / "kwic" / "kwic_comida_lemma.csv").is_file()
-    assert len(dados["avisos"]) == 1
+    assert len(dados["avisos"]) == 2
+    assert AVISO_DO_KWIC in dados["avisos"][1]
     assert f">>> AVISO: {dados['avisos'][0]}" in saida
     assert "difere" in dados["avisos"][0]
     assert dados["dicionario"]["lexique"]["sha256_normalizado"] == novo
@@ -460,13 +486,13 @@ def test_etapa_que_nao_le_o_lexique_registra_o_da_preparacao_sem_aviso(
     assert codigo == 0
     arquivo = next((preparada / pasta).glob("manifesto_*.json"))
     dados = _ler(arquivo)
-    assert dados["avisos"] == []
     assert dados["dicionario"]["fonte"] == "preparação"
     assert dados["dicionario"]["lexique"]["sha256_normalizado"] == esperado
+    linhas = [linha for linha in capsys.readouterr().out.splitlines()
+              if linha.startswith(">>> AVISO")]
     avisos_do_dicionario = [
-        linha for linha in capsys.readouterr().out.splitlines()
-        if linha.startswith(">>> AVISO")
-        and any(chave in linha for chave in ("dicion", "lexique", "manifesto"))
+        linha for linha in linhas + dados["avisos"]
+        if any(chave in linha for chave in ("dicion", "lexique", "manifesto"))
     ]
     assert avisos_do_dicionario == []
 
@@ -477,6 +503,10 @@ def test_etapa_em_pasta_preparada_antiga_avisa_do_manifesto_ausente(
 ) -> None:
     # Arrange: pasta preparada antes do manifesto existir
     (preparada / manifesto.NOME_MANIFESTO_PREPARACAO).unlink()
+    info = _ler(preparada / manifesto.NOME_PREPARED)
+    del info[manifesto.CHAVE_HASHES_CORPUS]
+    (preparada / manifesto.NOME_PREPARED).write_text(
+        json.dumps(info), encoding="utf-8")
 
     # Act
     codigo = _rodar(run_kwic, monkeypatch, "--prepared", str(preparada),
@@ -485,7 +515,8 @@ def test_etapa_em_pasta_preparada_antiga_avisa_do_manifesto_ausente(
     # Assert
     avisos = _ler(preparada / "kwic" / "manifesto_kwic_comida_lemma.json")["avisos"]
     assert codigo == 0
-    assert len(avisos) == 1
+    assert len(avisos) == 2
+    assert AVISO_DO_KWIC in avisos[1]
     assert manifesto.NOME_MANIFESTO_PREPARACAO in avisos[0]
     assert ">>> AVISO:" in capsys.readouterr().out
 

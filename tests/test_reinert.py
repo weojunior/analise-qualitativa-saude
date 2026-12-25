@@ -1163,7 +1163,8 @@ def test_chd_stability_with_selection_uses_subsample_as_mincl_base(
     )
 
     # Assert
-    assert calls == [{"n_uce_total": 6, "nbcl_p1": 8, "mincl": 3}]
+    assert calls == [{"n_uce_total": 6, "nbcl_p1": 8, "mincl": 3,
+                      "relocate": True}]
 
 
 def test_chd_stability_with_selection_counts_run_without_classes_as_zero(
@@ -1289,3 +1290,83 @@ def test_class_profiles_keep_positive_forms_and_their_order() -> None:
         c: [t.form for t in lista if t.sign == "+"] for c, lista in termos.items()
     }
     assert positivas == PERFIL_POSITIVAS_ANTES
+
+
+@pytest.mark.parametrize("selection", [False, True])
+@pytest.mark.parametrize("relocate", [False, True])
+def test_chd_stability_passes_the_relocation_to_each_run(
+    synth_dtm: tuple, monkeypatch: pytest.MonkeyPatch, selection: bool,
+    relocate: bool,
+) -> None:
+    """RN-03 As subamostras usam a realocação da CHD de referência."""
+    # Arrange
+    dtm, forms, uce_ids = synth_dtm
+    matrix = sparse.csr_matrix(dtm)
+    assignments = reinert.run_chd(matrix, forms, uce_ids, n_classes=3).assignments
+    seen: list[bool] = []
+    name = "select_classes" if selection else "run_chd"
+    original = getattr(reinert, name)
+
+    def espiar(*args: object, **kwargs: object) -> object:
+        seen.append(bool(kwargs["relocate"]))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(reinert, name, espiar)
+
+    # Act
+    reinert.chd_stability(matrix, forms, uce_ids, assignments, n_classes=3, n_runs=2,
+                          selection=selection, relocate=relocate)
+
+    # Assert
+    assert seen == [relocate] * 2
+
+
+# ------------------------------------------------ estabilidade por par de classes
+
+
+def test_measure_stability_by_pair_shows_what_the_mean_hides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: as classes 1 e 2 se juntam nas duas rodadas, e a 3 fica sozinha.
+    # A UCE da classe 0 não entra em par nenhum.
+    reference = np.array([1, 1, 2, 2, 3, 3, 0])
+
+    def fake_run_chd(dtm, forms, uce_ids, **kwargs) -> reinert.ChdResult:
+        return reinert.ChdResult(
+            n_classes=2, assignments=np.array([1, 1, 1, 1, 2, 2, 1]),
+            uce_ids=list(uce_ids), class_sizes={1: 5, 2: 2},
+            characteristic_terms={1: [], 2: []})
+
+    monkeypatch.setattr(reinert, "run_chd", fake_run_chd)
+    args = (sparse.csr_matrix(np.ones((7, 2))), ["f0", "f1"],
+            [f"u{i}" for i in range(7)], reference)
+
+    # Act
+    measured = reinert.measure_stability(*args, n_classes=3, n_runs=2)
+
+    # Assert
+    assert measured.by_pair == {(1, 1): 1.0, (1, 2): 1.0, (1, 3): 0.0,
+                                (2, 2): 1.0, (2, 3): 0.0, (3, 3): 1.0}
+    # 4 dos 12 pares de classes diferentes ficaram juntos
+    assert measured.summary["between_class_coassoc"] == 0.3333
+    assert measured.summary == reinert.chd_stability(*args, n_classes=3, n_runs=2)
+
+
+def test_measure_stability_by_pair_is_none_for_a_class_of_one_uce(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: a classe 2 tem uma UCE, e não há par dentro dela
+    def fake_run_chd(dtm, forms, uce_ids, **kwargs) -> reinert.ChdResult:
+        return reinert.ChdResult(
+            n_classes=2, assignments=np.array([1, 1, 2]), uce_ids=list(uce_ids),
+            class_sizes={1: 2, 2: 1}, characteristic_terms={1: [], 2: []})
+
+    monkeypatch.setattr(reinert, "run_chd", fake_run_chd)
+
+    # Act
+    measured = reinert.measure_stability(
+        sparse.csr_matrix(np.ones((3, 2))), ["f0", "f1"], ["a", "b", "c"],
+        np.array([1, 1, 2]), n_classes=2, n_runs=1)
+
+    # Assert
+    assert measured.by_pair == {(1, 1): 1.0, (1, 2): 0.0, (2, 2): None}

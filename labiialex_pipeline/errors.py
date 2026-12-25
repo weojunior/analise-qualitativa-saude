@@ -72,7 +72,11 @@ class PseudonimizacaoError(PipelineError):
 
 
 class AfcError(PipelineError):
-    """Falha na Parte 3 (arquivo de rodada anterior que não pôde ser apagado)."""
+    """Falha na Parte 3 (AFC e especificidades)."""
+
+
+class SaidaError(PipelineError):
+    """Saída de rodada anterior que não pôde ser apagada antes da nova."""
 
 
 #: Código de saída do ``main()`` de cada script quando a execução para numa

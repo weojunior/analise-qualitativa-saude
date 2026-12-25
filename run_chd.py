@@ -28,6 +28,10 @@ Saídas em OUT_DIR/chd/:
                              new.build.prof do IRaMuTeQ 0.8a7 (lim = 2, formas
                              em pelo menos 3 UCEs classificadas, empate pela
                              frequência do forms.csv)
+    divisoes.csv             ordem, qui2, lado_a, lado_b, n_a, n_b: as divisões
+                             do dendrograma, com as classes de cada lado
+    estabilidade_pares.csv   classe_a, classe_b, proporcao: vezes em que trechos
+                             do par de classes caíram juntos (só com --stability)
     comparison.json          concordância Python x R (Rand ajustado) e resumo
 """
 
@@ -35,7 +39,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import os
 import sys
 from pathlib import Path
@@ -53,10 +56,16 @@ from labiialex_pipeline.errors import (  # noqa: E402
     PipelineError,
 )
 from labiialex_pipeline.reinert import (  # noqa: E402
-    MINCL_AUTO, NBCL_P1, CharacteristicTerm, chd_stability, mincl_auto, run_chd,
-    select_classes,
+    MINCL_AUTO, NBCL_P1, CharacteristicTerm, measure_stability, mincl_auto,
+    run_chd, select_classes,
+)
+from labiialex_pipeline.chd_tabelas import (  # noqa: E402
+    NOME_DIVISOES, NOME_PARES, gravar_divisoes, gravar_pares,
 )
 from labiialex_pipeline.dendrogram import render_dendrogram  # noqa: E402
+from labiialex_pipeline.pasta_preparada import (  # noqa: E402
+    NOME_DTM, NOME_UCE_META, ler_pasta_preparada,
+)
 from labiialex_pipeline.perfil_oficial import (  # noqa: E402
     COLUNAS_PERFIL_OFICIAL, LinhaPerfil, calcular_perfil_oficial,
     formatar_linhas, ordenar_formas_oficial,
@@ -65,6 +74,10 @@ from labiialex_pipeline.rotulos import (  # noqa: E402
     COLUNAS_ROTULOS, RotuloClasse, rotular_classes,
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.saida_etapa import (  # noqa: E402
+    abrir_etapa, apagar_saidas_anteriores, avisar, aviso_de_apagados, ler_tabela_do_r,
+    motivo_sem_r, texto_json,
+)
 
 #: Rscripts do IRaMuTeQ (CHD.R e anacor.R). Não redistribuídos; defina o caminho
 #: por LABIIALEX_RSCRIPTS ou --rscripts. O fallback só serve com a extração local.
@@ -75,8 +88,21 @@ DEFAULT_RSCRIPTS = Path(os.environ.get("LABIIALEX_RSCRIPTS", str(_FALLBACK_RSCRI
 R_DRIVER = Path(__file__).resolve().parent / "r" / "chd_reference.R"
 #: O CHD.R do IRaMuTeQ faz ao menos uma divisão: não devolve menos de 2 classes.
 MIN_CLASSES_R_REFERENCE = 2
+#: Aviso do comparison.json quando a referência do R devia rodar e não rodou.
+R_FAILED_WARNING = ("Conferência com o CHD.R de fora: o R não rodou ou falhou, e "
+                    "a concordância não foi medida.")
+#: Arquivos que a etapa grava em chd/, apagados antes de cada rodada. O manifesto
+#: sai primeiro, para a rodada interrompida não passar por pronta.
+SAIDAS = ("manifesto_chd.json",
+          "chd_classes.csv", "chd_classes_r.csv", "chd_reference_R.log",
+          "characteristic_terms.csv", "perfil_oficial.csv", "rotulos_classes.csv",
+          "typical_segments.csv", "dendrogram.png", NOME_DIVISOES, NOME_PARES,
+          "comparison.json")
 #: A estabilidade compara pares de UCEs de classes diferentes: precisa de 2.
 MIN_CLASSES_STABILITY = 2
+#: Menor matriz em que 85% das UCEs chegam ao piso da subamostra
+#: (``MIN_SUBSAMPLE_UCES`` do motor, 11).
+MIN_UCES_STABILITY = 13
 #: Modos de escolha das classes: K pedido ou seleção do padrão do IRaMuTeQ.
 SELECTION_K = "k"
 SELECTION_IRAMUTEQ = "iramuteq"
@@ -247,20 +273,25 @@ def r_reference_skip_reason(n_classes: int) -> str | None:
             f"em pelo menos {MIN_CLASSES_R_REFERENCE}")
 
 
-def stability_skip_reason(n_classes: int) -> str | None:
+def stability_skip_reason(n_classes: int, n_uces: int) -> str | None:
     """Diz por que a estabilidade da CHD não pode ser medida.
 
     Args:
         n_classes: número de classes que a CHD em Python formou.
+        n_uces: número de UCEs da matriz.
 
     Returns:
-        O motivo, quando há menos de ``MIN_CLASSES_STABILITY`` classes;
-        senão None.
+        O motivo, quando há menos de ``MIN_CLASSES_STABILITY`` classes ou menos
+        de ``MIN_UCES_STABILITY`` UCEs; senão None.
     """
-    if n_classes >= MIN_CLASSES_STABILITY:
-        return None
-    return (f"a CHD tem {n_classes} classe, e a estabilidade compara pares de "
-            f"classes diferentes, o que pede pelo menos {MIN_CLASSES_STABILITY}")
+    if n_classes < MIN_CLASSES_STABILITY:
+        return (f"a CHD tem {n_classes} classe, e a estabilidade compara pares de "
+                f"classes diferentes, o que pede pelo menos {MIN_CLASSES_STABILITY}")
+    if n_uces < MIN_UCES_STABILITY:
+        return (f"a matriz tem {n_uces} UCEs, e a subamostra de 85% pede pelo menos "
+                f"{MIN_UCES_STABILITY}. Com menos, ela é quase o corpus inteiro, e o "
+                "índice sai alto por construção")
+    return None
 
 
 def selection_summary(
@@ -323,22 +354,27 @@ def run_r_reference(
     """Roda o CHD.R canônico; retorna {uce_id: classe} ou None se falhar.
 
     Com ``mincl``, ``n_classes`` é o ``nbcl_p1`` e o driver faz a seleção do
-    IRaMuTeQ (``find.terminales``) com esse mínimo de UCEs por classe.
+    IRaMuTeQ (``find.terminales``) com esse mínimo de UCEs por classe. A saída
+    de uma rodada anterior é apagada antes da chamada, e a de uma chamada que
+    falhou também, para que a pasta só tenha as classes do R desta rodada.
     """
     out_csv = out_dir / "chd_classes_r.csv"
+    out_csv.unlink(missing_ok=True)
     log = out_dir / "chd_reference_R.log"
     extra = [] if mincl is None else [str(mincl)]
     proc = run_rscript(
         R_DRIVER, rscripts_dir, dtm_path, str(n_classes), out_csv, log, *extra,
     )
     print(proc.stdout.strip())
-    if proc.returncode != 0 or not out_csv.exists():
-        print(f"[aviso] referência R indisponível (rc={proc.returncode}); "
-              f"seguindo só com Python. Log: {log}")
+    r_frame = ler_tabela_do_r(proc, out_csv, ("uce_id", "classe"), ("classe",),
+                              dtype=str)
+    if r_frame is None:
+        out_csv.unlink(missing_ok=True)
+        print(f">>> AVISO: a conferência com o CHD.R ficou de fora, seguindo só com "
+              f"Python. {motivo_sem_r(proc)} Log: {log}")
         if proc.stderr.strip():
             print(proc.stderr.strip()[:500])
         return None
-    r_frame = pd.read_csv(out_csv, sep=";", dtype=str, encoding="utf-8")
     return dict(zip(r_frame["uce_id"], r_frame["classe"]))
 
 
@@ -372,44 +408,48 @@ def main() -> int:
         parser.error("--mincl precisa ser 0 (automático) ou positivo")
 
     try:
-        codigo = _executar(args)
+        codigo, avisos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
     if codigo == 0:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "chd", args, Path(args.prepared),
-            le_dicionario=False,
+            le_dicionario=False, avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Roda a CHD sobre a pasta preparada.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos dela, sem o marcador. O manifesto
+        só é gravado com código 0.
     """
     iramuteq = args.selecao == SELECTION_IRAMUTEQ
+    avisos: list[str] = []
 
     prepared = Path(args.prepared)
+    ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_UCE_META))
     out_dir = prepared / "chd"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    dtm_path = prepared / "dtm.csv"
+    dtm_path = prepared / NOME_DTM
     dtm, forms, uce_ids = load_dtm(dtm_path)
     print(f"Matriz: {dtm.shape[0]} UCEs x {dtm.shape[1]} formas ativas.")
     official_order = ordenar_formas_oficial(
         frequencias_das_formas(prepared, forms, dtm))
 
-    meta_path = prepared / "uce_meta.csv"
+    meta_path = prepared / NOME_UCE_META
     meta = pd.read_csv(meta_path, sep=";", dtype=str, encoding="utf-8")
     n_uce_total = len(meta)
+    if aviso := aviso_de_apagados(out_dir, apagar_saidas_anteriores(out_dir, SAIDAS)):
+        avisar(avisos, aviso)
+    abrir_etapa("chd", prepared)
     relocation = ", sem realocação" if args.no_relocate else ""
 
     if iramuteq:
@@ -424,7 +464,7 @@ def _executar(args: argparse.Namespace) -> int:
             )
         except ChdError as exc:
             print(f"[erro] {exc}")
-            return 1
+            return 1, avisos
         result = selection.result
         summary = selection_summary(n_uce_total, result.assignments,
                                     selection.phase1.assignments)
@@ -456,6 +496,9 @@ def _executar(args: argparse.Namespace) -> int:
         if r_mincl is not None:
             r_args.append(r_mincl)
         r_map = run_r_reference(*r_args)
+        if r_map is None:
+            # o motivo e o caminho do log já saíram no console
+            avisos.append(R_FAILED_WARNING)
 
     # ----- tabela de classes (join com metadados) -----
     py_map = {uid: int(c) for uid, c in zip(result.uce_ids, result.assignments)}
@@ -492,8 +535,9 @@ def _executar(args: argparse.Namespace) -> int:
         result.characteristic_terms, result.n_classes, meta["classe_py"], out_dir)
     for rotulo in rotulos:
         if not rotulo.rotulo:
-            print(f"\n>>> AVISO: classe {rotulo.classe} sem forma positiva que "
-                  "entre no rótulo; o rótulo ficou vazio.")
+            print()
+            avisar(avisos, f"classe {rotulo.classe} sem forma positiva que entre no "
+                           "rótulo; o rótulo ficou vazio.")
 
     # ----- segmentos típicos por classe (trechos reais para interpretar) -----
     texts_path = prepared / "uce_texts.csv"
@@ -526,6 +570,7 @@ def _executar(args: argparse.Namespace) -> int:
                 print(f"  C{class_id} ({r['score']}): {r['texto'][:90]}")
 
     # ----- dendrograma da árvore de divisões -----
+    gravar_divisoes(result.tree, out_dir / NOME_DIVISOES)
     try:
         dendro_path = render_dendrogram(result, out_dir / "dendrogram.png")
         print(f"\nDendrograma -> {dendro_path}")
@@ -537,7 +582,10 @@ def _executar(args: argparse.Namespace) -> int:
     warnings: list[str] = list(result.warnings)
     if r_skip is not None:
         warnings.append(f"Referência R pulada: {r_skip}.")
-    stab_skip = stability_skip_reason(result.n_classes) if args.stability else None
+    elif r_map is None:
+        warnings.append(R_FAILED_WARNING)
+    stab_skip = (stability_skip_reason(result.n_classes, dtm.shape[0])
+                 if args.stability else None)
     if stab_skip is not None:
         warnings.append(f"Estabilidade pulada: {stab_skip}.")
     if not iramuteq and result.n_classes < args.n_classes:
@@ -581,9 +629,11 @@ def _executar(args: argparse.Namespace) -> int:
         comparison["stability"] = None
     elif args.stability:
         print("[Python] Estimando estabilidade das classes por subamostragem ...")
-        stab = chd_stability(dtm, forms, uce_ids, result.assignments,
-                             n_classes=args.n_classes, selection=iramuteq,
-                             nbcl_p1=args.nbcl_p1, mincl=args.mincl)
+        stab, stab_pairs = measure_stability(
+            dtm, forms, uce_ids, result.assignments, n_classes=args.n_classes,
+            selection=iramuteq, nbcl_p1=args.nbcl_p1, mincl=args.mincl,
+            relocate=not args.no_relocate)
+        gravar_pares(stab_pairs, out_dir / NOME_PARES)
         comparison["stability"] = stab
         print(f">>> Estabilidade: within={stab['within_class_coassoc']} "
               f"between={stab['between_class_coassoc']} (índice {stab['stability']}; "
@@ -593,7 +643,7 @@ def _executar(args: argparse.Namespace) -> int:
                   f"{stab['n_classes_by_run']}")
 
     (out_dir / "comparison.json").write_text(
-        json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8"
+        texto_json(comparison), encoding="utf-8"
     )
     print(f"\nResultados em {out_dir}/")
 
@@ -602,7 +652,7 @@ def _executar(args: argparse.Namespace) -> int:
     for class_id in sorted(result.characteristic_terms):
         top = [t.form for t in result.characteristic_terms[class_id] if t.sign == "+"][:8]
         print(f"  Classe {class_id} (n={result.class_sizes[class_id]}): {', '.join(top)}")
-    return 0
+    return 0, avisos
 
 
 if __name__ == "__main__":

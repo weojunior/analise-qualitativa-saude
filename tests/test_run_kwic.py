@@ -8,6 +8,7 @@ import hashlib
 import json
 import sys
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -532,7 +533,7 @@ def test_main_regex_manifest_records_the_expression_and_the_mode(
     assert manifest["parametros"]["query"] == "comida.?"
     assert manifest["parametros"]["mode"] == "regex"
     assert set(manifest["parametros"]) == {
-        "query", "mode", "window", "max"}
+        "query", "mode", "window", "max", "sem_trechos"}
 
 
 def test_main_regex_runs_twice_with_the_same_bytes(
@@ -583,3 +584,190 @@ def test_main_regex_console_orders_forms_by_count_then_code_point(
     linhas = [linha.strip() for linha in console.splitlines()
               if linha.startswith("  comida")]
     assert linhas == ["comidas: 2", "comida: 1", "comidaz: 1"]
+
+
+# ----------------------------------------------- F4-09: pasta preparada errada
+
+
+def test_main_with_missing_prepared_folder_returns_2_and_creates_nothing(
+    tmp_path: Path, rodar: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 A pasta inexistente dá ERRO, sem traceback e sem criar pasta."""
+    # Act
+    code = rodar(run_kwic, "--prepared", str(tmp_path / "nada"), "--query", "x")
+
+    # Assert
+    erro = capsys.readouterr().err
+    assert code == 2
+    assert erro.startswith("ERRO: ")
+    assert "run_prepare.py" in erro
+    assert not (tmp_path / "nada").exists()
+
+
+# ---------------------------------- F4-10, F4-12 e F5-07: avisos e --sem-trechos
+
+
+def _avisos(console: str) -> list[str]:
+    """Linhas de aviso do console."""
+    return [li for li in console.splitlines() if li.startswith(">>> AVISO")]
+
+
+@pytest.mark.parametrize("mode", ["lemma", "exact"])
+def test_main_with_empty_query_returns_2_and_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], mode: str,
+) -> None:
+    """RNF-08 Consulta vazia é erro, sem CSV."""
+    # Arrange
+    out = _make_study(monkeypatch, tmp_path, "a comida chegou fria")
+
+    # Act
+    code = _run_args(monkeypatch, out, "--query", " ", "--mode", mode)
+
+    # Assert
+    assert code == 2
+    assert capsys.readouterr().err.startswith("ERRO: ")
+    assert not (out / "kwic").exists()
+
+
+@pytest.mark.parametrize("mode", ["lemma", "exact"])
+def test_main_without_occurrence_warns_and_suggests_the_accent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], mode: str,
+) -> None:
+    """RN-10 O aviso sugere o acento sem mostrar a forma do corpus."""
+    # Arrange
+    out = _make_study(monkeypatch, tmp_path, "a alimentação chegou fria")
+
+    # Act
+    code = _run_args(monkeypatch, out, "--query", "alimentacao", "--mode", mode)
+
+    # Assert
+    avisos = [a for a in _avisos(capsys.readouterr().out) if "não foi achada" in a]
+    assert code == 0
+    assert len(avisos) == 1
+    assert "acento" in avisos[0]
+    assert "alimentação" not in avisos[0]
+
+
+@pytest.mark.parametrize("args", [("--query", "sonda"),
+                                  ("--query", "sonda", "--mode", "regex")])
+def test_main_without_occurrence_nor_similar_form_warns_without_the_accent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], args: tuple[str, ...],
+) -> None:
+    # Arrange
+    out = _make_study(monkeypatch, tmp_path, "a comida chegou fria")
+
+    # Act
+    code = _run_args(monkeypatch, out, *args)
+
+    # Assert
+    avisos = [a for a in _avisos(capsys.readouterr().out) if "não foi achada" in a]
+    assert code == 0
+    assert len(avisos) == 1
+    assert "só difere no acento" not in avisos[0]
+
+
+def test_main_with_a_long_query_writes_the_csv_and_the_manifest(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Arrange
+    out = _make_study(monkeypatch, tmp_path, "a comida chegou fria")
+
+    # Act
+    code = _run_args(monkeypatch, out, "--query", "comida fria " * 27)
+
+    # Assert
+    assert code == 0
+    assert len(list((out / "kwic").glob("kwic_comida_fria_*_lemma.csv"))) == 1
+    assert len(list((out / "kwic").glob("manifesto_kwic_comida_*.json"))) == 1
+
+
+@pytest.mark.parametrize("mode", ["lemma", "exact"])
+def test_main_warns_that_the_csv_has_corpus_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], mode: str,
+) -> None:
+    """RN-10 Os modos lemma e exact avisam como o regex."""
+    # Arrange
+    out = _make_study(monkeypatch, tmp_path, "a comida chegou fria")
+
+    # Act
+    _run_args(monkeypatch, out, "--query", "comida", "--mode", mode)
+
+    # Assert
+    aviso = run_kwic.AVISO_CONTEXTO.format(nome=f"kwic_comida_{mode}.csv")
+    dados = json.loads((out / "kwic" / f"manifesto_kwic_comida_{mode}.json")
+                       .read_text(encoding="utf-8"))
+    assert f">>> AVISO: {aviso}" in _avisos(capsys.readouterr().out)
+    assert aviso in dados["avisos"]
+
+
+@pytest.mark.parametrize("mode", ["lemma", "exact", "regex"])
+def test_main_sem_trechos_shows_only_the_counts_and_the_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], mode: str,
+) -> None:
+    """RN-10 Com --sem-trechos, o console não traz fala, e o CSV não muda."""
+    # Arrange
+    out = _make_study(monkeypatch, tmp_path, TEXTO_REGEX)
+    args = ("--query", "comida", "--mode", mode)
+    _run_args(monkeypatch, out, *args)
+    csv_path = _kwic_csv(out)
+    com_trechos = csv_path.read_bytes()
+    capsys.readouterr()
+
+    # Act
+    code = _run_args(monkeypatch, out, *args, "--sem-trechos")
+
+    # Assert
+    console = capsys.readouterr().out
+    assert code == 0
+    assert "ocorrências em 1 documentos" in console
+    assert str(csv_path) in console
+    for palavra in ("zz", "chegou", "frias", "[ ", "ALI01", "  comida"):
+        assert palavra not in console
+    assert csv_path.read_bytes() == com_trechos
+
+
+def test_main_regex_with_a_phrase_says_that_it_reads_one_form_at_a_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-15 O regex não acha frase, e o aviso não diz que ela não ocorre."""
+    # Arrange
+    out = _make_study(monkeypatch, tmp_path, "a comida chegou fria")
+
+    # Act
+    code = _run_args(monkeypatch, out, "--query", "comida chegou",
+                     "--mode", "regex")
+
+    # Assert
+    avisos = _avisos(capsys.readouterr().out)
+    assert code == 0
+    assert sum("uma palavra ou expressão por vez" in a for a in avisos) == 1
+    assert not any("não ocorre" in a for a in avisos)
+
+
+@pytest.mark.parametrize("mode", ["lemma", "exact"])
+@pytest.mark.parametrize("outra", ["comida_chegou_fria", "comida, chegou fria",
+                                   "comida. chegou fria"])
+def test_main_does_not_replace_the_csv_of_the_phrase_with_an_empty_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str, outra: str,
+) -> None:
+    """RN-15 Só a mesma consulta troca o CSV da frase."""
+    # Arrange
+    out = _make_study(monkeypatch, tmp_path, "a comida chegou fria")
+    _run_args(monkeypatch, out, "--query", "comida chegou fria", "--mode", mode)
+    csv_da_frase = out / "kwic" / f"kwic_comida_chegou_fria_{mode}.csv"
+    antes = csv_da_frase.read_bytes()
+
+    # Act
+    code = _run_args(monkeypatch, out, "--query", outra, "--mode", mode)
+
+    # Assert
+    assert code == 0
+    assert b"comida chegou fria" in antes
+    assert csv_da_frase.read_bytes() == antes

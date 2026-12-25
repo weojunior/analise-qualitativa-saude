@@ -27,16 +27,18 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import re
 import sys
 import unicodedata
+from collections.abc import Iterable
 from pathlib import Path
 
 import pandas as pd
 
 import matplotlib
 matplotlib.use("Agg")
+# o cifrão de um nome ou de um rótulo não é fórmula do matplotlib
+matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
@@ -47,13 +49,20 @@ from labiialex_pipeline import (  # noqa: E402
     manifesto,
     segment_uces,
 )
-from labiialex_pipeline.corpus import Uci, import_prepared  # noqa: E402
+from labiialex_pipeline.corpus import (  # noqa: E402
+    Uci,
+    import_prepared,
+    text_tokens,
+)
+from labiialex_pipeline.nome_de_arquivo import cortar_nome  # noqa: E402
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.preprocess import (  # noqa: E402
     SYNONYM_DELIMITERS,
     Preprocessor,
     load_preprocessor,
     read_config_text,
 )
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from labiialex_pipeline.sentiment import (  # noqa: E402
     SEED_NEGATIVE,
     SEED_POSITIVE,
@@ -75,6 +84,13 @@ POLARIDADE_NEGATIVA = "neg"
 POLARIDADE_NEUTRA = "neu"
 POLARIDADES: tuple[str, ...] = (
     POLARIDADE_POSITIVA, POLARIDADE_NEGATIVA, POLARIDADE_NEUTRA,
+)
+
+#: Aviso das entradas do léxico do usuário que não casam com nada.
+AVISO_ENTRADAS_AUSENTES = (
+    "{ausentes} de {total} entradas do --lexicon não ocorrem no "
+    "corpus e não contam. Confira a grafia, o acento e, na entrada de mais de "
+    "uma palavra, se ela está no --expressions da preparação."
 )
 
 #: Classes do sentimento, na ordem das figuras e dos CSV de apoio.
@@ -109,6 +125,12 @@ COL_N = "n"
 COL_PROPORCAO = "proporcao"
 #: O que vira ``_`` no trecho do nome de arquivo tirado do nome da variável.
 PADRAO_FORA_DO_NOME = re.compile(r"[^A-Za-z0-9_-]")
+#: Aviso das figuras de uma rodada anterior que saíram da pasta. Não cita a
+#: variável.
+AVISO_SOBRAS = (
+    "a pasta {pasta} tinha gráficos {prefixo}* de uma rodada anterior, que "
+    "esta rodada não grava. Arquivos apagados: {total}."
+)
 #: Valor do documento sem a variável, sempre no fim da ordem.
 SEM_VALOR = "(sem valor)"
 #: Variável que o import cria quando o corpus não tem metadata.csv.
@@ -179,9 +201,35 @@ def load_extra_lexicon(
             desconhecida (a mensagem dá o número da linha).
     """
     pos, neg = set(SEED_POSITIVE), set(SEED_NEGATIVE)
+    for lemma, polarity in _ler_escolhas(path, processor).items():
+        pos.discard(lemma)
+        neg.discard(lemma)
+        if polarity == POLARIDADE_POSITIVA:
+            pos.add(lemma)
+        elif polarity == POLARIDADE_NEGATIVA:
+            neg.add(lemma)
+    return frozenset(pos), frozenset(neg)
+
+
+def _ler_escolhas(path: Path, processor: Preprocessor) -> dict[str, str]:
+    """Lê a polaridade de cada lema do arquivo do usuário.
+
+    A forma passa pela forma de busca do KWIC (``Preprocessor.query_form``) e
+    vira lema: a expressão do estudo vale escrita com espaço ou sublinhado.
+
+    Args:
+        path: Caminho do CSV do léxico do usuário.
+        processor: Pré-processador da preparação.
+
+    Returns:
+        A polaridade de cada lema. Com o lema repetido, vale a última linha.
+
+    Raises:
+        ConfigError: como em ``load_extra_lexicon``.
+    """
     lines = read_config_text(path).splitlines()
     if not lines:
-        return frozenset(pos), frozenset(neg)
+        return {}
     delimiter = next((d for d in SYNONYM_DELIMITERS if d in lines[0]), ",")
     reader = csv.DictReader(lines, delimiter=delimiter)
     header = [h.strip().lower() for h in reader.fieldnames or []]
@@ -203,15 +251,31 @@ def load_extra_lexicon(
                 f"Léxico {path}, linha {reader.line_num}: polaridade "
                 f"desconhecida {polarity!r}; use {', '.join(POLARIDADES)}."
             )
-        escolhas[processor.lemma(form)] = polarity
-    for lemma, polarity in escolhas.items():
-        pos.discard(lemma)
-        neg.discard(lemma)
-        if polarity == POLARIDADE_POSITIVA:
-            pos.add(lemma)
-        elif polarity == POLARIDADE_NEGATIVA:
-            neg.add(lemma)
-    return frozenset(pos), frozenset(neg)
+        escolhas[processor.lemma(processor.query_form(form))] = polarity
+    return escolhas
+
+
+def _avisos_do_lexico(
+    path: Path, processor: Preprocessor, ucis: list[Uci],
+) -> list[str]:
+    """Avisa quantas entradas do léxico do usuário não ocorrem no corpus.
+
+    Args:
+        path: Caminho do CSV do léxico do usuário.
+        processor: Pré-processador da preparação.
+        ucis: documentos do corpus.
+
+    Returns:
+        Um aviso, só com as contagens de lemas, ou nenhum.
+    """
+    entradas = set(_ler_escolhas(path, processor))
+    no_corpus = {processor.lemma(token) for uci in ucis
+                 for token in set(text_tokens(uci.text, processor))}
+    ausentes = len(entradas - no_corpus)
+    if not ausentes:
+        return []
+    return [AVISO_ENTRADAS_AUSENTES.format(ausentes=ausentes,
+                                           total=len(entradas))]
 
 
 def main() -> int:
@@ -222,7 +286,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        codigo = _executar(args)
+        codigo, avisos = _executar(args)
     except PipelineError as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
@@ -230,23 +294,25 @@ def main() -> int:
         codigo, linhas = manifesto.registrar_etapa_cli(
             "sentiment", args, Path(args.prepared),
             arquivos={"lexicon": args.lexicon or None},
+            avisos_da_etapa=avisos,
         )
         for linha in linhas:
             print(linha)
     return codigo
 
 
-def _executar(args: argparse.Namespace) -> int:
+def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     """Pontua o sentimento por documento.
 
     Args:
         args: argumentos da linha de comando, já com os padrões.
 
     Returns:
-        O código de saída da etapa. O manifesto só é gravado com código 0.
+        O código de saída da etapa e os avisos já mostrados (do léxico e das
+        figuras apagadas), que vão para o manifesto. O manifesto só é gravado com código 0.
     """
     prepared = Path(args.prepared)
-    info = json.loads((prepared / "prepared.json").read_text(encoding="utf-8"))
+    info = ler_pasta_preparada(prepared)
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
     ucis = import_prepared(info)
@@ -258,6 +324,11 @@ def _executar(args: argparse.Namespace) -> int:
     if args.lexicon:
         positive, negative = load_extra_lexicon(Path(args.lexicon), processor)
     print(f"Léxico: {len(positive)} positivos, {len(negative)} negativos.")
+    avisos: list[str] = []
+    if args.lexicon:
+        avisos = _avisos_do_lexico(Path(args.lexicon), processor, ucis)
+        for linha in manifesto.formatar_avisos(avisos):
+            print(linha)
 
     rows = []
     if args.level == "uci":
@@ -277,8 +348,7 @@ def _executar(args: argparse.Namespace) -> int:
                              "rotulo": label_for(score)})
 
     frame = pd.DataFrame(rows)
-    out_dir = prepared / "sentiment"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = abrir_etapa("sentiment", prepared)
     out_path = out_dir / f"sentiment_{args.level}.csv"
     frame.to_csv(out_path, sep=";", index=False, encoding="utf-8")
 
@@ -288,9 +358,15 @@ def _executar(args: argparse.Namespace) -> int:
         print(linha)
     for linha in gravar_graficos(frame, ucis, out_dir, args.level):
         print(linha)
+    prefixo = f"sentiment_{args.level}_por_"
+    trechos = nomes_de_arquivo(escolher_variaveis(ucis)[0])
+    novos = apagar_sobras(out_dir, prefixo, trechos.values())
+    for linha in manifesto.formatar_avisos(novos):
+        print(linha)
+    avisos = [*avisos, *novos]
     print(f"\nResultados em {out_path}")
     print("Aviso: baseline lexical, não validado clinicamente; amplie o léxico ao seu domínio.")
-    return 0
+    return 0, avisos
 
 
 def proporcao_geral(frame: pd.DataFrame) -> pd.DataFrame:
@@ -449,8 +525,8 @@ def linhas_score_medio(frame: pd.DataFrame, ucis: list[Uci]) -> list[str]:
 def nomes_de_arquivo(variaveis: list[str]) -> dict[str, str]:
     """Dá a cada variável um trecho seguro para o nome do arquivo.
 
-    O nome passa a NFC, e cada caractere fora de ``[A-Za-z0-9_-]`` vira
-    ``_``. Quando dois nomes dão o mesmo trecho, sem diferenciar caixa
+    O nome passa a NFC, cada caractere fora de ``[A-Za-z0-9_-]`` vira ``_``,
+    e o nome longo é cortado (``cortar_nome``). Quando dois nomes dão o mesmo trecho, sem diferenciar caixa
     (``casefold``, porque o sistema de arquivos do macOS e o do Windows não
     diferenciam), ou o trecho já é de outra variável, o seguinte na ordem
     recebe o sufixo ``_2``, ``_3`` e assim por diante, o primeiro livre. Os
@@ -570,6 +646,36 @@ def gravar_graficos(
     return linhas
 
 
+def apagar_sobras(pasta: Path, prefixo: str, trechos: Iterable[str]) -> list[str]:
+    """Apaga os gráficos por variável que esta rodada não gravou.
+
+    São os de uma variável que saiu do estudo ou que tinha outro nome de
+    arquivo. Sem isso, o relatório mostraria a figura antiga ao lado da nova.
+    Só saem CSV e PNG com o prefixo. O arquivo da rodada é reconhecido no
+    disco, porque o macOS não separa caixa nem forma de acentuar.
+
+    Args:
+        pasta: pasta das saídas da etapa.
+        prefixo: começo do nome dos gráficos por variável.
+        trechos: resto do nome dos gráficos desta rodada, sem a extensão.
+
+    Returns:
+        Um aviso com o total apagado, ou nenhum.
+    """
+    atuais = [caminho for trecho in trechos for extensao in (".csv", ".png")
+              if (caminho := pasta / f"{prefixo}{trecho}{extensao}").exists()]
+    sobras = [arquivo for arquivo in sorted(pasta.iterdir())
+              if arquivo.name.startswith(prefixo)
+              and arquivo.suffix in (".csv", ".png") and arquivo.is_file()
+              and not any(arquivo.samefile(atual) for atual in atuais)]
+    for arquivo in sobras:
+        arquivo.unlink()
+    if not sobras:
+        return []
+    return [AVISO_SOBRAS.format(total=len(sobras), prefixo=prefixo,
+                                pasta=pasta.name)]
+
+
 def _trecho_seguro(variavel: str) -> str:
     """Troca por ``_`` o que não cabe no nome de arquivo.
 
@@ -578,9 +684,10 @@ def _trecho_seguro(variavel: str) -> str:
 
     Returns:
         O nome em NFC, com cada caractere fora de ``[A-Za-z0-9_-]`` trocado
-        por ``_``.
+        por ``_``, cortado se for longo.
     """
-    return PADRAO_FORA_DO_NOME.sub("_", unicodedata.normalize("NFC", variavel))
+    return cortar_nome(
+        PADRAO_FORA_DO_NOME.sub("_", unicodedata.normalize("NFC", variavel)))
 
 
 def _unidade(nivel: str) -> str:

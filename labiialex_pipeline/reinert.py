@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import numpy as np
 from scipy import sparse
@@ -951,7 +952,43 @@ def chd_stability(
     selection: bool = False,
     nbcl_p1: int = NBCL_P1,
     mincl: int = MINCL_AUTO,
+    relocate: bool = True,
 ) -> dict:
+    """Resumo da estabilidade da CHD. Ver ``measure_stability``."""
+    return measure_stability(
+        dtm, forms, uce_ids, assignments, n_classes, n_runs=n_runs,
+        subsample=subsample, seed=seed, selection=selection, nbcl_p1=nbcl_p1,
+        mincl=mincl, relocate=relocate).summary
+
+
+class Stability(NamedTuple):
+    """Estabilidade da CHD por subamostragem.
+
+    Attributes:
+        summary: médias dentro da classe e entre classes, para o
+            ``comparison.json``.
+        by_pair: média por par de classes de referência, com a diagonal e a menor
+            classe primeiro. None no par sem UCEs juntas em nenhuma subamostra.
+    """
+
+    summary: dict
+    by_pair: dict[tuple[int, int], float | None]
+
+
+def measure_stability(
+    dtm: sparse.csr_matrix,
+    forms: list[str],
+    uce_ids: list[str],
+    assignments: np.ndarray,
+    n_classes: int,
+    n_runs: int = 8,
+    subsample: float = 0.85,
+    seed: int = 0,
+    selection: bool = False,
+    nbcl_p1: int = NBCL_P1,
+    mincl: int = MINCL_AUTO,
+    relocate: bool = True,
+) -> Stability:
     """Estabilidade da CHD por subamostragem: co-classificação de pares de UCEs.
 
     Roda a CHD em ``n_runs`` subamostras e mede com que frequência pares de UCEs
@@ -964,7 +1001,9 @@ def chd_stability(
     (``select_classes`` com ``nbcl_p1`` e ``mincl``) em vez da CHD com
     ``n_classes``. O ``mincl`` automático usa as UCEs da subamostra, e o
     resultado ganha ``n_classes_by_run``. A rodada sem classe acima do ``mincl``
-    conta com 0 classes e deixa todas as UCEs fora dos pares.
+    conta com 0 classes e deixa todas as UCEs fora dos pares. ``relocate`` é o
+    da CHD de referência, para não medir as classes de um método contra as
+    rodadas de outro.
     """
     rng = np.random.RandomState(seed)
     n = dtm.shape[0]
@@ -977,11 +1016,11 @@ def chd_stability(
         sub_ids = [uce_ids[i] for i in idx]
         if selection:
             run_labels, run_classes = _selection_labels(
-                dtm[idx], forms, sub_ids, nbcl_p1, mincl)
+                dtm[idx], forms, sub_ids, nbcl_p1, mincl, relocate)
             classes_by_run.append(run_classes)
         else:
             run_labels = run_chd(dtm[idx], forms, sub_ids,
-                                 n_classes=n_classes, relocate=True).assignments
+                                 n_classes=n_classes, relocate=relocate).assignments
         labels = np.full(n, -1)
         labels[idx] = run_labels
         classified = labels > 0  # na subamostra e fora da classe 0
@@ -1006,12 +1045,34 @@ def chd_stability(
     }
     if selection:
         out["n_classes_by_run"] = classes_by_run
-    return out
+    return Stability(out, _mean_by_class_pair(rates, assignments))
+
+
+def _mean_by_class_pair(
+    rates: np.ndarray, assignments: np.ndarray,
+) -> dict[tuple[int, int], float | None]:
+    """Média da co-classificação por par de classes de referência.
+
+    Args:
+        rates: co-classificação de cada par de UCEs, NaN no par que nunca
+            entrou junto numa subamostra.
+        assignments: classe de referência de cada UCE. A classe 0 fica fora.
+    """
+    classes = [int(c) for c in np.unique(assignments) if c > 0]
+    means: dict[tuple[int, int], float | None] = {}
+    for position, first in enumerate(classes):
+        for second in classes[position:]:
+            block = rates[np.ix_(assignments == first, assignments == second)]
+            if first == second:
+                block = block[np.triu_indices(block.shape[0], 1)]
+            valid = block[~np.isnan(block)]
+            means[first, second] = float(valid.mean()) if valid.size else None
+    return means
 
 
 def _selection_labels(
     dtm: sparse.csr_matrix, forms: list[str], uce_ids: list[str],
-    nbcl_p1: int, mincl: int,
+    nbcl_p1: int, mincl: int, relocate: bool,
 ) -> tuple[np.ndarray, int]:
     """Classes da seleção do IRaMuTeQ numa subamostra da estabilidade.
 
@@ -1021,6 +1082,7 @@ def _selection_labels(
         uce_ids: IDs das UCEs da subamostra.
         nbcl_p1: classes terminais da fase 1.
         mincl: mínimo de UCEs por classe, ``MINCL_AUTO`` para o automático.
+        relocate: se cada divisão realoca as UCEs.
 
     Returns:
         A classe de cada UCE e o número de classes. Sem classe acima do
@@ -1028,7 +1090,8 @@ def _selection_labels(
     """
     try:
         selection = select_classes(dtm, forms, uce_ids, n_uce_total=dtm.shape[0],
-                                   nbcl_p1=nbcl_p1, mincl=mincl)
+                                   nbcl_p1=nbcl_p1, mincl=mincl,
+                                   relocate=relocate)
     except ChdError:
         return np.zeros(dtm.shape[0], dtype=int), 0
     return selection.result.assignments, selection.result.n_classes

@@ -9,18 +9,48 @@ principais formas características.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
+# o texto da figura é literal: dois cifrões num nome não viram fórmula
+matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
+
+
+#: Largura, em caracteres, em que a forma longa quebra de linha na folha. Cabe no
+#: espaço entre duas folhas com a fonte do rótulo.
+LEAF_FORM_WIDTH = 20
+
+
+def wrap_form(form: str, width: int = LEAF_FORM_WIDTH) -> str:
+    """Quebra a forma longa em linhas, de preferência depois de um ``_``.
+
+    Args:
+        form: forma característica. A expressão composta tem ``_`` entre as
+            palavras.
+        width: maior linha, em caracteres.
+
+    Returns:
+        A forma, com quebra de linha onde passa da largura. Nenhum caractere
+        sai, e a linha que termina em ``_`` continua na de baixo.
+    """
+    lines = [""]
+    for part in re.findall(r"[^_]*_|[^_]+", form):
+        if lines[-1] and len(lines[-1]) + len(part) > width:
+            lines.append("")
+        lines[-1] += part
+        while len(lines[-1]) > width:
+            lines[-1:] = [lines[-1][:width], lines[-1][width:]]
+    return "\n".join(lines)
 
 
 def _leaf_label(result, leaf_node: dict, top_terms: int) -> str:
     cls = leaf_node.get("label")
     size = leaf_node.get("size", 0)
     terms = result.characteristic_terms.get(cls, [])
-    words = [t.form for t in terms if t.sign == "+"][:top_terms]
+    words = [wrap_form(t.form) for t in terms if t.sign == "+"][:top_terms]
     head = f"Classe {cls}\n(n={size})"
     return head + ("\n" + "\n".join(words) if words else "")
 

@@ -64,12 +64,23 @@ CONFIG_DIR = REPO_ROOT / "config_med"
 SINGLE_DOC_SUFFIXES: tuple[str, ...] = (
     ".txt", ".text", ".md", ".markdown", ".pdf", ".docx", ".odt",
 )
-SPREADSHEET_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".xlsx", ".xls")
+SPREADSHEET_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".xlsx")
+OLD_EXCEL_SUFFIX = ".xls"
 ARCHIVE_SUFFIXES: tuple[str, ...] = (".zip",)
 ACCEPTED_SUFFIXES = SINGLE_DOC_SUFFIXES + SPREADSHEET_SUFFIXES + ARCHIVE_SUFFIXES
 #: Cópias dos critérios de readers.py (test_corpus_file_criteria_match_readers).
 SYSTEM_FILE_PREFIXES: tuple[str, ...] = (".", "~$")
 METADATA_PREFIX = "metadata"
+#: Único arquivo de variáveis que a preparação lê (corpus.py).
+METADATA_FILE = "metadata.csv"
+
+#: Resultados de ``comparar_saida_com_corpus``.
+SAIDA_E_O_CORPUS = "igual"
+SAIDA_NO_CORPUS = "dentro"
+MSG_SAIDA_E_O_CORPUS = (
+    "A saída é a própria pasta do corpus. Os arquivos da análise virariam "
+    "documentos na rodada seguinte. Escolha outra pasta em --out."
+)
 
 RTF_MAGIC = b"{\\rtf"
 
@@ -81,6 +92,8 @@ STUDY_SYNONYMS_OPTION = "synonyms"
 #: numpy. O teste test_parse_synonyms_matches_preprocess impede que divirjam.
 CONFIG_ENCODING = "utf-8-sig"
 NORMAL_FORM = "NFKC"
+COMMENT_MARK = "#"
+WORD_RE = re.compile(r"[^\W\d_]+(?:_[^\W\d_]+)*")
 SYNONYM_DELIMITERS: tuple[str, ...] = ("\t", ";", ",")
 DEFAULT_SYNONYM_DELIMITER = ","
 SYNONYM_HEADERS: frozenset[str] = frozenset(
@@ -141,15 +154,23 @@ _R_REQUIRED_STEPS: tuple[str, ...] = ("emocoes",)
 #: requirements e ainda fora deste mapa conta como necessário a todas.
 PYTHON_PACKAGE_STEPS: dict[str, tuple[str, ...]] = {
     "numpy": ALL_STEPS,
-    "scipy": tuple(s for s in ALL_STEPS if s != "relatorio"),
+    "scipy": ALL_STEPS,
     "pandas": ALL_STEPS,
     "scikit-learn": ("chd", "lda"),
     "matplotlib": _PLOT_STEPS,
-    "networkx": ("similitude",),
+    "networkx": ("similitude", *_EXTRAS_STEPS),
     "python-docx": ("preparacao",),
     "yake": ("extras_yake",),
     "wordcloud": ("extras_wordcloud",),
 }
+#: Formatos do corpus em que a preparação precisa do pacote. Sem nenhum deles na
+#: pasta, ela roda sem o pacote. O .zip conta porque o conteúdo não é aberto.
+PREPARATION_FORMATS: dict[str, tuple[str, ...]] = {
+    "pandas": (*SPREADSHEET_SUFFIXES, *ARCHIVE_SUFFIXES),
+    "python-docx": (".docx", *ARCHIVE_SUFFIXES),
+}
+#: Comando que instala os pacotes do pipeline (README, "Instalação").
+PIP_INSTALL = "./.venv/bin/pip install"
 IGRAPH_DISTS: tuple[str, ...] = ("igraph", "python-igraph")
 #: Versão do python-igraph fixada (comentada) no requirements.txt. Com outra
 #: versão, as comunidades de Louvain podem mudar mesmo com a semente fixa.
@@ -160,7 +181,6 @@ READER_PACKAGES: dict[str, str] = {
     ".pdf": "pdfminer.six",
     ".odt": "odfpy",
     ".xlsx": "openpyxl",
-    ".xls": "xlrd",
 }
 
 
@@ -224,7 +244,8 @@ R_PACKAGES: tuple[Dependency, ...] = (
     Dependency("ldatuning", Level.WARN, ("lda",), _NO_R_REFERENCE),
     Dependency(
         "syuzhet", Level.FAIL, ("emocoes",),
-        "A etapa de emoções termina com código 3 (run_emotions.py:66).",
+        "A etapa de emoções termina com código 3. Instale no R com "
+        'install.packages("syuzhet").',
     ),
 )
 
@@ -237,7 +258,7 @@ DICT_RESOURCES: tuple[Dependency, ...] = (
     Dependency(
         "key.cfg", Level.FAIL, ALL_STEPS,
         "A preparação para com LexiqueError e o run_all.py aborta. O key.cfg "
-        "separa as formas ativas das suplementares.",
+        "separa as formas ativas das suplementares. Ver SETUP_DICIONARIOS.md.",
     ),
     Dependency(
         f"expression_{LANG}.txt", Level.WARN, ("preparacao",),
@@ -247,8 +268,8 @@ DICT_RESOURCES: tuple[Dependency, ...] = (
 
 _CHD_ONLY_PYTHON = "A CHD roda só em Python, sem a referência canônica."
 
-# Rfunct.R fica de fora: o driver o carrega só se existir (chd_reference.R:30),
-# e o CHD.R e o anacor.R não chamam nenhuma das quatro funções que ele define.
+# Rfunct.R fica de fora: o driver r/chd_reference.R o carrega só se existir, e o
+# CHD.R e o anacor.R não chamam nenhuma das quatro funções que ele define.
 RSCRIPT_RESOURCES: tuple[Dependency, ...] = (
     Dependency("CHD.R", Level.WARN, ("chd",), _CHD_ONLY_PYTHON),
     Dependency("anacor.R", Level.WARN, ("chd",), _CHD_ONLY_PYTHON),
@@ -326,7 +347,9 @@ class CorpusFacts:
             os ._nome do macOS, e a trava ~$ do Word), que o import_directory
             ignora.
         subdirs: subpastas, que o import_directory não lê.
-        has_metadata: se há arquivo metadata* na pasta.
+        has_metadata: se há o metadata.csv na pasta.
+        other_metadata: outros arquivos metadata*, que a preparação não lê.
+        old_excel: arquivos .xls, em que a preparação para com erro.
     """
 
     path: Path
@@ -337,6 +360,8 @@ class CorpusFacts:
     system_accepted: int = 0
     subdirs: int = 0
     has_metadata: bool = False
+    other_metadata: int = 0
+    old_excel: int = 0
 
 
 @dataclass(frozen=True)
@@ -352,6 +377,7 @@ class OutputFacts:
         git_ignored: resultado do ``git check-ignore``. None quando não deu
             para conferir.
         git_detail: código de saída ou motivo da falha do git.
+        corpus_relation: o que ``comparar_saida_com_corpus`` devolve.
     """
 
     path: Path
@@ -361,6 +387,7 @@ class OutputFacts:
     inside_repo: bool
     git_ignored: bool | None
     git_detail: str = ""
+    corpus_relation: str | None = None
 
 
 # --------------------------------------------------------------- funções puras
@@ -479,7 +506,9 @@ def check_python(
     if version[:2] < MIN_PYTHON:
         version_check = Check(
             GROUP_PYTHON, Level.FAIL,
-            f"Python {shown} abaixo do piso {_format_version(MIN_PYTHON)} do README.",
+            f"Python {shown} abaixo do piso {_format_version(MIN_PYTHON)} do README. "
+            f"Instale o Python {_format_version(MIN_PYTHON)} e refaça o ambiente "
+            "virtual (README, Instalação).",
             evidence, ALL_STEPS,
         )
     else:
@@ -501,12 +530,15 @@ def check_python(
 def check_requirements(
     requirements: Iterable[tuple[str, str | None]],
     installed: Mapping[str, str | None],
+    suffix_counts: Mapping[str, int] | None = None,
 ) -> list[Check]:
     """Confere os pacotes obrigatórios do requirements.txt.
 
     Args:
         requirements: pares (nome, versão mínima) de ``parse_requirements``.
         installed: versão instalada de cada pacote, None quando ausente.
+        suffix_counts: arquivos por sufixo no corpus, ou None sem --corpus. Diz
+            se a preparação precisa do pandas e do python-docx.
 
     Returns:
         Uma verificação por pacote: FALHA se ausente, AVISO se abaixo da
@@ -515,14 +547,15 @@ def check_requirements(
     """
     checks: list[Check] = []
     for name, minimum in requirements:
-        steps = PYTHON_PACKAGE_STEPS.get(name, ALL_STEPS)
+        steps = _package_steps(name, suffix_counts)
         version = installed.get(name)
         tested = TESTED_VERSIONS.get(name)
         wanted = f"requirements.txt pede >={minimum}" if minimum else "requirements.txt"
         if version is None:
             checks.append(Check(
                 GROUP_PACKAGES, Level.FAIL,
-                f"{name} não instalado. É obrigatório no requirements.txt.",
+                f"{name} não instalado. É obrigatório no requirements.txt. "
+                f"Instale com: {PIP_INSTALL} -r requirements.txt",
                 wanted, steps,
             ))
         elif minimum and version_tuple(version) < version_tuple(minimum):
@@ -544,6 +577,19 @@ def check_requirements(
     return checks
 
 
+def _package_steps(
+    name: str, suffix_counts: Mapping[str, int] | None,
+) -> tuple[str, ...]:
+    """Etapas que param sem o pacote, dado o formato dos arquivos do corpus."""
+    steps = PYTHON_PACKAGE_STEPS.get(name, ALL_STEPS)
+    formats = PREPARATION_FORMATS.get(name)
+    if formats is None or suffix_counts is None:
+        return steps
+    if any(suffix_counts.get(suffix, 0) for suffix in formats):
+        return steps
+    return tuple(step for step in steps if step != "preparacao")
+
+
 def check_extras(installed: Mapping[str, str | None]) -> list[Check]:
     """Confere o python-igraph, opcional no requirements.txt.
 
@@ -561,7 +607,7 @@ def check_extras(installed: Mapping[str, str | None]) -> list[Check]:
             GROUP_PACKAGES, Level.WARN,
             "python-igraph não instalado. A similitude roda sem as comunidades "
             "de Louvain e as marca como ausentes.",
-            "similitude.py:169-172", ("similitude",),
+            "similitude.py, detect_communities", ("similitude",),
         ))
     elif igraph != IGRAPH_TESTED_VERSION:
         checks.append(Check(
@@ -599,7 +645,7 @@ def check_readers(
         return [Check(
             GROUP_PACKAGES, Level.NOT_VERIFIED,
             f"Leitores opcionais ausentes: {', '.join(missing)}. Só fazem falta "
-            "se o corpus tiver .pdf, .odt, .xlsx ou .xls.",
+            "se o corpus tiver .pdf, .odt ou .xlsx.",
             "Rode com --corpus para conferir.",
         )]
     checks: list[Check] = []
@@ -611,7 +657,8 @@ def check_readers(
         if version is None:
             checks.append(Check(
                 GROUP_PACKAGES, Level.FAIL,
-                f"{count} arquivo(s) {suffix} no corpus e {package} não instalado.",
+                f"{count} arquivo(s) {suffix} no corpus e {package} não "
+                f"instalado. Instale com: {PIP_INSTALL} {package}",
                 "readers.py", ("preparacao",),
             ))
         else:
@@ -645,7 +692,9 @@ def check_r(facts: RFacts) -> list[Check]:
         return [
             Check(
                 GROUP_R, Level.FAIL,
-                "Rscript não encontrado. A etapa de emoções depende do R.",
+                "Rscript não encontrado. A etapa de emoções depende do R. "
+                f"Instale o R {_format_version(MIN_R)} ou mais novo (README, "
+                "Instalação).",
                 evidence, _R_REQUIRED_STEPS,
             ),
             Check(
@@ -720,9 +769,9 @@ def check_resources(
     """
     checks = _check_dependency_files(dictionaries, dictionary_hashes, DICT_RESOURCES)
     checks += _check_dependency_files(rscripts, rscript_hashes, RSCRIPT_RESOURCES)
-    # A CHD não pede pacote R. O CHD.R e o anacor.R não chamam library(), e com
-    # svd.method = "svdR" (chd_reference.R:45) a SVD é a do R base (anacor.R:87).
-    # O irlba só entra com svd.method = "irlba" (anacor.R:91).
+    # A CHD não pede pacote R. O CHD.R e o anacor.R não chamam library(), e com o
+    # svd.method = "svdR" do r/chd_reference.R a SVD do anacor.R é a do R base. O
+    # irlba só entra com svd.method = "irlba".
     return checks
 
 
@@ -762,8 +811,9 @@ def check_study_config(files: Mapping[str, Path]) -> list[Check]:
             (``stopwords``, ``synonyms`` ou ``expressions``).
 
     Returns:
-        FALHA para arquivo ausente, em RTF ou fora do UTF-8, OK nos demais, e um
-        AVISO por ciclo no arquivo de sinônimos.
+        FALHA para arquivo ausente, em RTF ou fora do UTF-8, OK nos demais, um
+        AVISO por ciclo no arquivo de sinônimos e o que ``check_list_effect``
+        achar.
     """
     checks: list[Check] = []
     for option, path in files.items():
@@ -771,7 +821,8 @@ def check_study_config(files: Mapping[str, Path]) -> list[Check]:
         if not path.is_file():
             checks.append(Check(
                 GROUP_STUDY_CONFIG, Level.FAIL,
-                f"{path.name} não encontrado. A preparação para com erro.",
+                f"{path.name} não encontrado. A preparação para com erro. "
+                f"Confira o caminho dado em --{option}.",
                 evidence, ("preparacao",),
             ))
             continue
@@ -779,6 +830,10 @@ def check_study_config(files: Mapping[str, Path]) -> list[Check]:
             path.name, path.read_bytes(), evidence,
             option == STUDY_SYNONYMS_OPTION, GROUP_STUDY_CONFIG,
         )
+        if checks[-1].level is not Level.FAIL:
+            checks += check_list_effect(
+                option, path.name, path.read_bytes(), evidence,
+            )
     return checks
 
 
@@ -790,7 +845,8 @@ def _check_config_file(
         return [Check(
             group, Level.FAIL,
             f"{name} está em RTF, o formato do TextEdit. As linhas chegam ao "
-            "pipeline com os códigos do RTF e deixam de bater com as formas.",
+            "pipeline com os códigos do RTF e deixam de bater com as formas. "
+            "Salve de novo como texto puro, em UTF-8, pelo VS Code.",
             evidence, ("preparacao",),
         )]
     try:
@@ -799,7 +855,8 @@ def _check_config_file(
         return [Check(
             group, Level.FAIL,
             f"{name} não está em UTF-8 (byte inválido na posição "
-            f"{exc.start}). O preprocess.py lê em UTF-8 e para com erro.",
+            f"{exc.start}). O preprocess.py lê em UTF-8 e para com erro. "
+            "Salve em UTF-8 pelo VS Code.",
             evidence, ("preparacao",),
         )]
     checks = [Check(group, Level.OK, f"{name} em UTF-8", evidence)]
@@ -810,6 +867,15 @@ def _check_config_file(
     return checks
 
 
+def _content_lines(data: bytes) -> list[str]:
+    """Linhas de uma lista do estudo, sem as vazias e as de comentário."""
+    text = unicodedata.normalize(NORMAL_FORM, data.decode(CONFIG_ENCODING))
+    return [
+        line for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith(COMMENT_MARK)
+    ]
+
+
 def parse_synonyms(data: bytes) -> dict[str, str]:
     """Lê o arquivo de sinônimos como o ``PreprocessConfig.load_synonyms``.
 
@@ -818,11 +884,11 @@ def parse_synonyms(data: bytes) -> dict[str, str]:
 
     Returns:
         Forma canônica de cada variante, em minúsculas e em NFKC. O separador
-        (tab, ponto e vírgula ou vírgula) sai da primeira linha, e o cabeçalho
-        é pulado quando traz um dos nomes de coluna aceitos.
+        (tab, ponto e vírgula ou vírgula) sai da primeira linha que não é vazia
+        nem comentário, e o cabeçalho é pulado quando traz um dos nomes de
+        coluna aceitos.
     """
-    text = unicodedata.normalize(NORMAL_FORM, data.decode(CONFIG_ENCODING))
-    lines = text.splitlines()
+    lines = _content_lines(data)
     if not lines:
         return {}
     delimiter = next(
@@ -836,6 +902,72 @@ def parse_synonyms(data: bytes) -> dict[str, str]:
         if len(row) >= 2 and row[0].strip() and row[1].strip():
             synonyms[row[0].strip().lower()] = row[1].strip().lower()
     return synonyms
+
+
+def _count_words(text: str) -> int:
+    """Número de palavras do texto, pelo critério do tokenizador."""
+    return len(WORD_RE.findall(text))
+
+
+def check_list_effect(
+    option: str, name: str, data: bytes, evidence: str,
+) -> list[Check]:
+    """Confere se a lista do estudo tem efeito, como o ``resumir_lista``.
+
+    Args:
+        option: ``stopwords``, ``synonyms`` ou ``expressions``.
+        name: nome do arquivo, para a mensagem.
+        data: bytes do arquivo, em UTF-8.
+        evidence: caminho exibido como evidência.
+
+    Returns:
+        FALHA para forma final com ponto e vírgula, que para a preparação. AVISO
+        para lista sem nenhum item e para variante ou stopword que o tokenizador
+        nunca forma. As mensagens dão contagens, sem as formas.
+    """
+    lines = _content_lines(data)
+    warnings: list[str] = []
+    finals: list[str] = []
+    if option == STUDY_SYNONYMS_OPTION:
+        synonyms = parse_synonyms(data)
+        finals, n_items = list(synonyms.values()), len(synonyms)
+        composed = sum(not WORD_RE.fullmatch(variant) for variant in synonyms)
+        n_items -= composed
+        if composed:
+            warnings.append(
+                f"{composed} variantes com mais de uma palavra ou com número, que "
+                "nunca casam com o texto. Ponha a frase em --expressions"
+            )
+    elif option == "stopwords":
+        inert = sum(not WORD_RE.fullmatch(line.strip()) for line in lines)
+        n_items = len(lines) - inert
+        if inert:
+            warnings.append(
+                f"{inert} linhas com mais de uma palavra, vírgula, hífen ou "
+                "número, que não têm efeito. Escreva uma palavra por linha"
+            )
+    else:
+        pairs = [line.strip().split("\t", 1) for line in lines]
+        pairs = [pair for pair in pairs if _count_words(pair[0]) >= 2]
+        finals, n_items = [p[1] for p in pairs if len(p) == 2], len(pairs)
+    if not n_items:
+        warnings.append(
+            "nenhum item lido. A lista não tem efeito. Confira o separador e o "
+            "formato das linhas"
+        )
+    checks = [
+        Check(GROUP_STUDY_CONFIG, Level.WARN, f"{name}: {text}.", evidence,
+              ("preparacao",))
+        for text in warnings
+    ]
+    if any(char in form for form in finals for char in ";\n\r"):
+        checks.append(Check(
+            GROUP_STUDY_CONFIG, Level.FAIL,
+            f"{name}: forma final com ponto e vírgula, que separa as colunas do "
+            "dtm.csv. A preparação para com erro.",
+            evidence, ("preparacao",),
+        ))
+    return checks
 
 
 def find_synonym_cycles(synonyms: Mapping[str, str]) -> list[tuple[str, ...]]:
@@ -910,19 +1042,23 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
 
     Returns:
         Lista vazia sem corpus. FALHA se a pasta não existe ou não tem arquivo
-        aceito. AVISO para arquivos ignorados, do sistema ou em subpastas.
+        aceito, ou se há .xls. AVISO para arquivos ignorados, do sistema ou em
+        subpastas.
     """
     if facts is None:
         return []
     evidence = str(facts.path)
     if not facts.exists:
         return [Check(
-            GROUP_CORPUS, Level.FAIL, "A pasta do corpus não existe.",
+            GROUP_CORPUS, Level.FAIL,
+            "A pasta do corpus não existe. Confira o caminho dado em --corpus.",
             evidence, ALL_STEPS,
         )]
     if not facts.is_dir:
         return [Check(
-            GROUP_CORPUS, Level.FAIL, "O caminho do corpus não é uma pasta.",
+            GROUP_CORPUS, Level.FAIL,
+            "O caminho do corpus não é uma pasta. Informe a pasta em que os "
+            "arquivos estão.",
             evidence, ALL_STEPS,
         )]
     checks: list[Check] = []
@@ -931,7 +1067,7 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
         checks.append(Check(
             GROUP_CORPUS, Level.FAIL,
             "Nenhum arquivo em formato aceito. O import_directory para com "
-            "CorpusImportError.",
+            f"CorpusImportError. Formatos aceitos: {', '.join(ACCEPTED_SUFFIXES)}.",
             evidence, ALL_STEPS,
         ))
     else:
@@ -943,6 +1079,21 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
             GROUP_CORPUS, Level.OK,
             f"{total} arquivo(s) em formato aceito ({counts}). metadata: {metadata}.",
             evidence,
+        ))
+    if facts.other_metadata:
+        checks.append(Check(
+            GROUP_CORPUS, Level.WARN,
+            f"{facts.other_metadata} arquivo(s) com nome metadata* que a "
+            f"preparação não lê. As variáveis só saem do {METADATA_FILE}. Salve a "
+            "planilha como CSV, com esse nome.",
+            evidence, ("preparacao",),
+        ))
+    if facts.old_excel:
+        checks.append(Check(
+            GROUP_CORPUS, Level.FAIL,
+            f"{facts.old_excel} arquivo(s) .xls, o formato antigo do Excel. A "
+            "preparação para com erro. Salve como .xlsx e tire o .xls da pasta.",
+            evidence, ("preparacao",),
         ))
     if facts.unsupported:
         checks.append(Check(
@@ -963,9 +1114,32 @@ def check_corpus(facts: CorpusFacts | None) -> list[Check]:
             GROUP_CORPUS, Level.WARN,
             f"{facts.subdirs} subpasta(s) não serão lidas. O import_directory lê "
             "só o primeiro nível.",
-            f"{evidence}, corpus.py:124", ("preparacao",),
+            f"{evidence} (corpus.py, import_directory)", ("preparacao",),
         ))
     return checks
+
+
+def comparar_saida_com_corpus(corpus: str | Path, out: str | Path) -> str | None:
+    """Diz se a pasta de saída é a do corpus ou fica dentro dela.
+
+    Compara as pastas no disco, e não o texto do caminho: atalho e, no Mac, a
+    diferença de maiúscula apontam para a mesma pasta.
+
+    Args:
+        corpus: pasta do corpus.
+        out: pasta de saída, que pode não existir.
+
+    Returns:
+        ``SAIDA_E_O_CORPUS``, ``SAIDA_NO_CORPUS`` ou None.
+    """
+    pasta = Path(corpus).expanduser().resolve()
+    saida = Path(out).expanduser().resolve()
+    if not pasta.is_dir():
+        return None
+    for candidata in (saida, *saida.parents):
+        if candidata.exists() and candidata.samefile(pasta):
+            return SAIDA_E_O_CORPUS if candidata == saida else SAIDA_NO_CORPUS
+    return None
 
 
 def check_output(facts: OutputFacts | None) -> list[Check]:
@@ -975,9 +1149,10 @@ def check_output(facts: OutputFacts | None) -> list[Check]:
         facts: dados coletados, ou None sem --out.
 
     Returns:
-        Lista vazia sem saída. FALHA se o caminho é arquivo ou se a pasta fica
-        no repositório sem cobertura do .gitignore, porque os resultados
-        trazem trechos do corpus. AVISO se a pasta já tem conteúdo.
+        Lista vazia sem saída. FALHA se o caminho é arquivo, se é a pasta do
+        corpus ou se a pasta fica no repositório sem cobertura do .gitignore,
+        porque os resultados trazem trechos do corpus. AVISO se a pasta já tem
+        conteúdo ou fica dentro da do corpus.
     """
     if facts is None:
         return []
@@ -985,7 +1160,8 @@ def check_output(facts: OutputFacts | None) -> list[Check]:
     checks: list[Check] = []
     if facts.exists and not facts.is_dir:
         checks.append(Check(
-            GROUP_OUTPUT, Level.FAIL, "A saída existe e não é uma pasta.",
+            GROUP_OUTPUT, Level.FAIL,
+            "A saída existe e não é uma pasta. Escolha outra pasta em --out.",
             evidence, ALL_STEPS,
         ))
     elif facts.exists and facts.n_entries:
@@ -1000,6 +1176,18 @@ def check_output(facts: OutputFacts | None) -> list[Check]:
     else:
         checks.append(Check(
             GROUP_OUTPUT, Level.OK, "Pasta de saída será criada.", evidence,
+        ))
+    if facts.corpus_relation == SAIDA_E_O_CORPUS:
+        checks.append(Check(
+            GROUP_OUTPUT, Level.FAIL, MSG_SAIDA_E_O_CORPUS, evidence, ALL_STEPS,
+        ))
+    elif facts.corpus_relation == SAIDA_NO_CORPUS:
+        checks.append(Check(
+            GROUP_OUTPUT, Level.WARN,
+            "A saída fica dentro da pasta do corpus. A preparação não lê "
+            "subpastas, mas os resultados ficam misturados com os documentos. "
+            "Prefira uma pasta à parte.",
+            evidence,
         ))
     if not facts.inside_repo:
         checks.append(Check(
@@ -1019,7 +1207,8 @@ def check_output(facts: OutputFacts | None) -> list[Check]:
             "extras/resumo_classes.csv, extras/mapa_topicos_frases.csv e "
             "extras/wordtree_*) ou dado derivado dele (embeddings/vetores.npy, "
             "dos tópicos por embeddings, e explorador/explorador.html, com as "
-            "formas do corpus) e o git passaria a vê-los.",
+            "formas do corpus) e o git passaria a vê-los. Escolha uma pasta "
+            "fora do repositório.",
             facts.git_detail,
         ))
     else:
@@ -1183,7 +1372,7 @@ def run_checks(
     suffix_counts = (
         corpus_facts.suffix_counts if corpus_facts and corpus_facts.is_dir else None
     )
-    checks += check_requirements(requirements, installed)
+    checks += check_requirements(requirements, installed, suffix_counts)
     checks += check_extras(installed)
     checks += check_readers(suffix_counts, installed)
 
@@ -1212,7 +1401,7 @@ def run_checks(
     }
     checks += check_study_config(study_files)
     checks += check_corpus(corpus_facts)
-    checks += check_output(_collect_output(Path(out)) if out else None)
+    checks += check_output(_collect_output(Path(out), corpus) if out else None)
     return checks
 
 
@@ -1317,14 +1506,19 @@ def _collect_corpus(path: Path) -> CorpusFacts:
         return CorpusFacts(path, exists=True, is_dir=False)
     counts: dict[str, int] = {}
     unsupported = system_accepted = subdirs = 0
+    old_excel = 0
     has_metadata = False
+    other_metadata = 0
     for entry in path.iterdir():
         name = entry.name
         if entry.is_dir():
             subdirs += 0 if name.startswith(".") else 1
             continue
         if name.lower().startswith(METADATA_PREFIX):
-            has_metadata = True
+            if name.lower() == METADATA_FILE:
+                has_metadata = True
+            else:
+                other_metadata += 1
             continue
         suffix = entry.suffix.lower()
         system = name.startswith(SYSTEM_FILE_PREFIXES)
@@ -1332,10 +1526,13 @@ def _collect_corpus(path: Path) -> CorpusFacts:
             system_accepted += 1
         elif suffix in ACCEPTED_SUFFIXES:
             counts[suffix] = counts.get(suffix, 0) + 1
+        elif suffix == OLD_EXCEL_SUFFIX and not system:
+            old_excel += 1
         elif not system:
             unsupported += 1
     return CorpusFacts(
         path, True, True, counts, unsupported, system_accepted, subdirs, has_metadata,
+        other_metadata, old_excel,
     )
 
 
@@ -1355,7 +1552,7 @@ def _git_check_ignore(repo: Path, path: Path) -> tuple[bool | None, str]:
     return None, f"{detail}. {_last_line(proc.stderr)}"
 
 
-def _collect_output(path: Path) -> OutputFacts:
+def _collect_output(path: Path, corpus: str | Path | None = None) -> OutputFacts:
     resolved = path.expanduser().resolve()
     is_dir = resolved.is_dir()
     n_entries = sum(1 for _ in resolved.iterdir()) if is_dir else 0
@@ -1365,6 +1562,7 @@ def _collect_output(path: Path) -> OutputFacts:
     )
     return OutputFacts(
         resolved, resolved.exists(), is_dir, n_entries, inside_repo, ignored, detail,
+        comparar_saida_com_corpus(corpus, resolved) if corpus else None,
     )
 
 

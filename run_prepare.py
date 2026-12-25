@@ -12,6 +12,8 @@ Saídas em OUT_DIR:
     forms.csv               formas ativas retidas (frequência, n_uce)
     uce_meta.csv            metadados por UCE (UCI de origem, variáveis,
                             contagens)
+    turnos_retirados.csv    texto dos turnos que o filtro de falantes tirou
+                            (documento, rótulo, texto), só quando algum saiu
     prepared.json           resumo da preparação
                             Com --pseudonimizar, o nome de cada arquivo do
                             corpus vira um código (E01, E02...) nas saídas,
@@ -22,7 +24,7 @@ Saídas em OUT_DIR:
                             isoladas)
     manifesto_prepare.json  o que a preparação usou (parâmetros, versões,
                             commit, hashes do corpus, do dicionário e da
-                            configuração)
+                            configuração) e a impressão do conteúdo dela
 """
 
 from __future__ import annotations
@@ -32,7 +34,9 @@ import csv
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from labiialex_pipeline import (
     Lexique,
@@ -45,11 +49,14 @@ from labiialex_pipeline import (
     manifesto,
     pseudonimos,
     segment_uces,
+    situacao_etapas,
 )
 from labiialex_pipeline.corpus import (
     DEFAULT_UCE_SIZE,
+    PREPARED_DETECTED_COLUMNS,
     PREPARED_TEXT_COLUMN,
     UCE_SIZE_SLACK,
+    conferir_variaveis,
     import_directory_pseudonimizado,
 )
 from labiialex_pipeline.argtypes import non_negative_int, positive_int
@@ -58,9 +65,20 @@ from labiialex_pipeline.auditoria_preparo import (
     auditar_preparo,
     auditoria_em_json,
 )
-from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError
+from labiialex_pipeline.errors import (
+    EXIT_PIPELINE_ERROR,
+    ConfigError,
+    PseudonimizacaoError,
+    PipelineError,
+)
 from labiialex_pipeline.matrix import DEFAULT_MIN_FREQ
+from labiialex_pipeline.preprocess import resumir_lista
 from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
+from labiialex_pipeline.relato_importacao import (
+    ARQUIVO_DOS_TURNOS,
+    MSG_SEM_TEXTO,
+    RelatoDaImportacao,
+)
 
 #: Diretório dos dicionários do IRaMuTeQ (lexique, key, expression). Não são
 #: redistribuídos com este repositório. Defina o caminho pela variável de
@@ -73,6 +91,206 @@ _FALLBACK_DICT_DIR = (
     / "dictionaries"
 )
 DEFAULT_DICT_DIR = Path(os.environ.get("LABIIALEX_DICT", str(_FALLBACK_DICT_DIR)))
+
+
+#: Bloco do ``auditoria_preparo.json`` com o que saiu antes da segmentação.
+CHAVE_LIMPEZA = "limpeza"
+#: Opções que apontam uma lista de configuração.
+OPCOES_DE_LISTA = ("stopwords", "synonyms", "expressions")
+#: Relatório que o report.py grava na raiz da saída.
+NOME_RELATORIO = situacao_etapas.NOME_RELATORIO
+MSG_ETAPAS_ANTIGAS = (
+    "a pasta de saída tem análises de outra preparação, ou que não dá para "
+    "conferir: {etapas}. Elas não valem para a matriz de agora. Rode essas etapas "
+    "de novo ou use uma pasta de saída nova."
+)
+MSG_PREPARACAO_IGUAL = (
+    "a preparação saiu igual à anterior. O relatório deixa de fora as etapas de "
+    "antes até rodarem de novo: {etapas}."
+)
+MSG_ETAPAS_QUE_VALEM = (
+    "a preparação saiu igual à anterior, e as análises de antes continuam "
+    "valendo: {etapas}."
+)
+MSG_NOME_REAL_NA_SAIDA = (
+    "A pasta de saída tem análises de uma preparação sem --pseudonimizar "
+    "({etapas}), com o nome real dos documentos. Use uma pasta de saída nova."
+)
+
+
+def _conferir_pasta_do_corpus(args: argparse.Namespace) -> None:
+    """Recusa a saída e as listas que virariam documento do corpus.
+
+    Args:
+        args: argumentos da linha de comando.
+
+    Raises:
+        ConfigError: se ``--out`` é a pasta do corpus ou se uma lista passada em
+            opção está direto nela.
+    """
+    corpus = Path(args.corpus).expanduser().resolve()
+    if not corpus.is_dir():
+        return  # a importação dá o erro da pasta ausente
+
+    def e_o_corpus(pasta: Path) -> bool:
+        # samefile, porque no Mac Corpus e corpus são a mesma pasta
+        return pasta.exists() and os.path.samefile(pasta, corpus)
+
+    if e_o_corpus(Path(args.out).expanduser().resolve()):
+        raise ConfigError(
+            "--out é a própria pasta do corpus. Os arquivos da análise virariam "
+            "documentos na rodada seguinte. Dê outra pasta de saída."
+        )
+    for opcao in OPCOES_DE_LISTA:
+        lista = getattr(args, opcao)
+        # a subpasta não é lida, então só a lista direto na pasta é problema
+        if lista and e_o_corpus(Path(lista).expanduser().resolve().parent):
+            raise ConfigError(
+                f"--{opcao} aponta para um arquivo na pasta do corpus, que "
+                "viraria documento da análise. Mova a lista para outra pasta."
+            )
+
+
+def _etapas_gravadas(out_dir: Path) -> dict[str, bool]:
+    """Diz quais etapas já têm arquivo na saída e se são da preparação dela.
+
+    Precisa rodar antes de gravar a preparação nova, porque o critério é o
+    manifesto da preparação que está na pasta.
+
+    Args:
+        out_dir: pasta de saída, que pode não existir.
+
+    Returns:
+        Cada etapa, na ordem do pipeline, com ``report`` no fim quando há
+        relatório. O valor é True só quando todos os resultados da etapa são da
+        preparação que está na pasta. Na dúvida (sem manifesto), é False.
+    """
+    etapas = _por_etapa(situacao_etapas.situar_etapas(out_dir))
+    relatorio = out_dir / NOME_RELATORIO
+    if relatorio.is_file():
+        etapas["report"] = (
+            situacao_etapas.data_da_preparacao(out_dir) is not None
+            and not situacao_etapas.e_de_preparacao_anterior(relatorio, out_dir)
+        )
+    return etapas
+
+
+def _por_etapa(situacoes: list[situacao_etapas.SituacaoEtapa]) -> dict[str, bool]:
+    """Diz, para cada etapa, se todas as variantes dela são atuais."""
+    etapas: dict[str, bool] = {}
+    for situacao in situacoes:
+        atual = situacao.situacao == situacao_etapas.ATUAL
+        etapas[situacao.etapa] = etapas.get(situacao.etapa, True) and atual
+    return etapas
+
+
+def _saida_era_pseudonimizada(out_dir: Path) -> bool:
+    """Diz se as análises da saída já trazem o código no lugar do nome.
+
+    Sem o ``prepared.json``, que a preparação interrompida apaga, vale o que o
+    manifesto de cada etapa registrou. Sem nenhum manifesto, a resposta é não.
+    """
+    anterior = manifesto.ler_json(out_dir / manifesto.NOME_PREPARED)
+    if anterior is not None:
+        return bool(anterior.get(pseudonimos.CHAVE_PSEUDONIMIZAR))
+    registros = [manifesto.ler_json(caminho) or {}
+                 for caminho in out_dir.glob("*/manifesto_*.json")]
+    return bool(registros) and all(
+        (registro.get("corpus") or {}).get(pseudonimos.CHAVE_PSEUDONIMIZAR)
+        for registro in registros)
+
+
+def _apagar_da_preparacao_anterior(out_dir: Path) -> None:
+    """Apaga o que diz que a pasta está preparada, antes da primeira gravação.
+
+    Se a rodada for interrompida ou o manifesto novo não gravar, a pasta fica
+    sem o ``prepared.json`` ou sem o manifesto, nenhuma etapa roda nela e
+    nenhuma etapa antiga passa por atual. O arquivo dos turnos só é gravado
+    quando algum turno saiu, e o de antes não vale para esta rodada.
+
+    Args:
+        out_dir: pasta de saída.
+
+    Raises:
+        ConfigError: se um dos arquivos não pode ser apagado.
+    """
+    for nome in (manifesto.NOME_MANIFESTO_PREPARACAO, manifesto.NOME_PREPARED,
+                 ARQUIVO_DOS_TURNOS):
+        caminho = out_dir / nome
+        try:
+            caminho.unlink(missing_ok=True)
+        except OSError as erro:
+            raise ConfigError(
+                f"Não foi possível apagar {caminho} ({erro.strerror}). Confira a "
+                "permissão da pasta ou use outra pasta de saída."
+            ) from erro
+
+
+def _gravar_turnos_retirados(
+    turnos: list[tuple[str, str, str]], out_dir: Path,
+) -> None:
+    """Grava o texto dos turnos retirados, quando algum saiu.
+
+    Args:
+        turnos: documento, rótulo e texto de cada turno, na ordem do corpus.
+        out_dir: pasta de saída.
+    """
+    if not turnos:
+        return
+    caminho = out_dir / ARQUIVO_DOS_TURNOS
+    with caminho.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle, delimiter=";")
+        writer.writerow(["documento", "rotulo", "texto"])
+        writer.writerows(turnos)
+
+
+def _hashes_da_matriz(out_dir: Path) -> dict[str, str]:
+    """SHA-256 dos arquivos da preparação que as etapas leem, os que existem."""
+    return {
+        nome: manifesto.sha256_arquivo(out_dir / nome)
+        for nome in manifesto.ARQUIVOS_DA_PREPARACAO if (out_dir / nome).is_file()
+    }
+
+
+def _identificar_preparacao(
+    out_dir: Path, etapas_antigas: dict[str, bool], anterior: dict[str, Any],
+    matriz_igual: bool, avisos: list[str],
+) -> dict[str, str | None]:
+    """Calcula a impressão da preparação e avisa o que ela faz das análises.
+
+    Args:
+        out_dir: pasta de saída, já com o ``prepared.json`` novo.
+        etapas_antigas: o que ``_etapas_gravadas`` disse antes da preparação.
+        anterior: ``manifesto_prepare.json`` da preparação anterior, ou vazio.
+        matriz_igual: se os arquivos da preparação saíram iguais aos de antes.
+        avisos: recebe os avisos mostrados, para o manifesto.
+
+    Returns:
+        As chaves da impressão para o ``manifesto_prepare.json``. Na preparação
+        igual à anterior, entra também a data da primeira com esse conteúdo.
+    """
+    impressao = manifesto.impressao_da_preparacao(out_dir)
+    da_anterior = anterior.get(manifesto.CHAVE_IMPRESSAO)
+    igual = impressao == da_anterior
+    valem = _por_etapa(situacao_etapas.situar_na_preparacao(
+        out_dir, impressao, datetime.now().astimezone()))
+    if igual and etapas_antigas.get("report"):
+        valem["report"] = True
+    que_valem = [etapa for etapa in etapas_antigas if valem.get(etapa)]
+    # etapa ou preparação de versão sem a impressão: o relatório vai pela data
+    sem_mudanca = igual or (da_anterior is None and matriz_igual)
+    fora = [etapa for etapa, atual in etapas_antigas.items()
+            if atual and sem_mudanca and etapa not in que_valem]
+    velhas = [e for e in etapas_antigas if e not in que_valem and e not in fora]
+    if velhas:
+        _avisar(avisos, [MSG_ETAPAS_ANTIGAS.format(etapas=", ".join(velhas))])
+    if fora:
+        print(MSG_PREPARACAO_IGUAL.format(etapas=", ".join(fora)))
+    if que_valem:
+        print(MSG_ETAPAS_QUE_VALEM.format(etapas=", ".join(que_valem)))
+    desde = anterior.get(manifesto.CHAVE_IMPRESSAO_DESDE) or anterior.get("data")
+    return {manifesto.CHAVE_IMPRESSAO: impressao,
+            **({manifesto.CHAVE_IMPRESSAO_DESDE: desde} if igual and desde else {})}
 
 
 def _write_uce_meta(ucis, out_dir: Path) -> Path:
@@ -97,6 +315,40 @@ def _write_uce_meta(ucis, out_dir: Path) -> Path:
                     ]
                 )
     return path
+
+
+def _criar_saida(out_dir: Path) -> Path:
+    """Cria a pasta de saída.
+
+    Args:
+        out_dir: caminho dado em ``--out``.
+
+    Returns:
+        O mesmo caminho.
+
+    Raises:
+        ConfigError: se o caminho é um arquivo ou não pode ser criado.
+    """
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as erro:
+        raise ConfigError(
+            f"--out não pode ser usado como pasta de saída: {out_dir} "
+            f"({erro.strerror}). Dê o caminho de uma pasta."
+        ) from erro
+    return out_dir
+
+
+def _avisar(avisos: list[str], novos: list[str]) -> None:
+    """Mostra os avisos no console e os guarda para o manifesto.
+
+    Args:
+        avisos: avisos da preparação até aqui, que recebe os novos.
+        novos: avisos sem o marcador ``>>>``.
+    """
+    avisos.extend(novos)
+    for linha in manifesto.formatar_avisos(novos):
+        print(linha)
 
 
 def main() -> int:
@@ -160,17 +412,32 @@ def _executar(args: argparse.Namespace) -> int:
     else:
         drop_speakers = list(DEFAULT_DROP_SPEAKERS)
 
+    avisos: list[str] = []
+    args.anon_prefix = args.anon_prefix.lower()  # os tokens são minúsculos
+    _conferir_pasta_do_corpus(args)
     # a chave é conferida antes de criar a saída (RN-45)
     chave = pseudonimos.conferir_caminho_da_chave(
         args.chave, pseudonimizar=args.pseudonimizar,
         saida=args.out, corpus=args.corpus,
     )
     out_dir = Path(args.out)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    etapas_antigas = _etapas_gravadas(out_dir)
+    if args.pseudonimizar and etapas_antigas and not _saida_era_pseudonimizada(out_dir):
+        raise PseudonimizacaoError(
+            MSG_NOME_REAL_NA_SAIDA.format(etapas=", ".join(etapas_antigas))
+        )
+    anterior = manifesto.ler_json(out_dir / manifesto.NOME_MANIFESTO_PREPARACAO) or {}
+    _criar_saida(out_dir)
+    matriz_anterior = _hashes_da_matriz(out_dir)
 
     print(f"[1/4] Carregando léxico {args.lang} ...")
     lexique = Lexique.load(Path(args.dictionaries), lang=args.lang)
     print(f"      {lexique.size} formas no léxico.")
+    for opcao in OPCOES_DE_LISTA:
+        if getattr(args, opcao):
+            resumo_da_lista = resumir_lista(opcao, getattr(args, opcao))
+            print(f"      {resumo_da_lista.linha}")
+            _avisar(avisos, resumo_da_lista.avisos)
     processor = build_preprocessor(
         lexique,
         stopwords_path=args.stopwords,
@@ -185,20 +452,24 @@ def _executar(args: argparse.Namespace) -> int:
     print(f"[2/4] Importando corpus de {args.corpus} ...")
     if drop_speakers:
         print(f"      filtro de turnos ativo (removendo: {', '.join(drop_speakers)})")
+    relato = RelatoDaImportacao()
     if chave is None:
         ucis = import_directory(args.corpus, text_column=args.text_column,
-                                drop_speakers=drop_speakers)
+                                drop_speakers=drop_speakers, relato=relato)
     else:
         ucis, linhas_da_chave = import_directory_pseudonimizado(
             args.corpus, text_column=args.text_column, drop_speakers=drop_speakers,
+            relato=relato,
         )
+    for linha in relato.linhas():
+        print(f"      {linha}")
+    _avisar(avisos, [*relato.avisos(), *conferir_variaveis(
+        ucis, relato.colunas_de_variavel)])
     print(f"      {len(ucis)} UCIs (documentos).")
     if chave is not None:
         # gravada antes das saídas: chave de outro estudo para a rodada aqui
         pseudonimos.gravar_chave(chave, linhas_da_chave)
         print(pseudonimos.MSG_CHAVE_GRAVADA)
-    corpus_export = export_iramuteq_corpus(ucis, out_dir / "corpus_iramuteq.txt")
-    print(f"      corpus limpo exportado p/ IRaMuTeQ: {corpus_export}")
 
     print(f"[3/4] Segmentando em UCEs (alvo {args.uce_size} unidades, teto "
           f"{args.uce_size + UCE_SIZE_SLACK}) ...")
@@ -208,11 +479,20 @@ def _executar(args: argparse.Namespace) -> int:
     for uci in ucis:
         all_uces.extend(segment_uces(uci, processor, uce_size=args.uce_size))
     print(f"      {len(all_uces)} UCEs.")
+    sem_texto = sum(not uci.uces for uci in ucis)
+    if sem_texto:
+        _avisar(avisos, [MSG_SEM_TEXTO.format(docs=sem_texto, total=len(ucis))])
 
     print(f"[4/4] Construindo matriz UCE x formas (min_freq {args.min_freq}) ...")
     dtm = build_dtm(all_uces, min_freq=args.min_freq)
     # a auditoria confere a recontagem antes de gravar a matriz
     auditoria = auditar_preparo(ucis, processor, args.min_freq)
+    auditoria[CHAVE_LIMPEZA] = relato.bloco_da_auditoria()
+    # daqui em diante a pasta muda: nada acima grava na saída
+    _apagar_da_preparacao_anterior(out_dir)
+    _gravar_turnos_retirados(relato.textos_retirados, out_dir)
+    corpus_export = export_iramuteq_corpus(ucis, out_dir / "corpus_iramuteq.txt")
+    print(f"      corpus limpo exportado p/ IRaMuTeQ: {corpus_export}")
     paths = export_for_r(dtm, out_dir)
     meta_path = _write_uce_meta(ucis, out_dir)
     # textos das UCEs (para os "segmentos típicos" por classe na Parte 2)
@@ -255,6 +535,9 @@ def _executar(args: argparse.Namespace) -> int:
         "lang": args.lang,
         "corpus_dir": str(Path(args.corpus).resolve()),
         PREPARED_TEXT_COLUMN: args.text_column,
+        # só com planilha, para o corpus de textos gravar o mesmo arquivo
+        **({PREPARED_DETECTED_COLUMNS: relato.colunas_detectadas}
+           if relato.colunas_detectadas else {}),
         "dictionaries": str(Path(args.dictionaries).resolve()),
         "turn_filter": drop_speakers,
         # só com a opção, para a rodada sem ela gravar o mesmo arquivo de antes
@@ -274,16 +557,22 @@ def _executar(args: argparse.Namespace) -> int:
             args.corpus, args.pseudonimizar,
         ),
     }
-    (out_dir / "prepared.json").write_text(
+    # por último, para a preparação interrompida não parecer pronta
+    (out_dir / manifesto.NOME_PREPARED).write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    identidade = _identificar_preparacao(
+        out_dir, etapas_antigas, anterior,
+        _hashes_da_matriz(out_dir) == matriz_anterior, avisos)
     # a preparação é quem registra o dicionário, então não compara (RNF-06)
     codigo, linhas = manifesto.registrar_etapa_cli(
         manifesto.ETAPA_PREPARACAO, {**vars(args), "drop_speakers": drop_speakers},
-        out_dir, comparar=False,
+        out_dir, comparar=False, avisos_da_etapa=avisos, identidade=identidade,
     )
     print("\nResumo:")
-    resumo = {k: v for k, v in summary.items() if k != manifesto.CHAVE_HASHES_CORPUS}
+    # sem cabeçalho na planilha, o nome da coluna é a primeira resposta
+    fora_do_resumo = (manifesto.CHAVE_HASHES_CORPUS, PREPARED_DETECTED_COLUMNS)
+    resumo = {k: v for k, v in summary.items() if k not in fora_do_resumo}
     print(json.dumps(resumo, ensure_ascii=False, indent=2))
     for linha in linhas:
         print(linha)

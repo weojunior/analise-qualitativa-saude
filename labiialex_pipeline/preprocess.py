@@ -45,6 +45,38 @@ SYNONYM_HEADER: frozenset[str] = frozenset(
     {"variante", "canonico", "canônico", "from", "to"}
 )
 
+#: Começo da linha de comentário nas três listas do estudo.
+COMMENT_MARK: str = "#"
+#: Caracteres que uma forma da matriz não pode ter (separam o dtm.csv).
+FORBIDDEN_FORM_CHARS: tuple[str, ...] = (";", "\n", "\r")
+
+#: Nome de cada lista no console, pela opção da linha de comando.
+NOMES_DAS_LISTAS: dict[str, str] = {
+    "stopwords": "stopwords", "synonyms": "sinônimos", "expressions": "expressões",
+}
+#: O que conferir na lista que não trouxe nenhum item.
+DICAS: dict[str, str] = {
+    "stopwords": "Escreva uma palavra por linha.",
+    "synonyms": (
+        "Escreva variante e canônico na mesma linha, com o mesmo separador em "
+        "todas, inclusive no cabeçalho."
+    ),
+    "expressions": "Escreva uma expressão de duas ou mais palavras por linha.",
+}
+MSG_LISTA_SEM_ITEM = (
+    "o arquivo de --{opcao} não trouxe nenhum item e não tem efeito. {dica}"
+)
+MSG_VARIANTE_COMPOSTA = (
+    "sinônimos com mais de uma palavra ou com número na variante, que nunca casam "
+    "com o texto: {n}. Ponha a frase em --expressions e, nos sinônimos, use a forma "
+    "com sublinhado (dor_de_barriga)."
+)
+MSG_STOPWORD_SEM_EFEITO = (
+    "linhas de --stopwords com mais de uma palavra, vírgula, hífen ou número, que "
+    "não têm efeito: {n}. Escreva uma palavra por linha e a expressão com "
+    "sublinhado (dor_de_barriga)."
+)
+
 #: Motivos de o token ficar fora das formas ativas, um por filtro da cascata do
 #: ``Preprocessor.is_active``. ``suplementar`` é o estado do lema que não é
 #: ativo, inclusive a chave 0 da classe fora do ``key.cfg`` (RN-11).
@@ -144,18 +176,87 @@ def ler_pares_de_config(
         ConfigError: se o arquivo não existe, não pode ser lido, está em RTF ou
             traz bytes fora do UTF-8.
     """
-    lines = read_config_text(path).splitlines()
+    lines = list(enumerate(read_config_text(path).splitlines(), start=1))
+    return [(first, second) for _, first, second in _ler_pares(lines, cabecalhos)[0]]
+
+
+def _ler_pares(
+    lines: list[tuple[int, str]], cabecalhos: frozenset[str] | set[str],
+) -> tuple[list[tuple[int, str, str]], int]:
+    """Lê os pares e conta as linhas com conteúdo que não formam par.
+
+    Args:
+        lines: número e texto de cada linha do arquivo.
+        cabecalhos: ver ``ler_pares_de_config``.
+
+    Returns:
+        ``(número da linha, primeira coluna, segunda coluna)`` de cada par e o
+        número de linhas que ficaram de fora.
+    """
     if not lines:
-        return []
-    delimiter = next((d for d in SYNONYM_DELIMITERS if d in lines[0]), ",")
-    rows = list(csv.reader(lines, delimiter=delimiter))
-    header = [h.strip().lower() for h in rows[0]] if rows else []
-    start = 1 if set(header) & set(cabecalhos) else 0
+        return [], 0
+    first_line = lines[0][1]
+    delimiter = next((d for d in SYNONYM_DELIMITERS if d in first_line), ",")
+    reader = csv.reader((line for _, line in lines), delimiter=delimiter)
+    rows = [(lines[reader.line_num - 1][0], row) for row in reader]
+    header = {h.strip().lower() for h in rows[0][1]}
+    start = 1 if header & set(cabecalhos) else 0
+    pares: list[tuple[int, str, str]] = []
+    fora = 0
+    for number, row in rows[start:]:
+        if len(row) >= 2 and row[0].strip() and row[1].strip():
+            pares.append((number, row[0].strip().lower(), row[1].strip().lower()))
+        else:
+            fora += any(cell.strip() for cell in row)
+    return pares, fora
+
+
+def _linhas_com_conteudo(path: str | Path) -> list[tuple[int, str]]:
+    """Número e texto das linhas de uma lista, sem as vazias e as de ``#``."""
     return [
-        (row[0].strip().lower(), row[1].strip().lower())
-        for row in rows[start:]
-        if len(row) >= 2 and row[0].strip() and row[1].strip()
+        (number, line)
+        for number, line in enumerate(read_config_text(path).splitlines(), start=1)
+        if line.strip() and not line.lstrip().startswith(COMMENT_MARK)
     ]
+
+
+def _recusar_separador(path: str | Path, number: int, form: str) -> None:
+    """Para quando a forma que iria à matriz tem o separador do dtm.csv."""
+    if any(char in form for char in FORBIDDEN_FORM_CHARS):
+        raise ConfigError(
+            f"{Path(path).name}, linha {number}: a forma final tem ponto e "
+            "vírgula ou quebra de linha, que separam as colunas e as linhas do "
+            "dtm.csv. Escolha uma forma só."
+        )
+
+
+def _ler_sinonimos(path: str | Path) -> tuple[dict[str, str], int]:
+    """Sinônimos do arquivo e número de linhas sem par."""
+    pares, fora = _ler_pares(_linhas_com_conteudo(path), SYNONYM_HEADER)
+    for number, _, canonical in pares:
+        _recusar_separador(path, number, canonical)
+    return {variant: canonical for _, variant, canonical in pares}, fora
+
+
+def _ler_expressoes(path: str | Path) -> tuple[dict[tuple[str, ...], str], int]:
+    """Expressões do arquivo e número de linhas com menos de duas palavras."""
+    out: dict[tuple[str, ...], str] = {}
+    fora = 0
+    for number, line in _linhas_com_conteudo(path):
+        line = line.strip().lower()
+        if "\t" in line:
+            phrase, repl = line.split("\t", 1)
+            parts = tuple(tokenize(phrase))
+            replacement = repl.strip()
+        else:
+            parts = tuple(tokenize(line))
+            replacement = "_".join(parts)
+        if len(parts) >= 2:
+            _recusar_separador(path, number, replacement)
+            out[parts] = replacement
+        else:
+            fora += 1
+    return out, fora
 
 
 @dataclass
@@ -183,10 +284,12 @@ class PreprocessConfig:
     def load_synonyms(path: Path) -> dict[str, str]:
         """CSV/TSV com colunas 'variante' e 'canonico' (ou duas colunas).
 
-        O separador (tab, ponto e vírgula ou vírgula) sai da primeira linha.
-        Arquivo vazio devolve dicionário vazio.
+        O separador (tab, ponto e vírgula ou vírgula) sai da primeira linha que
+        não é vazia nem comentário (``#``). Canônico com ponto e vírgula levanta
+        ``ConfigError``, porque quebraria o dtm.csv. Arquivo vazio devolve
+        dicionário vazio.
         """
-        return dict(ler_pares_de_config(path, SYNONYM_HEADER))
+        return _ler_sinonimos(path)[0]
 
     @staticmethod
     def load_expressions(path: Path) -> dict[tuple[str, ...], str]:
@@ -195,21 +298,66 @@ class PreprocessConfig:
         A frase passa pelo mesmo ``tokenize`` do texto. Assim 'pós-operatório
         imediato' casa com os tokens pós, operatório e imediato.
         """
-        out: dict[tuple[str, ...], str] = {}
-        for line in read_config_text(path).splitlines():
-            line = line.strip().lower()
-            if not line or line.startswith("#"):
-                continue
-            if "\t" in line:
-                phrase, repl = line.split("\t", 1)
-                parts = tuple(tokenize(phrase))
-                replacement = repl.strip()
-            else:
-                parts = tuple(tokenize(line))
-                replacement = "_".join(parts)
-            if len(parts) >= 2:
-                out[parts] = replacement
-        return out
+        return _ler_expressoes(path)[0]
+
+
+@dataclass(frozen=True)
+class ResumoDaLista:
+    """O que a preparação leu de uma lista do estudo.
+
+    Attributes:
+        linha: Linha do console, com os itens lidos e as linhas de fora.
+        avisos: Avisos sem o marcador e sem nenhuma forma da lista.
+    """
+
+    linha: str
+    avisos: list[str]
+
+
+def _e_um_token(form: str) -> bool:
+    """Diz se o tokenizador pode formar a palavra, só com letras e sublinhado."""
+    return tokenize(form) == [form]
+
+
+def resumir_lista(option: str, path: str | Path) -> ResumoDaLista:
+    """Conta o que uma lista do estudo traz e avisa o que não tem efeito.
+
+    Args:
+        option: ``stopwords``, ``synonyms`` ou ``expressions``.
+        path: Arquivo da lista.
+
+    Returns:
+        A linha do console e os avisos: lista sem nenhum item e variante ou
+        stopword que o tokenizador nunca forma, como "por exemplo" e "b12".
+
+    Raises:
+        ConfigError: se o arquivo não pode ser lido ou traz forma com ponto e
+            vírgula.
+    """
+    avisos: list[str] = []
+    if option == "stopwords":
+        words = PreprocessConfig.load_stopwords(Path(path))
+        fora = sum(not _e_um_token(word) for word in words)
+        n_items = len(words) - fora
+        if fora:
+            avisos.append(MSG_STOPWORD_SEM_EFEITO.format(n=fora))
+    elif option == "synonyms":
+        synonyms, fora = _ler_sinonimos(path)
+        compostas = sum(not _e_um_token(variant) for variant in synonyms)
+        n_items = len(synonyms) - compostas
+        fora += compostas
+        if compostas:
+            avisos.append(MSG_VARIANTE_COMPOSTA.format(n=compostas))
+    else:
+        expressions, fora = _ler_expressoes(path)
+        n_items = len(expressions)
+    if not n_items:
+        avisos.append(MSG_LISTA_SEM_ITEM.format(opcao=option, dica=DICAS[option]))
+    linhas = "linha" if fora == 1 else "linhas"
+    return ResumoDaLista(
+        f"{NOMES_DAS_LISTAS[option]}: {n_items} lidos, {fora} {linhas} de fora.",
+        avisos,
+    )
 
 
 class Preprocessor:
@@ -374,7 +522,8 @@ def build_preprocessor(
         adverbs_active=adverbs_active,
         unknown_active=unknown_active,
         min_token_len=min_token_len,
-        anon_prefix=anon_prefix,
+        # os tokens são minúsculos
+        anon_prefix=anon_prefix.lower() if anon_prefix else anon_prefix,
     )
     return Preprocessor(lexique, cfg)
 

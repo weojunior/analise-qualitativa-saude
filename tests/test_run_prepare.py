@@ -14,6 +14,8 @@ import os
 import re
 import shutil
 import sys
+import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -26,9 +28,14 @@ import run_extras
 import run_kwic
 import run_prepare
 import run_sentiment
-from labiialex_pipeline import auditoria_preparo, manifesto
-from labiialex_pipeline.errors import ManifestoError, PipelineError
+from labiialex_pipeline import auditoria_preparo, manifesto, situacao_etapas
+from labiialex_pipeline.errors import (
+    ManifestoError,
+    PastaPreparadaError,
+    PipelineError,
+)
 from labiialex_pipeline.matrix import NOME_DTM_CONTAGENS
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada
 
 FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
 #: Corpus sintético do repositório: 12 documentos e o metadata.csv.
@@ -274,7 +281,8 @@ def test_run_prepare_keeps_the_base_outputs_byte_for_byte(
     assert _trocar_raiz(_json(saida / "prepared.json"), raizes) == (
         _prepared_esperado(base["prepared"]))
     dados = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
-    assert sorted(dados) == base["campos_do_manifesto"]
+    assert sorted(dados) == sorted(
+        [*base["campos_do_manifesto"], manifesto.CHAVE_IMPRESSAO])
     assert {c: dados[c] for c in CAMPOS_ESTAVEIS_DO_MANIFESTO} == base["manifesto"]
     assert {p.name for p in saida.iterdir()} == {
         *base["arquivos"], auditoria_preparo.NOME_ARQUIVO_AUDITORIA,
@@ -296,15 +304,46 @@ LINHA_DAS_CONTAGENS: str = (
     f'    "{CHAVE_DAS_CONTAGENS}": "{CAMINHO_DAS_CONTAGENS}",')
 
 
-def _console_esperado(console_da_base: str) -> str:
+#: Linha do console da base antes da qual entra a contagem dos turnos.
+LINHA_DAS_UCIS: str = "      12 UCIs (documentos)."
+#: Contagem dos turnos retirados, que o corpus_synth não tem.
+LINHA_DOS_TURNOS: str = (
+    "      turnos retirados: 0, em 0 de 12 documentos (0% das palavras)."
+)
+
+
+#: Linha do corpus limpo, que a base imprime antes da segmentação.
+LINHA_DO_CORPUS_LIMPO: str = (
+    "      corpus limpo exportado p/ IRaMuTeQ: <raiz>/saida/corpus_iramuteq.txt"
+)
+#: Linha do léxico, depois da qual entra o resumo de cada lista do estudo.
+LINHA_DO_LEXICO: str = "      11 formas no léxico."
+#: Resumo das listas de cada rodada congelada.
+LINHAS_DAS_LISTAS: dict[str, list[str]] = {
+    "padrao": [],
+    "config_med": ["      stopwords: 112 lidos, 0 linhas de fora.",
+                   "      sinônimos: 100 lidos, 0 linhas de fora."],
+}
+
+
+def _console_esperado(console_da_base: str, rodada: str) -> str:
     """Console da base com as linhas que a ponta acrescenta.
 
-    A linha da auditoria entra antes da linha vazia do Resumo, e a do
-    ``dtm_contagens`` logo depois da do ``dtm`` no ``outputs``.
+    A linha da auditoria entra antes da linha vazia do Resumo, a do
+    ``dtm_contagens`` logo depois da do ``dtm`` no ``outputs``, e a dos turnos
+    retirados antes da contagem de UCIs. O resumo das listas vem depois do léxico.
     """
     linhas = console_da_base.split("\n")
+    # o corpus limpo é gravado com as outras saídas, depois da matriz
+    linhas.remove(LINHA_DO_CORPUS_LIMPO)
+    posicao = linhas.index("--- Diagnóstico da preparação ---") - 1
+    linhas.insert(posicao, LINHA_DO_CORPUS_LIMPO)
     posicao = linhas.index("Resumo:") - 1
     linhas = [*linhas[:posicao], LINHA_DA_AUDITORIA, *linhas[posicao:]]
+    posicao = linhas.index(LINHA_DAS_UCIS)
+    linhas = [*linhas[:posicao], LINHA_DOS_TURNOS, *linhas[posicao:]]
+    posicao = linhas.index(LINHA_DO_LEXICO) + 1
+    linhas = [*linhas[:posicao], *LINHAS_DAS_LISTAS[rodada], *linhas[posicao:]]
     posicao = linhas.index(LINHA_DO_DTM_NO_RESUMO) + 1
     return "\n".join([*linhas[:posicao], LINHA_DAS_CONTAGENS, *linhas[posicao:]])
 
@@ -333,7 +372,7 @@ def test_run_prepare_console_is_the_base_plus_the_audit_line(
     console = capsys.readouterr().out
 
     # Assert
-    assert _sem_a_raiz(console, tmp_path) == _console_esperado(base["stdout"])
+    assert _sem_a_raiz(console, tmp_path) == _console_esperado(base["stdout"], rodada)
 
 
 @pytest.mark.parametrize("rodada", sorted(RODADAS_DA_BASE))
@@ -361,7 +400,7 @@ def test_run_all_preparation_log_is_the_base_plus_the_audit_line(
     log = (logs / "preparacao.log").read_text(encoding="utf-8")
     console = log.split(SEPARADOR_DO_LOG, 1)[0]
     assert ok
-    assert _sem_a_raiz(console, tmp_path) == _console_esperado(base["stdout"])
+    assert _sem_a_raiz(console, tmp_path) == _console_esperado(base["stdout"], rodada)
 
 
 #: Marca única que a stopword leva à lista ``mais_frequentes`` da auditoria.
@@ -1175,3 +1214,842 @@ def test_run_prepare_sem_permissao_na_pasta_da_chave_sai_com_erro_2(
     assert capturado.err.startswith("ERRO: ")
     assert "segredo_chave" not in capturado.err + capturado.out
     assert not (saida / "prepared.json").exists()
+
+
+# ------------------------------------------- o que entrou e o que ficou de fora
+
+
+def _corpus_de_textos(tmp_path: Path, textos: dict[str, str | bytes]) -> Path:
+    """Grava uma pasta de corpus com os arquivos dados."""
+    corpus = tmp_path / "corpus_de_textos"
+    corpus.mkdir()
+    for nome, texto in textos.items():
+        dados = texto if isinstance(texto, bytes) else texto.encode("utf-8")
+        (corpus / nome).write_bytes(dados)
+    return corpus
+
+
+def _avisos_do_console(console: str) -> list[str]:
+    """Avisos do console, sem o marcador."""
+    return [linha.strip().removeprefix(">>> AVISO: ")
+            for linha in console.splitlines() if ">>> AVISO" in linha]
+
+
+def _avisos_do_manifesto(tmp_path: Path) -> list[str]:
+    caminho = tmp_path / "saida" / manifesto.NOME_MANIFESTO_PREPARACAO
+    return _json(caminho)["avisos"]
+
+
+def test_run_prepare_conta_os_turnos_retirados(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 O console diz quantos turnos saíram e de quantos documentos."""
+    # Arrange
+    textos = {f"e{i}.txt": "Moderador:\nPergunta.\nMãe 1:\nA comida é boa.\n"
+              for i in range(4)}
+    corpus = _corpus_de_textos(tmp_path, {**textos, "e9.txt": "A comida é boa.\n"})
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    console = capsys.readouterr().out
+    assert codigo == 0
+    assert "turnos retirados: 4, em 4 de 5 documentos" in console
+    assert _avisos_do_console(console) == []
+    textos_das_uces = (tmp_path / "saida" / "uce_texts.csv").read_text("utf-8")
+    assert "Pergunta" not in textos_das_uces
+
+
+def test_run_prepare_avisa_o_rotulo_que_nao_foi_reconhecido(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 A fala que ficou vai ao console e ao manifesto, sem nome nem texto."""
+    # Arrange
+    corpus = _corpus_de_textos(tmp_path, {
+        f"zqdoc{i}.txt": "[00:01] Moderador: zqpergunta.\nMãe: A comida é boa.\n"
+        for i in range(4)
+    })
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    avisos = _avisos_do_console(capsys.readouterr().out)
+    assert len(avisos) == 1
+    assert "4 linhas em 4 documentos" in avisos[0]
+    assert "zq" not in avisos[0]
+    assert _avisos_do_manifesto(tmp_path) == avisos
+
+
+def test_run_prepare_diz_que_o_filtro_de_turnos_nao_vale_em_planilha(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 A planilha não passa pelo filtro, e o rótulo que ficou é avisado."""
+    # Arrange
+    linhas = "".join(f"r{i};A comida é boa.\n" for i in range(4))
+    corpus = _corpus_de_textos(tmp_path, {
+        "r.csv": f"id;texto\n{linhas}r9;Moderador: a comida é boa?\n"})
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    console = capsys.readouterr().out
+    assert "o filtro de turnos não se aplica" in console
+    assert "turnos retirados" not in console
+    (aviso,) = _avisos_do_console(console)
+    assert "1 linha em 1 documento" in aviso
+
+
+def test_run_prepare_com_saida_que_e_arquivo_sai_com_erro_e_codigo_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 --out que já é um arquivo para sem traceback."""
+    # Arrange
+    (tmp_path / "saida").write_text("nota", encoding="utf-8")
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, CORPUS_SYNTH)
+
+    # Assert
+    assert codigo == 2
+    assert "ERRO: --out" in capsys.readouterr().err
+    assert (tmp_path / "saida").read_text(encoding="utf-8") == "nota"
+
+
+def test_run_prepare_avisa_o_documento_sem_texto(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 O arquivo vazio e o que ficou vazio no filtro são contados."""
+    # Arrange
+    textos = {f"e{i}.txt": "A comida é boa.\n" for i in range(4)}
+    corpus = _corpus_de_textos(
+        tmp_path, {**textos, "zq1.txt": "", "zq2.txt": "Moderador: Pergunta.\n"})
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    perda, aviso = _avisos_do_console(capsys.readouterr().out)
+    assert "metade" in perda
+    assert "2 de 6 documentos" in aviso
+    assert "zq" not in perda + aviso
+    assert _avisos_do_manifesto(tmp_path) == [perda, aviso]
+
+
+def test_run_prepare_grava_a_coluna_detectada_so_com_planilha(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 O prepared.json diz a coluna escolhida, e o console não."""
+    # Arrange
+    linhas = "".join(f"r{i};A comida é boa.\n" for i in range(4))
+    corpus = _corpus_de_textos(tmp_path, {"r.csv": f"cod;zqrelato\n{linhas}"})
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    info = _json(tmp_path / "saida" / "prepared.json")
+    assert info["text_column"] is None
+    assert info["text_columns_detected"] == ["zqrelato"]
+    assert "zqrelato" not in capsys.readouterr().out
+
+
+def test_run_prepare_sem_planilha_nao_grava_a_coluna_detectada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saida = _rodar(tmp_path, monkeypatch)
+
+    assert "text_columns_detected" not in _json(saida / "prepared.json")
+
+
+def test_run_prepare_conta_a_limpeza_na_auditoria(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-30 A auditoria conta os turnos e o que a limpeza tirou da fala."""
+    # Arrange
+    texto = "Moderador: Oi.\nMãe: Fui participante. A comida (de casa) é boa.\n"
+    corpus = _corpus_de_textos(tmp_path, {f"e{i}.txt": texto for i in range(4)})
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    auditoria = _json(tmp_path / "saida" / auditoria_preparo.NOME_ARQUIVO_AUDITORIA)
+    assert auditoria["limpeza"] == {
+        "documentos_de_texto": 4, "turnos_retirados": 4,
+        "palavras_do_texto": 36, "palavras_retiradas": 4,
+        "documentos_com_perda_grande": 0,
+        "rotulos_que_ficaram": 0, "rotulos_que_sairam": 0,
+        "rotulos_em_duvida": 0, "linhas_curtas_que_ficaram": 0,
+        "turnos_com_mais_de_um_paragrafo": 0,
+        "trechos_entre_parenteses": 4, "palavras_entre_parenteses": 8,
+        "marcas_de_transcricao": 0, "rotulos_no_texto": 4,
+    }
+
+
+def _turnos_gravados(tmp_path: Path) -> list[list[str]]:
+    """Linhas do ``turnos_retirados.csv``, com o cabeçalho."""
+    caminho = tmp_path / "saida" / run_prepare.ARQUIVO_DOS_TURNOS
+    with caminho.open(encoding="utf-8", newline="") as arquivo:
+        return list(csv.reader(arquivo, delimiter=";"))
+
+
+#: Documentos com turno retirado, com fala em várias linhas, ``;`` e aspas.
+TEXTOS_COM_TURNOS: dict[str, str] = {
+    "b.txt": 'Moderador:\nE a zqcomida;\n\n"boa" ou ruim?\nMãe 1:\nA comida é boa.\n',
+    "a.txt": "Moderador: Vamos zqfalar.\nMãe: Ela come.\nModeradora 2:\nSó?\n",
+    "c.txt": "A comida é boa e ela come.\n",
+    "d.txt": "A comida é boa.\n",
+}
+
+
+def test_run_prepare_grava_o_texto_dos_turnos_retirados(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 O pesquisador lê o que saiu, e o texto fica só nesse arquivo."""
+    # Arrange
+    corpus = _corpus_de_textos(tmp_path, TEXTOS_COM_TURNOS)
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    assert codigo == 0
+    assert _turnos_gravados(tmp_path) == [
+        ["documento", "rotulo", "texto"],
+        ["a", "Moderador", "Vamos zqfalar."],
+        ["a", "Moderadora 2", "Só?"],
+        ["b", "Moderador", 'E a zqcomida; "boa" ou ruim?'],
+    ]
+    console = capsys.readouterr().out
+    assert "das palavras). Leia o que saiu em turnos_retirados.csv." in console
+    linha = ("      1 turno tem mais de um parágrafo. Se um participante responde "
+             "sem rótulo, a fala dele saiu junto: confira no arquivo.")
+    assert linha in console.splitlines()
+    saida = tmp_path / "saida"
+    auditoria = _json(saida / auditoria_preparo.NOME_ARQUIVO_AUDITORIA)
+    assert auditoria["limpeza"]["turnos_com_mais_de_um_paragrafo"] == 1
+    assert "zq" not in console
+    com_texto = [arquivo.name for arquivo in saida.iterdir()
+                 if b"zqcomida" in arquivo.read_bytes()]
+    assert com_texto == [run_prepare.ARQUIVO_DOS_TURNOS]
+
+
+def test_run_prepare_sem_turno_apaga_o_arquivo_anterior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 O arquivo é sempre da preparação que está na pasta."""
+    # Arrange
+    corpus = _corpus_de_textos(tmp_path, TEXTOS_COM_TURNOS)
+    _preparar(tmp_path, monkeypatch, corpus)
+    antigo = tmp_path / "saida" / run_prepare.ARQUIVO_DOS_TURNOS
+    assert antigo.exists()
+    capsys.readouterr()
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus, "--keep-all-speakers")
+
+    # Assert
+    assert not antigo.exists()
+    assert run_prepare.ARQUIVO_DOS_TURNOS not in capsys.readouterr().out
+
+
+def test_run_prepare_sem_turno_retirado_nao_cita_o_arquivo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 Sem turno retirado, não há arquivo nem convite para ler."""
+    # Act
+    saida = _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    assert not (saida / run_prepare.ARQUIVO_DOS_TURNOS).exists()
+    assert run_prepare.ARQUIVO_DOS_TURNOS not in capsys.readouterr().out
+
+
+def test_run_prepare_que_falha_mantem_os_turnos_anteriores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-47 A preparação que para não muda a pasta, nem esse arquivo."""
+    # Arrange
+    corpus = _corpus_de_textos(tmp_path, TEXTOS_COM_TURNOS)
+    _preparar(tmp_path, monkeypatch, corpus)
+    antes = _turnos_gravados(tmp_path)
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus, "--min-freq", "999")
+
+    # Assert
+    assert codigo == 2
+    assert _turnos_gravados(tmp_path) == antes
+
+
+def test_run_prepare_pseudonimizado_grava_o_codigo_nos_turnos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-45 A coluna do documento traz o código, não o nome do arquivo."""
+    # Arrange
+    corpus = _corpus_de_textos(tmp_path, TEXTOS_COM_TURNOS)
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus, "--pseudonimizar",
+              "--chave", str(_chave(tmp_path)))
+
+    # Assert
+    documentos = [linha[0] for linha in _turnos_gravados(tmp_path)[1:]]
+    ucis = _json(tmp_path / "saida" / "prepared.json")["n_uci"]
+    assert ucis == 4
+    assert documentos == ["E01", "E01", "E02"]
+
+
+def _gravar_analise(saida: Path) -> None:
+    """Põe na saída a CHD da preparação que está nela, com o manifesto."""
+    (saida / "chd").mkdir(exist_ok=True)
+    (saida / "chd" / "chd_classes.csv").write_text("x\n", encoding="utf-8")
+    preparacao = _json(saida / "manifesto_prepare.json")
+    (saida / "chd" / "manifesto_chd.json").write_text(json.dumps({
+        "data": preparacao["data"],
+        manifesto.CHAVE_PREPARACAO: preparacao[manifesto.CHAVE_IMPRESSAO],
+        manifesto.CHAVE_PREPARACAO_DESDE: preparacao["data"],
+    }), encoding="utf-8")
+
+
+def _tirar_impressao(saida: Path) -> None:
+    """Deixa os manifestos da saída como os da versão anterior à impressão."""
+    for caminho in saida.rglob("manifesto_*.json"):
+        conteudo = _json(caminho)
+        for chave in (manifesto.CHAVE_IMPRESSAO, manifesto.CHAVE_IMPRESSAO_DESDE,
+                      manifesto.CHAVE_PREPARACAO, manifesto.CHAVE_PREPARACAO_DESDE):
+            conteudo.pop(chave, None)
+        caminho.write_text(json.dumps(conteudo), encoding="utf-8")
+
+
+def _envelhecer(saida: Path, segundos: int = 60) -> None:
+    """Recua a data dos manifestos da saída, porque eles guardam até o segundo."""
+    for caminho in saida.rglob("manifesto_*.json"):
+        conteudo = _json(caminho)
+        for chave in {"data", manifesto.CHAVE_PREPARACAO_DESDE} & set(conteudo):
+            data = datetime.fromisoformat(conteudo[chave])
+            conteudo[chave] = (data - timedelta(seconds=segundos)).isoformat()
+        caminho.write_text(json.dumps(conteudo), encoding="utf-8")
+
+
+def test_run_prepare_avisa_as_etapas_de_outra_preparacao(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-07 A análise que ficou velha é avisada pelo nome da etapa."""
+    # Arrange
+    _gravar_analise(_rodar(tmp_path, monkeypatch))
+    capsys.readouterr()
+
+    # Act
+    _rodar(tmp_path, monkeypatch, "--uce-size", "15")
+
+    # Assert
+    (aviso,) = _avisos_do_console(capsys.readouterr().out)
+    assert "conferir: chd." in aviso
+    assert _avisos_do_manifesto(tmp_path) == [aviso]
+
+
+def test_run_prepare_repete_o_aviso_enquanto_a_etapa_for_velha(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 A segunda preparação igual não esconde a CHD da matriz antiga."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    _envelhecer(saida)
+    _rodar(tmp_path, monkeypatch, "--uce-size", "15")
+    _envelhecer(saida, 30)
+    capsys.readouterr()
+
+    # Act
+    _rodar(tmp_path, monkeypatch, "--uce-size", "15")
+
+    # Assert
+    (aviso,) = _avisos_do_console(capsys.readouterr().out)
+    assert "conferir: chd." in aviso
+    assert _avisos_do_manifesto(tmp_path) == [aviso]
+
+
+def test_run_prepare_igual_mantem_a_etapa_e_o_relatorio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06 Preparar de novo sem mudar nada não tira a etapa nem o relatório."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    (saida / "report.html").write_text("x", encoding="utf-8")
+    _envelhecer(saida)
+    os.utime(saida / "report.html", (time.time() - 30,) * 2)
+    primeira = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
+    capsys.readouterr()
+
+    # Act: duas vezes, porque a data da primeira tem de seguir para a terceira
+    _rodar(tmp_path, monkeypatch)
+    console = capsys.readouterr().out
+    _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    ultima = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
+    (chd,) = situacao_etapas.situar_etapas(saida)
+    assert _avisos_do_console(console) == []
+    assert "continuam valendo: chd, report." in console
+    assert _avisos_do_manifesto(tmp_path) == []
+    assert chd.situacao == situacao_etapas.ATUAL
+    assert not situacao_etapas.e_de_preparacao_anterior(saida / "report.html", saida)
+    assert ultima[manifesto.CHAVE_IMPRESSAO] == primeira[manifesto.CHAVE_IMPRESSAO]
+    assert ultima[manifesto.CHAVE_IMPRESSAO_DESDE] == primeira["data"]
+
+
+def test_run_prepare_igual_sobre_pasta_sem_impressao_vai_pela_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06 Na pasta de versão anterior, a etapa precisa rodar de novo."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    _envelhecer(saida)
+    _tirar_impressao(saida)
+    capsys.readouterr()
+
+    # Act
+    _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    console = capsys.readouterr().out
+    (chd,) = situacao_etapas.situar_etapas(saida)
+    assert _avisos_do_console(console) == []
+    assert "deixa de fora as etapas de antes até rodarem de novo: chd." in console
+    assert chd.situacao == situacao_etapas.DESATUALIZADA
+
+
+def test_run_prepare_muda_a_impressao_com_a_lista_sem_mudar_a_matriz(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-06 A stopword que não está no corpus muda a lista, e a etapa sai."""
+    # Arrange
+    lista = tmp_path / "vazias.txt"
+    lista.write_text("zzsonda\n", encoding="utf-8")
+    saida = _rodar(tmp_path, monkeypatch, "--stopwords", str(lista))
+    _gravar_analise(saida)
+    matriz = (saida / "dtm.csv").read_bytes()
+    lista.write_text("zzsonda\nzzoutra\n", encoding="utf-8")
+    capsys.readouterr()
+
+    # Act
+    _rodar(tmp_path, monkeypatch, "--stopwords", str(lista))
+
+    # Assert
+    (aviso,) = [a for a in _avisos_do_console(capsys.readouterr().out)
+                if "outra preparação" in a]
+    assert "conferir: chd." in aviso
+    assert (saida / "dtm.csv").read_bytes() == matriz
+
+
+def test_run_prepare_muda_a_impressao_com_o_lexique_sem_mudar_a_matriz(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 A palavra nova que não está no corpus muda só o dicionário."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    primeira = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
+    info = _json(saida / "prepared.json")
+    lexique = Path(info["dictionaries"]) / "lexique_pt.txt"
+    conteudo = lexique.read_text(encoding="utf-8")
+    matriz = (saida / "dtm.csv").read_bytes()
+    campos = conteudo.splitlines()[-1].split("\t")
+    lexique.write_text(conteudo + "\t".join(["zzsonda", *campos[1:]]) + "\n",
+                       encoding="utf-8")
+
+    # Act: a mesma linha de comando, porque o _rodar copia o dicionário de novo
+    assert run_prepare.main() == 0
+
+    # Assert
+    ultima = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
+    assert (saida / "dtm.csv").read_bytes() == matriz
+    assert ultima[manifesto.CHAVE_IMPRESSAO] != primeira[manifesto.CHAVE_IMPRESSAO]
+
+
+def test_run_prepare_da_a_mesma_impressao_em_pastas_diferentes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-02 A impressão não depende da pasta, e a data da primeira não entra."""
+    # Act
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    dados = [_json(_rodar(tmp_path / nome, monkeypatch)
+                   / manifesto.NOME_MANIFESTO_PREPARACAO) for nome in "ab"]
+
+    # Assert
+    impressoes = {d[manifesto.CHAVE_IMPRESSAO] for d in dados}
+    assert len(impressoes) == 1 and len(impressoes.pop()) == 64
+    assert all(manifesto.CHAVE_IMPRESSAO_DESDE not in d for d in dados)
+
+
+@pytest.mark.parametrize("onde", ["export_for_r", "registrar_etapa_cli"])
+def test_run_prepare_interrompida_nao_deixa_pasta_que_pareca_pronta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, onde: str,
+) -> None:
+    """RNF-06 Parada no meio da gravação ou logo antes do manifesto."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    relatorio = saida / "report.html"
+    relatorio.write_text("x", encoding="utf-8")
+
+    def parar(*args: object, **kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    # Act
+    with monkeypatch.context() as contexto, pytest.raises(KeyboardInterrupt):
+        contexto.setattr(
+            run_prepare if onde == "export_for_r" else manifesto, onde, parar)
+        _rodar(tmp_path, contexto)
+
+    # Assert
+    assert (saida / "prepared.json").exists() is (onde != "export_for_r")
+    (chd,) = situacao_etapas.situar_etapas(saida)
+    assert chd.situacao == situacao_etapas.DESATUALIZADA
+    assert "Rode de novo o run_prepare.py" in situacao_etapas.descrever(chd)
+    assert situacao_etapas.e_de_preparacao_anterior(relatorio, saida)
+    with pytest.raises(PastaPreparadaError, match=r"run_prepare\.py"):
+        ler_pasta_preparada(saida)
+
+    # Act: a mesma preparação, agora até o fim
+    _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    (chd,) = situacao_etapas.situar_etapas(saida)
+    assert chd.situacao == situacao_etapas.ATUAL
+
+
+def test_run_prepare_igual_a_antes_da_interrompida_nao_tira_arquivo_da_etapa(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 A etapa volta a valer inteira, e o que é de antes dela não volta."""
+    # Arrange: a CHD de uma hora atrás e a preparação que se perdeu no meio
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    _envelhecer(saida, 3600)
+    tabela = saida / "chd" / "chd_classes.csv"
+    os.utime(tabela, (time.time() - 3500,) * 2)
+    sobra = saida / "chd" / "chd_dendrogram_afc.png"
+    sobra.write_bytes(b"x")
+    os.utime(sobra, (time.time() - 3700,) * 2)
+    solto = saida / "simi" / "simi_graph.png"
+    solto.parent.mkdir()
+    solto.write_bytes(b"x")
+    os.utime(solto, (time.time() - 3700,) * 2)
+    (saida / manifesto.NOME_MANIFESTO_PREPARACAO).unlink()
+
+    # Act
+    _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    assert not situacao_etapas.e_de_preparacao_anterior(tabela, saida)
+    assert situacao_etapas.e_de_preparacao_anterior(sobra, saida)
+    assert situacao_etapas.e_de_preparacao_anterior(solto, saida)
+
+
+def test_run_prepare_que_falha_antes_de_gravar_nao_toca_na_pasta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 O erro no corpus ou na lista vem antes da primeira gravação."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    antes = {p: p.read_bytes() for p in saida.rglob("*") if p.is_file()}
+
+    # Act
+    _rodar(tmp_path, monkeypatch, "--stopwords", str(tmp_path / "nao_existe.txt"),
+           codigo_esperado=2)
+
+    # Assert
+    assert {p: p.read_bytes() for p in saida.rglob("*") if p.is_file()} == antes
+
+
+@pytest.mark.parametrize("com_codigo", [True, False])
+def test_run_prepare_pseudonimizada_depois_de_interrompida(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, com_codigo: bool,
+) -> None:
+    """RN-45 Sem o prepared.json, vale o que a análise registrou do corpus."""
+    # Arrange
+    opcoes = ("--pseudonimizar", "--chave", str(tmp_path / "chave.csv"))
+    saida = _rodar(tmp_path, monkeypatch, *opcoes)
+    _gravar_analise(saida)
+    da_chd = saida / "chd" / "manifesto_chd.json"
+    da_chd.write_text(json.dumps({
+        **_json(da_chd), "corpus": {"pseudonimizar": com_codigo}}), encoding="utf-8")
+    (saida / "prepared.json").unlink()
+    (saida / manifesto.NOME_MANIFESTO_PREPARACAO).unlink()
+
+    # Act and assert
+    _rodar(tmp_path, monkeypatch, *opcoes, codigo_esperado=0 if com_codigo else 2)
+
+
+def test_run_prepare_pseudonimizada_recusa_pasta_com_analise_de_nome_real(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-45 O nome real ficaria nos arquivos antigos, então a preparação para."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    antes = (saida / "prepared.json").read_bytes()
+    opcoes = ("--pseudonimizar", "--chave", str(tmp_path / "chave.csv"))
+    capsys.readouterr()
+
+    # Act
+    _rodar(tmp_path, monkeypatch, *opcoes, codigo_esperado=2)
+
+    # Assert
+    assert "chd" in capsys.readouterr().err
+    assert (saida / "prepared.json").read_bytes() == antes
+    assert not (tmp_path / "chave.csv").exists()
+
+
+def test_run_prepare_pseudonimizada_aceita_pasta_ja_pseudonimizada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opcoes = ("--pseudonimizar", "--chave", str(tmp_path / "chave.csv"))
+    _gravar_analise(_rodar(tmp_path, monkeypatch, *opcoes))
+
+    _rodar(tmp_path, monkeypatch, *opcoes)
+
+
+def test_run_prepare_recusa_a_saida_na_pasta_do_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 --out igual ao corpus para antes de gravar."""
+    # Arrange
+    corpus = tmp_path / "saida"
+    shutil.copytree(CORPUS_SYNTH, corpus)
+    antes = {p.name for p in corpus.iterdir()}
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    assert codigo == 2
+    assert "ERRO: --out" in capsys.readouterr().err
+    assert {p.name for p in corpus.iterdir()} == antes
+
+
+@pytest.mark.parametrize("opcao", ["stopwords", "synonyms", "expressions"])
+def test_run_prepare_recusa_lista_na_pasta_do_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], opcao: str,
+) -> None:
+    """RNF-08 A lista dentro do corpus viraria documento."""
+    # Arrange
+    corpus = tmp_path / "corpus"
+    shutil.copytree(CORPUS_SYNTH, corpus)
+    (corpus / "lista.txt").write_text("a;b\n", encoding="utf-8")
+
+    # Act
+    codigo = _preparar(
+        tmp_path, monkeypatch, corpus, f"--{opcao}", str(corpus / "lista.txt"))
+
+    # Assert
+    assert codigo == 2
+    assert f"ERRO: --{opcao}" in capsys.readouterr().err
+    assert not (tmp_path / "saida").exists()
+
+
+def test_run_prepare_aceita_lista_em_subpasta_do_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-08 A subpasta não é lida, então a lista não vira documento."""
+    # Arrange
+    corpus = tmp_path / "corpus"
+    shutil.copytree(CORPUS_SYNTH, corpus)
+    (corpus / "cfg").mkdir()
+    (corpus / "cfg" / "stop.txt").write_text("muito\n", encoding="utf-8")
+
+    # Act / Assert
+    assert _preparar(
+        tmp_path, monkeypatch, corpus, "--stopwords", str(corpus / "cfg" / "stop.txt"),
+    ) == 0
+
+
+def test_run_prepare_recusa_a_saida_no_corpus_com_outra_caixa(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 No disco sem diferença de caixa, SAIDA e saida são a mesma pasta."""
+    # Arrange
+    corpus = tmp_path / "SAIDA"
+    shutil.copytree(CORPUS_SYNTH, corpus)
+    if not (tmp_path / "saida").exists():
+        pytest.skip("o disco diferencia maiúscula de minúscula")
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    assert codigo == 2
+    assert "ERRO: --out" in capsys.readouterr().err
+
+
+def test_run_prepare_recusa_variavel_com_nome_reservado(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RNF-08 A coluna do metadata.csv com nome do pipeline para."""
+    # Arrange
+    corpus = _corpus_de_textos(tmp_path, {
+        "a.txt": "A comida é boa.", "metadata.csv": "file;n_tokens\na.txt;3\n"})
+
+    # Act / Assert
+    assert _preparar(tmp_path, monkeypatch, corpus) == 2
+    assert "n_tokens" in capsys.readouterr().err
+
+
+def test_run_prepare_avisa_a_lista_sem_efeito(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-30 O arquivo de sinônimos sem nenhum par vai ao console e ao manifesto."""
+    # Arrange
+    lista = tmp_path / "sinonimos.csv"
+    lista.write_text("variante,canonico\nzqa;zqb\n", encoding="utf-8")
+
+    # Act
+    _rodar(tmp_path, monkeypatch, "--synonyms", str(lista))
+
+    # Assert
+    console = capsys.readouterr().out
+    (aviso,) = _avisos_do_console(console)
+    assert "sinônimos: 0 lidos, 1 linha de fora." in console
+    assert "--synonyms" in aviso
+    assert "zq" not in aviso
+    assert _avisos_do_manifesto(tmp_path) == [aviso]
+
+
+def test_run_prepare_grava_o_prefixo_em_minusculas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saida = _rodar(tmp_path, monkeypatch, "--anon-prefix", "ANON")
+
+    assert _json(saida / "prepared.json")["preprocess"]["anon_prefix"] == "anon"
+
+
+def test_run_prepare_guarda_a_fala_depois_da_frase_com_dois_pontos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 A fala do participante fica, com aviso e contagem na auditoria."""
+    # Arrange
+    texto = ("Moderador:\nComo foi?\nMãe do paciente:\nO enjoo atrapalha.\n"
+             "Coordenadora do setor: E a comida?\nMãe: A comida é boa.\n")
+    corpus = _corpus_de_textos(tmp_path, {f"e{i}.txt": texto for i in range(4)})
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    avisos = _avisos_do_console(capsys.readouterr().out)
+    assert any("4 linhas em 4 documentos" in a and "ficaram no texto" in a
+               for a in avisos)
+    assert any("4 turnos em 4 documentos" in a for a in avisos)
+    assert not any("paciente" in a or "setor" in a for a in avisos)
+    assert avisos == _avisos_do_manifesto(tmp_path)
+    limpeza = _json(
+        tmp_path / "saida" / auditoria_preparo.NOME_ARQUIVO_AUDITORIA)["limpeza"]
+    assert limpeza["linhas_curtas_que_ficaram"] == 4
+    assert limpeza["rotulos_em_duvida"] == 4
+    assert "enjoo" in (tmp_path / "saida" / "uce_texts.csv").read_text("utf-8")
+
+
+def test_run_prepare_avisa_o_documento_que_perde_mais_da_metade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 A parte das palavras retiradas sai no console, com o limite."""
+    # Arrange: metade exata das palavras não passa do limite
+    meio = "Moderador: um dois três quatro\nMãe: a comida é boa.\n"
+    muito = "Moderador: um dois três quatro cinco seis\nMãe: comida boa.\n"
+    corpus = _corpus_de_textos(
+        tmp_path, {"a.txt": meio, "b.txt": meio, "c.txt": meio, "d.txt": muito})
+
+    # Act
+    _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert: 18 de 32 palavras, sem contar os rótulos
+    console = capsys.readouterr().out
+    assert "turnos retirados: 4, em 4 de 4 documentos (56% das palavras). " in console
+    (aviso,) = _avisos_do_console(console)
+    assert "1 de 4 documentos" in aviso and "metade" in aviso
+
+
+def test_run_prepare_que_para_nao_muda_a_pasta_com_resultados(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 O corpus pequeno demais para antes da primeira gravação."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    corpus = _corpus_de_textos(tmp_path, {"a.txt": "A comida é boa."})
+
+    def hashes() -> dict[str, str]:
+        return {
+            str(p.relative_to(saida)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in saida.rglob("*") if p.is_file()
+        }
+
+    antes = hashes()
+
+    # Act
+    codigo = _preparar(tmp_path, monkeypatch, corpus)
+
+    # Assert
+    assert codigo == 2
+    assert "ERRO: Apenas 1 UCEs" in capsys.readouterr().err
+    assert hashes() == antes
+
+
+def test_run_prepare_sem_manifesto_nao_deixa_a_etapa_antiga_como_atual(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 O manifesto antigo sai antes da matriz nova, e a rodada seguinte avisa."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+
+    def falha(*args: object, **kwargs: object) -> None:
+        raise ManifestoError("disco cheio")
+
+    with monkeypatch.context() as contexto:
+        contexto.setattr(manifesto, "registrar_etapa", falha)
+        _rodar(tmp_path, contexto, "--uce-size", "15", codigo_esperado=4)
+
+    # Assert
+    (chd,) = situacao_etapas.situar_etapas(saida)
+    assert chd.situacao == situacao_etapas.DESATUALIZADA
+    capsys.readouterr()
+
+    # Act: a mesma preparação, agora com o manifesto
+    _rodar(tmp_path, monkeypatch, "--uce-size", "15")
+
+    # Assert
+    (aviso,) = _avisos_do_console(capsys.readouterr().out)
+    assert "conferir: chd." in aviso

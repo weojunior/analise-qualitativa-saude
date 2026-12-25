@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import csv
 import json
+import unicodedata
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -24,8 +25,10 @@ import pytest
 
 from labiialex_pipeline.corpus import (
     DEFAULT_UCE_SIZE,
+    RESERVED_VARIABLES,
     Uci,
     build_lemma_states,
+    conferir_variaveis,
     export_iramuteq_corpus,
     import_directory,
     import_directory_pseudonimizado,
@@ -37,6 +40,7 @@ from labiialex_pipeline.corpus import (
 from labiialex_pipeline.errors import CorpusImportError
 from labiialex_pipeline.lexique import Lexique
 from labiialex_pipeline.preprocess import PreprocessConfig, Preprocessor
+from labiialex_pipeline.relato_importacao import RelatoDaImportacao
 from labiialex_pipeline.tokenize import tokenize
 
 #: Folga do IRaMuTeQ acima do tamanho-alvo da UCE (max_len = ucesize + 15).
@@ -258,6 +262,92 @@ def test_import_directory_spreadsheet_without_variables_uses_source(
     assert _summary(ucis) == [("r1", {"source": "r1"}, "oi")]
 
 
+def test_import_directory_reports_sheets_that_are_not_read(tmp_path: Path) -> None:
+    """RN-30 Só a primeira aba entra, e a outra com dados é contada."""
+    # Arrange: a terceira aba está vazia, como a que o Excel antigo criava
+    pytest.importorskip("openpyxl")
+    import pandas as pd
+
+    folder = _corpus(tmp_path / "c", {})
+    with pd.ExcelWriter(folder / "r.xlsx") as writer:
+        pd.DataFrame({"texto": ["um"]}).to_excel(writer, sheet_name="A", index=False)
+        pd.DataFrame({"texto": ["dois"]}).to_excel(writer, sheet_name="B", index=False)
+        pd.DataFrame().to_excel(writer, sheet_name="C", index=False)
+    relato = RelatoDaImportacao()
+
+    # Act
+    ucis = import_directory(folder, relato=relato)
+
+    # Assert
+    assert [uci.text for uci in ucis] == ["um"]
+    (aviso,) = relato.avisos()
+    assert "1 aba de planilha" in aviso
+
+
+@pytest.mark.parametrize(
+    ("header", "column", "warned"),
+    [
+        ("cod;relato", None, True), ("texto;resposta", None, True),
+        ("cod;texto", None, False), ("id;relato", None, False),
+        ("cod;relato", "relato", False),
+    ],
+    ids=["mais-longa", "dois-nomes-de-texto", "um-nome-de-texto", "so-o-id",
+         "coluna-dada"],
+)
+def test_import_directory_reports_the_text_column_it_picked(
+    tmp_path: Path, header: str, column: str | None, warned: bool,
+) -> None:
+    """RN-30 A escolha com mais de uma candidata sai pela posição, sem o nome."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"r.csv": f"{header}\nA;comeu bem hoje\n"})
+    relato = RelatoDaImportacao()
+
+    # Act
+    import_directory(folder, text_column=column, relato=relato)
+
+    # Assert
+    avisos = relato.avisos()
+    assert bool(avisos) is warned
+    if warned:
+        assert "de 2" in avisos[0]
+        assert "--text-column" in avisos[0]
+        assert "relato" not in avisos[0]
+
+
+def test_import_directory_reports_short_rows_of_the_csv(tmp_path: Path) -> None:
+    # Arrange: a vírgula do cabeçalho não é separador, e a resposta com vírgula
+    # perde o fim
+    folder = _corpus(tmp_path / "c", {
+        "r.csv": "O que achou, em geral?\nmuito boa\nboa, mas fria\n"})
+    relato = RelatoDaImportacao()
+
+    # Act
+    import_directory(folder, relato=relato)
+
+    # Assert
+    assert any("1 linha de planilha com menos colunas" in a for a in relato.avisos())
+
+
+def test_import_directory_reports_files_and_folders_it_does_not_read(
+    tmp_path: Path,
+) -> None:
+    """RN-30 Formato não lido, no topo e no .zip, e subpasta são contados."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {
+        "a.txt": "Um.", "zq.doc": "x", ".oculto": "x", "sub/b.txt": "Dois."})
+    _zip(folder / "lote.zip", {"c.txt": "Três.", "zq.rtf": "x", "metadata.csv": "x"})
+    relato = RelatoDaImportacao()
+
+    # Act
+    import_directory(folder, relato=relato)
+
+    # Assert
+    arquivos, subpastas = relato.avisos()
+    assert "2 arquivos em formato não lido" in arquivos
+    assert "1 subpasta" in subpastas
+    assert "zq" not in arquivos
+
+
 # ----------------------------------------------------------------- metadata
 
 
@@ -289,23 +379,109 @@ def test_import_directory_assigns_metadata_variables(
     ]
 
 
-def test_import_directory_metadata_matches_exact_file_name(tmp_path: Path) -> None:
-    # Arrange: caixa diferente e nome sem extensão não casam
-    meta = "file;grupo\nA.txt;G1\nb;G2\nc.txt;G3\n"
+def test_import_directory_metadata_matches_case_and_missing_suffix(
+    tmp_path: Path,
+) -> None:
+    # Arrange: caixa diferente, nome sem extensão e nome exato
+    meta = "file;grupo\nA.TXT;G1\nb;G2\nc.txt;G3\n"
     folder = _corpus(
         tmp_path / "c",
         {"a.txt": "Um.", "b.txt": "Dois.", "c.txt": "Três.", "metadata.csv": meta},
     )
+    relato = RelatoDaImportacao()
 
     # Act
-    ucis = import_directory(folder)
+    ucis = import_directory(folder, relato=relato)
 
     # Assert
-    assert [uci.variables for uci in ucis] == [
-        {"source": "a"},
-        {"source": "b"},
-        {"grupo": "G3"},
-    ]
+    assert [uci.variables["grupo"] for uci in ucis] == ["G1", "G2", "G3"]
+    assert relato.avisos() == []
+
+
+@pytest.mark.parametrize("form", ["NFC", "NFD"])
+def test_import_directory_metadata_matches_accents_in_any_unicode_form(
+    tmp_path: Path, form: str,
+) -> None:
+    """O arquivo do Mac em NFD casa com o metadata.csv em NFC."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {
+        unicodedata.normalize(form, "mãe.txt"): "Um.",
+        "metadata.csv": "file;grupo\nmãe.txt;G1\n",
+    })
+
+    # Act / Assert
+    assert import_directory(folder)[0].variables == {"grupo": "G1"}
+
+
+def test_import_directory_reports_metadata_rows_and_documents_without_a_pair(
+    tmp_path: Path,
+) -> None:
+    """RN-30 Linha sem arquivo e documento sem linha saem com as contagens."""
+    # Arrange: o nome sem extensão serve a dois arquivos, então não casa
+    folder = _corpus(tmp_path / "c", {
+        "a.txt": "Um.", "b.txt": "Dois.", "g.txt": "Três.",
+        "metadata.csv": "file;grupo\na.txt;G1\nzq1.docx;G2\nzq2.docx;G3\nG;G4\n",
+    })
+    _zip(folder / "lote.zip", {"G.md": "Quatro."})
+    relato = RelatoDaImportacao()
+
+    # Act
+    import_directory(folder, relato=relato)
+
+    # Assert
+    sem_arquivo, sem_linha = relato.avisos()
+    assert "3 linhas do metadata.csv sem arquivo" in sem_arquivo
+    assert "3 de 4 documentos sem linha no metadata.csv" in sem_linha
+    assert "zq" not in sem_arquivo + sem_linha
+
+
+@pytest.mark.parametrize("second", ["a.txt", "A.txt", "a"],
+                         ids=["igual", "caixa", "sem-extensao"])
+def test_import_directory_metadata_repeated_row_with_other_values_raises(
+    tmp_path: Path, second: str,
+) -> None:
+    """RNF-08 A linha repetida com outro valor para, com o número das linhas."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {
+        "a.txt": "Um.", "metadata.csv": f"file;grupo\na.txt;G1\n{second};G2\n"})
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="linhas 2 e 3"):
+        import_directory(folder)
+
+
+def test_import_directory_metadata_identical_repeated_row_is_a_warning(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    folder = _corpus(tmp_path / "c", {
+        "a.txt": "Um.", "metadata.csv": "file;grupo\na.txt;G1\nA.txt;G1\n"})
+    relato = RelatoDaImportacao()
+
+    # Act
+    ucis = import_directory(folder, relato=relato)
+
+    # Assert
+    assert ucis[0].variables == {"grupo": "G1"}
+    (aviso,) = relato.avisos()
+    assert "1 linha repetida no metadata.csv" in aviso
+
+
+@pytest.mark.parametrize("name", ["metadata.xlsx", "metadata_v2.csv"])
+def test_import_directory_reports_metadata_that_is_not_read(
+    tmp_path: Path, name: str,
+) -> None:
+    """RN-30 Só o metadata.csv é lido, e o outro arquivo de variáveis é avisado."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"a.txt": "Um.", name: b"x"})
+    relato = RelatoDaImportacao()
+
+    # Act
+    import_directory(folder, relato=relato)
+
+    # Assert
+    (aviso,) = relato.avisos()
+    assert "salve como CSV" in aviso
 
 
 def test_import_directory_metadata_without_file_column_raises(
@@ -355,6 +531,26 @@ def test_import_directory_reads_utf16_metadata(tmp_path: Path) -> None:
     assert ucis[0].variables == {"grupo": "mães"}
 
 
+@pytest.mark.parametrize("quebra", ["\n", "\r\n", "\r", "\n \n"])
+def test_import_directory_reads_a_line_break_in_a_metadata_cell_as_a_space(
+    tmp_path: Path, quebra: str,
+) -> None:
+    """RN-30 As duas linhas da célula viravam uma palavra só."""
+    # Arrange
+    meta = (f'file;"faixa{quebra}etária";grupo\r\n'
+            f'a.txt;"linha1{quebra}linha2";G1\r\nb.txt;x;G2\r\n').encode()
+    folder = _corpus(
+        tmp_path / "c", {"a.txt": "Um.", "b.txt": "Dois.", "metadata.csv": meta})
+
+    # Act
+    ucis = import_directory(folder)
+
+    # Assert
+    assert [uci.variables for uci in ucis] == [
+        {"faixa etária": "linha1 linha2", "grupo": "G1"},
+        {"faixa etária": "x", "grupo": "G2"}]
+
+
 def test_import_directory_metadata_with_null_bytes_raises(tmp_path: Path) -> None:
     # Arrange
     meta = "file;grupo\na.txt;G1\n".encode("utf-16-le")
@@ -363,6 +559,47 @@ def test_import_directory_metadata_with_null_bytes_raises(tmp_path: Path) -> Non
     # Act / Assert
     with pytest.raises(CorpusImportError, match=r"metadata\.csv tem bytes nulos"):
         import_directory(folder)
+
+
+@pytest.mark.parametrize("name", RESERVED_VARIABLES)
+def test_conferir_variaveis_refuses_a_reserved_name(name: str) -> None:
+    """RNF-08 A variável com nome de coluna do pipeline para, com o nome dela."""
+    # Arrange
+    ucis = [Uci("a", {"tema": "x"}, ""), Uci("b", {name: "x"}, "")]
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match=name):
+        conferir_variaveis(ucis)
+
+
+def test_conferir_variaveis_warns_names_that_differ_only_in_case() -> None:
+    # Arrange
+    ucis = [Uci("a", {"Tema": "zq", "grupo": "x"}, ""), Uci("b", {"tema": "zq"}, "")]
+
+    # Act
+    (aviso,) = conferir_variaveis(ucis)
+
+    # Assert
+    assert "Tema, tema" in aviso
+    assert "zq" not in aviso
+
+
+def test_conferir_variaveis_gives_the_position_of_a_sheet_column(
+    tmp_path: Path,
+) -> None:
+    """RN-10 Sem cabeçalho na planilha, o nome da coluna pode ser de pessoa."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {
+        "r.csv": "texto;Maria Silva;maria silva\nfoi bom;x;y\n"})
+    relato = RelatoDaImportacao()
+
+    # Act
+    (aviso,) = conferir_variaveis(
+        import_directory(folder, relato=relato), relato.colunas_de_variavel)
+
+    # Assert
+    assert "coluna 2 da planilha, coluna 3 da planilha" in aviso
+    assert "silva" not in aviso.lower()
 
 
 # ------------------------------------------------------------------ defeitos
@@ -438,6 +675,44 @@ def test_import_directory_ignores_word_lock_file(
 
     # Assert
     assert [uci.uci_id for uci in ucis] == ["g1"]
+
+
+def test_import_directory_old_excel_file_raises(tmp_path: Path) -> None:
+    """RNF-08 O .xls não é lido, e a mensagem pede para salvar em .xlsx."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"g1.txt": "Um.", "r.xls": b"\xd0\xcf"})
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="r.xls.*xlsx"):
+        import_directory(folder)
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("k.csv", "# aviso\ncodigo;arquivo;id_original\nE01;ana.txt;\n"),
+        ("k.csv", "forma;marcador;ocorrencias;arquivos;regra;exemplo\nAna;x;1;1;;\n"),
+        ("k.csv", '\ufeff"Codigo","Arquivo","id_original"\nE01,ana.txt,\n'),
+        ("k.txt", "# aviso\ncodigo;arquivo;id_original\nE01;ana.txt;\n"),
+    ],
+    ids=["pseudonimos", "anonimizacao", "salva-pelo-excel", "txt"],
+)
+@pytest.mark.parametrize("inside_zip", [False, True], ids=["topo", "zip"])
+def test_import_directory_refuses_a_key_in_the_corpus(
+    tmp_path: Path, name: str, content: str, inside_zip: bool,
+) -> None:
+    """RN-45 A chave que liga código a nome real nunca vira documento."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"g1.txt": "Um."})
+    if inside_zip:
+        _zip(folder / "lote.zip", {name: content})
+    else:
+        _corpus(folder, {name: content})
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="chave") as caught:
+        import_directory(folder)
+    assert "ana.txt" not in str(caught.value)
 
 
 def test_import_directory_corrupt_docx_raises_corpus_error(tmp_path: Path) -> None:

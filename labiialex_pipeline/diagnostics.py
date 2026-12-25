@@ -89,6 +89,7 @@ def plot_uce_sizes(uces: list[Uce], path) -> None:
     """Histograma do tamanho das UCEs (em tokens)."""
     import matplotlib
     matplotlib.use("Agg")
+    matplotlib.rcParams["text.parse_math"] = False
     import matplotlib.pyplot as plt
 
     sizes = [len(u.tokens) for u in uces]
