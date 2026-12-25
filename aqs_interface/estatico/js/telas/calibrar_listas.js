@@ -54,13 +54,13 @@ export function editorDaLista(lista, { listas, razaoDaTrava, aoFalhar }) {
   listas.ouvir((qual, origem) => { if (qual === lista && origem !== minha) desenhar(); });
 
   function desenhar() {
-    const { itens, problemas = [], preparada, perdida } = listas.ver(lista);
+    const { itens, problemas = [], preparada, perdida, ilegivel } = listas.ver(lista);
     const nova = (item) => preparada && !item.aplicada;
     const texto = simplificar(procura.value.trim());
     const trava = razaoDaTrava();
     entrada.hidden = Boolean(trava);
     // sem linha, o problema é da lista inteira
-    const daLista = problemas.filter((p) => !p.linha).map(frasearProblema);
+    const daLista = ilegivel ? [] : problemas.filter((p) => !p.linha).map(frasearProblema);
     if (avisoDaLista.dataset.vista !== daLista.join()) trocar(avisoDaLista, perdida ? recado("aviso", "O arquivo mudou ou saiu do lugar depois da preparação, e os itens que valeram não podem ser lidos. Os resultados desta rodada continuam valendo. Para usar a lista de novo, crie uma rodada e use Colar várias.", { titulo: "A lista usada nesta rodada se perdeu." })
       : daLista.map((texto) => h("p", { class: "ajuda" }, texto)));
     avisoDaLista.dataset.vista = daLista.join();
@@ -77,7 +77,7 @@ export function editorDaLista(lista, { listas, razaoDaTrava, aoFalhar }) {
       return linha;
     });
     arrumar(linhas.map((l) => l.elemento));
-    if (!vistos.length) trocar(corpo, !perdida && h("li", { class: "vazio" }, itens.length ? "Nada com esse texto." : textos.nenhuma));
+    if (!vistos.length) trocar(corpo, !perdida && h("li", { class: "vazio" }, ilegivel ? "Esta lista não pode ser lida agora. Veja o recado no alto da tela." : itens.length ? "Nada com esse texto." : textos.nenhuma));
     mais.hidden = vistos.length <= limite;
     achadas.textContent = texto ? plural(vistos.length, ...textos.unidade) : "";
   }

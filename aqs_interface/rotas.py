@@ -316,6 +316,21 @@ class Aplicacao:
         listas_da_rodada.gravar(rodada, lista, itens, comentarios)
         return listas_da_rodada.descrever(rodada, lista)
 
+    def recuperar_lista(self, pedido: Pedido) -> dict[str, Any]:
+        """Troca a lista ilegível pela que a última preparação usou."""
+        estudo, rodada = self._achar_rodada(pedido)
+        lista = pedido.partes["lista"]
+        self.executor.exigir_livre(estudo, rodada)
+        listas_da_rodada.recuperar(rodada, lista)
+        return listas_da_rodada.descrever(rodada, lista)
+
+    def revelar_lista(self, pedido: Pedido) -> dict[str, Any]:
+        """Mostra o arquivo de uma lista no Finder."""
+        _, rodada = self._achar_rodada(pedido)
+        caminho = rodadas.achar_lista(rodada, pedido.partes["lista"])
+        sistema.revelar(caminho if caminho and caminho.is_file() else rodada.pasta)
+        return {"revelado": True}
+
     def ver_formas(self, pedido: Pedido) -> dict[str, Any]:
         """As formas ativas da preparação."""
         return resultados.descrever_formas(self._achar_rodada(pedido)[1])
@@ -546,6 +561,8 @@ ROTAS: tuple[Rota, ...] = (
     ("PUT", _RODADA, Aplicacao.mudar_rodada),
     ("GET", (*_RODADA, "listas", "{lista}"), Aplicacao.ver_lista),
     ("PUT", (*_RODADA, "listas", "{lista}"), Aplicacao.gravar_lista),
+    ("POST", (*_RODADA, "listas", "{lista}", "recuperar"), Aplicacao.recuperar_lista),
+    ("POST", (*_RODADA, "listas", "{lista}", "revelar"), Aplicacao.revelar_lista),
     ("GET", (*_RODADA, "formas"), Aplicacao.ver_formas),
     ("GET", (*_RODADA, "resultados", "{analise}"), Aplicacao.ver_resultados),
     ("GET", (*_RODADA, "tabela"), Aplicacao.ver_tabela),

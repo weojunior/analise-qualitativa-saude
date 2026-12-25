@@ -236,6 +236,8 @@ def _impedir_preparacao(
     """Impedimentos de quem prepara o corpus."""
     if not estudo.corpus.is_dir() or not listar_documentos(estudo.corpus):
         return MSG_SEM_DOCUMENTOS.format(pasta=estudo.corpus)
+    if ilegiveis := listas_da_rodada.descrever_ilegiveis(rodada):
+        return ilegiveis
     lingua = plano.opcoes.get("lang", LINGUA_DO_DICIONARIO)
     pasta = ambiente.achar_dicionario()
     arquivo = f"lexique_{lingua}.txt"

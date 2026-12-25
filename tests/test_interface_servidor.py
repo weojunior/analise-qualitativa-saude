@@ -106,6 +106,11 @@ def _rota(estudo: dict[str, Any], rodada: str | None = None) -> str:
     return f"estudos/{estudo['id']}/rodadas/{quote(rodada, safe='')}"
 
 
+def _achar_lista(estudo: dict[str, Any]) -> Path:
+    return (Path(estudo["caminho"]) / "rodadas" / estudo["rodadas"][0]["id"]
+            / "listas" / "stopwords.txt")
+
+
 # -------------------------------------------------------------------- segurança
 
 
@@ -470,7 +475,24 @@ def test_finder_routes(
     assert cliente.api("POST", rota, {"alvo": "/etc"})[0] == 400
     assert cliente.api("POST", f"{_rota(estudo)}/revelar", {
         "arquivo": "../rodada.json"})[0] in (400, 403, 404)
-    assert vistos == [Path(estudo["corpus"])]
+    assert cliente.api("POST", f"{_rota(estudo)}/listas/stopwords/revelar")[0] == 200
+    assert cliente.api("POST", f"{_rota(estudo)}/listas/outra/revelar")[0] == 404
+    assert vistos[0] == Path(estudo["corpus"])
+    assert vistos[1:] == [_achar_lista(estudo)]
+
+
+def test_unreadable_list_is_recovered(
+    cliente: Cliente, estudo: dict[str, Any],
+) -> None:
+    """A rota de recuperar diz que não há cópia, sem mexer no arquivo."""
+    lista = _achar_lista(estudo)
+    lista.write_bytes(bytes(range(256)))
+    rota = f"{_rota(estudo)}/listas/stopwords"
+    lida = cliente.api("GET", rota)[1]
+    assert lida["ilegivel"] and not lida["tem_copia"]
+    status, erro = cliente.api("POST", f"{rota}/recuperar")
+    assert status == 409 and "Não há cópia" in erro["erro"]
+    assert lista.read_bytes() == bytes(range(256))
 
 
 # ------------------------------------------------------------ entrada e atalho

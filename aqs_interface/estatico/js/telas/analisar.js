@@ -17,6 +17,7 @@ export const titulo = "Analisar";
 const COMPLETA = "run_all";
 const PREPARO = "prepare";
 const ESPERA = 300;
+const LISTA_ILEGIVEL = /^Não dá para ler a lista/;
 
 /** Tela da análise completa: opções, andamento e o resumo da última execução. */
 export async function mostrar({ alvo, e, r, sinal }) {
@@ -61,7 +62,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
     try {
       const { impedimento } = await pedir(rota`/api/estudos/${e}/rodadas/${r}/comando`, { corpo: lerPedido(), sinal });
       desligar(iniciar, impedimento);
-      trocar(razao, impedimento, impedimento && estado.rodada.motivo_congelada && [" ", h("a", { href: endereco("calibrar") }, "Criar em Calibrar")]);
+      trocar(razao, impedimento, caminhoDoImpedimento(impedimento));
     } catch { /* opção inválida aparece no campo, e o resto aparece ao rodar */ }
   }, ESPERA);
 
@@ -116,6 +117,12 @@ export async function mostrar({ alvo, e, r, sinal }) {
     if (tarefa.comando === COMPLETA) await lerUltima();
     if (!sinal.aborted) montar();
   }, sinal);
+}
+
+/** Link para a tela que resolve o que impede a análise. */
+function caminhoDoImpedimento(frase) {
+  const rotulo = !frase ? "" : LISTA_ILEGIVEL.test(frase) ? "Abrir Calibrar" : estado.rodada.motivo_congelada ? "Criar em Calibrar" : "";
+  return rotulo && [" ", h("a", { href: endereco("calibrar") }, rotulo)];
 }
 
 /** Resumo da última execução: quando, em quanto tempo, com que opções e o que falhou. */

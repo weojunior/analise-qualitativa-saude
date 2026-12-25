@@ -8,24 +8,27 @@ from __future__ import annotations
 
 import csv
 import io
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from labiialex_pipeline.doctor import find_synonym_cycles
-from labiialex_pipeline.errors import ConfigError
+from labiialex_pipeline.errors import PipelineError
 from labiialex_pipeline.preprocess import (
+    CONFIG_ENCODING,
     FORBIDDEN_FORM_CHARS,
+    RTF_MAGIC,
     SYNONYM_DELIMITERS,
     SYNONYM_HEADER,
-    read_config_text,
 )
+from labiialex_pipeline.readers import decode_text
 from labiialex_pipeline.tokenize import normalize_text, tokenize
 
 from .arquivos import copiar_para_seguranca, gravar_atomico
 from .corpus import NIVEL_AVISO, montar_problema
-from .erros import DadosInvalidos
+from .erros import Conflito, DadosInvalidos
 
 STOPWORDS = "stopwords"
 SINONIMOS = "sinonimos"
@@ -46,6 +49,15 @@ CABECALHO_SINONIMOS = ("variante", "canonico")
 COMENTARIO = "#"
 MIN_PALAVRAS = 2
 PASTA_DE_COPIAS = "copias"
+#: Caractere de controle que cabe num texto. Qualquer outro é de arquivo binário.
+CONTROLES_DE_TEXTO = frozenset("\t\n\r\f\v")
+CONTROLE = "Cc"
+MSG_RTF = (
+    "O arquivo está em RTF, o formato do TextEdit, e não em texto puro."
+)
+MSG_BINARIO = "O arquivo está danificado ou não é de texto puro."
+MSG_SEM_ACESSO = "O computador não deixou abrir o arquivo."
+MSG_NAO_GRAVA = "Esta lista não pode ser lida. Recupere a lista antes de mudar."
 MSG_LISTA = "A lista tem problemas e não foi gravada. Corrija e salve."
 
 Item = dict[str, Any]
@@ -59,11 +71,14 @@ class Lista:
         itens: um dicionário por item, com ``linha`` e os campos da lista.
         comentarios: linhas de comentário, com o ``#``.
         problemas: um por linha inválida, no formato da API.
+        ilegivel: se o arquivo existe e não pôde ser lido. Os itens vêm vazios,
+            mas a lista não está vazia.
     """
 
     itens: list[Item] = field(default_factory=list)
     comentarios: list[str] = field(default_factory=list)
     problemas: list[dict[str, Any]] = field(default_factory=list)
+    ilegivel: bool = False
 
 
 def identificar_item(lista: str, item: Item) -> tuple[str, ...]:
@@ -92,15 +107,60 @@ def ler_lista(caminho: Path, lista: str) -> Lista:
     if not caminho.is_file():
         return Lista()
     try:
-        linhas = read_config_text(caminho).splitlines()
-    except ConfigError as erro:
-        return Lista(problemas=[montar_problema(str(erro))])
+        linhas = normalize_text(_decodificar(caminho)).splitlines()
+    except _Ilegivel as erro:
+        return Lista(problemas=[montar_problema(str(erro))], ilegivel=True)
     lida = _LEITORES[lista](linhas)
     for item in lida.itens:
         lida.problemas += [montar_problema(m, NIVEL_AVISO, item["linha"])
                            for m in _conferir_item(lista, item)]
     lida.problemas += _conferir_conjunto(lista, lida.itens, NIVEL_AVISO)
     return lida
+
+
+class _Ilegivel(Exception):
+    """O arquivo da lista não é texto. A mensagem é a da tela."""
+
+
+def _decodificar(caminho: Path) -> str:
+    """Lê a lista com as codificações que o pipeline aceita no corpus.
+
+    A leitura de listas do pipeline só aceita UTF-8, e um editor antigo grava em
+    Latin-1. Por isso a preparação recebe a cópia de ``ler_em_utf8``.
+    """
+    try:
+        dados = caminho.read_bytes()
+    except OSError as erro:
+        raise _Ilegivel(MSG_SEM_ACESSO) from erro
+    if dados.startswith(RTF_MAGIC):
+        raise _Ilegivel(MSG_RTF)
+    try:
+        texto = decode_text(dados, caminho.name)
+    except PipelineError as erro:
+        raise _Ilegivel(MSG_BINARIO) from erro
+    # o Latin-1 aceita qualquer byte, e o que não é texto sobra como controle
+    if any(unicodedata.category(c) == CONTROLE and c not in CONTROLES_DE_TEXTO
+           for c in texto):
+        raise _Ilegivel(MSG_BINARIO)
+    return texto
+
+
+def ler_em_utf8(caminho: Path) -> bytes:
+    """Lê uma lista legível nos bytes que o pipeline aceita.
+
+    Args:
+        caminho: arquivo de uma lista que ``ler_lista`` leu.
+
+    Returns:
+        Os bytes do arquivo, sem mudança, se ele já está em UTF-8. Senão, o mesmo
+        texto em UTF-8.
+    """
+    dados = caminho.read_bytes()
+    try:
+        dados.decode(CONFIG_ENCODING)
+    except UnicodeDecodeError:
+        return _decodificar(caminho).encode(CONFIG_ENCODING)
+    return dados
 
 
 def gravar_lista(
@@ -119,9 +179,13 @@ def gravar_lista(
         comentarios: linhas de comentário. Sem elas, ficam as do arquivo.
 
     Raises:
+        Conflito: se o arquivo atual não pode ser lido, porque os itens dele se
+            perderiam.
         DadosInvalidos: com a posição de cada item inválido.
     """
     anterior = ler_lista(caminho, lista)
+    if anterior.ilegivel:
+        raise Conflito(MSG_NAO_GRAVA)
     limpos = _normalizar(lista, itens)
     antigos = {identificar_item(lista, i) for i in anterior.itens}
     problemas = [

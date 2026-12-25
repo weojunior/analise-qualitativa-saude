@@ -1,7 +1,7 @@
 import { pedir, rota } from "../api.js";
 import { adiar, h, trocar } from "../dom.js";
 import { acharComando, assinar, carregarRodada, criarRodada, estado, gravarRodada, nomeDaRodada, sugerirNome, tarefaDaRodada } from "../estado.js";
-import { numero, percentual } from "../formato.js";
+import { enumerar, numero, percentual } from "../formato.js";
 import { abas } from "../partes/abas.js";
 import { botao, desligar } from "../partes/acao.js";
 import { perdaAoCriar, razaoDaOrfa } from "../partes/danos.js";
@@ -14,7 +14,7 @@ import { secao, topoDaTela } from "../partes/topo.js";
 import { endereco, guardarNaBusca, ir } from "../rotas.js";
 import { quandoTerminar, rodar } from "../tarefas.js";
 import { bandeja } from "./calibrar_bandeja.js";
-import { abrirListas } from "./calibrar_dados.js";
+import { abrirListas, LISTAS, NOME_NA_FRASE } from "./calibrar_dados.js";
 import { tabelaDeFormas } from "./calibrar_formas.js";
 import { editorDaLista } from "./calibrar_listas.js";
 
@@ -43,6 +43,7 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
   const comando = acharComando(PREPARO);
   const avisoDaRodada = h("div");
   const avisoDoPreparo = h("div");
+  const avisoDasListas = h("div", { class: "recados" });
   const avisoDoErro = h("div", { class: "recado-a-vista" });
   const avisoDaTrava = h("p", { class: "ajuda", role: "status" });
   const linhaDeNumeros = h("div");
@@ -89,7 +90,23 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
   function razaoDaTrava() {
     if (tarefaDaRodada()) return "Espere a tarefa em curso terminar.";
     if (!estado.rodada.editavel || estado.rodada.congelada) return "Crie uma rodada para mudar.";
-    return razaoDaOrfa();
+    return razaoDaOrfa() || razaoDasIlegiveis();
+  }
+
+  /** Preparar sem a lista daria o resultado de uma lista vazia. */
+  function razaoDasIlegiveis() {
+    const ruins = listas.ilegiveis();
+    return ruins.length ? `Não dá para ler ${enumerar(ruins.map((l) => NOME_NA_FRASE[l]))}. Recupere antes de continuar.` : "";
+  }
+
+  function avisarIlegiveis() {
+    const ruins = listas.ilegiveis();
+    const marca = ruins.join();
+    if (avisoDasListas.dataset.vista === marca) return;
+    const tinhaFoco = avisoDasListas.contains(document.activeElement);
+    avisoDasListas.dataset.vista = marca;
+    trocar(avisoDasListas, ruins.map((lista) => recadoDaIlegivel(lista, listas)));
+    if (tinhaFoco) alvo.querySelector("h1")?.focus({ preventScroll: true });
   }
 
   function mudancasDeOpcoes() {
@@ -112,9 +129,9 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
 
   const formas = tabelaDeFormas({ listas, razaoDaTrava, aoFalhar: mostrarErroDaLista });
   const lado = bandeja({ listas, mudancasDeOpcoes, desfazerOpcao, razaoDaTrava, aoFalhar: mostrarErroDaLista, botaoDePreparar: cria("Preparar de novo") });
-  const editores = Object.fromEntries(["stopwords", "sinonimos", "expressoes"].map((l) => [l, editorDaLista(l, { listas, razaoDaTrava, aoFalhar: mostrarErroDaLista })]));
-  // a lista perdida não tem zero itens: não se sabe quantos tinha
-  const contarItens = (id) => (listas.ver(id).perdida ? null : listas.ver(id).itens.length);
+  const editores = Object.fromEntries(LISTAS.map((l) => [l, editorDaLista(l, { listas, razaoDaTrava, aoFalhar: mostrarErroDaLista })]));
+  // a lista perdida ou ilegível não tem zero itens: não se sabe quantos tinha
+  const contarItens = (id) => (listas.ver(id).perdida || listas.ver(id).ilegivel ? null : listas.ver(id).itens.length);
   const abaDaLista = (id, nome) => ({ id, titulo: nome, contagem: contarItens(id), montar: () => editores[id].elemento });
   const abasDasListas = [abaDaLista("stopwords", "Palavras tiradas"), abaDaLista("sinonimos", "Sinônimos"), abaDaLista("expressoes", "Expressões")];
   let abasDaTela = null;
@@ -128,13 +145,13 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
         { id: "opcoes", titulo: "Opções", montar: () => h("div", { class: "opcoes-da-tela" },
           h("p", null, "Valem na próxima preparação."), formulario.elemento, salvo, terminal) },
       ] });
-      trocar(alvo, topoDaTela({ titulo, resumo: RESUMO, acoes: [comecar] }), avisoDaTrava, avisoDaRodada, avisoDoPreparo, avisoDoErro, linhaDeNumeros,
+      trocar(alvo, topoDaTela({ titulo, resumo: RESUMO, acoes: [comecar] }), avisoDaTrava, avisoDasListas, avisoDaRodada, avisoDoPreparo, avisoDoErro, linhaDeNumeros,
         h("div", { class: "calibrar" }, abasDaTela.elemento, lado.elemento));
       if (resposta) formas.trocarFormas(resposta.formas);
     } else {
       abasDaTela = abas({ rotulo: "Listas da rodada", itens: abasDasListas });
       const falha = estado.rodada.analises.find((a) => a.analise === PREPARO)?.ultima_falha;
-      trocar(alvo, topoDaTela({ titulo, resumo: RESUMO }), avisoDaTrava, avisoDaRodada, avisoDoErro,
+      trocar(alvo, topoDaTela({ titulo, resumo: RESUMO }), avisoDaTrava, avisoDasListas, avisoDaRodada, avisoDoErro,
         falha && recado("erro", falha.mensagem, { titulo: "A última preparação não terminou." }),
         h("div", { class: "primeira-preparacao" },
           h("p", null, "Preparar é ler os documentos, dividir as falas em trechos (UCE) e reduzir cada palavra à forma do dicionário. Depois disso, as formas aparecem aqui para você escolher o que sai."),
@@ -154,7 +171,8 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
     }
     formulario.travar(Boolean(trava));
     avisoDaTrava.textContent = !emCurso ? "" : emCurso.comando === PREPARO ? "As listas voltam a abrir quando a preparação terminar." : "As listas voltam a abrir quando a tarefa em curso terminar.";
-    for (const l of ["stopwords", "sinonimos", "expressoes"]) abasDaTela?.contar(l, contarItens(l));
+    avisarIlegiveis();
+    for (const l of LISTAS) abasDaTela?.contar(l, contarItens(l));
     if (!ficha) return;
     const parado = emCurso ? "" : resposta ? razaoDoPreparo() : contarSemFormas();
     if (avisoDoPreparo.textContent !== parado) trocar(avisoDoPreparo, parado && recado("aviso", parado));
@@ -191,7 +209,16 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
 
   // a lateral diz "listas mudaram" pela rodada, que só o servidor calcula
   const relerRodada = adiar(() => carregarRodada(e, r, { denovo: true, sinal }).catch(() => {}), ESPERA_PARA_SALVAR);
-  listas.ouvir(() => { trocar(avisoDoErro); atualizar(); relerRodada(); });
+  let ilegiveis = listas.ilegiveis().join();
+  listas.ouvir(() => {
+    trocar(avisoDoErro);
+    atualizar();
+    relerRodada();
+    // a trava vale para as três listas
+    if (ilegiveis === listas.ilegiveis().join()) return;
+    ilegiveis = listas.ilegiveis().join();
+    for (const editor of Object.values(editores)) editor.atualizar();
+  });
   const estaOcupada = () => Boolean(tarefaDaRodada() || estado.rodada.tarefa_orfa);
   let ocupada = estaOcupada();
   assinar((_, campos) => {
@@ -227,6 +254,19 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
     guardarNaBusca({});
     if (!preparada() && !tarefaDaRodada()) preparar().catch(mostrarErro);
   }
+}
+
+/** O que houve com a lista que não abre, e como voltar a ter uma. */
+function recadoDaIlegivel(lista, listas) {
+  const { problemas, tem_copia: temCopia } = listas.ver(lista);
+  const usar = botao("Usar a última lista aplicada", { tipo: "pequeno", emCurso: "Recuperando", aoClicar: () => listas.recuperar(lista) });
+  const mostrar = botao("Mostrar no Finder", { tipo: "pequeno", aoClicar: () => listas.mostrarNoFinder(lista) });
+  const reler = botao("Ler de novo", { tipo: "discreto pequeno", emCurso: "Lendo", aoClicar: () => listas.reler() });
+  return recado("erro", [
+    h("p", null, `${problemas[0]?.mensagem ?? ""} Sem ela, a preparação e a análise completa ficam paradas.`),
+    h("p", null, temCopia ? "Você pode voltar à lista que a última preparação usou. O arquivo de agora fica guardado na pasta copias."
+      : "Abra o arquivo, salve como texto puro (UTF-8) e leia de novo."),
+  ], { titulo: `${NOME_NA_FRASE[lista].replace(/^a/, "A")} não pode ser lida`, acoes: temCopia ? [usar, reler] : [mostrar, reler] });
 }
 
 /** Valor que a última preparação usou, ou undefined quando o registro não diz. */
