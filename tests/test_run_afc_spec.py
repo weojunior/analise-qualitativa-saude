@@ -1980,3 +1980,43 @@ def test_main_records_its_warnings_in_the_manifest(
     for part in ("rodada anterior", "saem com o nome a_b", "sem valor em a/b",
                  "com o R ficou de fora"):
         assert any(part in warning for warning in printed)
+
+
+# ------------------------------------------- figura das especificidades (RF-06)
+
+#: Forma 1 só no grupo a, forma 2 só no b, com trechos que passam do corte.
+GRUPOS_FORTES = ["a"] * 12 + ["b"] * 12
+
+
+def _especificar(out_dir: Path, grupos: list[str]) -> dict:
+    """Roda as especificidades de duas formas que separam os grupos."""
+    matriz = np.array([[1, 0]] * 12 + [[0, 1]] * 12)
+    uce_ids = [f"d{i:02d}" for i in range(24)]
+    meta = pd.DataFrame({"uce_id": uce_ids, "grupo/a": grupos})
+    return run_afc_spec.do_specificities(
+        matriz, ["sonda", "festa"], meta, ["grupo/a"], out_dir,
+        {"grupo/a": "grupo_a"})
+
+
+@pytest.mark.parametrize("vezes", [1, 2])
+def test_main_draws_the_specificities_next_to_the_csv(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, vezes: int,
+) -> None:
+    """RF-06 A figura leva o nome de arquivo da variável, como o CSV."""
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r)
+    for _ in range(vezes):
+        _especificar(tmp_path, GRUPOS_FORTES)
+    assert (tmp_path / "specificities_grupo_a.csv").is_file()
+    assert (tmp_path / "specificities_grupo_a.png").is_file()
+
+
+def test_do_specificities_without_specific_form_removes_the_old_figure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RF-06 Sem forma acima do corte, a figura antiga some e a etapa avisa."""
+    monkeypatch.setattr(run_afc_spec, "run_r", _fake_run_r)
+    (tmp_path / "specificities_grupo_a.png").write_bytes(b"antiga")
+    _especificar(tmp_path, ["a", "b"] * 12)
+    assert not (tmp_path / "specificities_grupo_a.png").exists()
+    assert ">>> AVISO" in capsys.readouterr().out

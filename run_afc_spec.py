@@ -70,6 +70,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
 from labiialex_pipeline.afc import class_form_table, correspondence_analysis  # noqa: E402
+from labiialex_pipeline.figuras_classes import desenhar_especificidades  # noqa: E402
 from labiialex_pipeline.nome_de_arquivo import cortar_nome  # noqa: E402
 from labiialex_pipeline.pasta_preparada import (  # noqa: E402
     NOME_DTM,
@@ -262,7 +263,7 @@ def spec_output_names(var: str) -> list[str]:
         Os nomes, na pasta ``afc_spec``, que o ``do_specificities`` grava.
     """
     return [f"specificities_{var}.csv", f"_spec_table_{var}.csv",
-            f"specificities_{var}_r.csv"]
+            f"specificities_{var}_r.csv", f"specificities_{var}.png"]
 
 
 def afc_output_names(prefix: str, col_kind: str) -> list[str]:
@@ -853,13 +854,17 @@ def do_specificities(
             continue
         table, parts = build_form_part_table(dtm[mask].astype(float), labels, forms)
         sp = specificities(table, forms, parts, min_score=2.0)
-        spec_path, table_path, r_out = (
+        spec_path, table_path, r_out, figure_path = (
             out_dir / name for name in spec_output_names((stems or {}).get(var, var)))
         # Colunas do Specificity: sem forma acima do corte, o CSV mantém o cabeçalho.
         spec_columns = [f.name for f in fields(Specificity)]
         pd.DataFrame([s.__dict__ for s in sp], columns=spec_columns).to_csv(
             spec_path, sep=";", index=False, encoding="utf-8"
         )
+        sem_figura = desenhar_especificidades(
+            figure_path, var, [s.__dict__ for s in sp])
+        if sem_figura:
+            avisar([] if avisos is None else avisos, sem_figura)
         # cruzamento com textometry
         write_table_csv(table, forms, parts, table_path)
         # lida como texto, para a modalidade 01 não virar 1
