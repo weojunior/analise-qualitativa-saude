@@ -38,7 +38,9 @@ raise SystemExit(run_interface.main(
 #: Um filho faz o papel do R.
 SCRIPT = """
 import subprocess, time
-filho = subprocess.Popen(["sleep", "60"])
+import sys
+pasta = sys.argv[sys.argv.index("--prepared") + 1]
+filho = subprocess.Popen(["/bin/sh", "-c", "sleep 60; exit 0", "r", pasta])
 print("filho", filho.pid, flush=True)
 time.sleep(60)
 """
@@ -196,6 +198,44 @@ def test_leftover_process_blocks_the_round_until_it_is_closed(
     assert vista["tarefas"][0]["situacao"] == "cancelada"
     assert outra.api("POST", f"{rota}/comando",
                      {"comando": "chd"})[1]["impedimento"] is None
+
+
+def test_leftover_child_without_the_leader_is_still_ours(
+    abrir: Callable[[], Programa], estudo: Estudo,
+) -> None:
+    """Morto o Python, o R que ele abriu ainda segura a rodada e é encerrado."""
+    primeira = abrir()
+    identificador, (lider, filho) = _comecar(primeira, primeira.abrir(estudo))
+    primeira.processo.kill()
+    primeira.processo.wait(timeout=ESPERA)
+    os.kill(lider, signal.SIGKILL)
+    _esperar(lambda: not _vivo(lider))
+    assert _vivo(filho)
+
+    outra = abrir()
+    rota = outra.abrir(estudo)
+    assert outra.api("GET", rota)[1]["tarefa_orfa"]["id"] == identificador
+    assert outra.api("POST", f"tarefas/{identificador}/cancelar")[0] == 200
+    _esperar(lambda: not _vivo(filho))
+    assert outra.api("GET", rota)[1]["tarefa_orfa"] is None
+
+
+def test_group_of_another_program_is_not_ours(tmp_path: Path) -> None:
+    """Grupo sem líder e sem nenhum caminho da ficha não é encerrado."""
+    lider = processos.abrir(["/bin/sh", "-c", "sleep 30 & echo $!; exit 0"],
+                            tmp_path, dict(os.environ))
+    assert lider.stdout is not None
+    filho = int(lider.stdout.readline())
+    lider.wait(timeout=ESPERA)
+    ficha = {"pid": lider.pid, "inicio": "x",
+             "comando": ["python", "/a/run_chd.py", "--prepared", "/b/saida"]}
+    try:
+        assert not processos.conferir_vivo(ficha)
+        processos.encerrar_orfao(ficha)
+        assert _vivo(filho)
+    finally:
+        os.kill(filho, signal.SIGKILL)
+        lider.stdout.close()
 
 
 @pytest.mark.parametrize("mudanca", [
