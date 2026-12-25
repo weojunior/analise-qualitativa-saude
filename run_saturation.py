@@ -38,6 +38,7 @@ import argparse
 import csv
 import random
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -46,16 +47,8 @@ import pandas as pd
 from scipy import sparse
 from sklearn.metrics import adjusted_rand_score
 
-import matplotlib
-matplotlib.use("Agg")
-# o texto da figura é literal: dois cifrões num nome não viram fórmula
-matplotlib.rcParams["text.parse_math"] = False
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.ticker import MaxNLocator  # noqa: E402
-
-import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline import figuras, manifesto  # noqa: E402
 from labiialex_pipeline.argtypes import (  # noqa: E402
     non_negative_int,
     positive_int,
@@ -93,6 +86,15 @@ THR_ARI = 0.80
 THR_JACCARD = 0.80
 # Menor número de UCEs comuns para o Rand da CHD entre dois passos
 MIN_COMMON_UCES = 5
+#: Altura da figura, em polegadas.
+ALTURA_DA_FIGURA = 5.2
+#: Painéis da figura: coluna da tabela, título e limiar, com o lado que satura.
+PAINEIS = (
+    ("new_ratio", "Formas novas (proporção)", THR_NEW_RATIO, "abaixo de"),
+    ("chd_ari", "Estabilidade das classes (índice de Rand)", THR_ARI, "a partir de"),
+    ("char_jaccard", "Formas características em comum (Jaccard)", THR_JACCARD,
+     "a partir de"),
+)
 #: Com menos classes que isto não há partição a comparar entre dois passos.
 MIN_CLASSES_DO_PASSO = 2
 #: Motivo gravado em ``chd_erro`` quando a CHD do passo não divide o corpus.
@@ -541,10 +543,10 @@ def plot(
     rows: list[dict], bd: dict[str, int | None], thematic_k: int | None,
     path: Path,
 ) -> None:
-    """Desenha a curva da saturação na ordem dos grupos.
+    """Desenha a saturação na ordem dos grupos, um painel por medida.
 
-    A linha verde marca a saturação estrutural. Sem ela, marca a combinada,
-    com o nome dela na legenda, que fica embaixo do gráfico.
+    Cada painel tem o seu limiar, com o nome. A linha vertical marca a saturação
+    estrutural e, sem ela, a combinada, com o nome dela no alto do primeiro painel.
 
     Args:
         rows: métricas por passo.
@@ -553,26 +555,43 @@ def plot(
         path: arquivo da figura.
     """
     ks = [r["k"] for r in rows]
-    fig, ax = plt.subplots(figsize=(9, 5))
-    ax.plot(ks, [r["new_ratio"] for r in rows], "o-", label="formas novas (proporção)")
-    ax.plot(ks, [r["chd_ari"] for r in rows], "s-", label="estabilidade CHD (Rand)")
-    ax.plot(ks, [r["char_jaccard"] for r in rows], "^-", label="formas caract. (Jaccard)")
-    ax.axhline(THR_NEW_RATIO, color="gray", ls=":", lw=0.8)
-    ax.axhline(THR_ARI, color="gray", ls=":", lw=0.8)
-    if thematic_k:
-        ax.axvline(thematic_k, color="orange", ls="--",
-                   label=f"saturação temática ({_grupos_acumulados(thematic_k)})")
     nome, k_sat = ("estrutural", bd["estrutural"]) if bd["estrutural"] else (
         "combinada", bd["combinada"])
-    if k_sat:
-        ax.axvline(k_sat, color="green", ls="--",
-                   label=f"saturação {nome} ({_grupos_acumulados(k_sat)})")
-    ax.set_xlabel("nº de grupos acumulados"); ax.set_ylabel("valor")
-    ax.set_title("Saturação lexical incremental (ordem dos grupos)")
-    ax.xaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
-    # embaixo do gráfico, para não cobrir nenhum ponto da curva
-    ax.legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=2)
-    fig.tight_layout(); fig.savefig(path, dpi=300); plt.close(fig)
+    marcos = [(k, f"saturação {qual} ({_grupos_acumulados(k)})", tinta)
+              for k, qual, tinta in ((k_sat, nome, figuras.TINTA),
+                                     (thematic_k, "temática", figuras.COR_ABAIXO)) if k]
+    with figuras.estilo():
+        fig, eixos = figuras.nova(altura=ALTURA_DA_FIGURA, nrows=len(PAINEIS),
+                                  sharex=True)
+        for ax, (coluna, titulo, limiar, sentido) in zip(eixos, PAINEIS):
+            ax.axhline(limiar, color=figuras.NEUTRO, lw=0.9, ls=(0, (4, 2)))
+            ax.annotate(f"satura {sentido} {figuras.escrever_numero(limiar, 2)}",
+                        (1, limiar), xycoords=("axes fraction", "data"),
+                        xytext=(4, 0), textcoords="offset points", va="center",
+                        fontsize=figuras.CORPO_MENOR,
+                        color=figuras.TINTA_SECUNDARIA)
+            for k, _, tinta in marcos:
+                ax.axvline(k, color=tinta, lw=1.2, zorder=1)
+            ax.plot(ks, [r[coluna] for r in rows], "o-", color=figuras.COR_PRINCIPAL,
+                    clip_on=False, zorder=3)
+            ax.set_title(titulo, fontsize=figuras.CORPO)
+            ax.set_ylim(0, 1)
+            figuras.usar_virgula(ax.yaxis)
+            ax.tick_params(axis="x", bottom=ax is eixos[-1])
+        novas = [r["new_ratio"] for r in rows if r["new_ratio"] is not None]
+        maior = np.nanmax([*novas, THR_NEW_RATIO])
+        eixos[0].set_ylim(0, maior * 1.15)
+        eixos[-1].set_xlim(min(ks) - 0.3, max(ks) + 0.3)
+        eixos[-1].set_xlabel("grupos acumulados")
+        eixos[-1].xaxis.set_major_locator(
+            figuras.MaxNLocator(integer=True, min_n_ticks=1))
+        if marcos:
+            fig.legend([figuras.plt.Line2D([], [], color=tinta, lw=1.2)
+                        for *_, tinta in marcos], [texto for _, texto, _ in marcos],
+                       loc="outside upper left", ncols=2)
+        figuras.anotar(fig, "Linha tracejada: limiar de cada medida. A primeira "
+                            "medida tem escala própria.")
+        figuras.salvar(fig, path)
 
 
 def _numero_de_classes(texto: str) -> int:

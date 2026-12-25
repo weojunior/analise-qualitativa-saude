@@ -13,14 +13,16 @@ import json
 import re
 import subprocess
 import sys
+import types
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 import run_janela
-from labiialex_pipeline import Lexique
+from labiialex_pipeline import Lexique, figuras
 from labiialex_pipeline.corpus import build_lemma_states, import_prepared, segment_uces
+from labiialex_pipeline.janela import Fronteira, ResultadoDaJanela
 from labiialex_pipeline.preprocess import load_preprocessor
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -409,3 +411,40 @@ def test_script_roda_como_programa_e_mostra_a_ajuda() -> None:
     assert resultado.returncode == 0
     assert "--tamanho" in resultado.stdout
     assert "por_uci" in resultado.stdout
+
+
+# ------------------------------------------------------------ figura
+
+
+@pytest.mark.parametrize(("n_docs", "n_termos", "nomes"), [
+    (1, 1, 1), (4, 6, 4), (20, 2, 20), (200, 1, 0)])
+def test_desenhar_has_one_panel_per_term_and_names_the_documents_that_fit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, n_docs: int, n_termos: int,
+    nomes: int,
+) -> None:
+    """RN-42 Um painel por termo, inclusive o que nunca ocorre, na mesma escala."""
+    # Arrange: documentos de 10 palavras, com o primeiro termo sempre em zero
+    abertas: list = []
+    fechar = figuras.plt.close
+    monkeypatch.setattr(figuras.plt, "close", abertas.append)
+    termos = tuple(f"$termo$ {i}" for i in range(n_termos))
+    fronteiras = [Fronteira(f"entrevista_{d:03d}_com_nome_bem_comprido", d * 10 + 1,
+                            d * 10 + 10) for d in range(n_docs)]
+    janelas = [types.SimpleNamespace(uci_id=f.uci_id, inicio=i, fim=i + 4,
+                                     contagens=[0, *[1] * (n_termos - 1)])
+               for f in fronteiras for i in (1, 6)]
+    resultado = ResultadoDaJanela("uci", 5, 5, termos, janelas, [], fronteiras, 0)
+
+    # Act
+    run_janela._desenhar(resultado, tmp_path / "j.png")
+
+    # Assert
+    eixos = abertas[0].axes
+    titulos = [ax.get_title(loc="left") or ax.get_title() for ax in eixos[:n_termos]]
+    alto = eixos[0].child_axes[0]
+    escritos = [t.get_text() for t in alto.get_xticklabels() if t.get_text()]
+    limites = {ax.get_ylim() for ax in eixos[:n_termos]}
+    fechar(abertas[0])
+    assert titulos == list(termos)
+    assert len(escritos) == nomes
+    assert len(limites) == 1

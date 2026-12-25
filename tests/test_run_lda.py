@@ -24,6 +24,7 @@ pytest.importorskip("sklearn")
 from scipy.optimize import linear_sum_assignment  # noqa: E402
 
 import run_lda  # noqa: E402
+from labiialex_pipeline import figuras  # noqa: E402
 
 #: Processo do R que falhou: código 127 do shell e nenhuma saída gravada.
 R_AUSENTE = subprocess.CompletedProcess(
@@ -1010,3 +1011,35 @@ def test_main_when_the_ktuning_fails_says_that_the_choice_of_k_is_missing(
     assert "ldatuning" in linhas[0]
     assert "comparação com o R" not in linhas[0]
     assert len(_avisos(preparada)) == 1
+
+
+# ------------------------------------------------ figura da escolha de k
+
+
+@pytest.mark.parametrize("ks", [[3], [2, 3, 4], list(range(2, 41))])
+def test_desenhar_escolha_de_k_names_every_measure_and_the_suggested_k(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ks: list[int],
+) -> None:
+    """RN-11 O nome fica na ponta da linha, e o k sugerido, escrito em cima."""
+    # Arrange: a medida sem valor (NaN) não tem ponta onde pôr o nome
+    abertas: list = []
+    fechar = figuras.plt.close
+    monkeypatch.setattr(figuras.plt, "close", abertas.append)
+    norm = pd.DataFrame({"k": ks, "Griffiths2004": 0.5, "CaoJuan2009": 1.0,
+                         "Arun2010": 1.0, "Deveaud2014": np.nan,
+                         "suporte_medio": 0.8})
+
+    # Act
+    run_lda._desenhar_escolha_de_k(norm, ks[-1], tmp_path / "k.png")
+
+    # Assert
+    fig = abertas[0]
+    fig.canvas.draw()
+    textos = {t.get_text(): t.get_window_extent() for t in fig.axes[0].texts}
+    caixas = list(textos.values())
+    borda = fig.bbox.x1
+    fechar(fig)
+    assert set(textos) == {f"k sugerido = {ks[-1]}", "Griffiths2004", "CaoJuan2009",
+                           "Arun2010", "média das quatro"}
+    assert all(c.x1 <= borda for c in caixas)
+    assert not any(a.overlaps(b) for i, a in enumerate(caixas) for b in caixas[:i])
