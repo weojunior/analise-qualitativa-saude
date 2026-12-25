@@ -531,6 +531,26 @@ def test_import_directory_reads_utf16_metadata(tmp_path: Path) -> None:
     assert ucis[0].variables == {"grupo": "mães"}
 
 
+@pytest.mark.parametrize("quebra", ["\n", "\r\n", "\r", "\n \n"])
+def test_import_directory_reads_a_line_break_in_a_metadata_cell_as_a_space(
+    tmp_path: Path, quebra: str,
+) -> None:
+    """RN-30 As duas linhas da célula viravam uma palavra só."""
+    # Arrange
+    meta = (f'file;"faixa{quebra}etária";grupo\r\n'
+            f'a.txt;"linha1{quebra}linha2";G1\r\nb.txt;x;G2\r\n').encode()
+    folder = _corpus(
+        tmp_path / "c", {"a.txt": "Um.", "b.txt": "Dois.", "metadata.csv": meta})
+
+    # Act
+    ucis = import_directory(folder)
+
+    # Assert
+    assert [uci.variables for uci in ucis] == [
+        {"faixa etária": "linha1 linha2", "grupo": "G1"},
+        {"faixa etária": "x", "grupo": "G2"}]
+
+
 def test_import_directory_metadata_with_null_bytes_raises(tmp_path: Path) -> None:
     # Arrange
     meta = "file;grupo\na.txt;G1\n".encode("utf-16-le")

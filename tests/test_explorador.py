@@ -55,6 +55,8 @@ def _gravar(pasta: Path, nome: str, texto: str) -> Path:
 
 
 def _pasta_completa(tmp_path: Path) -> Path:
+    # pasta de versão sem manifesto: sem isto, a preparação conta como interrompida
+    _gravar(tmp_path, "prepared.json", "{}")
     _gravar(tmp_path, "simi/simi_nodes.csv", NOS)
     _gravar(tmp_path, "simi/simi_edges.csv", ARESTAS)
     _gravar(tmp_path, "simi/simi_centralidades.csv", CENTRALIDADES)

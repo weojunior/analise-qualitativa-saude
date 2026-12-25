@@ -6,7 +6,7 @@ roda antes de qualquer escrita, para que uma pasta errada pare com uma
 um traceback e de uma pasta de saída criada à toa.
 
 A etapa que usa a CHD (``chd/``) confere também se ela é da preparação que está
-na pasta, com ``exigir_chd_atual``. Quem prepara de novo na mesma pasta sem
+na pasta e se terminou, com ``exigir_chd_atual``. Quem prepara de novo na mesma pasta sem
 refazer a CHD teria as classes de outra matriz juntadas às UCEs de agora, porque
 o ``uce_id`` é o documento mais um número e se repete entre preparações.
 """
@@ -19,7 +19,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .errors import PastaPreparadaError
-from .manifesto import CODIFICACAO, NOME_PREPARED
+from .manifesto import (
+    CODIFICACAO,
+    NOME_MANIFESTO_PREPARACAO,
+    NOME_PREPARED,
+    preparacao_interrompida,
+)
+from .situacao_etapas import DIFERENCA_INTERROMPIDA, explicar_diferenca
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -51,6 +57,12 @@ MSG_PREPARED_INVALIDO = (
     "{caminho} não é um objeto JSON legível; rode de novo o run_prepare.py com "
     "--out {pasta}"
 )
+#: Mensagem da pasta em que a preparação parou antes do fim.
+MSG_PREPARACAO_INTERROMPIDA = (
+    "a preparação de {pasta} não chegou ao fim (falta o "
+    f"{NOME_MANIFESTO_PREPARACAO}); rode de novo o run_prepare.py com --out "
+    "{pasta}"
+)
 #: Mensagem da CHD que ainda não foi feita na pasta.
 MSG_CHD_AUSENTE = (
     "a pasta não tem {caminho}; rode antes o run_chd.py com --prepared {pasta}"
@@ -59,6 +71,11 @@ MSG_CHD_AUSENTE = (
 MSG_CHD_DE_OUTRA_PREPARACAO = (
     "a CHD de {pasta} não é da preparação atual: {motivo}. Rode de novo o "
     "run_chd.py com --prepared {pasta}"
+)
+#: Mensagem da CHD interrompida, com arquivos de duas rodadas.
+MSG_CHD_INTERROMPIDA = (
+    "a CHD de {pasta} não serve: {motivo}. Rode de novo o run_chd.py com "
+    "--prepared {pasta}"
 )
 #: Mensagem de tabela da pasta que não pode ser lida.
 MSG_TABELA_ILEGIVEL = "{caminho} ilegível ({erro}); refaça a etapa que o grava"
@@ -81,9 +98,9 @@ def ler_pasta_preparada(
 
     Raises:
         PastaPreparadaError: o caminho existe e não é uma pasta, falta o
-            ``prepared.json`` ou um dos exigidos, ou o ``prepared.json`` não é
-            um objeto JSON legível. A mensagem diz o caminho e sugere rodar o
-            ``run_prepare.py``.
+            ``prepared.json`` ou um dos exigidos, o ``prepared.json`` não é um
+            objeto JSON legível, ou a preparação foi interrompida. A mensagem
+            diz o caminho e sugere rodar o ``run_prepare.py``.
     """
     pasta = Path(pasta)
     if pasta.exists() and not pasta.is_dir():
@@ -98,6 +115,8 @@ def ler_pasta_preparada(
     if not isinstance(info, dict):
         raise PastaPreparadaError(
             MSG_PREPARED_INVALIDO.format(caminho=caminho, pasta=pasta))
+    if preparacao_interrompida(pasta):
+        raise PastaPreparadaError(MSG_PREPARACAO_INTERROMPIDA.format(pasta=pasta))
     for nome in exigidos:
         _exigir_arquivo(pasta / nome, pasta)
     return info
@@ -135,12 +154,17 @@ def exigir_chd_atual(pasta: str | Path) -> None:
     pasta = Path(pasta)
     motivo = motivo_chd_de_outra_preparacao(pasta)
     if motivo:
-        raise PastaPreparadaError(
-            MSG_CHD_DE_OUTRA_PREPARACAO.format(pasta=pasta, motivo=motivo))
+        modelo = (MSG_CHD_INTERROMPIDA if motivo == DIFERENCA_INTERROMPIDA
+                  else MSG_CHD_DE_OUTRA_PREPARACAO)
+        raise PastaPreparadaError(modelo.format(pasta=pasta, motivo=motivo))
 
 
 def motivo_chd_de_outra_preparacao(pasta: str | Path) -> str | None:
     """Diz em que a CHD da pasta difere da preparação que está nela.
+
+    Vale a impressão da preparação que a CHD registrou no manifesto (ver
+    ``situacao_etapas.explicar_diferenca``). A comparação abaixo dá o motivo e
+    decide sozinha na pasta de versão anterior, sem a impressão.
 
     O ``chd_classes.csv`` é o ``uce_meta.csv`` da preparação, só com as UCEs da
     matriz, mais as colunas da classe. A conferência refaz essa relação: as
@@ -151,8 +175,8 @@ def motivo_chd_de_outra_preparacao(pasta: str | Path) -> str | None:
     troca só do ``--min-freq`` aparece no ``n_forms``, porque o vocabulário de
     um corte contém o do corte maior.
 
-    Não acusa a troca que mantém todas essas contagens, como a de um sinônimo
-    por outro nome no mesmo grupo de formas.
+    Sem a impressão, não acusa a troca que mantém todas essas contagens, como a
+    de um sinônimo por outro nome no mesmo grupo de formas.
 
     Args:
         pasta: pasta gravada pelo ``run_prepare.py`` (o ``--prepared``).
@@ -171,6 +195,11 @@ def motivo_chd_de_outra_preparacao(pasta: str | Path) -> str | None:
             MSG_CHD_AUSENTE.format(caminho=CAMINHO_CHD_CLASSES, pasta=pasta))
     for nome in (NOME_DTM, NOME_UCE_META):
         _exigir_arquivo(pasta / nome, pasta)
+    return explicar_diferenca(pasta, "chd", lambda: _comparar_tabelas(pasta))
+
+
+def _comparar_tabelas(pasta: Path) -> str | None:
+    """Compara as tabelas da CHD com as da preparação, pelas contagens."""
     uces, n_formas = _ler_uces_e_formas(pasta / NOME_DTM)
     meta = _ler_tabela(pasta / NOME_UCE_META)
     chd = _ler_tabela(pasta / CAMINHO_CHD_CLASSES)

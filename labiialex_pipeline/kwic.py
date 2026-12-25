@@ -22,6 +22,7 @@ from .corpus import Uci, text_tokens, text_tokens_by_clause
 from .errors import ConfigError
 from .expressoes import NUMERO, SEPARADORES_DE_TRECHO
 from .lexique import Lexique
+from .nome_de_arquivo import cortar_nome
 from .preprocess import Preprocessor
 from .tokenize import normalize_text, strip_accents, tokenize
 
@@ -54,11 +55,6 @@ REGEX_STEM_MAX: int = 40
 
 #: Hexadecimais do SHA-256 da expressão regular no nome do arquivo.
 REGEX_HASH_CHARS: int = 8
-
-#: Bytes em UTF-8 da consulta no nome do arquivo. Acima disso, o nome leva os
-#: primeiros ``REGEX_STEM_MAX`` caracteres e o hash da consulta. Com o maior
-#: prefixo e sufixo (manifesto da árvore), 200 ainda cabe nos 255 do sistema.
-STEM_MAX_BYTES: int = 200
 
 MSG_CONSULTA_VAZIA = (
     "a consulta do --query está vazia. Informe uma palavra ou expressão."
@@ -119,15 +115,9 @@ def query_file_stem(query: str) -> str:
     Returns:
         A consulta em NFC, com cada sequência fora de letra, dígito e
         sublinhado trocada por ``_``. "alimentação" em NFD dá "alimentação".
-        Acima de ``STEM_MAX_BYTES``, os primeiros ``REGEX_STEM_MAX``
-        caracteres, ``_`` e o começo do SHA-256 da consulta em NFC.
+        Quem monta o nome do arquivo o corta com ``cortar_nome``.
     """
-    nfc = unicodedata.normalize(QUERY_FILE_FORM, query)
-    stem = _OUTSIDE_FILE_NAME.sub("_", nfc)
-    if len(stem.encode("utf-8", "surrogatepass")) <= STEM_MAX_BYTES:
-        return stem
-    digest = hashlib.sha256(nfc.encode("utf-8", "surrogatepass")).hexdigest()
-    return f"{stem[:REGEX_STEM_MAX]}_{digest[:REGEX_HASH_CHARS]}"
+    return _OUTSIDE_FILE_NAME.sub("_", unicodedata.normalize(QUERY_FILE_FORM, query))
 
 
 def kwic_file_name(query: str, mode: str) -> str:
@@ -160,7 +150,8 @@ def kwic_variant(query: str, mode: str) -> str:
         A consulta em NFC, como em ``query_file_stem``, seguida do modo, e no
         modo ``regex`` também do hash. Nos outros modos, a consulta com
         pontuação entre as palavras também leva o hash, porque não é a mesma
-        consulta da frase sem pontuação.
+        consulta da frase sem pontuação. A parte longa é cortada
+        (``cortar_nome``), sem perder o modo.
     """
     if mode != MODO_REGEX:
         stem = query_file_stem(query)
@@ -169,11 +160,11 @@ def kwic_variant(query: str, mode: str) -> str:
             digest = hashlib.sha256(
                 nfc.encode("utf-8", "surrogatepass")).hexdigest()
             stem = f"{stem[:REGEX_STEM_MAX]}_{digest[:REGEX_HASH_CHARS]}"
-        return f"{stem}_{mode}"
+        return cortar_nome(stem, f"_{mode}")
     pattern = forma_regex(query)
     stem = query_file_stem(pattern)[:REGEX_STEM_MAX]
     digest = hashlib.sha256(_utf8_regex(pattern)).hexdigest()
-    return f"{stem}_{MODO_REGEX}_{digest[:REGEX_HASH_CHARS]}"
+    return cortar_nome(stem, f"_{MODO_REGEX}_{digest[:REGEX_HASH_CHARS]}")
 
 
 def forma_regex(query: str) -> str:
