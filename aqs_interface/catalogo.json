@@ -911,6 +911,22 @@
      "descricao": "O que o R escreveu na conferência.",
      "principal": false,
      "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "chd/divisoes.csv",
+     "tipo": "tabela",
+     "titulo": "Ordem das divisões",
+     "descricao": "Uma linha por divisão da árvore, da primeira à última, com as classes de cada lado e o número de trechos. É a árvore do dendrograma em números.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "chd/estabilidade_pares.csv",
+     "tipo": "tabela",
+     "titulo": "Estabilidade por par de classes",
+     "descricao": "Proporção das repetições em que dois trechos caíram juntos, por par de classes. Na mesma classe, perto de 1 é firme. Entre classes diferentes, valor alto diz que a separação se repete pouco. Só existe quando a estabilidade foi pedida.",
+     "principal": false,
+     "tem_texto_do_corpus": false
     }
    ],
    "numeros": [
@@ -3860,6 +3876,14 @@
      "descricao": "A cor é a proporção de trechos da classe que têm a palavra. Linha com a mesma cor em todas as classes não diferencia classe. A figura não traz teste estatístico.",
      "principal": true,
      "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "extras/heatmap_forms_classes.csv",
+     "tipo": "tabela",
+     "titulo": "Tabela do mapa de calor",
+     "descricao": "Uma linha por palavra e classe, com a proporção de trechos da classe que têm a palavra, de 0 a 1.",
+     "principal": false,
+     "tem_texto_do_corpus": false
     }
    ],
    "numeros": [],
@@ -5570,6 +5594,10 @@
     {
      "opcao": "--prepared",
      "motivo": "A interface preenche."
+    },
+    {
+     "opcao": "--nomes-classes",
+     "motivo": "A interface preenche com os nomes que você deu às classes."
     }
    ],
    "manifestos": [],
@@ -5578,7 +5606,7 @@
      "arquivo": "report.html",
      "tipo": "pagina",
      "titulo": "Relatório do estudo",
-     "descricao": "Mostra o que está na pasta, por seção. Seção ausente quer dizer arquivo ausente, e seção presente pode ser de rodada anterior.",
+     "descricao": "Mostra o que está na pasta, por seção, com uma interpretação breve. A análise que é de outra preparação ou que não terminou fica de fora, e uma frase no lugar diz o que rodar.",
      "principal": true,
      "tem_texto_do_corpus": true
     }

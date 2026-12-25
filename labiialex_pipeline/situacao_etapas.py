@@ -90,7 +90,7 @@ VARIANTE_DO_YAKE = "yake"
 _VARIANTE_DO_ARQUIVO: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(padrao), variante) for padrao, variante in (
         (r"wordcloud\.png", "wordcloud"),
-        (r"heatmap_forms_classes\.png", "heatmap"),
+        (r"heatmap_forms_classes\.(csv|png)", "heatmap"),
         (r"bigramas\.csv", "ngrams_n2"),
         (r"trigramas\.csv", "ngrams_n3"),
         (r"(\d+)-gramas\.csv", r"ngrams_n\1"),
