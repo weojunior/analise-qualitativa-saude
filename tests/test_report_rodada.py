@@ -964,8 +964,8 @@ def test_report_tree_without_figure_says_where_the_text_is(pasta: Path) -> None:
     assert "<img" not in html
 
 
-def test_report_embeds_a_lighter_copy_with_the_same_size(pasta: Path) -> None:
-    """RF-06 O relatório leva a figura com menos cores, e o arquivo não muda."""
+def test_report_embeds_a_lighter_copy(pasta: Path) -> None:
+    """RF-06 O relatório leva a figura em 300 dpi, e o arquivo não muda."""
     import base64
     import io
 
@@ -976,15 +976,15 @@ def test_report_embeds_a_lighter_copy_with_the_same_size(pasta: Path) -> None:
     figura = pasta / "uce_sizes.png"
     figura_de_paineis(figura, {f"Classe {k}": [Barra("fome", k, str(k))]
                                for k in range(1, 5)}, "valor")
-    original = Image.open(figura)
+    original = Image.open(figura).convert("RGB").reduce(2)
     antes = figura.read_bytes()
 
     embutida = report._img(figura).split("base64,")[1].split('"')[0]
 
     dados = base64.b64decode(embutida)
     copia = Image.open(io.BytesIO(dados))
-    diferenca = ImageChops.difference(copia.convert("RGB"), original.convert("RGB"))
+    diferenca = ImageChops.difference(copia.convert("RGB"), original)
     assert figura.read_bytes() == antes
     assert len(dados) < len(antes)
     assert copia.size == original.size
-    assert max(alto for _, alto in diferenca.getextrema()) <= 8
+    assert max(alto for _, alto in diferenca.getextrema()) <= 16   # borda da letra

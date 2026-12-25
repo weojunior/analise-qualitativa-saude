@@ -150,9 +150,11 @@ summary{cursor:pointer;color:#666;font-size:13px}
 @media print{details::details-content{content-visibility:visible;block-size:auto}}
 """ + CSS_DA_INTERPRETACAO.lstrip()
 
-#: Aviso no lugar de uma tabela sem linhas.
-#: Cores da cópia da figura embutida no relatório: o máximo da paleta do PNG.
+#: Cópia da figura embutida no relatório: cores (o máximo da paleta do PNG) e
+#: divisor da largura, que leva os 600 dpi a 300.
 CORES_NO_RELATORIO = 256
+REDUCAO_NO_RELATORIO = 2
+#: Aviso no lugar de uma tabela sem linhas.
 EMPTY_TABLE_MSG = "Tabela sem linhas."
 #: Aviso no lugar do KWIC de um termo que não aparece no corpus.
 EMPTY_KWIC_MSG = "Nenhuma ocorrência do termo no corpus."
@@ -435,10 +437,10 @@ def _table(path: Path, maxrows: int | None = None, query=None,
 
 
 def _copia_leve(path: Path) -> bytes:
-    """Bytes da figura com até 256 cores, no mesmo tamanho, para embutir.
+    """Bytes da figura com 300 dpi e até 256 cores, para embutir.
 
-    O relatório junta dezenas de figuras de 600 dpi, e a paleta reduzida corta
-    mais da metade do arquivo. O PNG da pasta não muda.
+    O relatório junta dezenas de figuras de 600 dpi, e a cópia inteira deixaria o
+    arquivo pesado para abrir e enviar. O PNG da pasta não muda.
 
     Args:
         path: arquivo da figura.
@@ -451,9 +453,8 @@ def _copia_leve(path: Path) -> bytes:
     try:
         with Image.open(io.BytesIO(original)) as imagem:
             saida = io.BytesIO()
-            imagem.convert("RGB").quantize(
-                CORES_NO_RELATORIO, dither=Image.Dither.NONE).save(
-                    saida, "PNG", optimize=True)
+            imagem.convert("RGB").reduce(REDUCAO_NO_RELATORIO).quantize(
+                CORES_NO_RELATORIO, dither=Image.Dither.NONE).save(saida, "PNG")
     except (UnidentifiedImageError, OSError):
         return original
     return min(saida.getvalue(), original, key=len)
