@@ -196,8 +196,8 @@ function redeInterativa(sinal) {
     return alvo;
   }
   preencher(alvo, async () => {
-    const { paginas, rodada_em: versao, situacao } = await lerResultado("explorador", sinal);
-    if (!paginas[0]) return texto("A rede interativa não ficou pronta. Veja o que houve em Mais análises.");
+    const { paginas, rodada_em: versao, situacao, incompleta } = await lerResultado("explorador", sinal);
+    if (incompleta || !paginas[0]) return texto("A rede interativa não ficou pronta. Veja o que houve em Mais análises.");
     return [linkDaPagina(paginas[0], versao, "Abrir a rede interativa"),
       situacao === "desatualizada" && texto("É de antes da última preparação.")];
   }, { sinal });
