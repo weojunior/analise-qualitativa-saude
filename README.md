@@ -422,7 +422,7 @@ $PY run_simi.py --prepared output/MEU --top 80 --janela 3
 # Parte 9. Complementares
 $PY run_extras.py --prepared output/MEU --what wordcloud
 $PY run_extras.py --prepared output/MEU --what ngrams --n 2   # e --n 3
-$PY run_extras.py --prepared output/MEU --what wordtree --query criança --direction right
+$PY run_extras.py --prepared output/MEU --what wordtree --query criança
 $PY run_extras.py --prepared output/MEU --what heatmap
 $PY run_extras.py --prepared output/MEU --what yake --n 3
 
@@ -620,8 +620,8 @@ Na CHD (`run_chd.py`):
 No KWIC (`run_kwic.py`), o CSV se chama `kwic_<consulta>_<modo>.csv`, com a
 consulta em NFC e o modo `lemma` ou `exact`, e os dois modos da mesma consulta
 gravam arquivos separados. A árvore de palavras grava
-`wordtree_<consulta>_<direção>.txt`, também com a consulta em NFC, e com
-`--direction both` também o `wordtree_<consulta>_both.csv`. A variável do
+`wordtree_<consulta>_<direção>.txt`, também com a consulta em NFC, a figura de
+mesmo nome e, com os dois lados (o padrão), o `wordtree_<consulta>_both.csv`. A variável do
 corpus com o nome de uma coluna do KWIC (`uci_id`, `esquerda`, `palavra` ou
 `direita`) entra no CSV como `var_<nome>`.
 
@@ -719,7 +719,7 @@ valor da variável, contagem e proporção), com `;`, UTF-8 e LF, e nenhum texto
 do corpus. Os valores passam a NFC e saem em ordem de ponto de código: "10"
 vem antes de "2", e maiúscula e letra acentuada vêm depois da minúscula sem
 acento ("ação" antes de "Água"). O documento sem a variável conta como "(sem
-valor)", no fim. O título de cada figura traz a ressalva "baseline lexical,
+valor)", no fim. A nota de cada figura traz a ressalva "baseline lexical,
 não validado clinicamente". Ficam sem gráfico e sem CSV, com `>>> AVISO` no
 terminal que não cita valor: a variável `source` que o import cria com o nome
 de cada documento quando ele não está no `metadata.csv`, a variável `uci_id`
@@ -778,7 +778,8 @@ arquivo, com `>>> AVISO`, e apaga o manifesto da rodada trocada. São sempre at�
 
 No heatmap do `run_extras.py`, entram as `--top` formas presentes em mais UCEs.
 No empate da frequência, decide a forma em ordem alfabética (comparação em
-NFC), e não a posição da coluna na matriz. As linhas saem em ordem alfabética
+NFC), e não a posição da coluna na matriz. As linhas do CSV saem em ordem
+alfabética, e as da figura, agrupadas pela classe em que a proporção é maior
 (RN-17). O `extras/heatmap_forms_classes.csv` traz os números da figura
 (`forma;classe;proporcao`, de 0 a 1).
 
@@ -798,6 +799,45 @@ gravar: a mensagem diz o arquivo e sugere rodar o `run_prepare.py`, e nem a
 pasta nem o `lda/` são criados. `--prepared` que aponta para um arquivo para
 com a mensagem de que o caminho não é uma pasta. Dicionário ou corpus de origem
 que sumiram também param antes de criar o `lda/`.
+
+## Figuras para publicação
+
+Toda figura sai pronta para o artigo (RF-06), pelo padrão de
+`labiialex_pipeline/figuras.py`:
+
+- PNG de 600 dpi, fundo branco, com até 7,2 polegadas de largura (18,3 cm, a
+  página de revista em duas colunas);
+- letra sem serifa (Arial, Helvetica, Liberation Sans ou DejaVu Sans, a primeira
+  que o computador tiver) e vírgula decimal;
+- sem título dentro. O título vai na legenda do artigo, e a tela e o relatório já
+  mostram o nome;
+- uma nota no pé com o que muda a leitura: medida, corte, contagem, ressalva;
+- a classe k com a mesma cor em todas as figuras, até 10 classes, e sempre com o
+  nome ou o número ao lado.
+
+A nota faz parte da imagem. Se a revista pedir a figura sem ela, corte o rodapé e
+leve o texto para a legenda. A figura lê os mesmos números da tabela da etapa, que
+traz também o que o corte deixou de fora.
+
+| Figura | O que mostra |
+|---|---|
+| `chd/palavras_das_classes.png` | Qui-quadrado das palavras mais presentes em cada classe, um painel por classe, até 10 por painel. |
+| `chd/estabilidade_pares.png` | Proporção de vezes em que trechos de cada par de classes caíram juntos. Só com `--stability`. |
+| `afc_spec/specificities_<variavel>.png` | Palavras que cada grupo usa mais e menos que o esperado. |
+| `lda/lda_palavras.png` | Palavras de maior peso em cada tópico. |
+| `lda/lda_topicos_por_<variavel>.png` | Peso médio de cada tópico por grupo. Os números vão no CSV de mesmo nome (`grupo;n;topico;peso_medio`). |
+| `kwic/kwic_<consulta>_<modo>.png` | Onde a palavra aparece em cada documento, do começo ao fim, com a contagem. |
+| `embeddings/topicos_embeddings_similaridade.png` | Semelhança (cosseno) entre os tópicos por sentido. |
+| `extras/wordtree_<consulta>_<direção>.png` | Árvore de palavras: o que vem antes e depois da consulta. Traz trechos do corpus. |
+| `extras/keyness_<alvo>.png` | Palavras típicas do alvo e do resto. |
+| `extras/associacoes_<palavra>.png` | Palavras que aparecem mais e menos perto da palavra que o esperado. |
+| `extras/conceitos_frequencia.png` e `conceitos_rede.png` | Frequência dos conceitos e os que aparecem juntos. |
+| `extras/ppmi_pares.png` | Rede dos pares de palavras que mais se atraem. |
+| `extras/bigramas.png` e `trigramas.png` | Sequências de duas e de três palavras mais frequentes. |
+| `extras/yake_keyphrases.png` | Expressões-chave. No YAKE, o menor escore é o mais relevante. Por isso a barra é menos o logaritmo na base 10 do escore: a maior é a mais relevante, e o escore acima de 1 dá barra negativa. O escore original fica na ponta. |
+
+Na interface, o teste do número de classes desenha também a comparação das
+soluções testadas.
 
 ## Segmentação em UCEs (Parte 1)
 
@@ -1360,7 +1400,7 @@ edge betweenness, só a `community_stability` fica `null`. Sem o
 python-igraph, `n_communities` também fica `null`, a coluna `comunidade` do
 `simi_nodes.csv` sai vazia e o aviso aparece no console e no `report.html`.
 
-Na figura, cada comunidade tem uma cor até 20 comunidades. Acima disso, só as 20
+Na figura, cada comunidade tem uma cor até 10 comunidades. Acima disso, só as 10
 maiores têm cor, as demais ficam em cinza, e o console avisa. A coluna
 `comunidade` do `simi_nodes.csv` traz sempre todas. A espessura da ligação segue
 o peso: na coocorrência, em relação à maior frequência, e nos demais índices, em
@@ -1931,7 +1971,8 @@ cada foco.
 | `extras/associacoes_<foco>.csv` | `foco;colocado;g2;sinal;conjunto;n_foco;n_colocado;n_uce;esperado;p_valor`, com `conjunto` = a, `n_foco` = a + b, `n_colocado` = a + c' e `n_uce` = N. `g2` e `esperado` com seis casas (um zero negativo sai `0.000000`), `p_valor` com seis algarismos significativos. O nome do arquivo usa a forma do foco sem acento, em minúsculas, com o que não é letra nem dígito trocado por sublinhado. |
 | `extras/manifesto_extras_associacoes_<foco>.json` | Manifesto do foco, com o mesmo nome do CSV, com `query`, `top` e `min_freq`. Uma chamada que regrava o CSV de um foco regrava também o manifesto dele. |
 
-Não há figura. O CSV traz só formas e números, sem texto do corpus, e o
+A figura `extras/associacoes_<foco>.png` mostra até 15 palavras atraídas e 15
+afastadas, com p até 0,01. O CSV traz só formas e números, sem texto do corpus, e o
 console mostra o caminho, o número de colocados e os 10 de maior `g2` de cada
 foco. Termo fora da matriz (stopword, forma suplementar ou palavra ausente do
 corpus) dá um `>>> AVISO` e a entrada segue com os outros, e um termo que
@@ -2286,7 +2327,8 @@ associação.
 | `extras/manifesto_extras_conceitos.json` | Manifesto da chamada, com `janela` nos parâmetros e o dicionário em `configuracao.conceitos` (nome, tamanho e SHA-256). |
 
 As saídas trazem só os nomes dos conceitos e números, nunca texto do corpus
-nem os termos do dicionário, e não há figura. O nome do conceito é escrito
+nem os termos do dicionário. As figuras são `extras/conceitos_frequencia.png` e
+`extras/conceitos_rede.png`. O nome do conceito é escrito
 pelo pesquisador: não use nome de pessoa. O console mostra os caminhos, o
 número de conceitos, de formas, de pares, de janelas e de UCEs e os avisos
 com números de linha do dicionário, nunca um termo, um conceito ou trecho de
@@ -2429,8 +2471,8 @@ comparam com os do outro.
   alvo quando o escore é maior ou igual a 0. Aqui a ordem é a do pacote, com o
   sinal, e o lado é `alvo` só quando a > E.
 - Saídas: lá saem também a figura do `textplot_keyness` e um JSON de resumo,
-  e o `top_n` decide as formas da figura e do resumo. Aqui sai só o CSV, com
-  todas as formas que passam o corte, e o `--top` decide só quantas o
+  e o `top_n` decide as formas da figura e do resumo. Aqui sai o CSV, com
+  todas as formas que passam o corte, e a figura, com até 15 de cada lado. O `--top` decide só quantas o
   console mostra.
 
 ### Saídas
@@ -2444,8 +2486,7 @@ O nome dos dois arquivos depende só do alvo. Rodar o mesmo alvo com outra
 medida ou correção regrava os dois, e o manifesto diz qual valeu. Alvos
 diferentes podem dar o mesmo nome (`--valor F` e `--valor f`, ou `família` e
 `familia`): a segunda chamada regrava os dois arquivos e mostra um
-`>>> AVISO`. O manifesto grava a variável e o valor em NFC. Não há
-figura. O CSV traz só formas e números, sem texto do corpus. O console mostra
+`>>> AVISO`. O manifesto grava a variável e o valor em NFC. O CSV traz só formas e números, sem texto do corpus. O console mostra
 o caminho, as UCEs e as ocorrências de cada parte, o número de formas no CSV e
 abaixo do corte e até `--top` formas de cada lado (padrão 20), e avisa que as
 formas são vocabulário do corpus e podem trazer nome próprio que escapou da
@@ -2569,8 +2610,8 @@ Os padrões `alpha` 0,75, `min_cooc` 2 e `top_n` 200 são os mesmos.
 | `extras/ppmi_pares.csv` | `forma_a;forma_b;coocorrencia;ppmi;pmi`, com `;`, UTF-8 e LF, um par por linha na ordem acima. `coocorrencia` = C_ij, `ppmi` e `pmi` com seis casas. Sem par que passe, só o cabeçalho. |
 | `extras/manifesto_extras_ppmi_pares.json` | Manifesto da chamada, com o mesmo nome do CSV, com `alpha`, `min_cooc` e `top`. |
 
-Não há figura. O CSV traz só formas e números, sem texto do corpus. O console
-mostra o caminho, o número de UCEs, de formas, de pares com coocorrência, de
+A figura `extras/ppmi_pares.png` mostra até 60 pares. O CSV traz só formas e
+números, sem texto do corpus. O console mostra o caminho, o número de UCEs, de formas, de pares com coocorrência, de
 pares que passam os cortes e de pares gravados, e os 10 primeiros pares, e
 avisa que as formas são vocabulário do corpus e podem trazer nome próprio que
 escapou da anonimização. Sem par que passe (matriz com uma forma, sem UCE,
@@ -2969,11 +3010,9 @@ $PY run_extras.py --prepared output/MEU --what nuvem_classes \
 - A ordem é de tamanho decrescente pelo valor exato, com o empate pela forma
   em ordem de ponto de código, e ficam as `--top` primeiras (padrão 100
   nesta entrada).
-- A figura usa o `WordCloud` do pacote `wordcloud` com a largura (1100), a
-  altura (750), a fonte padrão do pacote e a semente (0) da nuvem global. O
-  fundo é a cor da classe no corpus colorido (a classe 11 volta à primeira
-  cor) e as formas são pretas, porque as cores da paleta são claras e têm
-  contraste de pelo menos 4,5:1 contra o preto. O `max_words` é o número de
+- A figura usa o `WordCloud` do pacote `wordcloud` com o tamanho, a letra das
+  figuras e a semente (0) da nuvem global. O fundo é branco, e as formas saem
+  em tons escuros da cor da classe. O `max_words` é o número de
   formas, para o pacote não cortar em 200.
 - A classe sem forma de sinal `+` que passe fica sem PNG, com aviso no
   console. Vale também para a classe sem linha no perfil, porque nenhuma
@@ -2991,13 +3030,14 @@ paleta escolhidas na interface. Aqui o desenho é o do pacote Python
 
 | Arquivo | Conteúdo |
 | --- | --- |
-| `extras/nuvem_classe_<k>.png` | A nuvem da classe k, 1100 x 750 pixels, uma por classe com forma. |
+| `extras/nuvem_classe_<k>.png` | A nuvem da classe k, uma por classe com forma. |
 | `extras/nuvem_classes.csv` | `classe;forma;tamanho`, as formas que alimentam cada nuvem, por classe em ordem crescente e na ordem da seleção. O `qui2` vai com seis casas e a frequência como inteiro. |
 | `extras/manifesto_extras_nuvem_classes.json` | Manifesto da chamada, com `top` e `tamanho`. |
 
 O CSV tem `;`, UTF-8, LF e aspas só quando preciso, e traz só formas e
 números, sem texto do corpus. Ele lista o que a nuvem recebe: uma forma que
-não cabe na figura pode faltar no desenho. O console mostra os caminhos e o
+não cabe na figura pode faltar no desenho, e a nota diz quantas entraram. O
+console mostra os caminhos e o
 número de formas de cada classe, nunca uma forma, e avisa que as nuvens e o
 CSV trazem formas do corpus, que podem trazer nome próprio que escapou da
 anonimização. Sem o `chd/chd_classes.csv` ou o
@@ -3025,8 +3065,8 @@ para comparar classes, e a leitura da classe parte do perfil completo no
 
 ## Árvore de palavras dos dois lados (Parte 9)
 
-> Aviso de LGPD: o `extras/wordtree_<consulta>_both.txt` e o
-> `extras/wordtree_<consulta>_both.csv` trazem trechos do corpus (até
+> Aviso de LGPD: o `extras/wordtree_<consulta>_both.txt`, o `.csv` e o `.png`
+> de mesmo nome trazem trechos do corpus (até
 > `--depth` palavras antes e depois de cada ocorrência da consulta), como o
 > TXT de um lado. Eles ficam na pasta de saída, que deve estar fora do Git
 > (`output/` está no `.gitignore`). Não versione e não compartilhe os
@@ -3034,7 +3074,7 @@ para comparar classes, e a leitura da classe parte do perfil completo no
 > repositório e fora do `.gitignore`, e a mensagem cita o
 > `extras/wordtree_*`.
 
-O `run_extras.py --what wordtree --direction both` grava a árvore da
+O `run_extras.py --what wordtree` grava, por padrão, a árvore da
 esquerda (o que precede a consulta) e a da direita (o que segue) da mesma
 consulta. O labiia_lex 1.20.1 monta os caminhos para os dois lados da mesma
 raiz no `word_tree_extra.py`. A ideia é reescrita sem copiar código, e a
@@ -3055,8 +3095,10 @@ $PY run_extras.py --prepared output/MEU --what wordtree --query criança \
 - A consulta passa a NFC antes de entrar na raiz e no nome dos arquivos.
 - Os filhos de cada nó saem em contagem decrescente. No empate, vale a ordem
   da primeira ocorrência do ramo no corpus, a mesma do TXT de um lado.
-- Sem PNG e sem poda: o desenho em colunas, o `min_branch_freq` e o
-  `top_branches` do 1.20.1 ficam fora. Todo ramo entra.
+- O TXT e o CSV trazem todos os ramos. A figura traz os de `--min-ramo`
+  ocorrências ou mais (padrão 2) e conta os outros em "+ N caminhos vistos 1
+  vez". Cada lado tem até 46 linhas, e a nota diz o que ficou fora. Se nenhum
+  ramo chega ao corte, não há figura, e sai um aviso.
 
 ### Saídas
 
@@ -3064,7 +3106,8 @@ $PY run_extras.py --prepared output/MEU --what wordtree --query criança \
 | --- | --- |
 | `extras/wordtree_<consulta>_both.txt` | A árvore da esquerda e depois a da direita, cada uma com uma linha de cabeçalho e com as linhas iguais às do TXT do lado, separadas por uma linha vazia. Traz trechos do corpus. Fora do Git. |
 | `extras/wordtree_<consulta>_both.csv` | `lado;profundidade;pai;filho;contagem`, uma linha por ramo, na ordem das linhas do TXT (primeiro a esquerda). O `lado` é `esquerda` ou `direita`. O `pai` é o caminho da consulta até o nó de cima, unido por espaço, e na profundidade 1 é só a consulta, na forma de busca. Traz trechos do corpus. Fora do Git. |
-| `extras/manifesto_extras_wordtree_<consulta>_both.json` | Manifesto da chamada, com `query`, `direction` igual a `both` e `depth`. |
+| `extras/wordtree_<consulta>_both.png` | A consulta no centro, o que vem antes à esquerda e o que vem depois à direita, com a espessura do ramo pela contagem. Traz trechos do corpus. Fora do Git. |
+| `extras/manifesto_extras_wordtree_<consulta>_both.json` | Manifesto da chamada, com `query`, `direction` igual a `both`, `depth` e `min_ramo`. |
 
 Na árvore da esquerda, o caminho vai da consulta para trás: no `pai`
 `criança come`, `come` é a palavra logo antes de `criança`. No `pai`, a
@@ -3209,7 +3252,7 @@ criar a pasta `embeddings/`, e a mensagem diz o que instalar ou baixar.
 | `embeddings/topicos_embeddings.csv` | `uce_id;topico;similaridade`, na ordem do `uce_texts.csv`. |
 | `embeddings/topicos_embeddings_termos.csv` | `topico;rank;forma;qui2;sinal;n_topico;n_total`. |
 | `embeddings/topicos_embeddings_rotulos.csv` | `topico;n_uce;rotulo;termos`, com o rótulo sugerido. Revise antes de publicar. |
-| `embeddings/topicos_embeddings_similaridade.csv` | `topico_a;topico_b;cosseno` entre os centros, um par por linha. |
+| `embeddings/topicos_embeddings_similaridade.csv` e `.png` | `topico_a;topico_b;cosseno` entre os centros, um par por linha, e o mapa de calor. O ambiente dos embeddings não tem matplotlib: a figura é desenhada pelo Python de `LABIIALEX_PYTHON` (a interface preenche) ou do `.venv` da raiz. Sem ele, sai um aviso e os números ficam. |
 | `embeddings/topicos_embeddings_representativas.csv` | `topico;rank;uce_id;similaridade`, sem o texto da UCE. |
 | `embeddings/topicos_embeddings.json` | Modelo, revisão, licença, SHA-256 dos pesos, versões das dependências, parâmetros e resultado do k-means, contagens de UCEs e de blocos, tamanhos, Rand ajustado contra a CHD e SHA-256 do `vetores.npy`. |
 | `embeddings/vetores.npy` | Vetores em float32, uma linha por UCE com texto. Dado sensível, fora do Git. |
@@ -3454,7 +3497,7 @@ grupo sem nenhuma ocorrência, termina com falha (código 3).
 Os quatro arquivos de uma rodada anterior são apagados antes do cálculo, também
 quando a rodada é pulada. O `--by` com nome que não é variável do corpus para
 com `ERRO:` e código 2 antes de apagar qualquer arquivo. O console
-avisa com `>>>` o que saiu. O título das figuras traz a variável. O `--by` aceita
+avisa com `>>>` o que saiu. A nota das figuras traz a variável. O `--by` aceita
 qualquer variável do metadata, inclusive as que começam com `n_`. Sem o `--by` e
 sem a variável `grupo`, a etapa usa a primeira variável do metadata, e as que
 começam com `n_` ficam por último. As UCEs sem valor na variável (campo vazio,
@@ -3678,7 +3721,7 @@ O `run_all.py` não roda esta etapa.
   fora param com "ERRO: ..." e código 2.
 - Saturação temática: só com `--thematic-k`, o número de grupos acumulados em
   que a equipe declarou a saturação temática. Sem a opção, a figura não traz a
-  linha laranja, o JSON grava `null` e o console não cita a temática.
+  linha dela, o JSON grava `null` e o console não cita a temática.
 - Categorias temáticas: só com `--categorias`, um arquivo com as colunas
   `categoria` e `semente`, lido como os sinônimos (separador tirado da primeira
   linha, NFKC, minúsculas, cabeçalho opcional). As sementes são comparadas como
@@ -3698,7 +3741,7 @@ Grava em `saturation/`:
 |---|---|
 | `saturation_chronological.csv` | Uma linha por passo, na ordem dos grupos: `k`, `grupos`, `vocab`, `novas`, `new_ratio`, `chd_ari`, `char_jaccard`, `chd_erro` e, com `--categorias`, uma coluna `cat_<categoria>` por categoria. |
 | `saturation_summary.json` | `ordem_dos_grupos`, `saturacao_estrutural`, `saturacao_combinada`, `saturacao_por_criterio`, `saturacao_tematica_declarada`, a saturação estrutural em `--runs` ordens aleatórias, os limiares, a cobertura das categorias (vazia sem `--categorias`) e `uces_sem_valor`, o número de UCEs sem valor na variável, zero incluído. |
-| `saturation_curve.png` | As três métricas por passo, com a linha da saturação estrutural (ou da combinada, quando só ela foi atingida) e, com `--thematic-k`, a da temática. |
+| `saturation_curve.png` | As três métricas por passo, uma em cada painel, com o limiar escrito e a linha da saturação estrutural (ou da combinada, quando só ela foi atingida) e, com `--thematic-k`, a da temática. |
 
 O console descreve cada critério como "após k grupos acumulados (último:
 <rótulo>)". Até a versão anterior, a ordem era a de texto dos rótulos (1, 10,

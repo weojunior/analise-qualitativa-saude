@@ -567,7 +567,7 @@ do que o esperado (sinal `+` no perfil), e lê só as saídas da CHD:
 $PY run_extras.py    --prepared output/ESTUDO --what nuvem_classes
 ```
 
-Saem uma figura por classe, `extras/nuvem_classe_<k>.png`, no fundo da cor
+Saem uma figura por classe, `extras/nuvem_classe_<k>.png`, em tons da cor
 da classe, e o `extras/nuvem_classes.csv`, com as formas e o tamanho de cada
 uma. Entram até 100 formas por classe (`--top 100`), com o tamanho pelo
 qui-quadrado. Para o tamanho pela frequência na classe, use `--tamanho
@@ -575,16 +575,17 @@ frequencia`. A nuvem é figura de apoio: interprete a classe pelo perfil
 completo e revise as formas antes de publicar, porque podem trazer nome
 próprio. Detalhes no README, seção "Nuvem por classe (Parte 9)".
 
-A árvore de palavras dos dois lados também fica fora do comando único. Ela
-grava, para a mesma consulta, a árvore do que vem antes e a do que vem
-depois, e um CSV com uma linha por ramo:
+A árvore de palavras também fica fora do comando único. Ela grava, para a
+mesma consulta, o que vem antes e o que vem depois, um CSV com uma linha por
+ramo e a figura:
 
 ```
-$PY run_extras.py    --prepared output/ESTUDO --what wordtree --query PALAVRA --direction both
+$PY run_extras.py    --prepared output/ESTUDO --what wordtree --query PALAVRA
 ```
 
-Saem o `extras/wordtree_<consulta>_both.txt` e o
-`extras/wordtree_<consulta>_both.csv`. Os dois trazem trechos do corpus e
+Saem o `extras/wordtree_<consulta>_both.txt`, o `.csv` e o `.png`. A figura
+traz os ramos vistos 2 vezes ou mais (`--min-ramo` muda o corte), e o TXT e o
+CSV, todos. Os três trazem trechos do corpus e
 ficam fora do Git, e o console mostra só as contagens. Se a palavra ficar no
 começo ou no fim de todos os documentos, um lado fica vazio, com 0 ramos e
 um aviso no console, e a árvore do outro lado basta. Detalhes no README,
@@ -689,10 +690,12 @@ leitura das falas.
   `chd/perfil_oficial.csv` traz o perfil e o antiperfil como o IRaMuTeQ 0.8a7
   os mostra (corte 2, com percentual e p-valor), para conferir com o oficial.
 - AFC: `afc_spec/afc_plane.png` (oposições entre classes e palavras). O plano
-  mostra até 30 formas, e o título diz quantas são. A lista completa está no
+  mostra até 30 formas, e a nota diz quantas são. A lista completa está no
   `afc_spec/afc_coords_forms.csv`.
-- Especificidades: `afc_spec/specificities_<variavel>.csv` (o que distingue cada
-  grupo ou modalidade).
+- Especificidades: `afc_spec/specificities_<variavel>.csv` e `.png` (o que
+  distingue cada grupo ou modalidade).
+- Figuras: todas saem com 600 dpi, sem título dentro e com uma nota no pé. A lista
+  está no README, seção "Figuras para publicação".
 - AFC por variável: `afc_spec/afc_var_<variavel>_plane.png` (oposições entre as
   modalidades e as palavras). Roda para toda variável com 3 ou mais modalidades,
   qualquer que seja o número de classes da CHD. Com 3 modalidades, o plano explica

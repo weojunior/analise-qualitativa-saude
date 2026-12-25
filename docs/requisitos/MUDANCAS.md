@@ -2,6 +2,17 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.63, 2026-12-25
+Origem: decisão do Dr. Wilson de 24/12/2026 sobre os gráficos que faltavam e a qualidade das figuras para publicação.
+Criados: RF-06 (figuras para publicação). Alterados: RNF-01, RN-03, RN-04, RN-07, RN-09, RN-12, RN-13, RN-14, RN-17, RN-28, RN-32, RN-33, RN-34, RN-35, RN-36, RN-38, RN-39, RN-41, RN-42. Substituídos: nenhum.
+Impacto:
+- Fluxos: a árvore de palavras sai por padrão com os dois lados (`--direction both`). Quem usa o TXT de um lado pede `--direction right` ou `left`.
+- Estados: nenhum.
+- Telas: figuras novas nas telas de classes, grupos, tópicos, palavra no contexto, árvore, associações, conceitos, keyness, PPMI, sequências, YAKE, embeddings e teste do número de classes. O relatório ganha as seções dessas análises.
+- Dados: nenhum número dos arquivos que já existiam muda. Entra o `lda/lda_topicos_por_<variavel>.csv`. Todas as figuras mudam de aparência, e o título sai de dentro delas.
+- Testes: `tests/test_figuras.py`, `tests/test_figuras_palavras.py`, `tests/test_figuras_classes.py` e os das etapas.
+- IA: nenhum.
+
 ## v1.61, 2026-12-24
 Origem: interface local do AQS, correções do servidor e da página (B8-2), e testes que passam a citar os IDs.
 Criados: nenhum. Alterados: RF-01 (exemplo, estudos recentes e Ambiente), RF-02 (lista que não abre), RF-03 (cancelar devolve o resultado, tarefa de outra sessão e registro sem fala), RF-04 (nome das classes no relatório), RN-49 (listas da rodada congelada), RN-51 (análise não terminada e arquivo danificado). Substituídos: nenhum.
