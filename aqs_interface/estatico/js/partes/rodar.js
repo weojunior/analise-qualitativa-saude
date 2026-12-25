@@ -5,6 +5,7 @@ import { enumerar, numero } from "../formato.js";
 import { endereco } from "../rotas.js";
 import { rodar } from "../tarefas.js";
 import { botao, botaoDeIr, desligar } from "./acao.js";
+import { linhaDasCores, usaCores } from "./cores.js";
 import { formularioDeOpcoes } from "./opcoes.js";
 import { recado, recadoDeErro } from "./recado.js";
 import { nomeCurto } from "./secoes.js";
@@ -41,10 +42,10 @@ export const repetir = (id, parametros) => rodar(id, opcoesDoResultado(id, param
 
 /**
  * Opções da análise e o botão que roda. `aviso` é a consequência, dita antes do clique,
- * e `razao` desliga o botão.
+ * e `razao` desliga o botão. Na análise com figura, também as cores em uso e a troca delas.
  * Devolve `{elemento, ler(), focar()}`.
  */
-export function painelDeRodar(id, { valores = {}, rotulo = "Rodar", aviso, razao, aoFechar, aoMudar } = {}) {
+export function painelDeRodar(id, { valores = {}, rotulo = "Rodar", aviso, razao, aoFechar, aoMudar, sinal } = {}) {
   const comando = acharComando(id);
   const formulario = formularioDeOpcoes(comando, valores, { aoMudar });
   const problemas = h("div");
@@ -65,6 +66,7 @@ export function painelDeRodar(id, { valores = {}, rotulo = "Rodar", aviso, razao
   desligar(acao, razao);
   const elemento = h("div", { class: "painel-de-rodar" },
     comando.opcoes.length > 0 && formulario.elemento,
+    usaCores(id) && linhaDasCores({ sinal }),
     aviso && h("p", { class: "ajuda" }, aviso),
     problemas,
     h("div", { class: "acoes" }, acao, aoFechar && botao("Fechar as opções", { tipo: "discreto", aoClicar: aoFechar })));

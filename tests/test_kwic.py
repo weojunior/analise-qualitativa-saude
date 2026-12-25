@@ -16,6 +16,8 @@ from labiialex_pipeline.errors import ConfigError
 from labiialex_pipeline.kwic import (
     DEFAULT_WINDOW,
     concordance,
+    contar_palavras,
+    kwic_figure_name,
     kwic_file_name,
     query_file_stem,
 )
@@ -803,3 +805,22 @@ def test_ocorre_com_outro_acento_finds_the_form_that_differs_only_in_accent(
 ) -> None:
     # Act / Assert
     assert kwic_module.ocorre_com_outro_acento(ucis, processor, query) is expected
+
+
+def test_contar_palavras_uses_the_count_of_the_position(
+    processor: Preprocessor, ucis: list[Uci],
+) -> None:
+    """RF-06 A posição da última ocorrência cabe no tamanho do documento."""
+    tamanhos = contar_palavras([*ucis, Uci("ENT02", {}, "")], processor)
+    achados = concordance(ucis, processor, "remédio", mode="lemma")
+
+    assert tamanhos == {"ENT01": 8, "ENT02": 0}
+    assert max(a.position for a in achados) == tamanhos["ENT01"] - 1
+
+
+@pytest.mark.parametrize("mode", ["lemma", "exact", "regex"])
+def test_kwic_figure_name_is_the_csv_with_another_extension(mode: str) -> None:
+    """RF-06 A figura fica ao lado do CSV da mesma busca."""
+    assert Path(kwic_figure_name("fome.*", mode)).stem == Path(
+        kwic_file_name("fome.*", mode)).stem
+    assert kwic_figure_name("fome.*", mode).endswith(".png")

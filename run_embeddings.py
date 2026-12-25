@@ -17,6 +17,7 @@ Saídas em ``OUT_DIR/embeddings/``:
                                            n_topico, n_total
     topicos_embeddings_rotulos.csv         topico, n_uce, rotulo, termos
     topicos_embeddings_similaridade.csv    topico_a, topico_b, cosseno
+    topicos_embeddings_similaridade.png    mapa de calor do CSV de mesmo nome
     topicos_embeddings_representativas.csv topico, rank, uce_id, similaridade
     topicos_embeddings.json                modelo, parâmetros e contagens
     vetores.npy, vetores_ids.csv           os vetores (dado sensível; não
@@ -26,7 +27,10 @@ Saídas em ``OUT_DIR/embeddings/``:
 Nenhum texto de UCE vai para as saídas nem para o console.
 
 Requer as dependências de ``requirements_embeddings.txt`` (sentence-transformers
-e torch), fora do ``requirements.txt``.
+e torch), fora do ``requirements.txt``. Esse ambiente não tem o matplotlib, e a
+figura sai então pelo Python do programa: o de ``LABIIALEX_PYTHON``, que a
+interface preenche, ou o do ``.venv`` da pasta. Sem nenhum dos dois, a etapa
+termina com um aviso e sem a figura.
 """
 
 from __future__ import annotations
@@ -36,6 +40,8 @@ import csv
 import hashlib
 import io
 import json
+import os
+import subprocess
 import sys
 import time
 import unicodedata
@@ -55,7 +61,7 @@ fixar_modo_offline()
 
 import numpy as np  # noqa: E402
 
-from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline import cores, manifesto  # noqa: E402
 from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.embeddings import (  # noqa: E402
     ALGORITMO,
@@ -108,11 +114,12 @@ ARQUIVO_ROTULOS = "topicos_embeddings_rotulos.csv"
 ARQUIVO_SIMILARIDADE = "topicos_embeddings_similaridade.csv"
 ARQUIVO_REPRESENTATIVAS = "topicos_embeddings_representativas.csv"
 ARQUIVO_JSON = "topicos_embeddings.json"
+ARQUIVO_DA_FIGURA = "topicos_embeddings_similaridade.png"
 ARQUIVO_VETORES = "vetores.npy"
 ARQUIVO_IDS_DOS_VETORES = "vetores_ids.csv"
 SAIDAS: tuple[str, ...] = (
     ARQUIVO_TOPICOS, ARQUIVO_TERMOS, ARQUIVO_ROTULOS, ARQUIVO_SIMILARIDADE,
-    ARQUIVO_REPRESENTATIVAS, ARQUIVO_JSON, ARQUIVO_VETORES,
+    ARQUIVO_DA_FIGURA, ARQUIVO_REPRESENTATIVAS, ARQUIVO_JSON, ARQUIVO_VETORES,
     ARQUIVO_IDS_DOS_VETORES,
 )
 #: Colunas dos CSV.
@@ -130,6 +137,16 @@ CASAS = 6
 CASAS_QUI2 = 3
 #: Forma normal dos ids lidos da matriz e da CHD.
 FORMA_NORMAL = "NFC"
+RAIZ = Path(__file__).resolve().parent
+#: Python com o matplotlib, para desenhar a figura fora deste ambiente.
+VARIAVEL_DO_PYTHON = "LABIIALEX_PYTHON"
+PYTHON_DO_PROGRAMA = RAIZ / ".venv" / "bin" / "python"
+TEMPO_DA_FIGURA = 120
+AVISO_SEM_FIGURA = (
+    "a figura da semelhança entre os tópicos não foi gravada, porque este ambiente "
+    f"não tem o matplotlib. Ponha em {VARIAVEL_DO_PYTHON} o Python do programa e "
+    f"rode de novo. Os números estão em {ARQUIVO_SIMILARIDADE}."
+)
 #: Aviso sobre os vetores gravados.
 AVISO_VETORES = (
     "embeddings/vetores.npy guarda um vetor por UCE, derivado do texto: é dado "
@@ -235,6 +252,8 @@ def _executar(args: argparse.Namespace, avisos: list[str]) -> int:
         (r.classe, r.n_uce, r.rotulo, r.termos) for r in rotulos])
     _gravar_csv(out_dir / ARQUIVO_SIMILARIDADE, COLUNAS_SIMILARIDADE, [
         (a, b, _fmt(c)) for a, b, c in similaridade_entre_topicos(centroides)])
+    if sem_figura := _desenhar(out_dir):
+        avisar(avisos, sem_figura)
     _gravar_csv(out_dir / ARQUIVO_REPRESENTATIVAS, COLUNAS_REPRESENTATIVAS, [
         (t, rank, uce, _fmt(s)) for t, rank, uce, s
         in representativas(ids, topicos, similaridades)])
@@ -248,6 +267,42 @@ def _executar(args: argparse.Namespace, avisos: list[str]) -> int:
 
     _imprimir(resumo, segundos, out_dir, removidos)
     return 0
+
+
+def _desenhar(out_dir: Path) -> str | None:
+    """Grava a figura da semelhança a partir dos CSV já gravados.
+
+    Args:
+        out_dir: pasta ``embeddings``.
+
+    Returns:
+        O aviso de que a figura não saiu, ou None.
+    """
+    (out_dir / ARQUIVO_DA_FIGURA).unlink(missing_ok=True)
+    try:
+        from labiialex_pipeline.figuras_classes import desenhar_pasta_dos_embeddings
+    except ModuleNotFoundError:
+        return _desenhar_com_outro_python(out_dir)
+    return desenhar_pasta_dos_embeddings(out_dir)
+
+
+def _desenhar_com_outro_python(out_dir: Path) -> str | None:
+    """Desenha com o Python do programa, que tem o matplotlib."""
+    python = os.environ.get(VARIAVEL_DO_PYTHON) or str(PYTHON_DO_PROGRAMA)
+    # lida aqui também, para o manifesto. A inválida já avisou e não vai adiante
+    ambiente = {k: v for k, v in os.environ.items()
+                if k != cores.ENV or cores.escolha() != cores.ORIGINAL}
+    try:
+        feito = subprocess.run(
+            [python, "-m", "labiialex_pipeline.figuras_classes",
+             str(out_dir.resolve())],
+            cwd=RAIZ, env=ambiente, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=TEMPO_DA_FIGURA, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return AVISO_SEM_FIGURA
+    if feito.returncode != 0:
+        return AVISO_SEM_FIGURA
+    return feito.stdout.strip() or None
 
 
 def _ler_textos(caminho: Path) -> list[tuple[str, str]]:

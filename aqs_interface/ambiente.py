@@ -10,11 +10,12 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from labiialex_pipeline import doctor
+from labiialex_pipeline import cores, doctor
 from labiialex_pipeline.errors import PipelineError
 from labiialex_pipeline.manifesto import agora_iso, commit_git
 
 from .configuracao import Configuracao
+from .cores import CoresDaInterface
 from .corpus import montar_problema
 from .erros import DadosInvalidos
 from .estudos import RAIZ
@@ -28,6 +29,8 @@ ORIGEM_PADRAO = "padrão"
 #: Pastas de programas que o Terminal conhece e o Finder não.
 PASTAS_DE_PROGRAMAS = ("/usr/local/bin", "/opt/homebrew/bin")
 LINGUA_PADRAO = "pt_BR.UTF-8"
+#: O ambiente dos embeddings não tem o matplotlib e desenha com este Python.
+VARIAVEL_DO_PYTHON = "LABIIALEX_PYTHON"
 VARIAVEIS_DE_LINGUA = ("LC_ALL", "LC_CTYPE", "LANG")
 
 PASTAS_DA_BUSCA = ("Documents", "Downloads")
@@ -53,6 +56,7 @@ class Ambiente:
             configuracao: configuração com as pastas escolhidas.
         """
         self.configuracao = configuracao
+        self.cores = CoresDaInterface(configuracao)
         self._trava = threading.Lock()
         self._ultimo: dict[str, Any] | None = None
 
@@ -66,7 +70,7 @@ class Ambiente:
             As variáveis do processo, com as pastas configuradas.
         """
         variaveis = {**os.environ, **self.listar_trocadas(),
-                     "PYTHONUNBUFFERED": "1"}
+                     "PYTHONUNBUFFERED": "1", VARIAVEL_DO_PYTHON: sys.executable}
         pastas = variaveis.get("PATH", os.defpath).split(os.pathsep)
         pastas += [p for p in PASTAS_DE_PROGRAMAS if p not in pastas]
         variaveis["PATH"] = os.pathsep.join(pastas)
@@ -76,10 +80,11 @@ class Ambiente:
         return variaveis
 
     def listar_trocadas(self) -> dict[str, str]:
-        """Lista as variáveis do IRaMuTeQ em uso, para o comando equivalente.
+        """Lista as variáveis do pipeline em uso, para o comando equivalente.
 
         Returns:
-            ``LABIIALEX_DICT`` e ``LABIIALEX_RSCRIPTS``, as que existem.
+            ``LABIIALEX_DICT``, ``LABIIALEX_RSCRIPTS`` e ``LABIIALEX_CORES``, as
+            que existem.
         """
         return {
             nome: valor
@@ -88,6 +93,7 @@ class Ambiente:
                  or os.environ.get(doctor.ENV_DICT)),
                 (doctor.ENV_RSCRIPTS, self.configuracao.rscripts
                  or os.environ.get(doctor.ENV_RSCRIPTS)),
+                (cores.ENV, self.cores.achar_arquivo()),
             ) if valor
         }
 

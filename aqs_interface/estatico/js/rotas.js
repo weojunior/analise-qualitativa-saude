@@ -3,6 +3,7 @@ import { estado } from "./estado.js";
 const MODELOS = {
   estudos: [],
   ambiente: ["ambiente"],
+  cores: ["cores"],
   entrada: [":e"],
   corpus: [":e", "corpus"],
   comparar: [":e", "comparar"],

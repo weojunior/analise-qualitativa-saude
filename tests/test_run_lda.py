@@ -24,6 +24,7 @@ pytest.importorskip("sklearn")
 from scipy.optimize import linear_sum_assignment  # noqa: E402
 
 import run_lda  # noqa: E402
+from labiialex_pipeline import figuras  # noqa: E402
 
 #: Processo do R que falhou: código 127 do shell e nenhuma saída gravada.
 R_AUSENTE = subprocess.CompletedProcess(
@@ -349,6 +350,20 @@ def _r_com_ktuning(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(run_lda, "run_rscript", falso)
 
 
+def test_main_without_ktuning_clears_the_ktuning_of_another_run(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-06 A sugestão de k de outra rodada não aparece ao lado da LDA nova."""
+    _r_com_ktuning(monkeypatch)
+    args = ("--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+    rodar(run_lda, *args, "--ktuning", "--k-min", "2", "--k-max", "4")
+    assert (preparada / "lda" / "lda_ktuning.png").exists()
+
+    rodar(run_lda, *args)
+
+    assert not list((preparada / "lda").glob("lda_ktuning.*"))
+
+
 def test_main_second_ktuning_run_without_r_does_not_reuse_the_old_metrics(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -658,7 +673,8 @@ def test_main_keeps_the_old_lda_files_and_adds_only_phi_and_theta(
     formas = _formas(preparada)
     assert nomes == {"_counts.csv", "lda_comparison.json", "lda_doc_topics.csv",
                      "lda_topics_py.csv", "manifesto_lda.json", "lda_phi.csv",
-                     "lda_theta.csv"}
+                     "lda_theta.csv", "lda_palavras.png",
+                     "lda_topicos_por_tema.csv", "lda_topicos_por_tema.png"}
     for linha in topicos.itertuples():
         bruto = lda.components_[linha.topico - 1, formas.index(linha.forma)]
         assert linha.peso == round(float(bruto), 3)
@@ -1010,3 +1026,155 @@ def test_main_when_the_ktuning_fails_says_that_the_choice_of_k_is_missing(
     assert "ldatuning" in linhas[0]
     assert "comparação com o R" not in linhas[0]
     assert len(_avisos(preparada)) == 1
+
+
+# ------------------------------------------------- figuras dos tópicos (RF-06)
+
+
+def _mudar_meta(preparada: Path, mudar: Callable[[pd.DataFrame], None]) -> pd.DataFrame:
+    caminho = preparada / "uce_meta.csv"
+    meta = pd.read_csv(caminho, sep=";", dtype=str, keep_default_na=False)
+    mudar(meta)
+    meta.to_csv(caminho, sep=";", index=False)
+    return meta
+
+
+@pytest.mark.parametrize("nivel", ["uci", "uce"])
+def test_main_writes_the_mean_weight_of_each_group(
+    preparada: Path, rodar: Callable[..., int], nivel: str,
+) -> None:
+    """RF-06 A média sai do theta gravado, com o n de cada grupo, nos dois níveis."""
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", "--level", nivel)
+
+    lda = preparada / "lda"
+    theta = pd.read_csv(lda / "lda_theta.csv", sep=";")
+    meta = pd.read_csv(preparada / "uce_meta.csv", sep=";", dtype=str)
+    chave = {"uce": "uce_id", "uci": "uci_id"}[nivel]
+    temas = meta.drop_duplicates(chave).set_index(chave)["tema"]
+    theta["grupo"] = theta["doc_id"].map(temas)
+    esperado = theta.groupby(["grupo", "topico"])["peso"].mean()
+    saida = pd.read_csv(lda / "lda_topicos_por_tema.csv", sep=";")
+    assert list(saida.columns) == ["grupo", "n", "topico", "peso_medio"]
+    for linha in saida.itertuples():
+        assert linha.peso_medio == pytest.approx(
+            esperado[linha.grupo, linha.topico], abs=1e-5)
+        assert linha.n == (temas == linha.grupo).sum()
+    assert (lda / "lda_topicos_por_tema.png").is_file()
+
+
+def test_main_leaves_out_the_uce_without_value(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-05 A UCE sem valor na variável não vira um grupo."""
+    def esvaziar(meta: pd.DataFrame) -> None:
+        meta.loc[:4, "tema"] = " "
+    meta = _mudar_meta(preparada, esvaziar)
+
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    saida = pd.read_csv(preparada / "lda" / "lda_topicos_por_tema.csv", sep=";")
+    assert saida.drop_duplicates("grupo")["n"].sum() == len(meta) - 5
+
+
+def test_main_clears_the_files_of_a_variable_that_left(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RF-06 Variável que saiu, ou ficou com um grupo só, não deixa figura velha."""
+    args = ("--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+    rodar(run_lda, *args)
+    (preparada / "lda" / "lda_topicos_por_sexo.png").write_bytes(b"velha")
+    (preparada / "lda" / "lda_topicos_por_sexo.csv").write_text("x", encoding="utf-8")
+    _mudar_meta(preparada, lambda meta: meta.__setitem__("tema", "um só"))
+
+    rodar(run_lda, *args)
+
+    assert not list((preparada / "lda").glob("lda_topicos_por_*"))
+
+
+def test_main_skips_the_source_that_the_import_creates(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RF-06 Sem o metadata.csv, cada documento seria um grupo, já no lda_theta."""
+    def trocar(meta: pd.DataFrame) -> None:
+        meta["source"] = meta["uci_id"]
+        meta.drop(columns="tema", inplace=True)
+    _mudar_meta(preparada, trocar)
+    caminho = preparada / "prepared.json"
+    caminho.write_text(
+        caminho.read_text(encoding="utf-8").replace('"tema"', '"source"'),
+        encoding="utf-8")
+
+    rodar(run_lda, "--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+
+    assert not list((preparada / "lda").glob("lda_topicos_por_*"))
+
+
+def test_main_draws_the_same_bytes_twice(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RF-06 As figuras dos tópicos repetem byte a byte."""
+    args = ("--prepared", str(preparada), "--k", "3", *BASE_ARGS)
+    rodar(run_lda, *args)
+    figuras = {p: p.read_bytes() for p in (preparada / "lda").glob("*.png")}
+
+    rodar(run_lda, *args)
+
+    assert {p: p.read_bytes() for p in figuras} == figuras
+
+
+# ------------------------------------------------ figura da escolha de k
+
+
+@pytest.mark.parametrize("ks", [[3], [2, 3, 4], list(range(2, 41))])
+def test_desenhar_escolha_de_k_names_every_measure_and_the_suggested_k(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ks: list[int],
+) -> None:
+    """RN-11 O nome fica na ponta da linha, e o k sugerido, escrito em cima."""
+    # Arrange: a medida sem valor (NaN) não tem ponta onde pôr o nome
+    abertas: list = []
+    fechar = figuras.plt.close
+    monkeypatch.setattr(figuras.plt, "close", abertas.append)
+    norm = pd.DataFrame({"k": ks, "Griffiths2004": 0.5, "CaoJuan2009": 1.0,
+                         "Arun2010": 1.0, "Deveaud2014": np.nan,
+                         "suporte_medio": 0.8})
+
+    # Act
+    run_lda._desenhar_escolha_de_k(norm, ks[-1], tmp_path / "k.png")
+
+    # Assert
+    fig = abertas[0]
+    fig.canvas.draw()
+    textos = {t.get_text(): t.get_window_extent() for t in fig.axes[0].texts}
+    caixas = list(textos.values())
+    borda = fig.bbox.x1
+    fechar(fig)
+    assert set(textos) == {f"k sugerido = {ks[-1]}", "Griffiths2004", "CaoJuan2009",
+                           "Arun2010", "média das quatro"}
+    assert all(c.x1 <= borda for c in caixas)
+    assert not any(a.overlaps(b) for i, a in enumerate(caixas) for b in caixas[:i])
+
+
+@pytest.mark.parametrize(("ks", "sugerido", "trecho"), [
+    ([2, 3, 4], 4, "é o maior testado, e o melhor pode estar acima dele"),
+    ([3, 4, 5], 3, "é o menor testado, e o melhor pode estar abaixo dele"),
+    ([2, 3, 4], 2, None), ([2, 3, 4], 3, None)])
+def test_nota_da_escolha_de_k_diz_o_k_na_ponta_da_faixa(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ks: list[int], sugerido: int,
+    trecho: str | None,
+) -> None:
+    """RN-11 O k na ponta da faixa pode não ser o melhor, e a figura avisa."""
+    # Arrange
+    abertas: list = []
+    fechar = figuras.plt.close
+    monkeypatch.setattr(figuras.plt, "close", abertas.append)
+    norm = pd.DataFrame({"k": ks, "Griffiths2004": 0.5, "suporte_medio": 0.8})
+
+    # Act
+    run_lda._desenhar_escolha_de_k(norm, sugerido, tmp_path / "k.png")
+
+    # Assert
+    nota = " ".join(abertas[0].get_supxlabel().split())
+    fechar(abertas[0])
+    assert ("pode estar" in nota) is (trecho is not None)
+    assert (trecho or "") in nota
+    assert "ldatuning" in nota

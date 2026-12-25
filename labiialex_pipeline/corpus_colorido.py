@@ -21,6 +21,8 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from . import cores
+
 #: Fundo das classes 1 a 10. A classe 11 volta à primeira cor, e o selo
 #: distingue. Tons claros da tab20, todos com contraste de pelo menos 4,5:1
 #: contra preto (fórmula de luminância relativa da WCAG 2.x, conferida em teste).
@@ -190,10 +192,18 @@ def _esc(texto: str) -> str:
     return html.escape(texto, quote=True)
 
 
+def _escolher_fundos() -> Sequence[str]:
+    """Fundos das classes: os originais, ou os tons claros da cor escolhida."""
+    escolha = cores.escolha()
+    if escolha.classes == cores.ORIGINAL.classes:
+        return PALETA_DAS_CLASSES
+    return cores.fazer_tons(escolha)["claro"]
+
+
 def _css() -> str:
     """CSS fixo mais uma regra de fundo por cor da paleta e por categoria."""
     regras = [_CSS.strip()]
-    for indice, cor in enumerate(PALETA_DAS_CLASSES, start=1):
+    for indice, cor in enumerate(_escolher_fundos(), start=1):
         regras.append(f".{CSS_DA_CLASSE.format(indice=indice)} "
                       f"{{ background: {cor}; }}")
     regras.append(f".{CSS_SEM_CLASSE} {{ background: {COR_SEM_CLASSE}; }}")

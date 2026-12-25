@@ -31,6 +31,7 @@ def _preparar(pasta: Path, *variaveis: str, nomes: object = None) -> Path:
 
 
 def _gravar(pasta: Path, relativo: str) -> Path:
+    (pasta / relativo).parent.mkdir(exist_ok=True)
     (pasta / relativo).write_bytes(b"x")
     return pasta / relativo
 
@@ -77,6 +78,12 @@ def test_achar_variavel_goes_from_the_file_name_to_the_variable() -> None:
 @pytest.mark.parametrize(("relativo", "esperado"), [
     ("afc_spec/specificities_idade.csv", True),
     ("afc_spec/specificities_idade_r.csv", True),
+    ("afc_spec/specificities_idade.png", True),
+    ("lda/lda_topicos_por_idade.png", True),
+    ("lda/lda_topicos_por_idade.csv", True),
+    ("lda/lda_topicos_por_tipo_local.png", False),
+    ("lda/lda_palavras.png", False),
+    ("afc_spec/specificities_tema.png", False),
     ("afc_spec/_spec_table_idade.csv", True),
     ("afc_spec/_afc_var_idade_table.csv", True),
     ("afc_spec/afc_var_idade_plane.png", True),

@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from labiialex_pipeline.cores import escolher_tinta
+
 from . import (
     analises,
     catalogo,
@@ -36,6 +38,7 @@ from .avisos import traduzir_registro
 from .busca import JANELA_PADRAO, MODO_PADRAO, Buscador
 from .conferencia import conferir_danos
 from .configuracao import Configuracao
+from .cores import montar_previa
 from .erros import (
     Conflito,
     ErroInterface,
@@ -183,6 +186,7 @@ class Aplicacao:
         """Versão, ambiente, estudos recentes e tarefa em curso."""
         return {
             **self._versao, "ambiente": self.ambiente.resumir(),
+            "cores": self.ambiente.cores.resumir(),
             "recentes": [self._descrever_recente(Path(caminho))
                          for caminho in self.configuracao.recentes],
             "exemplo": {"id": estudos.identificar(self.exemplo.resolve()),
@@ -218,6 +222,19 @@ class Aplicacao:
                                     ("rscripts", atual.rscripts))]
         self.ambiente.gravar_pastas(*novas)
         return self.ambiente.verificar()
+
+    def ver_cores(self, _: Pedido) -> dict[str, Any]:
+        """Cores das figuras em uso e as paletas prontas."""
+        return self.ambiente.cores.descrever()
+
+    def gravar_cores(self, pedido: Pedido) -> dict[str, Any]:
+        """Grava as cores das figuras."""
+        self.ambiente.cores.gravar(pedido.corpo)
+        return self.ambiente.cores.descrever()
+
+    def ver_previa_das_cores(self, pedido: Pedido) -> dict[str, Any]:
+        """Contas da prévia e avisos de uma escolha ainda não gravada."""
+        return montar_previa(pedido.corpo)
 
     def procurar_pastas(self, _: Pedido) -> dict[str, Any]:
         """Procura as pastas do IRaMuTeQ no computador."""
@@ -381,6 +398,13 @@ class Aplicacao:
         """Os números de classes já testados."""
         teste = teste_classes.descrever(self._achar_rodada(pedido)[1])
         return {**teste, "interpretacao": leitura.ler_teste(teste["valores"])}
+
+    def ver_figura_do_teste(self, pedido: Pedido) -> Arquivo:
+        """A figura que compara os números de classes já testados."""
+        escolha, _ = self.ambiente.cores.ler()
+        figura = teste_classes.desenhar(
+            self._achar_rodada(pedido)[1], escolher_tinta(escolha.principal))
+        return Arquivo(figura, pedido.consulta.get("baixar", ["0"])[-1] == "1")
 
     def comparar(self, pedido: Pedido) -> dict[str, Any]:
         """Duas a quatro rodadas lado a lado."""
@@ -554,6 +578,9 @@ ROTAS: tuple[Rota, ...] = (
     ("GET", ("catalogo",), Aplicacao.ver_catalogo),
     ("GET", ("ambiente",), Aplicacao.ver_ambiente),
     ("PUT", ("ambiente",), Aplicacao.mudar_ambiente),
+    ("GET", ("cores",), Aplicacao.ver_cores),
+    ("PUT", ("cores",), Aplicacao.gravar_cores),
+    ("POST", ("cores", "previa"), Aplicacao.ver_previa_das_cores),
     ("POST", ("ambiente", "procurar"), Aplicacao.procurar_pastas),
     ("POST", ("escolher-pasta",), Aplicacao.escolher_pasta),
     ("POST", ("estudos", "abrir"), Aplicacao.abrir_estudo),
@@ -578,6 +605,7 @@ ROTAS: tuple[Rota, ...] = (
     ("POST", (*_RODADA, "revelar"), Aplicacao.revelar_arquivo),
     ("POST", (*_RODADA, "buscar"), Aplicacao.buscar),
     ("GET", (*_RODADA, "teste-classes"), Aplicacao.ver_teste_de_classes),
+    ("GET", (*_RODADA, "teste-classes", "figura"), Aplicacao.ver_figura_do_teste),
     ("POST", (*_RODADA, "tarefas"), Aplicacao.criar_tarefa),
     ("POST", (*_RODADA, "comando"), Aplicacao.ver_comando),
     ("GET", ("tarefas", "{t}"), Aplicacao.ver_tarefa),

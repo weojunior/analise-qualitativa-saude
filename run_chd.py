@@ -32,6 +32,8 @@ Saídas em OUT_DIR/chd/:
                              do dendrograma, com as classes de cada lado
     estabilidade_pares.csv   classe_a, classe_b, proporcao: vezes em que trechos
                              do par de classes caíram juntos (só com --stability)
+    palavras_das_classes.png formas de maior qui-quadrado de cada classe
+    estabilidade_pares.png   mapa de calor do estabilidade_pares.csv
     comparison.json          concordância Python x R (Rand ajustado) e resumo
 """
 
@@ -63,6 +65,10 @@ from labiialex_pipeline.chd_tabelas import (  # noqa: E402
     NOME_DIVISOES, NOME_PARES, gravar_divisoes, gravar_pares,
 )
 from labiialex_pipeline.dendrogram import render_dendrogram  # noqa: E402
+from labiialex_pipeline.figuras_classes import (  # noqa: E402
+    FIGURA_DAS_PALAVRAS, FIGURA_DOS_PARES, desenhar_palavras_das_classes,
+    desenhar_pares,
+)
 from labiialex_pipeline.pasta_preparada import (  # noqa: E402
     NOME_DTM, NOME_UCE_META, ler_pasta_preparada,
 )
@@ -97,7 +103,7 @@ SAIDAS = ("manifesto_chd.json",
           "chd_classes.csv", "chd_classes_r.csv", "chd_reference_R.log",
           "characteristic_terms.csv", "perfil_oficial.csv", "rotulos_classes.csv",
           "typical_segments.csv", "dendrogram.png", NOME_DIVISOES, NOME_PARES,
-          "comparison.json")
+          FIGURA_DAS_PALAVRAS, FIGURA_DOS_PARES, "comparison.json")
 #: A estabilidade compara pares de UCEs de classes diferentes: precisa de 2.
 MIN_CLASSES_STABILITY = 2
 #: Menor matriz em que 85% das UCEs chegam ao piso da subamostra
@@ -523,6 +529,9 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     pd.DataFrame(rows, columns=term_columns).to_csv(
         out_dir / "characteristic_terms.csv", sep=";", index=False, encoding="utf-8"
     )
+    if sem_figura := desenhar_palavras_das_classes(
+            out_dir / FIGURA_DAS_PALAVRAS, rows, result.n_classes):
+        avisar(avisos, sem_figura)
 
     # ----- perfil e antiperfil como o IRaMuTeQ 0.8a7 (lim = 2) -----
     write_perfil_oficial(
@@ -634,6 +643,9 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
             selection=iramuteq, nbcl_p1=args.nbcl_p1, mincl=args.mincl,
             relocate=not args.no_relocate)
         gravar_pares(stab_pairs, out_dir / NOME_PARES)
+        if sem_figura := desenhar_pares(
+                out_dir / FIGURA_DOS_PARES, stab_pairs, stab["n_runs"]):
+            avisar(avisos, sem_figura)
         comparison["stability"] = stab
         print(f">>> Estabilidade: within={stab['within_class_coassoc']} "
               f"between={stab['between_class_coassoc']} (índice {stab['stability']}; "

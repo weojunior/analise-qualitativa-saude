@@ -14,13 +14,15 @@ import hashlib
 import json
 import subprocess
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pandas as pd
 import pytest
+from matplotlib.figure import Figure
 
 import run_emotions
+from labiialex_pipeline import figuras
 from labiialex_pipeline.tokenize import tokenize
 
 #: Corpus sintético do repositório, o mesmo da pasta preparada dos testes.
@@ -666,61 +668,72 @@ def test_main_that_fails_keeps_the_files_of_the_previous_run(
     assert _figuras_por_variavel(prepared) == ["emotions_by_sexo.png"]
 
 
-# --------------------------------------------- F4-04: legenda com muitos valores
+# --------------------------------------------- F4-04: figura com muitos valores
 
 
-@pytest.mark.parametrize(("n", "fora"), [(10, False), (12, True)])
-def test_main_puts_the_legend_outside_the_axes_with_more_than_10_values(
-    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
-    n: int, fora: bool,
-) -> None:
-    # Arrange: guarda as figuras que a etapa fecharia
+@pytest.fixture
+def fechar_figuras() -> Iterator[None]:
+    """Fecha no fim as figuras que o teste deixou abertas."""
+    fechar = figuras.plt.close
+    yield
+    fechar("all")
+
+
+def _figuras_da_etapa(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch, n: int,
+) -> list[Figure]:
+    """Roda a etapa com ``n`` documentos e devolve as figuras, ainda abertas."""
     _r_falso(monkeypatch)
     prepared = _preparada_minima(tmp_path, "frase. ", n_documentos=n)
-    fechar = run_emotions.plt.close
-    figuras = []
-    monkeypatch.setattr(run_emotions.plt, "close",
-                        lambda: figuras.append(run_emotions.plt.gcf()))
-
-    # Act
-    code = rodar(run_emotions, "--prepared", str(prepared))
-
-    # Assert
-    eixo = figuras[-1].axes[0]
-    legenda = eixo.get_legend().get_window_extent()
-    assert code == 0
-    assert len(eixo.get_legend().get_texts()) == n
-    assert bool(legenda.x0 >= eixo.get_window_extent().x1) == fora
-    for figura in set(figuras):
-        fechar(figura)
+    guardadas: list[Figure] = []
+    monkeypatch.setattr(figuras.plt, "close", guardadas.append)
+    assert rodar(run_emotions, "--prepared", str(prepared)) == 0
+    return guardadas
 
 
-def test_main_with_40_values_keeps_the_plot_width_and_the_whole_title(
+@pytest.mark.parametrize("n", [2, 12, 30])
+def test_main_draws_one_row_per_value_with_the_documents_of_each(
     tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    fechar_figuras: None, n: int,
 ) -> None:
-    """A figura cresce com a legenda, sem espremer o gráfico."""
-    # Arrange
-    _r_falso(monkeypatch)
-    prepared = _preparada_minima(tmp_path, "frase. ", n_documentos=40)
-    fechar = run_emotions.plt.close
-    figuras = []
-    monkeypatch.setattr(run_emotions.plt, "close",
-                        lambda: figuras.append(run_emotions.plt.gcf()))
-
+    """RN-12 Cada valor tem a sua linha, com o n, e a figura cabe na página."""
     # Act
-    code = rodar(run_emotions, "--prepared", str(prepared))
+    figura = _figuras_da_etapa(tmp_path, rodar, monkeypatch, n)[-1]
 
     # Assert
-    figura = figuras[-1]
-    area = figura.axes[0].get_window_extent()
-    caminho = prepared / "emotions" / "emotions_by_source.png"
-    gravada = run_emotions.plt.imread(caminho).shape[1]
-    assert code == 0
-    assert area.width > 0.7 * figura.bbox.width
-    assert area.height > 0.6 * figura.bbox.height
-    assert gravada > figura.get_size_inches()[0] * 130
-    for aberta in set(figuras):
-        fechar(aberta)
+    linhas = [t.get_text() for t in figura.axes[0].get_yticklabels()]
+    assert len(linhas) == n
+    assert all(linha.endswith("(n = 1)") for linha in linhas)
+    assert figura.get_size_inches()[1] <= figuras.ALTURA_MAXIMA
+
+
+def test_main_with_40_values_draws_30_and_says_so(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    fechar_figuras: None,
+) -> None:
+    """RN-12 Acima de 30 valores a figura corta e diz o corte, e o CSV não."""
+    # Act
+    figura = _figuras_da_etapa(tmp_path, rodar, monkeypatch, 40)[-1]
+
+    # Assert
+    tabela = pd.read_csv(next(tmp_path.rglob("emotions_by_source.csv")), sep=";")
+    assert len(figura.axes[0].get_yticklabels()) == 30
+    assert "30 de 40 grupos, os maiores" in figura.get_supxlabel().replace("\n", " ")
+    assert len(tabela) == 40
+
+
+def test_main_overall_figure_goes_from_the_highest_to_the_lowest_mean(
+    tmp_path: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    fechar_figuras: None,
+) -> None:
+    """RN-12 A figura geral ordena as médias e diz o número de documentos."""
+    # Act
+    figura = _figuras_da_etapa(tmp_path, rodar, monkeypatch, 3)[0]
+
+    # Assert
+    larguras = [barra.get_width() for barra in figura.axes[0].patches]
+    assert larguras == sorted(larguras, reverse=True)
+    assert "n = 3 documentos" in figura.get_supxlabel().replace("\n", " ")
 
 
 def test_main_keeps_the_new_figure_over_an_old_name_in_another_case(

@@ -14,10 +14,12 @@ import { blocoDaInterpretacao, leituraDaFigura } from "./interpretacao.js";
 import { numeros } from "./numeros.js";
 import { recado } from "./recado.js";
 import { recolhido } from "./recolhido.js";
+import { blocoDasCores, porPertoDasFiguras } from "./refazer_cores.js";
 import { emCurso, impedimento, opcoesDoResultado, opcoesMudadas, painelDeRodar, razaoParaEsperar, repetir, valoresGuardados } from "./rodar.js";
 import { nomeCurto } from "./secoes.js";
 import { comandoDoTerminal } from "./terminal.js";
 import { secao } from "./topo.js";
+import { variavelDoArquivo } from "./variaveis.js";
 
 /** Lê o resultado de uma análise da rodada aberta. */
 export const lerResultado = (id, sinal) =>
@@ -81,7 +83,12 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     trocarAcoes(temResultado && acoesDoResultado(resultado));
     if (!temResultado) return semResultado(resultado);
     if (proprio.resumir && cabeca.resumo) cabeca.resumo.textContent = proprio.resumir(resultado);
-    return [recadosDo(resultado), await numerosDo(resultado), interpretacaoDo(resultado), await corpo(resultado, { id, sinal, recarregar }), rodapeDo(resultado)];
+    return [recadosDo(resultado), await numerosDo(resultado), interpretacaoDo(resultado), comAsCores(resultado, await corpo(resultado, { id, sinal, recarregar })), rodapeDo(resultado)];
+  }
+  /** O corpo, com as cores em uso e a troca delas perto da primeira figura. */
+  function comAsCores(resultado, partes) {
+    const bloco = blocoDasCores(id, resultado, { sinal, antesDeRefazer: () => proprio.antesDeRefazer?.(resultado, sinal) });
+    return bloco ? porPertoDasFiguras(partes, bloco) : partes;
   }
   const desenhar = () => preencher(conteudo, montar, { forma: "colunas", sinal });
 
@@ -106,7 +113,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     if (aberto) return;
     const fechar = () => { trocar(painel); abridor.setAttribute("aria-expanded", "false"); abridor.focus(); };
     const formulario = painelDeRodar(id, {
-      valores: valoresGuardados(id, resultado.parametros), rotulo: varias ? "Rodar" : "Refazer", aviso: varias ? "O resultado novo se junta aos que já existem." : consequencia(id), aoFechar: fechar,
+      valores: valoresGuardados(id, resultado.parametros), rotulo: varias ? "Rodar" : "Refazer", aviso: varias ? "O resultado novo se junta aos que já existem." : consequencia(id), aoFechar: fechar, sinal,
     });
     trocar(painel, impedimento(id, opcoesMudadas(id, resultado.parametros), sinal), proprio.antesDeRefazer?.(resultado, sinal), formulario.elemento);
     formulario.focar();
@@ -129,7 +136,7 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
     segurarFoco(painel);
     trocar(painel);
     if (emCurso(id)) return null;
-    const formulario = painelDeRodar(id, { valores: valoresGuardados(id), razao: razaoParaEsperar(id), aoMudar: () => terminal.atualizar() });
+    const formulario = painelDeRodar(id, { valores: valoresGuardados(id), razao: razaoParaEsperar(id), aoMudar: () => terminal.atualizar(), sinal });
     const terminal = comandoDoTerminal(() => ({ comando: id, opcoes: formulario.ler() }));
     const { editavel } = estado.rodada;
     return h("div", { class: "nao-rodada" },
@@ -184,7 +191,12 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
 /** As figuras de um resultado, uma embaixo da outra. */
 export function figurasDo({ figuras, rodada_em: versao }, { semTitulo = false } = {}) {
   if (!figuras.length) return null;
-  return h("div", { class: "figuras" }, figuras.map((f) => h("div", null, !semTitulo && h("h2", null, f.titulo), figura(f, { versao }))));
+  return h("div", { class: "figuras" }, figuras.map((f) => {
+    // a mesma figura sai uma vez por variável do corpus
+    const classe = /nuvem_classe_(\d+)\.png$/.exec(f.arquivo)?.[1];
+    const titulo = classe ? `${f.titulo} ${classe}` : f.variavel ? `${f.titulo}, ${variavelDoArquivo(f)}` : f.titulo;
+    return h("div", null, !semTitulo && h("h2", null, titulo), figura(f, { versao, alt: titulo }));
+  }));
 }
 
 /** Páginas que o pipeline gera, como o explorador: abrem em outra aba. */
@@ -222,9 +234,16 @@ function consequencia(id) {
   return partes.join(" ");
 }
 
+const pelaPreparacao = (motivo) => !motivo || motivo.startsWith("A preparação");
+
+/** Por que o resultado não é o atual: a preparação mudou, ou a etapa de que ele depende. */
+export function textoDeVelha(motivo) {
+  return pelaPreparacao(motivo) ? "Este resultado é de antes da última preparação, e os números não são do corpus atual." : semNomeDeArquivo(motivo);
+}
+
 function recadoDeVelha(id, { motivo, parametros, danificado }, comBotao) {
-  const peloCorpus = !motivo || motivo.startsWith("A preparação");
-  const texto = peloCorpus ? "Esta análise é de antes da última preparação, e os números não são do corpus atual." : semNomeDeArquivo(motivo);
+  const peloCorpus = pelaPreparacao(motivo);
+  const texto = textoDeVelha(motivo);
   const acoes = comBotao && estado.rodada.editavel ? [botao("Refazer com as mesmas opções", { tipo: "pequeno", emCurso: "Enviando", aoClicar: () => repetir(id, parametros) })] : [];
   return recado("aviso", texto, { titulo: danificado ? "Resultado danificado" : "Desatualizada", acoes });
 }

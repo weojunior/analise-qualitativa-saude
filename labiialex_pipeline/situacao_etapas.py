@@ -77,6 +77,7 @@ CHAVE_DO_RAND_DA_CHD = "rand_ajustado_chd"
 DEPENDENCIA_DO_EXTRA: dict[str, str] = {
     "heatmap": "chd",
     "nuvem_classes": "chd",
+    "wordcloud_classes": "chd",
     "corpus_colorido": "chd",
     "resumo": "chd",
     "mapa_topicos": "lda",
@@ -89,15 +90,15 @@ VARIANTE_DO_YAKE = "yake"
 #: Nome dos arquivos do ``run_extras.py`` cuja variante não é o próprio nome.
 _VARIANTE_DO_ARQUIVO: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(padrao), variante) for padrao, variante in (
-        (r"wordcloud\.png", "wordcloud"),
+        (r"(wordcloud(?:_classes)?)\.png", r"\1"),
         (r"heatmap_forms_classes\.(csv|png)", "heatmap"),
-        (r"bigramas\.csv", "ngrams_n2"),
-        (r"trigramas\.csv", "ngrams_n3"),
-        (r"(\d+)-gramas\.csv", r"ngrams_n\1"),
-        (r"yake_keyphrases\.csv", VARIANTE_DO_YAKE),
+        (r"bigramas\.(csv|png)", "ngrams_n2"),
+        (r"trigramas\.(csv|png)", "ngrams_n3"),
+        (r"(\d+)-gramas\.(csv|png)", r"ngrams_n\1"),
+        (r"yake_keyphrases\.(csv|png)", VARIANTE_DO_YAKE),
         (r"corpus_colorido\.html", "corpus_colorido"),
         (r"resumo_classes\.csv", "resumo"),
-        (r"conceitos(_\w+)?\.(csv|gexf)", "conceitos"),
+        (r"conceitos(_\w+)?\.(csv|gexf|png)", "conceitos"),
         (r"mapa_topicos(_\w+)?\.(csv|png)", "mapa_topicos"),
         (r"mapa_tematico(_\w+)?\.(csv|png)", "mapa_tematico"),
         (r"nuvem_classes?(_\w+)?\.(csv|png)", "nuvem_classes"),
@@ -105,7 +106,7 @@ _VARIANTE_DO_ARQUIVO: tuple[tuple[re.Pattern[str], str], ...] = tuple(
          r"\.(csv|png|txt|gexf)", r"\1"),
     )
 )
-_ARQUIVO_DO_KWIC = re.compile(r"kwic_(.+)\.csv")
+_ARQUIVO_DO_KWIC = re.compile(r"kwic_(.+)\.(?:csv|png)")
 
 #: Script de cada etapa, para a frase que diz o que rodar.
 SCRIPT_DA_ETAPA: dict[str, str] = {

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -82,6 +83,12 @@ def test_montar_variaveis_for_finder_launch(
     monkeypatch.setenv("LANG", "en_US.UTF-8")
     variaveis = Ambiente(Configuracao(tmp_path / "c.json")).montar_variaveis()
     assert variaveis["LANG"] == "en_US.UTF-8"
+
+
+def test_montar_variaveis_says_the_python_that_draws(tmp_path: Path) -> None:
+    """RF-06 O ambiente dos embeddings desenha com o Python da interface."""
+    variaveis = Ambiente(Configuracao(tmp_path / "c.json")).montar_variaveis()
+    assert variaveis["LABIIALEX_PYTHON"] == sys.executable
 
 
 def test_procurar_pastas_finds_and_limits(

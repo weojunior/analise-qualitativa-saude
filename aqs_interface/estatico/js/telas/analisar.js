@@ -5,6 +5,7 @@ import { data, duracao, enumerar, plural, segundosEntre } from "../formato.js";
 import { O_QUE_VALE, semNomeDeArquivo } from "../frases.js";
 import { botao, botaoDeIr, desligar } from "../partes/acao.js";
 import { andamento } from "../partes/andamento.js";
+import { linhaDasCores } from "../partes/cores.js";
 import { razaoDaOrfa } from "../partes/danos.js";
 import { formularioDeOpcoes } from "../partes/opcoes.js";
 import { razaoDoPreparo } from "../partes/preparo.js";
@@ -38,6 +39,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
     fora: daPreparacao, aoMudar: () => { terminal.atualizar(); conferir(); },
   });
   const terminal = comandoDoTerminal(lerPedido);
+  const cores = linhaDasCores({ sinal });
   const razao = h("p", { class: "ajuda", role: "status" });
   const corpo = h("div", { class: "completa" });
   let ultima = null;
@@ -85,6 +87,7 @@ export async function mostrar({ alvo, e, r, sinal }) {
     trocar(corpo, avisarPreparo(), ultima ? contarUltima(ultima) : h("p", null, `Prepara o corpus, roda as ${contarAnalises()} análises principais e monta o relatório. O exemplo, com 12 documentos, leva cerca de 1 minuto.`),
       h("div", { class: "opcoes-da-tela" }, ultima && h("h3", null, "Opções para rodar de novo"), formulario.elemento, h("p", { class: "ajuda" }, contarPreparo(doPreparo()), " ",
         h("a", { href: endereco("calibrar") }, "Mudar em Calibrar")),
+      cores, ultima && h("p", { class: "ajuda" }, "Trocar só as cores não muda os números. Com o mesmo corpus, as mesmas listas e as mesmas opções, eles saem iguais."),
       h("div", { class: "acoes" }, iniciar), razao, terminal));
     conferir();
   }

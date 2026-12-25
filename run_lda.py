@@ -10,6 +10,11 @@ O phi (tópico x forma, linhas somando 1) e o theta (documento x tópico) do
 sklearn ficam completos em ``lda_phi.csv`` e ``lda_theta.csv``, com o ``repr`` do
 peso, para o ``run_extras.py --what mapa_topicos``.
 
+As figuras são a ``lda_palavras.png``, com as palavras de cada tópico, e uma
+``lda_topicos_por_<variável>.png`` por variável do corpus com dois grupos ou mais,
+com o peso médio de cada tópico no grupo. O número dela fica no CSV de mesmo nome
+(``grupo;n;topico;peso_medio``).
+
 Uso:
     python run_lda.py --prepared OUT_DIR --k 3 [--level uci] [--n-terms 10]
 """
@@ -31,10 +36,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import (  # noqa: E402
     Lexique,
     build_lemma_states,
+    figuras,
     manifesto,
     segment_uces,
 )
+from labiialex_pipeline.arquivos_de_variavel import (  # noqa: E402
+    NOME_UCE_META, PREFIXO_LDA, ler_variaveis, nomear_nas_emocoes)
 from labiialex_pipeline.corpus import import_prepared  # noqa: E402
+from labiialex_pipeline.figuras_classes import (  # noqa: E402
+    FIGURA_DOS_TOPICOS, calcular_media_por_grupo, desenhar_palavras_dos_topicos,
+    desenhar_topicos_por_grupo)
 from labiialex_pipeline.matrix import build_count_matrix  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
@@ -43,6 +54,7 @@ from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from labiialex_pipeline.saida_r import r_gravou_dados  # noqa: E402
+from labiialex_pipeline.variaveis import uces_com_valor  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
 #: Arquivo da pasta preparada com as formas ativas, colunas da matriz da LDA.
@@ -68,6 +80,8 @@ MSG_K_DEMAIS = (
     "--k {k} para {documentos} documentos. Com K maior ou igual ao número de "
     "documentos, os tópicos não resumem o corpus. Use um K menor."
 )
+#: Parte da largura da figura da escolha de k que fica com os nomes das linhas.
+ESPACO_DOS_NOMES = 0.17
 #: Aviso do K sugerido na borda da faixa testada.
 MSG_K_NA_BORDA = (
     "o K sugerido ({k}) é o {ponta} da faixa testada ({k_min} a {k_max}). O melhor "
@@ -95,6 +109,20 @@ NOME_THETA = "lda_theta.csv"
 #: Cabeçalhos do phi e do theta, em formato longo.
 COLUNAS_PHI = ("topico", "forma", "peso")
 COLUNAS_THETA = ("doc_id", "topico", "peso")
+#: Peso médio de cada tópico nos grupos de uma variável, um CSV por variável.
+COLUNAS_POR_GRUPO = ("grupo", "n", "topico", "peso_medio")
+CASAS_DA_MEDIA = 6
+#: Coluna do ``uce_meta.csv`` com o documento da LDA e o nome dele, por nível.
+DOCUMENTO_DO_NIVEL = {"uci": ("uci_id", "documentos"), "uce": ("uce_id", "trechos")}
+#: Com um grupo só não há o que comparar.
+MIN_GRUPOS = 2
+#: Variável que o import cria sem o metadata.csv, com um valor por documento. O
+#: peso por documento já está no lda_theta.csv.
+VARIAVEL_DO_IMPORT = "source"
+MSG_SEM_META = (
+    "falta o {arquivo} na pasta preparada. O peso dos tópicos por grupo não foi "
+    "calculado."
+)
 
 
 def jaccard(a: set[str], b: set[str]) -> float:
@@ -267,6 +295,57 @@ def _r_gravou(
     return False
 
 
+def _desenhar_escolha_de_k(
+    norm: pd.DataFrame, k_sugerido: int, caminho: Path,
+) -> None:
+    """Desenha as medidas da escolha de k, com o nome na ponta de cada linha.
+
+    Args:
+        norm: coluna ``k``, uma coluna por medida, de 0 a 1, e o suporte médio.
+        k_sugerido: k de maior suporte médio.
+        caminho: arquivo PNG.
+    """
+    medidas = [c for c in norm.columns if c not in ("k", "suporte_medio")]
+    ks = norm["k"].to_numpy()
+    with figuras.estilo():
+        fig, ax = figuras.nova(altura=3.6)
+        ax.axvline(k_sugerido, color=figuras.NEUTRO, lw=1.0, ls=(0, (4, 2)))
+        for posicao, medida in enumerate(medidas):
+            ax.plot(ks, norm[medida], "o-", lw=1.1, ms=3,
+                    color=figuras.cor_do_traco(figuras.cor(posicao)))
+        ax.plot(ks, norm["suporte_medio"], "o-", color=figuras.TINTA, lw=2.4, ms=4.5)
+        ax.annotate(f"k sugerido = {k_sugerido}", (k_sugerido, 1),
+                    xycoords=("data", "axes fraction"), xytext=(0, 3),
+                    textcoords="offset points", va="bottom", fontweight="bold",
+                    ha="right" if k_sugerido == ks[-1] and len(ks) > 1 else "center")
+        ax.set_ylim(-0.05, 1.05)
+        ax.xaxis.set_major_locator(figuras.MaxNLocator(integer=True, min_n_ticks=1))
+        figuras.usar_virgula(ax.yaxis)
+        ax.grid(axis="y")
+        ax.set_xlabel("número de tópicos (k)")
+        ax.set_ylabel("medida de 0 a 1 (maior = melhor)")
+        fig.get_layout_engine().set(rect=(0, 0, 1 - ESPACO_DOS_NOMES, 1))
+        nota = ("Medidas do pacote ldatuning do R, com o autor e o ano no nome. Cada "
+                "uma vai de 0, o pior k testado, a 1, o melhor. A linha grossa é a "
+                "média das quatro, e o k sugerido é o maior valor dela.")
+        if len(ks) > 1 and k_sugerido == ks[-1]:
+            nota += (" O k sugerido é o maior testado, e o melhor pode estar acima "
+                     "dele.")
+        elif len(ks) > 1 and k_sugerido == ks[0] > K_MINIMO_DO_R:
+            nota += (" O k sugerido é o menor testado, e o melhor pode estar abaixo "
+                     "dele.")
+        figuras.anotar(fig, nota)
+        figuras.parar_arranjo(fig)
+        nomes = [(m, figuras.cor_do_traco(figuras.cor(i)))
+                 for i, m in enumerate(medidas)]
+        pontas = [(norm[coluna].iloc[-1], nome, tinta) for coluna, nome, tinta in
+                  [*((m, m, tinta) for m, tinta in nomes),
+                   ("suporte_medio", "média das quatro", figuras.TINTA)]]
+        figuras.escrever_nas_pontas(
+            ax, ks[-1], [p for p in pontas if np.isfinite(p[0])])
+        figuras.salvar(fig, caminho)
+
+
 def main() -> int:
     """Lê os argumentos, roda a LDA e registra a etapa no manifesto.
 
@@ -375,6 +454,10 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     phi = topic_term / topic_term.sum(axis=1, keepdims=True)
     _gravar_longo(out_dir / NOME_PHI, COLUNAS_PHI, forms, phi)
     _gravar_longo(out_dir / NOME_THETA, COLUNAS_THETA, doc_ids, doc_topic)
+    if sem_figura := desenhar_palavras_dos_topicos(
+            out_dir / FIGURA_DOS_TOPICOS, rows):
+        _avisar(avisos, sem_figura)
+    _gravar_por_grupo(prepared, out_dir, doc_topic, doc_ids, args.level, avisos)
 
     # ----- R: topicmodels -----
     counts_path = out_dir / "_counts.csv"
@@ -424,12 +507,12 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         print(f">>> Estabilidade dos tópicos entre sementes: "
               f"{comparison['topic_stability_jaccard']} (perto de 1 = tópicos reprodutíveis)")
 
+    # a rodada sem k-tuning também não deixa o da anterior
+    kt_out, kt_png = out_dir / "lda_ktuning.csv", out_dir / "lda_ktuning.png"
+    for velho in (kt_out, kt_png):
+        velho.unlink(missing_ok=True)
     if args.ktuning:
         print(f"\n[k-tuning] ldatuning (Gibbs), k={args.k_min}..{args.k_max} ...")
-        kt_out = out_dir / "lda_ktuning.csv"
-        kt_png = out_dir / "lda_ktuning.png"
-        for velho in (kt_out, kt_png):   # nada da rodada anterior fica
-            velho.unlink(missing_ok=True)
         kp = run_rscript(R_DIR / "lda_ktuning.R", counts_path, str(args.k_min),
                          str(args.k_max), kt_out, str(args.seed + 1), "Gibbs")
         print(kp.stdout.strip() or kp.stderr.strip()[:300])
@@ -460,25 +543,62 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
                 counts.shape[0], args)
             if borda is not None:
                 _avisar(avisos, borda)
-            import matplotlib
-            matplotlib.use("Agg")
-            matplotlib.rcParams["text.parse_math"] = False
-            import matplotlib.pyplot as plt
-            fig, ax = plt.subplots(figsize=(8, 4.5))
-            for col in maximize + minimize:
-                ax.plot(norm["k"], norm[col], "o-", label=col)
-            ax.plot(norm["k"], norm["suporte_medio"], "k--", lw=2, label="suporte médio")
-            ax.axvline(best_k, color="green", ls=":", label=f"k sugerido = {best_k}")
-            ax.set_xlabel("número de tópicos (k)")
-            ax.set_ylabel("métrica normalizada (maior = melhor)")
-            ax.set_title("Escolha de k da LDA (ldatuning, 4 métricas)")
-            ax.legend(fontsize=8); fig.tight_layout()
-            fig.savefig(kt_png, dpi=130); plt.close(fig)
+            _desenhar_escolha_de_k(norm, best_k, kt_png)
 
     (out_dir / NOME_COMPARACAO).write_text(
         json.dumps(comparison, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nResultados em {out_dir}/")
     return 0, avisos
+
+
+def _gravar_por_grupo(
+    prepared: Path, out_dir: Path, pesos: np.ndarray, doc_ids: list[str],
+    nivel: str, avisos: list[str],
+) -> None:
+    """Grava a tabela e a figura do peso médio dos tópicos por grupo.
+
+    O documento sem valor na variável fica fora (``uces_com_valor``). A variável
+    com um grupo só não tem arquivo, nem a que o import cria sem o metadata.csv.
+    Os da rodada anterior saem antes.
+
+    Args:
+        prepared: pasta preparada, com o ``uce_meta.csv``.
+        out_dir: pasta ``lda``.
+        pesos: um documento por linha e um tópico por coluna.
+        doc_ids: documentos, na ordem das linhas.
+        nivel: ``uci`` ou ``uce``.
+        avisos: recebe o aviso da tabela que falta.
+    """
+    for velho in [*out_dir.glob(f"{PREFIXO_LDA}*.csv"),
+                  *out_dir.glob(f"{PREFIXO_LDA}*.png")]:
+        velho.unlink()
+    if not (prepared / NOME_UCE_META).is_file():
+        _avisar(avisos, MSG_SEM_META.format(arquivo=NOME_UCE_META))
+        return
+    coluna, unidade = DOCUMENTO_DO_NIVEL[nivel]
+    meta = pd.read_csv(prepared / NOME_UCE_META, sep=";", dtype=str,
+                       encoding="utf-8")
+    do_import = VARIAVEL_DO_IMPORT in meta and bool(
+        (meta[VARIAVEL_DO_IMPORT] == meta["uci_id"]).all())
+    meta = meta.drop_duplicates(coluna).set_index(coluna).reindex(doc_ids)
+    nomes = nomear_nas_emocoes(ler_variaveis(prepared) or [])
+    for variavel, trecho in nomes.items():
+        if do_import and variavel == VARIAVEL_DO_IMPORT:
+            continue
+        com_valor, valores = uces_com_valor(meta[variavel])
+        medias = calcular_media_por_grupo(pesos[com_valor], valores)
+        if len(medias) < MIN_GRUPOS:
+            continue
+        pd.DataFrame(
+            [(grupo, n, topico, round(float(peso), CASAS_DA_MEDIA))
+             for grupo, n, linha in medias
+             for topico, peso in enumerate(linha, start=1)],
+            columns=COLUNAS_POR_GRUPO,
+        ).to_csv(out_dir / f"{PREFIXO_LDA}{trecho}.csv", sep=";", index=False,
+                 encoding="utf-8")
+        desenhar_topicos_por_grupo(
+            out_dir / f"{PREFIXO_LDA}{trecho}.png", medias, unidade,
+            int((~com_valor).sum()))
 
 
 if __name__ == "__main__":

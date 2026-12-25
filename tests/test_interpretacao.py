@@ -154,6 +154,10 @@ def rodada(tmp_path: Path) -> Path:
     # a média dos pares: nenhuma classe se repete em menos da metade das vezes
     _gravar(p, "chd/estabilidade_pares.csv", _linhas(
         "classe_a;classe_b;proporcao", "1;1;0.7", "1;2;0.05", "2;2;0.9"))
+    _gravar(p, "chd/characteristic_terms.csv", _linhas(
+        "classe;rank;forma;qui2;sinal;n_classe;n_total", "1;1;fome;20.5;+;12;24",
+        "1;2;sal;9.0;+;7;8", "1;3;febre;30.0;-;0;8", "2;1;dor;12.0;+;8;9",
+        "3;1;casa;8.0;+;5;5", "4;1;fé;7.0;+;3;4"))
     _gravar(p, "chd/divisoes.csv", _linhas(
         "ordem;qui2;lado_a;lado_b;n_a;n_b", "1;90.0;1 3;2 4;24;16",
         "2;50.0;1;3;16;8", "3;30.0;2;4;12;4"))
@@ -214,6 +218,9 @@ def rodada(tmp_path: Path) -> Path:
     _gravar(p, "lda/lda_topics_py.csv", _linhas(
         "topico;rank;forma;peso", "1;1;casa;3", "2;2;prato;4", "2;1;fome;5",
         "2;3;sal;3", "2;4;sopa;2", "3;1;dor;2", "3;2;febre;1"))
+    _gravar(p, "lda/lda_topicos_por_papel.csv", _linhas(
+        "grupo;n;topico;peso_medio", "mae;14;1;0.2", "mae;14;2;0.75", "mae;14;3;0.05",
+        "médico;6;1;0.45", "médico;6;2;0.45", "médico;6;3;0.1"))
     _gravar(p, "extras/mapa_topicos.csv", _linhas(
         "topico;x;y;proporcao;rotulo", "1;0;0;0.55;fome, prato, sal",
         "2;1;0;0.4;casa, irmão, avô", "3;0;1;0.05;dor, febre, soro"))
@@ -229,6 +236,8 @@ def rodada(tmp_path: Path) -> Path:
     _gravar(p, "embeddings/topicos_embeddings_rotulos.csv", _linhas(
         "topico;n_uce;rotulo;termos", "1;30;fome / prato / sal;x",
         "2;10;dor / febre / soro;x"))
+    _gravar(p, "embeddings/topicos_embeddings_similaridade.csv", _linhas(
+        "topico_a;topico_b;cosseno", "1;2;0.412"))
     # o Rand gravado é de outra CHD. Tópico 1 = classes 1 e 2 mais 2 da 3.
     _gravar(p, "embeddings/topicos_embeddings.json", {"rand_ajustado_chd": 1.0})
     _gravar(p, "embeddings/topicos_embeddings.csv", _linhas(
@@ -237,8 +246,8 @@ def rodada(tmp_path: Path) -> Path:
           for i, (uce, _) in enumerate(_ler_classes(p))]))
     _gravar(p, "extras/mapa_tematico_comunidades.csv", _linhas(
         "comunidade;n_formas;centralidade;densidade;quadrante;rotulo;formas",
-        "1;9;5;5;motor;fome, prato;x", "2;4;1;1;periférico;dor, febre;x",
-        "3;3;5;1;básico;casa, irmão;x"))
+        "1;9;6;6;motor;fome, prato;x", "2;4;1;2;periférico;dor, febre;x",
+        "3;3;5;1;básico;casa, irmão;x", "4;3;2;5;especializado;sono;x"))
 
     # 5 ocorrências: 3 em d1, que é mais da metade, e 1 em d2 e em d3.
     _gravar(p, "kwic/kwic_fome_lemma.csv", _linhas(
@@ -580,6 +589,34 @@ def test_dendrograma_de_duas_classes_tem_uma_frase(rodada: Path) -> None:
         "A primeira divisão separou a classe 1 da classe 2.",)
 
 
+def test_figura_das_palavras_diz_a_primeira_de_cada_classe(rodada: Path) -> None:
+    """RF-06 A forma de sinal menos não conta, e as classes que sobram são ditas."""
+    assert interpretar(rodada, "chd").figuras["chd/palavras_das_classes.png"] == (
+        'A palavra mais característica é "fome" na classe 1, "dor" na classe 2 e '
+        '"casa" na classe 3. Há mais 1 classe na figura.',)
+
+
+def test_figura_dos_pares_diz_a_mistura_e_a_classe_menos_firme(rodada: Path) -> None:
+    """RF-06 A figura da estabilidade diz o par e a classe que pedem cuidado."""
+    assert interpretar(rodada, "chd").figuras["chd/estabilidade_pares.png"] == (
+        "As que mais se misturam são as classes 1 e 2: trechos delas caíram juntos "
+        "em 5% das vezes.",
+        "A que menos se repete é a classe 1: os trechos dela continuaram juntos em "
+        "70% das vezes.")
+
+
+@pytest.mark.parametrize("pares", [
+    ("1;1;0.9", "1;2;0.0", "2;2;0.9"), ("1;1;1", "1;2;0", "2;2;1")])
+def test_figura_dos_pares_que_nao_se_misturam(
+    rodada: Path, pares: tuple[str, ...],
+) -> None:
+    """RF-06 Sem mistura e com empate, a frase não aponta um par qualquer."""
+    _gravar(rodada, "chd/estabilidade_pares.csv", _linhas(
+        "classe_a;classe_b;proporcao", *pares))
+    assert interpretar(rodada, "chd").figuras["chd/estabilidade_pares.png"] == (
+        "Trechos de classes diferentes nunca caíram juntos nas repetições.",)
+
+
 # AFC ----------------------------------------------------------------------------
 
 def test_afc_diz_o_mapa_e_as_palavras_de_cada_grupo(rodada: Path) -> None:
@@ -604,6 +641,15 @@ def test_afc_diz_os_lados_de_cada_eixo(rodada: Path) -> None:
         "Na horizontal (60% da diferença), pesa mais o grupo médico, à direita.",
         "Na vertical (40% da diferença), pesam mais o grupo mae, embaixo, e o grupo "
         "pai, em cima: com 3 grupos, os dois eixos somam 100% por construção.")
+
+
+def test_figura_das_especificidades_diz_os_dois_sentidos(rodada: Path) -> None:
+    """RF-06 A variável sem palavra acima do corte fica sem frase."""
+    figuras = interpretar(rodada, "afc_spec").figuras
+    assert figuras["afc_spec/specificities_papel_2.png"] == (
+        'A palavra mais específica é "exame", no grupo médico (escore 7).',
+        'A mais evitada é "fé", no grupo pai (escore 3).')
+    assert "afc_spec/specificities_turno.png" not in figuras
 
 
 def test_afc_avisa_do_ponto_mal_representado(rodada: Path) -> None:
@@ -789,6 +835,61 @@ def test_lda_diz_topicos_e_numero_sugerido(rodada: Path) -> None:
         "Sozinhas, elas apontam 10, 3, 3 e 9, ou seja, não concordam.")
 
 
+def test_figuras_da_lda_dizem_a_palavra_e_o_topico_de_cada_grupo(
+    rodada: Path,
+) -> None:
+    """RF-06 O empate entre tópicos num grupo é dito."""
+    figuras = interpretar(rodada, "lda").figuras
+    assert figuras["lda/lda_palavras.png"] == (
+        'A palavra de maior peso é "casa" no tópico 1, "fome" no tópico 2 e "dor" no '
+        "tópico 3.",)
+    assert figuras["lda/lda_topicos_por_papel.png"] == (
+        "O tópico de maior peso médio é o 2 no grupo mae (0,75) e o 1 e o 2 no "
+        "grupo médico (0,45).",)
+
+
+def test_figura_da_lda_aponta_o_topico_sem_uso(rodada: Path) -> None:
+    """RF-06 Tópico em que nenhuma palavra chega a peso 1 não foi usado."""
+    _gravar(rodada, "lda/lda_topics_py.csv", _linhas(
+        "topico;rank;forma;peso", "1;1;casa;3", "2;1;fome;0.1", "2;2;sal;0.1"))
+    assert interpretar(rodada, "lda").figuras["lda/lda_palavras.png"] == (
+        'A palavra de maior peso é "casa" no tópico 1.',
+        "O tópico 2 ficou quase sem uso: nenhuma palavra dele chega a peso 1.")
+
+
+def test_mapa_de_topicos_deixa_fora_o_topico_sem_uso(rodada: Path) -> None:
+    """RN-35 As palavras e a distância do tópico vazio não dizem nada."""
+    _gravar(rodada, "lda/lda_topics_py.csv", _linhas(
+        "topico;rank;forma;peso", "1;1;fome;9", "2;1;casa;8", "3;1;dor;0.3"))
+    lida = interpretar(rodada, "extras", "mapa_topicos")
+    assert lida.frases == (
+        'O maior tópico é o 1, com 55% das palavras analisadas: "fome", "prato" e '
+        '"sal". O menor é o 2, com 40%: "casa", "irmão" e "avô".',
+        "O tópico 3 ficou quase sem uso: nenhuma palavra dele chega a peso 1.")
+    assert lida.figuras["extras/mapa_topicos.png"][0] == (
+        "A distância entre o 1 e o 2 é 0,43.")
+
+
+def test_mapa_de_topicos_com_um_topico_usado_nao_compara(rodada: Path) -> None:
+    """RN-35 Com um tópico usado só, não há par nem tamanho a comparar."""
+    _gravar(rodada, "lda/lda_topics_py.csv", _linhas(
+        "topico;rank;forma;peso", "1;1;fome;9", "2;1;casa;0.3", "3;1;dor;0.3"))
+    lida = interpretar(rodada, "extras", "mapa_topicos")
+    assert lida.frases == (
+        "Os tópicos 2 e 3 ficaram quase sem uso: nenhuma palavra deles chega a peso "
+        "1.",)
+    assert not any("distância é" in f for f in lida.figuras.get(
+        "extras/mapa_topicos.png", ()))
+
+
+def test_figura_da_lda_nao_cita_o_nome_do_documento(rodada: Path) -> None:
+    """RF-06 Quando o grupo é o documento, a figura fica com a frase do catálogo."""
+    _gravar(rodada, "uce_meta.csv", _linhas("uce_id;uci_id;source", "a;d1;d1"))
+    _gravar(rodada, "lda/lda_topicos_por_source.csv", _linhas(
+        "grupo;n;topico;peso_medio", "d1;1;1;0.9"))
+    assert "lda/lda_topicos_por_source.png" not in interpretar(rodada, "lda").figuras
+
+
 def test_lda_medida_no_limite_testado(rodada: Path) -> None:
     dados = {"k_min": 2, "k_max": 10, "k_sugerido_combinado": 7,
              "k_otimo_por_metrica": {"a": 10, "b": 3, "c": 3, "d": 10}}
@@ -886,6 +987,18 @@ def test_embeddings_diz_o_maior_topico_e_o_rand(rodada: Path) -> None:
     assert len(interpretar(rodada, "embeddings").frases) == 1
 
 
+def test_figura_dos_embeddings_diz_o_par_mais_parecido(rodada: Path) -> None:
+    """RF-06 Com um par só, não há o mais distante."""
+    nome = "embeddings/topicos_embeddings_similaridade.png"
+    assert interpretar(rodada, "embeddings").figuras[nome] == (
+        "Os dois tópicos mais parecidos são o 1 e o 2 (cosseno 0,41).",)
+    _gravar(rodada, "embeddings/topicos_embeddings_similaridade.csv", _linhas(
+        "topico_a;topico_b;cosseno", "1;2;0.4", "1;3;0.9", "2;3;0.1"))
+    assert interpretar(rodada, "embeddings").figuras[nome] == (
+        "Os dois tópicos mais parecidos são o 1 e o 3 (cosseno 0,9), e os mais "
+        "distantes, o 2 e o 3 (0,1).",)
+
+
 def test_rand_recalculado_e_o_do_scikit_learn() -> None:
     metricas = pytest.importorskip("sklearn.metrics")
     from labiialex_pipeline.interpretacao.redes import _rand_ajustado
@@ -899,13 +1012,46 @@ def test_rand_recalculado_e_o_do_scikit_learn() -> None:
 
 def test_mapa_tematico_diz_so_os_quadrantes_com_tema(rodada: Path) -> None:
     lida = interpretar(rodada, "extras", "mapa_tematico")
+    # as medianas são 3,5 e 3,5, e nenhum tema está sobre elas
     assert lida.frases == (
         'Centrais e desenvolvidos: "fome, prato".',
         'Centrais e pouco desenvolvidos: "casa, irmão".',
+        'Desenvolvidos e pouco ligados aos outros: "sono".',
         'Pouco desenvolvidos e pouco ligados aos outros: "dor, febre".')
-    assert lida.cautela == "Com 3 temas, os quadrantes dizem pouco."
     assert lida.figuras["extras/mapa_tematico.png"] == (
         'O tema com mais palavras é "fome, prato", com 9.',)
+
+
+def _gravar_temas(rodada: Path, *linhas: str) -> None:
+    _gravar(rodada, "extras/mapa_tematico_comunidades.csv", _linhas(
+        "comunidade;n_formas;centralidade;densidade;quadrante;rotulo;formas", *linhas))
+
+
+def test_mapa_tematico_diz_o_tema_que_esta_na_linha(rodada: Path) -> None:
+    """RN-36 O tema sobre a mediana fica sem quadrante no texto."""
+    _gravar_temas(rodada, "1;9;8;2;básico;fome, prato;x",
+                  "2;4;5;9;motor;dor, febre;x", "3;3;1;5;especializado;casa;x")
+    lida = interpretar(rodada, "extras", "mapa_tematico")
+    assert lida.frases == (
+        'Centrais e pouco desenvolvidos: "fome, prato".',
+        'Na linha da mediana, sem quadrante: "dor, febre" e "casa".')
+    assert lida.cautela == "Com 3 temas, os quadrantes dizem pouco."
+
+
+@pytest.mark.parametrize(("valores", "medida"), [
+    (("0;1", "0;5", "0;9"), "centralidade"), (("1;4", "5;4", "9;4"), "densidade"),
+    (("0;4", "0;4", "0;4"), "centralidade e a mesma densidade")])
+def test_mapa_tematico_empatado_nao_classifica(
+    rodada: Path, valores: tuple[str, ...], medida: str,
+) -> None:
+    """RN-36 Sem diferença num dos eixos, não há quadrante a dizer."""
+    _gravar_temas(rodada, *(f"{i};{9 - i};{v};motor;tema {i};x"
+                            for i, v in enumerate(valores, 1)))
+    lida = interpretar(rodada, "extras", "mapa_tematico")
+    assert lida.frases == (
+        f"Todos os temas têm a mesma {medida}, então o mapa não os separa em "
+        "quadrantes.",)
+    assert not lida.cautela
 
 
 def test_labbe_diz_a_distancia_media_e_os_pares(rodada: Path) -> None:
@@ -975,6 +1121,16 @@ def test_kwic_diz_ocorrencias_e_documentos(rodada: Path) -> None:
         "O documento com mais ocorrências tem 3 delas.")
     assert lida.cautela == ("Mais da metade das ocorrências vem de um documento só: o "
                             "uso pode ser próprio dele.")
+
+
+def test_figura_do_kwic_diz_onde_esta_metade_das_ocorrencias(rodada: Path) -> None:
+    """RF-06 Com menos de três documentos, a concentração não diz nada."""
+    nome = "kwic/kwic_fome_lemma.png"
+    assert interpretar(rodada, "kwic", "fome_lemma").figuras[nome] == (
+        "Metade das ocorrências ou mais vem de um documento só da figura.",)
+    _gravar(rodada, "kwic/kwic_fome_lemma.csv", _linhas(
+        "uci_id;esquerda;palavra;direita", "d1;a;fome;b", "d2;a;fome;b"))
+    assert nome not in interpretar(rodada, "kwic", "fome_lemma").figuras
 
 
 def test_kwic_sem_ocorrencia_lembra_do_acento(rodada: Path) -> None:
@@ -1190,6 +1346,118 @@ def test_keyness_sem_palavra_acima_do_corte(rodada: Path) -> None:
         "Nenhuma palavra do grupo de idade 15 passa do corte de 0,01.",)
     assert lida.cautela == (
         "O grupo de idade 15 tem 1 documento só: o resultado é dele, e não do grupo.")
+
+
+# frases das figuras de palavras --------------------------------------------------------
+
+@pytest.mark.parametrize(("variante", "figura", "frases"), [
+    ("wordtree_fome_both", "wordtree_fome_both", (
+        'Depois de "fome" vêm 2 palavras diferentes, e 1 delas se repete.',
+        'Antes de "fome" vem uma palavra só.')),
+    ("ngrams_n2", "bigramas", (
+        "Pelo menos metade das 4 sequências da tabela aparece 3 vezes ou menos.",)),
+    ("yake_n3", "yake_keyphrases", (
+        "Das 4 expressões da lista, 3 têm uma palavra só.",)),
+    # "dor" tem p de 0,05
+    ("associacoes_fome", "associacoes_fome", (
+        '"fome" atrai 2 palavras e afasta 1, com o corte de 0,01.',)),
+    ("ppmi_pares", "ppmi_pares", (
+        "Nenhuma palavra da tabela entra em mais de um par.",)),
+    ("conceitos", "conceitos_frequencia", (
+        'Das 88 ocorrências somadas, "comer" tem 81, ou 92%.',)),
+    ("conceitos", "conceitos_rede", (
+        "Cada conceito da rede aparece junto de 1 outro.",)),
+    ("keyness_classe_2", "keyness_classe_2", (
+        "Há 2 palavras típicas da classe 2 e 2 do resto, com o corte de 0,01.",)),
+])
+def test_figura_de_palavras_tem_a_sua_frase(
+    rodada: Path, variante: str, figura: str, frases: tuple[str, ...],
+) -> None:
+    """RF-06 A frase embaixo da figura diz outra coisa que a do bloco."""
+    lida = interpretar(rodada, "extras", variante)
+    assert lida.figuras[f"extras/{figura}.png"] == frases
+    assert not set(frases) & set(lida.frases)
+
+
+def test_figura_da_arvore_de_um_lado_le_o_txt(rodada: Path) -> None:
+    _gravar(rodada, "extras/wordtree_dor_left.txt", _linhas(
+        "[dor] (9)", "  forte (4)", "    demais (8)", "  leve (4)", "  sempre (1)"))
+    _gravar(rodada, "extras/wordtree_sal_right.txt", _linhas(
+        "[sal] (2)", "  muito (1)", "  pouco (1)"))
+    assert interpretar(rodada, "extras", "wordtree_dor_left").figuras == {
+        "extras/wordtree_dor_left.png": (
+            'Antes de "dor" vêm 3 palavras diferentes, e 2 delas se repetem.',)}
+    assert interpretar(rodada, "extras", "wordtree_sal_right").figuras == {
+        "extras/wordtree_sal_right.png": (
+            'Depois de "sal" vêm 2 palavras diferentes, e nenhuma se repete.',)}
+
+
+@pytest.mark.parametrize(("linhas", "frase"), [
+    (("a b;4",), "A tabela tem uma sequência só."),
+    (("a b;4", "b c;4"), "As 2 sequências da tabela aparecem 4 vezes cada uma."),
+])
+def test_figura_das_sequencias_com_empate(
+    rodada: Path, linhas: tuple[str, ...], frase: str,
+) -> None:
+    _gravar(rodada, "extras/bigramas.csv", _linhas("ngrama;frequencia", *linhas))
+    assert interpretar(rodada, "extras", "ngrams_n2").figuras == {
+        "extras/bigramas.png": (frase,)}
+
+
+@pytest.mark.parametrize(("expressoes", "frase"), [
+    (("a", "b"), "Todas as expressões da lista têm uma palavra só."),
+    (("a b", "b c"), "Todas as expressões da lista têm mais de uma palavra."),
+    (("a", "b c"), "Das 2 expressões da lista, 1 tem uma palavra só."),
+])
+def test_figura_do_yake_conta_as_de_uma_palavra(
+    rodada: Path, expressoes: tuple[str, ...], frase: str,
+) -> None:
+    _gravar(rodada, "extras/yake_keyphrases.csv", _linhas(
+        "expressao;score_yake", *[f"{e};0.1" for e in expressoes]))
+    assert interpretar(rodada, "extras", "yake_n3").figuras == {
+        "extras/yake_keyphrases.png": (frase,)}
+
+
+@pytest.mark.parametrize(("pares", "frase"), [
+    (("a;b", "a;c", "d;e"), 'A palavra em mais pares da tabela é "a", com 2.'),
+    (("a;b", "b;c", "d;e", "e;f"),
+     'As palavras em mais pares da tabela, empatadas, são "b" e "e", com 2 cada '
+     "uma."),
+    (("a;b", "b;c", "c;d", "d;a"),
+     "Nenhuma palavra concentra os pares da tabela: 4 delas entram em 2 cada uma."),
+])
+def test_figura_do_ppmi_diz_a_palavra_mais_ligada(
+    rodada: Path, pares: tuple[str, ...], frase: str,
+) -> None:
+    _gravar(rodada, "extras/ppmi_pares.csv", _linhas(
+        "forma_a;forma_b;coocorrencia;ppmi;pmi", *[f"{p};2;1.5;1.5" for p in pares]))
+    assert interpretar(rodada, "extras", "ppmi_pares").figuras == {
+        "extras/ppmi_pares.png": (frase,)}
+
+
+@pytest.mark.parametrize(("pares", "frase"), [
+    (("a;b", "a;c"), 'O conceito junto de mais outros é "a", com 2.'),
+    (("a;b", "b;c", "c;d"),
+     'Os conceitos juntos de mais outros, empatados, são "b" e "c", com 2 cada um.'),
+    (("a;b", "b;c", "c;a"), "Cada conceito da rede aparece junto de 2 outros."),
+    (("a;b", "b;c", "c;d", "d;a", "a;e", "b;e", "c;e", "d;e", "f;a", "f;b", "f;c",
+      "f;d", "g;a"), 'O conceito junto de mais outros é "a", com 5.'),
+])
+def test_figura_da_rede_de_conceitos_diz_o_mais_ligado(
+    rodada: Path, pares: tuple[str, ...], frase: str,
+) -> None:
+    _gravar(rodada, "extras/conceitos_arestas.csv", _linhas(
+        "conceito_a;conceito_b;janelas", *[f"{p};3" for p in pares]))
+    assert interpretar(rodada, "extras", "conceitos").figuras[
+        "extras/conceitos_rede.png"] == (frase,)
+
+
+def test_figura_dos_conceitos_empatados(rodada: Path) -> None:
+    _gravar(rodada, "extras/conceitos_frequencia.csv", _linhas(
+        "conceito;n_termos;ocorrencias;n_uce", "comer;2;5;4", "sentir;2;5;3"))
+    assert interpretar(rodada, "extras", "conceitos").figuras[
+        "extras/conceitos_frequencia.png"] == (
+        "As ocorrências dos conceitos somam 10.",)
 
 
 # o que sai das classes ----------------------------------------------------------------
@@ -1695,6 +1963,8 @@ def _comandos() -> list[dict[str, Any]]:
 
 
 def test_toda_analise_e_toda_figura_do_catalogo_tem_interpretacao(rodada: Path) -> None:
+    _gravar(rodada, "extras/trigramas.csv", _linhas(
+        "ngrama;frequencia", "fome noite fria;3", "prato frio cedo;2"))
     faltam = []
     for comando in _comandos():
         nome = comando["id"]
@@ -1704,12 +1974,17 @@ def test_toda_analise_e_toda_figura_do_catalogo_tem_interpretacao(rodada: Path) 
             lida = interpretar_teste_de_classes([_linha_do_teste(3, 0.7, 20)])
         else:
             lida = interpretar(rodada, *ETAPA_DO_COMANDO[nome])
+        figuras = dict(lida.figuras)
+        if nome == "ngrams":   # a figura dos trios é de outra variante
+            figuras |= interpretar(rodada, "extras", "ngrams_n3").figuras
+        if nome == "wordcloud":   # e a nuvem nas cores das classes também
+            figuras |= interpretar(rodada, "extras", "wordcloud_classes").figuras
         if not _frases(lida):
             faltam.append(nome)
         faltam += [saida["arquivo"] for saida in comando["saidas"]
                    if saida["tipo"] == "figura"
                    and not any(fnmatch(f, saida["arquivo"]) and textos
-                               for f, textos in lida.figuras.items())]
+                               for f, textos in figuras.items())]
     assert faltam == []
 
 
@@ -1873,3 +2148,16 @@ def test_chd_com_trecho_e_documento_vazios_conta_os_do_corpus(rodada: Path) -> N
     assert colorido == (
         "Nenhum documento tem mais da metade dos trechos numa classe só.",
         "Cada classe aparece em 4 dos 13 documentos.")
+
+
+def test_nuvem_nas_cores_das_classes(rodada: Path) -> None:
+    """RN-53 Diz de que classe são as mais usadas, com o empate na menor classe."""
+    _gravar(rodada, "forms.csv", _linhas(
+        "forme;frequencia;n_uce", "fome;9;4", "sal;8;4", "dor;7;4", "avô;2;2"))
+    _gravar(rodada, "chd/characteristic_terms.csv", _linhas(
+        "classe;forma;qui2;sinal", "1;fome;9;+", "2;fome;4;+", "2;dor;5;+",
+        "1;dor;5;+", "2;sal;8;+", "1;avô;8;-"))
+    figuras = interpretar(rodada, "extras", "wordcloud_classes", {1: "Comer"}).figuras
+    assert figuras["extras/wordcloud_classes.png"] == (
+        "Das 4 palavras mais usadas, 2 são mais típicas da classe 1, Comer, 1 é mais "
+        "típica da classe 2 e 1 não é típica de nenhuma classe.",)

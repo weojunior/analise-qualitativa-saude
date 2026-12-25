@@ -10,7 +10,15 @@ from typing import Any
 
 import pytest
 
-from aqs_interface import analises, busca, catalogo, execucao, guarda, registros
+from aqs_interface import (
+    analises,
+    busca,
+    catalogo,
+    execucao,
+    guarda,
+    planos,
+    registros,
+)
 from aqs_interface.estudos import Estudo
 from aqs_interface.execucao import Executor
 from aqs_interface.rodadas import Rodada
@@ -289,3 +297,11 @@ def test_class_test_folder_that_is_a_link_is_refused(
         estudo, rodada, "testar_classes", {"de": 3, "ate": 3}))
     assert feita["situacao"] == "falhou" and "atalho" in feita["mensagem"]
     assert (tmp_path / "fora" / "k3" / "manuscrito.docx").read_text() == "meu"
+
+
+@pytest.mark.parametrize("modo", ["lemma", "exact", "regex"])
+def test_search_files_include_the_figure(modo: str) -> None:
+    """RF-06 A busca que troca de lugar leva a figura junto do CSV."""
+    csv, figura, manifesto = planos.listar_do_termo("dor", modo)
+    assert Path(csv).with_suffix(".png") == Path(figura)
+    assert manifesto.startswith("manifesto_kwic_")

@@ -1,6 +1,7 @@
 """Arquivos gravados por variável do corpus: de que variável é cada um.
 
-A AFC, as especificidades e as emoções gravam arquivos com o nome da variável.
+A AFC, as especificidades, as emoções e a LDA gravam arquivos com o nome da
+variável.
 Este módulo diz que nome cada variável leva nos arquivos e se um arquivo da
 pasta é de uma variável que está no ``uce_meta.csv`` atual. O critério é o
 conteúdo da pasta, e não a data dos arquivos, que a cópia da pasta muda.
@@ -31,9 +32,11 @@ PREFIXO_ESPECIFICIDADES = "specificities_"
 SUFIXO_ESPECIFICIDADES_DO_R = "_r.csv"
 PREFIXO_AFC_DA_VARIAVEL = "afc_var_"
 PREFIXO_EMOCOES = "emotions_by_"
+PREFIXO_LDA = "lda_topicos_por_"
 #: Começo e fim do nome dos arquivos por variável de cada etapa.
 ARQUIVOS_DA_AFC: tuple[tuple[str, str], ...] = (
     (PREFIXO_ESPECIFICIDADES, ".csv"),
+    (PREFIXO_ESPECIFICIDADES, ".png"),
     (PREFIXO_ESPECIFICIDADES, SUFIXO_ESPECIFICIDADES_DO_R),
     ("_spec_table_", ".csv"),
     (f"_{PREFIXO_AFC_DA_VARIAVEL}", "_table.csv"),
@@ -43,6 +46,9 @@ ARQUIVOS_DA_AFC: tuple[tuple[str, str], ...] = (
 )
 ARQUIVOS_DAS_EMOCOES: tuple[tuple[str, str], ...] = (
     (PREFIXO_EMOCOES, ".csv"), (PREFIXO_EMOCOES, ".png"))
+#: A LDA dá às variáveis os mesmos nomes de arquivo das emoções.
+ARQUIVOS_DA_LDA: tuple[tuple[str, str], ...] = (
+    (PREFIXO_LDA, ".csv"), (PREFIXO_LDA, ".png"))
 #: O que não cabe em nome de arquivo e vira ``_``.
 _FORA_DO_NOME = re.compile(r"[/:\\]")
 
@@ -110,8 +116,8 @@ def nomear_nas_emocoes(
     por ``_`` e cortado se for longo (``cortar_nome``). O acento e o espaço
     ficam. O nome que já é de outra variável, sem diferenciar caixa, ganha
     ``_2``, ``_3`` e assim por diante. Os nomes que não mudam são dados antes
-    dos trocados. O ``run_emotions.py`` grava com esta função, e não registra a
-    troca.
+    dos trocados. O ``run_emotions.py`` e o ``run_lda.py`` gravam com esta função,
+    e não registram a troca.
 
     Args:
         variaveis: variáveis do corpus, na ordem do ``uce_meta.csv``.
@@ -173,7 +179,8 @@ def e_de_variavel_ausente(caminho: str | Path, pasta: str | Path) -> bool:
     """
     caminho = Path(caminho)
     da_afc = _tem_forma(caminho.name, ARQUIVOS_DA_AFC)
-    if not da_afc and not _tem_forma(caminho.name, ARQUIVOS_DAS_EMOCOES):
+    das_outras = ARQUIVOS_DAS_EMOCOES + ARQUIVOS_DA_LDA
+    if not da_afc and not _tem_forma(caminho.name, das_outras):
         return False
     colunas = ler_colunas(pasta)
     if colunas is None:
@@ -182,7 +189,7 @@ def e_de_variavel_ausente(caminho: str | Path, pasta: str | Path) -> bool:
         formas, nomes = ARQUIVOS_DA_AFC, ler_nomes_da_afc(pasta)
         levados = [nomes.get(coluna, coluna) for coluna in colunas]
     else:
-        formas, variaveis = ARQUIVOS_DAS_EMOCOES, ler_variaveis(pasta) or []
+        formas, variaveis = das_outras, ler_variaveis(pasta) or []
         levados = [*nomear_nas_emocoes(variaveis).values(),
                    *nomear_nas_emocoes(variaveis, cortar=False).values()]
     # o próprio nome também vale: é o das pastas de versão anterior

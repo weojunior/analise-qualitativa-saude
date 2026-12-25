@@ -23,7 +23,7 @@ from matplotlib.figure import Figure
 pytest.importorskip("sklearn")
 
 import run_saturation  # noqa: E402
-from labiialex_pipeline import errors  # noqa: E402
+from labiialex_pipeline import errors, figuras  # noqa: E402
 
 #: Guarda o ``plt.close`` verdadeiro, para fechar as figuras capturadas.
 _REAL_CLOSE = pyplot.close
@@ -257,10 +257,15 @@ def sem_manifesto(monkeypatch: pytest.MonkeyPatch) -> None:
 def figures(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Figure]]:
     """Guarda as figuras que o ``plot`` fecharia no fim."""
     caught: list[Figure] = []
-    monkeypatch.setattr(run_saturation.plt, "close", caught.append)
+    monkeypatch.setattr(figuras.plt, "close", caught.append)
     yield caught
     for fig in caught:
         _REAL_CLOSE(fig)
+
+
+def _nomes_dos_marcos(fig: Figure) -> list[str]:
+    """Nomes das linhas verticais, na legenda da figura."""
+    return [t.get_text() for legenda in fig.legends for t in legenda.get_texts()]
 
 
 def _saturar(
@@ -431,7 +436,7 @@ def test_main_with_thematic_k_records_it_in_the_summary_and_the_figure(
     _saturar(rodar, prepared, "--thematic-k", "4")
 
     # Assert
-    labels = figures[0].axes[0].get_legend_handles_labels()[1]
+    labels = _nomes_dos_marcos(figures[0])
     assert _summary(prepared)["saturacao_tematica_declarada"] == 4
     out = capsys.readouterr().out
     assert ("Saturação TEMÁTICA declarada (manual):  "
@@ -564,7 +569,7 @@ def test_main_without_thematic_k_draws_no_thematic_line(
     _saturar(rodar, prepared)
 
     # Assert
-    labels = figures[0].axes[0].get_legend_handles_labels()[1]
+    labels = _nomes_dos_marcos(figures[0])
     assert not any("temática" in label for label in labels)
 
 
@@ -1038,7 +1043,7 @@ def test_main_figure_labels_the_structural_line_as_structural(
     _saturar(rodar, prepared)
 
     # Assert
-    labels = figures[0].axes[0].get_legend_handles_labels()[1]
+    labels = _nomes_dos_marcos(figures[0])
     assert any("saturação estrutural" in label for label in labels)
     assert not any("saturação lexical" in label for label in labels)
 
@@ -1075,7 +1080,7 @@ def test_main_figure_labels_the_combined_line_when_there_is_no_structural(
     _saturar(rodar, prepared)
 
     # Assert
-    labels = figures[0].axes[0].get_legend_handles_labels()[1]
+    labels = _nomes_dos_marcos(figures[0])
     assert "saturação combinada (6 grupos acumulados)" in labels
     assert not any("saturação estrutural" in label for label in labels)
 
@@ -1478,10 +1483,11 @@ def test_main_prints_the_median_with_one_decimal(
 
 def test_main_figure_has_integer_steps_and_the_legend_outside(
     tmp_path: Path, rodar: Callable[..., int], sem_manifesto: None,
-    figures: list[Figure],
+    monkeypatch: pytest.MonkeyPatch, figures: list[Figure],
 ) -> None:
     """RN-13 O eixo só tem número inteiro de grupos, e a legenda não cobre ponto."""
     # Arrange
+    monkeypatch.setattr(run_saturation, "saturation_breakdown", lambda rows: dict.fromkeys(_breakdown_falso(rows), 2))
     prepared = _write_prepared(tmp_path / "prep", ["1", "2", "3"], per_group=6)
 
     # Act
@@ -1490,10 +1496,30 @@ def test_main_figure_has_integer_steps_and_the_legend_outside(
     # Assert
     fig = figures[0]
     fig.canvas.draw()
-    ax = fig.axes[0]
-    assert all(float(t).is_integer() for t in ax.get_xticks())
-    assert not any(t.get_parse_math() for t in ax.get_legend().get_texts())
-    assert ax.get_legend().get_window_extent().y1 < ax.get_window_extent().y0
+    legenda = fig.legends[0]
+    assert all(float(t).is_integer() for t in fig.axes[-1].get_xticks())
+    assert not any(t.get_parse_math() for t in legenda.get_texts())
+    assert legenda.get_window_extent().y0 > fig.axes[0].get_window_extent().y1
+
+
+def test_plot_names_the_threshold_of_each_measure(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-13 Um painel por medida, com o limiar escrito, e passo sem valor."""
+    # Arrange
+    rows = [{"k": k, "new_ratio": None if k == 1 else 0.3 / k,
+             "chd_ari": None if k < 3 else 0.9, "char_jaccard": None}
+            for k in range(1, 6)]
+
+    # Act
+    run_saturation.plot(rows, {"estrutural": None, "combinada": None}, None,
+                        tmp_path / "s.png")
+
+    # Assert
+    textos = [ax.texts[0].get_text() for ax in figures[0].axes]
+    assert textos == ["satura abaixo de 0,05", "satura a partir de 0,80",
+                      "satura a partir de 0,80"]
+    assert not figures[0].legends
 
 
 def test_main_records_its_warnings_in_the_manifest_without_labels(
@@ -1530,3 +1556,68 @@ def test_main_records_its_warnings_in_the_manifest_without_labels(
         assert part in warning
     assert not any("g0" in w or "fantasma" in w for w in warnings)
     assert not any("g0" in line for line in printed)
+
+
+# ------------------------------------------------------ o que a figura diz
+
+
+def _passos(*novas: float | None) -> list[dict]:
+    return [{"k": k, "new_ratio": valor, "chd_ari": valor, "char_jaccard": valor}
+            for k, valor in enumerate(novas, 1)]
+
+
+def _texto_da_figura(fig: Figure) -> str:
+    return " ".join(fig.get_supxlabel().split())
+
+
+@pytest.mark.parametrize(("k_sat", "ressalva"), [(3, True), (2, False), (None, False)])
+def test_plot_warns_when_only_the_last_step_reaches_the_threshold(
+    tmp_path: Path, figures: list[Figure], k_sat: int | None, ressalva: bool,
+) -> None:
+    """RN-13 No último grupo não há passo seguinte que confirme a saturação."""
+    # Act
+    run_saturation.plot(_passos(None, 0.3, 0.1),
+                        {"estrutural": k_sat, "combinada": k_sat}, None,
+                        tmp_path / "s.png")
+
+    # Assert
+    nota = _texto_da_figura(figures[0])
+    assert ("último grupo, sem passo seguinte que a confirme" in nota) is ressalva
+
+
+def test_plot_names_and_explains_the_measures(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-13 O nome da medida é o da conta, e a nota diz o que ela mede."""
+    # Act
+    run_saturation.plot(_passos(None, 0.3), {"estrutural": None, "combinada": None},
+                        None, tmp_path / "s.png")
+
+    # Assert
+    assert [ax.get_title(loc="left") for ax in figures[0].axes] == [
+        "Palavras novas (proporção)", "Estabilidade das classes (Rand ajustado)",
+        "Palavras características em comum (Jaccard)"]
+    nota = _texto_da_figura(figures[0])
+    assert "Rand ajustado:" in nota and "Jaccard:" in nota
+
+
+def test_main_with_one_group_writes_no_figure_and_warns(
+    tmp_path: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-13 Com um grupo só não há passo a comparar, e a figura antiga sai."""
+    # Arrange
+    prepared = _write_prepared(tmp_path / "prep", ["g01"], per_group=12)
+    antiga = prepared / "saturation" / "saturation_curve.png"
+    antiga.parent.mkdir()
+    antiga.write_bytes(b"velha")
+
+    # Act
+    code = _saturar(rodar, prepared)
+
+    # Assert
+    assert code == 0
+    assert not antiga.exists()
+    assert (prepared / "saturation" / "saturation_chronological.csv").is_file()
+    avisos = [li for li in capsys.readouterr().out.splitlines()
+              if li.startswith(">>> AVISO: ") and "saturation_curve.png" in li]
+    assert len(avisos) == 1

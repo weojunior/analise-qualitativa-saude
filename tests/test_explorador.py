@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from labiialex_pipeline import explorador, manifesto
+from labiialex_pipeline import cores, explorador, manifesto
 from labiialex_pipeline.errors import ExploradorError, PipelineError
 
 NOS = ("forma;frequencia;comunidade\n"
@@ -94,6 +94,20 @@ def test_montar_dados_le_os_tres_paineis(tmp_path: Path) -> None:
         "n_classe": 0, "n_total": 9}
     assert dados["lda"]["termos"][2] == {"topico": 2, "rank": 1,
                                          "forma": "enjoo", "peso": 6.0}
+
+
+def test_montar_dados_leva_a_cor_escolhida(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RF-07 A cor vai no HTML só quando não é a original."""
+    pasta = _pasta_completa(tmp_path)
+    assert "cores" not in explorador.montar_dados(pasta)
+    cinza = next(p for p in cores.PALETAS if p.id == "preto_branco_cinza").escolha
+    monkeypatch.setattr(cores, "escolha", lambda: cinza)
+    levadas = explorador.montar_dados(pasta)["cores"]
+    assert levadas["classes"] == list(cinza.classes)
+    assert cores.medir_contraste(levadas["claro"][1], "#ffffff") >= 3
+    assert cores.medir_contraste(levadas["escuro"][0], "#000000") >= 3
 
 
 def test_montar_dados_registra_o_sha256_de_cada_fonte(tmp_path: Path) -> None:

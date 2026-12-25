@@ -23,7 +23,7 @@ from aqs_interface import (
 from aqs_interface.erros import NaoEncontrado, RequisicaoInvalida
 from aqs_interface.estudos import Estudo
 from aqs_interface.rodadas import Rodada
-from labiialex_pipeline import reinert
+from labiialex_pipeline import cores, reinert
 from labiialex_pipeline.interpretacao import Interpretacao
 from labiialex_pipeline.saida_etapa import aviso_de_apagados
 from run_chd import fragile_counts
@@ -268,6 +268,43 @@ def test_montar_flags_files_older_than_the_preparation(rodada: Rodada) -> None:
     assert resultados.montar(rodada, "chd")["figuras"][0]["desatualizado"]
 
 
+@pytest.mark.parametrize(("analise", "nomes"), [
+    ("wordtree", ["wordtree_dor_both.png"]),
+    ("keyness", ["keyness_classe_1.png", "keyness_papel_mae.png"]),
+    ("associacoes", ["associacoes_dor.png"]),
+    ("conceitos", ["conceitos_frequencia.png", "conceitos_rede.png"]),
+    ("ngrams", ["bigramas.png", "trigramas.png"]),
+    ("ppmi", ["ppmi_pares.png"]),
+    ("yake", ["yake_keyphrases.png"]),
+])
+def test_montar_brings_the_figures_of_the_word_analyses(
+    rodada: Rodada, analise: str, nomes: list[str],
+) -> None:
+    """RF-06 A figura de cada análise de palavras chega à tela com a descrição."""
+    for nome in nomes:
+        (rodada.saida / "extras").mkdir(exist_ok=True)
+        (rodada.saida / "extras" / nome).write_bytes(b"x")
+    figuras = resultados.montar(rodada, analise)["figuras"]
+    assert [f["arquivo"] for f in figuras] == [f"extras/{n}" for n in nomes]
+    assert all(f["titulo"] and f["descricao"] for f in figuras)
+
+
+@pytest.mark.parametrize(("variante", "arquivos"), [
+    ("wordtree_dor_both", ["wordtree_dor_both.png", "wordtree_dor_both.txt"]),
+    ("ngrams_n2", ["bigramas.csv", "bigramas.png"]),
+])
+def test_montar_keeps_the_figure_in_its_variant(
+    rodada: Rodada, variante: str, arquivos: list[str],
+) -> None:
+    """RF-06 Com vários pedidos, a figura fica no resultado do pedido dela."""
+    pasta = rodada.saida / "extras"
+    gravar(pasta / f"manifesto_extras_{variante}.json", {"data": DATA_DA_CHD})
+    for nome in arquivos:
+        gravar(pasta / nome, "x")
+    lida, = resultados.montar(rodada, variante.split("_")[0])["variantes"]
+    assert sorted(lida["arquivos"]) == [f"extras/{n}" for n in arquivos]
+
+
 def test_montar_lists_kwic_variants(rodada: Rodada) -> None:
     """Cada busca guardada é uma variante com o arquivo dela."""
     pasta = rodada.saida / "kwic"
@@ -279,6 +316,18 @@ def test_montar_lists_kwic_variants(rodada: Rodada) -> None:
     assert {v["variante"]: v["arquivos"] for v in variantes} == {
         "dor_lemma": ["kwic/kwic_dor_lemma.csv"],
         "medo_lemma": ["kwic/kwic_medo_lemma.csv"]}
+
+
+def test_montar_tells_the_colours_of_each_variant(rodada: Rodada) -> None:
+    """RF-07 Cada resultado guardado diz as cores com que foi desenhado."""
+    pasta = rodada.saida / "extras"
+    trocadas = {**cores.ORIGINAL.para_json(), "principal": "#8a1c6b"}
+    gravar(pasta / "manifesto_extras_ngrams_n2.json", {"data": DATA_DA_CHD})
+    gravar(pasta / "manifesto_extras_ngrams_n3.json",
+           {"data": DATA_DA_CHD, cores.CHAVE_DO_MANIFESTO: trocadas})
+    variantes = resultados.montar(rodada, "ngrams")["variantes"]
+    assert {v["variante"]: v["cores"] for v in variantes} == {
+        "ngrams_n2": cores.ORIGINAL.para_json(), "ngrams_n3": trocadas}
 
 
 def test_descrever_formas_tells_the_lists(rodada: Rodada) -> None:
@@ -406,3 +455,17 @@ def test_medir_png_ignores_a_broken_file(tmp_path: Path, dados: bytes) -> None:
 
     assert resultados.medir_png(figura) is None
     assert resultados.medir_png(tmp_path / "sumiu.png") is None
+
+
+def test_new_figures_have_title_and_variable(rodada: Rodada) -> None:
+    """RF-06 A figura por variável diz de qual ela é, e a do KWIC fica na busca."""
+    gravar(rodada.saida / "uce_meta.csv", "uce_id;uci_id;dor/alta\n")
+    for nome in ("lda/lda_palavras.png", "lda/lda_topicos_por_dor_alta.png",
+                 "afc_spec/specificities_dor_alta.png"):
+        gravar(rodada.saida / nome, "png")
+    fichas = {f["arquivo"]: f for analise in ("lda", "afc_spec")
+              for f in resultados.montar(rodada, analise)["figuras"]}
+    assert {nome: f["variavel"] for nome, f in fichas.items()} == {
+        "lda/lda_palavras.png": None, "lda/lda_topicos_por_dor_alta.png": "dor/alta",
+        "afc_spec/specificities_dor_alta.png": "dor_alta"}
+    assert fichas["lda/lda_palavras.png"]["titulo"] == "Palavras de cada tópico"

@@ -273,7 +273,10 @@ def test_situar_kwic_by_query(pasta: Path) -> None:
     # Arrange: uma consulta de antes, uma de agora e uma sem manifesto
     for variante in ("dor_lemma", "escola_lemma", "horta_lemma"):
         (pasta / "kwic").mkdir(exist_ok=True)
-        (pasta / "kwic" / f"kwic_{variante}.csv").write_text("a\n", encoding="utf-8")
+        # o CSV e a figura da mesma busca contam como uma variante só
+        for final in ("csv", "png"):
+            (pasta / "kwic" / f"kwic_{variante}.{final}").write_text(
+                "a\n", encoding="utf-8")
     _gravar_manifesto(pasta, "kwic", ANTES, "dor_lemma")
     _gravar_manifesto(pasta, "kwic", DEPOIS, "escola_lemma")
 
@@ -291,6 +294,12 @@ def test_situar_kwic_by_query(pasta: Path) -> None:
     ("bigramas.csv", "ngrams_n2"),
     ("trigramas.csv", "ngrams_n3"),
     ("4-gramas.csv", "ngrams_n4"),
+    ("bigramas.png", "ngrams_n2"),
+    ("trigramas.png", "ngrams_n3"),
+    ("4-gramas.png", "ngrams_n4"),
+    ("yake_keyphrases.png", "yake"),
+    ("conceitos_rede.png", "conceitos"),
+    ("wordtree_dor_both.png", "wordtree_dor_both"),
     ("yake_keyphrases.csv", "yake"),
     ("nuvem_classe_3.png", "nuvem_classes"),
     ("mapa_topicos_frases.csv", "mapa_topicos"),

@@ -18,6 +18,7 @@ from labiialex_pipeline.arquivos_de_variavel import (
     ler_variaveis,
     nomear_nas_emocoes,
 )
+from labiialex_pipeline.cores import CHAVE_DO_MANIFESTO, ORIGINAL
 from labiialex_pipeline.errors import PipelineError
 from labiialex_pipeline.interpretacao import Interpretacao
 from labiialex_pipeline.readers import decode_text
@@ -67,7 +68,7 @@ VARIAVEIS_DOS_TRECHOS = "uce_meta.csv"
 VALOR_ESCRITO = {("n_communities", 0): "sem comunidades"}
 #: Análises que gravam um arquivo por variável, com o nome dela.
 AFC = "afc_spec"
-POR_VARIAVEL = frozenset({AFC, "emotions"})
+POR_VARIAVEL = frozenset({AFC, "emotions", "lda"})
 
 #: Começo de todo PNG: a assinatura, o tamanho do bloco IHDR e o nome dele.
 CABECALHO_DO_PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
@@ -120,6 +121,8 @@ def montar(
     ficha = {
         **situacao.para_json(),
         "parametros": ultimo.get("parametros") or {},
+        # só o manifesto de figura com cor trocada traz a chave
+        "cores": ultimo.get(CHAVE_DO_MANIFESTO) or ORIGINAL.para_json(),
         "avisos": _reunir_avisos(rodada, situacao, ultimo),
         "numeros": _ler_numeros(rodada.saida, comando),
         "turnos_retirados": preparo.ler_turnos(rodada.saida)
@@ -365,6 +368,7 @@ def _listar_variantes(
     pasta = saida / Path(comando["manifestos"][0]).parent
     prefixo = "kwic_" if comando["id"] == catalogo.KWIC else ""
     parametros = {m["variante"]: m.get("parametros") for m in situacao.manifestos}
+    cores = {m["variante"]: m.get(CHAVE_DO_MANIFESTO) for m in situacao.manifestos}
     variantes = []
     for variante in sorted(situacao.variantes, reverse=True,
                            key=lambda v: (v.rodada_em or "", v.nome or "")):
@@ -373,6 +377,7 @@ def _listar_variantes(
             "variante": variante.nome, "rodada_em": variante.rodada_em,
             "situacao": variante.situacao, "motivo": variante.motivo,
             "parametros": parametros.get(variante.nome) or {},
+            "cores": cores.get(variante.nome) or ORIGINAL.para_json(),
             "interpretacao": leitura.para_json(lidas.get(variante.nome)),
             "arquivos": sorted(
                 p.relative_to(saida).as_posix() for p in pasta.iterdir()

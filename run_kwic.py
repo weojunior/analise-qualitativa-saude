@@ -5,7 +5,8 @@ Uso:
     python run_kwic.py --prepared OUT_DIR --query alimentação [--mode lemma] [--window 6]
     python run_kwic.py --prepared OUT_DIR --query "alimenta.*" --mode regex
 
-Saída: OUT_DIR/kwic/kwic_<consulta em NFC>_<modo>.csv e amostra no terminal.
+Saída: OUT_DIR/kwic/kwic_<consulta em NFC>_<modo>.csv, a figura das ocorrências
+com o mesmo nome em .png e amostra no terminal.
 No modo regex, OUT_DIR/kwic/kwic_<stem>_regex_<hash>.csv, e o terminal mostra
 só as contagens e as formas casadas, sem o contexto. Com --sem-trechos, o
 terminal mostra só as contagens e o caminho do CSV, em qualquer modo.
@@ -26,8 +27,8 @@ from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.argtypes import non_negative_int  # noqa: E402
 from labiialex_pipeline.kwic import (  # noqa: E402
     DEFAULT_KWIC_MODE, KWIC_MODES, MODO_REGEX, KwicLine,
-    aviso_sem_ocorrencia, concordance,
-    kwic_file_name, kwic_variant, validar_consulta,
+    aviso_sem_ocorrencia, concordance, contar_palavras,
+    kwic_figure_name, kwic_file_name, kwic_variant, validar_consulta,
 )
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
@@ -134,6 +135,8 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     out_path = out_dir / kwic_file_name(args.query, args.mode)
     pd.DataFrame(rows, columns=columns).to_csv(out_path, sep=";", index=False,
                                                encoding="utf-8")
+    _desenhar(out_dir / kwic_figure_name(args.query, args.mode), lines,
+              contar_palavras(ucis, processor))
 
     if args.mode == MODO_REGEX:
         _imprimir_regex(args.query, lines, out_path, args.max, args.sem_trechos)
@@ -150,6 +153,18 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     if args.mode == MODO_REGEX and lines and not args.sem_trechos:
         print(AVISO_FORMAS)
     return 0, avisos
+
+
+def _desenhar(
+    caminho: Path, lines: list[KwicLine], tamanhos: dict[str, int],
+) -> None:
+    """Grava a figura das ocorrências, ou só apaga a anterior sem nenhuma."""
+    from labiialex_pipeline.figuras_classes import desenhar_ocorrencias
+
+    posicoes: dict[str, list[int]] = {}
+    for line in lines:
+        posicoes.setdefault(line.uci_id, []).append(line.position)
+    desenhar_ocorrencias(caminho, posicoes, tamanhos)
 
 
 def _imprimir_regex(

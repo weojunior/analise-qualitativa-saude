@@ -843,3 +843,148 @@ def test_main_with_a_report_that_cannot_be_written_stops_with_code_2(
     monkeypatch.setattr(sys, "argv", ["report.py", "--prepared", str(pasta)])
     assert report.main() == 2
     assert capsys.readouterr().err.startswith("ERRO: ")
+
+
+# ------------------------------------------ RF-06: figuras das análises de palavras
+
+
+#: Variante, título da seção, figuras e uma tabela de cada análise de palavras.
+SECOES_DE_PALAVRAS: list[tuple[str, dict[str, object], str, list[str], str]] = [
+    ("ngrams_n2", {}, "Bigramas", ["bigramas"], "bigramas"),
+    ("ngrams_n3", {}, "Trigramas", ["trigramas"], "trigramas"),
+    ("yake_n3", {}, "YAKE (termos-chave)", ["yake_keyphrases"], "yake_keyphrases"),
+    ("conceitos", {}, "Conceitos do pesquisador",
+     ["conceitos_frequencia", "conceitos_rede"], "conceitos_arestas"),
+    ("ppmi_pares", {}, "Pares que se atraem (PPMI)", ["ppmi_pares"], "ppmi_pares"),
+    ("keyness_classe_2", {"classe": 2}, "Palavras típicas da classe 2",
+     ["keyness_classe_2"], "keyness_classe_2"),
+    ("keyness_t_a_b", {"classe": None, "variavel": "t", "valor": "a<b"},
+     "Palavras típicas de t = a&lt;b", ["keyness_t_a_b"], "keyness_t_a_b"),
+    ("associacoes_dor", {"query": "dor,febre"}, 'Palavras associadas a "dor"',
+     ["associacoes_dor"], "associacoes_dor"),
+]
+
+
+def _gravar_secao(
+    pasta: Path, variante: str, parametros: dict[str, object], figuras: list[str],
+    tabela: str, data: str = DEPOIS,
+) -> None:
+    """Grava as figuras, uma tabela e o manifesto de uma variante do extras."""
+    for figura in figuras:
+        _gravar(pasta, f"extras/{figura}.png", b"PNG-" + figura.encode())
+    _gravar(pasta, f"extras/{tabela}.csv", "a;b\nLINHA;1\n")
+    _manifesto(pasta, "extras", data, variante)
+    caminho = pasta / "extras" / f"manifesto_extras_{variante}.json"
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    dados["parametros"] = parametros
+    caminho.write_text(json.dumps(dados), encoding="utf-8")
+
+
+def _imagem(figura: str) -> str:
+    import base64
+
+    return base64.b64encode(b"PNG-" + figura.encode()).decode("ascii")
+
+
+@pytest.mark.parametrize(
+    ("variante", "parametros", "titulo", "figuras", "tabela"), SECOES_DE_PALAVRAS)
+def test_report_shows_the_figures_of_the_word_analyses(
+    pasta: Path, variante: str, parametros: dict[str, object], titulo: str,
+    figuras: list[str], tabela: str,
+) -> None:
+    """RF-06 Cada análise de palavras tem seção, com a figura antes da tabela."""
+    if "classe" in variante:   # as palavras da classe partem da CHD
+        _gravar_chd(pasta)
+        _manifesto(pasta, "chd")
+    _gravar_secao(pasta, variante, parametros, figuras, tabela)
+
+    html = _html(pasta)
+
+    lugares = [html.index(f"<h3>{titulo}</h3>"),
+               *[html.index(_imagem(f)) for f in figuras]]
+    assert lugares == sorted(lugares)
+    assert html.index("LINHA") > lugares[1]
+
+
+@pytest.mark.parametrize(
+    ("variante", "parametros", "titulo", "figuras", "tabela"), SECOES_DE_PALAVRAS)
+def test_report_leaves_out_the_word_analyses_of_another_preparation(
+    pasta: Path, variante: str, parametros: dict[str, object], titulo: str,
+    figuras: list[str], tabela: str,
+) -> None:
+    """RF-06 A figura de outra preparação dá lugar à frase, como a tabela."""
+    _gravar_secao(pasta, variante, parametros, figuras, tabela, ANTES)
+
+    html = _html(pasta)
+
+    assert f"<h3>{titulo}</h3>" in html
+    assert html.count(FORA) == 1
+    assert "<img" not in html
+    assert "LINHA" not in html
+    assert len(report.etapas_fora(pasta)) == 1
+
+
+@pytest.mark.parametrize(("lado", "acrescimo"), [
+    ("both", ""), ("right", " (o que vem depois)"), ("left", " (o que vem antes)")])
+def test_report_shows_the_tree_figure_and_not_its_text(
+    pasta: Path, lado: str, acrescimo: str,
+) -> None:
+    """RN-39 A figura da árvore entra no relatório, e o TXT inteiro não."""
+    variante = f"wordtree_dor_forte_{lado}"
+    _gravar_secao(pasta, variante, {"query": "dor forte"}, [variante], variante)
+    _gravar(pasta, f"extras/{variante}.txt",
+            "[dor forte] (2)\n  x (2)\n    FUNDO (2)\n")
+
+    html = _html(pasta)
+
+    assert f'<h3>Árvore de palavras de "dor forte"{acrescimo}</h3>' in html
+    assert _imagem(variante) in html
+    assert "FUNDO" not in html
+    assert "LINHA" not in html
+    assert (f"A árvore com todos os ramos está em <code>extras/{variante}.txt</code>."
+            in html)
+
+
+def test_report_tree_without_figure_says_where_the_text_is(pasta: Path) -> None:
+    """RN-39 Sem ramo no corte não há figura, e a seção diz o arquivo e o motivo."""
+    _gravar(pasta, "extras/wordtree_dor_both.txt",
+            "[dor] (1)\n  x (1)\n    FUNDO (1)\n")
+    _manifesto(pasta, "extras", DEPOIS, "wordtree_dor_both")
+    caminho = pasta / "extras" / "manifesto_extras_wordtree_dor_both.json"
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    dados["avisos"] = ["a árvore não tem figura: motivo."]
+    caminho.write_text(json.dumps(dados), encoding="utf-8")
+
+    html = _html(pasta)
+
+    assert '<h3>Árvore de palavras de "dor"</h3>' in html
+    assert "a árvore não tem figura: motivo." in html
+    assert "extras/wordtree_dor_both.txt" in html
+    assert "FUNDO" not in html
+    assert "<img" not in html
+
+
+def test_report_embeds_a_lighter_copy(pasta: Path) -> None:
+    """RF-06 O relatório leva a figura em 300 dpi, e o arquivo não muda."""
+    import base64
+    import io
+
+    from PIL import Image, ImageChops, ImageStat
+
+    from labiialex_pipeline.figuras import Barra, figura_de_paineis
+
+    figura = pasta / "uce_sizes.png"
+    figura_de_paineis(figura, {f"Classe {k}": [Barra("fome", k, str(k))]
+                               for k in range(1, 5)}, "valor")
+    original = Image.open(figura).convert("RGB").reduce(2)
+    antes = figura.read_bytes()
+
+    embutida = report._img(figura).split("base64,")[1].split('"')[0]
+
+    dados = base64.b64decode(embutida)
+    copia = Image.open(io.BytesIO(dados))
+    diferenca = ImageChops.difference(copia.convert("RGB"), original)
+    assert figura.read_bytes() == antes
+    assert len(dados) < len(antes)
+    assert copia.size == original.size
+    assert max(ImageStat.Stat(diferenca).mean) < 0.5

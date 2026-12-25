@@ -770,3 +770,51 @@ def test_gitignore_cobre_o_ambiente_virtual_dos_embeddings() -> None:
 
     # Assert
     assert ".venv-embeddings/" in linhas
+
+
+# ----------------------------------------------- figura da semelhança (RF-06)
+
+FIGURA = "topicos_embeddings_similaridade.png"
+
+
+def _sem_o_matplotlib(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Imita o ambiente dos embeddings, que não tem o matplotlib."""
+    monkeypatch.setitem(sys.modules, "labiialex_pipeline.figuras_classes", None)
+
+
+@pytest.mark.parametrize("aqui", [True, False])
+def test_run_embeddings_grava_a_figura_com_ou_sem_o_matplotlib(
+    preparada: Path, falso: CodificadorFalso, rodar: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch, aqui: bool,
+) -> None:
+    """RF-06 Sem o matplotlib, o Python do programa desenha a mesma figura."""
+    args = ("--prepared", str(preparada), "--k", "3")
+    rodar(run_embeddings, *args)
+    esperada = (preparada / "embeddings" / FIGURA).read_bytes()
+    if not aqui:
+        _sem_o_matplotlib(monkeypatch)
+        monkeypatch.setenv("LABIIALEX_PYTHON", sys.executable)
+
+    assert rodar(run_embeddings, *args) == 0
+
+    assert (preparada / "embeddings" / FIGURA).read_bytes() == esperada
+
+
+def test_run_embeddings_sem_python_que_desenhe_avisa_e_apaga_a_antiga(
+    preparada: Path, falso: CodificadorFalso, rodar: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RF-06 Sem quem desenhe, os números saem, e a etapa avisa."""
+    args = ("--prepared", str(preparada), "--k", "3")
+    rodar(run_embeddings, *args)
+    _sem_o_matplotlib(monkeypatch)
+    monkeypatch.setenv("LABIIALEX_PYTHON", str(preparada / "nao_existe"))
+
+    assert rodar(run_embeddings, *args) == 0
+
+    pasta = preparada / "embeddings"
+    assert not (pasta / FIGURA).exists()
+    assert (pasta / "topicos_embeddings_similaridade.csv").is_file()
+    assert run_embeddings.AVISO_SEM_FIGURA in capsys.readouterr().out
+    manifesto = json.loads((pasta / "manifesto_embeddings.json").read_text("utf-8"))
+    assert run_embeddings.AVISO_SEM_FIGURA in manifesto["avisos"]

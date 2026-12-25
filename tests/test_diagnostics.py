@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from labiialex_pipeline import figuras
 from labiialex_pipeline.corpus import Uce, Uci
 from labiialex_pipeline.diagnostics import (
     corpus_diagnostics,
@@ -201,3 +202,25 @@ def test_plot_uce_sizes_writes_png(
 
     # Assert
     assert (tmp_path / "uce_sizes.png").read_bytes().startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize("sizes", [[], [12], [10, 12, 12, 13], list(range(5, 400, 3))])
+def test_plot_uce_sizes_names_the_median_and_counts_every_uce(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sizes: list[int],
+) -> None:
+    # Arrange
+    kept: list = []
+    close = figuras.plt.close
+    monkeypatch.setattr(figuras.plt, "close", kept.append)
+
+    # Act
+    plot_uce_sizes([_uce("a", i, n, []) for i, n in enumerate(sizes)],
+                   tmp_path / "u.png")
+
+    # Assert
+    ax = kept[0].axes[0]
+    label, heights = ax.texts[0].get_text(), [b.get_height() for b in ax.patches]
+    close(kept[0])
+    assert label == "mediana = " + f"{np.median(sizes or [0]):g}".replace(".", ",")
+    assert sum(heights) == max(len(sizes), 1)
+    assert len(heights) <= 40

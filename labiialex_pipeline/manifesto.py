@@ -32,6 +32,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from . import cores
 from .errors import ManifestoError, PseudonimizacaoError
 from .nome_de_arquivo import cortar_nome
 from .pseudonimos import CHAVE_PSEUDONIMIZAR, mapear_arquivos
@@ -1097,6 +1098,7 @@ def registrar_etapa(
             CHAVE_PREPARACAO_DESDE: (da_preparacao.get(CHAVE_IMPRESSAO_DESDE)
                                      or da_preparacao.get("data")),
         }
+    identidade = {**(identidade or {}), **cores.para_o_manifesto()}
     commit, sujo = commit_git(raiz)
     dados = montar_manifesto(
         etapa=etapa,

@@ -27,7 +27,7 @@ from aqs_interface.configuracao import Configuracao
 from aqs_interface.erros import ErroInterface
 from aqs_interface.rotas import Aplicacao
 from aqs_interface.servidor import MAX_CORPO, Servidor
-from test_interface_apoio import gravar, gravar_preparo
+from test_interface_apoio import gravar, gravar_chd, gravar_preparo
 
 RAIZ = Path(__file__).resolve().parent.parent
 FALA = "fala secreta do participante"
@@ -633,6 +633,38 @@ def test_run_interface_opens_once_and_stops(tmp_path: Path, sinal: int) -> None:
             programa.kill()
 
 
+#: Abre o programa e manda o sinal num instante ruim. Com "tranca", ele chega
+#: enquanto a espera do programa segura a própria tranca. Sem isso, ou se o
+#: programa não usa tranca, vai a outra linha de execução e não acorda a principal.
+SINAL_EM_HORA_RUIM = """
+import os, signal, sys, threading, time
+import run_interface
+esperar = threading.Condition.wait
+def esperar_com_sinal(self, timeout=None):
+    if sys._getframe(2).f_globals["__name__"] == "run_interface":
+        os.kill(os.getpid(), signal.SIGHUP)
+    return esperar(self, timeout)
+def mandar():
+    time.sleep(2)
+    signal.pthread_kill(threading.get_ident(), signal.SIGHUP)
+if sys.argv[2] == "tranca":
+    threading.Condition.wait = esperar_com_sinal
+threading.Thread(target=mandar, daemon=True).start()
+sys.exit(run_interface.main(["--porta", "0", "--sem-navegador", "--config",
+                             sys.argv[1]]))
+"""
+
+
+@pytest.mark.parametrize("instante", ["tranca", "outra linha"])
+def test_signal_at_a_bad_moment_still_stops(tmp_path: Path, instante: str) -> None:
+    """RF-01 O sinal de encerrar vale em qualquer instante da espera."""
+    feito = subprocess.run(
+        [sys.executable, "-c", SINAL_EM_HORA_RUIM, str(tmp_path / "c.json"),
+         instante], cwd=RAIZ, stdin=subprocess.DEVNULL, capture_output=True,
+        text=True, timeout=20)
+    assert (feito.returncode, feito.stderr) == (0, "")
+
+
 @pytest.mark.parametrize("antes", [None, "/nao/existe/python", 3])
 def test_python_is_saved_when_missing_or_gone(tmp_path: Path, antes: Any) -> None:
     """Chave ausente, morta ou estranha recebe o Python, sem resolver o link."""
@@ -692,3 +724,34 @@ def test_atalho_finds_python(tmp_path: Path) -> None:
     assert achado.returncode == 0
     assert f"rodou {clone.resolve()}/run_interface.py" in achado.stdout
     assert os.access(RAIZ / "AQS.command", os.X_OK)
+
+
+def test_figure_of_the_class_test(cliente: Cliente, estudo: dict[str, Any]) -> None:
+    """RF-06 A figura sai dos testes já feitos, e sem teste a rota dá 404."""
+    pasta = Path(estudo["caminho"]) / "rodadas" / estudo["rodadas"][0]["id"]
+    rota = f"/api/{_rota(estudo)}/teste-classes/figura"
+    assert cliente.pedir("GET", rota)[0] == 404
+    for k in (2, 3):
+        gravar_chd(pasta / "teste_classes" / f"k{k}", classes=k)
+
+    status, cabecalhos, primeira = cliente.pedir("GET", rota)
+
+    assert (status, cabecalhos["Content-Type"]) == (200, "image/png")
+    assert primeira.startswith(b"\x89PNG")
+    _, cabecalhos, segunda = cliente.pedir("GET", f"{rota}?baixar=1")
+    assert "numero_de_classes.png" in cabecalhos["Content-Disposition"]
+    assert segunda == primeira
+    assert {p.name for p in (pasta / "teste_classes").iterdir()} == {
+        "k2", "k3", "numero_de_classes.png"}
+
+
+def test_figure_of_the_class_test_does_not_leave_the_round(
+    cliente: Cliente, estudo: dict[str, Any], tmp_path: Path,
+) -> None:
+    """Pasta dos testes trocada por um atalho não recebe a figura."""
+    pasta = Path(estudo["caminho"]) / "rodadas" / estudo["rodadas"][0]["id"]
+    gravar_chd(tmp_path / "fora" / "k2")
+    (pasta / "teste_classes").symlink_to(tmp_path / "fora")
+    status, _, _ = cliente.pedir("GET", f"/api/{_rota(estudo)}/teste-classes/figura")
+    assert status == 409
+    assert [p.name for p in (tmp_path / "fora").iterdir()] == ["k2"]

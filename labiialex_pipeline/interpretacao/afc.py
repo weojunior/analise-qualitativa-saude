@@ -13,6 +13,7 @@ from .base import (
     Interpretacao,
     Linha,
     SemDado,
+    achar_extremos,
     citar,
     citar_grupos,
     contar,
@@ -141,6 +142,38 @@ def _especificidades(ctx: Contexto) -> list[str]:
         return [*frases[:MAX_VARIAVEIS - 1],
                 f"{frases[MAX_VARIAVEIS - 1]} Há mais {mais} na tabela."]
     return frases
+
+
+def _dizer_a_mais_forte(
+    linhas: Sequence[Linha], sinal: str, comeco: str, variavel: str,
+) -> str | None:
+    """Diz a palavra de maior escore num dos sentidos, se não há empate."""
+    pares = [((li["form"], ler_texto(li["part"])), abs(ler_real(li["score"])))
+             for li in linhas if li["sign"] == sinal and not e_ausente(li["part"])]
+    if not pares:
+        return None
+    achadas, escore = achar_extremos(pares)
+    if len(achadas) > 1:
+        return None
+    forma, grupo = achadas[0]
+    return (f"{comeco} é {citar(forma)}, n{citar_grupos([grupo], variavel)} (escore "
+            f"{escrever_decimal(escore, 1)}).")
+
+
+def _barras_por_variavel(ctx: Contexto) -> dict[str, list[str]]:
+    """Frases da figura das especificidades de cada variável."""
+    figuras = {}
+    for variavel, trecho in _variaveis_analisadas(ctx).items():
+        base = f"afc_spec/specificities_{trecho}"
+        try:
+            linhas = ctx.ler_tabela(f"{base}.csv", *COLUNAS_DAS_ESPECIFICIDADES)
+            frases = [
+                _dizer_a_mais_forte(linhas, "+", "A palavra mais específica", variavel),
+                _dizer_a_mais_forte(linhas, "-", "A mais evitada", variavel)]
+        except ERROS_DE_DADO:
+            continue
+        figuras[f"{base}.png"] = [frase for frase in frases if frase]
+    return figuras
 
 
 # mapas ----------------------------------------------------------------------
@@ -284,4 +317,4 @@ def interpretar_afc_spec(ctx: Contexto) -> Interpretacao:
     return montar(
         ctx, [_resumo_do_mapa, _especificidades],
         [_grupo_de_um_documento, _classe_mal_representada, _grupo_mal_representado],
-        [_mapa_das_classes, _mapas_por_variavel])
+        [_mapa_das_classes, _barras_por_variavel, _mapas_por_variavel])

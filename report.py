@@ -7,8 +7,10 @@ preparação (auditoria_preparo.json, só contagens), CHD (classes,
 palavras características, segmentos típicos), AFC, especificidades, AFC por
 variável, similitude (com as formas de maior intermediação, a sensibilidade das
 comunidades e as redes de uma palavra do --palavra), LDA, emoções, nuvem,
-n-gramas, YAKE e KWIC, com as figuras embutidas (base64). Seções sem arquivos
-são omitidas. Cada seção da preparação atual abre com uma interpretação breve
+n-gramas, YAKE, conceitos do pesquisador, pares que se atraem, palavras típicas,
+palavras associadas, árvore de palavras e KWIC, com as figuras embutidas (base64).
+Da árvore entra a figura, e o texto inteiro fica no arquivo dela. Seções sem
+arquivos são omitidas. Cada seção da preparação atual abre com uma interpretação breve
 (labiialex_pipeline/interpretacao), que também sai embaixo das figuras. A etapa que não é da preparação atual fica de fora, com uma frase
 no lugar (labiialex_pipeline/situacao_etapas.py), e as etapas que falharam na
 rodada do run_all.py saem no alto.
@@ -21,12 +23,14 @@ from __future__ import annotations
 import argparse
 import base64
 import html
+import io
 import re
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 
 import pandas as pd
+from PIL import Image, UnidentifiedImageError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto, situacao_etapas  # noqa: E402
@@ -34,10 +38,12 @@ from labiialex_pipeline.arquivos_de_variavel import (  # noqa: E402
     NOME_UCE_META,
     PREFIXO_AFC_DA_VARIAVEL,
     PREFIXO_ESPECIFICIDADES,
+    PREFIXO_LDA,
     achar_variavel,
     ler_nomes_da_afc,
     ler_colunas,
     ler_variaveis,
+    nomear_nas_emocoes,
 )
 from labiialex_pipeline.auditoria_preparo import (  # noqa: E402
     CHAVE_ATIVOS,
@@ -144,6 +150,10 @@ summary{cursor:pointer;color:#666;font-size:13px}
 @media print{details::details-content{content-visibility:visible;block-size:auto}}
 """ + CSS_DA_INTERPRETACAO.lstrip()
 
+#: Cópia da figura embutida no relatório: cores (o máximo da paleta do PNG) e
+#: divisor da largura, que leva os 600 dpi a 300.
+CORES_NO_RELATORIO = 256
+REDUCAO_NO_RELATORIO = 2
 #: Aviso no lugar de uma tabela sem linhas.
 EMPTY_TABLE_MSG = "Tabela sem linhas."
 #: Aviso no lugar do KWIC de um termo que não aparece no corpus.
@@ -223,18 +233,34 @@ TITULO_LDA = "5. Modelagem de tópicos (LDA)"
 TITULO_LABBE = "6. Distância intertextual de Labbé (entre grupos)"
 TITULO_EMOCOES = "7. Emoções (NRC)"
 TITULO_EXTRAS = "8. Análises complementares"
+TITULO_EMBEDDINGS = "10. Tópicos por sentido (embeddings)"
 TITULO_DA_ETAPA = {
     "chd": TITULO_CHD, "afc_spec": TITULO_AFC, "simi": TITULO_SIMI,
     "lda": TITULO_LDA, "labbe": TITULO_LABBE, "emotions": TITULO_EMOCOES,
+    "embeddings": TITULO_EMBEDDINGS,
 }
 #: Título de cada variante do run_extras.py que o relatório mostra.
 TITULO_DO_EXTRA = {
     "wordcloud": "Nuvem de palavras",
+    "wordcloud_classes": "Nuvem de palavras nas cores das classes",
     "heatmap": "Heatmap das formas por classe",
     "ngrams_n2": "Bigramas",
     "ngrams_n3": "Trigramas",
     VARIANTE_DO_YAKE: "YAKE (termos-chave)",
+    "conceitos": "Conceitos do pesquisador",
+    "ppmi_pares": "Pares que se atraem (PPMI)",
 }
+PREFIXO_DAS_ASSOCIACOES = "associacoes_"
+PREFIXO_DA_ARVORE = "wordtree_"
+#: Começo do nome das variantes que mudam com o pedido, na ordem do relatório,
+#: e o título de cada uma, com o que foi pedido.
+TITULO_DOS_PEDIDOS = {
+    situacao_etapas.PREFIXO_DO_KEYNESS: "Palavras típicas {pedido}",
+    PREFIXO_DAS_ASSOCIACOES: 'Palavras associadas a "{pedido}"',
+    PREFIXO_DA_ARVORE: 'Árvore de palavras de "{pedido}"{lado}',
+}
+#: O que o título da árvore de um lado só acrescenta à palavra buscada.
+LADO_DA_ARVORE = {"right": " (o que vem depois)", "left": " (o que vem antes)"}
 #: Teto de linhas de cada classe ou modalidade. Nas palavras características,
 #: as de sinal + vêm antes das de sinal -. Todo grupo aparece no relatório.
 TERMOS_POR_CLASSE = 15
@@ -245,13 +271,21 @@ COLUNA_DA_CLASSE = "classe"
 #: Coluna do nome que a pessoa deu à classe, na tabela dos rótulos.
 COLUNA_DO_NOME = "nome dado"
 COLUNA_DA_MODALIDADE = "part"
-NOME_DO_GRUPO = {COLUNA_DA_CLASSE: "classe", COLUNA_DA_MODALIDADE: "modalidade"}
+#: Coluna do lado nas palavras típicas e a do sinal nas associadas.
+COLUNA_DO_LADO = "lado"
+COLUNA_DO_SINAL = "sinal"
+NOME_DO_GRUPO = {COLUNA_DA_CLASSE: "classe", COLUNA_DA_MODALIDADE: "modalidade",
+                 COLUNA_DO_LADO: "lado", COLUNA_DO_SINAL: "sinal"}
 #: Teto de linhas das tabelas sem grupo.
 NGRAMAS_MAXROWS = 15
+#: Teto de linhas de cada lado nas palavras típicas e nas associadas.
+PALAVRAS_POR_LADO = 10
 TABELA_MAXROWS = 20
 #: Nota embaixo da tabela cortada.
 CUT_NOTE = ("Mostrando as {n} primeiras{escopo}, de {total}. Tabela completa "
             "em <code>{arquivo}</code>.")
+#: Nota embaixo da árvore de palavras, que não entra em texto.
+ARVORE_NOTE = "A árvore com todos os ramos está em <code>{arquivo}</code>."
 #: Sinal da forma sobre-representada na classe no characteristic_terms.csv.
 POSITIVE_SIGN = "+"
 #: Nome de cada motivo de ficar fora da matriz na tabela da auditoria (RN-11).
@@ -403,10 +437,34 @@ def _table(path: Path, maxrows: int | None = None, query=None,
     return df.to_html(index=False, border=0) + note
 
 
+def _copia_leve(path: Path) -> bytes:
+    """Bytes da figura com 300 dpi e até 256 cores, para embutir.
+
+    O relatório junta dezenas de figuras de 600 dpi, e a cópia inteira deixaria o
+    arquivo pesado para abrir e enviar. O PNG da pasta não muda.
+
+    Args:
+        path: arquivo da figura.
+
+    Returns:
+        O PNG reduzido, ou os bytes do arquivo se ele não abre como imagem ou se
+        a redução não o deixa menor.
+    """
+    original = path.read_bytes()
+    try:
+        with Image.open(io.BytesIO(original)) as imagem:
+            saida = io.BytesIO()
+            imagem.convert("RGB").reduce(REDUCAO_NO_RELATORIO).quantize(
+                CORES_NO_RELATORIO, dither=Image.Dither.NONE).save(saida, "PNG")
+    except (UnidentifiedImageError, OSError):
+        return original
+    return min(saida.getvalue(), original, key=len)
+
+
 def _img(path: Path, alt: str = "") -> str:
     if not path.exists():
         return ""
-    data = base64.b64encode(path.read_bytes()).decode("ascii")
+    data = base64.b64encode(_copia_leve(path)).decode("ascii")
     return f'<img src="data:image/png;base64,{data}" alt="{html.escape(alt)}">'
 
 
@@ -819,6 +877,64 @@ def _situacao_do_extra(
     return max(candidatas, key=instante, default=None)
 
 
+def _extras_do_relatorio(
+    out_dir: Path, situacoes: list[SituacaoEtapa],
+) -> list[tuple[str, str, SituacaoEtapa | None]]:
+    """Variantes do extras que o relatório mostra, na ordem dele.
+
+    Args:
+        out_dir: pasta de saída do estudo.
+        situacoes: lista de ``situacao_etapas.situar_etapas``.
+
+    Returns:
+        O título em texto puro, o nome da variante e a situação dela, None quando
+        não há arquivo na pasta. As variantes de nome fixo vêm primeiro.
+    """
+    achados = [(titulo, variante, _situacao_do_extra(situacoes, variante))
+               for variante, titulo in TITULO_DO_EXTRA.items()]
+    for prefixo in TITULO_DOS_PEDIDOS:
+        dela = [s for s in situacoes
+                if s.etapa == "extras" and str(s.variante).startswith(prefixo)]
+        achados += [(_titulo_do_pedido(out_dir, prefixo, str(s.variante)),
+                     str(s.variante), s)
+                    for s in sorted(dela, key=lambda s: str(s.variante))]
+    return achados
+
+
+def _titulo_do_pedido(out_dir: Path, prefixo: str, variante: str) -> str:
+    """Título de uma variante cujo nome muda com o pedido.
+
+    Args:
+        out_dir: pasta de saída do estudo.
+        prefixo: chave de ``TITULO_DOS_PEDIDOS``.
+        variante: nome da variante, que começa pelo prefixo.
+
+    Returns:
+        O título em texto puro, com a classe, o grupo ou a palavra do manifesto, ou
+        com o que está no nome do arquivo quando o manifesto falta.
+    """
+    dados = manifesto.ler_json(
+        out_dir / manifesto.caminho_relativo_manifesto("extras", variante)) or {}
+    parametros = dados.get("parametros")
+    parametros = parametros if isinstance(parametros, dict) else {}
+    pedido, lado = variante.removeprefix(prefixo), ""
+    if prefixo == situacao_etapas.PREFIXO_DO_KEYNESS:
+        if parametros.get("classe") is not None:
+            pedido = f"da classe {parametros['classe']}"
+        elif parametros.get("variavel"):
+            pedido = f"de {parametros['variavel']} = {parametros.get('valor')}"
+        else:
+            pedido = f"de {pedido.replace('_', ' ')}"
+    elif prefixo == PREFIXO_DA_ARVORE:
+        consulta, _, direcao = pedido.rpartition("_")
+        pedido = parametros.get("query") or consulta.replace("_", " ")
+        lado = LADO_DA_ARVORE.get(direcao, "")
+    else:
+        # o --query traz todas as palavras do pedido, e o arquivo é de uma só
+        pedido = pedido.replace("_", " ")
+    return TITULO_DOS_PEDIDOS[prefixo].format(pedido=pedido, lado=lado)
+
+
 def etapas_fora(out_dir: Path) -> list[tuple[str, SituacaoEtapa]]:
     """Etapas que o relatório deixa de fora por não serem da preparação atual.
 
@@ -832,8 +948,8 @@ def etapas_fora(out_dir: Path) -> list[tuple[str, SituacaoEtapa]]:
     situacoes = situacao_etapas.situar_etapas(out_dir)
     achadas = [(titulo, situacao_etapas.procurar(situacoes, etapa))
                for etapa, titulo in TITULO_DA_ETAPA.items()]
-    achadas += [(titulo, _situacao_do_extra(situacoes, variante))
-                for variante, titulo in TITULO_DO_EXTRA.items()]
+    achadas += [(titulo, situacao) for titulo, _, situacao
+                in _extras_do_relatorio(Path(out_dir), situacoes)]
     achadas += [
         ("KWIC " + html.unescape(_kwic_title(
             f"{KWIC_FILE_PREFIX}{s.variante}", Path(out_dir) / "kwic")), s)
@@ -894,6 +1010,17 @@ def _especificidades_por_variavel(
         if caminho not in sobras:
             achadas.append((variavel or nome, caminho))
     return achadas
+
+
+def _topicos_por_variavel(
+    out_dir: Path, sobras: frozenset[Path],
+) -> list[tuple[str, Path]]:
+    """Figura do peso dos tópicos de cada variável do corpus que tem uma."""
+    nomes = nomear_nas_emocoes(ler_variaveis(out_dir) or [])
+    figuras = [(variavel, out_dir / "lda" / f"{PREFIXO_LDA}{nome}.png")
+               for variavel, nome in nomes.items()]
+    return [(variavel, caminho) for variavel, caminho in figuras
+            if caminho.exists() and caminho not in sobras]
 
 
 def _nota_das_sobras(pasta: Path, sobras: frozenset[Path]) -> str:
@@ -1127,6 +1254,10 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
         for w in cmp.get("warnings", []):
             parts.append(f"<p class='warn'>Aviso: {_texto(w)}</p>")
         parts.append(avisos("chd", vistos={str(w) for w in cmp.get("warnings", [])}))
+        estabilidade = chd / "estabilidade_pares.png"
+        if cmp.get("stability") and estabilidade not in sobras:
+            parts.append(_figura(
+                estabilidade, "estabilidade por par de classes", leitura))
         dendrogram = chd / "dendrogram.png"
         if dendrogram.exists() and dendrogram not in sobras:
             parts.append("<h3>Dendrograma da CHD</h3>")
@@ -1135,6 +1266,10 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
         if labels not in sobras:
             parts.append(_class_labels(labels, nomes))
         parts.append("<h3>Palavras características</h3>")
+        palavras = chd / "palavras_das_classes.png"
+        if palavras not in sobras:
+            parts.append(_figura(palavras,
+                                 "palavras características de cada classe", leitura))
         parts.append(_table(chd / "characteristic_terms.csv",
                             maxrows=TERMOS_POR_CLASSE,
                             query=_positive_terms_first, grupo=COLUNA_DA_CLASSE))
@@ -1176,6 +1311,9 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
         parts.append(_missing_values_lines(afc_cmp.get("uces_sem_valor")))
         for var, spec in specs:
             parts.append(f"<h3>Especificidades: {_texto(var)}</h3>")
+            barras = spec.with_suffix(".png")
+            if barras not in sobras:
+                parts.append(_figura(barras, f"especificidades de {var}", leitura))
             parts.append(_table(spec, maxrows=FORMAS_POR_MODALIDADE,
                                 grupo=COLUNA_DA_MODALIDADE))
         for var, c in var_afcs.items():
@@ -1256,6 +1394,14 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
             lambda s: ", ".join(s.head(10))).reset_index()
         topics.columns = ["tópico", "formas (top)"]
         parts.append(topics.to_html(index=False, border=0))
+        sobras = _sobras(out_dir, lda)
+        palavras = lda / "lda_palavras.png"
+        if palavras not in sobras:
+            parts.append(_figura(palavras, "palavras de cada tópico", leitura))
+        for var, mapa in _topicos_por_variavel(out_dir, sobras):
+            parts.append(f"<h3>Tópicos por grupo: {_texto(var)}</h3>")
+            parts.append(_figura(
+                mapa, f"peso médio dos tópicos por {var}", leitura))
         lcmp = _read_json(lda / "lda_comparison.json") or {}
         if lcmp.get("ktuning") and (lda / "lda_ktuning.png").exists():
             kt = lcmp["ktuning"]
@@ -1305,8 +1451,8 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
     extras = out_dir / "extras"
     secao = []
     vistos: set[str] = set()
-    for variante, titulo in TITULO_DO_EXTRA.items():
-        situacao = _situacao_do_extra(situacoes, variante)
+    for titulo, variante, situacao in _extras_do_relatorio(out_dir, situacoes):
+        titulo = _texto(titulo)
         if situacao is not None and situacao.situacao in FORA_DO_RELATORIO:
             secao.append(f"<h3>{titulo}</h3>")
             secao.append(_paragrafo_fora(situacao))
@@ -1337,8 +1483,21 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
                     continue
                 parts.append(leitura.bloco("kwic", variante))
                 parts.append(avisos("kwic", variante, vistos))
+                parts.append(_figura(
+                    kf.with_suffix(".png"), "ocorrências em cada documento", leitura))
                 parts.append(_table(kf, maxrows=TABELA_MAXROWS,
                                     empty_msg=EMPTY_KWIC_MSG))
+
+    # --- tópicos por embeddings, fora da análise completa ---
+    embeddings = out_dir / "embeddings"
+    rotulos = embeddings / "topicos_embeddings_rotulos.csv"
+    if rotulos.exists() and not fora("embeddings"):
+        parts.append(f"<h2>{TITULO_EMBEDDINGS}</h2>")
+        parts.append(leitura.bloco("embeddings"))
+        parts.append(avisos("embeddings"))
+        parts.append(_table(rotulos))
+        parts.append(_figura(embeddings / "topicos_embeddings_similaridade.png",
+                             "semelhança entre os tópicos", leitura))
 
     parts.append("<p class='muted'>Gerado pelo pipeline análise-qualitativa-saúde. "
                  "Resultados de análise textual automatizada. Interpretar com o "
@@ -1358,28 +1517,55 @@ def _com_titulo(titulo: str, secao: list[str]) -> list[str]:
 def _conteudo_do_extra(
     extras: Path, variante: str, leitura: InterpretacaoDoRelatorio,
 ) -> str:
-    """Imagem ou tabela de uma variante do extras, ou vazio sem o arquivo.
+    """Figuras e tabelas de uma variante do extras, ou vazio sem os arquivos.
 
     Args:
         extras: pasta ``extras`` da saída.
-        variante: chave de ``TITULO_DO_EXTRA``.
+        variante: nome da variante, de ``_extras_do_relatorio``.
         leitura: interpretação do relatório, para a frase embaixo da figura.
 
     Returns:
         O HTML, sem o título.
     """
-    if variante == "wordcloud":
-        return _figura(extras / "wordcloud.png", "nuvem de palavras", leitura)
+    def mostrar(nome: str, alt: str) -> str:
+        return _figura(extras / f"{nome}.png", alt, leitura)
+
+    if variante in ("wordcloud", "wordcloud_classes"):
+        return mostrar(variante, "nuvem de palavras")
     if variante == "heatmap":
-        return _figura(extras / "heatmap_forms_classes.png", "heatmap", leitura)
-    nome, maxrows = {
-        "ngrams_n2": ("bigramas.csv", NGRAMAS_MAXROWS),
-        "ngrams_n3": ("trigramas.csv", NGRAMAS_MAXROWS),
-        VARIANTE_DO_YAKE: ("yake_keyphrases.csv", TABELA_MAXROWS),
+        return mostrar("heatmap_forms_classes", "heatmap")
+    if variante == "conceitos":
+        return (mostrar("conceitos_frequencia", "frequência dos conceitos")
+                + _table(extras / "conceitos_frequencia.csv", TABELA_MAXROWS)
+                + mostrar("conceitos_rede", "rede dos conceitos")
+                + _table(extras / "conceitos_arestas.csv", TABELA_MAXROWS))
+    if variante.startswith(PREFIXO_DA_ARVORE):
+        return _arvore_do_extra(extras, variante, leitura)
+    if variante.startswith(situacao_etapas.PREFIXO_DO_KEYNESS):
+        return mostrar(variante, "palavras típicas dos dois lados") + _table(
+            extras / f"{variante}.csv", PALAVRAS_POR_LADO, grupo=COLUNA_DO_LADO)
+    if variante.startswith(PREFIXO_DAS_ASSOCIACOES):
+        return mostrar(variante, "palavras atraídas e afastadas") + _table(
+            extras / f"{variante}.csv", PALAVRAS_POR_LADO, grupo=COLUNA_DO_SINAL)
+    nome, alt, maxrows = {
+        "ngrams_n2": ("bigramas", "pares mais frequentes", NGRAMAS_MAXROWS),
+        "ngrams_n3": ("trigramas", "trios mais frequentes", NGRAMAS_MAXROWS),
+        VARIANTE_DO_YAKE: ("yake_keyphrases", "expressões-chave", TABELA_MAXROWS),
+        "ppmi_pares": ("ppmi_pares", "rede dos pares que se atraem", TABELA_MAXROWS),
     }[variante]
-    if not (extras / nome).exists():
-        return ""
-    return _table(extras / nome, maxrows=maxrows)
+    return mostrar(nome, alt) + _table(extras / f"{nome}.csv", maxrows)
+
+
+def _arvore_do_extra(
+    extras: Path, variante: str, leitura: InterpretacaoDoRelatorio,
+) -> str:
+    """Figura da árvore de palavras e o nome do arquivo com a árvore inteira."""
+    texto = extras / f"{variante}.txt"
+    imagem = _figura(extras / f"{variante}.png", "árvore de palavras", leitura)
+    if not texto.exists():
+        return imagem
+    nota = ARVORE_NOTE.format(arquivo=_texto(f"{extras.name}/{texto.name}"))
+    return f"{imagem}<p class='muted'>{nota}</p>"
 
 
 def _kwic_title(stem: str, pasta: Path | None = None) -> str:

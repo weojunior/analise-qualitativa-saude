@@ -21,26 +21,23 @@ import csv
 import sys
 import unicodedata
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
 from scipy.cluster.hierarchy import dendrogram, linkage
 from scipy.spatial.distance import squareform
 
-import matplotlib
-matplotlib.use("Agg")
-# o cifrão de um nome ou de um rótulo não é fórmula do matplotlib
-matplotlib.rcParams["text.parse_math"] = False
-import matplotlib.pyplot as plt  # noqa: E402
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline import figuras, manifesto  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
     ConfigError,
     LabbeError,
     PipelineError,
 )
+from labiialex_pipeline.figuras_classes import (  # noqa: E402
+    abreviar_nomes, escrever_em_duas_linhas)
 from labiialex_pipeline.labbe import MIN_TEXTOS, distancia_labbe  # noqa: E402
 from labiialex_pipeline.matrix import NOME_DTM, NOME_DTM_CONTAGENS  # noqa: E402
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
@@ -64,15 +61,41 @@ SAIDAS = (NOME_TABELA, NOME_DISTANCIA, NOME_HEATMAP, NOME_DENDROGRAMA)
 #: é gravado com código 0.
 NOME_MANIFESTO = "manifesto_labbe.json"
 
-#: Heatmap: até 12 grupos, 7 x 6 polegadas. Cada grupo a mais soma 0,3 polegada
-#: aos dois lados, com teto, para o PNG não passar de cerca de 7.500 pontos.
-GRUPOS_NO_TAMANHO_PADRAO = 12
-TAMANHO_PADRAO = (7.0, 6.0)
-POLEGADAS_POR_GRUPO = 0.3
-CRESCIMENTO_MAXIMO = 18.0
+#: Mapa de calor, em polegadas: lado da célula, largura média da letra dos nomes,
+#: espaço da escala de cor e da nota, e o menor tamanho. O maior é a página.
+CELULA = 0.5
+LARGURA_DA_LETRA = 0.065
+ESPACO_DA_ESCALA = 0.9
+ESPACO_DA_NOTA = 0.35
+LARGURA_MINIMA = 4.2
+ALTURA_MINIMA = 2.8
+#: Soma de letras acima da qual os nomes das colunas saem inclinados.
+LETRAS_NA_LINHA = 60
+#: Agrupamento, em polegadas: altura de cada grupo e espaço do eixo e da nota.
+ALTURA_DO_GRUPO = 0.3
+MARGEM_DO_EIXO = 0.95
 
-#: Maior nome de variável no título das figuras, para ele caber na largura.
-MAX_NOME_NO_TITULO = 30
+#: Maior nome de variável na nota das figuras.
+MAX_NOME_NA_NOTA = 60
+#: Grupos com altura para um nome de duas linhas, no mapa de calor e na árvore.
+MAX_CELULAS_EM_DUAS_LINHAS = 12
+MAX_GRUPOS_EM_DUAS_LINHAS = 25
+SENTIDO_DA_DISTANCIA = ("A distância vai de 0, uso igual das palavras, a 1, nenhuma "
+                        "palavra em comum.")
+
+
+class Juncao(NamedTuple):
+    """Junção de dois ramos da árvore: a distância, cada ramo e o vão entre eles.
+
+    ``cima`` e ``baixo`` são a altura do ramo na fila e a distância em que ele
+    começa. ``vao`` é a altura em que nenhum outro ramo passa.
+    """
+
+    distancia: float
+    cima: tuple[float, float]
+    baixo: tuple[float, float]
+    vao: float
+
 
 #: Erro do ``--by`` com nome que não é variável do corpus.
 MSG_VARIAVEL_AUSENTE = (
@@ -333,13 +356,6 @@ def _achar_variavel(pedida: str, disponiveis: list[str]) -> str:
         pedida=pedida, disponiveis=", ".join(disponiveis) or "nenhuma"))
 
 
-def _encurtar(nome: str) -> str:
-    """Corta o nome acima de ``MAX_NOME_NO_TITULO``, com reticências no fim."""
-    if len(nome) <= MAX_NOME_NO_TITULO:
-        return nome
-    return nome[:MAX_NOME_NO_TITULO - 1].rstrip() + "…"
-
-
 def _escolher_variavel(disponiveis: list[str]) -> str | None:
     """Escolhe a variável de grupo quando o ``--by`` não vem.
 
@@ -374,47 +390,127 @@ def _avisar_sem_valor(prepared: Path, by: str, avisos: list[str]) -> None:
     avisos.append(MSG_SEM_VALOR.format(**contagens, onde="na variável de grupo"))
 
 
+def _dizer_variavel(variavel: str) -> str:
+    """Fim da nota, com ponto, menos depois das reticências do nome cortado."""
+    ponto = "" if variavel.endswith("\u2026") else "."
+    return f"Grupos da variável: {variavel}{ponto}"
+
+
+def _nomear_grupos(labels: list[str], duas_linhas: bool) -> list[str]:
+    """Nome de cada grupo, em até duas linhas quando a altura dá."""
+    return (escrever_em_duas_linhas if duas_linhas else abreviar_nomes)(
+        labels, figuras.MAX_ROTULO)
+
+
 def desenhar_heatmap(
-    m: np.ndarray, labels: list[str], titulo: str, caminho: Path,
+    m: np.ndarray, labels: list[str], variavel: str, caminho: Path,
 ) -> None:
     """Grava o mapa de calor das distâncias, com o valor em cada célula.
 
-    Até ``GRUPOS_NO_TAMANHO_PADRAO`` grupos, a figura tem o tamanho fixo. Acima
-    disso ela cresce por grupo, até ``CRESCIMENTO_MAXIMO``, e os números saem
-    quando o mais largo não cabe na célula.
+    A escala vai de 0 a 1, os limites da distância, e a diagonal fica em branco. A
+    figura cresce com os grupos até a página, e os números saem quando o mais largo
+    não cabe na célula.
 
     Args:
         m: matriz simétrica de distâncias.
         labels: nome de cada grupo, na ordem da matriz.
-        titulo: título da figura.
+        variavel: variável de grupo, para a nota.
         caminho: PNG de saída.
     """
     n = len(labels)
-    a_mais = min(POLEGADAS_POR_GRUPO * max(0, n - GRUPOS_NO_TAMANHO_PADRAO),
-                 CRESCIMENTO_MAXIMO)
-    largura, altura = TAMANHO_PADRAO
-    fig, ax = plt.subplots(figsize=(largura + a_mais, altura + a_mais))
-    im = ax.imshow(m, cmap="viridis")
-    ax.set_xticks(range(n))
-    ax.set_xticklabels(labels, rotation=45, ha="right",
-                       parse_math=False)
-    ax.set_yticks(range(n))
-    ax.set_yticklabels(labels, parse_math=False)
-    for i in range(n):
-        for j in range(n):
-            ax.text(j, i, f"{m[i, j]:.2f}", ha="center", va="center",
-                    color="white" if m[i, j] < m.max() * 0.6 else "black", fontsize=8)
-    ax.set_title(titulo, parse_math=False)
-    fig.colorbar(im, ax=ax, shrink=0.8, label="distância")
-    fig.tight_layout()
-    if n > GRUPOS_NO_TAMANHO_PADRAO:
+    fora_da_diagonal = np.where(np.eye(n, dtype=bool), np.nan, m)
+    nomes_da_linha = _nomear_grupos(labels, n <= MAX_CELULAS_EM_DUAS_LINHAS)
+    letras = max(len(parte) for nome in nomes_da_linha for parte in nome.split("\n"))
+    inclinado = n * letras > LETRAS_NA_LINHA
+    nomes_ao_lado = letras * LARGURA_DA_LETRA
+    largura = min(CELULA * n + nomes_ao_lado + ESPACO_DA_ESCALA,
+                  figuras.LARGURA_DA_PAGINA)
+    altura = (min(CELULA * n, largura - nomes_ao_lado - ESPACO_DA_ESCALA)
+              + (nomes_ao_lado * 0.75 if inclinado else 0.2) + ESPACO_DA_NOTA)
+    with figuras.estilo():
+        fig, ax = figuras.nova(max(largura, LARGURA_MINIMA), max(altura, ALTURA_MINIMA))
+        imagem = figuras.desenhar_calor(ax, fora_da_diagonal, labels, labels,
+                                        maximo=1.0)
+        ax.set_aspect("equal")
+        ax.set_yticks(ax.get_yticks(), nomes_da_linha)
+        ax.set_xticks(ax.get_xticks(), nomes_da_linha)
+        if inclinado:
+            ax.set_xticks(ax.get_xticks(), nomes_da_linha, rotation=45,
+                          ha="right", rotation_mode="anchor")
+        figuras.barra_de_cor(fig, imagem, ax, "distância de Labbé")
+        figuras.anotar(fig, f"{SENTIDO_DA_DISTANCIA} Diagonal em branco: o grupo com "
+                            f"ele mesmo. {_dizer_variavel(variavel)}")
         fig.canvas.draw()   # posição final dos eixos, para medir a célula
         celula = ax.get_window_extent().width / n
-        if max(t.get_window_extent().width for t in ax.texts) > celula:
+        for nomes in (ax.get_xticklabels(), ax.get_yticklabels()):
+            figuras.encolher_nomes(nomes, celula * 72 / fig.dpi)
+        if max((t.get_window_extent().width for t in ax.texts), default=0) > celula:
             for texto in list(ax.texts):
                 texto.remove()
-    fig.savefig(caminho, dpi=300)
-    plt.close(fig)
+        figuras.salvar(fig, caminho)
+
+
+def juncoes_do_agrupamento(link: np.ndarray, ordem: list[int]) -> list[Juncao]:
+    """Lugar de cada junção na árvore deitada, com os grupos em fila.
+
+    Args:
+        link: junções do ``linkage``.
+        ordem: grupos na ordem das folhas, de cima para baixo.
+
+    Returns:
+        Uma junção por linha do ``link``.
+    """
+    # de cada ramo: altura, distância, primeira e última folha
+    ramos = [(float(k), 0.0, k, k) for k in np.argsort(ordem)]
+    juncoes = []
+    for a, b, distancia, _ in link:
+        cima, baixo = sorted((ramos[int(a)], ramos[int(b)]), key=lambda r: r[2])
+        juncoes.append(Juncao(float(distancia), cima[:2], baixo[:2],
+                              (cima[3] + baixo[2]) / 2))
+        ramos.append(((cima[0] + baixo[0]) / 2, float(distancia), cima[2], baixo[3]))
+    return juncoes
+
+
+def desenhar_agrupamento(
+    link: np.ndarray, labels: list[str], variavel: str, caminho: Path,
+) -> None:
+    """Grava a árvore dos grupos, deitada, com a distância em cada junção.
+
+    Args:
+        link: junções do ``linkage``.
+        labels: nome de cada grupo, na ordem da matriz.
+        variavel: variável de grupo, para a nota.
+        caminho: PNG de saída.
+    """
+    ordem = dendrogram(link, no_plot=True)["leaves"]
+    n = len(ordem)
+    with figuras.estilo():
+        fig, ax = figuras.nova(
+            figuras.LARGURA_MEDIA, n * ALTURA_DO_GRUPO + MARGEM_DO_EIXO)
+        for j in juncoes_do_agrupamento(link, ordem):
+            ax.plot([j.cima[1], j.distancia, j.distancia, j.baixo[1]],
+                    [j.cima[0], j.cima[0], j.baixo[0], j.baixo[0]],
+                    color=figuras.COR_DA_LINHA, lw=1.4, solid_joinstyle="miter")
+            ax.annotate(figuras.escrever_numero(j.distancia, 2),
+                        (j.distancia, j.vao), xytext=(-4, 0),
+                        textcoords="offset points", ha="right", va="center",
+                        fontsize=figuras.CORPO_MENOR,
+                        color=figuras.TINTA_SECUNDARIA)
+        nomes = _nomear_grupos(labels, n <= MAX_GRUPOS_EM_DUAS_LINHAS)
+        ax.set_yticks(range(n), [nomes[k] for k in ordem])
+        ax.tick_params(axis="y", length=0)
+        ax.spines["left"].set_visible(False)
+        ax.set_xlim(0, (float(link[:, 2].max()) or 1.0) * 1.05)
+        ax.set_ylim(n - 0.5, -0.5)
+        ax.set_xlabel("distância de Labbé")
+        figuras.usar_virgula(ax.xaxis)
+        figuras.anotar(fig, "O número é a distância média entre os dois lados que se "
+                            f"juntam ali (ligação média). {SENTIDO_DA_DISTANCIA} "
+                            f"{_dizer_variavel(variavel)}")
+        fig.canvas.draw()
+        figuras.encolher_nomes(ax.get_yticklabels(),
+                               ax.get_window_extent().height / n * 72 / fig.dpi)
+        figuras.salvar(fig, caminho)
 
 
 def main() -> int:
@@ -558,25 +654,13 @@ def _calcular(
         print(f"  {a} ~ {b}: {d:.4f}")
 
     # as figuras dizem a variável, porque o relatório pode vir depois
-    subtitulo = f"\nvariável: {_encurtar(by)}"
-    # heatmap
-    desenhar_heatmap(
-        m, labels, "Distância intertextual de Labbé entre grupos" + subtitulo,
-        out_dir / NOME_HEATMAP)
+    variavel = figuras.encurtar(by, MAX_NOME_NA_NOTA)
+    desenhar_heatmap(m, labels, variavel, out_dir / NOME_HEATMAP)
 
     # agrupamento hierárquico dos grupos por proximidade lexical
     if len(labels) >= 3:
         link = linkage(squareform(m, checks=False), method="average")
-        fig, ax = plt.subplots(figsize=(8, 4))
-        dendrogram(link, labels=labels, ax=ax)
-        for rotulo in ax.get_xticklabels():
-            rotulo.set_parse_math(False)
-        ax.set_title("Agrupamento dos grupos (distância de Labbé, ligação média)"
-                     + subtitulo, parse_math=False)
-        ax.set_ylabel("distância")
-        fig.tight_layout()
-        fig.savefig(out_dir / NOME_DENDROGRAMA, dpi=300)
-        plt.close(fig)
+        desenhar_agrupamento(link, labels, variavel, out_dir / NOME_DENDROGRAMA)
 
     print(f"\nResultados em {out_dir}/")
     return 0, registro

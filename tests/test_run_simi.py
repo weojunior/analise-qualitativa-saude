@@ -28,11 +28,12 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import BinaryIO
 
+import networkx as nx
 import numpy as np
 import pandas as pd
 import pytest
 
-from labiialex_pipeline import layout, similitude
+from labiialex_pipeline import figuras, layout, similitude
 
 WARNING_LINE = (">>> AVISO: python-igraph não instalado; comunidades de Louvain "
                 "não calculadas")
@@ -1717,13 +1718,13 @@ def test_main_without_any_edge_warns_and_skips_r_and_communities(
     monkeypatch.setattr(run_simi, "run_rscript",
                         lambda *args: calls.append(args))
     titles: list[str] = []
-    close = run_simi.plt.close
+    close = figuras.plt.close
 
     def keep_title(fig: object) -> None:
-        titles.append(fig.axes[0].get_title())  # type: ignore[attr-defined]
+        titles.append(fig.get_supxlabel())  # type: ignore[attr-defined]
         close(fig)
 
-    monkeypatch.setattr(run_simi.plt, "close", keep_title)
+    monkeypatch.setattr(figuras.plt, "close", keep_title)
     monkeypatch.setattr(sys, "argv", ["run_simi.py", "--prepared", str(tmp_path)])
 
     # Act
@@ -1746,64 +1747,76 @@ def test_main_without_any_edge_warns_and_skips_r_and_communities(
     assert _read_comparison(tmp_path / "simi")["n_communities"] == 0
     assert "comunidade" not in (tmp_path / "simi" / "simi_graph.gexf").read_text(
         encoding="utf-8")
-    assert titles == ["Análise de similitude (árvore máxima)"]
+    assert len(titles) == 1
+    assert titles[0].startswith("Árvore máxima, ")
+    assert "Cor:" not in titles[0]
 
 
 # ------------------------------------------- cores e espessura da figura
 
 
-@pytest.mark.parametrize("n_communities", [1, 7, 10])
-def test_community_colors_up_to_ten_keep_the_tab10(
-    run_simi: types.ModuleType, n_communities: int,
-) -> None:
-    """Até 10 comunidades, as cores são as de antes."""
-    # Arrange
-    nodes = list(range(n_communities))
-    palette = run_simi.plt.cm.tab10(np.linspace(0, 1, n_communities))
+def _desenhar(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    comunidades: np.ndarray, **opcoes: object,
+) -> dict:
+    """Desenha uma cadeia de formas e devolve o que foi para a figura."""
+    n = len(comunidades)
+    pares = [(i, i + 1, float(i + 1)) for i in range(n - 1)]
+    grafo = types.SimpleNamespace(
+        forms=[f"f{i:02d}" for i in range(n)], grafo="arvore",
+        index="cooccurrence")
+    rede = nx.Graph()
+    rede.add_nodes_from(range(n))
+    rede.add_weighted_edges_from(pares)
+    enviado: dict = {}
+    monkeypatch.setattr(
+        figuras, "figura_de_rede",
+        lambda caminho, nos, ligacoes, **kw: enviado.update(
+            nos=nos, ligacoes=ligacoes, **kw))
+    run_simi.plot_graph(grafo, rede, {i: (i, 0) for i in range(n)}, [1] * n,
+                        comunidades, tmp_path / "s.png", **opcoes)
+    return enviado
 
+
+@pytest.mark.parametrize("n_communities", [2, 7, 10])
+def test_plot_graph_up_to_ten_communities_do_not_repeat_a_color(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    n_communities: int,
+) -> None:
+    """RN-07 Até 10 comunidades, uma cor para cada uma, e nenhuma em cinza."""
     # Act
-    colors = run_simi.community_colors(np.array(nodes), nodes)
+    enviado = _desenhar(run_simi, monkeypatch, tmp_path, np.arange(n_communities))
 
     # Assert
-    assert [tuple(c) for c in colors] == [tuple(c) for c in palette]
+    cores = {no.tinta for no in enviado["nos"]}
+    assert len(cores) == n_communities
+    assert cores <= set(figuras.CORES)
+    assert enviado["nota"].endswith(
+        "Cor: comunidade, o grupo de palavras mais ligadas entre si.")
+    assert run_simi.gray_communities(np.arange(n_communities)) == 0
 
 
-@pytest.mark.parametrize("n_communities", [11, 12, 20])
-def test_community_colors_up_to_twenty_do_not_repeat(
-    run_simi: types.ModuleType, n_communities: int,
+def test_plot_graph_above_ten_grays_out_the_smallest(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """De 11 a 20 comunidades, uma cor para cada uma."""
-    # Arrange
-    nodes = list(range(n_communities))
+    """RN-07 Acima de 10, cor para as 10 maiores e um cinza só para o resto."""
+    # Arrange: 15 comunidades; as 5 primeiras têm uma forma e as demais, duas
+    communities = np.array([*range(15), *range(5, 15)])
 
     # Act
-    colors = run_simi.community_colors(np.array(nodes), nodes)
+    enviado = _desenhar(run_simi, monkeypatch, tmp_path, communities)
 
     # Assert
-    assert len({tuple(c) for c in colors}) == n_communities
-    assert run_simi.gray_communities(np.array(nodes)) == 0
-
-
-def test_community_colors_above_twenty_gray_out_the_smallest(
-    run_simi: types.ModuleType,
-) -> None:
-    """Acima de 20, cor para as 20 maiores e um cinza só para o resto."""
-    # Arrange: 25 comunidades; as 5 primeiras têm uma forma e as demais, duas
-    communities = np.array([*range(25), *range(5, 25)])
-    nodes = list(range(len(communities)))
-
-    # Act
-    colors = [tuple(c) for c in run_simi.community_colors(communities, nodes)]
-
-    # Assert
+    colors = [no.tinta for no in enviado["nos"]]
     assert len(set(colors[:5])) == 1
-    assert len(set(colors[5:25])) == 20
+    assert len(set(colors[5:15])) == 10
     assert colors[0] not in colors[5:]
-    assert colors[25:] == colors[5:25]
+    assert colors[15:] == colors[5:15]
     assert run_simi.gray_communities(communities) == 5
+    assert "as outras 5 em cinza" in enviado["nota"]
 
 
-def test_main_with_more_than_twenty_communities_warns(
+def test_main_with_more_than_ten_communities_warns(
     run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1836,7 +1849,7 @@ def test_main_with_more_than_twenty_communities_warns(
 
 @pytest.mark.parametrize(
     ("n_communities", "expected"),
-    [(21, "A outra está em cinza."), (23, "As outras 3 estão em cinza.")],
+    [(11, "A outra está em cinza."), (13, "As outras 3 estão em cinza.")],
 )
 def test_gray_warning_agrees_with_the_number_of_communities(
     run_simi: types.ModuleType, capsys: pytest.CaptureFixture[str],
@@ -1855,29 +1868,32 @@ def test_gray_warning_agrees_with_the_number_of_communities(
     assert warnings[0] in capsys.readouterr().out
 
 
-def test_edge_widths_of_cooccurrence_stay_on_the_highest_frequency(
-    run_simi: types.ModuleType,
+def test_plot_graph_sends_every_link_with_its_weight_and_the_searched_word(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """Na coocorrência a espessura segue a maior frequência, como antes."""
+    """RN-07 A espessura segue o peso, e a palavra da busca fica em destaque."""
     # Act
-    widths = run_simi.edge_widths([5.0, 10.0], "cooccurrence", 20)
+    enviado = _desenhar(run_simi, monkeypatch, tmp_path, np.zeros(3, dtype=int),
+                        highlight="f01")
 
     # Assert
-    assert widths == [1.5, 2.0]
+    assert enviado["ligacoes"] == [("f00", "f01", 1.0), ("f01", "f02", 2.0)]
+    assert enviado["destaque"] == "f01"
+    assert "coocorrência" in enviado["nota"]
+    assert "Cor:" not in enviado["nota"]
 
 
-def test_edge_widths_of_other_indices_follow_the_highest_weight(
-    run_simi: types.ModuleType,
+def test_word_network_note_says_what_it_shows(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """Fora da coocorrência, a aresta mais forte tem a espessura máxima."""
+    """RN-20 A rede da palavra não é a árvore máxima, e a nota não diz que é."""
     # Act
-    widths = run_simi.edge_widths([0.2, 0.8], "jaccard", 20)
+    enviado = _desenhar(run_simi, monkeypatch, tmp_path, np.zeros(3, dtype=int),
+                        highlight="f01")
 
     # Assert
-    assert widths == [1.5, 3.0]
-
-
-def test_edge_widths_without_edges_is_empty(run_simi: types.ModuleType) -> None:
-    """Sem ligação, não há espessura a calcular."""
-    # Act and Assert
-    assert run_simi.edge_widths([], "jaccard", 20) == []
+    nota = enviado["nota"]
+    assert nota.startswith('Ligações de "f01" com 2 palavras. As ligações entre elas '
+                           "não aparecem.")
+    assert "Árvore" not in nota
+    assert "A palavra buscada está em preto" in nota

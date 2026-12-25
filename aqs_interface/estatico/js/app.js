@@ -1,6 +1,7 @@
 import { foiInterrompido } from "./api.js";
 import { h, trocar } from "./dom.js";
 import { assinar, carregarCatalogo, carregarEstudo, carregarGeral, carregarRodada, escolherRodada, estado } from "./estado.js";
+import { acompanharTons } from "./partes/cores.js";
 import { fecharGaveta } from "./partes/gaveta.js";
 import { esqueleto } from "./partes/esqueleto.js";
 import { montarMoldura } from "./partes/moldura.js";
@@ -13,6 +14,7 @@ import { acompanhar, estaViva, quandoTerminar } from "./tarefas.js";
 const TELAS = {
   estudos: () => import("./telas/estudos.js"),
   ambiente: () => import("./telas/ambiente.js"),
+  cores: () => import("./telas/cores.js"),
   corpus: () => import("./telas/corpus.js"),
   comparar: () => import("./telas/comparar.js"),
   calibrar: () => import("./telas/calibrar.js"),
@@ -103,7 +105,7 @@ function anunciar(frase) {
 function escreverTitulo() {
   const { tarefa, estudo } = estado;
   const frente = terminou ? "Pronto, " : estaViva(tarefa) && tarefa.total_de_passos > 1 ? `(${tarefa.passo_atual} de ${tarefa.total_de_passos}) ` : "";
-  const partes = [nomeDaTela, comEstudo && location.hash.length > 2 && !location.hash.startsWith("#/ambiente") && estudo?.nome, nomeDaTela !== "AQS" && "AQS"];
+  const partes = [nomeDaTela, comEstudo && location.hash.length > 2 && !/^#\/(ambiente|cores)/.test(location.hash) && estudo?.nome, nomeDaTela !== "AQS" && "AQS"];
   document.title = frente + partes.filter(Boolean).join(", ");
 }
 
@@ -145,4 +147,5 @@ addEventListener("keydown", (evento) => {
   evento.preventDefault();
   procura.focus();
 });
+acompanharTons();
 iniciarRotas(mostrar);

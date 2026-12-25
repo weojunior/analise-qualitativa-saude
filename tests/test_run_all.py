@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import json
 import os
+import re
 import shutil
 import signal
 import sys
@@ -862,6 +864,17 @@ def test_main_refuses_the_key_before_the_check_and_the_output(
     assert not out_dir.exists()
 
 
+def _texto_do_arquivo(arquivo: Path) -> str:
+    """Conteúdo para a busca de nomes, com as imagens embutidas decodificadas.
+
+    Em milhões de letras de base64, um nome curto aparece por acaso.
+    """
+    texto = arquivo.read_bytes().decode("utf-8", errors="replace")
+    return re.sub(
+        r"base64,([A-Za-z0-9+/=]+)",
+        lambda m: base64.b64decode(m[1]).decode("utf-8", errors="replace"), texto)
+
+
 def _corpus_de_aceite(pasta: Path) -> list[str]:
     """Copia o corpus_synth e acrescenta uma planilha com id e um .zip.
 
@@ -932,7 +945,7 @@ def test_run_all_pseudonimizado_nao_grava_nome_de_arquivo_do_corpus(
     # sem diferenciar caixa: o preprocessador baixa a caixa do texto
     procurados = [nome.casefold() for nome in proibidos]
     for arquivo in arquivos:
-        conteudo = arquivo.read_bytes().decode("utf-8", errors="replace").casefold()
+        conteudo = _texto_do_arquivo(arquivo).casefold()
         nome_do_arquivo = arquivo.name.casefold()
         achados += [(arquivo.relative_to(saida).as_posix(), nome)
                     for nome in procurados if nome in conteudo]

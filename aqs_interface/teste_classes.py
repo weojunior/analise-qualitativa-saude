@@ -6,14 +6,22 @@ Cada valor roda numa cópia só dos arquivos da preparação, em
 
 from __future__ import annotations
 
+import os
 import shutil
+import threading
 from pathlib import Path
 from typing import Any
 
 from . import catalogo, preparo
 from .arquivos import conferir_dentro, ler_json
 from .avisos import traduzir
-from .erros import MSG_ATALHO, ArquivoDanificado, Conflito, DadosInvalidos
+from .erros import (
+    MSG_ATALHO,
+    ArquivoDanificado,
+    Conflito,
+    DadosInvalidos,
+    NaoEncontrado,
+)
 from .resultados import COLUNAS_DOS_TERMOS, TERMOS
 from .rodadas import MANIFESTO_DA_CHD, PASTA_DO_TESTE, Rodada
 from .tabelas import ler_csv
@@ -28,6 +36,12 @@ ARQUIVOS_DO_PREPARO = (
 )
 COMPARACAO = "chd/comparison.json"
 REFAZER = "Teste de novo."
+#: Figura que compara os números testados, ao lado das pastas de cada um.
+FIGURA = "numero_de_classes.png"
+FIGURA_PARCIAL = "numero_de_classes_parcial.png"
+MSG_SEM_FIGURA = "Nenhum número de classes testado na preparação atual."
+#: O desenho não aceita dois pedidos ao mesmo tempo.
+_TRAVA_DO_DESENHO = threading.Lock()
 
 
 def listar_valores(opcoes: dict[str, Any]) -> list[int]:
@@ -116,6 +130,38 @@ def descrever(rodada: Rodada) -> dict[str, Any]:
                     pasta, int(numero), comparacao, data, preparada_em))
     return {"preparada_em": preparada_em,
             "valores": sorted(valores, key=lambda v: v["k"])}
+
+
+def desenhar(rodada: Rodada, tinta: str) -> Path:
+    """Grava a figura que compara os números de classes testados.
+
+    Args:
+        rodada: rodada da interface.
+        tinta: cor das linhas, a de agora, porque o programa pode ter aberto antes
+            de a pessoa a trocar.
+
+    Returns:
+        O caminho do PNG, com os testes feitos até agora.
+
+    Raises:
+        NaoEncontrado: se não há teste da preparação atual.
+        Conflito: se a pasta dos testes é um atalho para fora da rodada.
+    """
+    # o matplotlib demora a carregar, e só esta figura precisa dele aqui
+    from labiialex_pipeline.figuras_classes import desenhar_teste_de_classes
+
+    valores = descrever(rodada)["valores"]
+    if not valores:
+        raise NaoEncontrado(MSG_SEM_FIGURA)
+    pasta = rodada.pasta / PASTA_DO_TESTE
+    if not conferir_dentro(pasta, rodada.pasta):
+        raise Conflito(MSG_ATALHO.format(pasta=PASTA_DO_TESTE))
+    with _TRAVA_DO_DESENHO:
+        if not desenhar_teste_de_classes(pasta / FIGURA_PARCIAL, valores, tinta):
+            (pasta / FIGURA).unlink(missing_ok=True)
+            raise NaoEncontrado(MSG_SEM_FIGURA)
+        os.replace(pasta / FIGURA_PARCIAL, pasta / FIGURA)
+    return pasta / FIGURA
 
 
 def _descrever_valor(
