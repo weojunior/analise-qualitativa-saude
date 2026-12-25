@@ -1014,7 +1014,8 @@ def test_main_measures_the_stability_of_the_requested_method(
     def espiar(*args: object, **kwargs: object) -> reinert.Stability:
         seen.append(bool(kwargs["relocate"]))
         return reinert.Stability({"within_class_coassoc": 1.0,
-                                  "between_class_coassoc": 0.0, "stability": 1.0}, {})
+                                  "between_class_coassoc": 0.0, "stability": 1.0,
+                                  "n_runs": 8}, {})
 
     monkeypatch.setattr(run_chd, "measure_stability", espiar)
 
@@ -1032,7 +1033,8 @@ def test_main_with_undefined_stability_writes_null_in_the_json(
     # Arrange
     nan = float("nan")
     monkeypatch.setattr(run_chd, "measure_stability", lambda *a, **k: (
-        {"within_class_coassoc": nan, "between_class_coassoc": 0.1, "stability": nan},
+        {"within_class_coassoc": nan, "between_class_coassoc": 0.1, "stability": nan,
+         "n_runs": 8},
         {(1, 1): None, (1, 2): 0.1}))
 
     # Act
@@ -1091,3 +1093,45 @@ def test_main_without_stability_leaves_no_pairs_of_the_previous_run(
 
     # Assert
     assert not pares.exists()
+
+
+# ------------------------------------------------ figuras das classes e dos pares
+
+
+def test_main_writes_the_figure_of_the_words_and_no_pairs_without_stability(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RF-06 Sem --stability não há figura dos pares, e a antiga é apagada."""
+    chd = tmp_path / "chd"
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3", "--stability")
+    primeira = (chd / "palavras_das_classes.png").read_bytes()
+    assert (chd / "estabilidade_pares.png").is_file()
+
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    assert (chd / "palavras_das_classes.png").read_bytes() == primeira
+    assert not (chd / "estabilidade_pares.png").exists()
+
+
+def test_main_without_characteristic_words_warns_and_leaves_no_figure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RF-06 Sem forma característica, a figura antiga some e a etapa avisa."""
+    figura = tmp_path / "chd" / "palavras_das_classes.png"
+    figura.parent.mkdir()
+    figura.write_bytes(b"antiga")
+    fazer = run_chd.run_chd
+
+    def sem_termos(*args: object, **kwargs: object) -> object:
+        resultado = fazer(*args, **kwargs)
+        for classe in resultado.characteristic_terms:
+            resultado.characteristic_terms[classe] = []
+        return resultado
+
+    monkeypatch.setattr(run_chd, "run_chd", sem_termos)
+
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    assert not figura.exists()
+    assert ">>> AVISO" in capsys.readouterr().out
