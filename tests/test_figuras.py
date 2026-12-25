@@ -9,6 +9,7 @@ import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from matplotlib.font_manager import get_font
 from PIL import Image
 
 from labiialex_pipeline import figuras
@@ -36,10 +37,11 @@ def test_figura_repete_os_mesmos_bytes_e_nao_deixa_figura_aberta(
     tmp_path: Path,
 ) -> None:
     """RF-06 Duas gravações dão o mesmo arquivo."""
+    abertas = plt.get_fignums()
     for nome in ("a.png", "b.png"):
         figuras.figura_de_barras(tmp_path / nome, BARRAS, "ocorrências")
     assert (tmp_path / "a.png").read_bytes() == (tmp_path / "b.png").read_bytes()
-    assert plt.get_fignums() == []
+    assert plt.get_fignums() == abertas
 
 
 def test_estilo_nao_muda_o_resto_do_processo() -> None:
@@ -181,3 +183,101 @@ def test_rotulos_da_rede_nao_se_cobrem() -> None:
         caixas = [t.get_window_extent() for t in ax.texts]
         plt.close(fig)
     assert not any(a.overlaps(b) for i, a in enumerate(caixas) for b in caixas[:i])
+
+
+def test_rotulo_nao_cobre_a_caixa_reservada() -> None:
+    """RF-06 O nome desvia do canto que já tem texto."""
+    with figuras.estilo():
+        fig, ax = figuras.nova()
+        figuras.parar_arranjo(fig)
+        x, y = ax.transData.transform((0.5, 0.5))
+        canto = figuras.Caixa(x + 1, y - 60, x + 900, y + 60)
+        assert figuras.por_rotulos(ax, ["nome"], np.array([[0.5, 0.5]]), [3], [8],
+                                   reservadas=[canto]) == [True]
+        caixa = ax.texts[0].get_window_extent()
+        plt.close(fig)
+    assert caixa.x1 <= canto.x0 or caixa.y0 >= canto.y1 or caixa.y1 <= canto.y0
+
+
+def test_rede_diz_na_nota_quantos_nomes_faltam(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RF-06 A contagem da nota é a dos nomes que não couberam."""
+    abertas: list = []
+    fechar = plt.close
+    monkeypatch.setattr(plt, "close", abertas.append)
+    nos = [No(f"palavra{i}", 0, 0, 1) for i in range(100)]
+    fora = figuras.figura_de_rede(tmp_path / "a.png", nos, [], nota="Rede.")
+    nota = abertas[0].get_supxlabel()
+    fechar(abertas[0])
+    assert nota.endswith(figuras.NOTA_SEM_NOME.format(n=len(fora)))
+
+
+@pytest.mark.parametrize("alturas", [[0.5], [1.0] * 5, [0.0, 0.01, 0.99, 1.0]])
+def test_nomes_nas_pontas_nao_se_cobrem_nem_passam_do_alto(
+    alturas: list[float],
+) -> None:
+    """RF-06 Linhas que acabam juntas têm os nomes empilhados."""
+    with figuras.estilo():
+        fig, ax = figuras.nova()
+        figuras.parar_arranjo(fig)
+        figuras.escrever_nas_pontas(
+            ax, 1.0, [(y, f"linha {i}", figuras.TINTA) for i, y in enumerate(alturas)])
+        fig.canvas.draw()
+        caixas = [t.get_window_extent() for t in ax.texts]
+        alto = ax.bbox.y1
+        plt.close(fig)
+    assert len(caixas) == len(alturas)
+    assert not any(a.overlaps(b) for i, a in enumerate(caixas) for b in caixas[:i])
+    assert max(c.y1 for c in caixas) <= alto + figuras.ENTRE_PONTAS
+
+
+def test_nota_longa_quebra_dentro_da_figura() -> None:
+    """RF-06 A nota usa a largura toda e não sai dela."""
+    with figuras.estilo():
+        fig, _ = figuras.nova()
+        rodape = figuras.anotar(fig, "palavra comprida " * 40)
+        fig.canvas.draw()
+        caixa = rodape.get_window_extent()
+        largura = fig.bbox.width
+        plt.close(fig)
+    assert 0.75 * largura < caixa.width
+    assert caixa.x1 <= largura
+
+
+def test_cortar_grupos_fica_com_os_maiores_na_mesma_ordem() -> None:
+    """RF-06 Até 30 grupos nada sai, e acima a nota diz o corte."""
+    cabem = {f"g{i}": 1 for i in range(30)}
+    assert figuras.cortar_grupos({}) == ([], "")
+    assert figuras.cortar_grupos(cabem) == (list(cabem), "")
+    ficam, frase = figuras.cortar_grupos({"pequeno": 1, **dict.fromkeys(cabem, 2)})
+    assert ficam == list(cabem)
+    assert frase == " 30 de 31 grupos, os maiores."
+
+
+@pytest.mark.parametrize(("espaco", "corpo", "visiveis"), [
+    (20.0, figuras.CORPO, 6), (6.0, 5.4, 6), (2.0, figuras.CORPO_MINIMO, 2)])
+def test_encolher_nomes_diminui_e_depois_pula(
+    espaco: float, corpo: float, visiveis: int,
+) -> None:
+    """RF-06 A letra encolhe até o mínimo, e depois sai um nome a cada tantos."""
+    with figuras.estilo():
+        fig, ax = figuras.nova()
+        nomes = [ax.text(0, i, "a") for i in range(6)]
+        figuras.encolher_nomes(nomes, espaco)
+        plt.close(fig)
+    assert [n.get_fontsize() for n in nomes] == pytest.approx([corpo] * 6)
+    assert sum(n.get_visible() for n in nomes) == visiveis
+
+
+def test_escurecer_vai_da_cor_ao_preto() -> None:
+    """RF-06 O tom da nuvem fica entre a cor do grupo e o preto."""
+    assert figuras.escurecer("#2a78c8", 0) == "#2a78c8"
+    assert figuras.escurecer("#2a78c8", 1) == "#000000"
+    assert figuras.escurecer("#ff8000", 0.5) == "#804000"
+
+
+def test_caminho_da_fonte_existe_e_tem_acento() -> None:
+    """RF-06 A nuvem usa a letra das figuras, com os acentos do português."""
+    letras = get_font(figuras.caminho_da_fonte()).get_charmap()
+    assert all(ord(letra) in letras for letra in "áàâãéêíóôõúçÁÇ")

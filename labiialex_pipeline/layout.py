@@ -19,6 +19,7 @@ mudava inteiro com uma diferença de 1e-15 na posição inicial.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -178,3 +179,76 @@ def _adjust_speed(
         efficiency *= 1.3
     # a velocidade sobe no máximo MAX_RISE por iteração
     return speed + min(target - speed, MAX_RISE * speed), efficiency
+
+
+def juntar_pedacos(
+    positions: np.ndarray, edges: Sequence[tuple[int, int]],
+    aspecto: float = 1.2, folga: float = 0.35,
+) -> np.ndarray:
+    """Aproxima os pedaços soltos de um grafo, sem mudar o desenho de cada um.
+
+    Cada pedaço ligado fica com a sua forma, deitado, na escala em que a ligação
+    média mede 1. Os pedaços vão para fileiras, do que tem mais nós ao que tem menos.
+
+    Args:
+        positions: posição de cada nó (n x 2).
+        edges: pares de nós ligados.
+        aspecto: largura sobre altura do desenho.
+        folga: espaço entre dois pedaços, em ligações médias.
+
+    Returns:
+        As novas posições, na ordem dos nós.
+    """
+    pedacos = _pedacos(len(positions), edges)
+    if len(pedacos) < 2:
+        return positions
+    caixas = []
+    for nos in pedacos:
+        dentro = set(nos)
+        medidas = [float(np.linalg.norm(positions[i] - positions[j]))
+                   for i, j in edges if i in dentro and i != j]
+        locais = _deitar(positions[nos]) / ((np.mean(medidas) if medidas else 0) or 1.0)
+        locais = locais - locais.min(axis=0)
+        # a caixa mínima dá lugar ao nome da palavra
+        caixas.append((nos, locais, np.maximum(locais.max(axis=0), (1.0, 0.5))))
+    area = sum((c[0] + folga) * (c[1] + folga) for _, _, c in caixas)
+    largura = max(float(np.sqrt(area * aspecto)), max(c[0] for _, _, c in caixas))
+    novas = np.zeros_like(positions, dtype=float)
+    x = topo = altura = 0.0
+    for nos, locais, caixa in caixas:
+        if x > 0 and x + caixa[0] > largura:
+            x, topo, altura = 0.0, topo - altura - folga, 0.0
+        sobra = (caixa - locais.max(axis=0)) / 2
+        novas[nos] = locais + sobra + (x, topo - caixa[1])
+        x += caixa[0] + folga
+        altura = max(altura, caixa[1])
+    return novas
+
+
+def _deitar(positions: np.ndarray) -> np.ndarray:
+    """Gira os pontos para a direção mais comprida ficar na horizontal."""
+    if len(positions) < 3:
+        return positions
+    centro = positions - positions.mean(axis=0)
+    x, y = np.linalg.svd(centro, full_matrices=False)[2][0]
+    if x < 0:
+        x, y = -x, -y
+    return centro @ np.array([[x, -y], [y, x]])
+
+
+def _pedacos(n: int, edges: Sequence[tuple[int, int]]) -> list[list[int]]:
+    """Nós de cada pedaço ligado, do maior pedaço ao menor."""
+    dono = list(range(n))
+
+    def raiz(i: int) -> int:
+        while dono[i] != i:
+            i = dono[i]
+        return i
+
+    for i, j in edges:
+        a, b = sorted((raiz(i), raiz(j)))
+        dono[b] = a
+    grupos: dict[int, list[int]] = {}
+    for i in range(n):
+        grupos.setdefault(raiz(i), []).append(i)
+    return sorted(grupos.values(), key=lambda nos: (-len(nos), nos[0]))
