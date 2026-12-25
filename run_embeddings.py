@@ -61,7 +61,7 @@ fixar_modo_offline()
 
 import numpy as np  # noqa: E402
 
-from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline import cores, manifesto  # noqa: E402
 from labiialex_pipeline.argtypes import positive_int  # noqa: E402
 from labiialex_pipeline.embeddings import (  # noqa: E402
     ALGORITMO,
@@ -289,11 +289,14 @@ def _desenhar(out_dir: Path) -> str | None:
 def _desenhar_com_outro_python(out_dir: Path) -> str | None:
     """Desenha com o Python do programa, que tem o matplotlib."""
     python = os.environ.get(VARIAVEL_DO_PYTHON) or str(PYTHON_DO_PROGRAMA)
+    # lida aqui também, para o manifesto. A inválida já avisou e não vai adiante
+    ambiente = {k: v for k, v in os.environ.items()
+                if k != cores.ENV or cores.escolha() != cores.ORIGINAL}
     try:
         feito = subprocess.run(
             [python, "-m", "labiialex_pipeline.figuras_classes",
              str(out_dir.resolve())],
-            cwd=RAIZ, capture_output=True, text=True, encoding="utf-8",
+            cwd=RAIZ, env=ambiente, capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=TEMPO_DA_FIGURA, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return AVISO_SEM_FIGURA

@@ -31,6 +31,7 @@ from matplotlib.colors import LinearSegmentedColormap, to_hex, to_rgb  # noqa: E
 from matplotlib.ticker import FuncFormatter, MaxNLocator  # noqa: E402
 from matplotlib.transforms import ScaledTranslation  # noqa: E402
 
+from labiialex_pipeline import cores as escolhidas  # noqa: E402
 from labiialex_pipeline.rotulos_plano import (  # noqa: E402
     Caixa, achar_lugar, tem_linha)
 
@@ -60,17 +61,20 @@ TINTA_SECUNDARIA = "#5b636b"
 LINHA = "#c9ced3"
 GRADE = "#e6e9ec"
 NEUTRO = "#9aa1a8"
-#: Uma cor por grupo, na ordem. São os matizes das classes na tela, escurecidos
-#: para o papel. Cada vizinho se distingue do outro nos três tipos de daltonismo.
-CORES = (
-    "#2a78c8", "#e07b16", "#0e9f86", "#c9313f", "#7a55d6",
-    "#a8612a", "#d45aa6", "#8b9612", "#1793b0", "#c99a12",
-)
-COR_PRINCIPAL = CORES[0]
-COR_ACIMA = CORES[0]
-COR_ABAIXO = CORES[1]
+#: As cores da pessoa (``LABIIALEX_CORES``) ou as originais, lidas uma vez.
+_ESCOLHA = escolhidas.escolha()
+#: Uma cor por grupo, na ordem. As originais são os matizes das classes na tela,
+#: escurecidos para o papel, e cada vizinha se distingue nos três daltonismos.
+CORES = _ESCOLHA.classes
+COR_PRINCIPAL = _ESCOLHA.principal
+COR_ACIMA = _ESCOLHA.acima
+COR_ABAIXO = _ESCOLHA.abaixo
+#: Cor de linha, ponto e letra: a principal, ou a tinta quando ela é clara demais.
+COR_DA_LINHA = escolhidas.escolher_tinta(COR_PRINCIPAL)
+#: Espessura, em pontos, do contorno escuro da área quase branca.
+CONTORNO_DA_AREA = 0.6
 MAPA_DE_INTENSIDADE = LinearSegmentedColormap.from_list(
-    "aqs", ["#f4f8fc", "#bcd6ef", "#6ea8dc", "#2a78c8", "#123f73"])
+    "aqs", list(escolhidas.fazer_intensidade(COR_PRINCIPAL)))
 #: Luminância abaixo da qual o número sobre a célula sai em branco.
 LUMINANCIA_DO_BRANCO = 0.52
 
@@ -134,7 +138,7 @@ def estilo() -> Iterator[None]:
         "axes.titleweight": "bold", "axes.titlelocation": "left",
         "axes.linewidth": 0.8, "axes.axisbelow": True,
         "axes.spines.top": False, "axes.spines.right": False,
-        "axes.prop_cycle": plt.cycler(color=CORES),
+        "axes.prop_cycle": plt.cycler(color=[cor_do_traco(c) for c in CORES]),
         "axes.unicode_minus": True, "axes.formatter.use_locale": False,
         "grid.color": GRADE, "grid.linewidth": 0.7,
         "xtick.color": TINTA_SECUNDARIA, "ytick.color": TINTA_SECUNDARIA,
@@ -157,6 +161,51 @@ def caminho_da_fonte() -> str:
 def escurecer(tinta: str, fracao: float) -> str:
     """Mistura a cor com o preto. ``fracao`` 0 é a cor e 1 é o preto."""
     return to_hex(np.array(to_rgb(tinta)) * (1 - fracao))
+
+
+def cor_do_traco(tinta: str) -> str:
+    """Cor de texto, linha ou ponto: a própria, ou ``TINTA`` se é clara demais."""
+    return escolhidas.escolher_tinta(tinta)
+
+
+def contorno(tintas: str | Sequence[str]) -> dict[str, Any]:
+    """Contorno escuro e fino da área que some no papel branco.
+
+    Args:
+        tintas: uma cor para todas as áreas ou uma por área.
+
+    Returns:
+        Os argumentos do desenho. Vazio quando nenhuma cor precisa.
+    """
+    tintas = [tintas] if isinstance(tintas, str) else tintas
+    pedem = [escolhidas.pedir_contorno(tinta) for tinta in tintas]
+    if not any(pedem):
+        return {}
+    return {"edgecolor": TINTA,
+            "linewidth": [CONTORNO_DA_AREA if pede else 0.0 for pede in pedem]}
+
+
+def borda(tintas: str | Sequence[str]) -> str | list[str]:
+    """Borda do nó ou da fatia: branca, ou escura na cor quase branca."""
+    if isinstance(tintas, str):
+        return TINTA if escolhidas.pedir_contorno(tintas) else "white"
+    pedem = [escolhidas.pedir_contorno(tinta) for tinta in tintas]
+    return [TINTA if p else "white" for p in pedem] if any(pedem) else "white"
+
+
+def marca_da_legenda(tinta: str) -> Any:
+    """Quadrado da legenda, com contorno se a cor é quase branca."""
+    if escolhidas.pedir_contorno(tinta):
+        return plt.Rectangle((0, 0), 1, 1, facecolor=tinta, edgecolor=TINTA,
+                             linewidth=CONTORNO_DA_AREA)
+    return plt.Rectangle((0, 0), 1, 1, color=tinta)
+
+
+def letra_sobre(fundo: str) -> str:
+    """Cor da letra escrita sobre a área: branca ou escura, a de maior contraste."""
+    contrastes = {letra: escolhidas.medir_contraste(fundo, tinta)
+                  for letra, tinta in (("white", "#ffffff"), (TINTA, TINTA))}
+    return max(contrastes, key=contrastes.get)
 
 
 def cortar_grupos(tamanhos: Mapping[str, int]) -> tuple[list[str], str]:
@@ -293,7 +342,8 @@ def desenhar_barras(
     """
     valores = [barra.valor for barra in barras]
     posicoes = range(len(barras))
-    ax.barh(posicoes, valores, height=ESPESSURA_DA_BARRA, color=cores)
+    ax.barh(posicoes, valores, height=ESPESSURA_DA_BARRA, color=cores,
+            **contorno(cores))
     maior = limite or max((abs(v) for v in valores), default=0) or 1.0
     for y, barra in zip(posicoes, barras):
         lado = -1 if barra.valor < 0 else 1
@@ -360,7 +410,7 @@ def figura_de_dois_sentidos(
         fig, ax = nova(LARGURA_MEDIA, _altura_das_barras(len(barras)) + 1.0)
         desenhar_barras(ax, barras, cores)
         ax.set_xlabel(eixo)
-        marcas = [plt.Rectangle((0, 0), 1, 1, color=c)
+        marcas = [marca_da_legenda(c)
                   for c, lado in ((COR_ACIMA, acima), (COR_ABAIXO, abaixo)) if lado]
         textos = [n for n, lado in zip(nomes, (acima, abaixo)) if lado]
         fig.legend(marcas, textos, loc="outside upper left", ncols=2,
@@ -624,7 +674,8 @@ def figura_de_rede(
         for (origem, destino, _), espessura in zip(ligacoes, larguras):
             _ligar(ax, lugar, raio_de, origem, destino, espessura, dirigida)
         ax.scatter(pontos[:, 0], pontos[:, 1], s=(2 * raios) ** 2,
-                   c=[no.tinta for no in ordem], edgecolors="white",
+                   c=[no.tinta for no in ordem],
+                   edgecolors=borda([no.tinta for no in ordem]),
                    linewidths=0.8, zorder=3)
         ax.margins(MARGEM_DA_REDE)
         rodape = anotar(fig, nota)

@@ -720,7 +720,7 @@ def _plot_plane(res, path: Path, note: str) -> None:
     with figuras.estilo():
         fig, ax = figuras.nova(figuras.LARGURA_DA_PAGINA, PLANE_HEIGHT)
         ax.scatter(cols[:, 0], cols[:, 1], s=MARK_POINTS ** 2 * 0.6, marker="D",
-                   color=colors, edgecolor="white", linewidth=0.8, zorder=5)
+                   color=colors, edgecolor=figuras.borda(colors), linewidth=0.8, zorder=5)
         ax.update_datalim(rows)
         ax.margins(PLANE_MARGIN)
         ax.autoscale_view()
@@ -733,7 +733,8 @@ def _plot_plane(res, path: Path, note: str) -> None:
             figuras.usar_virgula(axis)
         caption = figuras.anotar(fig, f"{note} {_count_note(res, len(top), 0)}")
         figuras.parar_arranjo(fig)
-        n_names, n_forms = _label_plane(ax, res, cols, rows, top, colors)
+        n_names, n_forms = _label_plane(
+            ax, res, cols, rows, top, [figuras.cor_do_traco(c) for c in colors])
         ax.scatter(rows[:n_forms, 0], rows[:n_forms, 1], s=DOT_POINTS ** 2,
                    color=figuras.NEUTRO, zorder=2)
         count = _count_note(res, n_forms, len(cols) - n_names)

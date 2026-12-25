@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import situacao_etapas
+from . import cores, situacao_etapas
 from .errors import ExploradorError
 
 #: Codificação de todos os arquivos lidos e gravados.
@@ -54,6 +54,8 @@ ESCAPES_DO_JSON: dict[str, str] = {
 }
 #: Sinais do ``characteristic_terms.csv``.
 SINAIS = frozenset({"+", "-"})
+#: Claridade L* que se vê tanto no fundo claro quanto no escuro.
+CLARIDADE_DO_SINAL = 60.0
 
 #: Arquivos de cada painel, relativos à pasta preparada.
 SIMI_NOS = "simi/simi_nodes.csv"
@@ -191,7 +193,28 @@ def montar_dados(pasta: str | Path) -> dict[str, Any]:
                          else None)
     dados["avisos"] = avisos
     dados["fontes"] = fontes
+    if (escolha := cores.escolha()) != cores.ORIGINAL:
+        dados["cores"] = _montar_cores(escolha)
     return dados
+
+
+def _montar_cores(escolha: cores.Escolha) -> dict[str, list[str]]:
+    """Cores das comunidades e, por tema, as das barras de sinal + e -.
+
+    A barra não tem contorno, então a cor clara escurece no tema claro, e a
+    escura clareia no escuro.
+    """
+    sinais = [(cor, cores.medir_claridade(cor))
+              for cor in (escolha.acima, escolha.abaixo)]
+    return {
+        "classes": list(escolha.classes),
+        "claro": [cor if claridade <= CLARIDADE_DO_SINAL
+                  else cores.fazer_tom(cor, CLARIDADE_DO_SINAL)
+                  for cor, claridade in sinais],
+        "escuro": [cor if claridade >= CLARIDADE_DO_SINAL
+                   else cores.fazer_tom(cor, CLARIDADE_DO_SINAL)
+                   for cor, claridade in sinais],
+    }
 
 
 def _arquivos_presentes(pasta: Path, painel: str, avisos: list[str]) -> bool:

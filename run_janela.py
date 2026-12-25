@@ -288,9 +288,9 @@ def _desenhar(resultado: ResultadoDaJanela, caminho: Path) -> None:
                            zorder=0)
             for pontos in trechos.values():
                 xs, ys = zip(*((x, valores[indice]) for x, valores in pontos))
-                ax.fill_between(xs, ys, color=figuras.COR_PRINCIPAL, alpha=0.15,
+                ax.fill_between(xs, ys, color=figuras.COR_DA_LINHA, alpha=0.15,
                                 linewidth=0)
-                ax.plot(xs, ys, "o-", color=figuras.COR_PRINCIPAL, lw=1.2,
+                ax.plot(xs, ys, "o-", color=figuras.COR_DA_LINHA, lw=1.2,
                         ms=2.2 if len(pontos) <= MAX_PONTOS_COM_MARCA else 0,
                         clip_on=False, zorder=3)
             # altura fixa: os nomes dos documentos ficam acima do título

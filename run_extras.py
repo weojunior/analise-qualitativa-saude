@@ -2209,7 +2209,8 @@ def _por_circulos(
     ordem = np.argsort(-raios, kind="stable")
     pontos, raios = pontos[ordem], raios[ordem]
     ax.scatter(pontos[:, 0], pontos[:, 1], s=(2 * raios) ** 2, alpha=0.75,
-               color=figuras.COR_PRINCIPAL, edgecolors="white", linewidths=0.8,
+               color=figuras.COR_PRINCIPAL,
+               edgecolors=figuras.borda(figuras.COR_PRINCIPAL), linewidths=0.8,
                zorder=3)
     for eixo in (ax.xaxis, ax.yaxis):
         eixo.set_major_locator(figuras.MaxNLocator(6))
@@ -2534,7 +2535,7 @@ def _gerar_nuvem_da_classe(
     """
     try:
         return _montar_nuvem(nuvem_classes.frequencias_da_nuvem(palavras),
-                             figuras.cor(classe - 1, total),
+                             figuras.cor_do_traco(figuras.cor(classe - 1, total)),
                              max_words=len(palavras))
     except ValueError as erro:
         # a mensagem do wordcloud pode trazer forma: não é repassada

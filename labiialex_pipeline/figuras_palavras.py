@@ -428,7 +428,8 @@ class _Caneta:
 
 def _clarear(tinta: str) -> tuple[float, ...]:
     """Mistura a cor com o branco."""
-    return tuple(1 - FORCA_DO_RAMO * (1 - canal) for canal in to_rgb(tinta))
+    return tuple(1 - FORCA_DO_RAMO * (1 - canal)
+                 for canal in to_rgb(figuras.cor_do_traco(tinta)))
 
 
 def _nota_da_arvore(podas: Mapping[str, Poda], corte: int, pedida: int) -> str:
@@ -843,7 +844,8 @@ def _desenhar_rede_com_numeros(
                     lw=max(menor, maior * valor / teto), solid_capstyle="round")
         ax.scatter([no.x for no in nos], [no.y for no in nos], zorder=3,
                    s=(2 * RAIO_DO_CONCEITO) ** 2, c=[no.tinta for no in nos],
-                   edgecolors="white", linewidths=0.8)
+                   edgecolors=figuras.borda([no.tinta for no in nos]),
+                   linewidths=0.8)
         ax.margins(figuras.MARGEM_DA_REDE)
         figuras.anotar(fig, nota)
         figuras.parar_arranjo(fig)

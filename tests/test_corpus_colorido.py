@@ -13,6 +13,7 @@ from html.parser import HTMLParser
 
 import pytest
 
+from labiialex_pipeline import cores
 from labiialex_pipeline import corpus_colorido as cc
 from labiialex_pipeline.corpus_colorido import UceDoCorpus
 
@@ -321,3 +322,15 @@ def test_montar_corpus_colorido_legend_seal_carries_class_color(
     assert '<span class="selo classe-2">Classe 12</span>' in html
     assert f'<span class="selo {cc.CSS_SEM_CLASSE}">' in html
     assert f'<span class="selo {cc.CSS_FORA_DA_MATRIZ}">' in html
+
+
+def test_fundos_seguem_a_cor_escolhida(monkeypatch: pytest.MonkeyPatch) -> None:
+    """RF-07 Com cores escolhidas, o fundo é o tom claro delas, com contraste."""
+    trocada = cores.PALETAS[3].escolha
+    monkeypatch.setattr(cores, "escolha", lambda: trocada)
+    css = cc._css()
+    for tom in cores.fazer_tons(trocada)["claro"]:
+        assert tom in css
+        assert cores.medir_contraste(tom, "#000000") >= 4.5
+    monkeypatch.setattr(cores, "escolha", lambda: cores.ORIGINAL)
+    assert all(cor in cc._css() for cor in cc.PALETA_DAS_CLASSES)

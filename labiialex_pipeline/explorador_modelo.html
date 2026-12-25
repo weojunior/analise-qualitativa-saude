@@ -351,12 +351,26 @@ tr.marcada td { background: var(--acento-tinta); font-weight: 600; }
   var formato = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 6 });
   var PALETA = ["#2a78c8", "#e07b16", "#0e9f86", "#c9313f", "#7a55d6",
                 "#a8612a", "#d45aa6", "#8b9612", "#1793b0", "#c99a12"];
+  if (dados.cores) {
+    PALETA = dados.cores.classes;
+    var temaEscuro = window.matchMedia("(prefers-color-scheme: dark)");
+    var pintarSinais = function () {
+      var par = dados.cores[temaEscuro.matches ? "escuro" : "claro"];
+      document.documentElement.style.setProperty("--positivo", par[0]);
+      document.documentElement.style.setProperty("--negativo", par[1]);
+    };
+    pintarSinais();
+    temaEscuro.addEventListener("change", pintarSinais);
+  }
   var COR_SEM_COMUNIDADE = "#8e98a4";
   var METRICAS = [
     ["frequencia", "Frequência"], ["grau", "Grau"], ["forca", "Força"],
     ["intermediacao", "Intermediação"], ["proximidade", "Proximidade"],
     ["autovetor", "Autovetor"]
   ];
+
+  // a cor escolhida pode ser a do fundo, e aí só o contorno mostra o nó
+  function contornoDoNo() { return cssVar(dados.cores ? "--tinta" : "--superficie"); }
 
   function el(tag, propriedades, filhos) {
     var no = document.createElement(tag);
@@ -481,7 +495,8 @@ tr.marcada td { background: var(--acento-tinta); font-weight: 600; }
     nos.forEach(function (no) {
       var c = no.dado.comunidade;
       no.cor = c === null ? COR_SEM_COMUNIDADE : PALETA[c % PALETA.length];
-      no.circulo = svgEl("circle", { fill: no.cor, stroke: cssVar("--superficie"), "stroke-width": "1",
+      no.circulo = svgEl("circle", { fill: no.cor, "stroke-width": "1",
+                                     stroke: contornoDoNo(),
                                      "vector-effect": "non-scaling-stroke" });
       no.rotulo = svgEl("text", { fill: getComputedStyle(document.body).color });
       no.rotulo.textContent = no.dado.forma;
@@ -690,7 +705,7 @@ tr.marcada td { background: var(--acento-tinta); font-weight: 600; }
       no.circulo.setAttribute("opacity", apagado ? "0.25" : "1");
       no.rotulo.setAttribute("opacity", apagado ? "0.3" : "1");
       var escolhida = no.dado.forma === estado.escolhida;
-      no.circulo.setAttribute("stroke", escolhida ? cssVar("--tinta") : cssVar("--superficie"));
+      no.circulo.setAttribute("stroke", escolhida ? cssVar("--tinta") : contornoDoNo());
       no.circulo.setAttribute("stroke-width", escolhida ? "3" : "1");
       no.rotulo.setAttribute("font-weight", escolhida ? "700" : "400");
       posicionar(no);

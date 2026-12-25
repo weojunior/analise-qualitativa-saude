@@ -559,7 +559,8 @@ def plot(
         "combinada", bd["combinada"])
     marcos = [(k, f"saturação {qual} ({_grupos_acumulados(k)})", tinta)
               for k, qual, tinta in ((k_sat, nome, figuras.TINTA),
-                                     (thematic_k, "temática", figuras.COR_ABAIXO)) if k]
+                                     (thematic_k, "temática",
+                                      figuras.cor_do_traco(figuras.COR_ABAIXO))) if k]
     with figuras.estilo():
         fig, eixos = figuras.nova(altura=ALTURA_DA_FIGURA, nrows=len(PAINEIS),
                                   sharex=True)
@@ -572,7 +573,7 @@ def plot(
                         color=figuras.TINTA_SECUNDARIA)
             for k, _, tinta in marcos:
                 ax.axvline(k, color=tinta, lw=1.2, zorder=1)
-            ax.plot(ks, [r[coluna] for r in rows], "o-", color=figuras.COR_PRINCIPAL,
+            ax.plot(ks, [r[coluna] for r in rows], "o-", color=figuras.COR_DA_LINHA,
                     clip_on=False, zorder=3)
             ax.set_title(titulo, fontsize=figuras.CORPO)
             ax.set_ylim(0, 1)

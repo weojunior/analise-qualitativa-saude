@@ -99,8 +99,7 @@ CORES: dict[str, str] = {
 }
 #: Cor do texto escrito sobre cada classe.
 TINTAS: dict[str, str] = {
-    "positivo": "white", "neutro": figuras.TINTA, "negativo": figuras.TINTA,
-}
+    rotulo: figuras.letra_sobre(fundo) for rotulo, fundo in CORES.items()}
 #: Colunas do sentimento que não são variável do corpus, na ordem da mensagem.
 ORDEM_COLUNAS_FIXAS: tuple[str, ...] = (
     "doc_id", "uci_id", "score", "n_pos", "n_neg", "rotulo")
@@ -618,7 +617,7 @@ def _figura_empilhada(
             totais = np.array([max(sum(p.values()), 1) for p in contagens.values()])
             fatias = ns / totais
             ax.barh(range(len(contagens)), fatias, left=inicio, color=CORES[rotulo],
-                    edgecolor="white", linewidth=0.8, label=rotulo,
+                    edgecolor=figuras.borda(CORES[rotulo]), linewidth=0.8, label=rotulo,
                     height=figuras.ESPESSURA_DA_BARRA)
             for y, (fatia, n) in enumerate(zip(fatias, ns)):
                 if n:

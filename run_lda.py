@@ -311,7 +311,8 @@ def _desenhar_escolha_de_k(
         fig, ax = figuras.nova(altura=3.6)
         ax.axvline(k_sugerido, color=figuras.NEUTRO, lw=1.0, ls=(0, (4, 2)))
         for posicao, medida in enumerate(medidas):
-            ax.plot(ks, norm[medida], "o-", color=figuras.cor(posicao), lw=1.1, ms=3)
+            ax.plot(ks, norm[medida], "o-", lw=1.1, ms=3,
+                    color=figuras.cor_do_traco(figuras.cor(posicao)))
         ax.plot(ks, norm["suporte_medio"], "o-", color=figuras.TINTA, lw=2.4, ms=4.5)
         ax.annotate(f"k sugerido = {k_sugerido}", (k_sugerido, 1),
                     xycoords=("data", "axes fraction"), xytext=(0, 3),
@@ -328,7 +329,8 @@ def _desenhar_escolha_de_k(
                             "linha grossa é a média das quatro, e o k sugerido é o "
                             "maior valor dela.")
         figuras.parar_arranjo(fig)
-        nomes = [(m, figuras.cor(i)) for i, m in enumerate(medidas)]
+        nomes = [(m, figuras.cor_do_traco(figuras.cor(i)))
+                 for i, m in enumerate(medidas)]
         pontas = [(norm[coluna].iloc[-1], nome, tinta) for coluna, nome, tinta in
                   [*((m, m, tinta) for m, tinta in nomes),
                    ("suporte_medio", "média das quatro", figuras.TINTA)]]

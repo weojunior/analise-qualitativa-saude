@@ -51,6 +51,10 @@ class ConfigError(PipelineError):
     """Arquivo de configuração ou argumento inválido (ausente, RTF, não UTF-8)."""
 
 
+class CoresError(ConfigError):
+    """Escolha de cores das figuras fora do formato (chave, quantidade ou cor)."""
+
+
 class PastaPreparadaError(PipelineError):
     """Pasta do ``--prepared`` inexistente, sem ``prepared.json`` ou ilegível."""
 

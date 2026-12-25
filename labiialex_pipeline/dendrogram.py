@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .figuras import (
     CORPO, CORPO_MENOR, LARGURA_DA_PAGINA, LINHA, TINTA, TINTA_SECUNDARIA, anotar,
-    cor, escrever_numero, estilo, nova, plt, salvar)
+    cor, cor_do_traco, escrever_numero, estilo, nova, plt, salvar)
 
 #: Largura, em caracteres, em que a lista de formas da folha quebra de linha.
 LEAF_FORM_WIDTH = 58
@@ -157,7 +157,8 @@ def _draw_split(ax, tree, heights, i: int, leaf_x: float, n_leaves: int) -> None
         node = tree[child]
         if node["children"] is None:
             ax.plot([x, leaf_x], [heights[child]] * 2, lw=2.2,
-                    color=cor(node["label"] - 1, n_leaves), solid_capstyle="butt")
+                    color=cor_do_traco(cor(node["label"] - 1, n_leaves)),
+                    solid_capstyle="butt")
         else:
             ax.plot([x, node["order"]], [heights[child]] * 2, **style)
     ax.annotate(f"χ² = {tree[i]['chi2']:.0f}",
@@ -185,7 +186,7 @@ def _draw_leaf(
     place = {"textcoords": "offset points", "ha": "left"}
     name = ax.annotate(f"Classe {label}", (x, y), xytext=(6, 2), va="bottom",
                        fontweight="bold", fontsize=CORPO + 0.5,
-                       color=cor(label - 1, n_leaves), **place)
+                       color=cor_do_traco(cor(label - 1, n_leaves)), **place)
     ax.annotate(f"n = {size} ({escrever_numero(100 * size / total)}%)", (1, 0),
                 xycoords=name, xytext=(6, 0), va="bottom", fontsize=CORPO_MENOR,
                 color=TINTA_SECUNDARIA, **place)

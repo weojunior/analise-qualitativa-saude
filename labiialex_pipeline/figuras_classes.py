@@ -22,17 +22,16 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import patheffects
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 
 from .figuras import (
-    ALTURA_DA_BARRA, ALTURA_MAXIMA, COR_ABAIXO, COR_ACIMA, COR_PRINCIPAL, CORPO,
+    ALTURA_DA_BARRA, ALTURA_MAXIMA, COR_ABAIXO, COR_ACIMA, COR_DA_LINHA, CORPO,
     CORPO_MENOR, GRADE, LARGURA_DA_PAGINA, LARGURA_MEDIA, TINTA,
     TINTA_SECUNDARIA, Barra, anotar, barra_de_cor, cor, desenhar_barras,
-    desenhar_calor, encurtar, escrever_numero, estilo, figura_de_paineis, nova,
-    salvar, usar_virgula)
+    desenhar_calor, encurtar, escrever_numero, estilo, figura_de_paineis,
+    marca_da_legenda, nova, salvar, usar_virgula)
 
 #: Nomes das figuras, na pasta de cada etapa.
 FIGURA_DAS_PALAVRAS = "palavras_das_classes.png"
@@ -414,7 +413,7 @@ def _figura_dos_dois_sentidos(
             ax.set_title(titulo)
         for ax in eixos.flat[len(grupos):]:
             ax.set_visible(False)
-        fig.legend([plt.Rectangle((0, 0), 1, 1, color=c) for c, _ in presentes],
+        fig.legend([marca_da_legenda(c) for c, _ in presentes],
                    [texto for _, texto in presentes], loc="outside upper left",
                    ncols=2, handlelength=1.0)
         anotar(fig, nota)
@@ -587,7 +586,7 @@ def desenhar_ocorrencias(
         fig, ax = nova(LARGURA_DA_PAGINA, len(faixas) * ALTURA_DA_LINHA + 1.25)
         ax.hlines(range(len(faixas)), 0, 100, color=GRADE, lw=5)
         for y, lugares in enumerate(faixas.values()):
-            ax.vlines(lugares, y - 0.32, y + 0.32, color=COR_PRINCIPAL, lw=0.9)
+            ax.vlines(lugares, y - 0.32, y + 0.32, color=COR_DA_LINHA, lw=0.9)
             ax.annotate(str(len(lugares)), (1, y), xycoords=("axes fraction", "data"),
                         xytext=(6, 0), textcoords="offset points", va="center",
                         fontsize=CORPO, color=TINTA)
@@ -740,13 +739,16 @@ def _e_vale(valores: Sequence[float], i: int) -> bool:
             and max(vizinhos) > valores[i])
 
 
-def desenhar_teste_de_classes(caminho: Path, valores: Sequence[Linha]) -> bool:
+def desenhar_teste_de_classes(
+    caminho: Path, valores: Sequence[Linha], tinta: str = COR_DA_LINHA,
+) -> bool:
     """Grava as medidas de cada número de classes testado, lado a lado.
 
     Args:
         caminho: arquivo PNG. O anterior é apagado.
         valores: um item por número testado, com ``k``, ``n_classes`` e as
             medidas. A medida que falta fica sem ponto.
+        tinta: cor das linhas.
 
     Returns:
         False quando não há medida da preparação atual.
@@ -774,7 +776,7 @@ def desenhar_teste_de_classes(caminho: Path, valores: Sequence[Linha]) -> bool:
         presentes = [m for m in MEDIDAS_DO_TESTE if m[0] in medidas]
         for ax, (nome, titulo, casas, ate_um) in zip(eixos.flat, presentes):
             pontos = medidas[nome]
-            ax.plot(*zip(*pontos), "o-", color=COR_PRINCIPAL, clip_on=False)
+            ax.plot(*zip(*pontos), "o-", color=tinta, clip_on=False)
             maior = 1.0 if ate_um else max(max(v for _, v in pontos), 1.0)
             for i, (k, valor) in enumerate(pontos):
                 # colado no eixo, o número cairia sobre os valores dele

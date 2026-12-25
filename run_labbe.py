@@ -468,7 +468,7 @@ def desenhar_agrupamento(
         for j in juncoes_do_agrupamento(link, ordem):
             ax.plot([j.cima[1], j.distancia, j.distancia, j.baixo[1]],
                     [j.cima[0], j.cima[0], j.baixo[0], j.baixo[0]],
-                    color=figuras.COR_PRINCIPAL, lw=1.4, solid_joinstyle="miter")
+                    color=figuras.COR_DA_LINHA, lw=1.4, solid_joinstyle="miter")
             ax.annotate(figuras.escrever_numero(j.distancia, 2),
                         (j.distancia, j.vao), xytext=(-4, 0),
                         textcoords="offset points", ha="right", va="center",

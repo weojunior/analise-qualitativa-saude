@@ -103,8 +103,8 @@ def plot_uce_sizes(uces: list[Uce], path) -> None:
     median = float(np.median(sizes))
     with figuras.estilo():
         fig, ax = figuras.nova(figuras.LARGURA_MEDIA, 2.9)
-        ax.hist(sizes, bins=edges, color=figuras.COR_PRINCIPAL, edgecolor="white",
-                linewidth=0.6)
+        ax.hist(sizes, bins=edges, color=figuras.COR_PRINCIPAL,
+                edgecolor=figuras.borda(figuras.COR_PRINCIPAL), linewidth=0.6)
         ax.axvline(median, color=figuras.TINTA, lw=1.1, ls=(0, (4, 2)))
         # em cima do gráfico, para não cobrir nenhuma barra
         ax.annotate(
