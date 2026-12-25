@@ -510,7 +510,7 @@ def test_figures_carry_the_lexical_baseline_caveat() -> None:
     for figura in desenhos:
         assert run_sentiment.RESSALVA in figura.get_supxlabel().replace("\n", " ")
         plt.close(figura)
-    assert run_sentiment.RESSALVA == "baseline lexical, não validado clinicamente"
+    assert run_sentiment.RESSALVA == "contagem por léxico, não validada clinicamente"
 
 
 # ------------------------------------------------- revisão 1: G1, M1, M2 e M3
@@ -1271,3 +1271,20 @@ def test_main_removes_the_charts_of_a_variable_that_left_the_study(
     assert (pasta / "minhas_notas.csv").exists()
     assert len(avisos) == 1 and avisos[0].endswith("apagados: 2.")
     assert avisos[0] in dados["avisos"]
+
+
+def test_figura_por_variavel_uses_two_lines_before_cutting_the_name() -> None:
+    """RF-06 O nome do grupo que cabe em duas linhas sai inteiro."""
+    # Arrange
+    grupo = "Assistentes sociais do ambulatório central"
+    frame = pd.DataFrame({"doc_id": ["a", "b"], "grupo": [grupo, "y"],
+                          "rotulo": ["positivo", "negativo"]})
+
+    # Act
+    figura = run_sentiment.figura_por_variavel(
+        run_sentiment.proporcao_por_variavel(frame, "grupo"), "grupo", "uci")
+
+    # Assert
+    nomes = [" ".join(t.get_text().split()) for t in figura.axes[0].get_yticklabels()]
+    plt.close(figura)
+    assert f"{grupo} (n = 1)" in nomes

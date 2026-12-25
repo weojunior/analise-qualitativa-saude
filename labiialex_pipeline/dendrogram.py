@@ -30,7 +30,8 @@ ROOT_STUB = 0.35
 LEAF_GAP = 0.7
 NOTE = ("n: trechos (UCE) da classe e percentual dos trechos classificados. "
         "A posição da bifurcação mostra só a ordem das divisões. "
-        "χ²: qui-quadrado da divisão.")
+        "χ²: qui-quadrado da divisão, maior quando os dois lados usam palavras "
+        "mais diferentes.")
 
 
 def wrap_form(form: str, width: int = LEAF_FORM_WIDTH) -> str:
@@ -161,7 +162,7 @@ def _draw_split(ax, tree, heights, i: int, leaf_x: float, n_leaves: int) -> None
                     solid_capstyle="butt")
         else:
             ax.plot([x, node["order"]], [heights[child]] * 2, **style)
-    ax.annotate(f"χ² = {tree[i]['chi2']:.0f}",
+    ax.annotate(f"χ² = {escrever_numero(tree[i]['chi2'], 0)}",
                 (x, _gap(tree, heights, first, second)),
                 xytext=(4, 0), textcoords="offset points", ha="left", va="center",
                 fontsize=CORPO_MENOR, color=TINTA_SECUNDARIA)

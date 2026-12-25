@@ -1869,7 +1869,7 @@ def test_plot_plane_note_counts_the_forms_of_highest_contribution(
                  ["a", "b", "c"])
 
     # Assert
-    assert "30 de 60 formas, as de maior contribuição" in _nota(fig)
+    assert "30 de 60 palavras, as de maior contribuição" in _nota(fig)
 
 
 def test_plot_plane_without_room_shows_fewer_forms_and_says_so(
@@ -1884,7 +1884,7 @@ def test_plot_plane_without_room_shows_fewer_forms_and_says_so(
                  ["a", "b", "c"])
 
     # Assert
-    assert "0 de 9 formas" in _nota(fig)
+    assert "0 de 9 palavras" in _nota(fig)
     assert set(_caixas(fig)) == {"a", "b", "c"}
 
 

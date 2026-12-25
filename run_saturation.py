@@ -90,11 +90,25 @@ MIN_COMMON_UCES = 5
 ALTURA_DA_FIGURA = 5.2
 #: Painéis da figura: coluna da tabela, título e limiar, com o lado que satura.
 PAINEIS = (
-    ("new_ratio", "Formas novas (proporção)", THR_NEW_RATIO, "abaixo de"),
-    ("chd_ari", "Estabilidade das classes (índice de Rand)", THR_ARI, "a partir de"),
-    ("char_jaccard", "Formas características em comum (Jaccard)", THR_JACCARD,
+    ("new_ratio", "Palavras novas (proporção)", THR_NEW_RATIO, "abaixo de"),
+    ("chd_ari", "Estabilidade das classes (Rand ajustado)", THR_ARI, "a partir de"),
+    ("char_jaccard", "Palavras características em comum (Jaccard)", THR_JACCARD,
      "a partir de"),
 )
+#: O que as medidas dizem, na nota da figura.
+NOTA_DA_FIGURA = (
+    "Cada ponto compara o corpus com o de um grupo a menos. Rand ajustado: quanto os "
+    "trechos ficam juntos nas mesmas classes, perto de 0 ao acaso e 1 quando a divisão "
+    "se repete. Jaccard: parte das palavras características que se repete. Linha "
+    "tracejada: limiar de cada medida. A primeira medida tem escala própria.")
+NOTA_DO_ULTIMO_GRUPO = (
+    " A saturação {qual} só aparece no último grupo, sem passo seguinte que a "
+    "confirme.")
+#: Aviso no lugar da figura, quando nenhum passo tem medida.
+SEM_FIGURA = (
+    "nenhum passo tem com o que se comparar, como num corpus de um grupo só. A figura "
+    "{arquivo} não foi gravada.")
+FIGURA_DA_CURVA = "saturation_curve.png"
 #: Com menos classes que isto não há partição a comparar entre dois passos.
 MIN_CLASSES_DO_PASSO = 2
 #: Motivo gravado em ``chd_erro`` quando a CHD do passo não divide o corpus.
@@ -539,6 +553,12 @@ def descrever_passo(k: int | None, ordem: list[str]) -> str:
     return f"após {_grupos_acumulados(k)} (último: {ordem[k - 1]})"
 
 
+def tem_medida(rows: list[dict]) -> bool:
+    """Diz se algum passo tem alguma das medidas da figura."""
+    return any(r[coluna] is not None and np.isfinite(r[coluna])
+               for r in rows for coluna, *_ in PAINEIS)
+
+
 def plot(
     rows: list[dict], bd: dict[str, int | None], thematic_k: int | None,
     path: Path,
@@ -590,8 +610,10 @@ def plot(
             fig.legend([figuras.plt.Line2D([], [], color=tinta, lw=1.2)
                         for *_, tinta in marcos], [texto for _, texto, _ in marcos],
                        loc="outside upper left", ncols=2)
-        figuras.anotar(fig, "Linha tracejada: limiar de cada medida. A primeira "
-                            "medida tem escala própria.")
+        nota = NOTA_DA_FIGURA
+        if k_sat and k_sat == max(ks):
+            nota += NOTA_DO_ULTIMO_GRUPO.format(qual=nome)
+        figuras.anotar(fig, nota)
         figuras.salvar(fig, path)
 
 
@@ -723,7 +745,12 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     # só aqui a pasta muda, para a rodada recusada não deixar rastro
     out = abrir_etapa("saturation", prepared)
     pd.DataFrame(chrono).to_csv(out / "saturation_chronological.csv", sep=";", index=False, encoding="utf-8")
-    plot(chrono, bd, args.thematic_k, out / "saturation_curve.png")
+    curva = out / FIGURA_DA_CURVA
+    curva.unlink(missing_ok=True)
+    if tem_medida(chrono):
+        plot(chrono, bd, args.thematic_k, curva)
+    else:
+        avisar(avisos, SEM_FIGURA.format(arquivo=curva.name))
     for aviso in _avisos_da_chd(chrono):
         avisar(avisos, aviso)
 

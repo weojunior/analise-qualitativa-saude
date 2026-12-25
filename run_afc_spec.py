@@ -114,6 +114,9 @@ MIN_MODALITIES_AFC_VAR = 3
 FULL_PLANE_MODALITIES = 3
 FULL_PLANE_WARNING = (f"o plano explica 100% por construção "
                       f"({FULL_PLANE_MODALITIES} modalidades)")
+#: Como ler o plano, na nota dele.
+AXIS_NOTE = ("Losangos próximos têm uso parecido das palavras. Percentual: parte da "
+             "variação que o eixo mostra.")
 #: Motivo de pular a variável em que nenhuma UCE tem valor.
 ALL_MISSING_REASON = "nenhuma UCE tem valor na variável"
 #: Motivo de pular a tabela sem inércia, em que a AFC não tem eixo.
@@ -534,7 +537,7 @@ def do_afc(dtm, forms, assignments, n_classes, out_dir, avisos=None) -> dict:
     table, row_labels = class_form_table(dtm.astype(float), assignments, forms, n_classes)
     col_labels = [f"classe{c}" for c in range(1, n_classes + 1)]
     return _run_afc(table, row_labels, col_labels, out_dir, prefix=CLASS_PREFIX,
-                    col_kind=CLASS_COL_KIND, note="Classes da CHD e formas.",
+                    col_kind=CLASS_COL_KIND, note="Classes da CHD e palavras.",
                     analysis="da AFC das classes", avisos=avisos)
 
 
@@ -579,7 +582,7 @@ def do_afc_by_variable(
         prefix = f"afc_var_{(stems or {}).get(var, var)}"
         var_cmp = _run_afc(table, forms, parts, out_dir, prefix=prefix,
                            col_kind="modalidades",
-                           note=f"Grupos da variável {var} e formas.",
+                           note=f"Grupos da variável {var} e palavras.",
                            analysis=f"da AFC por variável de {var}",
                            avisos=avisos)
         cmp[var] = var_cmp
@@ -731,6 +734,7 @@ def _plot_plane(res, path: Path, note: str) -> None:
             share = figuras.escrever_numero(res.inertia_pct[number])
             axis.set_label_text(f"Eixo {number + 1} ({share}%)")
             figuras.usar_virgula(axis)
+        note += " " + AXIS_NOTE
         caption = figuras.anotar(fig, f"{note} {_count_note(res, len(top), 0)}")
         figuras.parar_arranjo(fig)
         n_names, n_forms = _label_plane(
@@ -745,8 +749,9 @@ def _plot_plane(res, path: Path, note: str) -> None:
 def _count_note(res, n_forms: int, missing: int) -> str:
     """Frase com quantas formas estão no plano e quantos nomes ficaram fora."""
     total = len(res.row_labels)
-    count = (f"Todas as {total} formas." if n_forms == total else
-             f"{n_forms} de {total} formas, as de maior contribuição aos dois eixos.")
+    count = (f"Todas as {total} palavras." if n_forms == total else
+             f"{n_forms} de {total} palavras, as de maior contribuição aos dois "
+             "eixos.")
     return count + (f" {missing} nomes de coluna não couberam." if missing else "")
 
 
@@ -759,18 +764,20 @@ def _label_plane(ax, res, cols, rows, top, colors) -> tuple[int, int]:
     points = [tuple(p) for p in ax.transData.transform(np.vstack([cols, rows]))]
     scale = ax.figure.dpi / 72
     occupied = [_square(xy, MARK_POINTS * scale) for xy in points[:len(cols)]]
+    leaders: list[tuple[tuple[float, float], tuple[float, float]]] = []
     names = [textwrap.fill(CLASS_LABEL.sub(r"Classe \1", str(label)), PLANE_NAME_WIDTH)
              for label in res.col_labels]
     n_names = sum(
         _place_label(ax, name, xy, occupied, (MARK_POINTS + DOT_POINTS) / 2, points,
-                     fontsize=figuras.CORPO + 1, fontweight="bold", color=color,
-                     zorder=6)
+                     leaders, fontsize=figuras.CORPO + 1, fontweight="bold",
+                     color=color, zorder=6)
         for name, xy, color in zip(names, cols, colors))
     occupied += [_square(xy, DOT_POINTS * scale) for xy in points[len(cols):]]
     n_forms = 0
     for i, xy in zip(top, rows):
         if not _place_label(ax, res.row_labels[i], xy, occupied, DOT_POINTS, points,
-                            fontsize=figuras.CORPO, color=figuras.TINTA, zorder=4):
+                            leaders, fontsize=figuras.CORPO, color=figuras.TINTA,
+                            zorder=4):
             break
         n_forms += 1
     return n_names, n_forms
@@ -794,7 +801,8 @@ def _square(center: np.ndarray, side: float) -> Caixa:
 
 def _place_label(
     ax, text: str, xy: np.ndarray, occupied: list[Caixa], gap: float,
-    others: list[tuple[float, float]], **style,
+    others: list[tuple[float, float]],
+    leaders: list[tuple[tuple[float, float], tuple[float, float]]], **style,
 ) -> bool:
     """Escreve o rótulo no lugar livre mais próximo do ponto.
 
@@ -805,6 +813,8 @@ def _place_label(
         occupied: caixas já ocupadas. A do rótulo entra nela.
         gap: distância mínima entre o ponto e o rótulo, em pontos tipográficos.
         others: pontos do plano, em pixels, de que a linha do rótulo se afasta.
+        leaders: linhas entre rótulo e ponto já desenhadas, em pixels, que o
+            rótulo evita cobrir. A deste entra nela.
         **style: opções do texto.
 
     Returns:
@@ -818,7 +828,7 @@ def _place_label(
     extent = artist.get_window_extent()
     size = (extent.width + padding, extent.height + padding)
     place = achar_lugar(tuple(point), size, occupied, Caixa(*ax.bbox.extents), gap,
-                        evitar=others, raio=LEADER_CLEARANCE * scale)
+                        evitar=others, raio=LEADER_CLEARANCE * scale, linhas=leaders)
     if place is None:
         artist.remove()
         return False
@@ -826,6 +836,7 @@ def _place_label(
     artist.set_transform(ax.transData)
     artist.set_position(to_data((place.x0 + padding / 2, place.y0 + padding / 2)))
     if tem_linha(tuple(point), place, gap):
+        leaders.append((tuple(point), place.mais_perto_de(tuple(point))))
         start, end = to_data(point), to_data(place.mais_perto_de(tuple(point)))
         ax.plot([start[0], end[0]], [start[1], end[1]], color=figuras.LINHA, lw=0.6,
                 zorder=1)

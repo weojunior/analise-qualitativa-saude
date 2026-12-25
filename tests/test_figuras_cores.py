@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+import run_extras
 from labiialex_pipeline import cores, figuras
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -81,3 +84,46 @@ def test_marca_da_legenda_quase_branca_tem_contorno() -> None:
     marca = figuras.marca_da_legenda("#ffffff")
     assert marca.get_edgecolor()[:3] == figuras.to_rgb(figuras.TINTA)
     assert marca.get_facecolor()[:3] == (1, 1, 1)
+
+
+AMARELO = "#f0e442"
+
+
+def _contar_pixels(imagem: np.ndarray, tinta: str) -> int:
+    pedida = np.array(figuras.to_rgb(tinta)) * 255
+    return int((abs(imagem[..., :3] - pedida).max(axis=2) < 2).sum())
+
+
+def test_letra_clara_da_nuvem_ganha_contorno_e_fica_na_cor() -> None:
+    """RF-07 A palavra amarela continua amarela e aparece no papel."""
+    pytest.importorskip("wordcloud")
+    nuvem = run_extras._montar_nuvem(
+        {"fome": 3.0, "casa": 2.0}, {"fome": AMARELO, "casa": figuras.CORES[0]})
+    imagem = run_extras._pintar_nuvem(nuvem)
+    assert _contar_pixels(imagem, AMARELO) > _contar_pixels(imagem, figuras.TINTA) > 0
+
+
+def test_nuvem_nas_cores_originais_nao_muda() -> None:
+    """RF-07 RN-27 Sem cor clara, a imagem é a do ``wordcloud``."""
+    pytest.importorskip("wordcloud")
+    nuvem = run_extras._montar_nuvem(
+        {"fome": 3.0, "casa": 2.0, "sal": 1.0},
+        {"fome": figuras.CORES[9], "casa": figuras.COR_PRINCIPAL,
+         "sal": figuras.NEUTRO})
+    assert (run_extras._pintar_nuvem(nuvem) == np.asarray(nuvem.to_image())).all()
+
+
+#: Cor escrita à mão num desenho do matplotlib, fora do branco do papel.
+COR_FIXA = re.compile(
+    r"""["']#[0-9a-fA-F]{3,8}["']|"""
+    r"""\b(?:edge|face)?colors?\s*=\s*["'](?!white|none)\w+["']""")
+#: Desenham na tela ou no relatório, com regra de cor própria.
+FORA_DAS_FIGURAS = {"cores.py", "figuras.py", "corpus_colorido.py"}
+
+
+@pytest.mark.parametrize("programa", sorted(
+    p for p in [*RAIZ.glob("run_*.py"), *(RAIZ / "labiialex_pipeline").glob("*.py")]
+    if p.name not in FORA_DAS_FIGURAS), ids=lambda p: p.name)
+def test_nenhuma_figura_tem_cor_fixa(programa: Path) -> None:
+    """RF-07 Toda cor de dado sai de ``figuras``, que lê a escolha."""
+    assert not COR_FIXA.findall(programa.read_text(encoding="utf-8"))

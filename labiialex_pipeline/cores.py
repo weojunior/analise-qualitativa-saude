@@ -32,6 +32,8 @@ ENV = "LABIIALEX_CORES"
 QUANTAS_CLASSES = 10
 #: Tinta do texto da figura. A linha e o texto de cor clara demais saem nela.
 TINTA = "#1f2328"
+#: Cinza do que fica sem grupo, como a palavra sem classe na nuvem colorida.
+NEUTRO = "#9aa1a8"
 #: Texto sobre a palavra marcada, na tela e no corpus colorido.
 TEXTO_DA_MARCA = "#12161a"
 CHAVE_DO_MANIFESTO = "cores"
@@ -121,7 +123,7 @@ PALETAS: tuple[Paleta, ...] = (
            "Oito cores de Okabe e Ito, feitas para quem tem daltonismo, e mais "
            "duas para as classes 9 e 10.",
            _montar("0072b2 e69f00 009e73 d55e00 56b4e9 cc79a7 000000 f0e442 "
-                   "7a4b9c 999999", "0072b2", "0072b2", "d55e00")),
+                   "7a4b9c 5a3a22", "0072b2", "0072b2", "d55e00")),
     Paleta("sobria", "Sóbria",
            "Tons fechados, de pouco brilho.",
            _montar("34566f c08f4a 5f7d6a 8a4248 7f93b0 6d5a3f b193a9 3f6f70 "
@@ -401,6 +403,11 @@ def listar_avisos(da_vez: Escolha) -> list[str]:
            _ver_com_daltonismo(da_vez.acima, da_vez.abaixo)) < DIFERENCA_DOS_SENTIDOS:
         avisos.append("As cores de mais e de menos que o esperado são parecidas, "
                       "inclusive para quem tem daltonismo. Os dois lados se confundem.")
+    neutras = [str(i) for i, cor in numeradas
+               if medir_diferenca(cor, NEUTRO) < DIFERENCA_ENTRE_CLASSES]
+    if neutras:
+        avisos.append("Cor parecida com o cinza das palavras sem classe, na nuvem nas "
+                      f"cores das classes: {', '.join(neutras)}.")
     claras = [f"classe {i}" for i, cor in numeradas if _e_clara(cor)] + [
         nome for nome, cor in (("cor principal", da_vez.principal),
                                ("mais que o esperado", da_vez.acima),
@@ -409,7 +416,8 @@ def listar_avisos(da_vez: Escolha) -> list[str]:
     if claras:
         avisos.append(
             f"Cor clara demais no papel branco: {', '.join(claras)}. O texto e a "
-            "linha saem em tinta escura, e a área quase branca ganha contorno.")
+            "linha saem em tinta escura. A área quase branca e a letra da nuvem "
+            "ganham contorno.")
     return avisos
 
 

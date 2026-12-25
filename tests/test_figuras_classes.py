@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import math
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -90,6 +91,8 @@ DESENHOS: dict[str, Callable[[Path], Any]] = {
                      for g in range(30) for i in range(30)]),
     "topicos": lambda c: fc.desenhar_palavras_dos_topicos(
         c, [_peso(1, 1, CIFROES, 0.2), _peso(2, 1, LONGO, 40.0)]),
+    "topicos_com_vazio": lambda c: fc.desenhar_palavras_dos_topicos(
+        c, [_peso(1, 1, "fome", 40.0), _peso(2, 1, "casa", 0.25)]),
     "topicos_por_grupo": lambda c: fc.desenhar_topicos_por_grupo(
         c, [(CIFROES, 1, np.array([0.3, 0.7])), (LONGO, 2, np.array([1.0, 0.0]))],
         "documentos", 1),
@@ -148,6 +151,7 @@ def test_texto_nenhum_sai_da_figura(
     lambda c: fc.desenhar_pares(c, {(1, 2): None}, 8),
     lambda c: fc.desenhar_especificidades(c, "papel", []),
     lambda c: fc.desenhar_palavras_dos_topicos(c, []),
+    lambda c: fc.desenhar_palavras_dos_topicos(c, [_peso(1, 1, "casa", 0.25)]),
     lambda c: fc.desenhar_semelhanca(c, [], _rotulos(1)),
 ])
 def test_sem_dado_a_figura_antiga_sai_e_vem_o_aviso(
@@ -186,7 +190,7 @@ def test_nota_das_palavras_diz_a_classe_sem_forma(
     vistos = _textos(monkeypatch)
     fc.desenhar_palavras_das_classes(tmp_path / "a.png", [_termo(1, "a", 5)], 2)
     assert "Classe 1" in vistos
-    assert "Sem forma acima do esperado: classe 2." in _nota(vistos)
+    assert "Sem palavra acima do esperado: classe 2." in _nota(vistos)
 
 
 def test_quantas_formas_cabem_diminui_com_os_paineis() -> None:
@@ -314,3 +318,108 @@ def test_numero_do_teste_fica_fora_da_linha(
     achados = [i for i in range(len(valores))
                if fc._e_vale(valores, i)]
     assert achados == vales
+
+
+def test_topico_sem_uso_sai_marcado_e_sem_palavra(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RF-06 As palavras do tópico vazio são só o desempate, e não entram."""
+    vistos = _textos(monkeypatch)
+    DESENHOS["topicos_com_vazio"](tmp_path / "a.png")
+    assert "Tópico 2 (sem uso)" in vistos
+    assert "fome" in vistos and "casa" not in vistos
+    assert "Sem uso: nenhuma palavra chega a uma ocorrência no tópico." in _nota(vistos)
+
+
+def test_topico_no_peso_1_conta_como_usado(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RF-06 O corte do tópico sem uso é o da interpretação: abaixo de 1."""
+    vistos = _textos(monkeypatch)
+    fc.desenhar_palavras_dos_topicos(tmp_path / "a.png", [_peso(1, 1, "casa", 1.0)])
+    assert "casa" in vistos and not any("sem uso" in t.lower() for t in vistos)
+
+
+def test_nota_das_especificidades_diz_a_chance_de_que_e_o_corte(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-05 A nota explica o escore e o corte sem jargão."""
+    vistos = _textos(monkeypatch)
+    DESENHOS["especificidades"](tmp_path / "a.png")
+    nota = _nota(vistos)
+    assert "chance de uma diferença assim ou maior" in nota
+    assert "ao acaso entre os grupos" in nota
+    assert "Só entram escores a partir de 2." in nota
+
+
+@pytest.mark.parametrize("nome", ["especificidades", "topicos_por_grupo"])
+def test_nome_de_grupo_usa_duas_linhas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nome: str,
+) -> None:
+    """RF-06 O nome que cabe em duas linhas sai inteiro."""
+    grupo = "Assistentes sociais do ambulatório central"
+    vistos = _textos(monkeypatch)
+    if nome == "especificidades":
+        fc.desenhar_especificidades(tmp_path / "a.png", "papel",
+                                    [_escore(grupo, "fome", 5)])
+    else:
+        fc.desenhar_topicos_por_grupo(
+            tmp_path / "a.png", [(grupo, 2, np.array([0.5, 0.5]))], "documentos")
+    assert any(grupo in t.replace("\n", " ") for t in vistos)
+
+
+def test_nomes_em_duas_linhas_continuam_diferentes() -> None:
+    """RF-06 O corte do nome enorme não junta dois grupos."""
+    nomes = fc.escrever_em_duas_linhas([f"{'grupo ' * 20}{i}" for i in range(3)], 30)
+    assert len(set(nomes)) == 3
+    assert all(nome.count("\n") <= 1 for nome in nomes)
+
+
+def test_medida_que_falta_interrompe_a_linha_do_teste(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RF-04 A linha não passa por cima do número sem a medida."""
+    linhas: list[list[float]] = []
+    vistos = _textos(monkeypatch)
+    ver_textos = fc.salvar
+
+    def _salvar(fig: Any, caminho: Path) -> None:
+        linhas.extend(list(ax.lines[0].get_ydata()) for ax in fig.axes if ax.lines)
+        ver_textos(fig, caminho)
+
+    monkeypatch.setattr(fc, "salvar", _salvar)
+    fc.desenhar_teste_de_classes(tmp_path / "a.png", [
+        _teste(3), _teste(4, estabilidade=None), _teste(6)])
+    assert np.isnan(linhas[0][1]) and len(linhas[0]) == 3
+    assert not np.isnan(linhas[1]).any()
+    assert "Linha interrompida: medida que falta" in _nota(vistos)
+
+
+@pytest.mark.parametrize("nome", ["palavras", "especificidades", "topicos"])
+def test_figura_diz_palavra_e_nao_forma(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nome: str,
+) -> None:
+    """RF-06 A figura fala como quem lê o artigo."""
+    vistos = _textos(monkeypatch)
+    DESENHOS[nome](tmp_path / "a.png")
+    assert not any(re.search(r"\bformas?\b|\bUCE\b", t) for t in vistos)
+
+
+def test_topicos_por_grupo_corta_os_grupos_menores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RF-06 Acima do limite, ficam os grupos com mais documentos."""
+    linhas: list[list[str]] = []
+    original = fc.desenhar_calor
+
+    def guardar(ax: Any, matriz: Any, nomes: Any, *resto: Any, **opcoes: Any) -> Any:
+        linhas.append(list(nomes))
+        return original(ax, matriz, nomes, *resto, **opcoes)
+
+    monkeypatch.setattr(fc, "desenhar_calor", guardar)
+    n = fc.MAX_GRUPOS + 2
+    fc.desenhar_topicos_por_grupo(
+        tmp_path / "a.png", [(f"g{i:02d}", i + 1, np.array([0.4, 0.6]))
+                             for i in range(n)], "documentos")
+    texto = " ".join(linhas[0])
+    assert "g00" not in texto and "g01" not in texto and f"g{n - 1}" in texto

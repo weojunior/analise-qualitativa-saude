@@ -9,7 +9,7 @@ networkx>=3.0  # testada: 3.6.1
 python-docx>=1.1
 yake>=0.4
 wordcloud>=1.9  # testada: 1.9.6
-pillow>=10  # testada: 12.2.0. Vem também com o matplotlib e o wordcloud
+pillow>=10  # vem também com o matplotlib e o wordcloud
 
 # Opcionais, só para ler formatos além de .txt/.md/.docx:
 # pdfminer.six>=20231228   # entrada .pdf

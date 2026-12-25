@@ -22,6 +22,11 @@ AFASTAMENTOS = (1.0, 5.0, 12.0, 22.0)
 #: Peso do afastamento lateral na distância. O rótulo ao lado de outro fica com a
 #: linha até o ponto por baixo do vizinho, então subir ou descer vem antes.
 PESO_LATERAL = 3.0
+#: Até quantas alturas do rótulo além do primeiro lugar livre ele se afasta para
+#: não cruzar uma linha.
+MAX_DESVIO = 3.0
+
+Ponto = tuple[float, float]
 
 
 class Caixa(NamedTuple):
@@ -47,16 +52,32 @@ class Caixa(NamedTuple):
         return (min(max(ponto[0], self.x0), self.x1),
                 min(max(ponto[1], self.y0), self.y1))
 
+    def corta(self, a: Ponto, b: Ponto) -> bool:
+        """Diz se o segmento de ``a`` a ``b`` passa por dentro da caixa."""
+        entra, sai = 0.0, 1.0
+        for inicio, fim, menor, maior in ((a[0], b[0], self.x0, self.x1),
+                                          (a[1], b[1], self.y0, self.y1)):
+            passo = fim - inicio
+            if passo == 0:
+                if not menor < inicio < maior:
+                    return False
+                continue
+            perto, longe = sorted(((menor - inicio) / passo, (maior - inicio) / passo))
+            entra, sai = max(entra, perto), min(sai, longe)
+        return entra < sai
+
 
 def achar_lugar(
     ponto: tuple[float, float], tamanho: tuple[float, float],
     ocupadas: Sequence[Caixa], area: Caixa, folga: float = FOLGA,
     evitar: Sequence[tuple[float, float]] = (), raio: float = 0.0,
+    linhas: Sequence[tuple[Ponto, Ponto]] = (),
 ) -> Caixa | None:
     """Acha o lugar livre mais próximo do ponto para um rótulo.
 
     Vem antes o lugar cuja linha de ligação não passa perto de outro ponto,
-    porque a palavra pareceria dele. Sem um assim, vale o primeiro livre.
+    porque a palavra pareceria dele. Sem um assim, vale o primeiro livre. Entre
+    esses, um vizinho próximo que não cruze linha nem rótulo passa na frente.
 
     Args:
         ponto: centro do ponto ou da estrela.
@@ -67,22 +88,31 @@ def achar_lugar(
         evitar: outros pontos do plano. Os que estão a menos de ``raio`` deste
             não contam, porque a linha sai de junto deles.
         raio: distância mínima entre a linha de ligação e um ponto de ``evitar``.
+        linhas: segmentos do desenho que o rótulo evita cobrir, se der.
 
     Returns:
         A caixa do rótulo, ou None quando nenhuma posição perto do ponto está
         livre.
     """
     outros = [p for p in evitar if math.dist(p, ponto) >= raio]
-    primeira = None
+    vizinhas = [o for o in ocupadas if o.mais_perto_de(ponto) != ponto]
+    primeira = longe_dos_pontos = None
     for caixa in _candidatas(ponto, tamanho, folga):
+        fim = caixa.mais_perto_de(ponto)
+        if longe_dos_pontos and math.dist(fim, ponto) > limite:
+            break
         if not caixa.dentro_de(area) or any(caixa.cobre(o) for o in ocupadas):
             continue
-        fim = caixa.mais_perto_de(ponto)
-        if not tem_linha(ponto, caixa, folga) or all(
-                _distancia(p, ponto, fim) >= raio for p in outros):
-            return caixa
+        ligada = tem_linha(ponto, caixa, folga)
+        if not ligada or all(_distancia(p, ponto, fim) >= raio for p in outros):
+            if not any(caixa.corta(a, b) for a, b in linhas) and not (
+                    ligada and any(o.corta(ponto, fim) for o in vizinhas)):
+                return caixa
+            if longe_dos_pontos is None:
+                longe_dos_pontos = caixa
+                limite = math.dist(fim, ponto) + MAX_DESVIO * tamanho[1]
         primeira = primeira or caixa
-    return primeira
+    return longe_dos_pontos or primeira
 
 
 def tem_linha(ponto: tuple[float, float], caixa: Caixa, folga: float) -> bool:
@@ -90,9 +120,7 @@ def tem_linha(ponto: tuple[float, float], caixa: Caixa, folga: float) -> bool:
     return math.dist(caixa.mais_perto_de(ponto), ponto) > folga * FATOR_DA_LINHA
 
 
-def _distancia(
-    p: tuple[float, float], a: tuple[float, float], b: tuple[float, float],
-) -> float:
+def _distancia(p: Ponto, a: Ponto, b: Ponto) -> float:
     """Distância do ponto ``p`` ao segmento de ``a`` a ``b``, de extremos distintos."""
     dx, dy = b[0] - a[0], b[1] - a[1]
     t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)

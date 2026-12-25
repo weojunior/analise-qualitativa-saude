@@ -969,7 +969,7 @@ def test_report_embeds_a_lighter_copy(pasta: Path) -> None:
     import base64
     import io
 
-    from PIL import Image, ImageChops
+    from PIL import Image, ImageChops, ImageStat
 
     from labiialex_pipeline.figuras import Barra, figura_de_paineis
 
@@ -987,4 +987,4 @@ def test_report_embeds_a_lighter_copy(pasta: Path) -> None:
     assert figura.read_bytes() == antes
     assert len(dados) < len(antes)
     assert copia.size == original.size
-    assert max(alto for _, alto in diferenca.getextrema()) <= 16   # borda da letra
+    assert max(ImageStat.Stat(diferenca).mean) < 0.5

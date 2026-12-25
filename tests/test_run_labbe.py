@@ -1029,7 +1029,37 @@ def test_main_escreve_a_variavel_na_nota_das_duas_figuras(
 
     # Assert
     assert len(notas) == 2
-    assert all("variável: grupo" in nota.replace("\n", " ") for nota in notas)
+    assert all(nota.replace("\n", " ").endswith("variável: grupo.")
+               for nota in notas)
+    assert all("nenhuma palavra em comum" in nota.replace("\n", " ")
+               for nota in notas)
+
+
+def test_figuras_escrevem_o_nome_do_grupo_em_duas_linhas(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RF-06 O nome que cabe em duas linhas sai inteiro nas duas figuras."""
+    # Arrange
+    nome = "Assistentes sociais do ambulatório central"
+    prepared = _write_prepared(
+        tmp_path / "prepared", META_CSV.replace("grupo_a", nome))
+    vistos: list[str] = []
+    fechar = figuras.plt.close
+
+    def _guardar(fig: object) -> None:
+        eixo = fig.axes[0]  # type: ignore[attr-defined]
+        vistos.append(" | ".join(" ".join(t.get_text().split())
+                                 for t in eixo.get_yticklabels()))
+        fechar(fig)
+
+    monkeypatch.setattr(figuras.plt, "close", _guardar)
+
+    # Act
+    _run_main(monkeypatch, prepared)
+
+    # Assert
+    assert len(vistos) == 2
+    assert all(nome in texto for texto in vistos)
 
 
 def test_main_com_cifrao_no_nome_do_grupo_desenha_as_duas_figuras(
@@ -1158,6 +1188,27 @@ def test_desenhar_heatmap_ate_doze_grupos_cabe_na_pagina_com_numeros(
     # Assert
     assert tamanho[0] <= figuras.LARGURA_DA_PAGINA
     assert numeros == n_grupos * (n_grupos - 1)
+
+
+def test_desenhar_heatmap_com_doze_grupos_escreve_o_nome_inteiro(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RF-06 Com 12 grupos a linha comporta o nome em duas linhas, sem corte."""
+    # Arrange
+    nomes = [f"Assistentes sociais do ambulatório {i:02d}" for i in range(12)]
+    abertas: list = []
+    fechar = figuras.plt.close
+    monkeypatch.setattr(figuras.plt, "close", abertas.append)
+
+    # Act
+    run_labbe.desenhar_heatmap(0.5 * (1 - np.eye(12)), nomes, "tema",
+                               tmp_path / "h.png")
+
+    # Assert
+    eixo = abertas[0].axes[0]
+    escritos = [" ".join(t.get_text().split()) for t in eixo.get_yticklabels()]
+    fechar(abertas[0])
+    assert escritos == nomes
 
 
 def test_desenhar_heatmap_com_vinte_grupos_nao_passa_da_pagina(

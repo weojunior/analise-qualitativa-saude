@@ -51,6 +51,8 @@ from labiialex_pipeline.corpus import (  # noqa: E402
     import_prepared,
     text_tokens,
 )
+from labiialex_pipeline.figuras_classes import (  # noqa: E402
+    escrever_em_duas_linhas)
 from labiialex_pipeline.nome_de_arquivo import cortar_nome  # noqa: E402
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.preprocess import (  # noqa: E402
@@ -137,7 +139,7 @@ SEM_VALOR = "(sem valor)"
 #: Variável que o import cria quando o corpus não tem metadata.csv.
 VARIAVEL_DO_IMPORT = "source"
 #: Ressalva que vai na nota de toda figura, como no README.
-RESSALVA = "baseline lexical, não validado clinicamente"
+RESSALVA = "contagem por léxico, não validada clinicamente"
 #: Altura de cada barra e do resto da figura, em polegadas.
 ALTURA_DA_BARRA = 0.32
 MARGEM_DA_FIGURA = 1.05
@@ -365,7 +367,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         print(linha)
     avisos = [*avisos, *novos]
     print(f"\nResultados em {out_path}")
-    print("Aviso: baseline lexical, não validado clinicamente; amplie o léxico ao seu domínio.")
+    print(f"Aviso: {RESSALVA}; amplie o léxico ao seu domínio.")
     return 0, avisos
 
 
@@ -607,6 +609,7 @@ def _figura_empilhada(
     Returns:
         A figura.
     """
+    nomes = escrever_em_duas_linhas([str(g) for g in contagens], figuras.MAX_ROTULO)
     with figuras.estilo():
         figura, ax = figuras.nova(
             altura=len(contagens) * ALTURA_DA_BARRA + MARGEM_DA_FIGURA)
@@ -628,8 +631,8 @@ def _figura_empilhada(
                         color=TINTAS[rotulo])))
             inicio += fatias
         ax.set_yticks(range(len(contagens)), [
-            f"{figuras.encurtar(str(grupo))} (n = {sum(partes.values())})"
-            for grupo, partes in contagens.items()])
+            f"{nome} (n = {sum(partes.values())})"
+            for nome, partes in zip(nomes, contagens.values())])
         ax.set_xlim(0, 1)
         ax.set_ylim(len(contagens) - 0.5, -0.5)
         ax.set_xticks(np.linspace(0, 1, 5), ["0%", "25%", "50%", "75%", "100%"])

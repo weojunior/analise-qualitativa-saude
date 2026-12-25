@@ -325,9 +325,16 @@ def _desenhar_escolha_de_k(
         ax.set_xlabel("número de tópicos (k)")
         ax.set_ylabel("medida de 0 a 1 (maior = melhor)")
         fig.get_layout_engine().set(rect=(0, 0, 1 - ESPACO_DOS_NOMES, 1))
-        figuras.anotar(fig, "Cada medida vai de 0, o pior k testado, a 1, o melhor. A "
-                            "linha grossa é a média das quatro, e o k sugerido é o "
-                            "maior valor dela.")
+        nota = ("Medidas do pacote ldatuning do R, com o autor e o ano no nome. Cada "
+                "uma vai de 0, o pior k testado, a 1, o melhor. A linha grossa é a "
+                "média das quatro, e o k sugerido é o maior valor dela.")
+        if len(ks) > 1 and k_sugerido == ks[-1]:
+            nota += (" O k sugerido é o maior testado, e o melhor pode estar acima "
+                     "dele.")
+        elif len(ks) > 1 and k_sugerido == ks[0] > K_MINIMO_DO_R:
+            nota += (" O k sugerido é o menor testado, e o melhor pode estar abaixo "
+                     "dele.")
+        figuras.anotar(fig, nota)
         figuras.parar_arranjo(fig)
         nomes = [(m, figuras.cor_do_traco(figuras.cor(i)))
                  for i, m in enumerate(medidas)]

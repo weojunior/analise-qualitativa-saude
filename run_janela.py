@@ -299,7 +299,7 @@ def _desenhar(resultado: ResultadoDaJanela, caminho: Path) -> None:
         ultimo.set_ylim(0)
         ultimo.locator_params(axis="y", nbins=3)
         ultimo.set_xlim(0.5, resultado.fronteiras[-1].fim + 0.5)
-        ultimo.set_xlabel("posição no corpus (palavras ativas)")
+        ultimo.set_xlabel("posição no corpus (palavras analisadas)")
         fig.supylabel("proporção na janela", fontsize=figuras.CORPO)
         for ax in eixos[:, 0]:
             figuras.usar_virgula(ax.yaxis)
@@ -309,7 +309,7 @@ def _desenhar(resultado: ResultadoDaJanela, caminho: Path) -> None:
                 if resultado.modo == MODO_POR_UCI
                 else "A janela atravessa os documentos.")
         figuras.anotar(
-            fig, f"Janela de {resultado.tamanho} palavras ativas, a cada "
+            fig, f"Janela de {resultado.tamanho} palavras analisadas, a cada "
                  f"{resultado.passo}. Linha vertical: começo de um documento. {modo}")
         figuras.salvar(fig, caminho)
 

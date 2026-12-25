@@ -7,6 +7,7 @@ from __future__ import annotations
 import csv
 import inspect
 import json
+import re
 import shutil
 import sys
 import types
@@ -18,11 +19,13 @@ from random import Random
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import pytest
 from matplotlib.figure import Figure
+from matplotlib.text import Text
 
 import run_extras
-from labiialex_pipeline import figuras
+from labiialex_pipeline import figuras, lda_mapa, mapa_tematico
 from labiialex_pipeline.corpus import Uce
 from labiialex_pipeline.errors import ChdError
 from labiialex_pipeline.preprocess import PreprocessConfig
@@ -110,6 +113,12 @@ def test_do_heatmap_with_one_class_keeps_every_text_inside_figure(
     assert not boxes[0].overlaps(boxes[-1])
 
 
+def _por_no_lugar(frequencias: dict[str, float]) -> list[tuple]:
+    """``layout_`` como o do ``wordcloud``: palavra, corpo, lugar, sentido e cor."""
+    return [(par, 20, (0, 0), None, run_extras.figuras.COR_PRINCIPAL)
+            for par in frequencias.items()]
+
+
 def _install_fake_wordcloud(monkeypatch: pytest.MonkeyPatch) -> None:
     """Põe um wordcloud falso em sys.modules.
 
@@ -126,7 +135,7 @@ def _install_fake_wordcloud(monkeypatch: pytest.MonkeyPatch) -> None:
             rng = (Random(self.random_state) if isinstance(self.random_state, int)
                    else Random())
             self.layout = [rng.random() for _ in frequencies]
-            self.layout_ = self.layout
+            self.layout_ = _por_no_lugar(frequencies)
             return self
 
         def to_image(self) -> np.ndarray:
@@ -287,7 +296,177 @@ def test_desenhar_heatmap_with_100_forms_draws_80_and_says_so(
     assert fig.get_size_inches()[1] <= figuras.ALTURA_MAXIMA
 
 
+def _nota(fig: Figure) -> str:
+    return " ".join(fig.get_supxlabel().split())
+
+
+def test_do_heatmap_says_how_many_forms_and_the_criterion(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-17 A nota diz o corte e que a palavra característica pode faltar."""
+    # Arrange
+    _write_study(tmp_path, ["comida", "sonda", "rara"], [
+        ([1, 1, 0], 1), ([1, 1, 0], 1), ([1, 0, 1], 2), ([1, 1, 0], 2)])
+
+    # Act
+    run_extras.do_heatmap(tmp_path, tmp_path, 2)
+    run_extras.do_heatmap(tmp_path, tmp_path, 3)
+
+    # Assert
+    corte, inteira = map(_nota, figures)
+    assert "2 de 3 palavras, as presentes em mais trechos do corpus" in corte
+    assert "A palavra característica de uma classe pode não estar aqui." in corte
+    assert " de 3 palavras" not in inteira and "UCE" not in inteira
+
+
+def test_desenhar_heatmap_says_the_two_cuts(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-17 Com mais de 80 linhas, a nota diz os dois critérios."""
+    # Act
+    run_extras._desenhar_heatmap(
+        np.random.default_rng(0).random((100, 3)), [f"f{i}" for i in range(100)],
+        np.arange(4), tmp_path / "h.png", total=133)
+
+    # Assert
+    assert ("80 de 133 palavras. Das 100 presentes em mais trechos do corpus, "
+            "ficaram as de maior proporção em alguma classe.") in _nota(figures[0])
+
+
+@pytest.mark.parametrize("n_classes", [2, 12, 20])
+def test_desenhar_heatmap_keeps_the_class_names_readable(
+    tmp_path: Path, figures: list[Figure], n_classes: int,
+) -> None:
+    """RF-06 O nome da coluna não passa da menor letra nem cobre o vizinho."""
+    # Act
+    run_extras._desenhar_heatmap(
+        np.random.default_rng(0).random((30, n_classes)),
+        [f"forma_{i}" for i in range(30)], np.arange(n_classes + 1) * 11,
+        tmp_path / "h.png")
+
+    # Assert
+    fig = figures[0]
+    fig.canvas.draw()
+    nomes = fig.axes[0].get_xticklabels()
+    caixas = [n.get_window_extent() for n in nomes]
+    assert all(n.get_fontsize() >= figuras.CORPO_MINIMO for n in nomes)
+    assert not any(a.overlaps(b) for a, b in zip(caixas, caixas[1:]))
+
+
+def test_the_smallest_cloud_letter_is_the_smallest_of_the_figures() -> None:
+    """RF-06 A menor letra da nuvem, no papel, não é menor que a das figuras."""
+    no_papel = (run_extras.MENOR_LETRA_DA_NUVEM * run_extras.ESCALA_DA_NUVEM
+                * 72 / figuras.DPI)
+    assert no_papel >= figuras.CORPO_MINIMO
+
+
+def test_do_ngram_net_says_the_tie_at_the_cut(
+    uces_ngramas: list[Uce], tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-25 Quando o próximo n-grama tem o mesmo valor, a nota diz o empate."""
+    # Act
+    run_extras.do_ngram_net(tmp_path, tmp_path, None, [], {}, 2, "frequencia", 200, 1)
+    linhas = _ler_csv(tmp_path / "ngram_net_n2_frequencia.csv")[1:]
+    valores = [linha[3] for linha in linhas]
+    empate = next(i for i in range(1, len(valores)) if valores[i] == valores[i - 1])
+    degrau = next(i for i in range(1, len(valores)) if valores[i] != valores[i - 1])
+    for top in (empate, degrau):
+        run_extras.do_ngram_net(
+            tmp_path, tmp_path, None, [], {}, 2, "frequencia", top, 1)
+
+    # Assert
+    dito = ["Empate no corte" in _nota(fig) for fig in figures]
+    assert dito == [False, True, False]
+
+
 # --------------------------------------------------- mapas de círculos
+
+
+def _ponto(topico: int, x: float) -> lda_mapa.PontoDoMapa:
+    return lda_mapa.PontoDoMapa(topico, x, 0.0, 0.4, "casa, dia")
+
+
+def test_mapa_topicos_marks_the_unused_topic(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-35 O tópico vazio não mostra palavra como se fosse dele."""
+    # Act
+    run_extras._desenhar_mapa_topicos(
+        lda_mapa.MapaDeTopicos((_ponto(1, 0.0), _ponto(2, 0.5)), ()),
+        tmp_path / "m.png", {2})
+
+    # Assert
+    textos = [t.get_text() for t in figures[0].axes[0].texts]
+    assert textos == ["1. casa, dia", "2. sem uso"]
+    assert "Sem uso: nenhuma palavra chega a uma ocorrência" in _nota(figures[0])
+
+
+@pytest.mark.parametrize(("conteudo", "vazios"), [
+    ("topico;rank;forma;peso\n1;1;a;9\n2;1;b;0.3\n", {2}), (None, set()),
+    ("topico;peso\n1;texto\n", set())])
+def test_topicos_sem_uso_reads_the_words_of_the_lda(
+    tmp_path: Path, conteudo: str | None, vazios: set[int],
+) -> None:
+    """RN-35 Sem a tabela das palavras, nenhum tópico é marcado."""
+    # Arrange
+    if conteudo:
+        (tmp_path / "lda").mkdir()
+        (tmp_path / "lda" / "lda_topics_py.csv").write_text(conteudo, "utf-8")
+
+    # Act / Assert
+    assert run_extras._ler_topicos_sem_uso(tmp_path) == vazios
+
+
+def _mapa_tematico(
+    *medidas: tuple[float, float],
+) -> mapa_tematico.MapaTematico:
+    comunidades = tuple(mapa_tematico.Comunidade(
+        i, (f"a{i}", f"b{i}"), c, d, mapa_tematico.MOTOR, (f"a{i}", f"b{i}"))
+        for i, (c, d) in enumerate(medidas, 1))
+    return mapa_tematico.MapaTematico(
+        9, 9, 9, (), (), comunidades,
+        float(np.median([c for c, _ in medidas])),
+        float(np.median([d for _, d in medidas])))
+
+
+@pytest.mark.parametrize(("medidas", "igual", "eixo"), [
+    ([(0, 3), (0, 9), (0, 5)], "a mesma centralidade", "densidade (coesão do tema)"),
+    ([(4, 2), (1, 2)], "a mesma densidade",
+     "centralidade (ligação com os outros temas)"),
+    ([(4, 2), (4, 2)], "a mesma centralidade e a mesma densidade",
+     "palavras do tema")])
+def test_mapa_tematico_without_separation_has_no_quadrant(
+    tmp_path: Path, figures: list[Figure], medidas: list[tuple[float, float]],
+    igual: str, eixo: str,
+) -> None:
+    """RN-36 Com todos iguais num eixo, uma barra por tema e nenhum quadrante."""
+    # Act
+    run_extras._desenhar_mapa_tematico(_mapa_tematico(*medidas), tmp_path / "m.png")
+
+    # Assert
+    ax = figures[0].axes[0]
+    textos = " ".join(t.get_text() for t in figures[0].findobj(Text))
+    assert ax.get_xlabel() == eixo
+    assert len(ax.patches) == len(medidas)
+    dito = re.sub(r" \([0-9,]+\)", "", _nota(figures[0]))
+    assert f"Todos os temas têm {igual}." in dito
+    assert not any(nome in textos for nome, *_ in run_extras.CANTOS_DO_TEMATICO)
+
+
+def test_mapa_tematico_names_the_themes_on_the_median(
+    tmp_path: Path, figures: list[Figure],
+) -> None:
+    """RN-36 O tema na linha sai na nota, e o eixo não tem número negativo."""
+    # Act
+    run_extras._desenhar_mapa_tematico(
+        _mapa_tematico((0, 9), (4, 5), (9, 1)), tmp_path / "m.png")
+
+    # Assert
+    ax = figures[0].axes[0]
+    assert "Na linha tracejada, sem quadrante: tema 2." in _nota(figures[0])
+    assert min([*ax.get_xticks(), *ax.get_yticks()]) >= 0
+    assert len(ax.get_xticks()) >= 2
+    assert mapa_tematico.MOTOR in [t.get_text() for t in ax.texts]
 
 
 @pytest.mark.parametrize("proporcional", [True, False])
@@ -5202,7 +5381,7 @@ def test_main_nuvem_classes_uses_size_and_seed_of_the_global_cloud(
 
         def generate_from_frequencies(self, frequencies: dict) -> WordCloud:
             self.registro["frequencias"] = list(frequencies.items())
-            self.layout_ = self.registro["frequencias"]
+            self.layout_ = _por_no_lugar(frequencies)
             return self
 
         def to_image(self) -> np.ndarray:
@@ -5230,8 +5409,7 @@ def test_main_nuvem_classes_uses_size_and_seed_of_the_global_cloud(
         assert registro["background_color"] == "white"
         maior = max(registro["frequencias"], key=lambda par: par[1])[0]
         assert registro["color_func"](maior, 10, (0, 0), None, None) == (
-            figuras.escurecer(figuras.cor(classe - 1, len(formas)),
-                              run_extras.TONS_DA_NUVEM[1]))
+            figuras.cor(classe - 1, len(formas)))
         assert registro["max_words"] == len(formas[classe])
         assert [f for f, _ in registro["frequencias"]] == formas[classe]
 
@@ -6332,7 +6510,7 @@ def test_main_ngrams_warns_when_the_csv_is_cut(
 
 
 @pytest.mark.parametrize(("total", "esperado"), [
-    (3, "(3 formas)"), (230, "(200 de 230 formas)")])
+    (3, r"\(3 formas\)"), (201, r"\(1\d\d de 201 formas\)")])
 def test_main_wordcloud_says_how_many_forms_were_drawn(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str], total: int, esperado: str,
@@ -6345,9 +6523,9 @@ def test_main_wordcloud_says_how_many_forms_were_drawn(
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what", "wordcloud")
 
-    # Assert
+    # Assert: com a menor letra em 6 pontos, nem as 200 do wordcloud cabem
     assert code == 0
-    assert esperado in capsys.readouterr().out
+    assert re.search(esperado, capsys.readouterr().out)
 
 
 def test_do_wordcloud_reads_nan_and_null_as_forms(
@@ -6631,3 +6809,77 @@ def test_main_wordtree_figure_has_the_warning_of_the_corpus_text(
         avisos = _avisos_do_manifesto(preparada, f"wordtree_sonda_{direcao}")
         assert len([a for a in avisos if "trechos do corpus" in a]) == 1
         assert f"wordtree_sonda_{direcao}.png" in " ".join(avisos)
+
+
+# --------------------------------------------- cores da nuvem do corpus (RN-53)
+
+
+def _cores_da_nuvem(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+    *opcoes: str,
+) -> tuple[dict[str, str], str]:
+    """Cor de cada palavra desenhada e nota da figura."""
+    guardadas: list[tuple[Any, str]] = []
+    monkeypatch.setattr(run_extras, "_gravar_nuvem",
+                        lambda nuvem, caminho, nota, *resto: (
+                            guardadas.append((nuvem, nota)), caminho.touch()))
+    assert rodar(run_extras, "--prepared", str(preparada), "--what", "wordcloud",
+                 *opcoes) == 0
+    nuvem, nota = guardadas[0]
+    return {palavra: cor for (palavra, _), _, _, _, cor in nuvem.layout_}, nota
+
+
+def test_wordcloud_has_one_flat_color(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-53 A nuvem do corpus sai numa cor só, sem tom por tamanho."""
+    cores, nota = _cores_da_nuvem(preparada, rodar, monkeypatch)
+    assert set(cores.values()) == {figuras.COR_PRINCIPAL}
+    assert nota.startswith("Tamanho: frequência da palavra.")
+
+
+def test_wordcloud_paints_each_word_with_its_class(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-53 Vale a classe de maior qui-quadrado com sinal +, e sem ela, cinza."""
+    formas = pd.read_csv(preparada / "forms.csv", sep=";")["forme"].tolist()[:4]
+    _regravar_perfil(preparada, [
+        ["classe", "forma", "qui2", "sinal", "n_classe", "n_total"],
+        ["1", formas[0], "5.0", "+", "3", "4"], ["2", formas[0], "9.0", "+", "3", "4"],
+        ["3", formas[0], "30.0", "-", "0", "4"], ["1", formas[1], "7.0", "+", "3", "4"],
+        ["2", formas[1], "7.0", "+", "3", "4"], ["2", formas[2], "8.0", "-", "0", "4"]])
+
+    cores, nota = _cores_da_nuvem(
+        preparada, rodar, monkeypatch, "--cores", "classes")
+
+    esperadas = dict(zip(formas, [figuras.CORES[1], figuras.CORES[0],
+                                  run_extras.COR_SEM_CLASSE,
+                                  run_extras.COR_SEM_CLASSE]))
+    assert {f: cores[f] for f in formas if f in cores} == {
+        f: c for f, c in esperadas.items() if f in cores}
+    assert len(set(cores.values())) == 3
+    assert "Cinza: palavra que não é típica de nenhuma" in nota
+
+
+def test_wordcloud_by_class_keeps_the_one_color_file(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RN-53 As duas nuvens ficam na pasta, cada uma com o seu manifesto."""
+    base = ("--prepared", str(preparada), "--what", "wordcloud")
+    assert rodar(run_extras, *base) == 0
+    assert rodar(run_extras, *base, "--cores", "classes") == 0
+    nomes = {p.name for p in (preparada / "extras").iterdir()}
+    assert {"wordcloud.png", "wordcloud_classes.png",
+            "manifesto_extras_wordcloud.json",
+            "manifesto_extras_wordcloud_classes.json"} <= nomes
+
+
+def test_wordcloud_by_class_without_the_chd_returns_2(
+    preparada: Path, rodar: Callable[..., int], capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-53 Sem as classes, a mensagem diz o que rodar, e nada é gravado."""
+    _caminho_do_perfil(preparada).unlink()
+    assert rodar(run_extras, "--prepared", str(preparada), "--what", "wordcloud",
+                 "--cores", "classes") == 2
+    assert "run_chd.py" in capsys.readouterr().err
+    assert not (preparada / "extras").exists()

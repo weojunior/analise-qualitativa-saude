@@ -36,9 +36,13 @@ from .base import (
     montar,
 )
 from .grupos import avisar_grupo_de_um_documento
+from ..nuvem_classes import achar_classe_tipica
 
 ARQUIVO_PREPARADO = "prepared.json"
 ARQUIVO_FORMAS = "forms.csv"
+ARQUIVO_DO_PERFIL = "chd/characteristic_terms.csv"
+#: Palavras mais usadas de que a nuvem colorida diz a classe.
+MAIS_USADAS = 20
 ARQUIVO_DOS_TEXTOS = "uce_texts.csv"
 ARQUIVO_YAKE = "extras/yake_keyphrases.csv"
 ARQUIVO_EXPRESSOES = "extras/expressoes_candidatas.csv"
@@ -192,6 +196,29 @@ def interpretar_wordcloud(ctx: Contexto) -> Interpretacao:
     """Interpreta a nuvem do corpus inteiro."""
     return montar(ctx, [_mais_usadas], [],
                   [figura("extras/wordcloud.png", _alcance_da_mais_usada)])
+
+
+def _classes_das_mais_usadas(ctx: Contexto) -> str:
+    tipica = achar_classe_tipica(
+        (ler_inteiro(li["classe"]), li["forma"], ler_real(li["qui2"]), li["sinal"])
+        for li in ctx.ler_tabela(ARQUIVO_DO_PERFIL))
+    pares = _pares(ctx.ler_tabela(ARQUIVO_FORMAS), "forme", "frequencia")
+    mais = [forma for forma, _ in sorted(pares, key=lambda p: -p[1])[:MAIS_USADAS]]
+    contagem = Counter(tipica[forma] for forma in mais if forma in tipica)
+    sem = len(mais) - contagem.total()
+    maiores = sorted(contagem.items(), key=lambda par: (-par[1], par[0]))[:MAX_ITENS]
+    partes = [f"{contar(n, 'é mais típica', 'são mais típicas')} da "
+              f"{ctx.citar_classe(classe)}" for classe, n in maiores]
+    if sem or not partes:
+        partes.append(contar(sem, "não é típica", "não são típicas")
+                      + " de nenhuma classe")
+    return f"Das {len(mais)} palavras mais usadas, {juntar(partes)}."
+
+
+def interpretar_wordcloud_classes(ctx: Contexto) -> Interpretacao:
+    """Interpreta a nuvem do corpus pintada pelas classes."""
+    return montar(ctx, [_mais_usadas], [], [
+        figura("extras/wordcloud_classes.png", _classes_das_mais_usadas)])
 
 
 # sequências --------------------------------------------------------------------
