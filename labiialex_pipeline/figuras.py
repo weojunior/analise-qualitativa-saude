@@ -82,6 +82,10 @@ ALTURA_DA_BARRA = 0.19
 ESPESSURA_DA_BARRA = 0.66
 MAX_ROTULO = 34
 FOLGA_DO_VALOR = 3
+#: Menor número de letras da linha da nota.
+MENOR_LINHA_DA_NOTA = 20
+#: Palavras que a última linha da nota tem, no mínimo.
+PALAVRAS_NO_FIM = 3
 MARGEM_DO_VALOR = 0.16
 #: Letras por linha de um nome comprido na legenda, e quantas cabem lado a lado.
 LETRAS_DA_LEGENDA = 68
@@ -309,7 +313,15 @@ def quebrar_nota(fig: Figure, nota: str) -> str:
     medida = fig.text(0, 0, nota, fontsize=CORPO_MENOR)
     ocupa = medida.get_window_extent().width / (fig.bbox.width * LARGURA_DA_NOTA)
     medida.remove()
-    return textwrap.fill(nota, max(20, int(len(nota) / ocupa))) if ocupa > 1 else nota
+    if ocupa <= 1:
+        return nota
+    largura = max(MENOR_LINHA_DA_NOTA, int(len(nota) / ocupa))
+    linhas = textwrap.wrap(nota, largura)
+    for menor in range(largura - 1, MENOR_LINHA_DA_NOTA - 1, -1):
+        if len(linhas) < 2 or len(linhas[-1].split()) >= PALAVRAS_NO_FIM:
+            break
+        linhas = textwrap.wrap(nota, menor)
+    return "\n".join(linhas)
 
 
 def salvar(fig: Figure, caminho: Path) -> None:
