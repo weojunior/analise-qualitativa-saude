@@ -87,7 +87,7 @@ export function corpoDaRede(resultado, { sinal }) {
     figurasDo(resultado),
     redeInterativa(sinal),
     nos && secao("Grupos de palavras",
-      h("p", { class: "ajuda descricao" }, "Grupo de palavras não é classe: ele vem das ligações da rede. O número é em quantos trechos (UCE) a palavra aparece."),
+      h("p", { class: "ajuda descricao" }, "Grupo de palavras não é classe: ele vem das ligações da rede. O número do grupo é o mesmo da tabela e do arquivo, e na figura cada grupo tem uma cor. Ao lado da palavra está em quantos trechos (UCE) ela aparece."),
       daTabela(nos, sinal, "linhas", linhasDosGrupos)),
   ];
 }
@@ -173,9 +173,10 @@ function gruposDaVariavel(linhas, variavel) {
 }
 
 function linhasDosGrupos(linhas) {
-  const grupos = agrupar(linhas, "comunidade").map(([, nos]) => nos.sort((a, b) => b.frequencia - a.frequencia)).sort((a, b) => b.length - a.length);
-  return h("dl", { class: "grupos-de-palavras" }, grupos.map((nos, i) => h("div", null,
-    h("dt", null, `Grupo ${i + 1}`, h("small", null, plural(nos.length, "palavra", "palavras"))),
+  // o número é o do pipeline, que começa em zero, para bater com a tabela e com o CSV
+  const grupos = agrupar(linhas, "comunidade").map(([numeroDele, nos]) => [numeroDele, nos.sort((a, b) => b.frequencia - a.frequencia)]);
+  return h("dl", { class: "grupos-de-palavras" }, grupos.map(([numeroDele, nos]) => h("div", null,
+    h("dt", null, numeroDele === "" ? "Sem grupo" : `Grupo ${numeroDele}`, h("small", null, plural(nos.length, "palavra", "palavras"))),
     h("dd", null, nos.map((no) => h("button", {
       type: "button", class: "palavra", "aria-label": `${no.forma}, ${plural(no.frequencia, "trecho", "trechos")}. Ver no texto`,
       onclick: (e) => verOcorrencias(no.forma, { abridor: e.currentTarget }),
