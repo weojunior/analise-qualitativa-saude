@@ -525,7 +525,7 @@ def desenhar_topicos_por_grupo(
             max(1.0, len(mostrados) * ALTURA_DA_CELULA) + 1.2)
         imagem = desenhar_calor(
             ax, matriz, curtos,
-            [str(t) for t in range(1, n_topicos + 1)],
+            [str(t) for t in range(1, n_topicos + 1)], maximo=1.0,
             escrever=n_topicos <= MAX_COLUNAS_COM_NUMERO)
         ax.set_yticks(ax.get_yticks(), [
             f"{nome} (n = {n})" for nome, (_, n, _) in zip(curtos, mostrados)])
