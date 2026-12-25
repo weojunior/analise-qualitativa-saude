@@ -76,12 +76,14 @@ def ler_nomes_das_classes(
         dados = json.loads(Path(caminho).read_text(encoding="utf-8"))
     except (OSError, ValueError) as erro:
         raise ConfigError(ERRO_NOMES_ILEGIVEIS.format(caminho=caminho)) from erro
-    divisao = dados.get("divisao") if isinstance(dados, dict) else None
-    nomes = dados.get("nomes") if isinstance(dados, dict) else None
-    if (not isinstance(divisao, str) or not isinstance(nomes, dict)
+    if not isinstance(dados, dict) or "divisao" not in dados:
+        raise ConfigError(ERRO_NOMES_FORA_DO_FORMATO.format(caminho=caminho))
+    divisao, nomes = dados["divisao"], dados.get("nomes")
+    if (not isinstance(divisao, str | None) or not isinstance(nomes, dict)
             or not all(isinstance(nome, str) for nome in nomes.values())):
         raise ConfigError(ERRO_NOMES_FORA_DO_FORMATO.format(caminho=caminho))
-    if divisao != identificar_divisao(out_dir):
+    # "divisao" nula é a de quem gravou o arquivo sem CHD, e não casa com nenhuma
+    if divisao is None or divisao != identificar_divisao(out_dir):
         return {}, AVISO_OUTRA_DIVISAO
     limpos = {classe.strip(): " ".join(nome.split()) for classe, nome in nomes.items()}
     return {classe: nome for classe, nome in limpos.items() if nome}, None

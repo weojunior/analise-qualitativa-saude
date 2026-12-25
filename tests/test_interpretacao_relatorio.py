@@ -158,10 +158,12 @@ def test_report_without_names_has_no_column_for_them(pasta: Path) -> None:
     assert report.COLUNA_DO_NOME not in _html(pasta)
 
 
+@pytest.mark.parametrize("divisao", ["0" * 12, None])
 def test_main_with_names_of_another_division_warns_and_leaves_them_out(
     pasta: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    divisao: str | None,
 ) -> None:
-    codigo = _rodar(monkeypatch, pasta, _gravar_nomes(pasta, divisao="0" * 12))
+    codigo = _rodar(monkeypatch, pasta, _gravar_nomes(pasta, divisao=divisao))
 
     saida = capsys.readouterr().out
     html = (pasta / "report.html").read_text(encoding="utf-8")
@@ -203,6 +205,19 @@ def test_identificar_divisao_is_the_start_of_the_hash_of_the_classes(
     inteiro = manifesto.sha256_arquivo(pasta / "chd/chd_classes.csv")
 
     assert interpretacao_relatorio.identificar_divisao(pasta) == inteiro[:12]
+
+
+def test_ler_nomes_without_division_on_both_sides_leaves_them_out(
+    pasta: Path,
+) -> None:
+    """Sem a CHD na pasta, "divisao" nula no arquivo não vale como igual."""
+    nomes = _gravar_nomes(pasta, divisao=None)
+    (pasta / "chd/chd_classes.csv").unlink()
+
+    lidos, aviso = interpretacao_relatorio.ler_nomes_das_classes(nomes, pasta)
+
+    assert lidos == {}
+    assert aviso
 
 
 def test_identificar_divisao_without_classes_is_none(tmp_path: Path) -> None:
