@@ -30,6 +30,7 @@ from labiialex_pipeline.kwic import (  # noqa: E402
     kwic_file_name, kwic_variant, validar_consulta,
 )
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from labiialex_pipeline.preprocess import load_preprocessor  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 
@@ -121,8 +122,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         print(linha)
 
     lines = concordance(ucis, processor, args.query, window=args.window, mode=args.mode)
-    out_dir = prepared / "kwic"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = abrir_etapa("kwic", prepared, kwic_variant(args.query, args.mode))
     rows = [{COL_UCI: kl.uci_id,
              **{_variable_column(k): v for k, v in kl.variables.items()},
              COL_ESQUERDA: kl.left, COL_PALAVRA: kl.keyword, COL_DIREITA: kl.right}

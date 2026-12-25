@@ -84,6 +84,7 @@ from labiialex_pipeline.rotulos_plano import (  # noqa: E402
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.saida_etapa import (  # noqa: E402
+    abrir_etapa,
     apagar_saidas_anteriores,
     avisar,
     aviso_de_apagados,
@@ -366,9 +367,9 @@ def _previous_stems(out_dir: Path) -> dict[str, str]:
 def previous_output_names(out_dir: Path, stems: dict[str, str]) -> list[str]:
     """Diz os arquivos de rodada anterior que esta rodada tem de apagar.
 
-    Entram os da AFC das classes, os de todas as variáveis do estudo, também as
-    que estão fora desta rodada (``--variables``), os de cada variável do json
-    anterior, o manifesto e, por último, o próprio json.
+    Entram o manifesto, que sai primeiro, os da AFC das classes, os de todas as
+    variáveis do estudo, também as que estão fora desta rodada (``--variables``),
+    os de cada variável do json anterior e, por último, o próprio json.
 
     Args:
         out_dir: pasta de saída da etapa.
@@ -380,7 +381,7 @@ def previous_output_names(out_dir: Path, stems: dict[str, str]) -> list[str]:
     names = [name for stem in [*stems.values(), *_previous_stems(out_dir).values()]
              for name in spec_output_names(stem) + afc_var_output_names(stem)]
     names += afc_output_names(CLASS_PREFIX, CLASS_COL_KIND)
-    return list(dict.fromkeys([*names, MANIFEST_FILE, COMPARISON_FILE]))
+    return list(dict.fromkeys([MANIFEST_FILE, *names, COMPARISON_FILE]))
 
 
 def _clean_previous_run(
@@ -993,7 +994,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     study_vars = list(dict.fromkeys([*study_vars, *var_cols]))
     stems = output_stems(study_vars)
     removed = _clean_previous_run(out_dir, var_cols, stems, avisos)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    abrir_etapa("afc_spec", prepared)
 
     skip_reason = afc_skip_reason(assignments)
     if skip_reason:

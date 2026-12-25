@@ -61,6 +61,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
 )
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from run_sentiment import apagar_sobras  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
@@ -201,6 +202,8 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     contagens, auditoria = contar_documentos(
         ((uci.uci_id, uci.text) for uci in ucis), lexico)
 
+    # depois do R: a falha dele não invalida o resultado que está na pasta
+    abrir_etapa("emotions", prepared)
     _gravar_auditoria(auditoria, out_dir / NOME_AUDITORIA)
     _gravar_json(fonte, versao, (tabela, resumo, lexico), contagens,
                  out_dir / NOME_JSON)

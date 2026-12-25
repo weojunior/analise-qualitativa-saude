@@ -62,6 +62,7 @@ from labiialex_pipeline.preprocess import (  # noqa: E402
     load_preprocessor,
     read_config_text,
 )
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from labiialex_pipeline.sentiment import (  # noqa: E402
     SEED_NEGATIVE,
     SEED_POSITIVE,
@@ -347,8 +348,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
                              "rotulo": label_for(score)})
 
     frame = pd.DataFrame(rows)
-    out_dir = prepared / "sentiment"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = abrir_etapa("sentiment", prepared)
     out_path = out_dir / f"sentiment_{args.level}.csv"
     frame.to_csv(out_path, sep=";", index=False, encoding="utf-8")
 

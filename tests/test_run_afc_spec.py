@@ -1199,7 +1199,7 @@ def test_main_when_previous_file_cannot_be_removed_stops_with_error(
     err = capsys.readouterr().err
     assert code == 2
     assert err.startswith("ERRO: ")
-    assert "specificities_tema.csv" in err
+    assert "manifesto_afc_spec.json" in err
     assert json_path.read_bytes() == previous_json
 
 

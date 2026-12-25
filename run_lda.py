@@ -41,6 +41,7 @@ from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.argtypes import non_negative_int, positive_int  # noqa: E402
 from labiialex_pipeline.errors import EXIT_PIPELINE_ERROR, PipelineError  # noqa: E402
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from labiialex_pipeline.saida_r import r_gravou_dados  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
@@ -329,9 +330,6 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     lexique = Lexique.load(Path(info["dictionaries"]), lang=info.get("lang", "pt"))
     processor = load_preprocessor(info, lexique)
     ucis = import_prepared(info)
-    # só depois de ler o dicionário e o corpus: erro neles não deixa lda/ vazio
-    out_dir = prepared / "lda"
-    out_dir.mkdir(parents=True, exist_ok=True)
     for linha in manifesto.formatar_avisos(manifesto.avisos_corpus(info)):
         print(linha)
     # o mesmo estado do lema da preparação, para casar com o forms.csv (RN-11)
@@ -365,6 +363,8 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         for rank, i in enumerate(top_idx, 1):
             rows.append({"topico": t + 1, "rank": rank, "forma": forms[i],
                          "peso": round(float(topic_term[t][i]), 3)})
+    # só aqui a pasta muda: o erro de antes não deixa lda/ vazio nem sem manifesto
+    out_dir = abrir_etapa("lda", prepared)
     # a comparação antiga não fica ao lado dos tópicos novos, se a etapa quebrar
     (out_dir / NOME_COMPARACAO).unlink(missing_ok=True)
     pd.DataFrame(rows).to_csv(out_dir / "lda_topics_py.csv", sep=";", index=False, encoding="utf-8")

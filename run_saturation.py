@@ -73,7 +73,9 @@ from labiialex_pipeline.pasta_preparada import (  # noqa: E402
 )
 from labiialex_pipeline.preprocess import ler_pares_de_config  # noqa: E402
 from labiialex_pipeline.reinert import run_chd  # noqa: E402
-from labiialex_pipeline.saida_etapa import avisar, texto_json  # noqa: E402
+from labiialex_pipeline.saida_etapa import (  # noqa: E402
+    abrir_etapa, avisar, texto_json,
+)
 from labiialex_pipeline.variaveis import uces_com_valor  # noqa: E402
 
 #: Variável do ``uce_meta.csv`` que define o grupo, quando ``--variavel`` não vem.
@@ -693,15 +695,13 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
             f"--thematic-k {args.thematic_k} passa do número de grupos ({len(uniq)})"
         )
 
-    # a pasta só nasce depois das conferências, para a rodada recusada não deixar rastro
-    out = prepared / "saturation"
-    out.mkdir(parents=True, exist_ok=True)
-
     # ordem dos grupos
     chrono = metrics_for_ordering(matrix, forms, uce_ids, groups, uniq,
                                   args.min_freq, args.n_classes, args.topn,
                                   categorias)
     bd = saturation_breakdown(chrono)
+    # só aqui a pasta muda, para a rodada recusada não deixar rastro
+    out = abrir_etapa("saturation", prepared)
     pd.DataFrame(chrono).to_csv(out / "saturation_chronological.csv", sep=";", index=False, encoding="utf-8")
     plot(chrono, bd, args.thematic_k, out / "saturation_curve.png")
     for aviso in _avisos_da_chd(chrono):

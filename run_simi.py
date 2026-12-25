@@ -113,6 +113,7 @@ from labiialex_pipeline import similitude_sensibilidade  # noqa: E402
 from labiialex_pipeline.layout import force_atlas2  # noqa: E402
 from labiialex_pipeline.matrix import NOME_DTM  # noqa: E402
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from labiialex_pipeline.similitude import (  # noqa: E402
     COMMUNITY_ALGORITHM,
     COMMUNITY_ALGORITHMS,
@@ -730,7 +731,6 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     if args.janela is not None:
         weights = similitude_janela.matriz_janela(
             load_sequences(prepared), sub_forms, args.janela)
-    out_dir.mkdir(parents=True, exist_ok=True)
     print(f"Similitude sobre {len(sub_forms)} formas (top por frequência), "
           f"{n_uce} UCEs, índice '{args.index}'.")
     if args.janela is not None:
@@ -753,6 +753,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         graph = dataclasses.replace(graph, communities=None)
         n_communities = 0
 
+    abrir_etapa("simi", prepared)
     # a comparação antiga não fica ao lado do grafo novo, se a etapa quebrar
     (out_dir / COMPARISON_NAME).unlink(missing_ok=True)
     # nós e arestas do grafo desenhado (sem as formas que o limiar tirou)

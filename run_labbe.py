@@ -42,6 +42,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
 from labiialex_pipeline.labbe import MIN_TEXTOS, distancia_labbe  # noqa: E402
 from labiialex_pipeline.matrix import NOME_DTM, NOME_DTM_CONTAGENS  # noqa: E402
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from labiialex_pipeline.variaveis import (  # noqa: E402
     contar_uces_sem_valor,
     uces_com_valor,
@@ -426,11 +427,11 @@ def _executar(
     prepared = Path(args.prepared)
     ler_pasta_preparada(prepared, exigidos=(NOME_DTM, NOME_META))
     out_dir = prepared / "labbe"
-    out_dir.mkdir(parents=True, exist_ok=True)
     antigas = [nome for nome in (*SAIDAS, NOME_MANIFESTO)
                if (out_dir / nome).exists()]
+    abrir_etapa("labbe", prepared)   # o manifesto sai antes das outras
     for nome in antigas:
-        (out_dir / nome).unlink()
+        (out_dir / nome).unlink(missing_ok=True)
     avisos: list[str] = []
     codigo: int | None = None
     try:
