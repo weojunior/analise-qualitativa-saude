@@ -1645,3 +1645,65 @@ def test_build_report_without_audit_file_omits_the_table(tmp_path: Path) -> None
 
     # Assert
     assert "Auditoria da preparação" not in html
+
+
+# ------------------------------------------------------- figuras novas (RF-06)
+
+PONTO = b"\x89PNG\r\n\x1a\n"
+
+
+def _por(pasta: Path, relativo: str, conteudo: str | bytes = PONTO) -> None:
+    caminho = pasta / relativo
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    caminho.write_bytes(conteudo if isinstance(conteudo, bytes)
+                        else conteudo.encode("utf-8"))
+
+
+def _figuras(html: str) -> list[str]:
+    """Texto alternativo de cada figura do relatório, na ordem da página."""
+    return re.findall(r"<img[^>]*alt=[\"']([^\"']*)", html)
+
+
+def test_build_report_shows_the_new_figures_in_their_sections(tmp_path: Path) -> None:
+    """RF-06 Cada figura nova fica na seção dela, antes da tabela."""
+    _por(tmp_path, "uce_meta.csv", "uce_id;uci_id;tema\na;A;x\n")
+    _por(tmp_path, "chd/comparison.json", json.dumps({
+        "n_uce": 4, "python": {"n_classes": 2, "class_sizes": {"1": 2, "2": 2}},
+        "stability": {"stability": 0.5, "n_runs": 8, "within_class_coassoc": 0.9,
+                      "between_class_coassoc": 0.1}}))
+    _por(tmp_path, "chd/characteristic_terms.csv",
+         "classe;forma;qui2;sinal;n_classe;n_total\n1;dor;9;+;2;2\n")
+    _write_skipped_afc(tmp_path)
+    _por(tmp_path, "lda/lda_topics_py.csv", "topico;rank;forma;peso\n1;1;casa;3\n")
+    _write_kwic(tmp_path, "comida", HEADER + "A1;x;a;comida;b\n")
+    _por(tmp_path, "embeddings/topicos_embeddings_rotulos.csv",
+         "topico;n_uce;rotulo;termos\n1;4;dor / casa;x\n")
+    for nome in ("chd/palavras_das_classes.png", "chd/estabilidade_pares.png",
+                 "afc_spec/specificities_tema.png", "lda/lda_palavras.png",
+                 "lda/lda_topicos_por_tema.png", "kwic/kwic_comida_lemma.png",
+                 "embeddings/topicos_embeddings_similaridade.png"):
+        _por(tmp_path, nome)
+
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+
+    assert _figuras(html) == [
+        "estabilidade por par de classes", "palavras características de cada classe",
+        "especificidades de tema", "palavras de cada tópico",
+        "peso médio dos tópicos por tema", "ocorrências em cada documento",
+        "semelhança entre os tópicos"]
+    assert report.TITULO_EMBEDDINGS in html
+
+
+def test_build_report_leaves_out_the_pairs_without_stability(tmp_path: Path) -> None:
+    """RF-06 Sem a medida na rodada, a figura que sobrou na pasta não entra."""
+    _por(tmp_path, "chd/comparison.json", json.dumps({
+        "n_uce": 4, "python": {"n_classes": 2, "class_sizes": {"1": 2, "2": 2}}}))
+    _por(tmp_path, "chd/estabilidade_pares.png")
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+    assert _figuras(html) == []
+
+
+def test_build_report_without_embeddings_has_no_section(tmp_path: Path) -> None:
+    """A etapa fora da análise completa não deixa título vazio."""
+    html = report.build_report(tmp_path).read_text(encoding="utf-8")
+    assert report.TITULO_EMBEDDINGS not in html

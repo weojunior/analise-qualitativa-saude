@@ -34,10 +34,12 @@ from labiialex_pipeline.arquivos_de_variavel import (  # noqa: E402
     NOME_UCE_META,
     PREFIXO_AFC_DA_VARIAVEL,
     PREFIXO_ESPECIFICIDADES,
+    PREFIXO_LDA,
     achar_variavel,
     ler_nomes_da_afc,
     ler_colunas,
     ler_variaveis,
+    nomear_nas_emocoes,
 )
 from labiialex_pipeline.auditoria_preparo import (  # noqa: E402
     CHAVE_ATIVOS,
@@ -223,9 +225,11 @@ TITULO_LDA = "5. Modelagem de tópicos (LDA)"
 TITULO_LABBE = "6. Distância intertextual de Labbé (entre grupos)"
 TITULO_EMOCOES = "7. Emoções (NRC)"
 TITULO_EXTRAS = "8. Análises complementares"
+TITULO_EMBEDDINGS = "10. Tópicos por sentido (embeddings)"
 TITULO_DA_ETAPA = {
     "chd": TITULO_CHD, "afc_spec": TITULO_AFC, "simi": TITULO_SIMI,
     "lda": TITULO_LDA, "labbe": TITULO_LABBE, "emotions": TITULO_EMOCOES,
+    "embeddings": TITULO_EMBEDDINGS,
 }
 #: Título de cada variante do run_extras.py que o relatório mostra.
 TITULO_DO_EXTRA = {
@@ -896,6 +900,17 @@ def _especificidades_por_variavel(
     return achadas
 
 
+def _topicos_por_variavel(
+    out_dir: Path, sobras: frozenset[Path],
+) -> list[tuple[str, Path]]:
+    """Figura do peso dos tópicos de cada variável do corpus que tem uma."""
+    nomes = nomear_nas_emocoes(ler_variaveis(out_dir) or [])
+    figuras = [(variavel, out_dir / "lda" / f"{PREFIXO_LDA}{nome}.png")
+               for variavel, nome in nomes.items()]
+    return [(variavel, caminho) for variavel, caminho in figuras
+            if caminho.exists() and caminho not in sobras]
+
+
 def _nota_das_sobras(pasta: Path, sobras: frozenset[Path]) -> str:
     """Conta os arquivos de rodada anterior deixados de fora, ou texto vazio."""
     if not sobras:
@@ -1127,6 +1142,10 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
         for w in cmp.get("warnings", []):
             parts.append(f"<p class='warn'>Aviso: {_texto(w)}</p>")
         parts.append(avisos("chd", vistos={str(w) for w in cmp.get("warnings", [])}))
+        estabilidade = chd / "estabilidade_pares.png"
+        if cmp.get("stability") and estabilidade not in sobras:
+            parts.append(_figura(
+                estabilidade, "estabilidade por par de classes", leitura))
         dendrogram = chd / "dendrogram.png"
         if dendrogram.exists() and dendrogram not in sobras:
             parts.append("<h3>Dendrograma da CHD</h3>")
@@ -1135,6 +1154,10 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
         if labels not in sobras:
             parts.append(_class_labels(labels, nomes))
         parts.append("<h3>Palavras características</h3>")
+        palavras = chd / "palavras_das_classes.png"
+        if palavras not in sobras:
+            parts.append(_figura(palavras,
+                                 "palavras características de cada classe", leitura))
         parts.append(_table(chd / "characteristic_terms.csv",
                             maxrows=TERMOS_POR_CLASSE,
                             query=_positive_terms_first, grupo=COLUNA_DA_CLASSE))
@@ -1176,6 +1199,9 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
         parts.append(_missing_values_lines(afc_cmp.get("uces_sem_valor")))
         for var, spec in specs:
             parts.append(f"<h3>Especificidades: {_texto(var)}</h3>")
+            barras = spec.with_suffix(".png")
+            if barras not in sobras:
+                parts.append(_figura(barras, f"especificidades de {var}", leitura))
             parts.append(_table(spec, maxrows=FORMAS_POR_MODALIDADE,
                                 grupo=COLUNA_DA_MODALIDADE))
         for var, c in var_afcs.items():
@@ -1256,6 +1282,14 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
             lambda s: ", ".join(s.head(10))).reset_index()
         topics.columns = ["tópico", "formas (top)"]
         parts.append(topics.to_html(index=False, border=0))
+        sobras = _sobras(out_dir, lda)
+        palavras = lda / "lda_palavras.png"
+        if palavras not in sobras:
+            parts.append(_figura(palavras, "palavras de cada tópico", leitura))
+        for var, mapa in _topicos_por_variavel(out_dir, sobras):
+            parts.append(f"<h3>Tópicos por grupo: {_texto(var)}</h3>")
+            parts.append(_figura(
+                mapa, f"peso médio dos tópicos por {var}", leitura))
         lcmp = _read_json(lda / "lda_comparison.json") or {}
         if lcmp.get("ktuning") and (lda / "lda_ktuning.png").exists():
             kt = lcmp["ktuning"]
@@ -1337,8 +1371,21 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
                     continue
                 parts.append(leitura.bloco("kwic", variante))
                 parts.append(avisos("kwic", variante, vistos))
+                parts.append(_figura(
+                    kf.with_suffix(".png"), "ocorrências em cada documento", leitura))
                 parts.append(_table(kf, maxrows=TABELA_MAXROWS,
                                     empty_msg=EMPTY_KWIC_MSG))
+
+    # --- tópicos por embeddings, fora da análise completa ---
+    embeddings = out_dir / "embeddings"
+    rotulos = embeddings / "topicos_embeddings_rotulos.csv"
+    if rotulos.exists() and not fora("embeddings"):
+        parts.append(f"<h2>{TITULO_EMBEDDINGS}</h2>")
+        parts.append(leitura.bloco("embeddings"))
+        parts.append(avisos("embeddings"))
+        parts.append(_table(rotulos))
+        parts.append(_figura(embeddings / "topicos_embeddings_similaridade.png",
+                             "semelhança entre os tópicos", leitura))
 
     parts.append("<p class='muted'>Gerado pelo pipeline análise-qualitativa-saúde. "
                  "Resultados de análise textual automatizada. Interpretar com o "
