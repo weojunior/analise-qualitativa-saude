@@ -29,6 +29,28 @@ async function abrir(mudancas) {
   return alvo.querySelector(".ultima-execucao").textContent;
 }
 
+// vem antes dos outros porque nenhuma tela está ouvindo o fim ainda
+test("enquanto a de outra sessão é encerrada, a releitura espera o servidor gravar", async () => {
+  const { encerrarOrfa, relerOrfa } = await import(modulo("tarefas.js"));
+  let gravada = false;
+  const lidas = [];
+  mudar({ estudo: { id: "e1" }, rodada: { id: "r01", tarefa_orfa: { id: "t7" } } });
+  responderCom(({ endereco, metodo }) => {
+    if (metodo === "POST") return { dados: {} };
+    if (endereco.includes("/tarefas/")) return { dados: { ...TAREFA, id: "t7" } };
+    lidas.push(gravada);
+    return { dados: { id: "r01", tarefa_orfa: null } };
+  });
+  const pedido = globalThis.fetch;
+  globalThis.fetch = async (endereco, opcoes) => {
+    if (opcoes.method === "POST") { await relerOrfa(); gravada = true; }
+    return pedido(endereco, opcoes);
+  };
+  await encerrarOrfa({ id: "t7" });
+  assert.deepEqual(lidas, [true]);
+  mudar({ rodada: null });
+});
+
 test("depois da queda, a tela diz quando parou, por quanto tempo rodou e o que vale", async () => {
   const texto = await abrir({});
   assert.match(texto, /Parou .*, depois de 2 min 30 s\./);
