@@ -5143,7 +5143,7 @@
      "arquivo": "extras/mapa_tematico_comunidades.csv",
      "tipo": "tabela",
      "titulo": "Temas",
-     "descricao": "Traz as palavras, a centralidade, a densidade e o quadrante de cada tema.",
+     "descricao": "Traz as palavras, a centralidade, a densidade e o quadrante de cada tema. O tema em cima de uma das medianas sai como sem quadrante.",
      "principal": false,
      "tem_texto_do_corpus": false
     },
