@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -16,8 +17,12 @@ TEMPO_DO_PS = 10
 CAMPOS_DO_PS = "lstart=,command="
 #: ``lstart`` tem sempre este tamanho: "Thu Dec 24 10:00:00 2026".
 TAMANHO_DO_INICIO = 24
+#: Nome da codificação em cada sistema. Com um nome que ele não tem, o ``ps``
+#: troca o acento do caminho por outro sinal.
+CODIFICACAO = "UTF-8" if sys.platform == "darwin" else "C.UTF-8"
 #: A hora sai igual em qualquer língua e fuso, e o acento do caminho, inteiro.
-AMBIENTE_DO_PS = {"LC_ALL": "", "LC_TIME": "C", "LC_CTYPE": "UTF-8", "TZ": "UTC"}
+AMBIENTE_DO_PS = {"LC_ALL": "", "LC_TIME": "C", "LC_CTYPE": CODIFICACAO,
+                  "TZ": "UTC"}
 #: PIDs do sistema, e valores que mandariam o sinal a mais de um grupo.
 MENOR_PID = 2
 
