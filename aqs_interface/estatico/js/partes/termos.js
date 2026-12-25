@@ -4,8 +4,8 @@ import { botao } from "./acao.js";
 
 /**
  * Lista de termos com o marca-texto: o traço é a medida, na escala de `maximo`.
- * `termos`: `[{forma, valor, nota?, detalhe?}]`. `nota` vai em letra pequena ao lado e
- * `detalhe` completa o rótulo do leitor de tela. Sem `classe`, o traço é cinza.
+ * `termos`: `[{forma, valor, ressalva?, detalhe?}]`. `ressalva` põe um asterisco na forma
+ * e vai por extenso para o leitor de tela, e `detalhe` completa o rótulo do leitor de tela. Sem `classe`, o traço é cinza.
  */
 export function listaDeTermos(termos, { classe = 0, maximo, casas = 1, medida, passo = 10, aoClicar } = {}) {
   const teto = maximo ?? Math.max(...termos.map((t) => t.valor), 0);
@@ -21,10 +21,10 @@ export function listaDeTermos(termos, { classe = 0, maximo, casas = 1, medida, p
   }
   function termo(t) {
     const valor = numero(t.valor, casas);
-    const partes = [h("span", { class: "forma" }, t.forma, t.nota && h("small", null, t.nota)), h("span", { class: "valor" }, valor)];
+    const partes = [h("span", { class: "forma" }, t.forma, t.ressalva && h("span", { class: "ressalva", "aria-hidden": "true" }, "*")), h("span", { class: "valor" }, valor)];
     const comum = { class: "termo", variaveis: { "--v": teto > 0 ? Math.max(0, Math.min(1, t.valor / teto)).toFixed(3) : "0" } };
     if (!aoClicar) return h("div", comum, partes);
-    const rotulo = [`${t.forma}, ${medida ?? "valor"} ${valor}`, t.detalhe, t.nota].filter(Boolean).join(", ");
+    const rotulo = [`${t.forma}, ${medida ?? "valor"} ${valor}`, t.detalhe, t.ressalva].filter(Boolean).join(", ");
     return h("button", { type: "button", ...comum, "aria-label": `${rotulo}. Ver no texto`, onclick: (e) => aoClicar(t, e.currentTarget) }, partes);
   }
   crescer();

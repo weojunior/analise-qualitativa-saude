@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from aqs_interface import listas_da_rodada, preparo, rodadas
+from aqs_interface import comparacao, listas_da_rodada, preparo, rodadas
 from aqs_interface.erros import (
     Conflito,
     DadosInvalidos,
@@ -17,7 +16,15 @@ from aqs_interface.erros import (
     RequisicaoInvalida,
 )
 from aqs_interface.estudos import Estudo
-from test_interface_apoio import gravar, gravar_chd, gravar_preparo, montar_estudo
+from test_interface_apoio import (
+    DATA_DA_CHD,
+    dar_nomes,
+    gravar,
+    gravar_chd,
+    gravar_preparo,
+    montar_estudo,
+    preparar,
+)
 
 
 @pytest.fixture
@@ -118,6 +125,55 @@ def test_criar_from_terminal_copies_cited_lists(estudo: Estudo) -> None:
     assert opcoes["chd"] == {"n_classes": 6, "stability": True}
 
 
+@pytest.fixture
+def do_terminal(estudo: Estudo) -> rodadas.Rodada:
+    """Rodada do terminal que usou uma lista de stopwords."""
+    lista = estudo.pasta / "minhas.txt"
+    lista.write_text("hospital\n", encoding="utf-8")
+    gravar_preparo(estudo.pasta / "run_1", estudo.corpus, stopwords=str(lista))
+    return rodadas.obter(estudo, "ext:run_1")
+
+
+@pytest.mark.parametrize("mudar", [
+    lambda lista: lista.write_text("outra\n", encoding="utf-8"), Path.unlink])
+def test_terminal_list_that_changed_is_not_shown_as_used(
+    estudo: Estudo, do_terminal: rodadas.Rodada, mudar: Any,
+) -> None:
+    """A lista de hoje não passa pela usada, nem na rodada nova nem lado a lado."""
+    # Arrange
+    antes = listas_da_rodada.descrever(do_terminal, "stopwords")
+    assert (antes["total"], antes["perdida"]) == (1, False)
+    assert rodadas.descrever_perdidas(do_terminal) == {
+        "listas_perdidas": [], "aviso_ao_derivar": None}
+
+    # Act
+    mudar(estudo.pasta / "minhas.txt")
+
+    # Assert
+    lida = listas_da_rodada.descrever(do_terminal, "stopwords")
+    assert (lida["itens"], lida["perdida"]) == ([], True)
+    assert rodadas.MSG_LISTA_PERDIDA in lida["problemas"][0]["mensagem"]
+    perdidas = rodadas.descrever_perdidas(do_terminal)
+    assert perdidas["listas_perdidas"] == ["stopwords"]
+    assert "palavras tiradas" in perdidas["aviso_ao_derivar"]
+    nova = rodadas.criar(estudo, "Nova", do_terminal.id)
+    assert listas_da_rodada.descrever(nova, "stopwords")["total"] == 0
+    lado = comparacao.comparar([do_terminal, nova])["listas"]
+    assert not lado["stopwords"]["iguais"] and not lado["stopwords"]["comparavel"]
+    assert "não dá para comparar" in lado["stopwords"]["motivo"]
+    assert lado["sinonimos"]["comparavel"] and lado["sinonimos"]["motivo"] is None
+
+
+def test_terminal_list_without_record_is_shown_with_a_note(
+    do_terminal: rodadas.Rodada,
+) -> None:
+    """Rodada de versão antiga não diz que lista usou, e a tela avisa."""
+    gravar(do_terminal.saida / "manifesto_prepare.json", {"data": "x"})
+    lida = listas_da_rodada.descrever(do_terminal, "stopwords")
+    assert lida["total"] == 1 and not lida["perdida"]
+    assert "conferir" in lida["problemas"][0]["mensagem"]
+
+
 @pytest.mark.parametrize("identificador", ["../x", "r99", "ext:../fora", ""])
 def test_obter_unknown_round(estudo: Estudo, identificador: str) -> None:
     """Só vale rodada da listagem, então caminho não escapa do estudo."""
@@ -168,32 +224,125 @@ def test_atualizar_with_broken_file_keeps_copy(estudo: Estudo) -> None:
     assert rodada.ficha()["notas"] == "x"
 
 
+def test_broken_file_is_announced_with_the_copy(estudo: Estudo) -> None:
+    """A rodada diz que perdeu nome e notas, e onde ficou o que havia."""
+    rodada = rodadas.criar(estudo, "Um")
+    assert rodadas.descrever_ficha(rodada) is None
+    (rodada.pasta / "rodada.json").write_text('{"nome": "Um", "no', encoding="utf-8")
+    antes = rodadas.descrever_ficha(rodada)
+    assert antes and "danificado" in antes and "copias" in antes
+    rodadas.atualizar(rodada, {"nome": "Outro"})
+    depois = rodadas.descrever_ficha(rodada)
+    copia, = (rodada.pasta / "copias").glob("rodada-*.json")
+    assert depois and copia.name in depois
+    assert '"no' in copia.read_text(encoding="utf-8")
+
+
 def test_class_names_belong_to_one_chd(estudo: Estudo) -> None:
     """Nome dado a uma CHD não passa sozinho para a CHD seguinte."""
     # Arrange
     rodada = rodadas.criar(estudo, "Um")
     nomes = {"1": {"nome": "Dor", "nota": "ler A1"}}
     with pytest.raises(Conflito):
-        rodadas.atualizar(rodada, {"nomes_classes": nomes})
+        dar_nomes(rodada, nomes)
     gravar_preparo(rodada.saida, estudo.corpus)
     gravar_chd(rodada.saida)
-    rodadas.atualizar(rodada, {"nomes_classes": nomes})
+    dar_nomes(rodada, nomes)
+    um = rodadas.identificar_divisao(rodada)
     assert rodadas.ler_nomes(rodada) == {
-        "nomes_classes": nomes, "nomes_de_outra_analise": False,
+        "divisao": um, "nomes_classes": nomes, "nomes_de_outra_analise": False,
         "nomes_antigos": {}}
 
     # Act
-    gravar_chd(rodada.saida, data="2026-12-24T11:00:00-03:00")
+    gravar_chd(rodada.saida, data="2026-12-24T11:00:00-03:00", classes=3)
 
     # Assert
-    assert rodadas.ler_nomes(rodada) == {
-        "nomes_classes": {}, "nomes_de_outra_analise": True,
-        "nomes_antigos": nomes}
-    rodadas.atualizar(rodada, {"nomes_classes": {"2": {"nome": "Medo"}}})
+    assert rodadas.identificar_divisao(rodada) != um
+    lidos = rodadas.ler_nomes(rodada)
+    assert (lidos["nomes_classes"], lidos["nomes_de_outra_analise"]) == ({}, True)
+    assert lidos["nomes_antigos"] == nomes
+    dar_nomes(rodada, {"2": {"nome": "Medo"}})
     lidos = rodadas.ler_nomes(rodada)
     assert lidos["nomes_classes"] == {"2": {"nome": "Medo", "nota": ""}}
     assert not lidos["nomes_de_outra_analise"]
+    # os antigos continuam à mão até a pessoa dispensar
+    assert lidos["nomes_antigos"] == nomes
+    rodadas.atualizar(rodada, {"dispensar_nomes_antigos": True})
+    lidos = rodadas.ler_nomes(rodada)
+    assert lidos["nomes_antigos"] == {} and lidos["nomes_classes"]
     assert rodada.ficha()["nomes_guardados"][0]["nomes"] == nomes
+
+
+def test_same_division_keeps_the_names(estudo: Estudo) -> None:
+    """Rodar de novo com o mesmo resultado não tira os nomes."""
+    rodada = rodadas.criar(estudo, "Um")
+    gravar_chd(rodada.saida)
+    dar_nomes(rodada, {"1": {"nome": "Dor"}})
+    gravar_chd(rodada.saida, data="2026-12-24T11:00:00-03:00")
+    assert not rodadas.ler_nomes(rodada)["nomes_de_outra_analise"]
+
+
+def test_dismissed_before_naming_again(estudo: Estudo) -> None:
+    """Dispensar antes do primeiro nome novo guarda, e a próxima troca avisa."""
+    rodada = rodadas.criar(estudo, "Um")
+    gravar_chd(rodada.saida)
+    dar_nomes(rodada, {"1": {"nome": "Dor"}})
+    gravar_chd(rodada.saida, classes=3)
+    rodadas.atualizar(rodada, {"dispensar_nomes_antigos": True})
+    lidos = rodadas.ler_nomes(rodada)
+    assert not lidos["nomes_antigos"] and not lidos["nomes_de_outra_analise"]
+    assert rodada.ficha()["nomes_guardados"][0]["nomes"]["1"]["nome"] == "Dor"
+    dar_nomes(rodada, {"1": {"nome": "Medo"}})
+    gravar_chd(rodada.saida, classes=4)
+    dar_nomes(rodada, {"1": {"nome": "Casa"}})
+    assert rodadas.ler_nomes(rodada)["nomes_antigos"]["1"]["nome"] == "Medo"
+
+
+@pytest.mark.parametrize("divisao", [None, "", "0" * 12, 3])
+def test_names_of_another_division_are_refused(estudo: Estudo, divisao: Any) -> None:
+    """Tela aberta antes de as classes mudarem não grava nada."""
+    rodada = rodadas.criar(estudo, "Um")
+    gravar_chd(rodada.saida)
+    dar_nomes(rodada, {"1": {"nome": "Dor"}})
+    antes = (rodada.pasta / "rodada.json").read_bytes()
+    with pytest.raises(Conflito, match="As classes mudaram"):
+        rodadas.atualizar(rodada, {
+            "nome": "Outro", "nomes_classes": {"1": {"nome": "Medo"}},
+            "divisao": divisao})
+    assert (rodada.pasta / "rodada.json").read_bytes() == antes
+
+
+def test_names_saved_before_the_division_existed(estudo: Estudo) -> None:
+    """Ficha antiga, só com a data da CHD, continua valendo."""
+    rodada = rodadas.criar(estudo, "Um")
+    gravar_chd(rodada.saida)
+    nomes = {"1": {"nome": "Dor", "nota": ""}}
+    rodadas.gravar_ficha(rodada, {
+        **rodada.ficha(), "nomes_classes": {"em": DATA_DA_CHD, "nomes": nomes}})
+    assert rodadas.ler_nomes(rodada)["nomes_classes"] == nomes
+
+
+@pytest.mark.parametrize("classe, nome", [
+    ("99", "Dor"), ("0", "Dor"), ("²", "Dor"), ("1", "x" * 121),
+    ("1", "Dor\u202eroD"), ("1", "Dor\x07"), ("1", "Dor\ud800")])
+def test_class_names_refuse_what_the_report_cannot_show(
+    estudo: Estudo, classe: str, nome: str,
+) -> None:
+    """Classe que não existe, nome longo e caractere invisível são recusados."""
+    rodada = rodadas.criar(estudo, "Um")
+    gravar_chd(rodada.saida)
+    with pytest.raises(RequisicaoInvalida):
+        dar_nomes(rodada, {classe: {"nome": nome}})
+    assert rodadas.ler_nomes(rodada)["nomes_classes"] == {}
+
+
+def test_class_name_is_one_line(estudo: Estudo) -> None:
+    """Quebra de linha colada no nome vira espaço."""
+    rodada = rodadas.criar(estudo, "Um")
+    gravar_chd(rodada.saida)
+    dar_nomes(rodada, {"1": {"nome": " Dor\n na\tperna\u2028", "nota": "a\nb"}})
+    assert rodadas.ler_nomes(rodada)["nomes_classes"] == {
+        "1": {"nome": "Dor na perna", "nota": "a\nb"}}
 
 
 @pytest.mark.parametrize("nomes", [[], {"um": {}}, {"1": "Dor"}, {"1": {"nome": 3}}])
@@ -202,7 +351,22 @@ def test_class_names_refuse_wrong_shape(estudo: Estudo, nomes: Any) -> None:
     rodada = rodadas.criar(estudo, "Um")
     gravar_chd(rodada.saida)
     with pytest.raises(RequisicaoInvalida):
-        rodadas.atualizar(rodada, {"nomes_classes": nomes})
+        dar_nomes(rodada, nomes)
+
+
+def test_using_a_number_keeps_the_other_options(estudo: Estudo) -> None:
+    """Trocar o número de classes não desliga a estabilidade da última CHD."""
+    rodada = rodadas.criar(estudo, "Um")
+    # veio da análise completa: só o manifesto sabe as opções
+    gravar_chd(rodada.saida, classes=4)
+    rodadas.atualizar(rodada, {"opcoes": {"chd": {"n_classes": 5}}})
+    assert rodada.ficha()["opcoes"]["chd"] == {"n_classes": 5, "stability": True}
+    rodadas.atualizar(rodada, {"opcoes": {"chd": {"stability": None}}})
+    assert rodada.ficha()["opcoes"]["chd"] == {"n_classes": 5}
+    # o formulário da preparação manda só o que difere do padrão
+    rodadas.atualizar(rodada, {"opcoes": {"prepare": {"min_freq": 5}}})
+    rodadas.atualizar(rodada, {"opcoes": {"prepare": {"uce_size": 30}}})
+    assert rodada.ficha()["opcoes"]["prepare"] == {"uce_size": 30}
 
 
 def test_descrever_lista_marks_pending_changes(estudo: Estudo) -> None:
@@ -212,9 +376,7 @@ def test_descrever_lista_marks_pending_changes(estudo: Estudo) -> None:
     _editar(rodada, "casa", "mesa")
     antes = listas_da_rodada.descrever(rodada, "stopwords")
     assert not antes["preparada"] and not any(i["aplicada"] for i in antes["itens"])
-    listas_da_rodada.guardar_aplicadas(
-        rodada, listas_da_rodada.ler_conteudos(rodada))
-    gravar_preparo(rodada.saida, estudo.corpus)
+    preparar(rodada, estudo)
     assert not listas_da_rodada.conferir_mudanca(rodada)
 
     # Act
@@ -233,20 +395,28 @@ def test_manifest_hash_wins_over_lost_copy(estudo: Estudo) -> None:
     """Sem a cópia aplicada, o hash do manifesto ainda diz que nada mudou."""
     rodada = rodadas.criar(estudo, "Um")
     _editar(rodada, "casa")
-    gravar_preparo(rodada.saida, estudo.corpus)
-    conteudo = (rodada.pasta / "listas" / "stopwords.txt").read_bytes()
-    gravar(rodada.saida / "manifesto_prepare.json", {
-        "data": "2026-12-24T10:00:00-03:00", "configuracao": {
-            "stopwords": {"sha256": hashlib.sha256(conteudo).hexdigest()},
-            "synonyms": None, "expressions": None}})
+    preparar(rodada, estudo)
+    listas_da_rodada.montar_copias(rodada)["stopwords"].caminho.unlink()
     assert not listas_da_rodada.conferir_mudanca(rodada)
 
 
 def test_montar_argumentos_skips_empty_lists(estudo: Estudo) -> None:
     """Lista vazia não vira opção na linha de comando."""
     rodada = rodadas.criar(estudo, "Um")
-    argumentos = listas_da_rodada.montar_argumentos(rodada)
-    assert argumentos == ["--stopwords", str(rodada.pasta / "listas/stopwords.txt")]
+    copias = listas_da_rodada.montar_copias(rodada)
+    assert list(copias) == ["stopwords"]
+    assert listas_da_rodada.montar_argumentos(copias) == [
+        "--stopwords", str(copias["stopwords"].caminho)]
+
+
+def test_guardar_copias_restores_a_changed_copy(estudo: Estudo) -> None:
+    """Cópia mexida à mão volta ao conteúdo que o nome da pasta promete."""
+    copias = listas_da_rodada.montar_copias(rodadas.criar(estudo, "Um"))
+    listas_da_rodada.guardar_copias(copias)
+    copia = copias["stopwords"]
+    copia.caminho.write_text("outra", encoding="utf-8")
+    listas_da_rodada.guardar_copias(copias)
+    assert copia.caminho.read_bytes() == copia.conteudo
 
 
 def test_comparar_preparacoes_lists_forms_in_and_out() -> None:

@@ -17,10 +17,11 @@ export async function mostrar({ alvo, sinal }) {
 function montarSecao(id, sinal) {
   const comando = acharComando(id);
   const acoes = h("div", { class: "acoes" });
+  const tituloDaParte = h("h2", { tabindex: "-1" }, comando.titulo);
   const { elemento, pronto } = moldeDaAnalise(id, {
-    sinal, cabeca: { acoes }, proprio: { recolhido: true, jaNaTela: jaNaTela(id) },
+    sinal, cabeca: { titulo: tituloDaParte, acoes }, proprio: { recolhido: true, jaNaTela: jaNaTela(id) },
     corpo: (resultado, contexto) => corpoGenerico(resultado, { ...contexto, semTitulo: true }),
   });
   return { pronto, elemento: h("section", { class: "parte-da-tela" },
-    h("header", { class: "topo-da-parte" }, h("div", null, h("h2", null, comando.titulo), h("p", { class: "ajuda" }, comando.resumo)), acoes), elemento) };
+    h("header", { class: "topo-da-parte" }, h("div", null, tituloDaParte, h("p", { class: "ajuda" }, comando.resumo)), acoes), elemento) };
 }

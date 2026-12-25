@@ -37,6 +37,8 @@ import pandas as pd
 
 import matplotlib
 matplotlib.use("Agg")
+# o cifrão de um nome ou de um rótulo não é fórmula do matplotlib
+matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
@@ -52,6 +54,7 @@ from labiialex_pipeline.corpus import (  # noqa: E402
     import_prepared,
     text_tokens,
 )
+from labiialex_pipeline.nome_de_arquivo import cortar_nome  # noqa: E402
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.preprocess import (  # noqa: E402
     SYNONYM_DELIMITERS,
@@ -59,6 +62,7 @@ from labiialex_pipeline.preprocess import (  # noqa: E402
     load_preprocessor,
     read_config_text,
 )
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from labiialex_pipeline.sentiment import (  # noqa: E402
     SEED_NEGATIVE,
     SEED_POSITIVE,
@@ -344,8 +348,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
                              "rotulo": label_for(score)})
 
     frame = pd.DataFrame(rows)
-    out_dir = prepared / "sentiment"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = abrir_etapa("sentiment", prepared)
     out_path = out_dir / f"sentiment_{args.level}.csv"
     frame.to_csv(out_path, sep=";", index=False, encoding="utf-8")
 
@@ -522,8 +525,8 @@ def linhas_score_medio(frame: pd.DataFrame, ucis: list[Uci]) -> list[str]:
 def nomes_de_arquivo(variaveis: list[str]) -> dict[str, str]:
     """Dá a cada variável um trecho seguro para o nome do arquivo.
 
-    O nome passa a NFC, e cada caractere fora de ``[A-Za-z0-9_-]`` vira
-    ``_``. Quando dois nomes dão o mesmo trecho, sem diferenciar caixa
+    O nome passa a NFC, cada caractere fora de ``[A-Za-z0-9_-]`` vira ``_``,
+    e o nome longo é cortado (``cortar_nome``). Quando dois nomes dão o mesmo trecho, sem diferenciar caixa
     (``casefold``, porque o sistema de arquivos do macOS e o do Windows não
     diferenciam), ou o trecho já é de outra variável, o seguinte na ordem
     recebe o sufixo ``_2``, ``_3`` e assim por diante, o primeiro livre. Os
@@ -681,9 +684,10 @@ def _trecho_seguro(variavel: str) -> str:
 
     Returns:
         O nome em NFC, com cada caractere fora de ``[A-Za-z0-9_-]`` trocado
-        por ``_``.
+        por ``_``, cortado se for longo.
     """
-    return PADRAO_FORA_DO_NOME.sub("_", unicodedata.normalize("NFC", variavel))
+    return cortar_nome(
+        PADRAO_FORA_DO_NOME.sub("_", unicodedata.normalize("NFC", variavel)))
 
 
 def _unidade(nivel: str) -> str:

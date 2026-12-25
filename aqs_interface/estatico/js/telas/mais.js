@@ -1,5 +1,5 @@
 import { h, trocar } from "../dom.js";
-import { assinar, estado, situacaoDe } from "../estado.js";
+import { assinar, estado, naoTerminou, situacaoDe } from "../estado.js";
 import { enumerar } from "../formato.js";
 import { botao, botaoDeIr } from "../partes/acao.js";
 import { repetir } from "../partes/rodar.js";
@@ -22,6 +22,8 @@ export function mostrar({ alvo, sinal }) {
   assinar(() => { if (estado.rodada) for (const linha of linhas) linha.atualizar(); }, sinal);
 }
 
+const temResultado = (id) => Boolean(estado.rodada.analises.find((a) => a.analise === id)?.rodada_em);
+
 function montarLinha(comando) {
   const destino = endereco("analise", { id: comando.id });
   const situacao = h("p", { class: "situacao" });
@@ -31,25 +33,27 @@ function montarLinha(comando) {
   function atualizar() {
     const agora = situacaoDe(comando.id);
     const faltam = comando.depende_de.filter((base) => situacaoDe(base) !== "pronta");
-    const marca = [agora, ...faltam].join();
+    const palavra = naoTerminou(comando.id) ? "não terminou" : PALAVRAS[agora];
+    const marca = [agora, palavra, ...faltam].join();
     if (marca === vista) return;
     vista = marca;
-    trocar(situacao, PALAVRAS[agora], agora === "nao_rodada" && faltam.length > 0 && h("small", null, `usa ${enumerar(faltam.map(nomeCurto))}`));
-    situacao.className = ["situacao", TOM[agora]].filter(Boolean).join(" ");
+    trocar(situacao, palavra, agora === "nao_rodada" && faltam.length > 0 && h("small", null, `usa ${enumerar(faltam.map(nomeCurto))}`));
+    situacao.className = ["situacao", naoTerminou(comando.id) ? "falha" : TOM[agora]].filter(Boolean).join(" ");
     trocar(acao, escolherAcao(comando, agora, faltam, destino));
   }
   atualizar();
   return { comando, elemento, atualizar };
 }
 
-/** "Ver" para quem já rodou, "Rodar" para quem pode rodar já, e a tela dela para quem pede dados. */
+/** "Ver o resultado" para quem já rodou, "Ver o que houve" para quem parou sem resultado, "Rodar" para quem pode rodar já, e a tela dela para quem pede dados. */
 function escolherAcao(comando, situacao, faltam, destino) {
   const paraVer = (rotulo) => {
     const link = botaoDeIr(rotulo, destino, "pequeno");
     link.setAttribute("aria-label", `${rotulo}: ${comando.titulo}`);
     return link;
   };
-  if (situacao !== "nao_rodada") return paraVer("Ver");
+  if (naoTerminou(comando.id) || (situacao === "falhou" && !temResultado(comando.id))) return paraVer("Ver o que houve");
+  if (situacao !== "nao_rodada") return paraVer("Ver o resultado");
   if (!estado.rodada.editavel || faltam.length) return paraVer("Ver o que falta");
   // "Palavras típicas" pede a classe ou a variável, e nenhuma das duas é obrigatória sozinha
   const pedeTexto = comando.varias && comando.opcoes.some((o) => o.basica && o.tipo === "texto" && o.padrao === null);

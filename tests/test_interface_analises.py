@@ -8,7 +8,17 @@ from typing import Any
 
 import pytest
 
-from aqs_interface import analises, registros, rodadas
+from aqs_interface import (
+    analises,
+    comparacao,
+    planos,
+    registros,
+    resultados,
+    rodadas,
+)
+from aqs_interface.ambiente import Ambiente
+from aqs_interface.configuracao import Configuracao
+from aqs_interface.erros import Conflito
 from aqs_interface.estudos import Estudo
 from aqs_interface.rodadas import Rodada
 from labiialex_pipeline.manifesto import hashes_do_corpus
@@ -19,6 +29,7 @@ from test_interface_apoio import (
     gravar_chd,
     gravar_preparo,
     montar_estudo,
+    preparar,
 )
 
 DEPOIS = "2026-12-24T12:00:00-03:00"
@@ -91,7 +102,8 @@ def test_situacao_failed_task(rodada: Rodada) -> None:
     """A falha mais nova que o resultado aparece com a mensagem."""
     _registrar(rodada, "t1", "chd", "falhou")
     chd = _situacao(rodada, "chd")
-    assert (chd.situacao, chd.motivo) == ("falhou", "Parou.")
+    assert chd.situacao == "falhou" and "Parou." in chd.motivo
+    assert chd.incompleta
     _registrar(rodada, "t2", "chd", "concluida")
     assert _situacao(rodada, "chd").situacao == "pronta"
     assert _situacao(rodada, "chd").ultima_falha is None
@@ -114,6 +126,24 @@ def test_situacao_interrupted_task_counts_as_failure(rodada: Rodada) -> None:
     assert _situacao(rodada, "lda", ("t1",)).situacao == "nao_rodada"
     lda = _situacao(rodada, "lda")
     assert lda.situacao == "falhou" and "fechada" in lda.motivo
+
+
+def test_incomplete_classes_are_not_a_result(rodada: Rodada, estudo: Estudo) -> None:
+    """CHD pela metade não dá classes nem serve ao relatório e à comparação."""
+    preparar(rodada, estudo)
+    (rodada.saida / "chd" / "manifesto_chd.json").unlink()
+    assert _situacao(rodada, "chd").incompleta
+    ficha = resultados.montar(rodada, "chd")
+    assert (ficha["classes"], ficha["incompleta"]) == ([], True)
+    assert ficha["rand"] is None and ficha["danificado"] is None
+    for comando, opcoes in (("report", {}), ("keyness", {"classe": 1})):
+        plano = planos.montar(estudo, rodada, comando, opcoes)
+        motivo = planos.achar_impedimento(
+            estudo, rodada, plano, Ambiente(Configuracao(estudo.pasta / "c.json")))
+        assert "não terminou" in motivo, comando
+    outra = rodadas.criar(estudo, "Outra")
+    with pytest.raises(Conflito, match="não terminou"):
+        comparacao.comparar([rodada, outra])
 
 
 def test_situacao_kwic_keeps_ready_after_failed_search(rodada: Rodada) -> None:

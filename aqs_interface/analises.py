@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass, field
-from datetime import datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
@@ -20,7 +19,9 @@ from labiialex_pipeline.errors import PipelineError
 
 from . import catalogo, nuvem, registros
 from .arquivos import ler_json
-from .preparo import PREPARADO, ler_data, ler_data_do_arquivo
+from .avisos import traduzir
+from .conferencia import conferir_danos, conferir_lugar
+from .preparo import ler_data, ler_data_do_arquivo, ler_iso, ler_preparado
 from .rodadas import Rodada
 
 NAO_RODADA = "nao_rodada"
@@ -62,6 +63,7 @@ SITUACAO_NA_TELA = {
     etapas.DESATUALIZADA: DESATUALIZADA, etapas.INCOMPLETA: DESATUALIZADA,
 }
 MSG_FALHOU = "A última execução falhou."
+MSG_NAO_TERMINOU = "Esta análise não terminou."
 MSG_ETAPAS = "Etapas com falha: {etapas}."
 
 
@@ -74,12 +76,16 @@ class Variante:
         situacao: ``pronta`` ou ``desatualizada``.
         motivo: frase, ou None quando é da preparação atual.
         rodada_em: data do resultado, ou None.
+        atual: se dá para afirmar que é da preparação atual.
+        incompleta: se há arquivos, mas a análise não terminou.
     """
 
     nome: str | None
     situacao: str
     motivo: str | None
     rodada_em: str | None
+    atual: bool = False
+    incompleta: bool = False
 
 
 @dataclass
@@ -92,10 +98,14 @@ class Situacao:
         situacao: ``nao_rodada``, ``pronta``, ``desatualizada`` ou ``falhou``.
         motivo: frase que explica as duas últimas, ou um aviso na ``pronta``.
         rodada_em: data do último resultado.
-        ultima_falha: ``em``, ``mensagem`` e ``tarefa`` quando a última
-            tentativa não terminou bem.
+        ultima_falha: quando a última tentativa não terminou bem, ``em``,
+            ``mensagem``, ``tarefa``, ``cancelada`` e ``devolvida`` (se a pasta
+            continua com o resultado de antes dela).
         manifestos: manifestos lidos, do mais novo ao mais antigo.
         variantes: situação de cada etapa ou variante com arquivo na pasta.
+        incompleta: se os arquivos da pasta são de uma tentativa que não
+            terminou. Eles não valem como resultado.
+        em_curso: se uma tarefa pode estar gravando os arquivos dela agora.
     """
 
     analise: str
@@ -106,6 +116,8 @@ class Situacao:
     ultima_falha: dict[str, Any] | None = None
     manifestos: list[dict[str, Any]] = field(default_factory=list)
     variantes: list[Variante] = field(default_factory=list)
+    incompleta: bool = False
+    em_curso: bool = False
 
     def para_json(self) -> dict[str, Any]:
         """Monta a parte pública da situação."""
@@ -113,6 +125,7 @@ class Situacao:
             "analise": self.analise, "titulo": self.titulo,
             "situacao": self.situacao, "motivo": self.motivo,
             "rodada_em": self.rodada_em, "ultima_falha": self.ultima_falha,
+            "incompleta": self.incompleta and not self.em_curso,
         }
 
 
@@ -140,6 +153,14 @@ def calcular_situacoes(
     comandos = [c for c in catalogo.listar_comandos() if not c["interno"]]
     for comando in comandos:
         situacoes[comando["id"]] = _ler_resultado(rodada.saida, comando, situadas)
+    preparacao = situacoes[catalogo.PREPARACAO]
+    for comando in comandos:
+        situacoes[comando["id"]].em_curso = comando["id"] in em_curso
+    # arquivo pela metade durante a preparação é o normal
+    danos = None if preparacao.em_curso else conferir_danos(rodada.saida)
+    motivo = danos or conferir_lugar(rodada)
+    if preparacao.situacao != NAO_RODADA and motivo:
+        preparacao.situacao, preparacao.motivo = DESATUALIZADA, motivo
     for comando in comandos:
         atual = situacoes[comando["id"]]
         if comando["id"] in (catalogo.RELATORIO, catalogo.ANALISE_COMPLETA):
@@ -167,7 +188,7 @@ def ler_manifestos(saida: Path, comando: catalogo.Comando) -> list[dict[str, Any
     for padrao in comando["manifestos"]:
         for caminho in saida.glob(padrao):
             dados = ler_json(caminho)
-            if isinstance(dados, dict) and dados.get("data"):
+            if isinstance(dados, dict) and ler_iso(dados.get("data")):
                 variante = (caminho.stem.removeprefix(PREFIXO_DO_MANIFESTO)
                             .removeprefix("extras_").removeprefix("kwic_"))
                 lidos.append({**dados, "variante": variante})
@@ -182,11 +203,10 @@ def conferir_anterior(data: str | None, referencia: str | None) -> bool:
         referencia: data em ISO, ou None.
 
     Returns:
-        True só quando as duas existem e a primeira vem antes.
+        True só quando as duas são legíveis e a primeira vem antes.
     """
-    if not data or not referencia:
-        return False
-    return _ler_iso(data) < _ler_iso(referencia)
+    antes, depois = ler_iso(data), ler_iso(referencia)
+    return antes is not None and depois is not None and antes < depois
 
 
 def conferir_corpus(rodada: Rodada) -> tuple[bool, str | None]:
@@ -202,9 +222,14 @@ def conferir_corpus(rodada: Rodada) -> tuple[bool, str | None]:
         Se algum documento ou o ``metadata.csv`` mudou, entrou ou saiu, e a frase
         que explica quando não foi possível conferir.
     """
-    info = ler_json(rodada.saida / PREPARADO)
-    pasta = Path(info.get("corpus_dir", "")) if isinstance(info, dict) else Path("")
-    if not isinstance(info, dict) or not info.get("corpus_dir") or not pasta.is_dir():
+    info = ler_preparado(rodada.saida)
+    if info is None or not info.get("corpus_dir"):
+        return False, None
+    if not rodada.do_terminal:
+        # o caminho gravado é o antigo se a pasta do estudo mudou de lugar
+        info = {**info, "corpus_dir": str(rodada.corpus)}
+    pasta = Path(info["corpus_dir"])
+    if not pasta.is_dir():
         return False, None
     if aviso := nuvem.descrever(pasta):
         return False, aviso
@@ -212,11 +237,6 @@ def conferir_corpus(rodada: Rodada) -> tuple[bool, str | None]:
         return bool(manifestos.avisos_corpus(info)), None
     except (PipelineError, OSError):
         return False, nuvem.MSG_LEITURA
-
-
-def _ler_iso(data: str) -> datetime:
-    """Converte a data e completa o fuso local quando ele falta."""
-    return datetime.fromisoformat(data).astimezone()
 
 
 def _ler_resultado(
@@ -238,6 +258,7 @@ def _ler_resultado(
         situacao.rodada_em = max(datas, default=None)
     if situacao.variantes:
         situacao.situacao, situacao.motivo = _juntar(situacao.variantes)
+        situacao.incompleta = all(v.incompleta for v in situacao.variantes)
     elif situacao.rodada_em:
         situacao.situacao = PRONTA
     return situacao
@@ -260,7 +281,8 @@ def _traduzir(etapa: etapas.SituacaoEtapa) -> Variante:
     motivo = (FRASE_DO_MOTIVO[etapa.motivo].format(base=base)
               if etapa.motivo else None)
     return Variante(etapa.variante, SITUACAO_NA_TELA[etapa.situacao], motivo,
-                    etapa.data)
+                    etapa.data, etapa.situacao == etapas.ATUAL,
+                    etapa.situacao == etapas.INCOMPLETA)
 
 
 def _juntar(variantes: list[Variante]) -> tuple[str, str | None]:
@@ -317,7 +339,10 @@ def _achar_falha(
         if not ruim:
             return None
         return {"em": registro.get("fim"), "tarefa": registro["id"],
-                "mensagem": mensagem or registro.get("mensagem") or MSG_FALHOU}
+                "cancelada": registro["situacao"] == registros.CANCELADA,
+                "devolvida": registro.get("devolvida") is True,
+                "mensagem": traduzir(
+                    str(mensagem or registro.get("mensagem") or MSG_FALHOU))}
     return None
 
 
@@ -329,9 +354,13 @@ def _aplicar_falha(atual: Situacao, comando: catalogo.Comando) -> None:
         atual.situacao = FALHOU
         atual.motivo = MSG_ETAPAS.format(etapas=", ".join(map(str, falhas)))
     falha = atual.ultima_falha
-    if falha is None:
+    if falha is None or falha["devolvida"]:
         return
     if comando["varias"] and atual.manifestos:
         return
-    if not conferir_anterior(falha["em"], atual.rodada_em):
+    if atual.incompleta or not conferir_anterior(falha["em"], atual.rodada_em):
         atual.situacao, atual.motivo = FALHOU, falha["mensagem"]
+        # o passo parado no meio da análise completa deixa a pasta misturada
+        atual.incompleta = bool(atual.variantes)
+        if atual.incompleta:
+            atual.motivo = f"{MSG_NAO_TERMINOU} {falha['mensagem']}"

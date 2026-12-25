@@ -2,12 +2,16 @@
 
 Preparar de novo na mesma pasta deixa nela os arquivos das etapas antigas. Este
 módulo diz, para cada etapa e variante com arquivo na pasta, se ela é da
-preparação atual. O critério é a data dos manifestos:
+preparação atual, pelos manifestos:
 
-* A etapa não pode ser anterior ao ``manifesto_prepare.json``.
+* A impressão da preparação que a etapa registrou tem de ser a do
+  ``manifesto_prepare.json``. Preparar de novo sem mudar nada não tira a etapa.
+* Sem a impressão em um dos dois (pasta de versão anterior), a etapa não pode
+  ter data anterior à do ``manifesto_prepare.json``.
 * A etapa que parte de outra (a AFC parte da CHD) não pode ser anterior a ela,
   e só vale se a outra valer. O explorador parte de até três.
 * Datas iguais valem, porque o manifesto guarda até os segundos.
+* Na preparação interrompida, nenhuma etapa vale.
 
 O módulo só lê a pasta e devolve dados. O texto para o leitor sai de
 ``descrever``, em texto puro, sem HTML.
@@ -16,7 +20,7 @@ O módulo só lê a pasta e devolve dados. O texto para o leitor sai de
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -24,12 +28,16 @@ from typing import Any
 
 from .arquivos_de_variavel import e_de_variavel_ausente
 from .manifesto import (
+    CHAVE_IMPRESSAO,
+    CHAVE_IMPRESSAO_DESDE,
+    CHAVE_PREPARACAO,
     ETAPA_PREPARACAO,
     NOME_MANIFESTO_PREPARACAO,
     PASTA_DA_ETAPA,
     PREFIXO_MANIFESTO,
     SUFIXO_MANIFESTO,
     ler_json,
+    preparacao_interrompida,
 )
 
 #: Valores de ``SituacaoEtapa.situacao``.
@@ -81,7 +89,7 @@ VARIANTE_DO_YAKE = "yake"
 _VARIANTE_DO_ARQUIVO: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(padrao), variante) for padrao, variante in (
         (r"wordcloud\.png", "wordcloud"),
-        (r"heatmap_forms_classes\.png", "heatmap"),
+        (r"heatmap_forms_classes\.(csv|png)", "heatmap"),
         (r"bigramas\.csv", "ngrams_n2"),
         (r"trigramas\.csv", "ngrams_n3"),
         (r"(\d+)-gramas\.csv", r"ngrams_n\1"),
@@ -142,6 +150,17 @@ _FRASE_DO_MOTIVO: dict[str, str] = {
         "conferir de que preparação a etapa é."
     ),
 }
+#: Complemento da frase quando a preparação foi interrompida.
+_FRASE_DA_INTERROMPIDA = (
+    " A preparação não chegou ao fim. Rode de novo o run_prepare.py e depois o "
+    "{script}."
+)
+#: Por que a etapa que lê o resultado de outra não pode usá-lo, quando a
+#: comparação das tabelas não diz.
+DIFERENCA_INTERROMPIDA = "a última rodada não chegou ao fim (falta o manifesto)"
+DIFERENCA_DE_CONTEUDO = (
+    "o texto, o dicionário ou as listas mudaram desde então, sem mudar as contagens"
+)
 
 
 @dataclass(frozen=True)
@@ -180,10 +199,66 @@ def situar_etapas(pasta: str | Path) -> list[SituacaoEtapa]:
     Returns:
         Uma situação por etapa, na ordem de ``manifesto.PASTA_DA_ETAPA``, e por
         variante em ordem alfabética no KWIC e no extras. Sem um
-        ``manifesto_prepare.json`` legível, todas saem ``sem_conferencia``.
+        ``manifesto_prepare.json`` legível, todas saem ``sem_conferencia``, ou
+        ``desatualizada`` quando a preparação foi interrompida.
+    """
+    return _situar_todas(Path(pasta), _ler_preparacao(Path(pasta)))
+
+
+def situar_na_preparacao(
+    pasta: str | Path, impressao: str | None, data: datetime,
+) -> list[SituacaoEtapa]:
+    """Diz como cada etapa fica com uma preparação ainda sem manifesto.
+
+    O ``run_prepare.py`` usa para avisar o que deixa de valer, porque o aviso
+    entra no próprio manifesto.
+
+    Args:
+        pasta: pasta de saída do estudo.
+        impressao: impressão da preparação que acabou de ser gravada.
+        data: data dela, com fuso.
+
+    Returns:
+        O mesmo que ``situar_etapas`` daria com o manifesto gravado.
+    """
+    return _situar_todas(Path(pasta), _Preparacao(data, impressao))
+
+
+def explicar_diferenca(
+    pasta: str | Path, etapa: str, comparar: Callable[[], str | None],
+) -> str | None:
+    """Diz por que o resultado de uma etapa não é da preparação da pasta.
+
+    Serve à etapa que lê o resultado de outra (a AFC lê a CHD). A impressão
+    acusa o que mudou sem mudar as contagens. A comparação das tabelas dá o
+    motivo, acusa a tabela trocada à mão e decide sozinha quando falta a
+    impressão em um dos lados, na pasta de versão anterior.
+
+    Args:
+        pasta: pasta de saída do estudo.
+        etapa: etapa de que o resultado é, de manifesto único.
+        comparar: compara as tabelas e devolve a diferença, ou None.
+
+    Returns:
+        A diferença, sem valor de variável, ou None quando o resultado serve.
     """
     pasta = Path(pasta)
-    preparacao = data_da_preparacao(pasta)
+    preparacao = _ler_preparacao(pasta)
+    if preparacao is None or preparacao.impressao is None:
+        return comparar()
+    registrado = ler_json(_caminho_do_manifesto(pasta, etapa, None))
+    if registrado is None:
+        return DIFERENCA_INTERROMPIDA
+    diferenca = comparar()
+    if diferenca is None and _comparar_impressao(registrado, preparacao) is False:
+        return DIFERENCA_DE_CONTEUDO
+    return diferenca
+
+
+def _situar_todas(
+    pasta: Path, preparacao: _Preparacao | None,
+) -> list[SituacaoEtapa]:
+    """Situa cada etapa e variante da pasta diante de uma preparação."""
     situacoes: list[SituacaoEtapa] = []
     for etapa in PASTA_DA_ETAPA:
         if etapa == ETAPA_PREPARACAO:
@@ -222,7 +297,11 @@ def descrever(situacao: SituacaoEtapa) -> str:
     """
     if situacao.motivo is None:
         return ""
-    return _FRASE_DO_MOTIVO[situacao.motivo].format(
+    frase = _FRASE_DO_MOTIVO[situacao.motivo]
+    if (situacao.motivo == MOTIVO_SEM_MANIFESTO_DA_PREPARACAO
+            and situacao.situacao == DESATUALIZADA):
+        frase += _FRASE_DA_INTERROMPIDA
+    return frase.format(
         script=SCRIPT_DA_ETAPA[situacao.etapa],
         script_dependencia=SCRIPT_DA_ETAPA.get(situacao.depende_de or "", ""),
     )
@@ -266,7 +345,7 @@ def e_de_preparacao_anterior(caminho: str | Path, pasta: str | Path) -> bool:
     de uma variável que saiu do estudo ou o dendrograma do corpus anterior.
     Basta um dos dois sinais: a variável do arquivo não está no cabeçalho do
     ``uce_meta.csv``, que vale também na pasta copiada, ou o arquivo é mais
-    antigo que a preparação.
+    antigo que a preparação. Com a preparação interrompida, todos são de antes.
 
     Args:
         caminho: arquivo a conferir.
@@ -280,7 +359,8 @@ def e_de_preparacao_anterior(caminho: str | Path, pasta: str | Path) -> bool:
     caminho = Path(caminho)
     if caminho.parent == Path(pasta) and caminho.name != NOME_RELATORIO:
         return False
-    return (e_de_variavel_ausente(caminho, pasta)
+    return (preparacao_interrompida(pasta)
+            or e_de_variavel_ausente(caminho, pasta)
             or e_mais_antigo_que_a_preparacao(caminho, pasta))
 
 
@@ -291,7 +371,8 @@ def e_mais_antigo_que_a_preparacao(caminho: str | Path, pasta: str | Path) -> bo
     ``manifesto_prepare.json`` no disco e que a data escrita nele. As duas
     condições evitam o engano na pasta copiada, em que o disco guarda a hora da
     cópia, e na extraída de um zip em outro fuso, em que todos os arquivos mudam
-    de hora juntos.
+    de hora juntos. Quando a preparação foi refeita sem mudar nada, vale a data
+    da primeira com o mesmo conteúdo.
 
     Args:
         caminho: arquivo a conferir.
@@ -301,22 +382,78 @@ def e_mais_antigo_que_a_preparacao(caminho: str | Path, pasta: str | Path) -> bo
         True se o arquivo é de antes da preparação. False também quando não dá
         para saber.
     """
-    preparacao = data_da_preparacao(pasta)
-    if preparacao is None:
+    caminho, pasta = Path(caminho), Path(pasta)
+    registrado = ler_json(pasta / NOME_MANIFESTO_PREPARACAO) or {}
+    inicio = (data_do_manifesto({"data": registrado.get(CHAVE_IMPRESSAO_DESDE)})
+              or data_do_manifesto(registrado))
+    if inicio is None:
         return False
     try:
-        do_arquivo = Path(caminho).stat().st_mtime
-        do_manifesto = (Path(pasta) / NOME_MANIFESTO_PREPARACAO).stat().st_mtime
+        do_arquivo = caminho.stat().st_mtime
+        do_manifesto = (pasta / NOME_MANIFESTO_PREPARACAO).stat().st_mtime
     except OSError:
         return False
-    return do_arquivo < do_manifesto and do_arquivo < preparacao.timestamp()
+    return (do_arquivo < do_manifesto and do_arquivo < inicio.timestamp()
+            and not _e_de_etapa_que_voltou_a_valer(caminho, pasta, inicio))
 
 
 # ----------------------------------------------------------------- auxiliares
 
 
+@dataclass(frozen=True)
+class _Preparacao:
+    """Data e impressão da preparação que está na pasta."""
+
+    data: datetime
+    impressao: str | None
+
+
+def _ler_preparacao(pasta: Path) -> _Preparacao | None:
+    """Lê o ``manifesto_prepare.json``, ou None sem ele ou sem data legível."""
+    registrado = ler_json(pasta / NOME_MANIFESTO_PREPARACAO)
+    data = data_do_manifesto(registrado)
+    if registrado is None or data is None:
+        return None
+    impressao = registrado.get(CHAVE_IMPRESSAO)
+    return _Preparacao(data, impressao if isinstance(impressao, str) else None)
+
+
+def _comparar_impressao(
+    registrado: dict[str, Any], preparacao: _Preparacao,
+) -> bool | None:
+    """Diz se a etapa é da preparação, ou None sem a impressão em um dos lados."""
+    da_etapa = registrado.get(CHAVE_PREPARACAO)
+    if not isinstance(da_etapa, str) or preparacao.impressao is None:
+        return None
+    return da_etapa == preparacao.impressao
+
+
+def _e_de_etapa_que_voltou_a_valer(
+    caminho: Path, pasta: Path, inicio: datetime,
+) -> bool:
+    """Diz se o arquivo é de uma etapa atual mais antiga que a preparação.
+
+    Acontece quando a preparação é interrompida ou trocada e depois refeita como
+    era. Nesse caso a data do arquivo não diz nada.
+    """
+    preparacao = _ler_preparacao(pasta)
+    etapa = next((e for e, nome in PASTA_DA_ETAPA.items()
+                  if nome and pasta / nome == caminho.parent), None)
+    if preparacao is None or etapa is None:
+        return False
+    variante = None
+    if etapa in ETAPAS_COM_VARIANTE:
+        do_arquivo = _variante_do_arquivo(etapa, caminho.name)
+        variante = next((v for v in _variantes(pasta, etapa) if v == do_arquivo or (
+            do_arquivo == VARIANTE_DO_YAKE and str(v).startswith("yake_"))), None)
+    registrado = ler_json(_caminho_do_manifesto(pasta, etapa, variante)) or {}
+    data = data_do_manifesto(registrado)
+    return (data is not None and data < inicio
+            and _comparar_impressao(registrado, preparacao) is True)
+
+
 def _situar(
-    pasta: Path, etapa: str, variante: str | None, preparacao: datetime | None,
+    pasta: Path, etapa: str, variante: str | None, preparacao: _Preparacao | None,
 ) -> SituacaoEtapa:
     """Situa uma etapa ou variante que tem arquivo ou manifesto na pasta."""
     registrado = ler_json(_caminho_do_manifesto(pasta, etapa, variante))
@@ -333,23 +470,27 @@ def _situar(
 
 def _avaliar(
     pasta: Path, etapa: str, variante: str | None,
-    preparacao: datetime | None, dependencias: tuple[str, ...],
+    preparacao: _Preparacao | None, dependencias: tuple[str, ...],
 ) -> tuple[str, str | None, str | None]:
-    """Aplica o critério das datas.
+    """Aplica o critério da impressão e o das datas.
 
     Returns:
         A situação, o motivo e a dependência que deixou a etapa fora, se foi
         uma.
     """
     if preparacao is None:
-        return SEM_CONFERENCIA, MOTIVO_SEM_MANIFESTO_DA_PREPARACAO, None
+        situacao = (DESATUALIZADA if preparacao_interrompida(pasta)
+                    else SEM_CONFERENCIA)
+        return situacao, MOTIVO_SEM_MANIFESTO_DA_PREPARACAO, None
     caminho = _caminho_do_manifesto(pasta, etapa, variante)
     if not caminho.is_file():
         return INCOMPLETA, MOTIVO_SEM_MANIFESTO, None
-    data = data_do_manifesto(ler_json(caminho))
-    if data is None:
+    registrado = ler_json(caminho)
+    data = data_do_manifesto(registrado)
+    if registrado is None or data is None:
         return INCOMPLETA, MOTIVO_MANIFESTO_ILEGIVEL, None
-    if data < preparacao:
+    igual = _comparar_impressao(registrado, preparacao)
+    if igual is False or (igual is None and data < preparacao.data):
         return DESATUALIZADA, MOTIVO_ANTES_DA_PREPARACAO, None
     for outra in dependencias:
         if not _e_atual(pasta, outra, preparacao):
@@ -361,7 +502,7 @@ def _avaliar(
     return ATUAL, None, None
 
 
-def _e_atual(pasta: Path, etapa: str, preparacao: datetime | None) -> bool:
+def _e_atual(pasta: Path, etapa: str, preparacao: _Preparacao | None) -> bool:
     """Diz se uma etapa de manifesto único é da preparação atual."""
     situacao, _, _ = _avaliar(
         pasta, etapa, None, preparacao, DEPENDENCIAS_DA_ETAPA.get(etapa, ()))
@@ -370,7 +511,7 @@ def _e_atual(pasta: Path, etapa: str, preparacao: datetime | None) -> bool:
 
 def _dependencias(
     pasta: Path, etapa: str, variante: str | None,
-    registrado: dict[str, Any] | None, preparacao: datetime | None,
+    registrado: dict[str, Any] | None, preparacao: _Preparacao | None,
 ) -> tuple[str, ...]:
     """Diz de que etapas a etapa ou variante parte.
 

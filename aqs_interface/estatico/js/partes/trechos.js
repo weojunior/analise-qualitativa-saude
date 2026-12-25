@@ -22,9 +22,12 @@ export function marcarFormas(texto, formas) {
   return [...partes, texto.slice(fim)];
 }
 
-/** Um trecho típico, com as formas da classe marcadas e a fonte embaixo. */
+/**
+ * Um trecho típico, com a fonte embaixo. Marca as palavras que o servidor achou no
+ * texto ("inflamou" conta como "inflamar"). Sem elas, marca as próprias formas.
+ */
 export function trechoTipico(trecho, formas, classe) {
   return h("li", { class: corDaClasse(classe) },
-    h("p", { class: "fala" }, marcarFormas(trecho.texto, formas)),
+    h("p", { class: "fala" }, marcarFormas(trecho.texto, trecho.palavras ?? formas)),
     h("p", { class: "fonte-da-fala" }, fonteDaFala(trecho)));
 }

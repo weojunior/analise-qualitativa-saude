@@ -11,6 +11,7 @@ from typing import Any
 from .arquivos import gravar_json, ler_json
 from .corpus import listar_documentos
 from .erros import Conflito, NaoEncontrado, RequisicaoInvalida
+from .preparo import PREPARADO
 
 RAIZ = Path(__file__).resolve().parents[1]
 CORPUS_DO_EXEMPLO = RAIZ / "corpus_synth"
@@ -107,8 +108,11 @@ def contar_documentos(pasta: Path) -> int:
         pasta: pasta a olhar.
 
     Returns:
-        O número de documentos, ou 0 se a pasta não abre.
+        O número de documentos, ou 0 se a pasta não abre ou é a saída de uma
+        análise do terminal, cheia de CSV.
     """
+    if (pasta / PREPARADO).is_file():
+        return 0
     try:
         return len(listar_documentos(pasta))
     except OSError:

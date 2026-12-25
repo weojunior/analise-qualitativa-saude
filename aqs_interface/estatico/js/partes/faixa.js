@@ -16,11 +16,12 @@ export function parteDaClasse(n, partes) {
 /**
  * Barra segmentada com o tamanho das classes.
  * `partes`: `[{classe, n, aoClicar?, nome?}]`. Classe 0 são os trechos sem classe.
- * `baixa` deixa a barra fina, sem texto, para uso dentro de tabela.
+ * Embaixo vai o número de cada classe, porque a cor se repete a partir da 11.
+ * `baixa` deixa a barra fina, sem texto nem número, para uso dentro de tabela.
  */
 export function faixa(partes, { rotulo = "Tamanho das classes", baixa = false } = {}) {
   const total = partes.reduce((soma, p) => soma + p.n, 0);
-  return h("div", { class: ["faixa", baixa && "baixa"], role: "group", "aria-label": rotulo }, partes.map((p) => {
+  const barra = h("div", { class: ["faixa", baixa && "baixa"], role: "group", "aria-label": rotulo }, partes.map((p) => {
     const parte = total ? (100 * p.n) / total : 0;
     const nome = p.nome ?? (p.classe ? `Classe ${p.classe}` : "Sem classe");
     const escrita = p.classe ? parteDaClasse(p.n, partes) : null;
@@ -31,4 +32,8 @@ export function faixa(partes, { rotulo = "Tamanho das classes", baixa = false } 
       ? h("button", { type: "button", ...comum, "aria-label": descricao, onclick: p.aoClicar }, texto)
       : h("span", { ...comum, role: "img", "aria-label": descricao }, texto);
   }));
+  if (baixa) return barra;
+  // o leitor de tela já ouve o número em cada pedaço da barra
+  const numerosDela = h("div", { class: "numeros-da-faixa", "aria-hidden": "true" }, partes.map((p) => h("span", { variaveis: { "--n": p.n } }, p.classe || "")));
+  return h("div", { class: "faixa-numerada" }, barra, numerosDela);
 }

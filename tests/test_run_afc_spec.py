@@ -7,6 +7,7 @@ variável roda sempre e pula a variável com menos de 3 modalidades.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -1198,7 +1199,7 @@ def test_main_when_previous_file_cannot_be_removed_stops_with_error(
     err = capsys.readouterr().err
     assert code == 2
     assert err.startswith("ERRO: ")
-    assert "specificities_tema.csv" in err
+    assert "manifesto_afc_spec.json" in err
     assert json_path.read_bytes() == previous_json
 
 
@@ -1325,6 +1326,11 @@ def test_main_without_the_r_does_not_read_the_previous_r_output(
 # ------------------------------------------------ nome da variável nos arquivos
 
 
+def _cut(begin: str, name: str) -> str:
+    """Nome cortado: o começo e letras do hash do nome inteiro."""
+    return f"{begin}_{hashlib.sha256(name.encode()).hexdigest()[:6]}"
+
+
 @pytest.mark.parametrize(
     ("variables", "expected"),
     [
@@ -1336,10 +1342,12 @@ def test_main_without_the_r_does_not_read_the_previous_r_output(
         (["regi\u00e3o", "regia\u0303o"], ["regi\u00e3o", "regia\u0303o_2"]),
         (["tema", "tema_r"], ["tema", "tema_r_2"]),
         (["tema_r", "tema"], ["tema_r", "tema_2"]),
-        (["a" * 121, "tema"], ["a" * 120, "tema"]),
-        (["a" * 130 + "x", "a" * 130 + "y"], ["a" * 120, "a" * 120 + "_2"]),
-        (["a" * 119 + "ç" * 5], ["a" * 119]),
-        (["a" * 119 + "a\u0303" * 5], ["a" * 119]),
+        (["a" * 121, "tema"], [_cut("a" * 113, "a" * 121), "tema"]),
+        (["a" * 130 + "x", "a" * 130 + "y"],
+         [_cut("a" * 113, "a" * 130 + "x"), _cut("a" * 113, "a" * 130 + "y")]),
+        (["a" * 112 + "ç" * 5], [_cut("a" * 112, "a" * 112 + "ç" * 5)]),
+        (["a" * 112 + "a\u0303" * 5],
+         [_cut("a" * 112, "a" * 112 + "a\u0303" * 5)]),
     ],
     ids=["sem_troca", "proibidos", "iguais_depois_da_troca", "limpo_primeiro",
          "caixa", "acento_nfd", "sufixo_r", "sufixo_r_antes",

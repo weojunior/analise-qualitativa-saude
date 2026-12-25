@@ -22,19 +22,20 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
-import unicodedata
 from pathlib import Path
 
 import pandas as pd
 
 import matplotlib
 matplotlib.use("Agg")
+# o cifrão de um nome ou de um rótulo não é fórmula do matplotlib
+matplotlib.rcParams["text.parse_math"] = False
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labiialex_pipeline import manifesto  # noqa: E402
+from labiialex_pipeline.arquivos_de_variavel import nomear_nas_emocoes  # noqa: E402
 from labiialex_pipeline.corpus import import_prepared  # noqa: E402
 from labiialex_pipeline.emotions import (  # noqa: E402
     EMOCOES,
@@ -60,6 +61,7 @@ from labiialex_pipeline.errors import (  # noqa: E402
 )
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
+from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
 from run_sentiment import apagar_sobras  # noqa: E402
 
 R_DIR = Path(__file__).resolve().parent / "r"
@@ -117,8 +119,6 @@ VALORES_NA_LEGENDA_INTERNA = 10
 VALORES_POR_COLUNA = 25
 #: Começo do nome do CSV e da figura de cada variável.
 PREFIXO_POR_VARIAVEL = "emotions_by_"
-#: O que não cabe em nome de arquivo e vira ``_`` no nome da variável.
-FORA_DO_NOME = re.compile(r"[/:\\]")
 
 
 def main() -> int:
@@ -202,6 +202,8 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     contagens, auditoria = contar_documentos(
         ((uci.uci_id, uci.text) for uci in ucis), lexico)
 
+    # depois do R: a falha dele não invalida o resultado que está na pasta
+    abrir_etapa("emotions", prepared)
     _gravar_auditoria(auditoria, out_dir / NOME_AUDITORIA)
     _gravar_json(fonte, versao, (tabela, resumo, lexico), contagens,
                  out_dir / NOME_JSON)
@@ -231,7 +233,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     plt.close()
     print("\nMédia geral -> emotions_overall.csv / emotions_overall.png")
 
-    trechos = nomes_por_variavel(var_names)
+    trechos = nomear_nas_emocoes(var_names)
     gravados: list[str] = []
     for var in variables:
         if emo[var].nunique() > 1:
@@ -261,34 +263,6 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     print(f"Resultados em {out_dir}/")
     print("Aviso: NRC é um léxico traduzido automaticamente; trate como exploratório.")
     return 0, avisos
-
-
-def nomes_por_variavel(variaveis: list[str]) -> dict[str, str]:
-    """Dá a cada variável o nome que ela leva nos arquivos.
-
-    É o nome da variável em NFC, com ``/``, ``:`` e barra invertida trocados
-    por ``_``. O acento e o espaço ficam. O nome que já é de outra variável,
-    sem diferenciar caixa, ganha ``_2``, ``_3`` e assim por diante. Os nomes
-    que não mudam são dados antes dos trocados. É a regra dos arquivos da AFC.
-
-    Args:
-        variaveis: variáveis do corpus, na ordem do ``metadata.csv``.
-
-    Returns:
-        O nome de cada variável nos arquivos, sem repetição.
-    """
-    proprios = {v: unicodedata.normalize("NFC", v) for v in variaveis}
-    limpos = {v: FORA_DO_NOME.sub("_", nome) for v, nome in proprios.items()}
-    usados: set[str] = set()
-    nomes: dict[str, str] = {}
-    for variavel in sorted(variaveis, key=lambda v: limpos[v] != proprios[v]):
-        nome, n = limpos[variavel], 1
-        while nome.casefold() in usados:
-            n += 1
-            nome = f"{limpos[variavel]}_{n}"
-        nomes[variavel] = nome
-        usados.add(nome.casefold())
-    return nomes
 
 
 def _conferir_colunas_fixas(var_names: list[str]) -> None:

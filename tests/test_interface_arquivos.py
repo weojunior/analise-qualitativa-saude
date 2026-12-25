@@ -154,6 +154,7 @@ def test_dados_invalidos_carries_line_problems() -> None:
     """O erro de validação leva a lista de problemas para a resposta."""
     erro = DadosInvalidos("Corrija a lista.", [{"linha": 2, "mensagem": "vazia"}])
     assert erro.para_json() == {
-        "erro": "Corrija a lista.", "problemas": [{"linha": 2, "mensagem": "vazia"}],
+        "erro": "Corrija a lista.", "motivo": None,
+        "problemas": [{"linha": 2, "mensagem": "vazia"}],
     }
     assert erro.status == 422

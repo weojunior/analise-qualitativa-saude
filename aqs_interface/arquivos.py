@@ -20,12 +20,12 @@ FORMATO_DA_COPIA = "%Y%m%d-%H%M%S-%f"
 PERMISSAO_PADRAO = 0o644
 
 
-def gravar_atomico(destino: Path, texto: str) -> Path:
-    """Grava o texto num temporário da mesma pasta e troca pelo destino.
+def gravar_atomico(destino: Path, conteudo: str | bytes) -> Path:
+    """Grava o conteúdo num temporário da mesma pasta e troca pelo destino.
 
     Args:
         destino: arquivo a gravar. A pasta é criada se faltar.
-        texto: conteúdo completo.
+        conteudo: texto ou bytes, completo.
 
     Returns:
         O destino.
@@ -34,11 +34,12 @@ def gravar_atomico(destino: Path, texto: str) -> Path:
         OSError: se a gravação ou a troca falha. O arquivo antigo fica inteiro.
     """
     destino.parent.mkdir(parents=True, exist_ok=True)
+    dados = conteudo.encode(CODIFICACAO) if isinstance(conteudo, str) else conteudo
     descritor, nome = tempfile.mkstemp(prefix=PREFIXO_TEMPORARIO, dir=destino.parent)
     temporario = Path(nome)
     try:
-        with os.fdopen(descritor, "w", encoding=CODIFICACAO, newline="") as saida:
-            saida.write(texto)
+        with os.fdopen(descritor, "wb") as saida:
+            saida.write(dados)
             saida.flush()
             os.fsync(saida.fileno())
         modo = destino.stat().st_mode & 0o777 if destino.exists() else PERMISSAO_PADRAO
@@ -71,11 +72,13 @@ def ler_json(caminho: Path) -> Any:
         caminho: arquivo a ler.
 
     Returns:
-        O conteúdo, ou None.
+        O conteúdo, ou None. ``NaN`` e infinito, que o navegador recusa, também
+        viram None.
     """
     try:
-        return json.loads(caminho.read_text(encoding=CODIFICACAO))
-    except (OSError, ValueError):
+        return json.loads(caminho.read_text(encoding=CODIFICACAO),
+                          parse_constant=lambda _: None)
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -96,6 +99,22 @@ def copiar_para_seguranca(origem: Path, pasta: Path) -> Path | None:
     copia = pasta / f"{origem.stem}-{marca}{origem.suffix}"
     shutil.copy2(origem, copia)
     return copia
+
+
+def conferir_dentro(caminho: Path, base: Path) -> bool:
+    """Diz se o lugar real de um caminho fica dentro da pasta.
+
+    Args:
+        caminho: caminho que pode ainda não existir.
+        base: pasta permitida.
+
+    Returns:
+        True só se, seguidos os atalhos, ele não sai da pasta.
+    """
+    try:
+        return caminho.resolve().is_relative_to(base.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def resolver_arquivo(base: Path, relativo: str) -> Path:

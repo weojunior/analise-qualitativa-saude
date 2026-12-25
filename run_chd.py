@@ -28,6 +28,10 @@ Saídas em OUT_DIR/chd/:
                              new.build.prof do IRaMuTeQ 0.8a7 (lim = 2, formas
                              em pelo menos 3 UCEs classificadas, empate pela
                              frequência do forms.csv)
+    divisoes.csv             ordem, qui2, lado_a, lado_b, n_a, n_b: as divisões
+                             do dendrograma, com as classes de cada lado
+    estabilidade_pares.csv   classe_a, classe_b, proporcao: vezes em que trechos
+                             do par de classes caíram juntos (só com --stability)
     comparison.json          concordância Python x R (Rand ajustado) e resumo
 """
 
@@ -52,8 +56,11 @@ from labiialex_pipeline.errors import (  # noqa: E402
     PipelineError,
 )
 from labiialex_pipeline.reinert import (  # noqa: E402
-    MINCL_AUTO, NBCL_P1, CharacteristicTerm, chd_stability, mincl_auto, run_chd,
-    select_classes,
+    MINCL_AUTO, NBCL_P1, CharacteristicTerm, measure_stability, mincl_auto,
+    run_chd, select_classes,
+)
+from labiialex_pipeline.chd_tabelas import (  # noqa: E402
+    NOME_DIVISOES, NOME_PARES, gravar_divisoes, gravar_pares,
 )
 from labiialex_pipeline.dendrogram import render_dendrogram  # noqa: E402
 from labiialex_pipeline.pasta_preparada import (  # noqa: E402
@@ -68,7 +75,7 @@ from labiialex_pipeline.rotulos import (  # noqa: E402
 )
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.saida_etapa import (  # noqa: E402
-    apagar_saidas_anteriores, avisar, aviso_de_apagados, ler_tabela_do_r,
+    abrir_etapa, apagar_saidas_anteriores, avisar, aviso_de_apagados, ler_tabela_do_r,
     motivo_sem_r, texto_json,
 )
 
@@ -84,10 +91,12 @@ MIN_CLASSES_R_REFERENCE = 2
 #: Aviso do comparison.json quando a referência do R devia rodar e não rodou.
 R_FAILED_WARNING = ("Conferência com o CHD.R de fora: o R não rodou ou falhou, e "
                     "a concordância não foi medida.")
-#: Arquivos que a etapa grava em chd/, apagados antes de cada rodada.
-SAIDAS = ("chd_classes.csv", "chd_classes_r.csv", "chd_reference_R.log",
+#: Arquivos que a etapa grava em chd/, apagados antes de cada rodada. O manifesto
+#: sai primeiro, para a rodada interrompida não passar por pronta.
+SAIDAS = ("manifesto_chd.json",
+          "chd_classes.csv", "chd_classes_r.csv", "chd_reference_R.log",
           "characteristic_terms.csv", "perfil_oficial.csv", "rotulos_classes.csv",
-          "typical_segments.csv", "dendrogram.png", "manifesto_chd.json",
+          "typical_segments.csv", "dendrogram.png", NOME_DIVISOES, NOME_PARES,
           "comparison.json")
 #: A estabilidade compara pares de UCEs de classes diferentes: precisa de 2.
 MIN_CLASSES_STABILITY = 2
@@ -440,7 +449,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
     n_uce_total = len(meta)
     if aviso := aviso_de_apagados(out_dir, apagar_saidas_anteriores(out_dir, SAIDAS)):
         avisar(avisos, aviso)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    abrir_etapa("chd", prepared)
     relocation = ", sem realocação" if args.no_relocate else ""
 
     if iramuteq:
@@ -561,6 +570,7 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
                 print(f"  C{class_id} ({r['score']}): {r['texto'][:90]}")
 
     # ----- dendrograma da árvore de divisões -----
+    gravar_divisoes(result.tree, out_dir / NOME_DIVISOES)
     try:
         dendro_path = render_dendrogram(result, out_dir / "dendrogram.png")
         print(f"\nDendrograma -> {dendro_path}")
@@ -619,10 +629,11 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
         comparison["stability"] = None
     elif args.stability:
         print("[Python] Estimando estabilidade das classes por subamostragem ...")
-        stab = chd_stability(dtm, forms, uce_ids, result.assignments,
-                             n_classes=args.n_classes, selection=iramuteq,
-                             nbcl_p1=args.nbcl_p1, mincl=args.mincl,
-                             relocate=not args.no_relocate)
+        stab, stab_pairs = measure_stability(
+            dtm, forms, uce_ids, result.assignments, n_classes=args.n_classes,
+            selection=iramuteq, nbcl_p1=args.nbcl_p1, mincl=args.mincl,
+            relocate=not args.no_relocate)
+        gravar_pares(stab_pairs, out_dir / NOME_PARES)
         comparison["stability"] = stab
         print(f">>> Estabilidade: within={stab['within_class_coassoc']} "
               f"between={stab['between_class_coassoc']} (índice {stab['stability']}; "

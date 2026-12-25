@@ -1011,12 +1011,12 @@ def test_main_measures_the_stability_of_the_requested_method(
     # Arrange
     seen: list[bool] = []
 
-    def espiar(*args: object, **kwargs: object) -> dict:
+    def espiar(*args: object, **kwargs: object) -> reinert.Stability:
         seen.append(bool(kwargs["relocate"]))
-        return {"within_class_coassoc": 1.0, "between_class_coassoc": 0.0,
-                "stability": 1.0}
+        return reinert.Stability({"within_class_coassoc": 1.0,
+                                  "between_class_coassoc": 0.0, "stability": 1.0}, {})
 
-    monkeypatch.setattr(run_chd, "chd_stability", espiar)
+    monkeypatch.setattr(run_chd, "measure_stability", espiar)
 
     # Act
     _run_synth(monkeypatch, tmp_path, "--n-classes", "3", "--stability", *extra)
@@ -1031,8 +1031,9 @@ def test_main_with_undefined_stability_writes_null_in_the_json(
     """RN-03 NaN não é JSON: o valor que falta sai como null."""
     # Arrange
     nan = float("nan")
-    monkeypatch.setattr(run_chd, "chd_stability", lambda *a, **k: {
-        "within_class_coassoc": nan, "between_class_coassoc": 0.1, "stability": nan})
+    monkeypatch.setattr(run_chd, "measure_stability", lambda *a, **k: (
+        {"within_class_coassoc": nan, "between_class_coassoc": 0.1, "stability": nan},
+        {(1, 1): None, (1, 2): 0.1}))
 
     # Act
     _run_synth(monkeypatch, tmp_path, "--n-classes", "3", "--stability")
@@ -1041,3 +1042,52 @@ def test_main_with_undefined_stability_writes_null_in_the_json(
     text = (tmp_path / "chd" / "comparison.json").read_text(encoding="utf-8")
     assert "NaN" not in text
     assert json.loads(text)["stability"]["stability"] is None
+    assert (tmp_path / "chd" / "estabilidade_pares.csv").read_text(
+        encoding="utf-8") == "classe_a;classe_b;proporcao\n1;1;\n1;2;0.1\n"
+
+
+# ------------------------------------------------ tabelas das divisões e dos pares
+
+
+def _ler(caminho: Path) -> list[list[str]]:
+    linhas = caminho.read_text(encoding="utf-8").splitlines()
+    return [linha.split(";") for linha in linhas]
+
+
+def test_main_writes_the_divisions_of_the_dendrogram(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    # Assert
+    cabecalho, *linhas = _ler(tmp_path / "chd" / "divisoes.csv")
+    tamanhos = {int(c): n for c, n in
+                _comparison(tmp_path)["python"]["class_sizes"].items()}
+    assert cabecalho == ["ordem", "qui2", "lado_a", "lado_b", "n_a", "n_b"]
+    assert [linha[0] for linha in linhas] == ["1", "2"]
+    lados = [[list(map(int, lado.split())) for lado in linha[2:4]] for linha in linhas]
+    # a primeira divisão reúne todas as classes, e cada lado soma os trechos delas
+    assert sorted(lados[0][0] + lados[0][1]) == [1, 2, 3]
+    for linha, (lado_a, lado_b) in zip(linhas, lados):
+        assert int(linha[4]) == sum(tamanhos[c] for c in lado_a)
+        assert int(linha[5]) == sum(tamanhos[c] for c in lado_b)
+
+
+def test_main_without_stability_leaves_no_pairs_of_the_previous_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-01 A tabela dos pares só existe na rodada que mediu a estabilidade."""
+    # Arrange
+    pares = tmp_path / "chd" / "estabilidade_pares.csv"
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3", "--stability")
+    cabecalho, *linhas = _ler(pares)
+    assert cabecalho == ["classe_a", "classe_b", "proporcao"]
+    assert [linha[:2] for linha in linhas] == [
+        ["1", "1"], ["1", "2"], ["1", "3"], ["2", "2"], ["2", "3"], ["3", "3"]]
+
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    # Assert
+    assert not pares.exists()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import unicodedata
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from aqs_interface import corpus, estudos
@@ -14,7 +15,7 @@ from aqs_interface.erros import (
     NaoEncontrado,
     RequisicaoInvalida,
 )
-from labiialex_pipeline.corpus import _load_metadata
+from labiialex_pipeline.corpus import _load_metadata, import_directory
 
 
 @pytest.fixture()
@@ -41,6 +42,16 @@ def test_abrir_without_study_file_lists_corpus_candidates(pasta: Path) -> None:
     # Assert
     assert candidatas == [{"corpus": "textos", "documentos": 2}]
     assert not (pasta / "aqs_estudo.json").exists()
+
+
+def test_terminal_output_is_not_a_corpus(tmp_path: Path) -> None:
+    """Pasta com prepared.json é resultado, mesmo cheia de CSV e TXT."""
+    for pasta, nome in (("corpus", "a.txt"), ("run_1", "forms.csv"),
+                        ("run_1", "prepared.json")):
+        (tmp_path / pasta).mkdir(exist_ok=True)
+        (tmp_path / pasta / nome).write_text("x", encoding="utf-8")
+    assert [c["corpus"] for c in estudos.listar_candidatas(tmp_path)] == ["corpus"]
+    assert estudos.contar_documentos(tmp_path / "run_1") == 0
 
 
 def test_abrir_with_corpus_writes_study_file(pasta: Path) -> None:
@@ -183,6 +194,31 @@ def test_gravar_metadata_is_read_back_by_the_pipeline(estudo: estudos.Estudo) ->
     assert not [p for p in estudo.corpus.iterdir() if p.name.startswith(".")]
 
 
+def test_values_read_as_missing_are_announced(estudo: estudos.Estudo) -> None:
+    """A tela avisa do texto que as análises leem como sem valor."""
+    avisos = corpus.gravar_metadata(estudo, ["file", "grupo", "fase"], [
+        ["a.txt", "NA", "nenhum"], ["b.txt", "null", "None"]])
+    mensagens = [a["mensagem"] for a in avisos]
+    assert [a["nivel"] for a in avisos] == ["aviso", "aviso"]
+    assert "'grupo'" in mensagens[0] and "NA, null" in mensagens[0]
+    assert "'fase'" in mensagens[1] and "None" in mensagens[1]
+    assert all("sem valor" in m for m in mensagens)
+    assert [p["mensagem"] for p in corpus.descrever(estudo.corpus)["problemas"]
+            ] == mensagens
+    assert not corpus.gravar_metadata(estudo, ["file", "grupo"], [
+        ["a.txt", ""], ["b.txt", "não se aplica"]])
+
+
+@pytest.mark.parametrize("texto", ["NA", "null", "nan", "N/A", "None", "na", "Nulo"])
+def test_the_announcement_follows_the_reader(tmp_path: Path, texto: str) -> None:
+    """A regra é a do leitor que o pipeline usa."""
+    caminho = tmp_path / "uce_meta.csv"
+    caminho.write_text(f"uce_id;v\na;{texto}\n", encoding="utf-8")
+    lido = pd.read_csv(caminho, sep=";", dtype=str)["v"]
+    assert corpus.achar_lidos_como_vazios([texto, "x", ""]) == (
+        [texto] if lido.isna()[0] else [])
+
+
 def test_gravar_metadata_reports_file_missing_from_corpus(
     estudo: estudos.Estudo,
 ) -> None:
@@ -191,6 +227,41 @@ def test_gravar_metadata_reports_file_missing_from_corpus(
         estudo, ["file", "tema"], [["a.txt", "x"], ["sumiu.txt", "y"], ["b.txt", "x"]])
     assert [(p["linha"], p["nivel"]) for p in problemas] == [(3, "aviso")]
     assert "sumiu.txt" in problemas[0]["mensagem"]
+
+
+def test_names_are_matched_like_the_import(estudo: estudos.Estudo) -> None:
+    """Caixa e extensão não importam, e a linha repetida igual só avisa."""
+    corpus.gravar_metadata(estudo, ["file", "tema", "Tema"], [
+        ["A.TXT", "x", "1"], ["b", "y", "2"], ["b.txt", "y", "2"]])
+    lido = corpus.descrever(estudo.corpus)
+    assert [linha[0] for linha in lido["metadata"]["linhas"]] == [
+        "a.txt", "b.txt", "b.txt"]
+    assert [(p["linha"], p["nivel"]) for p in lido["problemas"]] == [
+        (1, "aviso"), (4, "aviso")]
+    assert "só diferem na letra maiúscula" in lido["problemas"][0]["mensagem"]
+    ucis = import_directory(estudo.corpus)
+    assert {u.uci_id: u.variables["tema"] for u in ucis} == {"a": "x", "b": "y"}
+
+
+def test_old_excel_is_an_error_and_zip_silences_missing_file(
+    estudo: estudos.Estudo,
+) -> None:
+    """O .xls para a preparação, e o arquivo citado pode estar no .zip."""
+    corpus.gravar_metadata(estudo, ["file", "tema"], [["dentro.txt", "x"]])
+    assert any("dentro.txt" in p["mensagem"]
+               for p in corpus.descrever(estudo.corpus)["problemas"])
+    (estudo.corpus / "velha.xls").write_bytes(b"x")
+    (estudo.corpus / "mais.zip").write_bytes(b"x")
+    problemas = corpus.descrever(estudo.corpus)["problemas"]
+    assert [p["nivel"] for p in problemas if ".xls" in p["mensagem"]] == ["erro"]
+    assert not any("dentro.txt" in p["mensagem"] for p in problemas)
+
+
+def test_repeated_line_with_other_values_is_refused(estudo: estudos.Estudo) -> None:
+    """A preparação para neste caso, então a tela não grava."""
+    with pytest.raises(DadosInvalidos) as erro:
+        corpus.gravar_metadata(estudo, ["file", "tema"], [["a", "x"], ["a.txt", "y"]])
+    assert "linha 2, com valores diferentes" in erro.value.problemas[0]["mensagem"]
 
 
 def test_gravar_metadata_uses_file_name_from_disk(estudo: estudos.Estudo) -> None:

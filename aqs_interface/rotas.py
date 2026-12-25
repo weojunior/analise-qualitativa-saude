@@ -18,8 +18,11 @@ from . import (
     comparacao,
     corpus,
     estudos,
+    guarda,
+    leitura,
     listas,
     listas_da_rodada,
+    nomes_do_relatorio,
     registros,
     resultados,
     rodadas,
@@ -29,14 +32,23 @@ from . import (
 from .ambiente import Ambiente, ler_versao
 from .ambiente import procurar_pastas as procurar_no_computador
 from .arquivos import ler_json, resolver_arquivo
+from .avisos import traduzir_registro
 from .busca import JANELA_PADRAO, MODO_PADRAO, Buscador
+from .conferencia import conferir_danos
 from .configuracao import Configuracao
-from .erros import ErroInterface, NaoEncontrado, RequisicaoInvalida
+from .erros import (
+    Conflito,
+    ErroInterface,
+    MetodoRecusado,
+    NaoEncontrado,
+    RequisicaoInvalida,
+)
 from .estudos import Estudo
 from .execucao import Executor, ler_linhas, resumir
 from .rodadas import Rodada
 
 MAX_TAREFAS_NA_RODADA = 20
+MAX_DIGITOS = 15
 OBRIGATORIO = object()
 TIPOS_ESCRITOS = {str: "texto", int: "número inteiro", list: "lista",
                   dict: "objeto"}
@@ -77,6 +89,9 @@ class Pedido:
         if not isinstance(valor, tipo) or isinstance(valor, bool):
             raise RequisicaoInvalida(
                 f"O campo {campo!r} precisa ser {TIPOS_ESCRITOS[tipo]}.")
+        if isinstance(valor, str) and "\0" in valor:
+            raise RequisicaoInvalida(
+                f"O campo {campo!r} tem um caractere que não existe em nomes.")
         return valor
 
     def ler_numero(self, campo: str, padrao: int) -> int:
@@ -93,7 +108,7 @@ class Pedido:
             RequisicaoInvalida: se não é um inteiro a partir de zero.
         """
         texto = self.consulta.get(campo, [str(padrao)])[-1]
-        if not (texto.isascii() and texto.isdigit()):
+        if not (texto.isascii() and texto.isdigit()) or len(texto) > MAX_DIGITOS:
             raise RequisicaoInvalida(f"{campo!r} precisa ser um número inteiro.")
         return int(texto)
 
@@ -127,7 +142,7 @@ class Aplicacao:
         self.exemplo = exemplo
         self.ambiente = Ambiente(configuracao)
         self.executor = Executor(self.ambiente)
-        self.buscador = Buscador(self.ambiente)
+        self.buscador = Buscador(self.ambiente, self.executor.contar_preparos)
         self._versao = ler_versao()
         self._abertos: dict[str, Estudo] = {}
         self._trava = threading.Lock()
@@ -150,13 +165,16 @@ class Aplicacao:
 
         Raises:
             NaoEncontrado: se a rota não existe.
+            MetodoRecusado: se ela existe com outro método.
         """
+        existe = False
         for metodo_da_rota, modelo, funcao in ROTAS:
-            if metodo_da_rota != metodo:
-                continue
             partes = _casar(modelo, segmentos)
-            if partes is not None:
+            if partes is not None and metodo_da_rota == metodo:
                 return funcao(self, Pedido(partes, **dados))
+            existe = existe or partes is not None
+        if existe:
+            raise MetodoRecusado(f"Este endereço não aceita o pedido {metodo}.")
         raise NaoEncontrado("Este endereço não existe na interface.")
 
     # ----------------------------------------------------- programa e ambiente
@@ -203,7 +221,7 @@ class Aplicacao:
 
     def procurar_pastas(self, _: Pedido) -> dict[str, Any]:
         """Procura as pastas do IRaMuTeQ no computador."""
-        return procurar_no_computador()
+        return procurar_no_computador(dicionario=self.ambiente.achar_dicionario())
 
     def escolher_pasta(self, pedido: Pedido) -> dict[str, Any]:
         """Abre o diálogo do Finder."""
@@ -300,6 +318,21 @@ class Aplicacao:
         listas_da_rodada.gravar(rodada, lista, itens, comentarios)
         return listas_da_rodada.descrever(rodada, lista)
 
+    def recuperar_lista(self, pedido: Pedido) -> dict[str, Any]:
+        """Troca a lista ilegível pela que a última preparação usou."""
+        estudo, rodada = self._achar_rodada(pedido)
+        lista = pedido.partes["lista"]
+        self.executor.exigir_livre(estudo, rodada)
+        listas_da_rodada.recuperar(rodada, lista)
+        return listas_da_rodada.descrever(rodada, lista)
+
+    def revelar_lista(self, pedido: Pedido) -> dict[str, Any]:
+        """Mostra o arquivo de uma lista no Finder."""
+        _, rodada = self._achar_rodada(pedido)
+        caminho = rodadas.achar_lista(rodada, pedido.partes["lista"])
+        sistema.revelar(caminho if caminho and caminho.is_file() else rodada.pasta)
+        return {"revelado": True}
+
     def ver_formas(self, pedido: Pedido) -> dict[str, Any]:
         """As formas ativas da preparação."""
         return resultados.descrever_formas(self._achar_rodada(pedido)[1])
@@ -335,13 +368,19 @@ class Aplicacao:
     def buscar(self, pedido: Pedido) -> dict[str, Any]:
         """Busca uma palavra nas falas, fora da fila."""
         _, rodada = self._achar_rodada(pedido)
+        # com tarefa em curso, arquivo pela metade é o normal
+        danos = (None if self.executor.listar_vivas(rodada)
+                 else conferir_danos(rodada.saida))
+        if danos:
+            raise Conflito(danos)
         return self.buscador.buscar(
             rodada, pedido.ler("consulta", str), pedido.ler("modo", str, MODO_PADRAO),
             pedido.ler("janela", int, JANELA_PADRAO))
 
     def ver_teste_de_classes(self, pedido: Pedido) -> dict[str, Any]:
         """Os números de classes já testados."""
-        return teste_classes.descrever(self._achar_rodada(pedido)[1])
+        teste = teste_classes.descrever(self._achar_rodada(pedido)[1])
+        return {**teste, "interpretacao": leitura.ler_teste(teste["valores"])}
 
     def comparar(self, pedido: Pedido) -> dict[str, Any]:
         """Duas a quatro rodadas lado a lado."""
@@ -349,7 +388,8 @@ class Aplicacao:
         pedidas = pedido.consulta.get("rodadas", [])
         if len(pedidas) == 1:
             pedidas = pedidas[0].split(",")
-        return comparacao.comparar([rodadas.obter(estudo, r) for r in pedidas if r])
+        return comparacao.comparar([rodadas.obter(estudo, r) for r in pedidas if r],
+                                   self.executor.listar_vivas())
 
     # ------------------------------------------------------------------ tarefas
 
@@ -370,17 +410,22 @@ class Aplicacao:
         identificador = pedido.partes["t"]
         desde = pedido.ler_numero("desde", 0)
         try:
-            return self.executor.descrever_tarefa(identificador, desde)
+            achada = self.executor.descrever_tarefa(identificador, desde)
         except NaoEncontrado:
             achada = self._achar_registro(identificador, desde)
             if achada is None:
                 raise
-            return achada
+        return traduzir_registro(achada)
 
     def cancelar_tarefa(self, pedido: Pedido) -> dict[str, Any]:
-        """Cancela uma tarefa e devolve como ela ficou."""
-        self.executor.cancelar(pedido.partes["t"])
-        return self.executor.descrever_tarefa(pedido.partes["t"])
+        """Cancela uma tarefa, desta sessão ou de outra, e devolve como ficou."""
+        identificador = pedido.partes["t"]
+        try:
+            self.executor.cancelar(identificador)
+        except NaoEncontrado:
+            if not self._encerrar_orfa(identificador):
+                raise
+        return self.ver_tarefa(pedido)
 
     # ------------------------------------------------------------------- apoio
 
@@ -421,7 +466,9 @@ class Aplicacao:
     def _achar_rodada(self, pedido: Pedido) -> tuple[Estudo, Rodada]:
         """Estudo e rodada do pedido."""
         estudo = self._achar_estudo(pedido)
-        return estudo, rodadas.obter(estudo, pedido.partes["r"])
+        rodada = rodadas.obter(estudo, pedido.partes["r"])
+        guarda.recuperar(rodada, lambda: self.executor.listar_vivas(rodada))
+        return estudo, rodada
 
     def _descrever_recente(self, pasta: Path) -> dict[str, Any]:
         """Um estudo recente, sem abrir."""
@@ -453,31 +500,48 @@ class Aplicacao:
             **rodadas.descrever(rodada),
             "notas": ficha.get("notas", ""), "opcoes": ficha.get("opcoes") or {},
             **rodadas.ler_nomes(rodada),
+            "relatorio_sem_os_nomes": nomes_do_relatorio.conferir_faltando(rodada),
+            "aviso_da_ficha": rodadas.descrever_ficha(rodada),
+            "aviso_da_guarda": guarda.descrever_dano(rodada),
             "editavel": not rodada.do_terminal, "congelada": motivo is not None,
             "motivo_congelada": motivo,
             "listas": {lista: len(rodadas.ler_lista(rodada, lista).itens)
                        for lista in listas.ARQUIVOS},
+            **rodadas.descrever_perdidas(rodada),
             "listas_mudaram": listas_da_rodada.conferir_mudanca(rodada),
             "corpus_mudou": mudou, "corpus_aviso": corpus_aviso,
             "preparacao": rodadas.ler_preparacao(rodada),
             "analises": [s.para_json() for s in
                          analises.calcular_situacoes(rodada, vivas).values()],
+            "tarefa_orfa": self.executor.achar_orfa(rodada),
             "tarefas": [resumir(r) for r in historico[:MAX_TAREFAS_NA_RODADA]],
         }
 
     def _achar_registro(self, identificador: str, desde: int) -> dict[str, Any] | None:
         """Tarefa de uma sessão anterior, nos estudos abertos."""
+        for rodada in self._listar_rodadas():
+            for registro in registros.listar(rodada.registros):
+                if registro["id"] == identificador:
+                    return {**registro, **ler_linhas(
+                        rodada.registros, identificador, desde)}
+        return None
+
+    def _encerrar_orfa(self, identificador: str) -> bool:
+        """Encerra a tarefa que sobrou de outra sessão. Diz se a achou."""
+        for rodada in self._listar_rodadas():
+            orfa = registros.achar_orfa(
+                rodada.registros, self.executor.listar_vivas(rodada))
+            if orfa and orfa["id"] == identificador:
+                registros.encerrar_orfa(rodada.registros, orfa)
+                return True
+        return False
+
+    def _listar_rodadas(self) -> list[Rodada]:
+        """Rodadas da interface de todos os estudos abertos."""
         with self._trava:
             abertos = list(self._abertos.values())
-        for estudo in abertos:
-            for rodada in rodadas.listar(estudo) if estudo.pasta.is_dir() else []:
-                if rodada.do_terminal:
-                    continue
-                for registro in registros.listar(rodada.registros):
-                    if registro["id"] == identificador:
-                        return {**registro, **ler_linhas(
-                            rodada.registros, identificador, desde)}
-        return None
+        return [r for e in abertos if e.pasta.is_dir()
+                for r in rodadas.listar(e) if not r.do_terminal]
 
 
 Rota = tuple[str, tuple[str, ...], Callable[[Aplicacao, Pedido], Any]]
@@ -505,6 +569,8 @@ ROTAS: tuple[Rota, ...] = (
     ("PUT", _RODADA, Aplicacao.mudar_rodada),
     ("GET", (*_RODADA, "listas", "{lista}"), Aplicacao.ver_lista),
     ("PUT", (*_RODADA, "listas", "{lista}"), Aplicacao.gravar_lista),
+    ("POST", (*_RODADA, "listas", "{lista}", "recuperar"), Aplicacao.recuperar_lista),
+    ("POST", (*_RODADA, "listas", "{lista}", "revelar"), Aplicacao.revelar_lista),
     ("GET", (*_RODADA, "formas"), Aplicacao.ver_formas),
     ("GET", (*_RODADA, "resultados", "{analise}"), Aplicacao.ver_resultados),
     ("GET", (*_RODADA, "tabela"), Aplicacao.ver_tabela),

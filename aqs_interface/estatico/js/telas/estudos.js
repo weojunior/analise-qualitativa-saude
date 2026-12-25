@@ -37,7 +37,7 @@ function montarRecente({ id, nome, caminho, existe, ultima_rodada: ultima }, tir
   const quando = ultima && `${ultima.nome}, ${data(ultima.em)}`;
   return h("li", null,
     existe ? h("a", { href: endereco("entrada", { e: id }) }, nome) : h("span", { class: "sumiu" }, nome),
-    h("span", { class: "quando" }, existe ? quando : ["pasta não encontrada ", botao("Tirar da lista", { tipo: "discreto pequeno", "aria-label": `Tirar ${nome} da lista`, emCurso: "Tirando", aoClicar: () => tirar(id) })]),
+    h("span", { class: "quando" }, existe ? quando : ["pasta não encontrada ", botao("Tirar da lista", { tipo: "discreto pequeno", "aria-label": `Tirar da lista, ${nome}`, emCurso: "Tirando", aoClicar: () => tirar(id) })]),
     h("p", { class: "ajuda" }, caminho));
 }
 
@@ -65,7 +65,7 @@ async function abrir(passo, caminho, corpus) {
 
 /** A pasta não tem estudo ainda: pergunta onde estão os documentos. */
 function mostrarCandidatas(passo, { caminho, candidatas, propria_pasta: propria }) {
-  const usar = (onde, corpus) => botao("Usar esta", { emCurso: "Abrindo", aoClicar: () => abrir(passo, onde, corpus), "aria-label": `Usar a pasta ${corpus}` });
+  const usar = (onde, corpus) => botao("Usar esta", { emCurso: "Abrindo", aoClicar: () => abrir(passo, onde, corpus), "aria-label": `Usar esta pasta, ${corpus}` });
   const linha = (nome, documentos, b) => h("li", null, h("span", null, nome), h("span", { class: "quando" }, plural(documentos, "documento", "documentos")), b);
   const itens = propria ? [linha(propria.corpus, propria.documentos, usar(propria.abrir, propria.corpus))]
     : candidatas.map((c) => linha(c.corpus, c.documentos, usar(caminho, c.corpus)));

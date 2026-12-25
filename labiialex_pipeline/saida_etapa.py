@@ -2,7 +2,9 @@
 
 A pasta de saída de uma etapa só pode mostrar resultado da última rodada. O
 relatório mostra todo arquivo que existe, então a figura ou a tabela que uma
-rodada nova deixou de gravar apareceria como se fosse dela.
+rodada nova deixou de gravar apareceria como se fosse dela. Por isso a etapa
+abre a pasta com ``abrir_etapa``, que apaga o manifesto antes da primeira
+gravação: a rodada interrompida fica sem ele, e nada dela passa por pronto.
 
 O JSON não tem NaN nem infinito, e o ``json`` do Python os grava assim mesmo. Um
 navegador recusa o arquivo inteiro, então o número que falta sai como ``null``.
@@ -18,20 +20,58 @@ import math
 import subprocess
 from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Any
-
-import pandas as pd
+from typing import TYPE_CHECKING, Any
 
 from .errors import SaidaError
+from .manifesto import PASTA_DA_ETAPA, nome_manifesto
 from .rscript import RC_NOT_FOUND
 from .saida_r import r_gravou_dados
 
+if TYPE_CHECKING:
+    import pandas as pd
+
+MSG_NAO_ABRIU = "não deu para gravar em {pasta}: {erro}"
 MSG_NAO_APAGOU = "não deu para apagar {caminho}, de uma rodada anterior: {erro}"
 #: Aviso do console depois de apagar as saídas da rodada anterior.
 AVISO_APAGADOS_UM = ("1 arquivo de uma rodada anterior foi apagado de "
                      "{pasta}/ antes desta rodada.")
 AVISO_APAGADOS = ("{n} arquivos de uma rodada anterior foram apagados de "
                   "{pasta}/ antes desta rodada.")
+
+
+def abrir_etapa(
+    etapa: str, preparada: str | Path, variante: str | None = None,
+) -> Path:
+    """Abre a pasta da etapa para gravar e apaga o manifesto da rodada anterior.
+
+    Chame depois das conferências e antes da primeira gravação. A etapa recusada
+    antes disso mantém o resultado que estava na pasta. A interrompida depois
+    fica sem manifesto, e o relatório a deixa de fora.
+
+    Args:
+        etapa: nome da etapa, uma chave de ``manifesto.PASTA_DA_ETAPA``.
+        preparada: pasta preparada (o ``--prepared``).
+        variante: a mesma do ``manifesto.registrar_etapa_cli``.
+
+    Returns:
+        A pasta da etapa, que passa a existir.
+
+    Raises:
+        SaidaError: a pasta não pode ser criada ou o manifesto não pode ser
+            apagado.
+    """
+    return abrir_pasta(Path(preparada) / PASTA_DA_ETAPA[etapa], etapa, variante)
+
+
+def abrir_pasta(pasta: Path, etapa: str, variante: str | None = None) -> Path:
+    """Faz o que ``abrir_etapa`` faz, com a pasta da etapa já montada."""
+    try:
+        pasta.mkdir(parents=True, exist_ok=True)
+        (pasta / nome_manifesto(etapa, variante)).unlink(missing_ok=True)
+    except OSError as erro:
+        raise SaidaError(MSG_NAO_ABRIU.format(
+            pasta=pasta, erro=erro.strerror)) from erro
+    return pasta
 
 
 def avisar(avisos: list[str], aviso: str) -> None:
@@ -108,6 +148,9 @@ def ler_tabela_do_r(
         A tabela, ou None quando o R falhou ou o arquivo está vazio, ilegível,
         sem uma das colunas ou com texto onde devia haver número.
     """
+    # aqui porque o run_embeddings.py roda num ambiente sem o pandas
+    import pandas as pd
+
     if not r_gravou_dados(proc, saida):
         return None
     try:

@@ -180,25 +180,49 @@ class Ambiente:
 
 def procurar_pastas(
     bases: Iterable[Path] | None = None, tempo: float = TEMPO_DA_BUSCA,
+    dicionario: Path | None = None,
 ) -> dict[str, Any]:
     """Procura as pastas do dicionário e dos Rscripts do IRaMuTeQ.
 
     Args:
         bases: pastas onde procurar. Padrão: Documentos e Transferências.
         tempo: segundos até desistir.
+        dicionario: pasta do dicionário em uso.
 
     Returns:
-        ``dicionarios`` e ``rscripts`` com os caminhos achados, e ``completa``,
-        falso quando o tempo acabou antes.
+        ``dicionarios`` e ``rscripts`` com os caminhos achados, ``completa``,
+        falso quando o tempo acabou antes, e ``rscripts_ao_lado``, a pasta da
+        mesma instalação do dicionário em uso, que vem primeiro, ou None.
     """
     if bases is None:
         bases = [Path.home() / nome for nome in PASTAS_DA_BUSCA]
+    vizinha = _achar_vizinha(dicionario)
+    achados, completa = _varrer(bases, tempo)
+    if vizinha:
+        achados["rscripts"] = [
+            vizinha, *(p for p in achados["rscripts"] if p != vizinha)]
+    return {**achados, "completa": completa, "rscripts_ao_lado": vizinha}
+
+
+def _achar_vizinha(dicionario: Path | None) -> str | None:
+    """Pasta com o ``CHD.R`` na mesma instalação do dicionário."""
+    if dicionario is None or not (dicionario / ARQUIVO_DO_DICIONARIO).is_file():
+        return None
+    try:
+        return next((str(p.parent) for p in sorted(
+            dicionario.parent.glob(f"*/{ARQUIVO_DOS_RSCRIPTS}"))), None)
+    except OSError:
+        return None
+
+
+def _varrer(bases: Iterable[Path], tempo: float) -> tuple[dict[str, list[str]], bool]:
+    """Percorre as pastas até o tempo acabar e diz se terminou."""
     limite = time.monotonic() + tempo
     achados: dict[str, list[str]] = {"dicionarios": [], "rscripts": []}
     for base in bases:
         for pasta, subpastas, arquivos in os.walk(base):
             if time.monotonic() > limite:
-                return {**achados, "completa": False}
+                return achados, False
             nivel = len(Path(pasta).relative_to(base).parts)
             subpastas[:] = [] if nivel >= NIVEIS_DA_BUSCA else sorted(
                 s for s in subpastas if not s.startswith(".")
@@ -207,7 +231,7 @@ def procurar_pastas(
                 achados["dicionarios"].append(pasta)
             if ARQUIVO_DOS_RSCRIPTS in arquivos:
                 achados["rscripts"].append(pasta)
-    return {**achados, "completa": True}
+    return achados, True
 
 
 def ler_versao() -> dict[str, str | None]:

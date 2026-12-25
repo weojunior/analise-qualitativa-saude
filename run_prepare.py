@@ -24,7 +24,7 @@ Saídas em OUT_DIR:
                             isoladas)
     manifesto_prepare.json  o que a preparação usou (parâmetros, versões,
                             commit, hashes do corpus, do dicionário e da
-                            configuração)
+                            configuração) e a impressão do conteúdo dela
 """
 
 from __future__ import annotations
@@ -34,7 +34,9 @@ import csv
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from labiialex_pipeline import (
     Lexique,
@@ -69,11 +71,7 @@ from labiialex_pipeline.errors import (
     PseudonimizacaoError,
     PipelineError,
 )
-from labiialex_pipeline.matrix import (
-    DEFAULT_MIN_FREQ,
-    NOME_DTM,
-    NOME_DTM_CONTAGENS,
-)
+from labiialex_pipeline.matrix import DEFAULT_MIN_FREQ
 from labiialex_pipeline.preprocess import resumir_lista
 from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
 from labiialex_pipeline.relato_importacao import (
@@ -99,8 +97,6 @@ DEFAULT_DICT_DIR = Path(os.environ.get("LABIIALEX_DICT", str(_FALLBACK_DICT_DIR)
 CHAVE_LIMPEZA = "limpeza"
 #: Opções que apontam uma lista de configuração.
 OPCOES_DE_LISTA = ("stopwords", "synonyms", "expressions")
-#: Arquivos da preparação que as etapas seguintes leem.
-ARQUIVOS_DA_MATRIZ = (NOME_DTM, NOME_DTM_CONTAGENS, "uce_meta.csv", "uce_texts.csv")
 #: Relatório que o report.py grava na raiz da saída.
 NOME_RELATORIO = situacao_etapas.NOME_RELATORIO
 MSG_ETAPAS_ANTIGAS = (
@@ -111,6 +107,10 @@ MSG_ETAPAS_ANTIGAS = (
 MSG_PREPARACAO_IGUAL = (
     "a preparação saiu igual à anterior. O relatório deixa de fora as etapas de "
     "antes até rodarem de novo: {etapas}."
+)
+MSG_ETAPAS_QUE_VALEM = (
+    "a preparação saiu igual à anterior, e as análises de antes continuam "
+    "valendo: {etapas}."
 )
 MSG_NOME_REAL_NA_SAIDA = (
     "A pasta de saída tem análises de uma preparação sem --pseudonimizar "
@@ -154,8 +154,8 @@ def _conferir_pasta_do_corpus(args: argparse.Namespace) -> None:
 def _etapas_gravadas(out_dir: Path) -> dict[str, bool]:
     """Diz quais etapas já têm arquivo na saída e se são da preparação dela.
 
-    Precisa rodar antes de gravar a preparação nova, porque o critério é a data
-    do manifesto da preparação que está na pasta.
+    Precisa rodar antes de gravar a preparação nova, porque o critério é o
+    manifesto da preparação que está na pasta.
 
     Args:
         out_dir: pasta de saída, que pode não existir.
@@ -165,10 +165,7 @@ def _etapas_gravadas(out_dir: Path) -> dict[str, bool]:
         relatório. O valor é True só quando todos os resultados da etapa são da
         preparação que está na pasta. Na dúvida (sem manifesto), é False.
     """
-    etapas: dict[str, bool] = {}
-    for situacao in situacao_etapas.situar_etapas(out_dir):
-        atual = situacao.situacao == situacao_etapas.ATUAL
-        etapas[situacao.etapa] = etapas.get(situacao.etapa, True) and atual
+    etapas = _por_etapa(situacao_etapas.situar_etapas(out_dir))
     relatorio = out_dir / NOME_RELATORIO
     if relatorio.is_file():
         etapas["report"] = (
@@ -178,12 +175,38 @@ def _etapas_gravadas(out_dir: Path) -> dict[str, bool]:
     return etapas
 
 
+def _por_etapa(situacoes: list[situacao_etapas.SituacaoEtapa]) -> dict[str, bool]:
+    """Diz, para cada etapa, se todas as variantes dela são atuais."""
+    etapas: dict[str, bool] = {}
+    for situacao in situacoes:
+        atual = situacao.situacao == situacao_etapas.ATUAL
+        etapas[situacao.etapa] = etapas.get(situacao.etapa, True) and atual
+    return etapas
+
+
+def _saida_era_pseudonimizada(out_dir: Path) -> bool:
+    """Diz se as análises da saída já trazem o código no lugar do nome.
+
+    Sem o ``prepared.json``, que a preparação interrompida apaga, vale o que o
+    manifesto de cada etapa registrou. Sem nenhum manifesto, a resposta é não.
+    """
+    anterior = manifesto.ler_json(out_dir / manifesto.NOME_PREPARED)
+    if anterior is not None:
+        return bool(anterior.get(pseudonimos.CHAVE_PSEUDONIMIZAR))
+    registros = [manifesto.ler_json(caminho) or {}
+                 for caminho in out_dir.glob("*/manifesto_*.json")]
+    return bool(registros) and all(
+        (registro.get("corpus") or {}).get(pseudonimos.CHAVE_PSEUDONIMIZAR)
+        for registro in registros)
+
+
 def _apagar_da_preparacao_anterior(out_dir: Path) -> None:
-    """Apaga o manifesto e os turnos retirados de antes da primeira gravação.
+    """Apaga o que diz que a pasta está preparada, antes da primeira gravação.
 
     Se a rodada for interrompida ou o manifesto novo não gravar, a pasta fica
-    sem manifesto, e nenhuma etapa antiga passa por atual. O arquivo dos turnos
-    só é gravado quando algum turno saiu, e o de antes não vale para esta rodada.
+    sem o ``prepared.json`` ou sem o manifesto, nenhuma etapa roda nela e
+    nenhuma etapa antiga passa por atual. O arquivo dos turnos só é gravado
+    quando algum turno saiu, e o de antes não vale para esta rodada.
 
     Args:
         out_dir: pasta de saída.
@@ -191,7 +214,8 @@ def _apagar_da_preparacao_anterior(out_dir: Path) -> None:
     Raises:
         ConfigError: se um dos arquivos não pode ser apagado.
     """
-    for nome in (manifesto.NOME_MANIFESTO_PREPARACAO, ARQUIVO_DOS_TURNOS):
+    for nome in (manifesto.NOME_MANIFESTO_PREPARACAO, manifesto.NOME_PREPARED,
+                 ARQUIVO_DOS_TURNOS):
         caminho = out_dir / nome
         try:
             caminho.unlink(missing_ok=True)
@@ -224,8 +248,49 @@ def _hashes_da_matriz(out_dir: Path) -> dict[str, str]:
     """SHA-256 dos arquivos da preparação que as etapas leem, os que existem."""
     return {
         nome: manifesto.sha256_arquivo(out_dir / nome)
-        for nome in ARQUIVOS_DA_MATRIZ if (out_dir / nome).is_file()
+        for nome in manifesto.ARQUIVOS_DA_PREPARACAO if (out_dir / nome).is_file()
     }
+
+
+def _identificar_preparacao(
+    out_dir: Path, etapas_antigas: dict[str, bool], anterior: dict[str, Any],
+    matriz_igual: bool, avisos: list[str],
+) -> dict[str, str | None]:
+    """Calcula a impressão da preparação e avisa o que ela faz das análises.
+
+    Args:
+        out_dir: pasta de saída, já com o ``prepared.json`` novo.
+        etapas_antigas: o que ``_etapas_gravadas`` disse antes da preparação.
+        anterior: ``manifesto_prepare.json`` da preparação anterior, ou vazio.
+        matriz_igual: se os arquivos da preparação saíram iguais aos de antes.
+        avisos: recebe os avisos mostrados, para o manifesto.
+
+    Returns:
+        As chaves da impressão para o ``manifesto_prepare.json``. Na preparação
+        igual à anterior, entra também a data da primeira com esse conteúdo.
+    """
+    impressao = manifesto.impressao_da_preparacao(out_dir)
+    da_anterior = anterior.get(manifesto.CHAVE_IMPRESSAO)
+    igual = impressao == da_anterior
+    valem = _por_etapa(situacao_etapas.situar_na_preparacao(
+        out_dir, impressao, datetime.now().astimezone()))
+    if igual and etapas_antigas.get("report"):
+        valem["report"] = True
+    que_valem = [etapa for etapa in etapas_antigas if valem.get(etapa)]
+    # etapa ou preparação de versão sem a impressão: o relatório vai pela data
+    sem_mudanca = igual or (da_anterior is None and matriz_igual)
+    fora = [etapa for etapa, atual in etapas_antigas.items()
+            if atual and sem_mudanca and etapa not in que_valem]
+    velhas = [e for e in etapas_antigas if e not in que_valem and e not in fora]
+    if velhas:
+        _avisar(avisos, [MSG_ETAPAS_ANTIGAS.format(etapas=", ".join(velhas))])
+    if fora:
+        print(MSG_PREPARACAO_IGUAL.format(etapas=", ".join(fora)))
+    if que_valem:
+        print(MSG_ETAPAS_QUE_VALEM.format(etapas=", ".join(que_valem)))
+    desde = anterior.get(manifesto.CHAVE_IMPRESSAO_DESDE) or anterior.get("data")
+    return {manifesto.CHAVE_IMPRESSAO: impressao,
+            **({manifesto.CHAVE_IMPRESSAO_DESDE: desde} if igual and desde else {})}
 
 
 def _write_uce_meta(ucis, out_dir: Path) -> Path:
@@ -357,12 +422,11 @@ def _executar(args: argparse.Namespace) -> int:
     )
     out_dir = Path(args.out)
     etapas_antigas = _etapas_gravadas(out_dir)
-    if args.pseudonimizar and etapas_antigas:
-        anterior = manifesto.ler_json(out_dir / manifesto.NOME_PREPARED) or {}
-        if not anterior.get(pseudonimos.CHAVE_PSEUDONIMIZAR):
-            raise PseudonimizacaoError(
-                MSG_NOME_REAL_NA_SAIDA.format(etapas=", ".join(etapas_antigas))
-            )
+    if args.pseudonimizar and etapas_antigas and not _saida_era_pseudonimizada(out_dir):
+        raise PseudonimizacaoError(
+            MSG_NOME_REAL_NA_SAIDA.format(etapas=", ".join(etapas_antigas))
+        )
+    anterior = manifesto.ler_json(out_dir / manifesto.NOME_MANIFESTO_PREPARACAO) or {}
     _criar_saida(out_dir)
     matriz_anterior = _hashes_da_matriz(out_dir)
 
@@ -438,14 +502,6 @@ def _executar(args: argparse.Namespace) -> int:
         for uce in all_uces:
             writer.writerow([uce.uce_id, " ".join(uce.text.split())])
 
-    mudou = _hashes_da_matriz(out_dir) != matriz_anterior
-    velhas = [e for e, atual in etapas_antigas.items() if mudou or not atual]
-    iguais = [etapa for etapa in etapas_antigas if etapa not in velhas]
-    if velhas:
-        _avisar(avisos, [MSG_ETAPAS_ANTIGAS.format(etapas=", ".join(velhas))])
-    if iguais:
-        print(f"      {MSG_PREPARACAO_IGUAL.format(etapas=', '.join(iguais))}")
-
     # diagnóstico da preparação
     from labiialex_pipeline.diagnostics import (
         corpus_diagnostics, plot_uce_sizes, suggest_parameters,
@@ -501,13 +557,17 @@ def _executar(args: argparse.Namespace) -> int:
             args.corpus, args.pseudonimizar,
         ),
     }
-    (out_dir / "prepared.json").write_text(
+    # por último, para a preparação interrompida não parecer pronta
+    (out_dir / manifesto.NOME_PREPARED).write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    identidade = _identificar_preparacao(
+        out_dir, etapas_antigas, anterior,
+        _hashes_da_matriz(out_dir) == matriz_anterior, avisos)
     # a preparação é quem registra o dicionário, então não compara (RNF-06)
     codigo, linhas = manifesto.registrar_etapa_cli(
         manifesto.ETAPA_PREPARACAO, {**vars(args), "drop_speakers": drop_speakers},
-        out_dir, comparar=False, avisos_da_etapa=avisos,
+        out_dir, comparar=False, avisos_da_etapa=avisos, identidade=identidade,
     )
     print("\nResumo:")
     # sem cabeçalho na planilha, o nome da coluna é a primeira resposta

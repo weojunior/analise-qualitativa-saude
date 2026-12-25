@@ -1319,3 +1319,54 @@ def test_chd_stability_passes_the_relocation_to_each_run(
 
     # Assert
     assert seen == [relocate] * 2
+
+
+# ------------------------------------------------ estabilidade por par de classes
+
+
+def test_measure_stability_by_pair_shows_what_the_mean_hides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: as classes 1 e 2 se juntam nas duas rodadas, e a 3 fica sozinha.
+    # A UCE da classe 0 não entra em par nenhum.
+    reference = np.array([1, 1, 2, 2, 3, 3, 0])
+
+    def fake_run_chd(dtm, forms, uce_ids, **kwargs) -> reinert.ChdResult:
+        return reinert.ChdResult(
+            n_classes=2, assignments=np.array([1, 1, 1, 1, 2, 2, 1]),
+            uce_ids=list(uce_ids), class_sizes={1: 5, 2: 2},
+            characteristic_terms={1: [], 2: []})
+
+    monkeypatch.setattr(reinert, "run_chd", fake_run_chd)
+    args = (sparse.csr_matrix(np.ones((7, 2))), ["f0", "f1"],
+            [f"u{i}" for i in range(7)], reference)
+
+    # Act
+    measured = reinert.measure_stability(*args, n_classes=3, n_runs=2)
+
+    # Assert
+    assert measured.by_pair == {(1, 1): 1.0, (1, 2): 1.0, (1, 3): 0.0,
+                                (2, 2): 1.0, (2, 3): 0.0, (3, 3): 1.0}
+    # 4 dos 12 pares de classes diferentes ficaram juntos
+    assert measured.summary["between_class_coassoc"] == 0.3333
+    assert measured.summary == reinert.chd_stability(*args, n_classes=3, n_runs=2)
+
+
+def test_measure_stability_by_pair_is_none_for_a_class_of_one_uce(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: a classe 2 tem uma UCE, e não há par dentro dela
+    def fake_run_chd(dtm, forms, uce_ids, **kwargs) -> reinert.ChdResult:
+        return reinert.ChdResult(
+            n_classes=2, assignments=np.array([1, 1, 2]), uce_ids=list(uce_ids),
+            class_sizes={1: 2, 2: 1}, characteristic_terms={1: [], 2: []})
+
+    monkeypatch.setattr(reinert, "run_chd", fake_run_chd)
+
+    # Act
+    measured = reinert.measure_stability(
+        sparse.csr_matrix(np.ones((3, 2))), ["f0", "f1"], ["a", "b", "c"],
+        np.array([1, 1, 2]), n_classes=2, n_runs=1)
+
+    # Assert
+    assert measured.by_pair == {(1, 1): 1.0, (1, 2): 0.0, (2, 2): None}

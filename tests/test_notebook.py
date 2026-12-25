@@ -35,7 +35,10 @@ from typing import Any
 import pytest
 
 import run_all
+from labiialex_pipeline import manifesto
 from labiialex_pipeline.errors import PipelineError
+from labiialex_pipeline.interpretacao import AVISO_DA_INTERPRETACAO
+from labiialex_pipeline.interpretacao_relatorio import TITULO_DO_BLOCO
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CADERNO = REPO_ROOT / "notebooks" / "analise_passo_a_passo.ipynb"
@@ -81,12 +84,23 @@ CELULAS_DE_PASSO = [
     "etapa-07-emocoes", "etapa-08-extras", "etapa-09-kwic",
     "etapa-10-relatorio",
 ]
+#: Etapa que cada célula interpreta logo depois de rodar.
+INTERPRETACAO_DA_CELULA = {
+    "etapa-01-preparacao": "prepare", "etapa-02-chd": "chd",
+    "etapa-03-afc": "afc_spec", "etapa-04-similitude": "simi",
+    "etapa-05-lda": "lda", "etapa-06-labbe": "labbe",
+    "etapa-07-emocoes": "emotions", "etapa-08-extras": "extras",
+    "etapa-09-kwic": "kwic", "opcional-sentimento": "sentiment",
+    "opcional-saturacao": "saturation", "opcional-janela": "janela",
+    "opcional-embeddings": "embeddings", "opcional-outros-extras": "extras",
+}
 #: Opções do caderno com os parâmetros padrão (as do portão do synth).
 OPCOES_PADRAO = ["--n-classes", "4", "--k", "4", "--top", "80",
                  "--kwic", "comida,enjoo"]
 
 RE_EXECUTAR = re.compile(r"\bexecutar\(([^)]*)\)")
 RE_EXECUTAR_PREFIXO = re.compile(r"\bexecutar_prefixo\(([^)]*)\)")
+RE_INTERPRETACAO = re.compile(r'^\s*mostrar_interpretacao\("(\w+)"\)$', re.MULTILINE)
 RE_RAISE = re.compile(r"\braise (\w+)\(")
 RE_OPCIONAL_DESLIGADA = re.compile(r"^RODAR_[A-Z_]+ = False$", re.MULTILINE)
 RE_CAMINHO_ABSOLUTO = re.compile(
@@ -286,6 +300,27 @@ def test_notebook_optional_cells_are_off_by_default() -> None:
     assert len(opcionais) == 6
     for id_celula, fonte in opcionais.items():
         assert len(RE_OPCIONAL_DESLIGADA.findall(fonte)) == 1, id_celula
+
+
+def test_notebook_interprets_each_step_in_the_last_line_of_its_cell() -> None:
+    # Act
+    achadas = {
+        celula["id"]: (RE_INTERPRETACAO.findall(_fonte(celula)),
+                       _fonte(celula).splitlines()[-1])
+        for celula in _caderno()["cells"] if celula["cell_type"] == "code"
+        and RE_INTERPRETACAO.search(_fonte(celula))
+    }
+
+    # Assert
+    assert {i: etapas for i, (etapas, _) in achadas.items()} == {
+        i: [etapa] for i, etapa in INTERPRETACAO_DA_CELULA.items()}
+    assert all(RE_INTERPRETACAO.search(ultima) for _, ultima in achadas.values())
+    assert set(INTERPRETACAO_DA_CELULA.values()) <= set(manifesto.PASTA_DA_ETAPA)
+
+
+def test_notebook_first_cell_says_the_reading_is_automatic() -> None:
+    assert AVISO_DA_INTERPRETACAO.split(", ", 1)[1] in _fonte(
+        _celulas()["texto-introducao"])
 
 
 def test_notebook_raises_only_pipeline_error_after_finding_the_repository() -> None:
@@ -573,6 +608,12 @@ def _falhas_permitidas() -> set[str]:
     return set() if shutil.which("Rscript") else {"emocoes"}
 
 
+def _escrito_pela_celula(caderno: Any, id_celula: str) -> str:
+    """Texto que a célula escreveu no console ao rodar."""
+    celula = next(c for c in caderno["cells"] if c["id"] == id_celula)
+    return "".join(saida.get("text", "") for saida in celula["outputs"])
+
+
 def _etapas_da_rodada(saida: Path) -> list[tuple[str, bool]]:
     """Nome e resultado de cada etapa do manifesto.json da rodada."""
     dados = json.loads((saida / "manifesto.json").read_text(encoding="utf-8"))
@@ -639,3 +680,8 @@ def test_notebook_execution_matches_run_all_byte_for_byte(
         assert [nome for nome, _ in etapas] == nomes
         assert falhas <= permitidas, falhas
     assert referencia.returncode == (1 if falhas else 0), referencia.stderr[-500:]
+    mudas = {"etapa-07-emocoes"} if "emocoes" in falhas else set()
+    for id_celula in CELULAS_DE_PASSO[:-1]:
+        linhas = _escrito_pela_celula(caderno, id_celula).splitlines()
+        lida = any(linha.startswith(TITULO_DO_BLOCO) for linha in linhas)
+        assert lida is (id_celula not in mudas), id_celula

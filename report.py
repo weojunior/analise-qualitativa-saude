@@ -8,11 +8,12 @@ palavras características, segmentos típicos), AFC, especificidades, AFC por
 variável, similitude (com as formas de maior intermediação, a sensibilidade das
 comunidades e as redes de uma palavra do --palavra), LDA, emoções, nuvem,
 n-gramas, YAKE e KWIC, com as figuras embutidas (base64). Seções sem arquivos
-são omitidas. A etapa que não é da preparação atual fica de fora, com uma frase
+são omitidas. Cada seção da preparação atual abre com uma interpretação breve
+(labiialex_pipeline/interpretacao), que também sai embaixo das figuras. A etapa que não é da preparação atual fica de fora, com uma frase
 no lugar (labiialex_pipeline/situacao_etapas.py), e as etapas que falharam na
 rodada do run_all.py saem no alto.
 
-Uso: python report.py --prepared OUT_DIR
+Uso: python report.py --prepared OUT_DIR [--nomes-classes ARQUIVO.json]
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import base64
 import html
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pandas as pd
@@ -71,6 +73,11 @@ from labiialex_pipeline.errors import (  # noqa: E402
     PastaPreparadaError,
     PipelineError,
 )
+from labiialex_pipeline.interpretacao_relatorio import (  # noqa: E402
+    CSS_DA_INTERPRETACAO,
+    InterpretacaoDoRelatorio,
+    ler_nomes_das_classes,
+)
 from labiialex_pipeline.kwic import (  # noqa: E402
     KWIC_FILE_PREFIX, MODO_REGEX, forma_regex, kwic_variant,
 )
@@ -101,6 +108,25 @@ from run_all import (  # noqa: E402
     manifesto_da_etapa,
 )
 
+#: Nome de cada linha do diagnóstico. O nome técnico vai junto, entre parênteses.
+ROTULO_DO_DIAGNOSTICO = {
+    "n_uci": "Documentos",
+    "n_uce": "Trechos",
+    "tokens_ativos": "Palavras que entram na análise",
+    "proporcao_ativos": "Parte das palavras que entra, de 0 a 1",
+    "vocabulario_ativo": "Formas diferentes que entram",
+    "hapax_pct": "Formas que aparecem uma vez só, em %",
+    "formas_retidas_min_freq": "Formas com a frequência mínima",
+    "uces_retidas_pct": "Trechos com alguma dessas formas, em %",
+    "mediana_formas_retidas_por_uce": "Dessas formas, quantas há num trecho (mediana)",
+}
+#: Ambiente e dicionário, recolhidos na tela. A impressão abre, pelo evento do
+#: navegador e também pelo CSS.
+DETALHES_TECNICOS = (
+    "<details class='tecnicos'><summary>Detalhes técnicos</summary>{linhas}</details>"
+    "<script>addEventListener('beforeprint',()=>document.querySelectorAll('details')"
+    ".forEach(d=>{{d.open=true}}))</script>"
+)
 CSS = """
 body{font-family:-apple-system,Helvetica,Arial,sans-serif;max-width:980px;margin:24px auto;
 padding:0 16px;color:#1a1a1a;line-height:1.5}
@@ -114,7 +140,9 @@ img{max-width:100%;border:1px solid #ddd;margin:8px 0}
 .muted{color:#666;font-size:13px}
 .warn{background:#fff3cd;border:1px solid #ffe69c;padding:8px 12px;border-radius:4px}
 code{background:#f4f4f4;padding:1px 4px;border-radius:3px}
-"""
+summary{cursor:pointer;color:#666;font-size:13px}
+@media print{details::details-content{content-visibility:visible;block-size:auto}}
+""" + CSS_DA_INTERPRETACAO.lstrip()
 
 #: Aviso no lugar de uma tabela sem linhas.
 EMPTY_TABLE_MSG = "Tabela sem linhas."
@@ -214,6 +242,8 @@ SEGMENTOS_POR_CLASSE = 10
 FORMAS_POR_MODALIDADE = 10
 #: Colunas de grupo dos CSV e o nome do grupo na nota do corte.
 COLUNA_DA_CLASSE = "classe"
+#: Coluna do nome que a pessoa deu à classe, na tabela dos rótulos.
+COLUNA_DO_NOME = "nome dado"
 COLUNA_DA_MODALIDADE = "part"
 NOME_DO_GRUPO = {COLUNA_DA_CLASSE: "classe", COLUNA_DA_MODALIDADE: "modalidade"}
 #: Teto de linhas das tabelas sem grupo.
@@ -378,6 +408,11 @@ def _img(path: Path, alt: str = "") -> str:
         return ""
     data = base64.b64encode(path.read_bytes()).decode("ascii")
     return f'<img src="data:image/png;base64,{data}" alt="{html.escape(alt)}">'
+
+
+def _figura(path: Path, alt: str, leitura: InterpretacaoDoRelatorio) -> str:
+    """Imagem embutida, com a frase da interpretação embaixo quando há uma."""
+    return _img(path, alt) + leitura.legenda(path)
 
 
 def _decimal(value: float) -> str:
@@ -549,7 +584,8 @@ def _word_option_mismatch(info: dict, scmp: dict) -> list[str]:
 
 
 def _simi_word_networks(
-    simi: Path, scmp: dict, sobras: frozenset[Path] = frozenset(),
+    simi: Path, scmp: dict, leitura: InterpretacaoDoRelatorio,
+    sobras: frozenset[Path] = frozenset(),
 ) -> str:
     """Redes de uma palavra pedidas pelo --palavra (simi_palavra_*.json).
 
@@ -561,6 +597,7 @@ def _simi_word_networks(
     Args:
         simi: pasta simi/ da saída.
         scmp: conteúdo do simi_comparison.json da rede padrão.
+        leitura: interpretação do relatório, para a frase embaixo da rede.
         sobras: arquivos de antes da preparação atual, que ficam de fora.
 
     Returns:
@@ -586,8 +623,8 @@ def _simi_word_networks(
             continue
         parts.append(f"<p class='muted'>{info.get('n_vizinhos', 0)} vizinhos, "
                      f"força {_decimal(info.get('forca', 0.0))}.</p>")
-        parts.append(_img(path.with_suffix(".png"),
-                          f"rede da palavra {info.get('forma', '?')}"))
+        parts.append(_figura(path.with_suffix(".png"),
+                             f"rede da palavra {info.get('forma', '?')}", leitura))
         neighbors = pd.DataFrame(info.get("vizinhos", []))
         if not neighbors.empty:
             neighbors = neighbors.head(MAX_WORD_NEIGHBORS)
@@ -680,11 +717,13 @@ def _selection_line(selection: dict, n_classes: object) -> str:
     return f"{selection['n_classes_pedido']} classes pedidas. {classified}"
 
 
-def _class_labels(path: Path) -> str:
+def _class_labels(path: Path, nomes: Mapping[str, str] | None = None) -> str:
     """Tabela do ``rotulos_classes.csv``, com o rótulo vazio em branco.
 
     Args:
         path: caminho do ``chd/rotulos_classes.csv``.
+        nomes: nome que a pessoa deu a cada classe. Com algum, a tabela ganha a
+            coluna dele, ao lado do número da classe.
 
     Returns:
         O título, a nota e a tabela, ou vazio quando o arquivo não existe.
@@ -692,6 +731,9 @@ def _class_labels(path: Path) -> str:
     if not path.exists():
         return ""
     frame = _ler_csv(path)
+    if nomes and COLUNA_DA_CLASSE in frame.columns:
+        frame.insert(frame.columns.get_loc(COLUNA_DA_CLASSE) + 1, COLUNA_DO_NOME,
+                     frame[COLUNA_DA_CLASSE].map(lambda c: nomes.get(c, "")))
     table = (frame.to_html(index=False, border=0) if not frame.empty
              else f"<p class='muted'>{EMPTY_TABLE_MSG}</p>")
     return ("<h3>Rótulos sugeridos das classes</h3>"
@@ -974,7 +1016,7 @@ def _passos_do_kwic(rodada: dict) -> list[str]:
             if termo.strip()]
 
 
-def build_report(out_dir: Path) -> Path:
+def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
     """Grava o ``report.html`` da pasta de saída de um estudo.
 
     A etapa que não é da preparação atual fica de fora, com uma frase no lugar
@@ -982,12 +1024,14 @@ def build_report(out_dir: Path) -> Path:
 
     Args:
         out_dir: pasta de saída do estudo.
+        nomes: nome dado a cada classe da CHD que está na pasta.
 
     Returns:
         O caminho do ``report.html``.
     """
     out_dir = Path(out_dir)
     situacoes = situacao_etapas.situar_etapas(out_dir)
+    leitura = InterpretacaoDoRelatorio(out_dir, situacoes, nomes)
     parts: list[str] = ["<html><head><meta charset='utf-8'>",
                         f"<style>{CSS}</style></head><body>"]
 
@@ -1016,17 +1060,22 @@ def build_report(out_dir: Path) -> Path:
         f"UCE, {info.get('n_active_forms', '?')} formas ativas. Língua: "
         f"{info.get('lang', '?')}.")
     parts.append(f"<p class='muted'>{_texto(corpus_line)}</p>")
+    tecnicos: list[str] = []
     check = _read_json(out_dir / RECORD_NAME)
     if check:
-        css = "muted" if record_is_clean(check) else "warn"
-        parts.append(f"<p class='{css}'>"
+        # a checagem com problema fica à vista
+        limpa = record_is_clean(check)
+        css, lugar = ("muted", tecnicos) if limpa else ("warn", parts)
+        lugar.append(f"<p class='{css}'>"
                      f"{html.escape(describe_record(check), quote=False)}</p>")
     # o manifesto da preparação aponta o dicionário usado (RNF-06)
     prepared_manifest = manifesto.ler_json(
         out_dir / manifesto.NOME_MANIFESTO_PREPARACAO)
     if prepared_manifest:
         sentence = manifesto.descrever_manifesto(prepared_manifest)
-        parts.append(f"<p class='muted'>{html.escape(sentence, quote=False)}</p>")
+        tecnicos.append(f"<p class='muted'>{html.escape(sentence, quote=False)}</p>")
+    if tecnicos:
+        parts.append(DETALHES_TECNICOS.format(linhas="".join(tecnicos)))
     if situacao_etapas.data_da_preparacao(out_dir) is None:
         parts.append(f"<p class='warn'>{SEM_CONFERENCIA_MSG}</p>")
     failed, not_run = _etapas_da_rodada(out_dir, situacoes)
@@ -1035,17 +1084,17 @@ def build_report(out_dir: Path) -> Path:
             line = message.format(etapas=", ".join(names))
             parts.append(f"<p class='warn'>{_texto(line)}</p>")
     parts.append(avisos(manifesto.ETAPA_PREPARACAO))
+    # o aviso da interpretação só sai se alguma seção tiver uma, e entra no fim
+    lugar_do_aviso = len(parts)
 
     # --- diagnóstico ---
     if diag:
         parts.append("<h2>1. Diagnóstico da preparação</h2>")
-        rows = {k: diag[k] for k in ("n_uci", "n_uce", "tokens_ativos", "proporcao_ativos",
-                "vocabulario_ativo", "hapax_pct", "formas_retidas_min_freq",
-                "uces_retidas_pct", "mediana_formas_retidas_por_uce")
-                if k in diag}
+        parts.append(leitura.bloco(manifesto.ETAPA_PREPARACAO))
         parts.append("<table>" + "".join(
-            f"<tr><th>{k}</th><td>{_texto(v)}</td></tr>"
-            for k, v in rows.items()) + "</table>")
+            f"<tr><th>{rotulo} <span class='muted'>({k})</span></th>"
+            f"<td>{_texto(diag[k])}</td></tr>"
+            for k, rotulo in ROTULO_DO_DIAGNOSTICO.items() if k in diag) + "</table>")
         audit = _read_json(out_dir / NOME_ARQUIVO_AUDITORIA)
         if audit:
             parts.append(_audit_table(audit))
@@ -1055,6 +1104,7 @@ def build_report(out_dir: Path) -> Path:
     cmp = None if fora("chd") else _read_json(chd / "comparison.json")
     if cmp:
         parts.append(f"<h2>{TITULO_CHD}</h2>")
+        parts.append(leitura.bloco("chd"))
         sobras = _sobras(out_dir, chd)
         parts.append(_nota_das_sobras(chd, sobras))
         py = cmp.get("python", {})
@@ -1080,10 +1130,10 @@ def build_report(out_dir: Path) -> Path:
         dendrogram = chd / "dendrogram.png"
         if dendrogram.exists() and dendrogram not in sobras:
             parts.append("<h3>Dendrograma da CHD</h3>")
-            parts.append(_img(dendrogram, "árvore de divisões"))
+            parts.append(_figura(dendrogram, "árvore de divisões", leitura))
         labels = chd / "rotulos_classes.csv"
         if labels not in sobras:
-            parts.append(_class_labels(labels))
+            parts.append(_class_labels(labels, nomes))
         parts.append("<h3>Palavras características</h3>")
         parts.append(_table(chd / "characteristic_terms.csv",
                             maxrows=TERMOS_POR_CLASSE,
@@ -1108,6 +1158,7 @@ def build_report(out_dir: Path) -> Path:
     has_afc = (afc / "afc_inertia.csv").exists() or specs or var_afcs
     if not afc_fora and has_afc:
         parts.append(f"<h2>{TITULO_AFC}</h2>")
+        parts.append(leitura.bloco("afc_spec"))
         parts.append(_nota_das_sobras(afc, sobras))
         parts.append(avisos("afc_spec"))
         if afc_skip:
@@ -1115,7 +1166,7 @@ def build_report(out_dir: Path) -> Path:
                 f"<p class='warn'>AFC não calculada: {_texto(afc_skip)}.</p>")
         else:   # com a AFC pulada, o plano que está na pasta é de outra rodada
             parts.append(_table(afc / "afc_inertia.csv"))
-            parts.append(_img(afc / "afc_plane.png", "plano fatorial"))
+            parts.append(_figura(afc / "afc_plane.png", "plano fatorial", leitura))
         if (afc / "afc_coords_classes.csv").exists() and not afc_skip:
             parts.append("<h3>Classes no plano (coordenadas, COR=qualidade, CTR=contribuição)</h3>")
             parts.append(_table(
@@ -1133,7 +1184,8 @@ def build_report(out_dir: Path) -> Path:
             if c.get("aviso"):
                 parts.append(f"<p class='warn'>Aviso: {_texto(c['aviso'])}.</p>")
             parts.append(_table(afc / f"{prefix}_inertia.csv"))
-            parts.append(_img(afc / f"{prefix}_plane.png", f"plano fatorial de {var}"))
+            parts.append(_figura(afc / f"{prefix}_plane.png",
+                                 f"plano fatorial de {var}", leitura))
             parts.append(_table(
                 afc / f"{prefix}_coords_modalidades.csv", maxrows=TABELA_MAXROWS,
                 query=lambda df: df.rename(columns={df.columns[0]: "modalidade"})))
@@ -1142,6 +1194,7 @@ def build_report(out_dir: Path) -> Path:
     simi = out_dir / "simi"
     if not fora("simi") and (simi / "simi_nodes.csv").exists():
         parts.append(f"<h2>{TITULO_SIMI}</h2>")
+        parts.append(leitura.bloco("simi"))
         sobras = _sobras(out_dir, simi)
         parts.append(_nota_das_sobras(simi, sobras))
         parts.append(avisos("simi"))
@@ -1179,7 +1232,7 @@ def build_report(out_dir: Path) -> Path:
             parts.append(
                 f"<p class='muted'>Edge betweenness: modularidade "
                 f"{_decimal(scmp['community_modularity'])}.</p>")
-        parts.append(_img(simi / "simi_graph.png", "rede de similitude"))
+        parts.append(_figura(simi / "simi_graph.png", "rede de similitude", leitura))
         nodes = simi / "simi_nodes.csv"
         # a rede sem ligação não tem comunidade a listar
         if not warning and scmp.get("n_communities") != 0:
@@ -1190,12 +1243,13 @@ def build_report(out_dir: Path) -> Path:
             parts.append(comm.to_html(index=False, border=0))
         parts.append(_simi_betweenness(simi))     # só com o arquivo
         parts.append(_simi_sensitivity(simi))     # só com comunidades
-        parts.append(_simi_word_networks(simi, scmp, sobras))   # --palavra
+        parts.append(_simi_word_networks(simi, scmp, leitura, sobras))   # --palavra
 
     # --- LDA ---
     lda = out_dir / "lda"
     if not fora("lda") and (lda / "lda_topics_py.csv").exists():
         parts.append(f"<h2>{TITULO_LDA}</h2>")
+        parts.append(leitura.bloco("lda"))
         parts.append(avisos("lda"))
         df = _ler_csv(lda / "lda_topics_py.csv", ("topico",))
         topics = df.groupby("topico")["forma"].apply(
@@ -1208,7 +1262,7 @@ def build_report(out_dir: Path) -> Path:
             parts.append(f"<p class='muted'>Escolha de k (ldatuning): sugerido "
                          f"k={kt.get('k_sugerido_combinado','?')} "
                          f"(por métrica: {kt.get('k_otimo_por_metrica',{})}).</p>")
-            parts.append(_img(lda / "lda_ktuning.png", "k-tuning da LDA"))
+            parts.append(_figura(lda / "lda_ktuning.png", "k-tuning da LDA", leitura))
 
     # --- distância de Labbé ---
     labbe = out_dir / "labbe"
@@ -1216,31 +1270,35 @@ def build_report(out_dir: Path) -> Path:
     if not fora("labbe") and heatmap.exists():
         parts.append(f"<h2>{TITULO_LABBE}</h2>")
         sobras = _sobras(out_dir, labbe)
+        variavel, de_outra_rodada = _conferir_labbe(out_dir)
+        pulada = de_outra_rodada or heatmap in sobras
+        parts.append("" if pulada else leitura.bloco("labbe"))
         parts.append(_nota_das_sobras(labbe, sobras))
         parts.append(avisos("labbe"))
-        variavel, de_outra_rodada = _conferir_labbe(out_dir)
-        if de_outra_rodada or heatmap in sobras:
+        if pulada:
             parts.append(f"<p class='warn'>{LABBE_SKIPPED_MSG}</p>")
         else:
             if variavel is not None:
                 variable_line = LABBE_VARIABLE_MSG.format(variavel=variavel)
                 parts.append(f"<p class='muted'>{_texto(variable_line)}</p>")
-            parts.append(_img(heatmap, "distância de Labbé"))
+            parts.append(_figura(heatmap, "distância de Labbé", leitura))
             clusters = labbe / "labbe_clusters.png"
             if clusters not in sobras:
-                parts.append(_img(clusters, "agrupamento dos grupos"))
+                parts.append(_figura(clusters, "agrupamento dos grupos", leitura))
 
     # --- emoções ---
     emo = out_dir / "emotions"
     if not fora("emotions"):
         sobras = _sobras(out_dir, emo)
-        secao = [_nota_das_sobras(emo, sobras), avisos("emotions")]
+        secao = [leitura.bloco("emotions"), _nota_das_sobras(emo, sobras),
+                 avisos("emotions")]
         emo_info = _read_json(emo / "emotions.json")
         if emo_info:
             secao.append(f"<p class='muted'>{_emotions_line(emo_info)}</p>")
-        secao.append(_img(emo / "emotions_overall.png", "emoções médias no corpus"))
+        secao.append(_figura(
+            emo / "emotions_overall.png", "emoções médias no corpus", leitura))
         for im in sorted(set(emo.glob("emotions_by_*.png")) - sobras):
-            secao.append(_img(im, "emoções"))
+            secao.append(_figura(im, "emoções", leitura))
         parts += _com_titulo(TITULO_EMOCOES, secao)
 
     # --- extras ---
@@ -1253,9 +1311,14 @@ def build_report(out_dir: Path) -> Path:
             secao.append(f"<h3>{titulo}</h3>")
             secao.append(_paragrafo_fora(situacao))
             continue
+        bloco = ("" if situacao is None
+                 else leitura.bloco("extras", situacao.variante))
+        conteudo = _conteudo_do_extra(extras, variante, leitura)
+        if conteudo:
+            secao += [f"<h3>{titulo}</h3>", bloco]
         if situacao is not None:
             secao.append(avisos("extras", situacao.variante, vistos))
-        secao.append(_conteudo_do_extra(extras, variante))
+        secao.append(conteudo)
     parts += _com_titulo(TITULO_EXTRAS, secao)
 
     # --- KWIC ---
@@ -1272,6 +1335,7 @@ def build_report(out_dir: Path) -> Path:
                 if situacao is not None and situacao.situacao in FORA_DO_RELATORIO:
                     parts.append(_paragrafo_fora(situacao))
                     continue
+                parts.append(leitura.bloco("kwic", variante))
                 parts.append(avisos("kwic", variante, vistos))
                 parts.append(_table(kf, maxrows=TABELA_MAXROWS,
                                     empty_msg=EMPTY_KWIC_MSG))
@@ -1280,6 +1344,7 @@ def build_report(out_dir: Path) -> Path:
                  "Resultados de análise textual automatizada. Interpretar com o "
                  "ROTEIRO.md.</p>")
     parts.append("</body></html>")
+    parts.insert(lugar_do_aviso, leitura.aviso())
     report = out_dir / "report.html"
     report.write_text("\n".join(p for p in parts if p), encoding="utf-8")
     return report
@@ -1290,20 +1355,23 @@ def _com_titulo(titulo: str, secao: list[str]) -> list[str]:
     return [f"<h2>{titulo}</h2>", *secao] if any(secao) else []
 
 
-def _conteudo_do_extra(extras: Path, variante: str) -> str:
+def _conteudo_do_extra(
+    extras: Path, variante: str, leitura: InterpretacaoDoRelatorio,
+) -> str:
     """Imagem ou tabela de uma variante do extras, ou vazio sem o arquivo.
 
     Args:
         extras: pasta ``extras`` da saída.
         variante: chave de ``TITULO_DO_EXTRA``.
+        leitura: interpretação do relatório, para a frase embaixo da figura.
 
     Returns:
-        O HTML, com o título nas tabelas.
+        O HTML, sem o título.
     """
     if variante == "wordcloud":
-        return _img(extras / "wordcloud.png", "nuvem de palavras")
+        return _figura(extras / "wordcloud.png", "nuvem de palavras", leitura)
     if variante == "heatmap":
-        return _img(extras / "heatmap_forms_classes.png", "heatmap")
+        return _figura(extras / "heatmap_forms_classes.png", "heatmap", leitura)
     nome, maxrows = {
         "ngrams_n2": ("bigramas.csv", NGRAMAS_MAXROWS),
         "ngrams_n3": ("trigramas.csv", NGRAMAS_MAXROWS),
@@ -1311,8 +1379,7 @@ def _conteudo_do_extra(extras: Path, variante: str) -> str:
     }[variante]
     if not (extras / nome).exists():
         return ""
-    return (f"<h3>{TITULO_DO_EXTRA[variante]}</h3>\n"
-            + _table(extras / nome, maxrows=maxrows))
+    return _table(extras / nome, maxrows=maxrows)
 
 
 def _kwic_title(stem: str, pasta: Path | None = None) -> str:
@@ -1383,19 +1450,29 @@ def main() -> int:
     """Gera o relatório da pasta e avisa cada etapa que fica de fora.
 
     Returns:
-        0, ou 2 com "ERRO: ..." quando a pasta não é de saída do pipeline ou o
-        ``report.html`` não pode ser gravado.
+        0, ou 2 com "ERRO: ..." quando a pasta não é de saída do pipeline, o
+        arquivo do ``--nomes-classes`` não serve ou o ``report.html`` não pode
+        ser gravado.
     """
     parser = argparse.ArgumentParser(description="Relatório HTML consolidado")
     parser.add_argument("--prepared", required=True)
+    parser.add_argument(
+        "--nomes-classes", type=Path, default=None, metavar="ARQUIVO.json",
+        help="nomes dados às classes da CHD: {\"divisao\": \"<12 primeiras letras "
+             "do SHA-256 do chd_classes.csv>\", \"nomes\": {\"1\": \"...\"}}")
     args = parser.parse_args()
     prepared = Path(args.prepared)
     try:
         ler_pasta_preparada(prepared)
-        path = build_report(prepared)
+        nomes, aviso = {}, None
+        if args.nomes_classes is not None:
+            nomes, aviso = ler_nomes_das_classes(args.nomes_classes, prepared)
+        path = build_report(prepared, nomes)
     except (PipelineError, OSError) as erro:
         print(f"ERRO: {erro}", file=sys.stderr)
         return EXIT_PIPELINE_ERROR
+    if aviso:
+        print(f">>> AVISO: {aviso}")
     for titulo, situacao in etapas_fora(prepared):
         print(OUTSIDE_CONSOLE_MSG.format(
             titulo=titulo, descricao=situacao_etapas.descrever(situacao)))

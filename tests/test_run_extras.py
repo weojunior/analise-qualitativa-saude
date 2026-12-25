@@ -208,6 +208,37 @@ def test_do_heatmap_with_two_classes_shows_the_share_of_uces_per_class(
     assert np.asarray(ax.images[0].get_array()) == pytest.approx(
         np.array([[1.0, 1.0], [0.0, 2 / 3]]))
     assert (tmp_path / "heatmap_forms_classes.png").is_file()
+    assert (tmp_path / "heatmap_forms_classes.csv").read_text(encoding="utf-8") == (
+        "forma;classe;proporcao\ncomida;1;1.000000\ncomida;2;1.000000\n"
+        "sonda;1;0.000000\nsonda;2;0.666667\n")
+
+
+@pytest.mark.parametrize(("alvo", "nome", "ficam"), [
+    ("extras", "form_class_proportions", True), ("Figure", "savefig", False)])
+def test_do_heatmap_that_stops_keeps_or_removes_the_whole_previous_run(
+    tmp_path: Path, figures: list[Figure], monkeypatch: pytest.MonkeyPatch,
+    alvo: str, nome: str, ficam: bool,
+) -> None:
+    """RN-01 A parada antes da gravação mantém tudo, e na gravação não deixa nada."""
+    # Arrange
+    _write_study(tmp_path, ["comida", "sonda"], [([1, 0], 1), ([1, 1], 2)])
+    run_extras.do_heatmap(tmp_path, tmp_path, 30)
+    manifesto = tmp_path / "manifesto_extras_heatmap.json"
+    manifesto.write_text("{}", encoding="utf-8")
+
+    def falhar(*args: object, **kwargs: object) -> None:
+        raise ChdError("falha simulada")
+
+    monkeypatch.setattr({"extras": run_extras.extras, "Figure": Figure}[alvo],
+                        nome, falhar)
+
+    # Act
+    with pytest.raises(ChdError):
+        run_extras.do_heatmap(tmp_path, tmp_path, 30)
+
+    # Assert
+    assert len(list(tmp_path.glob("heatmap_forms_classes.*"))) == (2 if ficam else 0)
+    assert manifesto.exists() is ficam
 
 
 def test_do_heatmap_without_the_chd_raises_and_writes_nothing(
@@ -3170,6 +3201,7 @@ def test_main_keyness_counts_lemmas_and_skips_inactive_forms(
         encoding="utf-8")
     (preparada / "chd" / "comparison.json").write_text(
         json.dumps({"n_forms": len(_vocabulario(preparada))}), encoding="utf-8")
+    (preparada / "chd" / "manifesto_chd.json").write_text("{}", encoding="utf-8")
 
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",
