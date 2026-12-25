@@ -75,7 +75,7 @@ export async function mostrar({ alvo, sinal, busca }) {
   const id = novoId("consulta");
   consulta.id = id;
   const formulario = h("form", { class: "busca", role: "search", onsubmit: (evento) => { evento.preventDefault(); buscar(); } },
-    h("div", { class: "campo" }, h("label", { for: id }, "Palavra ou expressão"),
+    h("div", { class: "campo" }, h("label", { for: id }, "Palavra, expressão ou frase"),
       h("div", { class: "campo-com-botao" }, consulta, h("button", { type: "submit", class: "botao principal-acao" }, "Buscar"))),
     modo.elemento, janela.elemento, atalhos);
   for (const { campo } of [modo, janela]) campo.addEventListener("change", () => { if (consulta.value.trim()) buscar(); });

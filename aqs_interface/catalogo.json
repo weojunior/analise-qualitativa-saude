@@ -2043,7 +2043,7 @@
     {
      "nome": "query",
      "opcao": "--query",
-     "rotulo": "Palavra ou expressão",
+     "rotulo": "Palavra, expressão ou frase",
      "tipo": "texto",
      "padrao": null,
      "padrao_texto": null,
@@ -2052,7 +2052,7 @@
      "valores": null,
      "obrigatoria": true,
      "basica": true,
-     "ajuda": "A palavra a procurar, com acento. Expressão composta só é achada se estiver na lista de expressões do estudo."
+     "ajuda": "Uma palavra, expressão ou frase, com acento. A frase é achada quando as palavras vêm seguidas no texto."
     },
     {
      "nome": "mode",
