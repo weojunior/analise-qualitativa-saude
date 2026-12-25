@@ -234,6 +234,9 @@ def test_escrever_no_caderno_lists_the_sentences_and_the_figure(pasta: Path) -> 
     assert linhas[0] == interpretacao_relatorio.TITULO_DO_BLOCO
     assert all(linha.startswith("- ") for linha in linhas[1:])
     assert any(linha.startswith("- Figura chd/dendrogram.png: ") for linha in linhas)
+    # o caderno não tem o amarelo do relatório: a cautela leva a palavra
+    cautela = interpretacao_relatorio.interpretar(pasta, "chd").cautela
+    assert cautela and linhas[-1] == f"- Cuidado: {cautela}"
 
 
 def test_escrever_no_caderno_does_not_repeat_the_same_result(pasta: Path) -> None:

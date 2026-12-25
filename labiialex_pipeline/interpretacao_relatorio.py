@@ -27,6 +27,8 @@ padding:6px 14px;margin:10px 0}
 .legenda{color:#333;font-size:14px;margin:0 0 16px}
 """
 TITULO_DO_BLOCO = "Interpretação"
+#: Começo da cautela no caderno, que não tem o amarelo do relatório.
+MARCA_DA_CAUTELA = "Cuidado:"
 
 #: Partição a que os nomes pertencem, com as letras do hash que a identificam.
 CLASSES_DA_CHD = "chd/chd_classes.csv"
@@ -218,7 +220,7 @@ def _linhas_do_caderno(
                for figura, textos in lida.figuras.items()
                if (out_dir / figura).exists()]
     if lida.cautela:
-        linhas.append(f"- {lida.cautela}")
+        linhas.append(f"- {MARCA_DA_CAUTELA} {lida.cautela}")
     if not linhas:
         return []
     return [f"{TITULO_DO_BLOCO} ({variante})" if variante else TITULO_DO_BLOCO, *linhas]
