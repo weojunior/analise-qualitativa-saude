@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from labiialex_pipeline import explorador
+from labiialex_pipeline import explorador, manifesto
 from labiialex_pipeline.errors import ExploradorError, PipelineError
 
 NOS = ("forma;frequencia;comunidade\n"
@@ -388,3 +388,67 @@ def test_montar_html_e_deterministico(tmp_path: Path) -> None:
 def test_modelo_tem_um_marcador_so() -> None:
     modelo = explorador.CAMINHO_DO_MODELO.read_text(encoding="utf-8")
     assert modelo.count(explorador.MARCADOR_DOS_DADOS) == 1
+
+
+# ------------------------------------------- etapa de outra preparação (F5-01)
+
+
+def _manifesto(pasta: Path, etapa: str, hora: int) -> None:
+    _gravar(pasta, manifesto.caminho_relativo_manifesto(etapa),
+            json.dumps({"etapa": etapa, "data": f"2026-12-24T{hora}:00:00-03:00"}))
+
+
+def test_montar_dados_deixa_fora_a_etapa_de_outra_preparacao(
+    tmp_path: Path,
+) -> None:
+    """RN-43 O painel da etapa anterior à preparação sai com aviso."""
+    # Arrange
+    pasta = _pasta_completa(tmp_path)
+    for etapa, hora in (("prepare", 10), ("simi", 11), ("chd", 9), ("lda", 12)):
+        _manifesto(pasta, etapa, hora)
+
+    # Act
+    dados = explorador.montar_dados(pasta)
+
+    # Assert
+    assert dados["chd"] is None
+    assert dados["similitude"] is not None and dados["lda"] is not None
+    assert len(dados["avisos"]) == 1
+    assert "classes da CHD" in dados["avisos"][0]
+    assert "Rode de novo o run_chd.py." in dados["avisos"][0]
+    assert not any(nome.startswith("chd/") for nome in dados["fontes"])
+
+
+def test_montar_dados_so_com_etapas_antigas_para_e_diz_o_que_rodar(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    pasta = _pasta_completa(tmp_path)
+    for etapa, hora in (("prepare", 10), ("simi", 9), ("chd", 9), ("lda", 9)):
+        _manifesto(pasta, etapa, hora)
+
+    # Act and assert
+    with pytest.raises(ExploradorError, match="run_simi.py") as erro:
+        explorador.montar_dados(pasta)
+    assert "run_lda.py" in str(erro.value)
+
+
+def test_montar_dados_le_nan_e_null_como_formas(tmp_path: Path) -> None:
+    """As formas "nan" e "null" continuam texto, sem virar vazio."""
+    # Arrange
+    pasta = _pasta_completa(tmp_path)
+    for nome in ("simi/simi_nodes.csv", "simi/simi_edges.csv",
+                 "simi/simi_centralidades.csv", "simi/simi_graph.gexf",
+                 "chd/characteristic_terms.csv", "lda/lda_topics_py.csv"):
+        caminho = pasta / nome
+        texto = caminho.read_text(encoding="utf-8")
+        _gravar(pasta, nome, texto.replace("fome", "nan").replace("enjoo", "null"))
+
+    # Act
+    dados = explorador.montar_dados(pasta)
+
+    # Assert
+    assert [n["forma"] for n in dados["similitude"]["nos"]] == [
+        "comida", "nan", "null"]
+    assert {t["forma"] for t in dados["chd"]["termos"]} == {"comida", "null"}
+    assert {t["forma"] for t in dados["lda"]["termos"]} == {"comida", "nan", "null"}

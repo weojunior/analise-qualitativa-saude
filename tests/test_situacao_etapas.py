@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from labiialex_pipeline import manifesto, situacao_etapas
+from labiialex_pipeline import explorador, manifesto, situacao_etapas
 from labiialex_pipeline.situacao_etapas import (
     ATUAL,
     DESATUALIZADA,
@@ -197,6 +197,73 @@ def test_situar_keyness_depends_on_the_chd_only_for_a_class(pasta: Path) -> None
     assert _situacao(pasta, "extras", "keyness_tema_dor") == (ATUAL, None)
 
 
+def _gravar_explorador(pasta: Path, *omitidos: str, data: str = DEPOIS) -> None:
+    """Grava o HTML do explorador pelo próprio módulo, com painéis omitidos."""
+    dados = {painel: None if painel in omitidos else {}
+             for painel in ("similitude", "chd", "lda")}
+    _gravar_manifesto(pasta, "explorador", data)
+    (pasta / "explorador" / "explorador.html").write_text(
+        explorador.montar_html({**dados, "avisos": [], "fontes": {}}),
+        encoding="utf-8")
+
+
+@pytest.mark.parametrize("refeita", ["simi", "chd", "lda"])
+def test_situar_explorer_before_one_of_its_steps_is_outdated(
+    pasta: Path, refeita: str,
+) -> None:
+    """R1-07 O HTML mostra as classes da CHD de antes."""
+    # Arrange
+    _gravar_explorador(pasta)
+    for etapa in ("simi", "chd", "lda"):
+        _gravar_manifesto(pasta, etapa, MAIS_TARDE if etapa == refeita else DEPOIS)
+
+    # Act
+    achada = procurar(situar_etapas(pasta), "explorador")
+
+    # Assert
+    assert achada is not None
+    assert (achada.situacao, achada.motivo, achada.depende_de) == (
+        DESATUALIZADA, MOTIVO_ANTES_DA_DEPENDENCIA, refeita)
+
+
+def test_situar_explorer_depends_only_on_the_steps_in_the_folder(
+    pasta: Path,
+) -> None:
+    _gravar_explorador(pasta, "similitude", "chd")
+    _gravar_manifesto(pasta, "lda", DEPOIS)
+    achada = procurar(situar_etapas(pasta), "explorador")
+    assert achada is not None
+    assert (achada.situacao, achada.depende_de) == (ATUAL, "lda")
+
+
+@pytest.mark.parametrize(("omitidos", "data_da_lda", "esperado"), [
+    (("lda",), ANTES, (ATUAL, None)),    # o explorador já a deixou de fora
+    ((), ANTES, (DESATUALIZADA, MOTIVO_DEPENDENCIA_FORA)),
+    (("lda",), MAIS_TARDE, (DESATUALIZADA, MOTIVO_ANTES_DA_DEPENDENCIA)),
+])
+def test_situar_explorer_with_an_omitted_panel(
+    pasta: Path, omitidos: tuple[str, ...], data_da_lda: str,
+    esperado: tuple[str, str | None],
+) -> None:
+    _gravar_manifesto(pasta, "chd", DEPOIS)
+    _gravar_manifesto(pasta, "lda", data_da_lda)
+    _gravar_explorador(pasta, "similitude", *omitidos)
+    assert _situacao(pasta, "explorador") == esperado
+
+
+@pytest.mark.parametrize(("rand", "esperado"), [
+    (0.4, (DESATUALIZADA, MOTIVO_ANTES_DA_DEPENDENCIA)), (None, (ATUAL, None)),
+])
+def test_situar_embeddings_depends_on_the_chd_only_when_it_was_used(
+    pasta: Path, rand: float | None, esperado: tuple[str, str | None],
+) -> None:
+    _gravar_manifesto(pasta, "embeddings", DEPOIS)
+    (pasta / "embeddings" / "topicos_embeddings.json").write_text(
+        json.dumps({"rand_ajustado_chd": rand}), encoding="utf-8")
+    _gravar_manifesto(pasta, "chd", MAIS_TARDE)
+    assert _situacao(pasta, "embeddings") == esperado
+
+
 # ---------------------------------------------------------------- variantes
 
 
@@ -290,26 +357,68 @@ def _datar(caminho: Path, segundos: float) -> None:
     (5000.0, 9000.0, False),  # pasta copiada: a hora do disco é a da cópia
     (-3000.0, -3600.0, False),  # zip aberto em outro fuso: tudo uma hora antes
 ])
-def test_e_de_preparacao_anterior_needs_both_dates(
+def test_e_mais_antigo_que_a_preparacao_needs_both_dates(
     pasta: Path, do_arquivo: float, do_manifesto: float, esperado: bool,
 ) -> None:
     # Arrange: segundos contados da data escrita no manifesto
     preparacao = situacao_etapas.data_da_preparacao(pasta)
     assert preparacao is not None
-    arquivo = pasta / "emotions_by_tema.png"
+    arquivo = pasta / "simi_palavra_dor.json"
     arquivo.write_bytes(b"x")
     _datar(arquivo, preparacao.timestamp() + do_arquivo)
     _datar(pasta / "manifesto_prepare.json", preparacao.timestamp() + do_manifesto)
 
     # Act and assert
-    assert situacao_etapas.e_de_preparacao_anterior(arquivo, pasta) is esperado
+    assert situacao_etapas.e_mais_antigo_que_a_preparacao(arquivo, pasta) is esperado
 
 
-def test_e_de_preparacao_anterior_without_manifest_or_file_is_false(
+def test_e_mais_antigo_que_a_preparacao_without_manifest_or_file_is_false(
     tmp_path: Path, pasta: Path,
 ) -> None:
-    assert not situacao_etapas.e_de_preparacao_anterior(pasta / "nada.png", pasta)
+    assert not situacao_etapas.e_mais_antigo_que_a_preparacao(pasta / "nada.png", pasta)
     outra = tmp_path / "outra"
     outra.mkdir()
     (outra / "a.png").write_bytes(b"x")
-    assert not situacao_etapas.e_de_preparacao_anterior(outra / "a.png", outra)
+    assert not situacao_etapas.e_mais_antigo_que_a_preparacao(outra / "a.png", outra)
+
+
+def test_e_de_preparacao_anterior_finds_the_missing_variable_in_a_copied_folder(
+    pasta: Path,
+) -> None:
+    """R1-02 Na pasta copiada, a data do arquivo é a da cópia."""
+    # Arrange
+    (pasta / "uce_meta.csv").write_text(
+        "uce_id;uci_id;turno;n_tokens;n_active\n", encoding="utf-8")
+    (pasta / "emotions").mkdir()
+    sobra = pasta / "emotions" / "emotions_by_tema.png"
+    atual = pasta / "emotions" / "emotions_by_turno.png"
+    for caminho in (sobra, atual):
+        caminho.write_bytes(b"x")
+
+    # Act and assert
+    assert situacao_etapas.e_de_preparacao_anterior(sobra, pasta)
+    assert not situacao_etapas.e_de_preparacao_anterior(atual, pasta)
+
+
+@pytest.mark.parametrize(("relativo", "esperado"), [
+    ("emotions/emotions_by_turno.png", True),    # a variável continua no estudo
+    ("chd/dendrogram.png", True),                # arquivo que não é de variável
+    ("report.html", True),
+    ("dtm.csv", False),    # a preparação grava os arquivos antes do manifesto
+    ("uce_meta.csv", False),
+])
+def test_e_de_preparacao_anterior_with_a_file_older_than_the_preparation(
+    pasta: Path, relativo: str, esperado: bool,
+) -> None:
+    """R2-01 A data só acrescenta exclusão, e não vale para a preparação."""
+    # Arrange
+    (pasta / "uce_meta.csv").write_text(
+        "uce_id;uci_id;turno;n_tokens;n_active\n", encoding="utf-8")
+    arquivo = pasta / relativo
+    arquivo.parent.mkdir(exist_ok=True)
+    if not arquivo.exists():
+        arquivo.write_bytes(b"x")
+    _datar(arquivo, 0.0)
+
+    # Act and assert
+    assert situacao_etapas.e_de_preparacao_anterior(arquivo, pasta) is esperado
