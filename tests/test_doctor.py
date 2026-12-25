@@ -851,6 +851,13 @@ def test_requirements_packages_match_package_steps() -> None:
     assert names == set(doctor.PYTHON_PACKAGE_STEPS)
 
 
+def test_every_step_with_a_figure_needs_matplotlib_and_pillow() -> None:
+    """RF-06 O KWIC desenha figura e para sem o matplotlib."""
+    figuras = set(doctor.ALL_STEPS) - {"relatorio"}
+    assert set(doctor.PYTHON_PACKAGE_STEPS["matplotlib"]) == figuras
+    assert set(doctor.PYTHON_PACKAGE_STEPS["pillow"]) == figuras | {"relatorio"}
+
+
 def test_requirements_pins_tested_igraph_version_commented() -> None:
     # Arrange
     text = doctor.REQUIREMENTS_FILE.read_text(encoding="utf-8")

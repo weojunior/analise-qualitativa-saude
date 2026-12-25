@@ -145,7 +145,7 @@ ALL_STEPS: tuple[str, ...] = (
 _EXTRAS_STEPS: tuple[str, ...] = tuple(s for s in ALL_STEPS if s.startswith("extras_"))
 _PLOT_STEPS: tuple[str, ...] = (
     "preparacao", "chd", "afc_especificidades", "similitude", "lda", "labbe",
-    "emocoes", *_EXTRAS_STEPS,
+    "emocoes", *_EXTRAS_STEPS, "kwic",
 )
 _R_OPTIONAL_STEPS: tuple[str, ...] = ("chd", "afc_especificidades", "similitude", "lda")
 _R_REQUIRED_STEPS: tuple[str, ...] = ("emocoes",)
@@ -162,6 +162,7 @@ PYTHON_PACKAGE_STEPS: dict[str, tuple[str, ...]] = {
     "python-docx": ("preparacao",),
     "yake": ("extras_yake",),
     "wordcloud": ("extras_wordcloud",),
+    "pillow": (*_PLOT_STEPS, "relatorio"),   # o matplotlib não abre sem ele
 }
 #: Formatos do corpus em que a preparação precisa do pacote. Sem nenhum deles na
 #: pasta, ela roda sem o pacote. O .zip conta porque o conteúdo não é aberto.
