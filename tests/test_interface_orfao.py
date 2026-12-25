@@ -260,6 +260,18 @@ def test_same_pid_of_another_program_is_not_ours(
     assert not processos.conferir_vivo(None)
 
 
+def test_accent_in_the_path_does_not_hide_the_process(tmp_path: Path) -> None:
+    """O acento volta inteiro do ``ps``, no macOS e no Linux."""
+    argumentos = [sys.executable, "-c", "import time; time.sleep(30)",
+                  "/estudos/Dor crônica/saída"]
+    processo = processos.abrir(argumentos, tmp_path, dict(os.environ))
+    try:
+        assert processos.conferir_vivo(
+            processos.identificar(processo.pid, argumentos))
+    finally:
+        processos.encerrar_grupo(processo)
+
+
 def test_open_record_without_process_is_just_interrupted(estudo: Estudo) -> None:
     """Registro de versão antiga, sem o processo, conta como interrompido."""
     rodada = rodadas.listar(estudo)[0]
