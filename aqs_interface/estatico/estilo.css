@@ -486,6 +486,7 @@
   .passos li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--e4); padding: 6px 0; border-bottom: 1px solid var(--linha); }
   .estado-do-passo { color: var(--tinta-2); font-variant-numeric: tabular-nums; }
   .passos .rodando > span { font-weight: 600; color: var(--tinta); }
+  .passos li a { display: inline-block; padding: 3px 0; }
   .passos .pendente > span, .passos .nao_rodou > span { color: var(--tinta-3); }
   .passos .falhou > .estado-do-passo { color: var(--erro); font-weight: 600; }
   .detalhe-do-passo { grid-column: 1 / -1; display: grid; gap: var(--e1); }
