@@ -440,12 +440,13 @@ def _pintar_nuvem(nuvem: Any) -> np.ndarray:
     desenho = ImageDraw.Draw(imagem)
     for (palavra, _), corpo, (y, x), _, tinta in claras:
         letra = ImageFont.truetype(nuvem.font_path, int(corpo * nuvem.scale))
-        desenho.text((int(x * nuvem.scale), int(y * nuvem.scale)), palavra,
-                     fill=tinta, font=letra, stroke_width=CONTORNO_DA_LETRA_CLARA,
-                     stroke_fill=figuras.TINTA)
-        # por cima do traço, que entra na letra estreita
-        desenho.text((int(x * nuvem.scale), int(y * nuvem.scale)), palavra,
-                     fill=tinta, font=letra)
+        # o wordcloud encosta a tinta da palavra no canto, sem a folga da fonte
+        folga_x, folga_y, *_ = letra.getbbox(palavra)
+        canto = int(x * nuvem.scale) - folga_x, int(y * nuvem.scale) - folga_y
+        desenho.text(canto, palavra, fill=figuras.TINTA, font=letra,
+                     stroke_width=CONTORNO_DA_LETRA_CLARA)
+        # por cima do traço, que entra na letra
+        desenho.text(canto, palavra, fill=tinta, font=letra)
     return np.asarray(imagem)
 
 

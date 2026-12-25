@@ -89,9 +89,12 @@ def test_marca_da_legenda_quase_branca_tem_contorno() -> None:
 AMARELO = "#f0e442"
 
 
+def _em_bytes(tinta: str) -> np.ndarray:
+    return np.array([round(255 * canal) for canal in figuras.to_rgb(tinta)])
+
+
 def _contar_pixels(imagem: np.ndarray, tinta: str) -> int:
-    pedida = np.array(figuras.to_rgb(tinta)) * 255
-    return int((abs(imagem[..., :3] - pedida).max(axis=2) < 2).sum())
+    return int((abs(imagem - _em_bytes(tinta)).max(axis=2) < 2).sum())
 
 
 def test_letra_clara_da_nuvem_ganha_contorno_e_fica_na_cor() -> None:
@@ -100,6 +103,9 @@ def test_letra_clara_da_nuvem_ganha_contorno_e_fica_na_cor() -> None:
     nuvem = run_extras._montar_nuvem(
         {"fome": 3.0, "casa": 2.0}, {"fome": AMARELO, "casa": figuras.CORES[0]})
     imagem = run_extras._pintar_nuvem(nuvem)
+    letra = (np.asarray(nuvem.to_image()) == _em_bytes(AMARELO)).all(axis=2)
+    # o contorno fica em volta: a letra não sai do lugar nem muda de tamanho
+    assert ((imagem == _em_bytes(AMARELO)).all(axis=2) == letra).all()
     assert _contar_pixels(imagem, AMARELO) > _contar_pixels(imagem, figuras.TINTA) > 0
 
 
