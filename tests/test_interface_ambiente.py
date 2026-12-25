@@ -1,3 +1,4 @@
+# Requisitos: RF-01
 """Testes do ambiente: diagnóstico, pastas, variáveis e diálogos."""
 
 from __future__ import annotations

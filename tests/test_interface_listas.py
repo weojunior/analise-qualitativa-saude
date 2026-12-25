@@ -1,3 +1,4 @@
+# Requisitos: RF-02
 """Testes das listas de calibração: leitura, validação e diferença."""
 
 from __future__ import annotations

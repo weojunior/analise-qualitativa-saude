@@ -1,4 +1,4 @@
-# Requisitos: RNF-08
+# Requisitos: RN-26, RNF-08
 """Testes do chd_tabelas.py: divisões do dendrograma e estabilidade por par."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Requisitos: RF-03
 """Testes da janela fechada durante uma tarefa e do processo que sobra."""
 
 from __future__ import annotations

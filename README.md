@@ -54,6 +54,74 @@ export LABIIALEX_DICT=/caminho/para/dictionaries
 export LABIIALEX_RSCRIPTS=/caminho/para/Rscripts
 ```
 
+## Interface local
+
+A interface é uma página no navegador que roda os mesmos scripts deste README.
+É o caminho para quem não quer usar o Terminal no dia a dia. Ela atende só este
+computador (endereço 127.0.0.1) e não envia nada para fora.
+
+### Primeira abertura
+
+1. Dê dois cliques no `AQS.command`, na pasta do repositório. Ele usa o Python do
+   `.venv` criado na instalação. Se o seu Python fica em outro lugar, abra a
+   primeira vez pelo Terminal, e ele fica gravado para as próximas:
+
+   ```
+   $PY run_interface.py
+   ```
+
+2. Abre uma janela do Terminal com o endereço e a frase "Mantenha esta janela
+   aberta. Para encerrar, feche a janela ou aperte Control+C.". Em seguida o
+   navegador abre a página.
+3. A página mostra "Abrir um estudo", "Criar um estudo" e, em "Como começar", o
+   botão "Abrir o exemplo". No rodapé fica o link "Ver o ambiente". Se faltar
+   algo no computador, a frase "Falta algo no computador para rodar todas as
+   análises" aparece ao lado dele.
+4. Em Ambiente, aponte o "Dicionário do IRaMuTeQ" e os "Rscripts do IRaMuTeQ" com
+   "Escolher pasta" ou "Procurar neste computador". Sem o dicionário, a preparação
+   não roda. Quando está tudo certo, a tela diz "Tudo certo para rodar as
+   análises.".
+5. Use "Ver os estudos" para voltar e clique em "Abrir o exemplo". Ele tem 12
+   textos inventados e abre na tela Calibrar.
+6. Clique em "Preparar o corpus". Aparecem o número de trechos (71) e a tabela
+   com as formas na análise (39).
+7. Em Analisar, clique em "Rodar a análise completa". A tela mostra os passos, do
+   primeiro ao relatório, e a página avisa que leva cerca de 1 minuto. No fim, use
+   "Ver as classes" ou "Ver o relatório".
+
+### O caminho de um estudo
+
+1. "Criar um estudo" pede um nome, sem nome de pessoa, e uma pasta fora de
+   repositório Git.
+2. Em Corpus, "Abrir a pasta no Finder" mostra onde pôr as transcrições, já
+   anonimizadas. Depois de copiar, clique em "Já copiei", preencha as variáveis e
+   use "Salvar variáveis".
+3. Em Calibrar, prepare o corpus e ajuste as palavras tiradas, os sinônimos e as
+   expressões. Cada mudança vale na preparação seguinte, em "Preparar de novo".
+4. Em Analisar, use "Testar números de classes" para comparar e "Usar este número"
+   para escolher. Depois, rode a análise completa.
+5. Em Resultados, leia as classes, dê um nome a cada uma e veja as outras telas.
+   O KWIC fica em "Buscar no texto".
+6. Em Relatório, gere o `report.html`, com os nomes que você deu às classes.
+
+Cada rodada guarda as listas, as saídas e os registros na pasta dela, dentro do
+estudo, em `rodadas/`. Uma rodada nova não apaga a anterior, e "Comparar rodadas"
+mostra o que mudou. A rodada que já tem análise não aceita mudança nas listas:
+crie uma rodada nova a partir dela.
+
+A análise cancelada devolve o resultado que havia antes. Fechar a página não para
+a análise. Fechar a janela do Terminal, ou apertar Control+C nela, encerra o
+programa. Se a página diz "O AQS foi fechado. Abra de novo pelo atalho.", dê dois
+cliques no `AQS.command`.
+
+O bloco "Comando no terminal" de cada tela mostra o comando equivalente, para
+quem quer repetir a rodada fora da página ou citá-la no método.
+
+A porta é a 8765, ou outra livre. O `--porta N` escolhe outra, e o
+`--sem-navegador` só mostra o endereço. As pastas, a configuração e o que fazer
+quando algo falha estão no `docs/RUNBOOK.md`. O resto deste README descreve o uso
+pelo Terminal e o método de cada análise.
+
 ## Dicionários do lexique
 
 O pipeline lê o `lexique_pt.txt`, o `key.cfg` e o `expression_pt.txt` da pasta
@@ -131,7 +199,8 @@ etapas do `run_all.py` que ela alcança. O resumo por etapa fica no fim, e o
 comando termina com código 1 quando há FALHA. O corpus é conferido só pela
 contagem de arquivos por formato, sem abrir o conteúdo. Sem `--corpus`, os
 leitores opcionais (.pdf, .odt, .xlsx) ficam como NÃO VERIFICADO. Sem `--out`, a
-pasta de saída não é conferida.
+pasta de saída não é conferida. A saída não pode ser a pasta do corpus
+(FALHA). Só o `metadata.csv` é lido como metadado. Um `metadata.xlsx` dá AVISO.
 
 Os arquivos de configuração do estudo entram com `--stopwords`, `--synonyms` e
 `--expressions`, como na preparação. O diagnóstico confere neles o que confere
@@ -175,6 +244,17 @@ Coloque seus documentos numa pasta. Formatos aceitos:
 (uma linha = um documento; a coluna de texto é detectada ou indicada por
 `--text-column`, e as demais colunas viram variáveis) e **.zip** (extraído).
 
+O `.xls`, formato antigo do Excel, não é lido. Abra e salve como `.xlsx`. No
+`.csv`, o separador é ponto e vírgula, tabulação ou vírgula, achado no
+cabeçalho. Texto com o mesmo caractere do separador precisa estar entre aspas.
+No `.xlsx`, só a primeira aba é lida, e a preparação avisa quando outra aba tem
+conteúdo. Subpastas não são lidas.
+
+A coluna de texto escolhida sozinha é a que tem nome de texto (como `texto` ou
+`resposta`) ou, sem nenhuma, a de maior comprimento médio. Quando há mais de uma
+candidata, a preparação avisa a posição da coluna, e o nome fica no
+`prepared.json`, em `text_columns_detected`. Se for outra, use `--text-column`.
+
 Para arquivos de documento único, um `metadata.csv` opcional na mesma pasta
 atribui variáveis pelo nome do arquivo:
 
@@ -182,6 +262,14 @@ atribui variáveis pelo nome do arquivo:
 file,grupo,papel
 G1_mae01.txt,G1,mae
 ```
+
+O nome na coluna `file` casa sem diferenciar maiúscula de minúscula e pode vir
+sem a extensão, quando só um documento serve. A extensão trocada (`.docx` por
+`.txt`) não casa. A preparação avisa quantas linhas ficaram sem arquivo e
+quantos documentos ficaram sem linha, e para quando duas linhas do mesmo arquivo
+têm valores diferentes. As colunas `n_tokens`, `n_active`, `uce_id`, `uci_id`,
+`classe_py` e `classe_r` são nomes do pipeline e não podem ser variável do
+estudo.
 
 O nome do arquivo sem a extensão identifica o documento e começa o id de cada
 UCE. Dois arquivos com o mesmo nome base (`g1.txt` e `g1.md`, ou um no topo e
@@ -302,7 +390,7 @@ $PY run_chd.py --prepared output/MEU --n-classes 4
 $PY run_chd.py --prepared output/MEU --selecao iramuteq
 
 # Parte 3. AFC + especificidades (Python x ca / textometry)
-$PY run_afc_spec.py --prepared output/MEU --variables grupo,papel
+$PY run_afc_spec.py --prepared output/MEU --variables tema
 
 # Parte 4. Similitude (rede de coocorrência), cruzamento Python x igraph
 $PY run_simi.py --prepared output/MEU --index cooccurrence --top 80
@@ -314,7 +402,7 @@ $PY run_kwic.py --prepared output/MEU --query "alimenta.*" --mode regex
 $PY run_sentiment.py --prepared output/MEU --level uci
 
 # Parte 8. Emoções NRC (8 categorias e valência, léxico NRC do syuzhet)
-$PY run_emotions.py --prepared output/MEU --variables grupo
+$PY run_emotions.py --prepared output/MEU --variables tema
 
 # Parte 4 com layout Gephi + GEXF (abre no Gephi com a disposição do PNG)
 $PY run_simi.py --prepared output/MEU --layout fa2   # gera simi_graph.gexf
@@ -441,6 +529,13 @@ Na preparação (`run_prepare.py`):
   `run_doctor.py` avisa quando o `config_med/synonyms.csv` ou o arquivo de
   `--synonyms` tem um.
 - `--expressions arq.txt` preservar expressões multipalavra (ex.: `dor abdominal`)
+- A preparação diz quantos itens leu de cada lista e quantas linhas ficaram de
+  fora. Nos sinônimos, use o mesmo separador em todas as linhas, inclusive no
+  cabeçalho. Linha que começa com `#` é comentário. A variante tem uma palavra
+  só. Para uma frase, ponha a frase em `--expressions` e, nos sinônimos, a forma
+  com sublinhado (`dor_de_barriga`). Stopword ou variante com espaço, vírgula,
+  hífen ou número não tem efeito, e a preparação avisa quantas são. Não ponha as
+  listas direto na pasta do corpus.
 - `--no-adverbs` tratar advérbios como suplementares
 - `--unknown-supplementary` ignorar formas fora do léxico
 - `--min-token-len N` tamanho mínimo de token
@@ -454,14 +549,27 @@ Na preparação (`run_prepare.py`):
   palestrante, entrevistador, facilitador, pesquisador, coordenador e
   apresentador. `--drop-speakers` troca a lista (nomes separados por vírgula,
   que casam com o começo do rótulo sem diferenciar caixa) e
-  `--keep-all-speakers` desliga o filtro. Um começo de linha "Nome: " só é
-  rótulo quando tem uma palavra ("Mãe:"), tem número ("Participante 6:") ou
-  casa com um falante da lista ("Pesquisadora Ana:"). A fala relatada ("Ela me
-  disse: come tudo.") fica no texto. Depois da fala de um falante a descartar, o
-  rótulo só de nomes com maiúscula ("Dona Maria:", "Mãe do João:") também abre
-  turno, e a fala fica. O rótulo com palavra comum em minúscula ("Mãe do
-  paciente:") não abre, e a linha sai junto com o turno anterior, com aviso.
-  Numere esses rótulos ("Mãe do paciente 1:").
+  `--keep-all-speakers` desliga o filtro. O rótulo pode estar na linha da fala
+  ("Moderador: ...") ou sozinho, com a fala na linha seguinte. O programa só
+  tira a fala quando o rótulo é claro. Na dúvida, a fala fica e a preparação
+  avisa quantas linhas conferir. A tabela dos formatos aceitos, com um exemplo
+  de cada, está no `ROTEIRO.md`, passo 1. O filtro não se aplica a planilha.
+- O texto de tudo o que o filtro tirou fica no `turnos_retirados.csv`, na pasta
+  de saída, com o documento, o rótulo e a fala. Leia esse arquivo antes de
+  seguir. Ele tem texto do corpus, e o cuidado é o mesmo das transcrições. A
+  preparação diz quantos turnos saíram, a parte das palavras que saiu com eles
+  e quantos têm mais de um parágrafo. Ela avisa quando um documento perde mais
+  da metade das palavras.
+- Limpeza da transcrição: depois do filtro de turnos, a preparação tira dos
+  documentos de texto três coisas, sem opção para desligar. São os trechos entre
+  parênteses ou colchetes de até 60 caracteres na mesma linha, as marcas
+  "inaudível", "incompreensível" e "ininteligível", e as palavras participante,
+  moderador, palestrante, entrevistador e mediador, com ou sem número, em
+  qualquer ponto do texto. Isso inclui fala: em "o remédio (ficou na casa da
+  avó) acabou", o trecho entre parênteses sai. O bloco `limpeza` do
+  `auditoria_preparo.json` traz quantos trechos, palavras, marcas e rótulos
+  saíram. Se o número de palavras entre parênteses for alto, troque os
+  parênteses por vírgulas no texto de origem.
 - Segmenta cada documento em UCEs como o IRaMuTeQ (ver "Segmentação em UCEs
   (Parte 1)").
 - Imprime um **diagnóstico** (nº de UCEs, % de formas ativas, hapax, % retido,
@@ -489,6 +597,12 @@ Na CHD (`run_chd.py`):
 - Grava `perfil_oficial.csv`, com o perfil e o antiperfil de cada classe como o
   IRaMuTeQ 0.8a7 os calcula, com corte 2 (ver "Perfil oficial das classes
   (Parte 2)").
+- Grava `divisoes.csv`, com as divisões da árvore na ordem em que aconteceram
+  (`ordem;qui2;lado_a;lado_b;n_a;n_b`). Com `--stability`, grava também o
+  `estabilidade_pares.csv` (`classe_a;classe_b;proporcao`), com a
+  proporção de vezes em que trechos de cada par de classes caíram juntos. Na
+  seleção do IRaMuTeQ, `n_a` e `n_b` contam também os trechos que depois saíram
+  das classes.
 - Gera `typical_segments.csv` (trechos reais mais representativos de cada classe) e
   **avisos** (classes pequenas, qui-quadrado com célula esperada <5, classe que não
   pôde ser dividida, UCEs que saíram da classificação).
@@ -514,11 +628,25 @@ corpus com o nome de uma coluna do KWIC (`uci_id`, `esquerda`, `palavra` ou
 KWIC e árvore de palavras aplicam as expressões do estudo (as do `--expressions`
 e as do dicionário) ao texto e à consulta, como a matriz (RN-15). A consulta
 "plano de saúde" ou "plano_de_saúde" acha a expressão `plano_de_saúde`, e
-"plano" deixa de contar as ocorrências de dentro dela. A expressão é um token
-só no contexto, na posição e nos ramos da árvore. Vírgula, ponto, interrogação,
-exclamação, dois-pontos, ponto e vírgula e número interrompem a expressão,
-como na segmentação. Consulta
-de duas ou mais palavras que não forma expressão não acha nada, como antes.
+"plano" deixa de contar as ocorrências de dentro dela. A expressão é um token só
+no contexto, na posição e nos ramos da árvore. Vírgula, ponto, interrogação,
+exclamação, dois-pontos, ponto e vírgula e número interrompem a expressão, como
+na segmentação. A consulta de várias palavras, como "sala de aula", acha a frase
+no texto mesmo sem estar no `--expressions`, e no modo `lemma` acha também as
+flexões. A frase não atravessa pontuação nem número. O modo `regex` e a árvore
+de palavras não acham frase.
+
+Consulta vazia para com `ERRO:` e código 2. O nome de arquivo que passaria de
+120 bytes é cortado, com `_` e seis letras do hash do nome inteiro. O mesmo
+corte vale para os arquivos das outras etapas. Sem ocorrência, o CSV sai só com
+o cabeçalho e um `>>> AVISO`, que diz para conferir o acento quando o corpus tem
+palavra que só difere nele.
+
+Com `--sem-trechos`, o terminal mostra só as contagens e o caminho do CSV. O
+`run_all.py` usa essa opção, e o log do KWIC não traz fala. Os
+`logs/kwic_*.log` de rodada feita por versão anterior trazem os trechos, com o
+identificador do documento. Apague esses logs antes de compartilhar uma pasta de
+saída antiga. O `kwic/kwic_*.csv` e o `report.html` continuam com os trechos.
 
 O `--mode regex` do KWIC trata o `--query` como uma expressão regular do
 módulo `re` do Python (RN-37). A expressão passa pela mesma normalização do
@@ -561,15 +689,17 @@ No sentimento (`run_sentiment.py`), o `--lexicon` é um CSV com as colunas
 `forma` e `polaridade`. O separador (tab, ponto e vírgula ou vírgula) sai da
 primeira linha. A polaridade é `pos`, `neg` ou `neu`. A entrada do usuário
 substitui a da semente: `pos` e `neg` põem o termo só no conjunto indicado, e
-`neu` o tira dos dois. Com o mesmo termo (ou o mesmo lema) em mais de uma
-linha, vale a última. Outra polaridade para com "ERRO: ..." e o número da
-linha. A negação inverte os 3 tokens seguintes e para no fim da frase e na
+`neu` o tira dos dois. Com o mesmo termo (ou o mesmo lema) em mais de uma linha,
+vale a última. A expressão do estudo pode ser escrita com espaço ou com
+sublinhado ("mal estar" ou `mal_estar`). Um `>>> AVISO` diz quantas entradas do
+arquivo não ocorrem no corpus. Outra polaridade para com "ERRO: ..." e o número
+da linha. A negação inverte os 3 tokens seguintes e para no fim da frase e na
 vírgula, no ponto e vírgula e nos dois-pontos: "Não, foi bom." conta como
-positivo. Cada frase passa pelas expressões do estudo, e a expressão conta
-como uma forma só, também na janela da negação (RN-14). A frase do sentimento
-também termina na quebra de linha, então uma expressão partida por quebra de
-linha casa na matriz e no KWIC e não no sentimento. Uma expressão do usuário
-que começa pela negação ("sem dor") é uma forma só e deixa de negar.
+positivo. Cada frase passa pelas expressões do estudo, e a expressão conta como
+uma forma só, também na janela da negação (RN-14). A frase do sentimento também
+termina na quebra de linha, então uma expressão partida por quebra de linha casa
+na matriz e no KWIC e não no sentimento. Uma expressão do usuário que começa
+pela negação ("sem dor") é uma forma só e deixa de negar.
 
 O sentimento grava em `sentiment/`, para o nível rodado (`uci` ou `uce`):
 
@@ -635,10 +765,27 @@ A saída do R da rodada anterior (`lda_topics_r.csv`, `lda_ktuning.csv` e
 saída, o console avisa com `>>>` e a comparação com o R e o `--ktuning` ficam
 de fora da rodada.
 
+O console também avisa em três casos: o `--n-terms` cobre o vocabulário inteiro
+(a sobreposição vale 1 por construção), o `--k` é maior ou igual ao número de
+documentos, ou o K sugerido pelo `--ktuning` está na borda da faixa testada. No
+`corpus_synth` por documento (`--level uci`), o K sugerido é 10, o teto da faixa
+padrão. O aviso traz o comando do `run_lda.py` que alarga a faixa, porque o
+`run_all.py` não tem o `--k-max`. O `--k` e o `--n-terms` começam em 2.
+
+No YAKE do `run_extras.py`, o CSV tem um nome só. Rodar com outro `--n` troca o
+arquivo, com `>>> AVISO`, e apaga o manifesto da rodada trocada. São sempre até
+30 expressões, e o `--top` não tem efeito.
+
 No heatmap do `run_extras.py`, entram as `--top` formas presentes em mais UCEs.
 No empate da frequência, decide a forma em ordem alfabética (comparação em
 NFC), e não a posição da coluna na matriz. As linhas saem em ordem alfabética
-(RN-17).
+(RN-17). O `extras/heatmap_forms_classes.csv` traz os números da figura
+(`forma;classe;proporcao`, de 0 a 1).
+
+O heatmap, o resumo por classe, o keyness por classe, a nuvem por classe e o
+corpus colorido leem a CHD, e o mapa entre tópicos lê a LDA. Se a preparação
+mudou depois delas, a entrada para com `ERRO:` e código 2. Rode de novo o
+`run_chd.py` (ou o `run_lda.py`, no mapa).
 
 Número inválido na linha de comando (`--uce-size 0`, `--min-freq 0`,
 `--window -1`, `--n 0`) para no `argparse`, com o nome da opção e código 2.
@@ -936,7 +1083,8 @@ matriz. O qui-quadrado e o sinal são iguais aos do oficial, com tolerância de
 1e-10, em toda forma acima de 3,84 (`tests/fixtures/chd_perfil`, R 4.4.3). O
 oficial usa corte 2 (`lim = 2`), e o pipeline segue com 3,84. A tabela
 "Palavras características" do `report.html` mostra primeiro as linhas `+` e
-depois as `-`, cada grupo na ordem do CSV, até 60 linhas. O rótulo, o
+depois as `-`, cada grupo na ordem do CSV, até 15 linhas por classe. Embaixo
+da tabela, uma nota diz quantas linhas o CSV tem. O rótulo, o
 dendrograma, os segmentos típicos e o Jaccard da saturação usam só as de sinal
 `+`. O aviso de χ² frágil, que sai no console, no `comparison.json` e no
 `report.html`, conta as formas de sinal `+` e `-` presentes na classe, e
@@ -1030,24 +1178,39 @@ Quando uma variável é pulada, os arquivos dela de uma rodada anterior na mesma
 pasta saem: `specificities_<var>.csv`, `specificities_<var>_r.csv` e a tabela
 enviada ao R, nas especificidades, e os `afc_var_<var>_*` e a tabela enviada ao
 R, na AFC por variável. Assim, a pasta não mostra resultado que não é desta
-rodada. Só saem os nomes exatos daquela variável (a variável `tema` não apaga
-os arquivos de `tema_2`). Fica o nome que também é saída de outra variável do
-`chd_classes.csv` que não foi pulada, mesmo fora do `--variables`. Cada análise
-que apagou arquivo escreve no console uma linha `>>> AVISO` por variável, com
-o número de arquivos apagados e o nome da variável dona deles, sem valor de
-variável. O arquivo antigo que não pode ser apagado (sem permissão, por
-exemplo) para a etapa com `ERRO:` e código 2.
+rodada (ver "Saída de rodada anterior (Parte 2 e Parte 3)"). O arquivo antigo
+que não pode ser apagado (sem permissão, por exemplo) para a etapa com `ERRO:` e
+código 2.
 
-Duas variáveis em que o nome de uma é o da outra mais `_r` (por exemplo `tema`
-e `tema_r`) colidem: a saída do R das especificidades de `tema` e a saída
-Python de `tema_r` têm o mesmo nome, `specificities_tema_r.csv`, e na mesma
-rodada a última a gravar vence. Até isso ser resolvido, evite esse par de
-nomes no `metadata.csv`.
+Cada variável tem um nome de arquivo só dela. As barras e os dois-pontos do nome
+viram `_`, e o nome com mais de 120 bytes é cortado. Quando o arquivo de uma
+variável teria o nome do arquivo de outra, uma delas ganha `_2`, `_3` e assim
+por diante. Isso acontece com `tema` e `tema_r` (a saída do R de `tema` termina
+em `_r`) e com nomes que só diferem na caixa ou na forma de acentuar. O console
+avisa, e o `afc_spec_comparison.json` grava a troca em `nomes_de_arquivo`.
 
 A regra (RN-04 e RN-05) foi decidida pelo Dr. Wilson em 17/12/2026. Antes
 dela, no pandas 3, a etapa parava com `TypeError`. No pandas 2, a UCE sem valor
 formava a modalidade "nan", com especificidades e AFC de um grupo que não
 existe no estudo.
+
+## Saída de rodada anterior (Parte 2 e Parte 3)
+
+O `run_chd.py` e o `run_afc_spec.py` apagam, antes de calcular, os arquivos que
+eles mesmos gravaram na rodada anterior, e uma linha `>>> AVISO` diz quantos.
+Arquivo que você criou na pasta com outro nome fica. Para guardar uma rodada,
+copie a pasta antes de rodar de novo.
+
+Preparar de novo com o mesmo corpus, o mesmo dicionário e as mesmas listas não
+invalida as análises da pasta. Se algo mudou, mesmo uma palavra, rode de novo as
+etapas que o console cita. A AFC para com `ERRO:` quando a CHD da pasta é de
+outra preparação. Rode o `run_chd.py` e depois o `run_afc_spec.py`. Rodar só a
+CHD não apaga a `afc_spec/` antiga, então rode as duas. Com `--variables`, os
+resultados das outras variáveis saem da pasta. Para tê-los, rode de novo sem a
+opção. Variável que o estudo não tem para com `ERRO:` e a lista das que existem.
+
+A concordância com o R só aparece quando o R rodou na mesma rodada. Sem isso,
+sai um `>>> AVISO`, e o resultado em Python vale sem a conferência.
 
 ## Índices de associação da similitude (Parte 4)
 
@@ -1197,10 +1360,25 @@ edge betweenness, só a `community_stability` fica `null`. Sem o
 python-igraph, `n_communities` também fica `null`, a coluna `comunidade` do
 `simi_nodes.csv` sai vazia e o aviso aparece no console e no `report.html`.
 
-No `corpus_synth`, com o comando da seção seguinte, a partição escolhida tem
-6 comunidades e modularidade 0,6903. Nove dos 20 reinícios chegam a ela
-(estabilidade 0,45), e os outros 11 dão partições de 5 ou 6 comunidades, com
-modularidade entre 0,6815 e 0,6866. A leitura da estabilidade está no passo 5
+Na figura, cada comunidade tem uma cor até 20 comunidades. Acima disso, só as 20
+maiores têm cor, as demais ficam em cinza, e o console avisa. A coluna
+`comunidade` do `simi_nodes.csv` traz sempre todas. A espessura da ligação segue
+o peso: na coocorrência, em relação à maior frequência, e nos demais índices, em
+relação à ligação mais forte.
+
+A árvore do R de uma rodada anterior (`simi_edges_r.csv`) é apagada antes de
+chamar o R. Se o R falha ou não grava a saída com dados, o console avisa com
+`>>>` e a comparação fica de fora. Quando nenhum par tem índice positivo (o
+Fager pode dar essa rede), a etapa avisa, não chama o R, grava o
+`simi_edges.csv` só com o cabeçalho e deixa a coluna `comunidade` vazia.
+
+No `corpus_synth`, com o comando do `run_all.py` da seção "Atalho: pipeline
+completo num comando" (que passa o `config_med/stopwords.txt`, 71 UCEs e 39
+formas), a partição escolhida tem 7 comunidades e modularidade 0,6923. Nove dos
+20 reinícios chegam a ela (estabilidade 0,45), e os outros 11 dão partições de 5
+ou 6 comunidades, com modularidade entre 0,6810 e 0,6916. Com a preparação do
+"Fluxo (5 etapas)", sem a lista de stopwords, saem 6 comunidades, com
+modularidade 0,7327 e estabilidade 1. A leitura da estabilidade está no passo 5
 do `ROTEIRO.md`.
 
 ### Sensibilidade das comunidades
@@ -1248,14 +1426,14 @@ Com `--comunidades edge_betweenness`, que não sorteia, o json registra
 Sem comunidades (grafo sem arestas ou sem o python-igraph) não há
 sensibilidade, e os dois arquivos de uma rodada anterior saem da pasta.
 
-No `corpus_synth`, com o comando do README, os 20 reinícios dão NMI médio
-0,9705 (mínimo 0,8799) e ARI médio 0,9459 (mínimo 0,7767). Onze formas mudam
-de comunidade em algum reinício: nutricionista em metade deles (fração 0,5),
-apetite, fome, nutrição e refeição em 4 de 20 (0,8) e outras seis em 1 de 20
-(0,95). As quatro com 0,8 formam, com nutricionista, uma comunidade que, nos
-4 reinícios de 5 comunidades (modularidade 0,6815), se junta inteira à de
-comida, prato e sabor, a maior das duas: elas continuam juntas, e a fração
-baixa vem da fusão. O `report.html` mostra uma
+No `corpus_synth`, com o mesmo comando do `run_all.py`, os 20 reinícios dão NMI
+médio 0,9644 (mínimo 0,8985) e ARI médio 0,9122 (mínimo 0,7551). Quinze formas
+mudam de comunidade em algum reinício: pensar, perceber, sentar e vida em 9 de
+20 (fração 0,55), apetite, comida, fome, nutrição e refeição em 3 de 20 (0,85),
+dor, dose, enjoo e sintoma em 2 de 20 (0,9), e febre e remédio em 1 de 20
+(0,95). As quatro com 0,55 formam uma comunidade que, nesses 9 reinícios, se
+junta inteira à de casa, hospital, momento, período e possível. Elas continuam
+juntas, e a fração baixa vem da fusão. O `report.html` mostra uma
 tabela curta e as dez formas menos estáveis, e diz quantas ficaram fora da
 lista.
 
@@ -1267,7 +1445,7 @@ do `--top`.
 
 | Opção | Padrão | O que faz |
 | --- | --- | --- |
-| `--top N` | 60 (80 no `run_all.py`) | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate de frequência no corte, entra a forma menor em NFC por ponto de código (ver abaixo). |
+| `--top N` | 60 | Número máximo de formas. Entram as N formas presentes em mais UCEs. No empate de frequência no corte, entra a forma menor em NFC por ponto de código (ver abaixo). |
 | `--grafo {arvore,completo}` | `arvore` | `arvore` liga as formas pela árvore máxima. `completo` liga todo par de índice positivo, como o `max.tree = FALSE` do IRaMuTeQ. |
 | `--comunidades {louvain,edge_betweenness}` | `louvain` | Algoritmo das comunidades. O `edge_betweenness` é o padrão da interface do IRaMuTeQ (`guifunct.py`, linha 398). O Louvain segue como padrão daqui (RN-07). |
 | `--seuil X` | desligado | Limiar de aresta, na escala do índice. Tira as arestas de peso menor ou igual a X e as formas que ficam sem aresta. |
@@ -1342,31 +1520,30 @@ arestas da árvore e 5 formas (casa, comer, dor, família e medicamento).
 
 ### Edge betweenness
 
-O oficial chama `edge.betweenness.community(g.toplot)`
-sem o argumento `weights`, e o `cluster_edge_betweenness` do igraph do R usa
-então o atributo `weight` do grafo, que é o valor do índice. Esse peso entra
-como comprimento da aresta nos caminhos mínimos: o par mais associado fica mais
-longe. É o que o R faz com a chamada do oficial, e o pipeline segue o R. A
-modularidade que escolhe o corte do dendrograma é ponderada, com o peso como
-força. Vale o primeiro corte de maior modularidade, o de mais comunidades,
-como no R. Na intermediação empatada sai a aresta de menor índice. O
-edge betweenness recebe as arestas na ordem do `g.toplot` do oficial, a do
-`graph.adjacency(mode = "lower")`: pela forma de maior índice e, dentro dela,
-pela de menor (`edge_order_like_r`). O `simi_edges.csv` e o Louvain seguem com
-a ordem de antes. O python-igraph 1.0.0 lê o peso de outro jeito no
-`community_edge_betweenness`, e por isso o laço de remoção fica no
-`labiialex_pipeline/similitude.py`, com o python-igraph só para a
-intermediação e a modularidade. O algoritmo não sorteia, e o json traz
+O oficial chama `edge.betweenness.community(g.toplot)` sem o argumento
+`weights`, e o `cluster_edge_betweenness` do igraph do R usa então o atributo
+`weight` do grafo, que é o valor do índice. Esse peso entra como comprimento da
+aresta nos caminhos mínimos: o par mais associado fica mais longe. É o que o R
+faz com a chamada do oficial, e o pipeline segue o R. A modularidade que escolhe
+o corte do dendrograma é ponderada, com o peso como força. Vale o primeiro corte
+de maior modularidade, o de mais comunidades, como no R. Na intermediação
+empatada sai a aresta de menor índice. O edge betweenness recebe as arestas na
+ordem do `g.toplot` do oficial, a do `graph.adjacency(mode = "lower")`: pela
+forma de maior índice e, dentro dela, pela de menor (`edge_order_like_r`). O
+`simi_edges.csv` e o Louvain seguem com a ordem de antes. O python-igraph 1.0.0
+lê o peso de outro jeito no `community_edge_betweenness`, e por isso o laço de
+remoção fica no `labiialex_pipeline/similitude.py`, com o python-igraph só para
+a intermediação e a modularidade. O algoritmo não sorteia, e o json traz
 `community_restarts` 0 e `community_stability` `null`. A partição, a ordem de
 remoção e a modularidade são iguais às do igraph 2.3.1 do R em seis grafos
 sintéticos, dois deles com empate de modularidade no corte
 (`tests/fixtures/similitude`, arquivos `eb_*`, modularidade com tolerância de
 1e-10). A partição também é igual à do `do.simi` refeito no R a partir de sete
 matrizes de índice (coocorrência e Jaccard, árvore e grafo completo, arquivos
-`mat_*` e `ds_*`), escolhidas entre as que dão a mesma árvore máxima no Python
-e no R. No `corpus_synth` com `--top 80`, o edge betweenness dá
-6 comunidades na árvore (modularidade 0,6841) e 4 no grafo completo
-(modularidade 0,2834).
+`mat_*` e `ds_*`), escolhidas entre as que dão a mesma árvore máxima no Python e
+no R. No `corpus_synth` com a mesma preparação do `run_all.py` e `--top 80`, o
+edge betweenness dá 6 comunidades na árvore (modularidade 0,6916) e 4 no grafo
+completo (modularidade 0,2834).
 
 ## Rede de uma palavra (Parte 4)
 
@@ -1676,16 +1853,14 @@ O arquivo:
 | `extras/corpus_colorido.html` | Corpus colorido por classe, com o texto do corpus. Fora do Git. |
 | `extras/manifesto_extras_corpus_colorido.json` | Manifesto da chamada, sem texto do corpus. |
 
-O console mostra só o caminho, o total de UCEs e a contagem por selo (Sem
-classe e Fora da matriz aparecem mesmo com zero), nunca o texto de uma UCE, e
-repete o aviso de que o arquivo não deve ser versionado.
-Sem o `chd/chd_classes.csv` (CHD não rodada), ou com coluna faltando num dos
-CSV lidos, a entrada para com "ERRO: ..." e código 2 antes de gravar. Sem o
-`chd/rotulos_classes.csv`, segue com um `>>> AVISO`, e a legenda mostra "sem
-rótulo sugerido". Quando o `chd_classes.csv` traz UCE ausente do
-`uce_meta.csv`, ou o `n_tokens` de uma UCE difere entre os dois, a CHD pode ser
-de outra preparação, e a entrada segue com um `>>> AVISO` que traz só o número
-de UCEs afetadas.
+O console mostra só o caminho, o total de UCEs e a contagem por selo (Sem classe
+e Fora da matriz aparecem mesmo com zero), nunca o texto de uma UCE, e repete o
+aviso de que o arquivo não deve ser versionado. Sem o `chd/chd_classes.csv` (CHD
+não rodada), ou com coluna faltando num dos CSV lidos, a entrada para com "ERRO:
+..." e código 2 antes de gravar. Sem o `chd/rotulos_classes.csv`, segue com um
+`>>> AVISO`, e a legenda mostra "sem rótulo sugerido". Quando a CHD é de outra
+preparação, a entrada para com "ERRO: ..." e código 2, e o arquivo que já estava
+na pasta fica como estava.
 
 A conferência relê o HTML com o `html.parser` da biblioteca padrão do Python e
 compara, UCE por UCE, o texto com o `uce_texts.csv` e o selo com o
@@ -2481,9 +2656,10 @@ tokens ativos de cada documento (a soma da linha no `_counts.csv`):
 - Sinal: o sinal de um autovetor é arbitrário e muda entre bibliotecas. Em
   cada eixo, a coordenada de maior valor absoluto exato fica positiva, com o
   empate no tópico de menor número.
-- K = 1: o tópico fica em (0, 0), sem distância. K = 2: os tópicos ficam em
-  (d/2, 0) e (-d/2, 0), com d o `js` do par, a mesma regra em conta exata
-  (o empate do pivô vai ao tópico 1).
+- K = 1 (só em pasta de versão anterior, porque o `--k` começa em 2): o tópico
+  fica em (0, 0), sem distância. K = 2: os tópicos ficam em (d/2, 0) e (-d/2,
+  0), com d o `js` do par, a mesma regra em conta exata (o empate do pivô vai ao
+  tópico 1).
 - Proporção: `freq_k` = soma sobre os documentos de theta[d, k] vezes os
   tokens do documento, cortada em `EPS` por baixo, e `proporcao` =
   `freq_k` / soma das `freq`. As proporções somam 1.
@@ -2912,12 +3088,12 @@ caso, a árvore de um lado (`--direction right` ou `left`) dá o mesmo
 resultado do lado que tem ramo.
 
 Sem `--query` ou com a pasta `extras` ou o caminho de uma saída ocupado por
-outro tipo de arquivo, a entrada para com "ERRO: ..." e código 2, antes de
-ler o corpus e sem criar a pasta `extras/`. A mensagem do caminho ocupado
-traz o caminho. As direções `right` e `left` seguem como antes: gravam só o
-TXT, mostram as 25 primeiras linhas da árvore no console e, com a consulta
-ausente, gravam a raiz com contagem 0. Duas rodadas gravam os mesmos bytes. Testes em `tests/test_extras.py` e
-`tests/test_run_extras.py`.
+outro tipo de arquivo, a entrada para com "ERRO: ..." e código 2, antes de ler o
+corpus e sem criar a pasta `extras/`. A mensagem do caminho ocupado traz o
+caminho. As direções `right` e `left` gravam só o TXT e mostram as 25 primeiras
+linhas da árvore no console, com o aviso de texto do corpus. Com a consulta
+ausente, gravam a raiz com contagem 0, com `>>> AVISO`. Duas rodadas gravam os
+mesmos bytes. Testes em `tests/test_extras.py` e `tests/test_run_extras.py`.
 
 ## Tópicos por embeddings (Parte 9)
 
@@ -3022,7 +3198,9 @@ criar a pasta `embeddings/`, e a mensagem diz o que instalar ou baixar.
   o rótulo segue a regra do "Rótulo sugerido das classes (Parte 2)". O
   1.20.1 usa TF-IDF do texto bruto.
 - Quando há `chd/chd_classes.csv`, o JSON traz o Rand ajustado entre os
-  tópicos e as classes da CHD (UCEs com classe maior que 0), com 4 casas.
+  tópicos e as classes da CHD (UCEs com classe maior que 0), com 4 casas. Se a
+  CHD é de outra preparação, a comparação fica de fora, com `>>> AVISO`, e os
+  tópicos saem do mesmo jeito.
 
 ### Saídas
 
@@ -3260,7 +3438,7 @@ navegador.
 ## Distância de Labbé entre grupos
 
 ```bash
-$PY run_labbe.py --prepared output/MEU --by grupo
+$PY run_labbe.py --prepared output/MEU --by tema
 ```
 
 O `run_labbe.py` soma, por grupo, as ocorrências de cada forma ativa
@@ -3272,6 +3450,18 @@ entre cada par de grupos. Grava em `labbe/` a tabela forma x grupo
 dendrograma. Roda em Python, sem o R e sem os Rscripts. Sem variável de grupo,
 ou com um grupo só, não há par e a etapa é pulada com aviso (código 0). Com um
 grupo sem nenhuma ocorrência, termina com falha (código 3).
+
+Os quatro arquivos de uma rodada anterior são apagados antes do cálculo, também
+quando a rodada é pulada. O `--by` com nome que não é variável do corpus para
+com `ERRO:` e código 2 antes de apagar qualquer arquivo. O console
+avisa com `>>>` o que saiu. O título das figuras traz a variável. O `--by` aceita
+qualquer variável do metadata, inclusive as que começam com `n_`. Sem o `--by` e
+sem a variável `grupo`, a etapa usa a primeira variável do metadata, e as que
+começam com `n_` ficam por último. As UCEs sem valor na variável (campo vazio,
+só espaço, "NA" ou "null") ficam fora, como na AFC, e o console diz quantas são.
+Acima de 12 grupos o heatmap cresce, e os números saem quando não cabem na
+célula. A cautela sobre o tamanho dos grupos fica também no campo `avisos` do
+`labbe/manifesto_labbe.json`, só com contagens.
 
 A tabela forma x grupo conta ocorrências, como o `make_lexitable` do IRaMuTeQ
 0.8a7 (`corpus.py`, que soma as ocorrências do lema em cada UCE do grupo) e o
@@ -3384,7 +3574,7 @@ lugar de ocorrências, outra divergência registrada no PR #67.
 ## Emoções (léxico NRC)
 
 ```bash
-$PY run_emotions.py --prepared output/MEU --variables grupo
+$PY run_emotions.py --prepared output/MEU --variables tema
 ```
 
 O `run_emotions.py` conta, por documento, as ocorrências de cada uma das 8
@@ -3436,6 +3626,13 @@ Grava em `emotions/`:
 Se o R sai com código diferente de zero, ou não grava o léxico, a etapa termina
 com "ERRO: ..." no stderr e código 3, sem ler saída de rodada anterior.
 
+O `--variables` com nome que o corpus não tem para com `ERRO:` e lista as que
+existem. Uma variável com o nome de uma coluna da etapa (`doc_id`, `n_tokens`,
+`n_casados` ou um dos 10 sentimentos) também para. No nome de
+`emotions_by_<variável>`, `/`, `:` e barra invertida viram `_`. A etapa apaga os
+gráficos `emotions_by_*` que a rodada não gravou. Para guardar o gráfico de
+outra rodada, copie-o antes.
+
 Até a versão anterior, a etapa usava o `get_nrc_sentiment` do syuzhet, que
 divide o texto por `[^A-Za-z']+` e perde toda palavra com acento ou cedilha:
 "esperança" virava "esperan" e "a". Todos os números das emoções mudam. No
@@ -3445,16 +3642,16 @@ documento, e 841 dos 2.395 tokens casam com o léxico.
 ## Saturação lexical incremental
 
 ```bash
-$PY run_saturation.py --prepared output/MEU --variavel grupo \
-    --categorias categorias.csv --thematic-k 6
+$PY run_saturation.py --prepared output/MEU --variavel tema
 ```
 
 O `run_saturation.py` acrescenta um grupo por passo e mede, a cada passo k
-(primeiros k grupos acumulados), a proporção de formas novas, o Rand ajustado
-da CHD entre o passo anterior e o atual e o Jaccard das formas características.
-Um critério está cumprido no primeiro k em que o valor cruza o limiar e se
-mantém até o último passo. A saturação estrutural junta o Rand e o Jaccard, e
-a combinada junta os três critérios. O `run_all.py` não roda esta etapa.
+(primeiros k grupos acumulados), a proporção de formas novas, o Rand ajustado da
+CHD entre o passo anterior e o atual e o Jaccard das formas características. Um
+critério está cumprido no primeiro k em que o valor cruza o limiar e se mantém
+até o último passo. A saturação estrutural junta o Rand e o Jaccard, e a
+combinada é o mais tardio dos três critérios, só quando os três foram atingidos.
+O `run_all.py` não roda esta etapa.
 
 - Grupo: a coluna `--variavel` do `uce_meta.csv` (padrão `grupo`). Sem ela, o
   script avisa com `>>> AVISO` e usa o `uci_id`, e cada documento vira um grupo.
@@ -3475,8 +3672,10 @@ a combinada junta os três critérios. O `run_all.py` não roda esta etapa.
   pandas 3.
 - Ordem: natural pelos números do rótulo (1, 2, ..., 10; G2 antes de G10). O
   texto fora dos números compara com caixa, como na ordem de texto: "Grupo 10"
-  vem antes de "grupo 3". O `--ordem 3,1,2` dá a ordem explícita. Rótulo vazio, repetido, que não é grupo
-  do corpus ou grupo deixado de fora param com "ERRO: ..." e código 2.
+  vem antes de "grupo 3". O `--ordem 3,1,2` dá a ordem explícita. O grupo com
+  vírgula no nome vai entre aspas duplas:
+  `--ordem '"Unidade A, manhã","Unidade B"'`. Rótulo vazio, repetido, que não é grupo do corpus ou grupo deixado de
+  fora param com "ERRO: ..." e código 2.
 - Saturação temática: só com `--thematic-k`, o número de grupos acumulados em
   que a equipe declarou a saturação temática. Sem a opção, a figura não traz a
   linha laranja, o JSON grava `null` e o console não cita a temática.
@@ -3488,9 +3687,10 @@ a combinada junta os três critérios. O `run_all.py` não roda esta etapa.
   do `--min-freq` no corpus inteiro e por isso não contam na cobertura. Sem o
   arquivo, a cobertura não é calculada (`{}` no JSON). O ROTEIRO traz um
   exemplo.
-- Falha da CHD num passo: o motivo fica na coluna `chd_erro`, o console avisa
-  com `>>> AVISO`, e o passo quebra a sustentação do Rand, do Jaccard e da
-  combinada. O critério do vocabulário não depende da CHD.
+- Falha da CHD num passo, ou CHD que não divide o corpus (menos de 2 classes): o
+  motivo fica na coluna `chd_erro`, o console avisa com `>>> AVISO`, e o passo
+  quebra a sustentação do Rand, do Jaccard e da combinada. O critério do
+  vocabulário não depende da CHD.
 
 Grava em `saturation/`:
 
@@ -3548,6 +3748,16 @@ distância de Labbé exige uma variável de grupo no metadata com pelo menos doi
 grupos. Sem ela, ou com um grupo só, essa etapa é pulada com aviso. Sem `LABIIALEX_RSCRIPTS`, a CHD roda só em Python, sem o
 cruzamento com o `CHD.R`.
 
+Se a pasta de saída já tem uma rodada, a rodada nova grava por cima. O relatório
+só mostra etapa da preparação atual. A que é de outra preparação, ou que não
+terminou, aparece com uma frase que diz o que rodar, e as etapas que falharam
+ficam listadas no alto. O `report.html` antigo sai da pasta quando a preparação
+nova termina. Se a preparação falha, os resultados anteriores ficam.
+
+Para interromper, use Ctrl+C. O `run_all.py` encerra a etapa em curso, grava o
+`manifesto.json` e termina com código 130. O relatório gerado depois disso diz
+quais etapas não rodaram.
+
 Sem o `Rscript` no `PATH`, a CHD, a AFC com especificidades, a similitude e a
 LDA rodam só em Python. Os arquivos de comparação dessas etapas
 (`comparison.json` na CHD e `*_comparison.json` nas demais) saem sem o lado R,
@@ -3563,6 +3773,33 @@ Cada etapa e o `run_all.py` gravam um manifesto com o que a rodada usou (ver
 "Manifesto da rodada").
 
 Para o passo a passo e a interpretação, ver `ROTEIRO.md`.
+
+### Interpretação breve
+
+O `report.html` traz, abaixo do título de cada seção, um bloco curto com o que os
+números da rodada mostram, e embaixo de cada figura uma frase sobre ela. A
+interface e o caderno mostram o mesmo texto. Ele é feito por regras fixas a partir
+dos arquivos da pasta, sem inteligência artificial. A mesma rodada dá sempre o
+mesmo texto, e nenhum dado sai da máquina.
+
+O bloco ajuda a começar a leitura e não substitui a volta às falas. Ele não dá
+nome às classes, não escolhe o número de classes e não diz o porquê de um
+resultado. Confira cada frase nos segmentos antes de levar ao artigo.
+
+Na interface, os nomes que você dá às classes entram no relatório. Pelo Terminal,
+grave um arquivo como este e rode o `report.py` de novo:
+
+```json
+{"divisao": "0a1b2c3d4e5f", "nomes": {"1": "Rotina do hospital", "2": "Família"}}
+```
+
+```
+$PY report.py --prepared output/ESTUDO --nomes-classes nomes.json
+```
+
+O campo `divisao` são as 12 primeiras letras do SHA-256 do `chd/chd_classes.csv`
+(`shasum -a 256 output/ESTUDO/chd/chd_classes.csv` no macOS). Se a CHD for refeita
+e a divisão mudar, os nomes não entram, e o console avisa.
 
 ## Caderno passo a passo
 
@@ -3737,8 +3974,14 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
 - `configuracao`: nome, tamanho e SHA-256 dos arquivos de stopwords, sinônimos
   e expressões, do léxico extra do `run_sentiment.py` e do dicionário de
   conceitos do `run_extras.py --what conceitos`.
-- `data`: a única chave com data e hora. As demais não mudam entre duas
-  rodadas com a mesma entrada, salvo `commit` e `commit_sujo`.
+- `impressao`, só no `manifesto_prepare.json`: o SHA-256 do conteúdo da
+  preparação (os cinco CSV que as etapas leem, o corpus, o dicionário e as
+  listas). Não depende da pasta nem da data. O manifesto de cada etapa a repete em
+  `preparacao`, e é assim que o relatório sabe se a etapa é da preparação atual.
+- `data`: data e hora da rodada. Quando a preparação é refeita sem mudança, o
+  `manifesto_prepare.json` traz também `impressao_desde`, a data da primeira. As
+  demais chaves não mudam entre duas rodadas com a mesma entrada, salvo `commit` e
+  `commit_sujo`.
 - `avisos`: os avisos da etapa, descritos abaixo.
 
 ### Hash normalizado do dicionário

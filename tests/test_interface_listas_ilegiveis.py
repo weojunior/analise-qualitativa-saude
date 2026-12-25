@@ -1,3 +1,4 @@
+# Requisitos: RF-02
 """Testes da lista que o programa não consegue ler: nada roda sem ela."""
 
 from __future__ import annotations
@@ -96,7 +97,7 @@ def test_unreadable_list_blocks_the_preparation(
     estudo: Estudo, rodada: Rodada, comando: str, conteudo: bytes,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Sem ler a lista, preparar daria o resultado de uma lista vazia."""
+    """RF-02 Sem ler a lista, preparar daria o resultado de uma lista vazia."""
     assert _impedir(estudo, rodada, comando, monkeypatch) is None
     _achar(rodada).write_bytes(conteudo)
     motivo = _impedir(estudo, rodada, comando, monkeypatch)

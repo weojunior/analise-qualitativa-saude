@@ -1,3 +1,4 @@
+# Requisitos: RN-51, RNF-06
 """Testes da situação das análises: pronta, desatualizada e com falha."""
 
 from __future__ import annotations
@@ -209,7 +210,7 @@ def _fora(rodada: Rodada) -> set[str]:
 
 
 def test_equivalence_all_current(rodada: Rodada) -> None:
-    """Tudo depois da preparação: nada fora, e sem aviso."""
+    """RN-51 Tudo depois da preparação: nada fora, e sem aviso."""
     _gravar_etapas(rodada.saida)
     assert _fora(rodada) == set()
     assert _situacao(rodada, "kwic").motivo is None

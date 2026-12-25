@@ -1,3 +1,4 @@
+# Requisitos: RF-03
 """Aceite: a saída da interface é a do terminal, arquivo por arquivo.
 
 Roda a análise completa do corpus sintético pela fila da interface e depois o
