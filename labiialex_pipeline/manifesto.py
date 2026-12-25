@@ -69,6 +69,16 @@ PASTA_DA_ETAPA: dict[str, str] = {
 #: Nomes dos arquivos da saída que alimentam o manifesto.
 NOME_PREPARED = "prepared.json"
 NOME_REGISTRO_AMBIENTE = "checagem_ambiente.json"
+#: Arquivos da preparação que as etapas leem, em ordem alfabética. O
+#: ``prepared.json`` fica de fora, porque traz caminhos do computador.
+ARQUIVOS_DA_PREPARACAO = (
+    "dtm.csv", "dtm_contagens.csv", "forms.csv", "uce_meta.csv", "uce_texts.csv")
+#: Chaves do ``manifesto_prepare.json``: a impressão do conteúdo e, só quando a
+#: preparação saiu igual à anterior, a data da primeira com esse conteúdo.
+CHAVE_IMPRESSAO = "impressao"
+CHAVE_IMPRESSAO_DESDE = "impressao_desde"
+#: Chave do manifesto das etapas: a impressão da preparação que estava na pasta.
+CHAVE_PREPARACAO = "preparacao"
 ROTULO_PYTHON = "Python"
 LINGUA_PADRAO = "pt"
 NOME_KEY_CFG = "key.cfg"
@@ -452,6 +462,66 @@ def hashes_do_corpus(pasta: str | Path, pseudonimizar: bool = False) -> dict[str
     }
 
 
+def impressao_da_preparacao(pasta: str | Path) -> str | None:
+    """Resume num hash o conteúdo da preparação que está na pasta.
+
+    Entram os ``ARQUIVOS_DA_PREPARACAO``, o corpus, o ``lexique`` normalizado e
+    as listas, cada um numa linha ``<sha256>  <nome>`` (ver ``_agregar``). Duas
+    preparações iguais em pastas diferentes dão a mesma impressão (RNF-02).
+
+    Args:
+        pasta: pasta preparada, já com o ``prepared.json``.
+
+    Returns:
+        O hash em hexadecimal, ou None sem ``prepared.json`` legível.
+
+    Raises:
+        ManifestoError: se um dos arquivos não pode ser lido.
+    """
+    pasta = Path(pasta)
+    info = ler_json(pasta / NOME_PREPARED)
+    if info is None:
+        return None
+    linhas = [{"nome": nome, "sha256": sha256_arquivo(pasta / nome)}
+              for nome in ARQUIVOS_DA_PREPARACAO if (pasta / nome).is_file()]
+    corpus = info.get(CHAVE_HASHES_CORPUS)
+    if isinstance(corpus, Mapping):
+        linhas.append({"nome": "corpus", "sha256": _agregar(
+            [{"nome": nome, "sha256": corpus[nome]} for nome in sorted(corpus)])})
+    if "dictionaries" in info:
+        lexique = Path(info["dictionaries"]) / MODELO_LEXIQUE.format(
+            lang=info.get("lang", LINGUA_PADRAO))
+        if lexique.is_file():
+            linhas.append({"nome": "lexique",
+                           "sha256": sha256_lexique_normalizado(lexique)})
+    listas = _configuracao(info, {}) or {}
+    linhas += [{"nome": nome, "sha256": lista["sha256"]}
+               for nome, lista in listas.items() if lista and "sha256" in lista]
+    return _agregar(linhas)
+
+
+def preparacao_interrompida(pasta: str | Path) -> bool:
+    """Diz se a preparação da pasta parou antes de gravar o manifesto dela.
+
+    O ``run_prepare.py`` apaga o ``manifesto_prepare.json`` e o ``prepared.json``
+    antes da primeira gravação e os grava por último. Sem o manifesto, a pasta
+    ou não tem ``prepared.json`` ou tem um que já traz o hash do corpus, de uma
+    versão que sempre grava os dois. A pasta de versão mais antiga, sem esse
+    hash, não conta como interrompida.
+
+    Args:
+        pasta: pasta de saída do estudo.
+
+    Returns:
+        True se a preparação não chegou ao fim.
+    """
+    pasta = Path(pasta)
+    if (pasta / NOME_MANIFESTO_PREPARACAO).is_file():
+        return False
+    info = ler_json(pasta / NOME_PREPARED)
+    return info is None or CHAVE_HASHES_CORPUS in info
+
+
 def avisos_corpus(info: Mapping[str, Any]) -> list[str]:
     """Confere se o corpus mudou depois da preparação.
 
@@ -743,6 +813,7 @@ def montar_manifesto(
     configuracao: Mapping[str, Any] | None = None,
     avisos: Sequence[str] = (),
     etapas: Sequence[Mapping[str, Any]] | None = None,
+    identidade: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Junta as peças do manifesto num dicionário.
 
@@ -762,6 +833,8 @@ def montar_manifesto(
         configuracao: descrição de cada arquivo de configuração do usuário.
         avisos: avisos da etapa, como texto.
         etapas: lista das etapas, só no manifesto da raiz.
+        identidade: chaves que dizem de que preparação é o manifesto
+            (``impressao`` na preparação, ``preparacao`` nas etapas).
 
     Returns:
         O manifesto. A versão do pipeline fica ``None`` até o Bloco 7.
@@ -783,7 +856,7 @@ def montar_manifesto(
     }
     if etapas is not None:
         manifesto["etapas"] = [dict(e) for e in etapas]
-    return manifesto
+    return {**manifesto, **(identidade or {})}
 
 
 def gravar_manifesto(
@@ -950,6 +1023,7 @@ def registrar_etapa(
     arquivos: Mapping[str, str | Path | None] | None = None,
     pacotes_extras: Sequence[str] = (),
     avisos_da_etapa: Sequence[str] = (),
+    identidade: Mapping[str, Any] | None = None,
     raiz: str | Path = RAIZ_PIPELINE,
     agora: datetime | None = None,
 ) -> tuple[Path, list[str]]:
@@ -978,6 +1052,8 @@ def registrar_etapa(
         avisos_da_etapa: frases que a própria etapa já escreveu no console.
             Ficam no campo ``avisos`` do arquivo, depois das conferências
             daqui, e não voltam no retorno, para não sair duas vezes.
+        identidade: chaves da impressão, que só a preparação passa. As etapas
+            levam em ``preparacao`` a impressão do ``manifesto_prepare.json``.
         raiz: pasta do pipeline, onde o Git é consultado.
         agora: instante do registro, ou None para o relógio.
 
@@ -1012,6 +1088,9 @@ def registrar_etapa(
             avisos.extend(avisos_dicionario(pasta, dicionario))
     if not le_dicionario:
         dicionario = _dicionario_da_preparacao(pasta)
+    if etapa != ETAPA_PREPARACAO:
+        da_preparacao = ler_json(pasta / NOME_MANIFESTO_PREPARACAO) or {}
+        identidade = {CHAVE_PREPARACAO: da_preparacao.get(CHAVE_IMPRESSAO)}
     commit, sujo = commit_git(raiz)
     dados = montar_manifesto(
         etapa=etapa,
@@ -1026,6 +1105,7 @@ def registrar_etapa(
         dicionario=dicionario,
         configuracao=_configuracao(info, arquivos or {}),
         avisos=[*avisos, *avisos_da_etapa],
+        identidade=identidade,
     )
     caminho = gravar_manifesto(
         pasta / PASTA_DA_ETAPA[etapa], nome_manifesto(etapa, variante), dados,

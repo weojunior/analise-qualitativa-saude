@@ -125,6 +125,10 @@ MSG_RELATORIO_APAGADO = (
 MSG_RODADA_ANTERIOR = (
     "A pasta {out} ainda tem os resultados da rodada anterior. Nada foi apagado."
 )
+MSG_PREPARACAO_PELA_METADE = (
+    ">>> AVISO: a preparação parou no meio da gravação. As análises que estavam em "
+    "{out} não valem até uma preparação chegar ao fim. Rode o estudo de novo."
+)
 MSG_ARQUIVOS_REGRAVADOS = (
     ">>> AVISO: a preparação já tinha regravado {arquivos}. Esses arquivos não são "
     "da rodada anterior. Rode o estudo de novo antes de usar a pasta."
@@ -597,7 +601,10 @@ def _encerrar_sem_preparacao(
     if manifesto.NOME_PREPARED not in anteriores:
         gravar_manifesto_da_rodada(args, out, results, record)
         return
-    print(MSG_RODADA_ANTERIOR.format(out=out))
+    # o run_prepare.py apaga o prepared.json antes da primeira gravação
+    preparada = (out / manifesto.NOME_PREPARED).is_file()
+    modelo = MSG_RODADA_ANTERIOR if preparada else MSG_PREPARACAO_PELA_METADE
+    print(modelo.format(out=out))
     regravados = sorted(nome for nome, estado in _arquivos_da_raiz(out).items()
                         if anteriores.get(nome) != estado)
     if regravados:

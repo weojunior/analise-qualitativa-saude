@@ -503,6 +503,10 @@ def test_etapa_em_pasta_preparada_antiga_avisa_do_manifesto_ausente(
 ) -> None:
     # Arrange: pasta preparada antes do manifesto existir
     (preparada / manifesto.NOME_MANIFESTO_PREPARACAO).unlink()
+    info = _ler(preparada / manifesto.NOME_PREPARED)
+    del info[manifesto.CHAVE_HASHES_CORPUS]
+    (preparada / manifesto.NOME_PREPARED).write_text(
+        json.dumps(info), encoding="utf-8")
 
     # Act
     codigo = _rodar(run_kwic, monkeypatch, "--prepared", str(preparada),

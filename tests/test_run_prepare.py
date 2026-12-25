@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import ModuleType
@@ -28,8 +29,13 @@ import run_kwic
 import run_prepare
 import run_sentiment
 from labiialex_pipeline import auditoria_preparo, manifesto, situacao_etapas
-from labiialex_pipeline.errors import ManifestoError, PipelineError
+from labiialex_pipeline.errors import (
+    ManifestoError,
+    PastaPreparadaError,
+    PipelineError,
+)
 from labiialex_pipeline.matrix import NOME_DTM_CONTAGENS
+from labiialex_pipeline.pasta_preparada import ler_pasta_preparada
 
 FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
 #: Corpus sintético do repositório: 12 documentos e o metadata.csv.
@@ -275,7 +281,8 @@ def test_run_prepare_keeps_the_base_outputs_byte_for_byte(
     assert _trocar_raiz(_json(saida / "prepared.json"), raizes) == (
         _prepared_esperado(base["prepared"]))
     dados = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
-    assert sorted(dados) == base["campos_do_manifesto"]
+    assert sorted(dados) == sorted(
+        [*base["campos_do_manifesto"], manifesto.CHAVE_IMPRESSAO])
     assert {c: dados[c] for c in CAMPOS_ESTAVEIS_DO_MANIFESTO} == base["manifesto"]
     assert {p.name for p in saida.iterdir()} == {
         *base["arquivos"], auditoria_preparo.NOME_ARQUIVO_AUDITORIA,
@@ -1509,9 +1516,21 @@ def _gravar_analise(saida: Path) -> None:
     """Põe na saída a CHD da preparação que está nela, com o manifesto."""
     (saida / "chd").mkdir(exist_ok=True)
     (saida / "chd" / "chd_classes.csv").write_text("x\n", encoding="utf-8")
-    data = _json(saida / "manifesto_prepare.json")["data"]
-    (saida / "chd" / "manifesto_chd.json").write_text(
-        json.dumps({"data": data}), encoding="utf-8")
+    preparacao = _json(saida / "manifesto_prepare.json")
+    (saida / "chd" / "manifesto_chd.json").write_text(json.dumps({
+        "data": preparacao["data"],
+        manifesto.CHAVE_PREPARACAO: preparacao[manifesto.CHAVE_IMPRESSAO],
+    }), encoding="utf-8")
+
+
+def _tirar_impressao(saida: Path) -> None:
+    """Deixa os manifestos da saída como os da versão anterior à impressão."""
+    for caminho in saida.rglob("manifesto_*.json"):
+        conteudo = _json(caminho)
+        for chave in (manifesto.CHAVE_IMPRESSAO, manifesto.CHAVE_IMPRESSAO_DESDE,
+                      manifesto.CHAVE_PREPARACAO):
+            conteudo.pop(chave, None)
+        caminho.write_text(json.dumps(conteudo), encoding="utf-8")
 
 
 def _envelhecer(saida: Path, segundos: int = 60) -> None:
@@ -1563,13 +1582,47 @@ def test_run_prepare_repete_o_aviso_enquanto_a_etapa_for_velha(
     assert _avisos_do_manifesto(tmp_path) == [aviso]
 
 
-def test_run_prepare_igual_diz_em_linha_comum_que_a_etapa_precisa_rodar(
+def test_run_prepare_igual_mantem_a_etapa_e_o_relatorio(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """RN-47 A matriz igual não gera aviso, só a linha do que rodar de novo."""
+    """RN-47 Preparar de novo sem mudar nada não tira a etapa nem o relatório."""
     # Arrange
-    _gravar_analise(_rodar(tmp_path, monkeypatch))
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    (saida / "report.html").write_text("x", encoding="utf-8")
+    _envelhecer(saida)
+    os.utime(saida / "report.html", (time.time() - 30,) * 2)
+    primeira = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
+    capsys.readouterr()
+
+    # Act: duas vezes, porque a data da primeira tem de seguir para a terceira
+    _rodar(tmp_path, monkeypatch)
+    console = capsys.readouterr().out
+    _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    ultima = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
+    (chd,) = situacao_etapas.situar_etapas(saida)
+    assert _avisos_do_console(console) == []
+    assert "continuam valendo: chd, report." in console
+    assert _avisos_do_manifesto(tmp_path) == []
+    assert chd.situacao == situacao_etapas.ATUAL
+    assert not situacao_etapas.e_de_preparacao_anterior(saida / "report.html", saida)
+    assert ultima[manifesto.CHAVE_IMPRESSAO] == primeira[manifesto.CHAVE_IMPRESSAO]
+    assert ultima[manifesto.CHAVE_IMPRESSAO_DESDE] == primeira["data"]
+
+
+def test_run_prepare_igual_sobre_pasta_sem_impressao_vai_pela_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 Na pasta de versão anterior, a etapa precisa rodar de novo."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    _envelhecer(saida)
+    _tirar_impressao(saida)
     capsys.readouterr()
 
     # Act
@@ -1577,9 +1630,119 @@ def test_run_prepare_igual_diz_em_linha_comum_que_a_etapa_precisa_rodar(
 
     # Assert
     console = capsys.readouterr().out
+    (chd,) = situacao_etapas.situar_etapas(saida)
     assert _avisos_do_console(console) == []
-    assert "preparação saiu igual" in console and "chd" in console
-    assert _avisos_do_manifesto(tmp_path) == []
+    assert "deixa de fora as etapas de antes até rodarem de novo: chd." in console
+    assert chd.situacao == situacao_etapas.DESATUALIZADA
+
+
+def test_run_prepare_muda_a_impressao_com_a_lista_sem_mudar_a_matriz(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-47 A stopword que não está no corpus muda a lista, e a etapa sai."""
+    # Arrange
+    lista = tmp_path / "vazias.txt"
+    lista.write_text("zzsonda\n", encoding="utf-8")
+    saida = _rodar(tmp_path, monkeypatch, "--stopwords", str(lista))
+    _gravar_analise(saida)
+    matriz = (saida / "dtm.csv").read_bytes()
+    lista.write_text("zzsonda\nzzoutra\n", encoding="utf-8")
+    capsys.readouterr()
+
+    # Act
+    _rodar(tmp_path, monkeypatch, "--stopwords", str(lista))
+
+    # Assert
+    (aviso,) = [a for a in _avisos_do_console(capsys.readouterr().out)
+                if "outra preparação" in a]
+    assert "conferir: chd." in aviso
+    assert (saida / "dtm.csv").read_bytes() == matriz
+
+
+def test_run_prepare_da_a_mesma_impressao_em_pastas_diferentes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RNF-02 A impressão não depende da pasta, e a data da primeira não entra."""
+    # Act
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    dados = [_json(_rodar(tmp_path / nome, monkeypatch)
+                   / manifesto.NOME_MANIFESTO_PREPARACAO) for nome in "ab"]
+
+    # Assert
+    impressoes = {d[manifesto.CHAVE_IMPRESSAO] for d in dados}
+    assert len(impressoes) == 1 and len(impressoes.pop()) == 64
+    assert all(manifesto.CHAVE_IMPRESSAO_DESDE not in d for d in dados)
+
+
+@pytest.mark.parametrize("onde", ["export_for_r", "registrar_etapa_cli"])
+def test_run_prepare_interrompida_nao_deixa_pasta_que_pareca_pronta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, onde: str,
+) -> None:
+    """RN-47 Parada no meio da gravação ou logo antes do manifesto."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+
+    def parar(*args: object, **kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    # Act
+    with monkeypatch.context() as contexto, pytest.raises(KeyboardInterrupt):
+        contexto.setattr(
+            run_prepare if onde == "export_for_r" else manifesto, onde, parar)
+        _rodar(tmp_path, contexto)
+
+    # Assert
+    (chd,) = situacao_etapas.situar_etapas(saida)
+    assert chd.situacao == situacao_etapas.DESATUALIZADA
+    assert "Rode de novo o run_prepare.py" in situacao_etapas.descrever(chd)
+    with pytest.raises(PastaPreparadaError, match=r"run_prepare\.py"):
+        ler_pasta_preparada(saida)
+
+    # Act: a mesma preparação, agora até o fim
+    _rodar(tmp_path, monkeypatch)
+
+    # Assert
+    (chd,) = situacao_etapas.situar_etapas(saida)
+    assert chd.situacao == situacao_etapas.ATUAL
+
+
+def test_run_prepare_que_falha_antes_de_gravar_nao_toca_na_pasta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-47 O erro no corpus ou na lista vem antes da primeira gravação."""
+    # Arrange
+    saida = _rodar(tmp_path, monkeypatch)
+    _gravar_analise(saida)
+    antes = {p: p.read_bytes() for p in saida.rglob("*") if p.is_file()}
+
+    # Act
+    _rodar(tmp_path, monkeypatch, "--stopwords", str(tmp_path / "nao_existe.txt"),
+           codigo_esperado=2)
+
+    # Assert
+    assert {p: p.read_bytes() for p in saida.rglob("*") if p.is_file()} == antes
+
+
+@pytest.mark.parametrize("com_codigo", [True, False])
+def test_run_prepare_pseudonimizada_depois_de_interrompida(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, com_codigo: bool,
+) -> None:
+    """RN-45 Sem o prepared.json, vale o que a análise registrou do corpus."""
+    # Arrange
+    opcoes = ("--pseudonimizar", "--chave", str(tmp_path / "chave.csv"))
+    saida = _rodar(tmp_path, monkeypatch, *opcoes)
+    _gravar_analise(saida)
+    da_chd = saida / "chd" / "manifesto_chd.json"
+    da_chd.write_text(json.dumps({
+        **_json(da_chd), "corpus": {"pseudonimizar": com_codigo}}), encoding="utf-8")
+    (saida / "prepared.json").unlink()
+    (saida / manifesto.NOME_MANIFESTO_PREPARACAO).unlink()
+
+    # Act and assert
+    _rodar(tmp_path, monkeypatch, *opcoes, codigo_esperado=0 if com_codigo else 2)
 
 
 def test_run_prepare_pseudonimizada_recusa_pasta_com_analise_de_nome_real(
@@ -1823,7 +1986,7 @@ def test_run_prepare_sem_manifesto_nao_deixa_a_etapa_antiga_como_atual(
 
     # Assert
     (chd,) = situacao_etapas.situar_etapas(saida)
-    assert chd.situacao == situacao_etapas.SEM_CONFERENCIA
+    assert chd.situacao == situacao_etapas.DESATUALIZADA
     capsys.readouterr()
 
     # Act: a mesma preparação, agora com o manifesto

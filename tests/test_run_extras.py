@@ -3170,6 +3170,7 @@ def test_main_keyness_counts_lemmas_and_skips_inactive_forms(
         encoding="utf-8")
     (preparada / "chd" / "comparison.json").write_text(
         json.dumps({"n_forms": len(_vocabulario(preparada))}), encoding="utf-8")
+    (preparada / "chd" / "manifesto_chd.json").write_text("{}", encoding="utf-8")
 
     # Act
     code = rodar(run_extras, "--prepared", str(preparada), "--what", "keyness",

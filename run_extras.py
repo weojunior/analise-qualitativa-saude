@@ -103,6 +103,10 @@ from labiialex_pipeline.preprocess import (  # noqa: E402
 from labiialex_pipeline.saida_etapa import abrir_pasta  # noqa: E402
 from labiialex_pipeline.similitude_exportacao import texto_gexf  # noqa: E402
 from labiialex_pipeline.similitude_palavra import nome_seguro  # noqa: E402
+from labiialex_pipeline.situacao_etapas import (  # noqa: E402
+    DIFERENCA_INTERROMPIDA,
+    explicar_diferenca,
+)
 from labiialex_pipeline.tokenize import tokenize  # noqa: E402
 from labiialex_pipeline.errors import (  # noqa: E402
     EXIT_PIPELINE_ERROR,
@@ -1802,6 +1806,33 @@ def _ler_insumos_do_mapa(
 def _exigir_lda_atual(prepared: Path, nivel: str) -> None:
     """Para o mapa quando a LDA da pasta não é da preparação atual.
 
+    Vale a impressão da preparação que a LDA registrou no manifesto (ver
+    ``situacao_etapas.explicar_diferenca``). A comparação das matrizes dá o
+    motivo e decide sozinha na pasta de versão anterior, sem a impressão.
+
+    Args:
+        prepared: pasta preparada, com a LDA já conferida por
+            ``_ler_insumos_do_mapa``.
+        nivel: nível da LDA, ``uce`` ou ``uci``.
+
+    Raises:
+        CorpusImportError: sem o ``dtm.csv`` ou o ``uce_meta.csv``.
+        MatrixError: a LDA é de outra preparação ou não chegou ao fim. A
+            mensagem não traz forma nem documento.
+    """
+    motivo = explicar_diferenca(
+        prepared, "lda", lambda: _comparar_com_a_lda(prepared, nivel))
+    if motivo == DIFERENCA_INTERROMPIDA:
+        raise MatrixError(f"a LDA não serve: {motivo}. Rode de novo o run_lda.py "
+                          "e depois o mapa")
+    if motivo:
+        raise MatrixError(f"a LDA é de outra preparação ({motivo}). Rode de novo "
+                          "o run_lda.py e depois o mapa")
+
+
+def _comparar_com_a_lda(prepared: Path, nivel: str) -> str | None:
+    """Diz em que a matriz da LDA difere da matriz da preparação.
+
     Compara a matriz que a LDA recebeu (``lda/_counts.csv``) com a da
     preparação (``dtm.csv``): as formas, os documentos com alguma forma e a
     presença de cada forma em cada documento. No nível do documento, as UCEs
@@ -1812,10 +1843,11 @@ def _exigir_lda_atual(prepared: Path, nivel: str) -> None:
             ``_ler_insumos_do_mapa``.
         nivel: nível da LDA, ``uce`` ou ``uci``.
 
+    Returns:
+        A diferença, sem forma nem documento, ou None.
+
     Raises:
         CorpusImportError: sem o ``dtm.csv`` ou o ``uce_meta.csv``.
-        MatrixError: a LDA é de outra preparação. A mensagem não traz forma
-            nem documento.
     """
     dtm = _presencas(prepared / ARQUIVO_DA_MATRIZ)
     if nivel != NIVEL_DAS_FRASES:
@@ -1828,15 +1860,12 @@ def _exigir_lda_atual(prepared: Path, nivel: str) -> None:
     lda = _presencas(prepared / PASTA_DA_LDA / ARQUIVO_DAS_CONTAGENS_DA_LDA)
     dtm, lda = dtm[dtm.any(axis=1)], lda[lda.any(axis=1)]
     if set(lda.columns) != set(dtm.columns):
-        motivo = "as formas não são as da matriz"
-    elif set(lda.index) != set(dtm.index):
-        motivo = "os documentos não são os da matriz"
-    elif not lda.equals(dtm.loc[lda.index, lda.columns]):
-        motivo = "os documentos não têm as formas que têm na matriz"
-    else:
-        return
-    raise MatrixError(f"a LDA é de outra preparação ({motivo}). Rode de novo o "
-                      "run_lda.py e depois o mapa")
+        return "as formas não são as da matriz"
+    if set(lda.index) != set(dtm.index):
+        return "os documentos não são os da matriz"
+    if not lda.equals(dtm.loc[lda.index, lda.columns]):
+        return "os documentos não têm as formas que têm na matriz"
+    return None
 
 
 def _presencas(caminho: Path) -> pd.DataFrame:
