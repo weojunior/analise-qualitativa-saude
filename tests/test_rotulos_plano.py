@@ -77,3 +77,41 @@ def test_achar_lugar_accepts_a_line_near_a_point_when_nothing_else_is_free() -> 
     # Assert
     assert caixa == achar_lugar(ponto, (40, 10), lados, area)
     assert caixa is not None
+
+
+def test_achar_lugar_changes_side_to_keep_off_a_line() -> None:
+    """RF-06 A ligação que sai para a direita empurra o rótulo para a esquerda."""
+    # Act
+    caixa = achar_lugar((200, 200), (60, 10), [], AREA,
+                        linhas=[((200, 200), (390, 200))])
+
+    # Assert
+    assert caixa == Caixa(135, 195, 195, 205)
+
+
+def test_achar_lugar_crosses_the_line_when_the_way_out_is_far() -> None:
+    """RF-06 O rótulo não vai para longe do ponto só para não cruzar uma linha."""
+    # Arrange: linhas em toda volta do ponto
+    linhas = [((0.0, float(y)), (400.0, float(y))) for y in range(100, 301, 5)]
+
+    # Act
+    caixa = achar_lugar((200, 200), (60, 10), [], AREA, linhas=linhas)
+
+    # Assert
+    assert caixa == Caixa(205, 195, 265, 205)
+
+
+def test_achar_lugar_keeps_the_leader_off_another_label() -> None:
+    """RF-06 A linha até o ponto não passa por baixo de outro rótulo."""
+    # Arrange: os dois lados tomados, e um rótulo estreito acima, à direita
+    ponto = (100.0, 100.0)
+    ocupadas = [Caixa(105, 95, 200, 105), Caixa(20, 95, 95, 105),
+                Caixa(101, 106, 112, 112)]
+
+    # Act
+    caixa = achar_lugar(ponto, (40, 10), ocupadas, AREA)
+
+    # Assert
+    assert caixa is not None
+    fim = caixa.mais_perto_de(ponto)
+    assert not any(o.corta(ponto, fim) for o in ocupadas)

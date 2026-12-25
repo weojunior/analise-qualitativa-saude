@@ -246,8 +246,8 @@ def rodada(tmp_path: Path) -> Path:
           for i, (uce, _) in enumerate(_ler_classes(p))]))
     _gravar(p, "extras/mapa_tematico_comunidades.csv", _linhas(
         "comunidade;n_formas;centralidade;densidade;quadrante;rotulo;formas",
-        "1;9;5;5;motor;fome, prato;x", "2;4;1;1;periférico;dor, febre;x",
-        "3;3;5;1;básico;casa, irmão;x"))
+        "1;9;6;6;motor;fome, prato;x", "2;4;1;2;periférico;dor, febre;x",
+        "3;3;5;1;básico;casa, irmão;x", "4;3;2;5;especializado;sono;x"))
 
     # 5 ocorrências: 3 em d1, que é mais da metade, e 1 em d2 e em d3.
     _gravar(p, "kwic/kwic_fome_lemma.csv", _linhas(
@@ -852,8 +852,34 @@ def test_figura_da_lda_aponta_o_topico_sem_uso(rodada: Path) -> None:
     """RF-06 Tópico em que nenhuma palavra chega a peso 1 não foi usado."""
     _gravar(rodada, "lda/lda_topics_py.csv", _linhas(
         "topico;rank;forma;peso", "1;1;casa;3", "2;1;fome;0.1", "2;2;sal;0.1"))
-    assert interpretar(rodada, "lda").figuras["lda/lda_palavras.png"][1] == (
+    assert interpretar(rodada, "lda").figuras["lda/lda_palavras.png"] == (
+        'A palavra de maior peso é "casa" no tópico 1.',
         "O tópico 2 ficou quase sem uso: nenhuma palavra dele chega a peso 1.")
+
+
+def test_mapa_de_topicos_deixa_fora_o_topico_sem_uso(rodada: Path) -> None:
+    """RN-35 As palavras e a distância do tópico vazio não dizem nada."""
+    _gravar(rodada, "lda/lda_topics_py.csv", _linhas(
+        "topico;rank;forma;peso", "1;1;fome;9", "2;1;casa;8", "3;1;dor;0.3"))
+    lida = interpretar(rodada, "extras", "mapa_topicos")
+    assert lida.frases == (
+        'O maior tópico é o 1, com 55% das palavras analisadas: "fome", "prato" e '
+        '"sal". O menor é o 2, com 40%: "casa", "irmão" e "avô".',
+        "O tópico 3 ficou quase sem uso: nenhuma palavra dele chega a peso 1.")
+    assert lida.figuras["extras/mapa_topicos.png"][0] == (
+        "A distância entre o 1 e o 2 é 0,43.")
+
+
+def test_mapa_de_topicos_com_um_topico_usado_nao_compara(rodada: Path) -> None:
+    """RN-35 Com um tópico usado só, não há par nem tamanho a comparar."""
+    _gravar(rodada, "lda/lda_topics_py.csv", _linhas(
+        "topico;rank;forma;peso", "1;1;fome;9", "2;1;casa;0.3", "3;1;dor;0.3"))
+    lida = interpretar(rodada, "extras", "mapa_topicos")
+    assert lida.frases == (
+        "Os tópicos 2 e 3 ficaram quase sem uso: nenhuma palavra deles chega a peso "
+        "1.",)
+    assert not any("distância é" in f for f in lida.figuras.get(
+        "extras/mapa_topicos.png", ()))
 
 
 def test_figura_da_lda_nao_cita_o_nome_do_documento(rodada: Path) -> None:
@@ -986,13 +1012,46 @@ def test_rand_recalculado_e_o_do_scikit_learn() -> None:
 
 def test_mapa_tematico_diz_so_os_quadrantes_com_tema(rodada: Path) -> None:
     lida = interpretar(rodada, "extras", "mapa_tematico")
+    # as medianas são 3,5 e 3,5, e nenhum tema está sobre elas
     assert lida.frases == (
         'Centrais e desenvolvidos: "fome, prato".',
         'Centrais e pouco desenvolvidos: "casa, irmão".',
+        'Desenvolvidos e pouco ligados aos outros: "sono".',
         'Pouco desenvolvidos e pouco ligados aos outros: "dor, febre".')
-    assert lida.cautela == "Com 3 temas, os quadrantes dizem pouco."
     assert lida.figuras["extras/mapa_tematico.png"] == (
         'O tema com mais palavras é "fome, prato", com 9.',)
+
+
+def _gravar_temas(rodada: Path, *linhas: str) -> None:
+    _gravar(rodada, "extras/mapa_tematico_comunidades.csv", _linhas(
+        "comunidade;n_formas;centralidade;densidade;quadrante;rotulo;formas", *linhas))
+
+
+def test_mapa_tematico_diz_o_tema_que_esta_na_linha(rodada: Path) -> None:
+    """RN-36 O tema sobre a mediana fica sem quadrante no texto."""
+    _gravar_temas(rodada, "1;9;8;2;básico;fome, prato;x",
+                  "2;4;5;9;motor;dor, febre;x", "3;3;1;5;especializado;casa;x")
+    lida = interpretar(rodada, "extras", "mapa_tematico")
+    assert lida.frases == (
+        'Centrais e pouco desenvolvidos: "fome, prato".',
+        'Na linha da mediana, sem quadrante: "dor, febre" e "casa".')
+    assert lida.cautela == "Com 3 temas, os quadrantes dizem pouco."
+
+
+@pytest.mark.parametrize(("valores", "medida"), [
+    (("0;1", "0;5", "0;9"), "centralidade"), (("1;4", "5;4", "9;4"), "densidade"),
+    (("0;4", "0;4", "0;4"), "centralidade e a mesma densidade")])
+def test_mapa_tematico_empatado_nao_classifica(
+    rodada: Path, valores: tuple[str, ...], medida: str,
+) -> None:
+    """RN-36 Sem diferença num dos eixos, não há quadrante a dizer."""
+    _gravar_temas(rodada, *(f"{i};{9 - i};{v};motor;tema {i};x"
+                            for i, v in enumerate(valores, 1)))
+    lida = interpretar(rodada, "extras", "mapa_tematico")
+    assert lida.frases == (
+        f"Todos os temas têm a mesma {medida}, então o mapa não os separa em "
+        "quadrantes.",)
+    assert not lida.cautela
 
 
 def test_labbe_diz_a_distancia_media_e_os_pares(rodada: Path) -> None:

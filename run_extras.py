@@ -41,10 +41,12 @@ import argparse
 import csv
 import io
 import json
+import math
 import re
 import sys
 import unicodedata
 from collections import Counter
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +79,11 @@ from labiialex_pipeline import (  # noqa: E402
 )
 from labiialex_pipeline.corpus import text_tokens  # noqa: E402
 from labiialex_pipeline.corpus_colorido import UceDoCorpus  # noqa: E402
+from labiialex_pipeline.interpretacao.base import (  # noqa: E402
+    achar_topicos_sem_uso,
+    juntar,
+    situar_na_mediana,
+)
 from labiialex_pipeline.kwic import (  # noqa: E402
     DEFAULT_KWIC_MODE,
     aviso_sem_ocorrencia,
@@ -135,6 +142,8 @@ MAX_FORMAS_DO_HEATMAP = 80
 LINHA_COM_NUMERO = 9.0
 #: Largura da coluna, em corpos de letra, para o nome da classe caber.
 COLUNA_POR_LETRA = 4.8
+#: E a que basta para só o número dela e o de trechos.
+COLUNA_POR_NUMERO = 3.4
 #: Semente da nuvem: fixa a posição das palavras, e a imagem se repete.
 WORDCLOUD_RANDOM_STATE = 0
 #: Largura e altura, em pixels, da nuvem do corpus e da de cada classe. A imagem
@@ -143,8 +152,8 @@ WORDCLOUD_RANDOM_STATE = 0
 LARGURA_DA_NUVEM = 1080
 ALTURA_DA_NUVEM = 660
 ESCALA_DA_NUVEM = 4
-#: Menor letra da nuvem, em pixels antes da escala: 5 pontos no papel.
-MENOR_LETRA_DA_NUVEM = 10
+#: Menor letra da nuvem, em pixels antes da escala: 6,2 pontos no papel.
+MENOR_LETRA_DA_NUVEM = 13
 #: Formas da nuvem do corpus, no máximo (o padrão do ``wordcloud``).
 MAX_FORMAS_DA_NUVEM = 200
 #: Maior letra, em pixels antes da escala.
@@ -221,6 +230,12 @@ CASAS_DA_REDE_NGRAMAS = 6
 SEMENTE_DA_REDE_NGRAMAS = 42
 #: Nome de cada índice na nota da figura da rede de n-gramas.
 NOMES_DOS_INDICES = {"frequencia": "frequência", "pmi": "PMI", "g2": "G²"}
+#: O que a medida quer dizer, na nota da figura.
+SENTIDOS_DOS_INDICES = {
+    "frequencia": "",
+    "pmi": " PMI: quanto a sequência aparece a mais do que o acaso daria. Um a mais "
+           "é o dobro de vezes.",
+    "g2": " G²: quanto a frequência do par se afasta da que o acaso daria."}
 NOMES_DOS_NGRAMAS = {2: "bigramas", 3: "trigramas"}
 #: Arquivo do corpus colorido por classe, na pasta ``extras``.
 ARQUIVO_DO_CORPUS_COLORIDO = "corpus_colorido.html"
@@ -273,6 +288,7 @@ ARQUIVO_DO_PHI = "lda_phi.csv"
 ARQUIVO_DO_THETA = "lda_theta.csv"
 ARQUIVO_DAS_CONTAGENS_DA_LDA = "_counts.csv"
 ARQUIVO_DA_COMPARACAO_DA_LDA = "lda_comparison.json"
+ARQUIVO_DAS_PALAVRAS_DA_LDA = "lda_topics_py.csv"
 COLUNAS_DO_PHI = ("topico", "forma", "peso")
 COLUNAS_DO_THETA = ("doc_id", "topico", "peso")
 #: Níveis da LDA. Só o da UCE tem frases representativas.
@@ -296,6 +312,15 @@ ARQUIVO_DAS_COMUNIDADES_DO_TEMATICO = "mapa_tematico_comunidades.csv"
 ARQUIVO_DOS_NOS_DO_TEMATICO = "mapa_tematico_nos.csv"
 ARQUIVO_DAS_ARESTAS_DO_TEMATICO = "mapa_tematico_arestas.csv"
 FIGURA_DO_TEMATICO = "mapa_tematico.png"
+#: Eixos do mapa temático e a conta de cada um, para a nota.
+EIXO_DA_CENTRALIDADE = "centralidade (ligação com os outros temas)"
+EIXO_DA_DENSIDADE = "densidade (coesão do tema)"
+SENTIDO_DA_CENTRALIDADE = (
+    "Centralidade: 10 vezes a soma da equivalência das ligações com palavras de "
+    "outros temas.")
+SENTIDO_DA_DENSIDADE = (
+    "Densidade: 100 vezes a soma da equivalência das ligações dentro do tema, "
+    "dividida pelo número de palavras.")
 #: Nome de cada quadrante do mapa temático, no canto.
 CANTOS_DO_TEMATICO = (
     (mapa_tematico.MOTOR, 0.98, 0.98, "right", "top"),
@@ -402,6 +427,12 @@ def _gravar_nuvem(nuvem: Any, caminho: Path, nota: str) -> None:
         figuras.salvar(fig, caminho)
 
 
+def _dizer_palavras(desenhadas: int, total: int) -> str:
+    """Quantas palavras a nuvem tem e, se faltou alguma, de quantas."""
+    de_quantas = "" if desenhadas == total else f"{desenhadas} de "
+    return f"{de_quantas}{total} {'palavra' if total == 1 else 'palavras'}."
+
+
 def do_wordcloud(prepared, out_dir):
     # como texto: as formas "nan" e "null" não são valor ausente
     forms = pd.read_csv(prepared / ARQUIVO_DAS_FORMAS, sep=";", dtype=str,
@@ -415,7 +446,8 @@ def do_wordcloud(prepared, out_dir):
     if desenhadas < len(freq):
         total = f"{desenhadas} de {total}"
     _gravar_nuvem(wc, out_dir / "wordcloud.png",
-                  f"Tamanho e tom: frequência da palavra. {total}.")
+                  "Tamanho e tom: frequência da palavra. "
+                  + _dizer_palavras(desenhadas, len(freq)))
     print(f"Nuvem de palavras -> {out_dir / 'wordcloud.png'} ({total})")
 
 
@@ -479,6 +511,9 @@ def do_ngram_net(
     uces = _segment(ucis, processor, info)
     associacoes = ngramas_rede.associar_ngramas(
         ngramas_rede.sequencias_das_uces(uces), n)
+    # um a mais, só para saber se o corte separa n-gramas empatados
+    candidatos = ngramas_rede.selecionar_ngramas(
+        associacoes, indice, top + 1, min_freq) if top > 0 else []
     selecionados = ngramas_rede.selecionar_ngramas(
         associacoes, indice, top, min_freq)
     nome = _nome_da_rede_ngramas(n, indice)
@@ -499,7 +534,11 @@ def do_ngram_net(
         return
     nota = (f"{len(selecionados)} {rotulo} de maior {NOMES_DOS_INDICES[indice]}, com "
             f"frequência mínima de {min_freq}. Seta: da palavra anterior para a "
-            f"seguinte. Espessura: {NOMES_DOS_INDICES[indice]}.")
+            f"seguinte. Espessura: {NOMES_DOS_INDICES[indice]}."
+            f"{SENTIDOS_DOS_INDICES[indice]}")
+    if (len(candidatos) > len(selecionados) and math.isclose(
+            candidatos[-1].indice(indice), selecionados[-1].indice(indice))):
+        nota += " Empate no corte: entraram os primeiros em ordem alfabética."
     _desenhar_rede_ngramas(
         ngramas_rede.arestas_da_rede(selecionados, indice), nota, png_path)
     print(f"Rede de {rotulo} ({indice}) -> {csv_path} e {png_path}")
@@ -728,6 +767,7 @@ def ordenar_por_classe(proporcoes: np.ndarray) -> list[int]:
 
 def _desenhar_heatmap(
     proporcoes: np.ndarray, formas: list[str], tamanhos: np.ndarray, caminho: Path,
+    total: int | None = None,
 ) -> None:
     """Desenha a proporção de trechos de cada classe que têm a forma.
 
@@ -736,16 +776,26 @@ def _desenhar_heatmap(
         formas: forma de cada linha.
         tamanhos: trechos de cada classe, com a classe 0 na posição 0.
         caminho: arquivo PNG.
+        total: formas do corpus, das quais ``formas`` são as presentes em mais
+            trechos. Sem ele, ``formas`` são todas.
     """
     ordem = ordenar_por_classe(proporcoes)
-    nota = "Número: proporção de trechos (UCE) da classe que têm a palavra."
+    total = total or len(ordem)
+    nota = "Número: proporção de trechos da classe que têm a palavra."
     if len(ordem) > MAX_FORMAS_DO_HEATMAP:
         # as de maior proporção em alguma classe, sem mudar a ordem
         maiores = set(sorted(ordem, key=lambda i: -proporcoes[i].max())
                       [:MAX_FORMAS_DO_HEATMAP])
-        nota += (f" {MAX_FORMAS_DO_HEATMAP} de {len(ordem)} palavras, as de maior "
-                 "proporção em alguma classe.")
+        ficam = "as de maior proporção em alguma classe."
+        nota += f" {MAX_FORMAS_DO_HEATMAP} de {total} palavras" + (
+            f", {ficam}" if total == len(ordem) else
+            f". Das {len(ordem)} presentes em mais trechos do corpus, ficaram {ficam}")
         ordem = [i for i in ordem if i in maiores]
+    elif total > len(ordem):
+        nota += (f" {len(ordem)} de {total} palavras, as presentes em mais trechos "
+                 "do corpus.")
+    if total > len(ordem):
+        nota += " A palavra característica de uma classe pode não estar aqui."
     n_classes = proporcoes.shape[1]
     colunas = [f"Classe {c}\n(n = {tamanhos[c]})" for c in range(1, n_classes + 1)]
     with figuras.estilo():
@@ -764,8 +814,15 @@ def _desenhar_heatmap(
         linha = ax.get_window_extent().height / max(len(ordem), 1) * 72 / fig.dpi
         figuras.encolher_nomes(ax.get_yticklabels(), linha)
         coluna = ax.get_window_extent().width / n_classes * 72 / fig.dpi
+        corpo = coluna / COLUNA_POR_LETRA
+        if corpo < figuras.CORPO_MINIMO:   # o nome não cabe, e o número basta
+            corpo = max(coluna / COLUNA_POR_NUMERO, figuras.CORPO_MINIMO)
+            ax.set_xticks(ax.get_xticks(), [
+                f"{c}\n({tamanhos[c]})" for c in range(1, n_classes + 1)])
+            ax.xaxis.set_label_position("top")
+            ax.set_xlabel("classe (número de trechos)")
         for nome in ax.get_xticklabels():
-            nome.set_fontsize(min(figuras.CORPO, coluna / COLUNA_POR_LETRA))
+            nome.set_fontsize(min(figuras.CORPO, corpo))
         if linha < LINHA_COM_NUMERO:
             for texto in list(ax.texts):
                 texto.remove()
@@ -791,7 +848,7 @@ def do_heatmap(prepared, out_dir, top):
     for anterior in (figura, tabela):
         anterior.unlink(missing_ok=True)
     _desenhar_heatmap(mat, rows, np.bincount(assignments, minlength=n_classes + 1),
-                      figura)
+                      figura, total=len(forms))
     pd.DataFrame(
         [(forma, classe, f"{mat[i, classe - 1]:.{CASAS_DO_HEATMAP}f}")
          for i, forma in enumerate(rows) for classe in range(1, n_classes + 1)],
@@ -1477,7 +1534,8 @@ def do_conceitos(
               "lemas; o CSV das arestas saiu só com o cabeçalho e o GEXF sem "
               "aresta.")
     _avisar_sem_figura(avisos, figuras_palavras.figura_da_frequencia_dos_conceitos(
-        out_dir / FIGURA_DA_FREQUENCIA_DOS_CONCEITOS, rede))
+        out_dir / FIGURA_DA_FREQUENCIA_DOS_CONCEITOS, rede,
+        [t.conceito for t in termos if t.linha in resolvido.conceitos_fora]))
     _avisar_sem_figura(avisos, figuras_palavras.figura_da_rede_dos_conceitos(
         out_dir / FIGURA_DA_REDE_DOS_CONCEITOS, rede, janela))
 
@@ -2131,13 +2189,31 @@ def _frases_do_mapa(
     return blocos, contagens, avisos
 
 
-def _desenhar_mapa_topicos(mapa: lda_mapa.MapaDeTopicos, caminho: Path) -> None:
+def _ler_topicos_sem_uso(prepared: Path) -> set[int]:
+    """Tópicos que a LDA não usou, ou nenhum sem a tabela das palavras."""
+    caminho = prepared / PASTA_DA_LDA / ARQUIVO_DAS_PALAVRAS_DA_LDA
+    try:
+        return achar_topicos_sem_uso(_ler_tabela(caminho, ("topico", "peso")))
+    except (OSError, ValueError, CorpusImportError):
+        return set()
+
+
+def _desenhar_mapa_topicos(
+    mapa: lda_mapa.MapaDeTopicos, caminho: Path, vazios: Collection[int] = (),
+) -> None:
     """Desenha o mapa: círculo de área proporcional à proporção do tópico.
 
     Args:
         mapa: mapa calculado.
         caminho: arquivo PNG.
+        vazios: tópicos sem uso, que saem sem as palavras.
     """
+    nota = ("Área: proporção do tópico, com um tamanho mínimo para o círculo "
+            "aparecer. Quanto mais longe um do outro, menos palavras os tópicos têm "
+            "em comum. Eixos: coordenadas principais da divergência de "
+            "Jensen-Shannon, que mede essa diferença.")
+    if vazios:
+        nota += " Sem uso: nenhuma palavra chega a uma ocorrência no tópico."
     pontos = np.array([(p.x, p.y) for p in mapa.pontos])
     with figuras.estilo():
         fig, ax = figuras.nova(altura=ALTURA_DO_MAPA)
@@ -2147,11 +2223,9 @@ def _desenhar_mapa_topicos(mapa: lda_mapa.MapaDeTopicos, caminho: Path) -> None:
         ax.set_ylabel("eixo 2")
         _por_circulos(
             fig, ax, pontos, [p.proporcao for p in mapa.pontos],
-            [f"{p.topico}. {p.rotulo}" for p in mapa.pontos],
-            [str(p.topico) for p in mapa.pontos],
-            "Área: proporção do tópico, com um tamanho mínimo para o círculo "
-            "aparecer. Eixos: coordenadas principais da divergência de "
-            "Jensen-Shannon.", proporcional=True)
+            [f"{p.topico}. {'sem uso' if p.topico in vazios else p.rotulo}"
+             for p in mapa.pontos],
+            [str(p.topico) for p in mapa.pontos], nota, proporcional=True)
         figuras.salvar(fig, caminho)
 
 
@@ -2278,7 +2352,8 @@ def do_mapa_topicos(prepared: Path, out_dir: Path, n_frases: int) -> bool:
                        newline="\n")
     (out_dir / ARQUIVO_DAS_DISTANCIAS_DO_MAPA).write_text(
         lda_mapa.texto_das_distancias(mapa), encoding="utf-8", newline="\n")
-    _desenhar_mapa_topicos(mapa, out_dir / FIGURA_DO_MAPA)
+    _desenhar_mapa_topicos(mapa, out_dir / FIGURA_DO_MAPA,
+                           _ler_topicos_sem_uso(prepared))
     apagou_frases = False
     if com_frases:
         frases.write_text(lda_mapa.texto_das_frases(blocos), encoding="utf-8",
@@ -2373,13 +2448,29 @@ def _desenhar_mapa_tematico(
 
     Cada comunidade do diagrama é um círculo de área proporcional ao número
     de formas, com o número e o rótulo. As linhas tracejadas marcam as
-    medianas, e o nome de cada quadrante fica no canto dele.
+    medianas, e o nome de cada quadrante fica no canto dele. Quando todos os temas
+    têm a mesma centralidade ou a mesma densidade, sai a figura das barras.
 
     Args:
         mapa: mapa calculado.
         caminho: arquivo PNG.
     """
     comunidades = mapa.no_diagrama
+    separador = mapa_tematico.SEPARADOR_DAS_FORMAS
+    rotulos = [f"{c.numero}. {separador.join(c.rotulo)}" for c in comunidades]
+    lados_x = situar_na_mediana([c.centralidade for c in comunidades])
+    lados_y = situar_na_mediana([c.densidade for c in comunidades])
+    if lados_x is None or lados_y is None:
+        _desenhar_temas_empatados(comunidades, rotulos, lados_x is None,
+                                  lados_y is None, caminho)
+        return
+    nota = (f"Área: número de palavras do tema. Linha tracejada: mediana. "
+            f"{SENTIDO_DA_CENTRALIDADE} {SENTIDO_DA_DENSIDADE}")
+    na_linha = [str(c.numero) for c, x, y in zip(comunidades, lados_x, lados_y)
+                if not x or not y]
+    if na_linha:
+        nota += (f" Na linha tracejada, sem quadrante: "
+                 f"{'tema' if len(na_linha) == 1 else 'temas'} {juntar(na_linha)}.")
     pontos = np.array([(c.centralidade, c.densidade) for c in comunidades])
     medianas = (mapa.mediana_centralidade, mapa.mediana_densidade)
     with figuras.estilo():
@@ -2392,18 +2483,53 @@ def _desenhar_mapa_tematico(
                     fontsize=figuras.CORPO + 1, fontweight="bold",
                     color=figuras.TINTA_SECUNDARIA)
             for nome, x, y, horizontal, vertical in CANTOS_DO_TEMATICO)
-        ax.set_xlabel("centralidade (ligação com os outros temas)")
-        ax.set_ylabel("densidade (coesão do tema)")
-        separador = mapa_tematico.SEPARADOR_DAS_FORMAS
+        ax.set_xlabel(EIXO_DA_CENTRALIDADE)
+        ax.set_ylabel(EIXO_DA_DENSIDADE)
         _por_circulos(
-            fig, ax, pontos, [c.n_formas for c in comunidades],
-            [f"{c.numero}. {separador.join(c.rotulo)}" for c in comunidades],
-            [str(c.numero) for c in comunidades],
-            "Área: número de palavras do tema. Linha tracejada: mediana. "
-            "Centralidade: 10 vezes a soma da equivalência das ligações externas. "
-            "Densidade: 100 vezes a soma da interna, dividida pelo número de "
-            "palavras.", medianas, cantos)
+            fig, ax, pontos, [c.n_formas for c in comunidades], rotulos,
+            [str(c.numero) for c in comunidades], nota, medianas, cantos)
+        # a margem dos círculos passa do zero, e as duas medidas, não
+        for eixo, (_, fim) in ((ax.xaxis, ax.get_xlim()), (ax.yaxis, ax.get_ylim())):
+            eixo.set_ticks([v for v in eixo.get_majorticklocs() if 0 <= v <= fim])
         figuras.salvar(fig, caminho)
+
+
+def _desenhar_temas_empatados(
+    temas: Sequence[mapa_tematico.Comunidade], rotulos: Sequence[str],
+    mesma_centralidade: bool, mesma_densidade: bool, caminho: Path,
+) -> None:
+    """Desenha uma barra por tema, com a medida que ainda os separa.
+
+    Args:
+        temas: comunidades do diagrama.
+        rotulos: nome de cada uma.
+        mesma_centralidade: se a centralidade é igual em todas.
+        mesma_densidade: se a densidade é igual em todas.
+        caminho: arquivo PNG.
+    """
+    iguais = [f"a mesma {nome} ({figuras.escrever_numero(valor)})"
+              for nome, valor, igual in (
+                  ("centralidade", temas[0].centralidade, mesma_centralidade),
+                  ("densidade", temas[0].densidade, mesma_densidade)) if igual]
+    if mesma_centralidade and mesma_densidade:
+        medidas = [float(t.n_formas) for t in temas]
+        textos = [str(t.n_formas) for t in temas]
+        eixo, explica = "palavras do tema", ""
+    else:
+        medidas, eixo, explica = (
+            ([t.densidade for t in temas], EIXO_DA_DENSIDADE, SENTIDO_DA_DENSIDADE)
+            if mesma_centralidade else
+            ([t.centralidade for t in temas], EIXO_DA_CENTRALIDADE,
+             SENTIDO_DA_CENTRALIDADE))
+        textos = [f"{figuras.escrever_numero(valor)} ({t.n_formas})"
+                  for valor, t in zip(medidas, temas)]
+        explica += " Entre parênteses, as palavras do tema."
+    ordem = sorted(range(len(temas)), key=lambda i: -medidas[i])
+    figuras.figura_de_barras(
+        caminho, [figuras.Barra(rotulos[i], medidas[i], textos[i]) for i in ordem],
+        eixo, f"Todos os temas têm {' e '.join(iguais)}. Sem diferença nessa medida, "
+        f"o mapa não os separa em quadrantes. {explica}".rstrip(),
+        largura=figuras.LARGURA_DA_PAGINA)
 
 
 def do_mapa_tematico(
@@ -2595,8 +2721,7 @@ def do_nuvem_classes(
         _gravar_nuvem(
             desenhos[classe], caminho,
             f"Classe {classe}. Tamanho e tom: {MEDIDAS_DA_NUVEM[tamanho]}. "
-            + (f"{formas} formas." if desenhadas == formas else
-               f"{desenhadas} de {formas} formas."))
+            + _dizer_palavras(desenhadas, formas))
     for caminho in antigas:
         caminho.unlink()
     print(f"Nuvem por classe -> {csv_path} (tamanho pelo {tamanho}, até {top} "

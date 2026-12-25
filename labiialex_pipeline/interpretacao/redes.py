@@ -11,11 +11,14 @@ from ..arquivos_de_variavel import PREFIXO_LDA, ler_variaveis, nomear_nas_emocoe
 
 from .base import (
     ERROS_DE_DADO,
+    MAX_FRASES,
     MAX_ITENS,
     Contexto,
     Interpretacao,
+    Linha,
     SemDado,
     achar_extremos,
+    achar_topicos_sem_uso,
     citar,
     citar_grupos,
     citar_termos,
@@ -33,6 +36,7 @@ from .base import (
     ler_real,
     ler_texto,
     montar,
+    situar_na_mediana,
     tirar_acentos,
 )
 from .grupos import (
@@ -350,23 +354,25 @@ def _primeira_palavra_dos_topicos(ctx: Contexto) -> str:
     primeiras = {ler_inteiro(li["topico"]): li["forma"]
                  for li in ctx.ler_tabela(ARQUIVO_LDA_TOPICOS)
                  if ler_inteiro(li["rank"]) == 1}
+    for vazio in _achar_vazios(ctx):
+        primeiras.pop(vazio, None)
     return dizer_o_primeiro_de_cada(
         "A palavra de maior peso",
         [(forma, f"no tópico {t}") for t, forma in sorted(primeiras.items())],
         "tópico")
 
 
-def _topicos_sem_uso(ctx: Contexto) -> str | None:
-    """Diz que tópicos o modelo quase não usou.
+def _achar_vazios(ctx: Contexto) -> set[int]:
+    """Tópicos que a LDA não usou, ou nenhum se faltar a tabela das palavras."""
+    try:
+        return achar_topicos_sem_uso(ctx.ler_tabela(ARQUIVO_LDA_TOPICOS))
+    except ERROS_DE_DADO:
+        return set()
 
-    O peso é a contagem esperada mais um valor fixo. Abaixo de 1, nenhuma palavra
-    do tópico chega a uma ocorrência.
-    """
-    maiores: dict[int, float] = {}
-    for linha in ctx.ler_tabela(ARQUIVO_LDA_TOPICOS):
-        topico = ler_inteiro(linha["topico"])
-        maiores[topico] = max(maiores.get(topico, 0.0), ler_real(linha["peso"]))
-    vazios = [str(t) for t, peso in sorted(maiores.items()) if peso < 1]
+
+def _topicos_sem_uso(ctx: Contexto) -> str | None:
+    """Diz que tópicos o modelo quase não usou."""
+    vazios = [str(t) for t in sorted(_achar_vazios(ctx))]
     if not vazios:
         return None
     if len(vazios) == 1:
@@ -420,7 +426,9 @@ def interpretar_lda(ctx: Contexto) -> Interpretacao:
 # mapa entre tópicos ----------------------------------------------------------
 
 def _tamanho_dos_topicos(ctx: Contexto) -> str:
-    linhas = ctx.ler_tabela(ARQUIVO_MAPA_TOPICOS)
+    vazios = _achar_vazios(ctx)
+    linhas = [li for li in ctx.ler_tabela(ARQUIVO_MAPA_TOPICOS)
+              if ler_inteiro(li["topico"]) not in vazios]
     partes = [(ler_inteiro(li["topico"]), ler_real(li["proporcao"])) for li in linhas]
     rotulos = {ler_inteiro(li["topico"]): li["rotulo"] for li in linhas}
     if len(partes) < 2:
@@ -438,19 +446,25 @@ def _tamanho_dos_topicos(ctx: Contexto) -> str:
 
 
 def _distancia_entre_topicos(ctx: Contexto) -> list[str]:
-    pares = [((f"o {ler_inteiro(li['topico_a'])}", f"o {ler_inteiro(li['topico_b'])}"),
+    vazios = _achar_vazios(ctx)
+    lidos = [(ler_inteiro(li["topico_a"]), ler_inteiro(li["topico_b"]),
               ler_real(li["js"])) for li in ctx.ler_tabela(ARQUIVO_DISTANCIAS)]
+    pares = [((f"o {a}", f"o {b}"), js) for a, b, js in lidos
+             if not vazios & {a, b}]
+    if not pares:
+        raise SemDado("menos de dois tópicos em uso")
     escala = ("A distância vai de 0, tópicos iguais, a "
               f"{MAIOR_DISTANCIA_ENTRE_TOPICOS}, nenhuma palavra em comum.")
     if len(pares) == 1:
         unica = escrever_distancias(pares[0][1])[0]
-        return [f"A distância entre os dois tópicos é {unica}.", escala]
+        quais = "os dois tópicos" if not vazios else juntar(list(pares[0][0]))
+        return [f"A distância entre {quais} é {unica}.", escala]
     return [_menor_e_maior(pares), escala]
 
 
 def interpretar_mapa_topicos(ctx: Contexto) -> Interpretacao:
     """Interpreta o tamanho dos tópicos e a distância entre eles."""
-    return montar(ctx, [_tamanho_dos_topicos], [],
+    return montar(ctx, [_tamanho_dos_topicos, _topicos_sem_uso], [],
                   [figura("extras/mapa_topicos.png", _distancia_entre_topicos)])
 
 
@@ -556,13 +570,42 @@ def interpretar_labbe(ctx: Contexto) -> Interpretacao:
 
 # mapa temático ---------------------------------------------------------------
 
+def _situar_temas(
+    ctx: Contexto,
+) -> tuple[list[Linha], list[int] | None, list[int] | None]:
+    """Temas e o lado de cada um em relação às medianas dos dois eixos."""
+    temas = ctx.ler_tabela(ARQUIVO_TEMAS)
+    if not temas:
+        raise SemDado("nenhum tema")
+    centralidade, densidade = (
+        situar_na_mediana([ler_real(li[medida]) for li in temas])
+        for medida in ("centralidade", "densidade"))
+    return temas, centralidade, densidade
+
+
 def _temas_por_quadrante(ctx: Contexto) -> list[str]:
+    linhas, centralidade, densidade = _situar_temas(ctx)
+    if centralidade is None or densidade is None:
+        if len(linhas) < 2:
+            return ["Há um tema só, então o mapa não tem quadrantes."]
+        iguais = [nome for nome, lados in (("centralidade", centralidade),
+                                           ("densidade", densidade)) if lados is None]
+        return [f"Todos os temas têm a mesma {' e a mesma '.join(iguais)}, então o "
+                "mapa não os separa em quadrantes."]
     temas: dict[str, list[str]] = {}
-    for linha in ctx.ler_tabela(ARQUIVO_TEMAS):
-        temas.setdefault(tirar_acentos(ler_texto(linha["quadrante"])), []).append(
-            citar(linha["rotulo"]))
-    return [f"{leitura}: {juntar_ate(temas[quadrante])}."
-            for quadrante, leitura in QUADRANTES if quadrante in temas]
+    na_linha = []
+    for linha, x, y in zip(linhas, centralidade, densidade):
+        if x and y:
+            temas.setdefault(tirar_acentos(ler_texto(linha["quadrante"])), []).append(
+                citar(linha["rotulo"]))
+        else:
+            na_linha.append(citar(linha["rotulo"]))
+    frases = [f"{leitura}: {juntar_ate(temas[quadrante])}."
+              for quadrante, leitura in QUADRANTES if quadrante in temas]
+    if na_linha:
+        frases.append(f"Na linha da mediana, sem quadrante: {juntar_ate(na_linha)}.")
+    # com os quatro quadrantes cheios, a quinta frase seria cortada
+    return [*frases[:MAX_FRASES - 1], " ".join(frases[MAX_FRASES - 1:])]
 
 
 def _maior_tema(ctx: Contexto) -> str | None:
@@ -578,8 +621,9 @@ def _maior_tema(ctx: Contexto) -> str | None:
 
 
 def _poucos_temas(ctx: Contexto) -> str | None:
-    n = len(ctx.ler_tabela(ARQUIVO_TEMAS))
-    if not 0 < n <= MAX_DE_POUCOS_TEMAS:
+    temas, centralidade, densidade = _situar_temas(ctx)
+    n = len(temas)
+    if centralidade is None or densidade is None or n > MAX_DE_POUCOS_TEMAS:
         return None
     return f"Com {contar(n, 'tema')}, os quadrantes dizem pouco."
 
