@@ -41,7 +41,7 @@ export async function mostrar({ alvo, sinal }) {
     const duvidas = problemas.filter((i) => i.nivel !== "FALHA" && i.etapas.length).length;
     return [
       falhas ? recado("erro", `${plural(falhas, "item impede", "itens impedem")} alguma análise.`) : duvidas ? recado("aviso", `${plural(duvidas, "item pode", "itens podem")} atrapalhar alguma análise.`)
-        : recado("certo", "Tudo certo para rodar as análises."),
+        : recado("certo", `Tudo certo para rodar as análises.${contarSobras(ambiente.totais)}`),
       problemas.length > 0 && secao(falhas || duvidas ? "O que resolver" : "Para saber", h("ul", { class: "problemas-do-ambiente" }, problemas.map(montarProblema))),
       ...PASTAS.map((p) => pasta(p, ambiente)),
       h("div", { class: "secao" }, h("details", { class: "recolhido" }, h("summary", null, plural(certos.length, "item conferido", "itens conferidos")), agrupar(certos)),
@@ -65,11 +65,12 @@ export async function mostrar({ alvo, sinal }) {
     const procurar = async () => {
       trocar(achadas, h("p", { class: "ajuda" }, "Procurando em Documentos e Transferências."));
       const resposta = await pedir("/api/ambiente/procurar", { corpo: {}, sinal }).catch((erro) => { trocar(achadas); throw erro; });
-      const lista = ordenarAchadas(resposta[nome]);
+      const vizinha = nome === "rscripts" ? resposta.rscripts_ao_lado : null;
+      const lista = ordenarAchadas(resposta[nome], vizinha);
       trocar(achadas,
         h("p", { class: "ajuda" }, lista.length ? `${plural(lista.length, "pasta tem", "pastas têm")} o ${arquivo}.` : `Nenhuma pasta com o ${arquivo} em Documentos nem em Transferências.`, !resposta.completa && " A busca parou antes do fim, por demora."),
-        lista.length > 0 && h("ul", { class: "recentes candidatas achadas" }, lista.map((achada) => h("li", null, h("span", null, achada, eDeTeste(achada) && h("small", { class: "ajuda" }, " cópia de teste, incompleta")),
-          achada === caminho ? h("span", { class: "quando" }, "em uso") : botao("Usar esta", { tipo: "pequeno", emCurso: "Gravando", "aria-label": `Usar ${achada}`, aoClicar: () => gravar(achada) })))));
+        lista.length > 0 && h("ul", { class: "recentes candidatas achadas" }, lista.map((achada) => h("li", null, h("span", null, achada, eDeTeste(achada) && h("small", { class: "ajuda" }, " cópia de teste, incompleta"), achada === vizinha && h("small", { class: "ajuda" }, " ao lado do dicionário escolhido")),
+          achada === caminho ? h("span", { class: "quando" }, "em uso") : botao("Usar esta", { tipo: "pequeno", emCurso: "Gravando", "aria-label": `Usar esta pasta, ${achada}`, aoClicar: () => gravar(achada) })))));
     };
     return secao(rotulo, h("p", null, uso),
       h("p", { class: ok ? "caminho" : "caminho erro-da-acao" }, ok ? caminho : `Não achei o ${arquivo} em ${caminho}.`),
@@ -92,8 +93,15 @@ function agrupar(itens) {
 
 const eDeTeste = (pasta) => pasta.includes("/tests/");
 
-/** Cópias de teste têm só um pedaço do dicionário e vão para o fim. */
-const ordenarAchadas = (lista) => [...lista].sort((a, b) => Number(eDeTeste(a)) - Number(eDeTeste(b)));
+/** A que está ao lado do dicionário vem primeiro. Cópias de teste têm só um pedaço dele e vão para o fim. */
+const ordenarAchadas = (lista, vizinha) => [...lista].sort((a, b) => (b === vizinha) - (a === vizinha) || eDeTeste(a) - eDeTeste(b));
+
+/** O que a lateral conta em "1 aviso" ou "1 a conferir", quando nada impede uma análise. */
+function contarSobras({ AVISO: avisos = 0, "NÃO VERIFICADO": duvidas = 0 }) {
+  const partes = [avisos && plural(avisos, "aviso", "avisos"), duvidas && `${plural(duvidas, "item", "itens")} a conferir`].filter(Boolean);
+  const um = avisos + duvidas === 1;
+  return partes.length ? ` ${um ? "Resta" : "Restam"} ${enumerar(partes)}, que não ${um ? "impede" : "impedem"} nenhuma.` : "";
+}
 
 /** "todas as análises" ou o nome de cada uma, sem repetir. */
 function nomearEtapas(etapas) {

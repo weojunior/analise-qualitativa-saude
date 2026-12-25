@@ -1,9 +1,9 @@
-import { pedir, rota } from "../api.js";
 import { h } from "../dom.js";
 import { estado } from "../estado.js";
-import { plural } from "../formato.js";
+import { numero, plural } from "../formato.js";
 import { endereco } from "../rotas.js";
-import { contarEscritas, ocorrenciaCorrida } from "./contexto.js";
+import { procurar, recadoDaPreparacao } from "./busca.js";
+import { escritasNoTexto, ocorrenciaCorrida } from "./contexto.js";
 import { listaCrescente } from "./crescente.js";
 import { preencher } from "./esqueleto.js";
 import { abrirGaveta } from "./gaveta.js";
@@ -18,12 +18,18 @@ export function verOcorrencias(forma, { classe = 0, abridor } = {}) {
   const { corpo, elemento } = abrirGaveta({ titulo: forma, abridor });
   const interrupcao = new AbortController();
   elemento.addEventListener("close", () => interrupcao.abort());
-  return preencher(corpo, async () => {
-    const resposta = await pedir(rota`/api/estudos/${estudo.id}/rodadas/${rodada.id}/buscar`, {
-      corpo: { consulta: forma, modo: "lemma", janela: JANELA }, sinal: interrupcao.signal,
-    });
+  const procurarForma = () => preencher(corpo, async () => {
+    let resposta;
+    try {
+      resposta = await procurar(estudo, rodada, { consulta: forma, modo: "lemma", janela: JANELA }, interrupcao.signal);
+    } catch (erro) {
+      const explicado = recadoDaPreparacao(erro, procurarForma);
+      if (explicado) return explicado;
+      throw erro;
+    }
     return resposta.total ? mostrarLinhas(resposta, classe) : semOcorrencia(forma);
   }, { forma: "texto", sinal: interrupcao.signal });
+  return procurarForma();
 }
 
 function mostrarLinhas(resposta, classe) {
@@ -31,7 +37,8 @@ function mostrarLinhas(resposta, classe) {
   return [
     h("div", { class: "resumo-da-gaveta" },
       h("p", { role: "status" }, `${plural(total, "vez", "vezes")} em ${plural(documentos, "documento", "documentos")}, no corpus inteiro.`),
-      h("p", { class: "ajuda" }, `No texto: ${contarEscritas(linhas)}.`),
+      h("p", { class: "ajuda" }, escritasNoTexto(linhas, total)),
+      total > linhas.length && h("p", { class: "ajuda" }, `Aqui estão só as primeiras ${numero(linhas.length)} de ${plural(total, "ocorrência", "ocorrências")}.`),
       h("p", null, h("a", { href: endereco("buscar", { busca: { q: consulta } }) }, "Abrir em Buscar no texto"))),
     listaCrescente(linhas, (linha) => ocorrenciaCorrida(linha, corDaClasse(classe)), { passo: POR_VEZ, rotulo: `Ocorrências de ${consulta}` }).elemento,
   ];

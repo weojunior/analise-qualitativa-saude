@@ -1,11 +1,14 @@
 import { aoMudarConexao } from "../api.js";
 import { escrever, h, novoId, trocar } from "../dom.js";
 import { numero, plural } from "../formato.js";
-import { assinar, carregarGeral, criarRodada, estado, nomeDaRodada, situacaoDe, sugerirNome } from "../estado.js";
+import { assinar, carregarGeral, criarRodada, estado, nomeDaRodada, naoTerminou, situacaoDe, sugerirNome } from "../estado.js";
 import { endereco, ir } from "../rotas.js";
 import { cancelar, estaViva } from "../tarefas.js";
 import { botao } from "./acao.js";
+import { oQueCopia, perdaAoCriar } from "./danos.js";
+import { razaoDoPreparo } from "./preparo.js";
 import { recado } from "./recado.js";
+import { recadosDaRodada } from "./recados_da_rodada.js";
 import { DE_PALAVRAS, listarMais, PROPRIAS } from "./secoes.js";
 
 const NOVA_RODADA = "\u0000nova";
@@ -24,8 +27,9 @@ export function montarMoldura() {
   const tela = h("div", { class: "tela" });
   const avisos = h("div", { class: "avisos" });
   const conexao = h("div", { class: "avisos" });
+  const daRodada = recadosDaRodada();
   const lateral = montarLateral();
-  const principal = h("main", { class: "principal", id: "principal" }, conexao, avisos, tela);
+  const principal = h("main", { class: "principal", id: "principal" }, conexao, daRodada.elemento, avisos, tela);
   const app = h("div", { class: "app" }, lateral.elemento, principal);
   document.body.append(h("a", { class: "pular botao", href: "#principal", onclick: pular }, "Pular para o conteúdo"), app);
 
@@ -44,6 +48,7 @@ export function montarMoldura() {
       app.classList.toggle("sozinha", semEstudo);
       lateral.elemento.hidden = semEstudo;
       lateral.marcar(lido);
+      daRodada.mostrarEm(!semEstudo && lido.tela !== "ambiente", !semEstudo && COM_RODADA.has(lido.tela));
       trocar(avisos);
     },
   };
@@ -134,6 +139,8 @@ function montarLateral() {
     if (seletor.value !== NOVA_RODADA) {
       const lido = { ...atual, r: seletor.value };
       const tela = COM_RODADA.has(atual?.tela) ? atual.tela : "calibrar";
+      // a tela pode segurar a saída: o seletor só muda quando a rodada abrir
+      seletor.value = estado.rodada?.id ?? "";
       ir(endereco(tela, lido));
       return;
     }
@@ -150,8 +157,9 @@ function montarLateral() {
     const confirmar = botao("Criar rodada", { tipo: "principal-acao pequeno", emCurso: "Criando", aoClicar: criar });
     campo.addEventListener("keydown", (evento) => { if (evento.key === "Enter") confirmar.click(); });
     trocar(nova, h("div", { class: "campo" }, h("label", { for: id }, "Nome da rodada nova"), campo,
-      rodada && h("p", { class: "ajuda" }, `Copia as listas e as opções de ${nomeDaRodada(rodada)}.`)),
-    h("div", { class: "acoes" }, confirmar, botao("Desistir", { tipo: "discreto pequeno", aoClicar: () => { fecharNova(); seletor.focus(); } })));
+      rodada && h("p", { class: "ajuda" }, `Copia ${oQueCopia()} de ${nomeDaRodada(rodada)}.`)),
+    rodada && perdaAoCriar() && recado("aviso", perdaAoCriar()),
+    h("div", { class: "acoes" }, confirmar, botao("Cancelar", { tipo: "discreto pequeno", aoClicar: () => { fecharNova(); seletor.focus(); } })));
     nova.hidden = false;
     campo.focus();
     campo.select();
@@ -167,7 +175,7 @@ function montarLateral() {
 
 /** Numa rodada sem resultado, "não rodada" em cada linha seria só ruído. */
 function temResultado() {
-  return estado.rodada.analises.some((a) => a.analise !== "prepare" && a.situacao !== "nao_rodada");
+  return estado.rodada.analises.some((a) => !["prepare", "run_all"].includes(a.analise) && a.situacao !== "nao_rodada");
 }
 
 function escreverSituacao(situacao) {
@@ -179,36 +187,45 @@ function lerCorpus() {
 }
 
 function lerCalibrar() {
-  if (situacaoDe("prepare") === "rodando") return { texto: "rodando" };
+  if (situacaoNaLista("prepare") === "rodando") return { texto: "rodando" };
   const { rodada } = estado;
   if (!rodada.preparacao.atual) return { texto: "não preparado" };
+  if (situacaoDe("prepare") === "falhou") return { texto: "não terminou", tom: "falha" };
+  if (razaoDoPreparo()) return { texto: "preparar de novo", tom: "velha" };
   if (rodada.listas_mudaram) return { texto: "listas mudaram", tom: "velha" };
   if (rodada.corpus_mudou) return { texto: "corpus mudou", tom: "velha" };
-  return { texto: plural(rodada.numeros.n_active_forms, "forma", "formas") };
+  return { texto: plural(rodada.numeros?.n_active_forms ?? 0, "forma", "formas") };
 }
 
 function lerAnalisar() {
-  if (["rodando", "na_fila"].includes(situacaoDe("run_all"))) return { texto: "rodando" };
+  if (["rodando", "na_fila"].includes(situacaoNaLista("run_all"))) return { texto: "rodando" };
   const daCompleta = estado.catalogo.comandos.filter((c) => c.na_analise_completa && c.id !== "prepare" && c.id !== "kwic");
-  const feitas = daCompleta.filter((c) => ["pronta", "desatualizada"].includes(situacaoDe(c.id))).length;
+  const feitas = daCompleta.filter((c) => ["pronta", "desatualizada"].includes(situacaoDe(c.id)) && !naoTerminou(c.id)).length;
   return { texto: feitas ? `${feitas} de ${daCompleta.length}` : "" };
 }
 
+/** A que sobrou de outra sessão fica como interrompida no registro, mas ainda roda. */
+function situacaoNaLista(id) {
+  const { tarefa_orfa: orfa, tarefas } = estado.rodada;
+  return orfa && tarefas.find((t) => t.id === orfa.id)?.comando === id ? "rodando" : situacaoDe(id);
+}
+
 function lerSituacao(id) {
-  const situacao = situacaoDe(id);
+  const situacao = situacaoNaLista(id);
+  if (naoTerminou(id)) return { texto: "não terminou", tom: "falha" };
   const classes = id === "chd" && situacao === "pronta" && estado.rodada.numeros?.n_classes;
   return { texto: classes ? String(classes) : escreverSituacao(situacao), tom: TOM[situacao] };
 }
 
 function lerPalavras() {
-  const situacoes = DE_PALAVRAS.map(situacaoDe);
+  const situacoes = DE_PALAVRAS.map(situacaoNaLista);
   if (situacoes.every((s) => s === "nao_rodada")) return { texto: escreverSituacao("nao_rodada") };
   const pior = GRAVIDADE.find((s) => situacoes.includes(s));
   return pior ? { texto: PALAVRA[pior], tom: TOM[pior] } : {};
 }
 
 function lerMais() {
-  const situacoes = listarMais().map((c) => situacaoDe(c.id));
+  const situacoes = listarMais().filter((c) => !naoTerminou(c.id)).map((c) => situacaoNaLista(c.id));
   if (situacoes.includes("rodando")) return { texto: "rodando" };
   const feitas = situacoes.filter((s) => s === "pronta" || s === "desatualizada").length;
   return feitas ? { texto: plural(feitas, "feita", "feitas") } : {};

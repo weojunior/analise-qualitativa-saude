@@ -15,6 +15,7 @@ import { emCurso, repetir } from "./rodar.js";
 import { tabela } from "./tabela.js";
 import { listaDeTermos } from "./termos.js";
 import { secao } from "./topo.js";
+import { nomeDaVariavel, variavelDoArquivo } from "./variaveis.js";
 
 const ESPECIFICIDADES = /^afc_spec\/specificities_(.+)$/;
 const PLANO_DA_VARIAVEL = /^afc_spec\/afc_var_(.+)_plane\.png$/;
@@ -43,7 +44,8 @@ export const PROPRIO_DA_REDE = {
     const iguais = Math.round(estabilidade * repeticoes);
     return [
       numeros(demais),
-      repeticoes > 0 && typeof estabilidade === "number" && h("p", { class: "limite" },
+      // com divisão incerta, o cuidado da interpretação já diz a contagem
+      repeticoes > 0 && typeof estabilidade === "number" && (iguais === repeticoes || !resultado.interpretacao) && h("p", { class: "limite" },
         `A divisão em grupos foi repetida ${plural(repeticoes, "vez", "vezes")}: ${numero(iguais)} de ${numero(repeticoes)} ${iguais === 1 ? "repetição deu" : "repetições deram"} esta mesma divisão.`),
     ];
   },
@@ -58,10 +60,10 @@ export async function corpoDoMapa(resultado, { sinal }) {
     .map((ficha) => ({ ficha, nome: ficha.arquivo.match(ESPECIFICIDADES)[1].replace(/\.csv$/, "") }));
   return [
     figurasDo({ figuras: figuras.filter((f) => !PLANO_DA_VARIAVEL.test(f.arquivo)), rodada_em: versao }),
-    ...variaveis.map(({ ficha, nome }, i) => secao(`Palavras de cada grupo, ${nome.replaceAll("_", " ")}`,
+    ...variaveis.map(({ ficha, nome }, i) => secao(`Palavras de cada grupo, ${variavelDoArquivo(ficha, nome)}`,
       i === 0 && h("p", { class: "ajuda descricao" }, "O traço é o escore de especificidade: 2 equivale a uma probabilidade de 0,01. Clique numa forma para ver onde ela aparece."),
-      daTabela(ficha, sinal, "colunas", (linhas) => gruposDaVariavel(linhas, nome)),
-      planos.has(nome) && figura(planos.get(nome), { versao, alt: `${planos.get(nome).titulo}, ${nome}` }))),
+      daTabela(ficha, sinal, "colunas", (linhas) => gruposDaVariavel(linhas, variavelDoArquivo(ficha, nome))),
+      planos.has(nome) && figura(planos.get(nome), { versao, alt: `${planos.get(nome).titulo}, ${variavelDoArquivo(ficha, nome)}` }))),
     ...variaveisPuladas(lido?.specificities),
   ];
 }
@@ -69,7 +71,7 @@ export async function corpoDoMapa(resultado, { sinal }) {
 /** Uma frase por variável que a análise deixou de fora, com o motivo que ela gravou. */
 function variaveisPuladas(porVariavel = {}) {
   return Object.entries(porVariavel).filter(([, dados]) => dados.pulada)
-    .map(([nome, { motivo }]) => limite(`${nome.replaceAll("_", " ")} ficou de fora: ${motivo}.`));
+    .map(([nome, { motivo }]) => limite(`${nomeDaVariavel(nome)} ficou de fora: ${motivo}.`));
 }
 
 /** O resumo em JSON que a análise grava, ou null quando não há. A tela vive sem ele. */
@@ -85,7 +87,7 @@ export function corpoDaRede(resultado, { sinal }) {
     figurasDo(resultado),
     redeInterativa(sinal),
     nos && secao("Grupos de palavras",
-      h("p", { class: "ajuda descricao" }, "Grupo de palavras não é classe: ele vem das ligações da rede. O número é em quantos trechos (UCE) a palavra aparece."),
+      h("p", { class: "ajuda descricao" }, "Grupo de palavras não é classe: ele vem das ligações da rede. O número do grupo é o mesmo da tabela e do arquivo, e na figura cada grupo tem uma cor. Ao lado da palavra está em quantos trechos (UCE) ela aparece."),
       daTabela(nos, sinal, "linhas", linhasDosGrupos)),
   ];
 }
@@ -131,12 +133,13 @@ export function corpoDasEmocoes(resultado, { sinal }) {
         linhas.map((l) => ({ forma: l[""], valor: Number(l.media_corpus) })), { medida: "média por documento" })))),
     ...porVariavel.map((ficha) => {
       const nome = ficha.arquivo.match(EMOCOES_POR_VARIAVEL)[1];
+      const variavel = variavelDoArquivo(ficha, nome);
       const desenho = figuras.find((f) => f.arquivo === `emotions/emotions_by_${nome}.png`);
-      return secao(`Por ${nome.replaceAll("_", " ")}`,
-        desenho && figura(desenho, { versao, alt: `${desenho.titulo}, ${nome}` }),
-        daTabela(ficha, sinal, "linhas", (_, dados) => tabelaDeMedias(dados, nome)));
+      return secao(`Por ${variavel}`,
+        desenho && figura(desenho, { versao, alt: `${desenho.titulo}, ${variavel}` }),
+        daTabela(ficha, sinal, "linhas", (_, dados) => tabelaDeMedias(dados, variavel)));
     }),
-    porDocumento && secao("Por documento", tabelaDoArquivo(porDocumento, { analise: "emotions", sinal })),
+    porDocumento && secao("Contagem em cada documento", tabelaDoArquivo(porDocumento, { analise: "emotions", sinal })),
   ];
 }
 
@@ -162,7 +165,7 @@ function agrupar(linhas, coluna) {
 
 function gruposDaVariavel(linhas, variavel) {
   const termos = (itens, sinal) => itens.filter((i) => i.sign === sinal).map((i) => ({
-    forma: i.form, valor: Number(i.score), detalhe: `observado ${i.observed}, esperado ${numero(i.expected, 1)}`,
+    forma: i.form, valor: Number(i.score), detalhe: `em ${plural(i.observed, "trecho", "trechos")}, esperado ${numero(i.expected, 1)}`,
   }));
   return colunasDeTermos(agrupar(linhas, "part").map(([grupo, itens]) => ({
     titulo: SO_NUMERO.test(grupo) ? `${variavel} ${grupo}` : grupo, termos: termos(itens, "+"), raras: termos(itens, "-"),
@@ -170,9 +173,10 @@ function gruposDaVariavel(linhas, variavel) {
 }
 
 function linhasDosGrupos(linhas) {
-  const grupos = agrupar(linhas, "comunidade").map(([, nos]) => nos.sort((a, b) => b.frequencia - a.frequencia)).sort((a, b) => b.length - a.length);
-  return h("dl", { class: "grupos-de-palavras" }, grupos.map((nos, i) => h("div", null,
-    h("dt", null, `Grupo ${i + 1}`, h("small", null, plural(nos.length, "palavra", "palavras"))),
+  // o número é o do pipeline, que começa em zero, para bater com a tabela e com o CSV
+  const grupos = agrupar(linhas, "comunidade").map(([numeroDele, nos]) => [numeroDele, nos.sort((a, b) => b.frequencia - a.frequencia)]);
+  return h("dl", { class: "grupos-de-palavras" }, grupos.map(([numeroDele, nos]) => h("div", null,
+    h("dt", null, numeroDele === "" ? "Sem grupo" : `Grupo ${numeroDele}`, h("small", null, plural(nos.length, "palavra", "palavras"))),
     h("dd", null, nos.map((no) => h("button", {
       type: "button", class: "palavra", "aria-label": `${no.forma}, ${plural(no.frequencia, "trecho", "trechos")}. Ver no texto`,
       onclick: (e) => verOcorrencias(no.forma, { abridor: e.currentTarget }),
@@ -193,8 +197,8 @@ function redeInterativa(sinal) {
     return alvo;
   }
   preencher(alvo, async () => {
-    const { paginas, rodada_em: versao, situacao } = await lerResultado("explorador", sinal);
-    if (!paginas[0]) return texto("A rede interativa não ficou pronta. Veja o que houve em Mais análises.");
+    const { paginas, rodada_em: versao, situacao, incompleta } = await lerResultado("explorador", sinal);
+    if (incompleta || !paginas[0]) return texto("A rede interativa não ficou pronta. Veja o que houve em Mais análises.");
     return [linkDaPagina(paginas[0], versao, "Abrir a rede interativa"),
       situacao === "desatualizada" && texto("É de antes da última preparação.")];
   }, { sinal });

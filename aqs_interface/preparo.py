@@ -5,7 +5,6 @@ Tudo aqui parte da pasta de saída do pipeline e só lê.
 
 from __future__ import annotations
 
-import csv
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -14,18 +13,24 @@ from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
 
 from . import catalogo
 from .arquivos import ler_json
-from .erros import NaoEncontrado
+from .erros import ArquivoDanificado, NaoEncontrado
+from .tabelas import conferir_valores, ler_csv
 
 PREPARADO = "prepared.json"
 MANIFESTO_DO_PREPARO = "manifesto_prepare.json"
 FORMAS = "forms.csv"
-SEPARADOR = ";"
+AUDITORIA = "auditoria_preparo.json"
+TURNOS = "turnos_retirados.csv"
 MAX_FORMAS_GUARDADAS = 50
+CASAS_DO_PERCENTUAL = 1
 #: Nome da coluna do ``forms.csv`` de cada campo da resposta.
 COLUNA_LEMA = "lema"
 COLUNA_CLASSE = "classe_gramatical"
 CHAVES_DO_PREPARO = ("n_uci", "n_uce_total", "n_uce_retained", "n_active_forms")
+CHAVES_DAS_LISTAS = ("stopwords", "synonyms", "expressions")
 CHAVES_DA_CHD = ("n_classes", "rand", "estabilidade")
+COLUNAS_DAS_FORMAS = ("forme", "frequencia", "n_uce")
+REFAZER = "Prepare de novo."
 MSG_SEM_PREPARO = "Esta rodada ainda não foi preparada. Prepare o corpus antes."
 
 
@@ -43,6 +48,56 @@ def ler_caminho(dados: Any, caminho: str) -> Any:
         if not isinstance(dados, dict):
             return None
         dados = dados.get(chave)
+    return dados
+
+
+def ler_iso(data: Any) -> datetime | None:
+    """Converte uma data gravada e completa o fuso local quando ele falta.
+
+    Args:
+        data: valor lido de um arquivo.
+
+    Returns:
+        A data, ou None se ela não é legível.
+    """
+    try:
+        return datetime.fromisoformat(data).astimezone()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def ler_marca(saida: Path) -> tuple[int, ...]:
+    """Data exata dos arquivos da preparação, para notar a troca.
+
+    Args:
+        saida: pasta de saída.
+
+    Returns:
+        Uma data por arquivo que existe.
+    """
+    return tuple(caminho.stat().st_mtime_ns
+                 for nome in (PREPARADO, MANIFESTO_DO_PREPARO)
+                 if (caminho := saida / nome).is_file())
+
+
+def ler_preparado(saida: Path) -> dict[str, Any] | None:
+    """Lê o ``prepared.json``.
+
+    Args:
+        saida: pasta de saída.
+
+    Returns:
+        O conteúdo, ou None se o arquivo falta, está ilegível ou tem as listas
+        ou o corpus num formato que o pipeline não grava.
+    """
+    dados = ler_json(saida / PREPARADO)
+    if not isinstance(dados, dict):
+        return None
+    interno = dados.get("preprocess") or {}
+    if not isinstance(interno, dict) or not isinstance(dados.get("corpus_dir"), str):
+        return None
+    if not all(isinstance(interno.get(c), str | None) for c in CHAVES_DAS_LISTAS):
+        return None
     return dados
 
 
@@ -72,7 +127,7 @@ def ler_data(saida: Path) -> str | None:
     if not preparado.is_file():
         return None
     data = ler_caminho(ler_json(saida / MANIFESTO_DO_PREPARO), "data")
-    return data or ler_data_do_arquivo(preparado)
+    return data if ler_iso(data) else ler_data_do_arquivo(preparado)
 
 
 def ler_opcoes(saida: Path) -> dict[str, Any]:
@@ -85,8 +140,8 @@ def ler_opcoes(saida: Path) -> dict[str, Any]:
         As opções diferentes do padrão, pelo nome do catálogo. O arquivo da
         chave dos códigos não fica registrado e não volta aqui.
     """
-    preparo = ler_json(saida / PREPARADO)
-    if not isinstance(preparo, dict):
+    preparo = ler_preparado(saida)
+    if preparo is None:
         return {}
     interno = preparo.get("preprocess") or {}
     falantes = preparo.get("turn_filter")
@@ -131,8 +186,8 @@ def resumir_numeros(saida: Path) -> dict[str, Any] | None:
     Returns:
         Os números, ou None sem preparação. O que falta vem como None.
     """
-    preparo = ler_json(saida / PREPARADO)
-    if not isinstance(preparo, dict):
+    preparo = ler_preparado(saida)
+    if preparo is None:
         return None
     numeros = {chave: preparo.get(chave) for chave in CHAVES_DO_PREPARO}
     for numero in catalogo.obter_comando(catalogo.CHD)["numeros"]:
@@ -140,6 +195,29 @@ def resumir_numeros(saida: Path) -> dict[str, Any] | None:
             numeros[numero["chave"]] = ler_caminho(
                 ler_json(saida / numero["arquivo"]), numero["caminho"])
     return numeros
+
+
+def ler_turnos(saida: Path) -> dict[str, Any] | None:
+    """Diz quanto do texto saiu com o filtro de falantes.
+
+    Args:
+        saida: pasta de saída.
+
+    Returns:
+        ``turnos``, ``percentual_das_palavras`` e ``arquivo`` (a tabela com o
+        texto retirado, ou None se nada saiu), ou None em preparação de versão
+        que não contava.
+    """
+    limpeza = ler_caminho(ler_json(saida / AUDITORIA), "limpeza")
+    turnos, retiradas, total = (
+        ler_caminho(limpeza, chave) for chave in
+        ("turnos_retirados", "palavras_retiradas", "palavras_do_texto"))
+    if not all(isinstance(n, int) for n in (turnos, retiradas, total)):
+        return None
+    return {"turnos": turnos,
+            "percentual_das_palavras": round(
+                100 * retiradas / total, CASAS_DO_PERCENTUAL) if total else 0.0,
+            "arquivo": TURNOS if (saida / TURNOS).is_file() else None}
 
 
 def ler_formas(saida: Path) -> list[dict[str, Any]]:
@@ -154,16 +232,19 @@ def ler_formas(saida: Path) -> list[dict[str, Any]]:
 
     Raises:
         NaoEncontrado: se a rodada não foi preparada.
+        ArquivoDanificado: se a tabela está pela metade ou ilegível.
     """
-    caminho = saida / FORMAS
-    if not caminho.is_file():
+    if not (saida / FORMAS).is_file():
         raise NaoEncontrado(MSG_SEM_PREPARO)
-    with caminho.open(encoding="utf-8", newline="") as arquivo:
+    declaradas = ler_caminho(ler_preparado(saida), "n_active_forms")
+    linhas = ler_csv(saida, FORMAS, COLUNAS_DAS_FORMAS, REFAZER,
+                     declaradas if isinstance(declaradas, int) else None)
+    with conferir_valores(FORMAS, REFAZER):
         formas = [
             {"forma": linha["forme"], "lema": linha.get(COLUNA_LEMA),
              "classe_gramatical": linha.get(COLUNA_CLASSE),
              "vezes": int(linha["frequencia"]), "trechos": int(linha["n_uce"])}
-            for linha in csv.DictReader(arquivo, delimiter=SEPARADOR)
+            for linha in linhas
         ]
     return sorted(formas, key=lambda f: (-f["vezes"], f["forma"]))
 
@@ -175,15 +256,38 @@ def resumir(saida: Path) -> dict[str, Any] | None:
         saida: pasta de saída.
 
     Returns:
-        ``em``, ``numeros``, ``formas`` e ``opcoes`` (as usadas, sem as que têm
-        o valor padrão), ou None sem preparação.
+        ``em``, ``numeros``, ``formas``, ``turnos_retirados`` (de ``ler_turnos``),
+        ``opcoes`` (as usadas, sem as que têm o valor padrão) e ``danificado`` (a frase,
+        quando a tabela de formas não pode ser lida), ou None sem preparação.
     """
     if not (saida / PREPARADO).is_file() or not (saida / FORMAS).is_file():
         return None
-    formas = [{c: f[c] for c in ("forma", "vezes", "trechos")}
-              for f in ler_formas(saida)[:MAX_FORMAS_GUARDADAS]]
+    formas, danificado = [], None
+    try:
+        formas = [{c: f[c] for c in ("forma", "vezes", "trechos")}
+                  for f in ler_formas(saida)[:MAX_FORMAS_GUARDADAS]]
+    except ArquivoDanificado as erro:
+        danificado = str(erro)
     return {"em": ler_data(saida), "numeros": resumir_numeros(saida),
-            "formas": formas, "opcoes": ler_opcoes(saida)}
+            "formas": formas, "turnos_retirados": ler_turnos(saida),
+            "opcoes": ler_opcoes(saida), "danificado": danificado}
+
+
+def ler_resumo(caminho: Path) -> dict[str, Any] | None:
+    """Lê um resumo guardado por ``resumir``.
+
+    Args:
+        caminho: arquivo do resumo.
+
+    Returns:
+        O resumo, ou None se ele falta ou não tem as formas.
+    """
+    dados = ler_json(caminho)
+    formas = ler_caminho(dados, "formas")
+    if not isinstance(formas, list) or not all(
+            isinstance(f, dict) and "forma" in f for f in formas):
+        return None
+    return dados
 
 
 def comparar(
@@ -197,11 +301,13 @@ def comparar(
 
     Returns:
         ``atual``, ``anterior``, ``entraram`` e ``sairam`` entre as formas mais
-        frequentes. Sem um dos lados, as duas listas ficam vazias.
+        frequentes. Sem um dos lados, ou com um danificado, as duas listas ficam
+        vazias.
     """
     entraram: list[str] = []
     sairam: list[str] = []
-    if atual and anterior:
+    danificado = any(r and r.get("danificado") for r in (atual, anterior))
+    if atual and anterior and not danificado:
         agora = [f["forma"] for f in atual["formas"]]
         antes = [f["forma"] for f in anterior["formas"]]
         entraram = [f for f in agora if f not in antes]

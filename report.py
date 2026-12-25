@@ -108,6 +108,25 @@ from run_all import (  # noqa: E402
     manifesto_da_etapa,
 )
 
+#: Nome de cada linha do diagnóstico. O nome técnico vai junto, entre parênteses.
+ROTULO_DO_DIAGNOSTICO = {
+    "n_uci": "Documentos",
+    "n_uce": "Trechos",
+    "tokens_ativos": "Palavras que entram na análise",
+    "proporcao_ativos": "Parte das palavras que entra, de 0 a 1",
+    "vocabulario_ativo": "Formas diferentes que entram",
+    "hapax_pct": "Formas que aparecem uma vez só, em %",
+    "formas_retidas_min_freq": "Formas com a frequência mínima",
+    "uces_retidas_pct": "Trechos com alguma dessas formas, em %",
+    "mediana_formas_retidas_por_uce": "Dessas formas, quantas há num trecho (mediana)",
+}
+#: Ambiente e dicionário, recolhidos na tela. A impressão abre, pelo evento do
+#: navegador e também pelo CSS.
+DETALHES_TECNICOS = (
+    "<details class='tecnicos'><summary>Detalhes técnicos</summary>{linhas}</details>"
+    "<script>addEventListener('beforeprint',()=>document.querySelectorAll('details')"
+    ".forEach(d=>{{d.open=true}}))</script>"
+)
 CSS = """
 body{font-family:-apple-system,Helvetica,Arial,sans-serif;max-width:980px;margin:24px auto;
 padding:0 16px;color:#1a1a1a;line-height:1.5}
@@ -121,6 +140,8 @@ img{max-width:100%;border:1px solid #ddd;margin:8px 0}
 .muted{color:#666;font-size:13px}
 .warn{background:#fff3cd;border:1px solid #ffe69c;padding:8px 12px;border-radius:4px}
 code{background:#f4f4f4;padding:1px 4px;border-radius:3px}
+summary{cursor:pointer;color:#666;font-size:13px}
+@media print{details::details-content{content-visibility:visible;block-size:auto}}
 """ + CSS_DA_INTERPRETACAO.lstrip()
 
 #: Aviso no lugar de uma tabela sem linhas.
@@ -1039,17 +1060,22 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
         f"UCE, {info.get('n_active_forms', '?')} formas ativas. Língua: "
         f"{info.get('lang', '?')}.")
     parts.append(f"<p class='muted'>{_texto(corpus_line)}</p>")
+    tecnicos: list[str] = []
     check = _read_json(out_dir / RECORD_NAME)
     if check:
-        css = "muted" if record_is_clean(check) else "warn"
-        parts.append(f"<p class='{css}'>"
+        # a checagem com problema fica à vista
+        limpa = record_is_clean(check)
+        css, lugar = ("muted", tecnicos) if limpa else ("warn", parts)
+        lugar.append(f"<p class='{css}'>"
                      f"{html.escape(describe_record(check), quote=False)}</p>")
     # o manifesto da preparação aponta o dicionário usado (RNF-06)
     prepared_manifest = manifesto.ler_json(
         out_dir / manifesto.NOME_MANIFESTO_PREPARACAO)
     if prepared_manifest:
         sentence = manifesto.descrever_manifesto(prepared_manifest)
-        parts.append(f"<p class='muted'>{html.escape(sentence, quote=False)}</p>")
+        tecnicos.append(f"<p class='muted'>{html.escape(sentence, quote=False)}</p>")
+    if tecnicos:
+        parts.append(DETALHES_TECNICOS.format(linhas="".join(tecnicos)))
     if situacao_etapas.data_da_preparacao(out_dir) is None:
         parts.append(f"<p class='warn'>{SEM_CONFERENCIA_MSG}</p>")
     failed, not_run = _etapas_da_rodada(out_dir, situacoes)
@@ -1065,13 +1091,10 @@ def build_report(out_dir: Path, nomes: Mapping[str, str] | None = None) -> Path:
     if diag:
         parts.append("<h2>1. Diagnóstico da preparação</h2>")
         parts.append(leitura.bloco(manifesto.ETAPA_PREPARACAO))
-        rows = {k: diag[k] for k in ("n_uci", "n_uce", "tokens_ativos", "proporcao_ativos",
-                "vocabulario_ativo", "hapax_pct", "formas_retidas_min_freq",
-                "uces_retidas_pct", "mediana_formas_retidas_por_uce")
-                if k in diag}
         parts.append("<table>" + "".join(
-            f"<tr><th>{k}</th><td>{_texto(v)}</td></tr>"
-            for k, v in rows.items()) + "</table>")
+            f"<tr><th>{rotulo} <span class='muted'>({k})</span></th>"
+            f"<td>{_texto(diag[k])}</td></tr>"
+            for k, rotulo in ROTULO_DO_DIAGNOSTICO.items() if k in diag) + "</table>")
         audit = _read_json(out_dir / NOME_ARQUIVO_AUDITORIA)
         if audit:
             parts.append(_audit_table(audit))

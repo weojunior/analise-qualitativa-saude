@@ -11,10 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from . import catalogo, preparo
-from .arquivos import ler_json
-from .erros import DadosInvalidos
-from .resultados import ler_csv
+from .arquivos import conferir_dentro, ler_json
+from .avisos import traduzir
+from .erros import MSG_ATALHO, ArquivoDanificado, Conflito, DadosInvalidos
+from .resultados import COLUNAS_DOS_TERMOS, TERMOS
 from .rodadas import MANIFESTO_DA_CHD, PASTA_DO_TESTE, Rodada
+from .tabelas import ler_csv
 
 MAX_VALORES = 6
 MAX_FORMAS = 6
@@ -25,6 +27,7 @@ ARQUIVOS_DO_PREPARO = (
     "uce_texts.csv",
 )
 COMPARACAO = "chd/comparison.json"
+REFAZER = "Teste de novo."
 
 
 def listar_valores(opcoes: dict[str, Any]) -> list[int]:
@@ -73,8 +76,13 @@ def preparar_pasta(rodada: Rodada, k: int) -> None:
     Args:
         rodada: rodada da interface, preparada.
         k: número de classes.
+
+    Raises:
+        Conflito: se a pasta dos testes é um atalho para fora da rodada.
     """
     pasta = achar_pasta(rodada, k)
+    if not conferir_dentro(pasta.parent, rodada.pasta):
+        raise Conflito(MSG_ATALHO.format(pasta=PASTA_DO_TESTE))
     if pasta.is_symlink():
         pasta.unlink()
     elif pasta.is_dir():
@@ -119,7 +127,12 @@ def _descrever_valor(
         int(classe): n for classe, n in
         (preparo.ler_caminho(comparacao, "python.class_sizes") or {}).items()
         if int(classe) != 0}
-    termos = ler_csv(pasta / "chd" / "characteristic_terms.csv")
+    avisos = [traduzir(str(a)) for a in comparacao.get("warnings") or []]
+    try:
+        termos = ler_csv(pasta, TERMOS, COLUNAS_DOS_TERMOS, REFAZER)
+    except ArquivoDanificado as erro:
+        termos = []
+        avisos.insert(0, str(erro))
     return {
         "k": k, "rodada_em": data,
         "desatualizado": preparo.ler_data(pasta) != preparada_em,
@@ -136,5 +149,5 @@ def _descrever_valor(
              "formas": [t["forma"] for t in termos if t["sinal"] == "+"
                         and t["classe"] == str(classe)][:MAX_FORMAS]}
             for classe in sorted(tamanhos)],
-        "avisos": [str(a) for a in comparacao.get("warnings") or []],
+        "avisos": avisos,
     }

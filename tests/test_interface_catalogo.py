@@ -144,6 +144,8 @@ def test_catalogo_texts_follow_the_style() -> None:
     for texto in textos(catalogo.carregar()):
         assert not re.search("[—–]|achado F\\d|; ", texto), texto
         assert "console" not in texto
+        # o nome das opções e dos arquivos fica, e a palavra da tela é trecho
+        assert not re.search(r"segmento|stopwords? ", texto, re.IGNORECASE), texto
 
 
 def test_catalogo_claims_each_output_once() -> None:
@@ -200,6 +202,16 @@ def test_validar_opcoes_can_accept_partial() -> None:
     assert catalogo.validar_opcoes(COMANDOS["kwic"], {}, exigir=False) == {}
 
 
+def test_g2_only_with_pairs() -> None:
+    """O G2 de trios é recusado no pedido, e não depois de rodar."""
+    comando = catalogo.obter_comando("ngram_net")
+    for opcoes in ({"indice": "g2"}, {"indice": "g2", "n": 2}, {"n": 3}):
+        assert catalogo.validar_opcoes(comando, opcoes) == opcoes
+    with pytest.raises(DadosInvalidos) as erro:
+        catalogo.validar_opcoes(comando, {"indice": "g2", "n": 3})
+    assert erro.value.problemas[0]["opcao"] == "indice"
+
+
 def test_montar_argumentos_skips_defaults_and_protects_hyphen() -> None:
     """Só o que difere do padrão vai na linha, e o hífen não vira opção."""
     kwic = COMANDOS["kwic"]
@@ -224,3 +236,10 @@ def test_topics_start_at_two(comando: str, opcao: str) -> None:
     with pytest.raises(DadosInvalidos):
         catalogo.validar_opcoes(ficha, {opcao: 1})
     assert catalogo.validar_opcoes(ficha, {opcao: 2}) == {opcao: 2}
+
+
+def test_log_with_segments_is_marked_as_text() -> None:
+    """O log da CHD repete trechos típicos, então vem com o aviso de fala."""
+    marcados = {s["arquivo"] for c in catalogo.listar_comandos() for s in c["saidas"]
+                if s["arquivo"].startswith("logs/") and s["tem_texto_do_corpus"]}
+    assert {"logs/chd.log", "logs/kwic_comida.log"} <= marcados

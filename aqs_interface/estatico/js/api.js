@@ -1,13 +1,16 @@
+import { semNomeDeArquivo } from "./frases.js";
+
 const FECHADO = "O AQS foi fechado. Abra de novo pelo atalho.";
 const conexao = new EventTarget();
 let ligado = true;
 
-/** Erro com a frase do servidor, o status e os problemas por linha. */
+/** Erro com a frase do servidor, o status, os problemas por linha e o código do motivo. */
 export class ErroDaApi extends Error {
-  constructor(mensagem, status = 0, problemas = []) {
+  constructor(mensagem, status = 0, problemas = [], motivo = null) {
     super(mensagem);
     this.status = status;
     this.problemas = problemas;
+    this.motivo = motivo;
   }
 }
 
@@ -35,8 +38,10 @@ export async function pedir(endereco, { corpo, metodo = corpo === undefined ? "G
   }
   avisarConexao(true);
   if (!resposta.ok) {
-    throw new ErroDaApi(dados?.erro ?? `O servidor respondeu com o erro ${resposta.status}. Tente de novo.`, resposta.status, dados?.problemas ?? []);
+    throw new ErroDaApi(dados?.erro ? semNomeDeArquivo(dados.erro) : `O servidor respondeu com o erro ${resposta.status}. Tente de novo.`, resposta.status, dados?.problemas ?? [], dados?.motivo ?? null);
   }
+  // o motivo que desliga um botão vem numa resposta certa
+  if (typeof dados?.impedimento === "string") dados.impedimento = semNomeDeArquivo(dados.impedimento);
   return dados;
 }
 

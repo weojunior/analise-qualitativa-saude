@@ -3,7 +3,7 @@ import { enderecoDoArquivo } from "../api.js";
 import { duracao, segundosEntre } from "../formato.js";
 import { endereco } from "../rotas.js";
 
-const PALAVRAS = { pendente: "na fila", rodando: "rodando", concluido: "concluído", falhou: "falhou", cancelado: "cancelado", nao_rodou: "não rodou" };
+const PALAVRAS = { pendente: "na fila", rodando: "rodando", concluido: "concluído", falhou: "falhou", cancelado: "não terminou", nao_rodou: "não rodou" };
 const LINHAS_DO_FIM = 12;
 const FOLGA = 24;
 const CHECAGEM = "checagem do ambiente";

@@ -1,9 +1,11 @@
 import { pedir } from "../api.js";
 import { h, novoId } from "../dom.js";
+import { acharComando, estado } from "../estado.js";
 import { numero } from "../formato.js";
 import { botao } from "./acao.js";
 
 const ARQUIVO_NOVO = "chave_dos_codigos.csv";
+const DA_COMPLETA = /A análise completa usa \d+\./;
 
 /**
  * Campos de um comando do catálogo: os básicos à vista e os demais em "Mais opções".
@@ -47,7 +49,7 @@ export function campoDaOpcao(opcao, valor, aoMudar) {
   const erro = h("p", { class: "erro", id: `${id}-erro`, hidden: true });
   const comum = { id, "aria-describedby": `${id}-ajuda ${id}-erro`, onchange: () => { if (conferir()) aoMudar?.(); } };
   const campo = criarCampo(opcao, inicial, comum);
-  const ajuda = h("p", { class: "ajuda", id: `${id}-ajuda` }, montarAjuda(opcao));
+  const ajuda = h("p", { class: "ajuda", id: `${id}-ajuda` }, escreverAjuda(opcao));
   const rotulo = h("label", { for: id }, opcao.rotulo, opcao.obrigatoria && " (obrigatório)");
   const elemento = opcao.tipo === "marcador"
     ? h("div", { class: "campo de-marcar" }, campo, h("div", null, rotulo, ajuda), erro)
@@ -129,8 +131,17 @@ function validar(opcao, campo) {
   return "";
 }
 
-function montarAjuda(opcao) {
-  if (opcao.padrao_texto) return `${opcao.ajuda} Em branco: ${opcao.padrao_texto}.`;
+/** O catálogo cita o padrão da análise completa. A rodada pode ter outro número escolhido. */
+function atualizarAjuda({ nome, ajuda }) {
+  const { padrao } = acharComando("run_all")?.opcoes.find((o) => o.nome === nome) ?? {};
+  const escolhido = estado.rodada?.opcoes?.run_all?.[nome] ?? padrao;
+  return escolhido === padrao ? ajuda : ajuda.replace(DA_COMPLETA, `Nesta rodada, a análise completa usa ${escolhido}.`);
+}
+
+/** Texto de ajuda do campo, com o valor padrão. */
+export function escreverAjuda(opcao) {
+  const ajuda = atualizarAjuda(opcao);
+  if (opcao.padrao_texto) return `${ajuda} Em branco: ${opcao.padrao_texto}.`;
   const mostraPadrao = opcao.tipo === "inteiro" || opcao.tipo === "decimal";
-  return mostraPadrao && opcao.padrao !== null ? `${opcao.ajuda} Padrão: ${String(opcao.padrao).replace(".", ",")}.` : opcao.ajuda;
+  return mostraPadrao && opcao.padrao !== null ? `${ajuda} Padrão: ${String(opcao.padrao).replace(".", ",")}.` : ajuda;
 }
