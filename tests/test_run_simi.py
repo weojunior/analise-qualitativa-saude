@@ -1791,7 +1791,8 @@ def test_plot_graph_up_to_ten_communities_do_not_repeat_a_color(
     cores = {no.tinta for no in enviado["nos"]}
     assert len(cores) == n_communities
     assert cores <= set(figuras.CORES)
-    assert enviado["nota"].endswith("Cor: comunidade.")
+    assert enviado["nota"].endswith(
+        "Cor: comunidade, o grupo de palavras mais ligadas entre si.")
     assert run_simi.gray_communities(np.arange(n_communities)) == 0
 
 
@@ -1880,3 +1881,19 @@ def test_plot_graph_sends_every_link_with_its_weight_and_the_searched_word(
     assert enviado["destaque"] == "f01"
     assert "coocorrência" in enviado["nota"]
     assert "Cor:" not in enviado["nota"]
+
+
+def test_word_network_note_says_what_it_shows(
+    run_simi: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-20 A rede da palavra não é a árvore máxima, e a nota não diz que é."""
+    # Act
+    enviado = _desenhar(run_simi, monkeypatch, tmp_path, np.zeros(3, dtype=int),
+                        highlight="f01")
+
+    # Assert
+    nota = enviado["nota"]
+    assert nota.startswith('Ligações de "f01" com 2 palavras. As ligações entre elas '
+                           "não aparecem.")
+    assert "Árvore" not in nota
+    assert "A palavra buscada está em preto" in nota

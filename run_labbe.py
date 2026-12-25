@@ -36,6 +36,8 @@ from labiialex_pipeline.errors import (  # noqa: E402
     LabbeError,
     PipelineError,
 )
+from labiialex_pipeline.figuras_classes import (  # noqa: E402
+    abreviar_nomes, escrever_em_duas_linhas)
 from labiialex_pipeline.labbe import MIN_TEXTOS, distancia_labbe  # noqa: E402
 from labiialex_pipeline.matrix import NOME_DTM, NOME_DTM_CONTAGENS  # noqa: E402
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
@@ -75,6 +77,11 @@ MARGEM_DO_EIXO = 0.95
 
 #: Maior nome de variável na nota das figuras.
 MAX_NOME_NA_NOTA = 60
+#: Grupos com altura para um nome de duas linhas, no mapa de calor e na árvore.
+MAX_CELULAS_EM_DUAS_LINHAS = 10
+MAX_GRUPOS_EM_DUAS_LINHAS = 25
+SENTIDO_DA_DISTANCIA = ("A distância vai de 0, uso igual das palavras, a 1, nenhuma "
+                        "palavra em comum.")
 
 
 class Juncao(NamedTuple):
@@ -383,13 +390,26 @@ def _avisar_sem_valor(prepared: Path, by: str, avisos: list[str]) -> None:
     avisos.append(MSG_SEM_VALOR.format(**contagens, onde="na variável de grupo"))
 
 
+def _dizer_variavel(variavel: str) -> str:
+    """Fim da nota, com ponto, menos depois das reticências do nome cortado."""
+    ponto = "" if variavel.endswith("\u2026") else "."
+    return f"Grupos da variável: {variavel}{ponto}"
+
+
+def _nomear_grupos(labels: list[str], duas_linhas: bool) -> list[str]:
+    """Nome de cada grupo, em até duas linhas quando a altura dá."""
+    return (escrever_em_duas_linhas if duas_linhas else abreviar_nomes)(
+        labels, figuras.MAX_ROTULO)
+
+
 def desenhar_heatmap(
     m: np.ndarray, labels: list[str], variavel: str, caminho: Path,
 ) -> None:
     """Grava o mapa de calor das distâncias, com o valor em cada célula.
 
-    A escala vai de 0 a 1, os limites da distância, e a diagonal fica em branco. A figura cresce com os
-    grupos até a página, e os números saem quando o mais largo não cabe na célula.
+    A escala vai de 0 a 1, os limites da distância, e a diagonal fica em branco. A
+    figura cresce com os grupos até a página, e os números saem quando o mais largo
+    não cabe na célula.
 
     Args:
         m: matriz simétrica de distâncias.
@@ -399,7 +419,8 @@ def desenhar_heatmap(
     """
     n = len(labels)
     fora_da_diagonal = np.where(np.eye(n, dtype=bool), np.nan, m)
-    letras = max(len(figuras.encurtar(nome)) for nome in labels)
+    nomes_da_linha = _nomear_grupos(labels, n <= MAX_CELULAS_EM_DUAS_LINHAS)
+    letras = max(len(parte) for nome in nomes_da_linha for parte in nome.split("\n"))
     inclinado = n * letras > LETRAS_NA_LINHA
     nomes_ao_lado = letras * LARGURA_DA_LETRA
     largura = min(CELULA * n + nomes_ao_lado + ESPACO_DA_ESCALA,
@@ -411,13 +432,14 @@ def desenhar_heatmap(
         imagem = figuras.desenhar_calor(ax, fora_da_diagonal, labels, labels,
                                         maximo=1.0)
         ax.set_aspect("equal")
+        ax.set_yticks(ax.get_yticks(), nomes_da_linha)
+        ax.set_xticks(ax.get_xticks(), nomes_da_linha)
         if inclinado:
-            ax.set_xticks(ax.get_xticks(), ax.get_xticklabels(), rotation=45,
+            ax.set_xticks(ax.get_xticks(), nomes_da_linha, rotation=45,
                           ha="right", rotation_mode="anchor")
         figuras.barra_de_cor(fig, imagem, ax, "distância de Labbé")
-        figuras.anotar(fig, "Escala fixa de 0 a 1, os limites da distância. Diagonal "
-                            f"em branco: o grupo com ele mesmo."
-                            f" Grupos da variável: {variavel}")
+        figuras.anotar(fig, f"{SENTIDO_DA_DISTANCIA} Diagonal em branco: o grupo com "
+                            f"ele mesmo. {_dizer_variavel(variavel)}")
         fig.canvas.draw()   # posição final dos eixos, para medir a célula
         celula = ax.get_window_extent().width / n
         for nomes in (ax.get_xticklabels(), ax.get_yticklabels()):
@@ -474,7 +496,8 @@ def desenhar_agrupamento(
                         textcoords="offset points", ha="right", va="center",
                         fontsize=figuras.CORPO_MENOR,
                         color=figuras.TINTA_SECUNDARIA)
-        ax.set_yticks(range(n), [figuras.encurtar(labels[k]) for k in ordem])
+        nomes = _nomear_grupos(labels, n <= MAX_GRUPOS_EM_DUAS_LINHAS)
+        ax.set_yticks(range(n), [nomes[k] for k in ordem])
         ax.tick_params(axis="y", length=0)
         ax.spines["left"].set_visible(False)
         ax.set_xlim(0, (float(link[:, 2].max()) or 1.0) * 1.05)
@@ -482,8 +505,8 @@ def desenhar_agrupamento(
         ax.set_xlabel("distância de Labbé")
         figuras.usar_virgula(ax.xaxis)
         figuras.anotar(fig, "O número é a distância média entre os dois lados que se "
-                            f"juntam ali (ligação média). Grupos da variável: "
-                            f"{variavel}")
+                            f"juntam ali (ligação média). {SENTIDO_DA_DISTANCIA} "
+                            f"{_dizer_variavel(variavel)}")
         fig.canvas.draw()
         figuras.encolher_nomes(ax.get_yticklabels(),
                                ax.get_window_extent().height / n * 72 / fig.dpi)

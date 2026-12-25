@@ -54,6 +54,8 @@ from labiialex_pipeline.errors import (  # noqa: E402
     PipelineError,
     RscriptError,
 )
+from labiialex_pipeline.figuras_classes import (  # noqa: E402
+    escrever_em_duas_linhas)
 from labiialex_pipeline.pasta_preparada import ler_pasta_preparada  # noqa: E402
 from labiialex_pipeline.rscript import run_rscript  # noqa: E402
 from labiialex_pipeline.saida_etapa import abrir_etapa  # noqa: E402
@@ -346,7 +348,8 @@ def _desenhar_por_variavel(
         caminho: arquivo PNG.
     """
     grupos, corte = figuras.cortar_grupos(documentos.to_dict())
-    linhas = [f"{figuras.encurtar(str(g))} (n = {documentos[g]})" for g in grupos]
+    nomes = escrever_em_duas_linhas([str(g) for g in grupos], figuras.MAX_ROTULO)
+    linhas = [f"{nome} (n = {documentos[g]})" for nome, g in zip(nomes, grupos)]
     with figuras.estilo():
         fig, ax = figuras.nova(
             altura=len(grupos) * ALTURA_DO_GRUPO + MARGEM_DA_FIGURA)
