@@ -33,14 +33,15 @@ for (const [caso, mudancas] of [
   ["parada no meio", { situacao: "falhou", incompleta: true, ultima_falha: FALHA }],
   ["parada depois de encerrar a de outra sessão", { situacao: "desatualizada", incompleta: true }],
   ["parada antes de gravar o arquivo principal", { situacao: "desatualizada", incompleta: true, rodada_em: null }],
-  ["sem as tabelas", {}],
+  ["sem as tabelas", { parametros: { n_classes: 3 } }],
 ]) {
   test(`Classes ${caso} diz que não terminou, sem número nem conselho`, async () => {
     const texto = await abrirClasses(mudancas);
     assert.match(texto, /Classes não terminou/);
     assert.doesNotMatch(texto, /0 trechos|0 classes|sem formar|palavras tiradas|ainda não rodou/);
     assert.ok(acharBotao(document.body, "Refazer"));
-    assert.ok(acharBotao(document.body, "Refazer com as mesmas opções"));
+    // sem saber as opções da tentativa, a tela não promete as mesmas
+    assert.equal(Boolean(acharBotao(document.body, "Refazer com as mesmas opções")), Boolean(mudancas.parametros));
   });
 }
 

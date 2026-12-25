@@ -115,7 +115,9 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
   function semTerminar(resultado) {
     const { ultima_falha: falha } = resultado;
     const { editavel, tarefa_orfa: orfa } = estado.rodada;
-    const refazer = editavel && !orfa && !proprio.refazerDireto
+    // sem o registro das opções, só o Refazer do alto, que mostra quais vão
+    const comOpcoes = Object.keys(resultado.parametros ?? {}).length > 0;
+    const refazer = comOpcoes && editavel && !orfa && !proprio.refazerDireto
       && botao("Refazer com as mesmas opções", { tipo: "pequeno", emCurso: "Enviando", aoClicar: () => repetir(id, resultado.parametros) });
     const quando = falha ? `Parou ${data(falha.em)}. ` : "";
     return h("div", { class: "recados" },

@@ -360,7 +360,7 @@
   .classe .selo { justify-self: start; font-weight: 650; }
   .classe .tamanho { font-size: var(--t-mini); color: var(--tinta-2); }
   .classe .nome {
-    min-height: 32px; margin-left: -8px; padding: 3px 7px; border-color: transparent transparent var(--linha-forte); background: transparent;
+    min-height: 32px; margin-left: -8px; padding: 3px 7px; border-color: transparent transparent var(--linha-forte); border-radius: 0; background: transparent;
     font-size: var(--t-medio); font-weight: 600;
   }
   .classe .nome:hover { border-color: var(--linha-forte); }
