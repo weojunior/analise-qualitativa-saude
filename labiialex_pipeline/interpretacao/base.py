@@ -478,6 +478,27 @@ def dizer_primeiros(
     return f"{plural} são {juntar([citar(p) for p, _ in ordem])}."
 
 
+def dizer_o_primeiro_de_cada(
+    comeco: str, pares: Sequence[tuple[str, str]], nome: str,
+    plural: str | None = None,
+) -> str:
+    """Escreve a frase com a primeira palavra de cada painel de uma figura.
+
+    Args:
+        comeco: começo da frase, antes do verbo.
+        pares: palavra e o lugar dela ("na classe 1"), na ordem da figura.
+        nome: o que é um painel ("classe").
+        plural: o plural, quando não é só pôr o "s".
+
+    Returns:
+        A frase, com até ``MAX_ITENS`` painéis e a conta dos que faltam.
+    """
+    partes = [f"{citar(palavra)} {lugar}" for palavra, lugar in pares[:MAX_ITENS]]
+    sobra = len(pares) - len(partes)
+    mais = f" Há mais {contar(sobra, nome, plural)} na figura." if sobra else ""
+    return f"{comeco} é {juntar(partes)}.{mais}"
+
+
 # montagem -------------------------------------------------------------------
 
 def _arrumar(frase: str) -> str:

@@ -18,6 +18,7 @@ import { secao } from "./topo.js";
 import { nomeDaVariavel, variavelDoArquivo } from "./variaveis.js";
 
 const ESPECIFICIDADES = /^afc_spec\/specificities_(.+)$/;
+const BARRAS_DA_VARIAVEL = /^afc_spec\/specificities_(.+)\.png$/;
 const PLANO_DA_VARIAVEL = /^afc_spec\/afc_var_(.+)_plane\.png$/;
 const EMOCOES_POR_VARIAVEL = /^emotions\/emotions_by_(.+)\.csv$/;
 const CONFERENCIA_DO_R = /_r\.csv$/;
@@ -55,15 +56,16 @@ export const PROPRIO_DA_REDE = {
 export async function corpoDoMapa(resultado, { sinal }) {
   const { figuras, tabelas, rodada_em: versao } = resultado;
   const lido = await lerComparacao(resultado, "afc_spec/afc_spec_comparison.json", sinal);
-  const planos = new Map(figuras.map((f) => [f.arquivo.match(PLANO_DA_VARIAVEL)?.[1], f]));
+  const porVariavel = (padrao) => new Map(figuras.map((f) => [f.arquivo.match(padrao)?.[1], f]));
+  const [barras, planos] = [BARRAS_DA_VARIAVEL, PLANO_DA_VARIAVEL].map(porVariavel);
   const variaveis = tabelas.filter((t) => ESPECIFICIDADES.test(t.arquivo) && !CONFERENCIA_DO_R.test(t.arquivo))
     .map((ficha) => ({ ficha, nome: ficha.arquivo.match(ESPECIFICIDADES)[1].replace(/\.csv$/, "") }));
   return [
-    figurasDo({ figuras: figuras.filter((f) => !PLANO_DA_VARIAVEL.test(f.arquivo)), rodada_em: versao }),
+    figurasDo({ figuras: figuras.filter((f) => ![BARRAS_DA_VARIAVEL, PLANO_DA_VARIAVEL].some((padrao) => padrao.test(f.arquivo))), rodada_em: versao }),
     ...variaveis.map(({ ficha, nome }, i) => secao(`Palavras de cada grupo, ${variavelDoArquivo(ficha, nome)}`,
       i === 0 && h("p", { class: "ajuda descricao" }, "O traço é o escore de especificidade: 2 equivale a uma probabilidade de 0,01. Clique numa forma para ver onde ela aparece."),
       daTabela(ficha, sinal, "colunas", (linhas) => gruposDaVariavel(linhas, variavelDoArquivo(ficha, nome))),
-      planos.has(nome) && figura(planos.get(nome), { versao, alt: `${planos.get(nome).titulo}, ${variavelDoArquivo(ficha, nome)}` }))),
+      [barras, planos].map((delas) => delas.has(nome) && figura(delas.get(nome), { versao, alt: `${delas.get(nome).titulo}, ${variavelDoArquivo(ficha, nome)}` })))),
     ...variaveisPuladas(lido?.specificities),
   ];
 }

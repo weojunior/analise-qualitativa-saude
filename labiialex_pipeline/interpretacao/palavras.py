@@ -131,9 +131,25 @@ def _busca_num_documento(ctx: Contexto) -> str | None:
             "próprio dele.")
 
 
+def _concentracao(ctx: Contexto) -> str | None:
+    """Diz em quantos documentos cabe metade das ocorrências."""
+    _, por_documento, _ = _busca(ctx)
+    total, soma = sum(por_documento.values()), 0
+    if len(por_documento) < MIN_DOCUMENTOS:
+        return None
+    for quantos, (_, vezes) in enumerate(por_documento.most_common(), start=1):
+        soma += vezes
+        if 2 * soma >= total:
+            break
+    quem = ("um documento só" if quantos == 1
+            else f"{quantos} dos {escrever_inteiro(len(por_documento))} documentos")
+    return f"Metade das ocorrências ou mais vem de {quem} da figura."
+
+
 def interpretar_kwic(ctx: Contexto) -> Interpretacao:
     """Interpreta uma busca de palavra em contexto."""
-    return montar(ctx, [_ocorrencias], [_busca_num_documento])
+    return montar(ctx, [_ocorrencias], [_busca_num_documento],
+                  [figura(f"kwic/kwic_{ctx.variante}.png", _concentracao)])
 
 
 # nuvem do corpus --------------------------------------------------------------

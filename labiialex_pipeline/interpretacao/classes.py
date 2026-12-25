@@ -16,6 +16,7 @@ from .base import (
     citar_termos,
     contar,
     dizer_alcance,
+    dizer_o_primeiro_de_cada,
     e_ausente,
     escrever_decimal,
     escrever_inteiro,
@@ -38,6 +39,7 @@ ARQUIVO_CLASSES = "chd/chd_classes.csv"
 ARQUIVO_ROTULOS = "chd/rotulos_classes.csv"
 ARQUIVO_DIVISOES = "chd/divisoes.csv"
 ARQUIVO_PARES = "chd/estabilidade_pares.csv"
+ARQUIVO_TERMOS = "chd/characteristic_terms.csv"
 MANIFESTO_CHD = "chd/manifesto_chd.json"
 
 #: Modo em que o número de classes sai da seleção, e não do pedido.
@@ -467,6 +469,42 @@ def _ultimo_par(ctx: Contexto) -> str | None:
             f"{ordem}ª divisão: compare as palavras das duas antes de dar nome a elas.")
 
 
+def _palavra_de_cada_classe(ctx: Contexto) -> str:
+    """Diz a forma de maior qui-quadrado de cada classe."""
+    primeiras: dict[int, tuple[float, str]] = {}
+    for linha in ctx.ler_tabela(ARQUIVO_TERMOS, "classe", "forma", "qui2", "sinal"):
+        classe, qui2 = ler_inteiro(linha["classe"]), ler_real(linha["qui2"])
+        if linha["sinal"] == "+" and qui2 > primeiras.get(classe, (0.0, ""))[0]:
+            primeiras[classe] = (qui2, linha["forma"])
+    return dizer_o_primeiro_de_cada(
+        "A palavra mais característica",
+        [(forma, f"na {ctx.citar_classe(classe)}")
+         for classe, (_, forma) in sorted(primeiras.items())], "classe", "classes")
+
+
+def _par_mais_misturado(ctx: Contexto) -> str | None:
+    """Diz o par de classes diferentes que mais caiu junto nas repetições."""
+    fora = [(par, v) for par, v in _ler_pares(ctx).items() if par[0] != par[1]]
+    pares, valor = achar_extremos(fora)
+    if valor == 0:
+        return "Trechos de classes diferentes nunca caíram juntos nas repetições."
+    if len(pares) > 1:
+        return None
+    return (f"As que mais se misturam são {ctx.citar_classes(sorted(pares[0]))}: "
+            f"trechos delas caíram juntos em {escrever_porcento(100 * valor)} das "
+            "vezes.")
+
+
+def _classe_que_menos_se_repete(ctx: Contexto) -> str | None:
+    """Diz a classe cujos trechos menos continuaram juntos."""
+    dentro = [(a, v) for (a, b), v in _ler_pares(ctx).items() if a == b]
+    classes, valor = achar_extremos(dentro, menor=True)
+    if len(classes) > 1 or len(dentro) == 1:
+        return None
+    return (f"A que menos se repete é a {ctx.citar_classe(classes[0])}: os trechos "
+            f"dela continuaram juntos em {escrever_porcento(100 * valor)} das vezes.")
+
+
 def interpretar_chd(ctx: Contexto) -> Interpretacao:
     """Interpreta a divisão em classes."""
     return montar(
@@ -474,7 +512,10 @@ def interpretar_chd(ctx: Contexto) -> Interpretacao:
               _espalhamento],
         [_classe_de_um_documento, _classe_pequena, _trechos_fora, _sem_estabilidade,
          _diferenca_do_r],
-        [figura("chd/dendrogram.png", _primeira_divisao, _ultimo_par)])
+        [figura("chd/dendrogram.png", _primeira_divisao, _ultimo_par),
+         figura("chd/palavras_das_classes.png", _palavra_de_cada_classe),
+         figura("chd/estabilidade_pares.png", _par_mais_misturado,
+                _classe_que_menos_se_repete)])
 
 
 # teste de número de classes --------------------------------------------------

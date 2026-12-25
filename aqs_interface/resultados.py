@@ -67,7 +67,7 @@ VARIAVEIS_DOS_TRECHOS = "uce_meta.csv"
 VALOR_ESCRITO = {("n_communities", 0): "sem comunidades"}
 #: Análises que gravam um arquivo por variável, com o nome dela.
 AFC = "afc_spec"
-POR_VARIAVEL = frozenset({AFC, "emotions"})
+POR_VARIAVEL = frozenset({AFC, "emotions", "lda"})
 
 #: Começo de todo PNG: a assinatura, o tamanho do bloco IHDR e o nome dele.
 CABECALHO_DO_PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"

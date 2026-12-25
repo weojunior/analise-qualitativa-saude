@@ -154,6 +154,10 @@ def rodada(tmp_path: Path) -> Path:
     # a média dos pares: nenhuma classe se repete em menos da metade das vezes
     _gravar(p, "chd/estabilidade_pares.csv", _linhas(
         "classe_a;classe_b;proporcao", "1;1;0.7", "1;2;0.05", "2;2;0.9"))
+    _gravar(p, "chd/characteristic_terms.csv", _linhas(
+        "classe;rank;forma;qui2;sinal;n_classe;n_total", "1;1;fome;20.5;+;12;24",
+        "1;2;sal;9.0;+;7;8", "1;3;febre;30.0;-;0;8", "2;1;dor;12.0;+;8;9",
+        "3;1;casa;8.0;+;5;5", "4;1;fé;7.0;+;3;4"))
     _gravar(p, "chd/divisoes.csv", _linhas(
         "ordem;qui2;lado_a;lado_b;n_a;n_b", "1;90.0;1 3;2 4;24;16",
         "2;50.0;1;3;16;8", "3;30.0;2;4;12;4"))
@@ -214,6 +218,9 @@ def rodada(tmp_path: Path) -> Path:
     _gravar(p, "lda/lda_topics_py.csv", _linhas(
         "topico;rank;forma;peso", "1;1;casa;3", "2;2;prato;4", "2;1;fome;5",
         "2;3;sal;3", "2;4;sopa;2", "3;1;dor;2", "3;2;febre;1"))
+    _gravar(p, "lda/lda_topicos_por_papel.csv", _linhas(
+        "grupo;n;topico;peso_medio", "mae;14;1;0.2", "mae;14;2;0.75", "mae;14;3;0.05",
+        "médico;6;1;0.45", "médico;6;2;0.45", "médico;6;3;0.1"))
     _gravar(p, "extras/mapa_topicos.csv", _linhas(
         "topico;x;y;proporcao;rotulo", "1;0;0;0.55;fome, prato, sal",
         "2;1;0;0.4;casa, irmão, avô", "3;0;1;0.05;dor, febre, soro"))
@@ -229,6 +236,8 @@ def rodada(tmp_path: Path) -> Path:
     _gravar(p, "embeddings/topicos_embeddings_rotulos.csv", _linhas(
         "topico;n_uce;rotulo;termos", "1;30;fome / prato / sal;x",
         "2;10;dor / febre / soro;x"))
+    _gravar(p, "embeddings/topicos_embeddings_similaridade.csv", _linhas(
+        "topico_a;topico_b;cosseno", "1;2;0.412"))
     # o Rand gravado é de outra CHD. Tópico 1 = classes 1 e 2 mais 2 da 3.
     _gravar(p, "embeddings/topicos_embeddings.json", {"rand_ajustado_chd": 1.0})
     _gravar(p, "embeddings/topicos_embeddings.csv", _linhas(
@@ -580,6 +589,34 @@ def test_dendrograma_de_duas_classes_tem_uma_frase(rodada: Path) -> None:
         "A primeira divisão separou a classe 1 da classe 2.",)
 
 
+def test_figura_das_palavras_diz_a_primeira_de_cada_classe(rodada: Path) -> None:
+    """RF-06 A forma de sinal menos não conta, e as classes que sobram são ditas."""
+    assert interpretar(rodada, "chd").figuras["chd/palavras_das_classes.png"] == (
+        'A palavra mais característica é "fome" na classe 1, "dor" na classe 2 e '
+        '"casa" na classe 3. Há mais 1 classe na figura.',)
+
+
+def test_figura_dos_pares_diz_a_mistura_e_a_classe_menos_firme(rodada: Path) -> None:
+    """RF-06 A figura da estabilidade diz o par e a classe que pedem cuidado."""
+    assert interpretar(rodada, "chd").figuras["chd/estabilidade_pares.png"] == (
+        "As que mais se misturam são as classes 1 e 2: trechos delas caíram juntos "
+        "em 5% das vezes.",
+        "A que menos se repete é a classe 1: os trechos dela continuaram juntos em "
+        "70% das vezes.")
+
+
+@pytest.mark.parametrize("pares", [
+    ("1;1;0.9", "1;2;0.0", "2;2;0.9"), ("1;1;1", "1;2;0", "2;2;1")])
+def test_figura_dos_pares_que_nao_se_misturam(
+    rodada: Path, pares: tuple[str, ...],
+) -> None:
+    """RF-06 Sem mistura e com empate, a frase não aponta um par qualquer."""
+    _gravar(rodada, "chd/estabilidade_pares.csv", _linhas(
+        "classe_a;classe_b;proporcao", *pares))
+    assert interpretar(rodada, "chd").figuras["chd/estabilidade_pares.png"] == (
+        "Trechos de classes diferentes nunca caíram juntos nas repetições.",)
+
+
 # AFC ----------------------------------------------------------------------------
 
 def test_afc_diz_o_mapa_e_as_palavras_de_cada_grupo(rodada: Path) -> None:
@@ -604,6 +641,15 @@ def test_afc_diz_os_lados_de_cada_eixo(rodada: Path) -> None:
         "Na horizontal (60% da diferença), pesa mais o grupo médico, à direita.",
         "Na vertical (40% da diferença), pesam mais o grupo mae, embaixo, e o grupo "
         "pai, em cima: com 3 grupos, os dois eixos somam 100% por construção.")
+
+
+def test_figura_das_especificidades_diz_os_dois_sentidos(rodada: Path) -> None:
+    """RF-06 A variável sem palavra acima do corte fica sem frase."""
+    figuras = interpretar(rodada, "afc_spec").figuras
+    assert figuras["afc_spec/specificities_papel_2.png"] == (
+        'A palavra mais específica é "exame", no grupo médico (escore 7).',
+        'A mais evitada é "fé", no grupo pai (escore 3).')
+    assert "afc_spec/specificities_turno.png" not in figuras
 
 
 def test_afc_avisa_do_ponto_mal_representado(rodada: Path) -> None:
@@ -789,6 +835,35 @@ def test_lda_diz_topicos_e_numero_sugerido(rodada: Path) -> None:
         "Sozinhas, elas apontam 10, 3, 3 e 9, ou seja, não concordam.")
 
 
+def test_figuras_da_lda_dizem_a_palavra_e_o_topico_de_cada_grupo(
+    rodada: Path,
+) -> None:
+    """RF-06 O empate entre tópicos num grupo é dito."""
+    figuras = interpretar(rodada, "lda").figuras
+    assert figuras["lda/lda_palavras.png"] == (
+        'A palavra de maior peso é "casa" no tópico 1, "fome" no tópico 2 e "dor" no '
+        "tópico 3.",)
+    assert figuras["lda/lda_topicos_por_papel.png"] == (
+        "O tópico de maior peso médio é o 2 no grupo mae (0,75) e o 1 e o 2 no "
+        "grupo médico (0,45).",)
+
+
+def test_figura_da_lda_aponta_o_topico_sem_uso(rodada: Path) -> None:
+    """RF-06 Tópico em que nenhuma palavra chega a peso 1 não foi usado."""
+    _gravar(rodada, "lda/lda_topics_py.csv", _linhas(
+        "topico;rank;forma;peso", "1;1;casa;3", "2;1;fome;0.1", "2;2;sal;0.1"))
+    assert interpretar(rodada, "lda").figuras["lda/lda_palavras.png"][1] == (
+        "O tópico 2 ficou quase sem uso: nenhuma palavra dele chega a peso 1.")
+
+
+def test_figura_da_lda_nao_cita_o_nome_do_documento(rodada: Path) -> None:
+    """RF-06 Quando o grupo é o documento, a figura fica com a frase do catálogo."""
+    _gravar(rodada, "uce_meta.csv", _linhas("uce_id;uci_id;source", "a;d1;d1"))
+    _gravar(rodada, "lda/lda_topicos_por_source.csv", _linhas(
+        "grupo;n;topico;peso_medio", "d1;1;1;0.9"))
+    assert "lda/lda_topicos_por_source.png" not in interpretar(rodada, "lda").figuras
+
+
 def test_lda_medida_no_limite_testado(rodada: Path) -> None:
     dados = {"k_min": 2, "k_max": 10, "k_sugerido_combinado": 7,
              "k_otimo_por_metrica": {"a": 10, "b": 3, "c": 3, "d": 10}}
@@ -886,6 +961,18 @@ def test_embeddings_diz_o_maior_topico_e_o_rand(rodada: Path) -> None:
     assert len(interpretar(rodada, "embeddings").frases) == 1
 
 
+def test_figura_dos_embeddings_diz_o_par_mais_parecido(rodada: Path) -> None:
+    """RF-06 Com um par só, não há o mais distante."""
+    nome = "embeddings/topicos_embeddings_similaridade.png"
+    assert interpretar(rodada, "embeddings").figuras[nome] == (
+        "Os dois tópicos mais parecidos são o 1 e o 2 (cosseno 0,41).",)
+    _gravar(rodada, "embeddings/topicos_embeddings_similaridade.csv", _linhas(
+        "topico_a;topico_b;cosseno", "1;2;0.4", "1;3;0.9", "2;3;0.1"))
+    assert interpretar(rodada, "embeddings").figuras[nome] == (
+        "Os dois tópicos mais parecidos são o 1 e o 3 (cosseno 0,9), e os mais "
+        "distantes, o 2 e o 3 (0,1).",)
+
+
 def test_rand_recalculado_e_o_do_scikit_learn() -> None:
     metricas = pytest.importorskip("sklearn.metrics")
     from labiialex_pipeline.interpretacao.redes import _rand_ajustado
@@ -975,6 +1062,16 @@ def test_kwic_diz_ocorrencias_e_documentos(rodada: Path) -> None:
         "O documento com mais ocorrências tem 3 delas.")
     assert lida.cautela == ("Mais da metade das ocorrências vem de um documento só: o "
                             "uso pode ser próprio dele.")
+
+
+def test_figura_do_kwic_diz_onde_esta_metade_das_ocorrencias(rodada: Path) -> None:
+    """RF-06 Com menos de três documentos, a concentração não diz nada."""
+    nome = "kwic/kwic_fome_lemma.png"
+    assert interpretar(rodada, "kwic", "fome_lemma").figuras[nome] == (
+        "Metade das ocorrências ou mais vem de um documento só da figura.",)
+    _gravar(rodada, "kwic/kwic_fome_lemma.csv", _linhas(
+        "uci_id;esquerda;palavra;direita", "d1;a;fome;b", "d2;a;fome;b"))
+    assert nome not in interpretar(rodada, "kwic", "fome_lemma").figuras
 
 
 def test_kwic_sem_ocorrencia_lembra_do_acento(rodada: Path) -> None:

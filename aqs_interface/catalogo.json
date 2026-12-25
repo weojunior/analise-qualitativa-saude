@@ -873,6 +873,22 @@
      "tem_texto_do_corpus": false
     },
     {
+     "arquivo": "chd/palavras_das_classes.png",
+     "tipo": "figura",
+     "titulo": "Palavras características de cada classe",
+     "descricao": "Um painel por classe, com as formas que aparecem nela mais que o esperado. A barra é o qui-quadrado: quanto mais comprida, mais a forma é típica da classe.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "chd/estabilidade_pares.png",
+     "tipo": "figura",
+     "titulo": "Quanto as classes se misturam",
+     "descricao": "Proporção das repetições em que dois trechos caíram juntos. Na diagonal, perto de 1 é firme. Fora dela, valor alto diz que a separação entre as duas classes se repete pouco. Só existe quando a estabilidade foi pedida.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
      "arquivo": "chd/rotulos_classes.csv",
      "tipo": "tabela",
      "titulo": "Nome sugerido de cada classe",
@@ -1139,6 +1155,14 @@
      "tipo": "tabela",
      "titulo": "Palavras específicas de cada grupo",
      "descricao": "Sinal + é a palavra mais usada no grupo que o esperado, e sinal - a menos usada. O score é o -log10 da probabilidade: 2 equivale a 0,01. Só entram as formas com score a partir de 2.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "afc_spec/specificities_*.png",
+     "tipo": "figura",
+     "titulo": "Palavras mais e menos usadas em cada grupo",
+     "descricao": "Um painel por grupo da variável. Para um lado, as formas mais usadas nele que o esperado, e para o outro, as menos usadas. A barra é o escore de especificidade: 2 equivale a uma probabilidade de 0,01.",
      "principal": true,
      "tem_texto_do_corpus": false
     },
@@ -1855,6 +1879,30 @@
      "tem_texto_do_corpus": false
     },
     {
+     "arquivo": "lda/lda_palavras.png",
+     "tipo": "figura",
+     "titulo": "Palavras de cada tópico",
+     "descricao": "Um painel por tópico, com as palavras de maior peso. A mesma palavra pode pesar em mais de um tópico. Tópico com todas as barras quase em zero ficou sem uso.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "lda/lda_topicos_por_*.png",
+     "tipo": "figura",
+     "titulo": "Tópicos em cada grupo",
+     "descricao": "Peso médio de cada tópico nos documentos ou trechos do grupo. Os pesos de um grupo somam 1. Veja o n ao lado do nome: grupo com poucos deles muda muito com um só.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "lda/lda_topicos_por_*.csv",
+     "tipo": "tabela",
+     "titulo": "Peso médio dos tópicos por grupo",
+     "descricao": "Média do peso de cada tópico nos documentos ou trechos de cada grupo, com o número deles. São os números da figura.",
+     "principal": false,
+     "tem_texto_do_corpus": false
+    },
+    {
      "arquivo": "lda/lda_comparison.json",
      "tipo": "outro",
      "titulo": "Qualidade dos tópicos",
@@ -2153,6 +2201,14 @@
      "descricao": "Sai só com o tipo regex. O padrão precisa casar com a palavra inteira.",
      "principal": false,
      "tem_texto_do_corpus": true
+    },
+    {
+     "arquivo": "kwic/kwic_*_*.png",
+     "tipo": "figura",
+     "titulo": "Onde a palavra aparece em cada documento",
+     "descricao": "Cada linha é um documento, do começo ao fim, e cada traço é uma ocorrência. Traços juntos dizem que o assunto veio num momento só. Ao lado, o número de ocorrências.",
+     "principal": true,
+     "tem_texto_do_corpus": false
     }
    ],
    "numeros": [],
@@ -4610,6 +4666,14 @@
      "tipo": "tabela",
      "titulo": "Tópicos e palavras típicas",
      "descricao": "O rótulo junta as palavras mais típicas do tópico e é só uma sugestão. Leia os trechos representativos antes de dar o nome.",
+     "principal": true,
+     "tem_texto_do_corpus": false
+    },
+    {
+     "arquivo": "embeddings/topicos_embeddings_similaridade.png",
+     "tipo": "figura",
+     "titulo": "Semelhança entre os tópicos",
+     "descricao": "Cosseno entre os tópicos. Perto de 1, os dois tratam de assuntos próximos, e vale testar um número menor de tópicos.",
      "principal": true,
      "tem_texto_do_corpus": false
     },

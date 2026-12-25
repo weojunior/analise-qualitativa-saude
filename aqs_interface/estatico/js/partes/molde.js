@@ -18,6 +18,7 @@ import { emCurso, impedimento, opcoesDoResultado, opcoesMudadas, painelDeRodar, 
 import { nomeCurto } from "./secoes.js";
 import { comandoDoTerminal } from "./terminal.js";
 import { secao } from "./topo.js";
+import { variavelDoArquivo } from "./variaveis.js";
 
 /** Lê o resultado de uma análise da rodada aberta. */
 export const lerResultado = (id, sinal) =>
@@ -184,7 +185,11 @@ export function moldeDaAnalise(id, { sinal, cabeca, corpo, proprio = {} }) {
 /** As figuras de um resultado, uma embaixo da outra. */
 export function figurasDo({ figuras, rodada_em: versao }, { semTitulo = false } = {}) {
   if (!figuras.length) return null;
-  return h("div", { class: "figuras" }, figuras.map((f) => h("div", null, !semTitulo && h("h2", null, f.titulo), figura(f, { versao }))));
+  return h("div", { class: "figuras" }, figuras.map((f) => {
+    // a mesma figura sai uma vez por variável do corpus
+    const titulo = f.variavel ? `${f.titulo}, ${variavelDoArquivo(f)}` : f.titulo;
+    return h("div", null, !semTitulo && h("h2", null, titulo), figura(f, { versao, alt: titulo }));
+  }));
 }
 
 /** Páginas que o pipeline gera, como o explorador: abrem em outra aba. */

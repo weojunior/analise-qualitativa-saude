@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from math import comb
 from pathlib import PurePosixPath
 
+from ..arquivos_de_variavel import PREFIXO_LDA, ler_variaveis, nomear_nas_emocoes
+
 from .base import (
     ERROS_DE_DADO,
     MAX_ITENS,
@@ -18,6 +20,7 @@ from .base import (
     citar_grupos,
     citar_termos,
     contar,
+    dizer_o_primeiro_de_cada,
     dizer_primeiros,
     e_ausente,
     escrever_decimal,
@@ -51,6 +54,7 @@ ARQUIVO_LABBE = "labbe/labbe_distance.csv"
 MANIFESTO_LABBE = "labbe/manifesto_labbe.json"
 ARQUIVO_TEMAS = "extras/mapa_tematico_comunidades.csv"
 ARQUIVO_EMBEDDINGS = "embeddings/topicos_embeddings_rotulos.csv"
+ARQUIVO_DA_SEMELHANCA = "embeddings/topicos_embeddings_similaridade.csv"
 ARQUIVO_DOS_TOPICOS = "embeddings/topicos_embeddings.csv"
 ARQUIVO_DAS_CLASSES = "chd/chd_classes.csv"
 
@@ -341,11 +345,76 @@ def _medidas_sozinhas(ctx: Contexto) -> str:
             f"concordam{limite}.")
 
 
+def _primeira_palavra_dos_topicos(ctx: Contexto) -> str:
+    """Diz a palavra de maior peso de cada tópico."""
+    primeiras = {ler_inteiro(li["topico"]): li["forma"]
+                 for li in ctx.ler_tabela(ARQUIVO_LDA_TOPICOS)
+                 if ler_inteiro(li["rank"]) == 1}
+    return dizer_o_primeiro_de_cada(
+        "A palavra de maior peso",
+        [(forma, f"no tópico {t}") for t, forma in sorted(primeiras.items())],
+        "tópico")
+
+
+def _topicos_sem_uso(ctx: Contexto) -> str | None:
+    """Diz que tópicos o modelo quase não usou.
+
+    O peso é a contagem esperada mais um valor fixo. Abaixo de 1, nenhuma palavra
+    do tópico chega a uma ocorrência.
+    """
+    maiores: dict[int, float] = {}
+    for linha in ctx.ler_tabela(ARQUIVO_LDA_TOPICOS):
+        topico = ler_inteiro(linha["topico"])
+        maiores[topico] = max(maiores.get(topico, 0.0), ler_real(linha["peso"]))
+    vazios = [str(t) for t, peso in sorted(maiores.items()) if peso < 1]
+    if not vazios:
+        return None
+    if len(vazios) == 1:
+        return (f"O tópico {vazios[0]} ficou quase sem uso: nenhuma palavra dele chega "
+                "a peso 1.")
+    return (f"Os tópicos {juntar(vazios)} ficaram quase sem uso: nenhuma palavra deles "
+            "chega a peso 1.")
+
+
+def _dizer_topico_do_grupo(ctx: Contexto, relativo: str, variavel: str) -> str:
+    """Diz o tópico de maior peso médio em cada grupo de uma variável."""
+    pesos: dict[str, list[tuple[int, float]]] = {}
+    for linha in ctx.ler_tabela(relativo, "grupo", "topico", "peso_medio"):
+        pesos.setdefault(ler_texto(linha["grupo"]), []).append(
+            (ler_inteiro(linha["topico"]), ler_real(linha["peso_medio"])))
+    partes = []
+    for grupo, pares in list(pesos.items())[:MAX_ITENS]:
+        topicos, peso = achar_extremos(pares)
+        partes.append(f"{juntar([f'o {t}' for t in topicos])} n"
+                      f"{citar_grupos([grupo], variavel)} ({escrever_decimal(peso)})")
+    sobra = len(pesos) - len(partes)
+    mais = f" Há mais {contar(sobra, 'grupo')} na tabela." if sobra else ""
+    return f"O tópico de maior peso médio é {juntar(partes)}.{mais}"
+
+
+def _topicos_por_variavel(ctx: Contexto) -> dict[str, list[str]]:
+    """Frase da figura do peso dos tópicos por grupo de cada variável."""
+    figuras = {}
+    for variavel, trecho in nomear_nas_emocoes(ler_variaveis(ctx.pasta) or []).items():
+        if e_nome_de_documento(ctx, variavel):
+            continue
+        base = f"lda/{PREFIXO_LDA}{trecho}"
+        try:
+            figuras[f"{base}.png"] = [
+                _dizer_topico_do_grupo(ctx, f"{base}.csv", variavel)]
+        except ERROS_DE_DADO:
+            continue
+    return figuras
+
+
 def interpretar_lda(ctx: Contexto) -> Interpretacao:
     """Interpreta os tópicos da LDA."""
     return montar(
         ctx, [_topico_mais_presente, _topico_menos_presente, _topicos_entre_sorteios],
-        [], [figura("lda/lda_ktuning.png", _numero_sugerido, _medidas_sozinhas)])
+        [], [figura("lda/lda_palavras.png", _primeira_palavra_dos_topicos,
+                    _topicos_sem_uso),
+             _topicos_por_variavel,
+             figura("lda/lda_ktuning.png", _numero_sugerido, _medidas_sozinhas)])
 
 
 # mapa entre tópicos ----------------------------------------------------------
@@ -582,6 +651,26 @@ def _comparacao_com_a_chd(ctx: Contexto) -> str:
             "esperado ao acaso.")
 
 
+def _topicos_parecidos(ctx: Contexto) -> str | None:
+    """Diz o par de tópicos mais parecido e o mais distante."""
+    pares = [((ler_inteiro(li["topico_a"]), ler_inteiro(li["topico_b"])),
+              ler_real(li["cosseno"])) for li in ctx.ler_tabela(
+                  ARQUIVO_DA_SEMELHANCA, "topico_a", "topico_b", "cosseno")]
+    perto, maior = achar_extremos(pares)
+    longe, menor = achar_extremos(pares, menor=True)
+    if len(perto) > 1:
+        return None
+    frase = (f"Os dois tópicos mais parecidos são o {perto[0][0]} e o {perto[0][1]} "
+             f"(cosseno {escrever_decimal(maior)})")
+    if len(longe) > 1 or longe == perto:
+        return f"{frase}."
+    return (f"{frase}, e os mais distantes, o {longe[0][0]} e o {longe[0][1]} "
+            f"({escrever_decimal(menor)}).")
+
+
 def interpretar_embeddings(ctx: Contexto) -> Interpretacao:
     """Interpreta os tópicos por embeddings."""
-    return montar(ctx, [_topicos_por_sentido, _comparacao_com_a_chd])
+    return montar(
+        ctx, [_topicos_por_sentido, _comparacao_com_a_chd], [],
+        [figura("embeddings/topicos_embeddings_similaridade.png",
+                _topicos_parecidos)])

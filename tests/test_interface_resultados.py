@@ -406,3 +406,17 @@ def test_medir_png_ignores_a_broken_file(tmp_path: Path, dados: bytes) -> None:
 
     assert resultados.medir_png(figura) is None
     assert resultados.medir_png(tmp_path / "sumiu.png") is None
+
+
+def test_new_figures_have_title_and_variable(rodada: Rodada) -> None:
+    """RF-06 A figura por variável diz de qual ela é, e a do KWIC fica na busca."""
+    gravar(rodada.saida / "uce_meta.csv", "uce_id;uci_id;dor/alta\n")
+    for nome in ("lda/lda_palavras.png", "lda/lda_topicos_por_dor_alta.png",
+                 "afc_spec/specificities_dor_alta.png"):
+        gravar(rodada.saida / nome, "png")
+    fichas = {f["arquivo"]: f for analise in ("lda", "afc_spec")
+              for f in resultados.montar(rodada, analise)["figuras"]}
+    assert {nome: f["variavel"] for nome, f in fichas.items()} == {
+        "lda/lda_palavras.png": None, "lda/lda_topicos_por_dor_alta.png": "dor/alta",
+        "afc_spec/specificities_dor_alta.png": "dor_alta"}
+    assert fichas["lda/lda_palavras.png"]["titulo"] == "Palavras de cada tópico"
