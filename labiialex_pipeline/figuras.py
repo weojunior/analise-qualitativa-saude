@@ -90,6 +90,8 @@ FOLGA_DO_VALOR = 3
 MENOR_LINHA_DA_NOTA = 20
 #: Palavras que a última linha da nota tem, no mínimo.
 PALAVRAS_NO_FIM = 3
+#: Letras que a última linha da nota tem, no mínimo. "2 e 3." é sobra.
+LETRAS_NO_FIM = 12
 MARGEM_DO_VALOR = 0.16
 #: Letras por linha de um nome comprido na legenda, e quantas cabem lado a lado.
 LETRAS_DA_LEGENDA = 68
@@ -367,7 +369,8 @@ def quebrar_nota(fig: Figure, nota: str) -> str:
     largura = max(MENOR_LINHA_DA_NOTA, int(len(nota) / ocupa))
     linhas = textwrap.wrap(nota, largura)
     for menor in range(largura - 1, MENOR_LINHA_DA_NOTA - 1, -1):
-        if len(linhas) < 2 or len(linhas[-1].split()) >= PALAVRAS_NO_FIM:
+        if len(linhas) < 2 or (len(linhas[-1].split()) >= PALAVRAS_NO_FIM
+                               and len(linhas[-1]) >= LETRAS_NO_FIM):
             break
         linhas = textwrap.wrap(nota, menor)
     return "\n".join(linhas)

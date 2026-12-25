@@ -376,14 +376,15 @@ def test_caminho_da_fonte_existe_e_tem_acento() -> None:
     assert all(ord(letra) in letras for letra in "áàâãéêíóôõúçÁÇ")
 
 
-@pytest.mark.parametrize("sobra", ["3.", "fim."])
+@pytest.mark.parametrize("sobra", ["3.", "fim.", "2 e 3."])
 def test_nota_nao_termina_com_uma_palavra_sozinha(sobra: str) -> None:
-    """RF-06 A última linha da nota tem pelo menos três palavras."""
+    """RF-06 A última linha da nota tem três palavras e doze letras ou mais."""
     with figuras.estilo():
         fig, _ = figuras.nova()
         for palavras in range(18, 60):
             nota = "palavra de teste " * palavras + sobra
             linhas = figuras.quebrar_nota(fig, nota).split("\n")
             assert len(linhas) > 1 and len(linhas[-1].split()) > 2
+            assert len(linhas[-1]) >= 12
             assert " ".join(linhas) == nota
         figuras.plt.close(fig)
