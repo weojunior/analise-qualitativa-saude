@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import inspect
 import json
 import re
@@ -473,6 +474,36 @@ def test_mapa_tematico_keeps_the_label_off_the_circle(
         for (x, y), raio in zip(centros, raios):
             perto = (np.clip(x, caixa.x0, caixa.x1), np.clip(y, caixa.y0, caixa.y1))
             assert np.hypot(perto[0] - x, perto[1] - y) >= raio
+
+
+@pytest.mark.parametrize("n_temas", [3, 4, 5])
+def test_mapa_tematico_table_and_figure_agree_on_the_median(
+    tmp_path: Path, figures: list[Figure], n_temas: int,
+) -> None:
+    """RN-36 Os temas sem quadrante na tabela são os que a figura cita na nota."""
+    # Arrange: o tema i tem densidade i, e cada um se liga ao primeiro
+    nos = [(f"{letra}{i}", 9) for i in range(1, n_temas + 1) for letra in "ab"]
+    arestas = [mapa_tematico.Aresta(f"a{i}", f"b{i}", 3, i / 10)
+               for i in range(1, n_temas + 1)]
+    arestas += [mapa_tematico.Aresta("a1", f"a{i}", 2, i / 100)
+                for i in range(2, n_temas + 1)]
+    medidas = mapa_tematico.medir_comunidades(
+        nos, arestas, {forma: int(forma[1:]) for forma, _ in nos})
+    mapa = mapa_tematico.MapaTematico(
+        9, 9, 9, (), (), medidas.comunidades, medidas.mediana_centralidade,
+        medidas.mediana_densidade)
+
+    # Act
+    run_extras._desenhar_mapa_tematico(mapa, tmp_path / "m.png")
+    tabela = csv.DictReader(
+        io.StringIO(mapa_tematico.texto_das_comunidades(mapa)), delimiter=";")
+
+    # Assert
+    achado = re.search(r"sem quadrante: temas? ([^.]+)", _nota(figures[0]))
+    na_figura = re.findall(r"\d+", achado[1]) if achado else []
+    assert [linha["comunidade"] for linha in tabela
+            if linha["quadrante"] == mapa_tematico.SEM_QUADRANTE] == na_figura
+    assert bool(na_figura) == bool(n_temas % 2)
 
 
 def test_mapa_tematico_names_the_themes_on_the_median(
@@ -4938,8 +4969,8 @@ def test_main_mapa_tematico_passes_resolucao_to_louvain(
         encoding="utf-8").splitlines()
     assert code == 0
     assert [linha.split(";")[:5] for linha in linhas[1:]] == [
-        ["1", "6", "0.740741", "48.500000", "especializado"],
-        ["2", "5", "6.349206", "96.560847", "motor"],
+        ["1", "6", "0.740741", "48.500000", "sem quadrante"],
+        ["2", "5", "6.349206", "96.560847", "sem quadrante"],
         ["3", "4", "7.089947", "34.722222", "básico"],
     ]
 

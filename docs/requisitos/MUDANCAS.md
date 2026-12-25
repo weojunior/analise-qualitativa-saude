@@ -2,6 +2,17 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.65, 2026-12-25
+Origem: decisão do Dr. Wilson de 25/12/2026 de igualar a tabela do mapa temático à figura.
+Criados: nenhum. Alterados: RN-36. Substituídos: nenhum.
+Impacto:
+- Fluxos: nenhum.
+- Estados: nenhum.
+- Telas: nenhum. A figura e o texto já deixavam esses temas sem quadrante.
+- Dados: no `extras/mapa_tematico_comunidades.csv`, a coluna `quadrante` passa a trazer `sem quadrante` no tema em cima de uma das medianas e em todos os temas quando uma medida é igual em todos. Antes, a igualdade contava como acima. Centralidade, densidade, medianas, temas e palavras não mudam.
+- Testes: `tests/test_mapa_tematico.py` e `tests/test_run_extras.py`, com um que compara a tabela com a nota da figura.
+- IA: nenhum.
+
 ## v1.64, 2026-12-25
 Origem: pedidos do Dr. Wilson de 24 e 25/12/2026, com a revisão de todas as figuras, a escolha das cores e a nuvem de palavras de uma cor ou nas cores das classes.
 Criados: RF-07 (cores das figuras) e RN-53 (cores da nuvem do corpus). Alterados: RF-06, RN-05, RN-07, RN-09, RN-13, RN-14, RN-16, RN-17, RN-20, RN-25, RN-27, RN-32, RN-35, RN-36, RN-38, RNF-06, RNF-09. Substituídos: nenhum.

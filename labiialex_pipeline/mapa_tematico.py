@@ -33,10 +33,11 @@ número de UCEs com as duas.
 - Diagrama: só as comunidades de 2 formas ou mais. A comunidade de 1 forma
   fica fora do diagrama e das medianas, e aparece só na lista dos nós.
 - Quadrante: pela posição em relação à mediana de cada medida entre as
-  comunidades do diagrama, com "acima" querendo dizer maior ou igual. Motor:
-  as duas acima. Básico: centralidade acima e densidade abaixo.
-  Especializado: densidade acima e centralidade abaixo. Periférico: as duas
-  abaixo. O 1.20.1 usa a média dos ranks.
+  comunidades do diagrama. Motor: as duas acima. Básico: centralidade acima
+  e densidade abaixo. Especializado: densidade acima e centralidade abaixo.
+  Periférico: as duas abaixo. Em cima de uma das medianas, com as casas do
+  CSV, ou com uma medida igual em todas: sem quadrante, como na figura. O
+  1.20.1 usa a média dos ranks.
 - Rótulo: as 2 formas de maior c_i da comunidade, empate pela forma.
 
 As funções daqui não leem arquivo: quem lê o ``dtm.csv`` é o
@@ -57,6 +58,7 @@ import networkx as nx
 import numpy as np
 
 from labiialex_pipeline.errors import ConfigError, MatrixError
+from labiialex_pipeline.interpretacao.base import situar_na_mediana
 from labiialex_pipeline.similitude import cooccurrence_matrix
 
 #: Formas do grafo por padrão (as de maior número de UCEs).
@@ -89,6 +91,8 @@ MOTOR = "motor"
 BASICO = "básico"
 ESPECIALIZADO = "especializado"
 PERIFERICO = "periférico"
+#: Tema do diagrama em cima de uma das medianas, ou que o mapa não separa.
+SEM_QUADRANTE = "sem quadrante"
 #: Cabeçalhos, separadores e casas decimais dos CSV.
 COLUNAS_DAS_COMUNIDADES: tuple[str, ...] = (
     "comunidade", "n_formas", "centralidade", "densidade", "quadrante",
@@ -161,7 +165,8 @@ class Comunidade:
         formas: formas em ordem de ``n_uce`` decrescente e de ponto de código.
         centralidade: 10 x soma de E das arestas que saem da comunidade.
         densidade: 100 x soma de E das arestas internas / número de formas.
-        quadrante: o quadrante, ou ``None`` fora do diagrama (1 forma).
+        quadrante: o quadrante, ``SEM_QUADRANTE`` em cima de uma das medianas
+            ou ``None`` fora do diagrama (1 forma).
         rotulo: as ``N_FORMAS_DO_ROTULO`` primeiras formas.
     """
 
@@ -426,27 +431,41 @@ def mediana(valores: Sequence[float]) -> float:
     return (ordenados[meio - 1] + ordenados[meio]) / 2
 
 
-def quadrante(
-    centralidade: float, densidade: float, mediana_centralidade: float,
-    mediana_densidade: float,
-) -> str:
-    """Quadrante pela posição em relação às medianas, igual contando como acima.
+def quadrante(lado_da_centralidade: int, lado_da_densidade: int) -> str:
+    """Quadrante pelo lado de cada medida em relação à mediana.
 
     Args:
-        centralidade: centralidade da comunidade.
-        densidade: densidade da comunidade.
-        mediana_centralidade: mediana da centralidade no diagrama.
-        mediana_densidade: mediana da densidade no diagrama.
+        lado_da_centralidade: 1 acima da mediana, -1 abaixo e 0 em cima dela.
+        lado_da_densidade: idem, para a densidade.
 
     Returns:
-        ``MOTOR``, ``BASICO``, ``ESPECIALIZADO`` ou ``PERIFERICO``, pelo valor
-        exato.
+        ``MOTOR``, ``BASICO``, ``ESPECIALIZADO`` ou ``PERIFERICO``, e
+        ``SEM_QUADRANTE`` com qualquer das duas em cima da mediana.
     """
-    central = centralidade >= mediana_centralidade
-    densa = densidade >= mediana_densidade
-    if central:
-        return MOTOR if densa else BASICO
-    return ESPECIALIZADO if densa else PERIFERICO
+    if not lado_da_centralidade or not lado_da_densidade:
+        return SEM_QUADRANTE
+    if lado_da_centralidade > 0:
+        return MOTOR if lado_da_densidade > 0 else BASICO
+    return ESPECIALIZADO if lado_da_densidade > 0 else PERIFERICO
+
+
+def _dar_quadrantes(
+    centralidade: Sequence[float], densidade: Sequence[float],
+) -> list[str]:
+    """Quadrante de cada comunidade do diagrama, pela mesma regra da figura.
+
+    Args:
+        centralidade: centralidade de cada comunidade do diagrama.
+        densidade: densidade de cada uma, na mesma ordem.
+
+    Returns:
+        O quadrante de cada uma, na ordem. Com uma medida igual em todas, o
+        mapa não as separa e nenhuma tem quadrante.
+    """
+    lados = situar_na_mediana(centralidade), situar_na_mediana(densidade)
+    if lados[0] is None or lados[1] is None:
+        return [SEM_QUADRANTE] * len(centralidade)
+    return [quadrante(x, y) for x, y in zip(*lados)]
 
 
 def _somas_por_comunidade(
@@ -509,12 +528,14 @@ def medir_comunidades(
                  for n, fs in membros.items()}
     med_c = mediana([centralidade[n] for n in no_diagrama])
     med_d = mediana([densidade[n] for n in no_diagrama])
+    quadrantes = dict(zip(no_diagrama, _dar_quadrantes(
+        [centralidade[n] for n in no_diagrama],
+        [densidade[n] for n in no_diagrama])))
     comunidades = tuple(
         Comunidade(
             numero=n, formas=tuple(membros[n]), centralidade=centralidade[n],
             densidade=densidade[n],
-            quadrante=(quadrante(centralidade[n], densidade[n], med_c, med_d)
-                       if n in no_diagrama else None),
+            quadrante=quadrantes.get(n),
             rotulo=tuple(membros[n][:N_FORMAS_DO_ROTULO]))
         for n in sorted(membros))
     return Medidas(comunidades=comunidades, mediana_centralidade=med_c,

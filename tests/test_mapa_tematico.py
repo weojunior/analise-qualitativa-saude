@@ -33,6 +33,7 @@ from labiialex_pipeline.mapa_tematico import (
     MOTOR,
     PERIFERICO,
     RESOLUCAO_PADRAO,
+    SEM_QUADRANTE,
     SEMENTE,
     TOP_PADRAO,
     Aresta,
@@ -434,21 +435,17 @@ def test_montar_arestas_computes_equivalence_with_one_division() -> None:
     assert arestas[0].equivalencia == arestas[1].equivalencia == 0.4
 
 
-@pytest.mark.parametrize(("centralidade", "densidade", "esperado"), [
-    (5.0, 7.0, MOTOR),
-    (5.0, 7.0 - MENOR_QUE_O_ARREDONDAMENTO, BASICO),
-    (5.0 - MENOR_QUE_O_ARREDONDAMENTO, 7.0, ESPECIALIZADO),
-    (5.0 - MENOR_QUE_O_ARREDONDAMENTO, 7.0 - MENOR_QUE_O_ARREDONDAMENTO,
-     PERIFERICO),
-    (9.0, 1.0, BASICO),
-    (1.0, 9.0, ESPECIALIZADO),
+@pytest.mark.parametrize(("lado_da_centralidade", "lado_da_densidade", "esperado"), [
+    (1, 1, MOTOR), (1, -1, BASICO), (-1, 1, ESPECIALIZADO), (-1, -1, PERIFERICO),
+    (0, 1, SEM_QUADRANTE), (0, -1, SEM_QUADRANTE), (1, 0, SEM_QUADRANTE),
+    (-1, 0, SEM_QUADRANTE), (0, 0, SEM_QUADRANTE),
 ])
-def test_quadrante_counts_the_median_itself_as_above(
-    centralidade: float, densidade: float, esperado: str,
+def test_quadrante_needs_a_side_on_both_axes(
+    lado_da_centralidade: int, lado_da_densidade: int, esperado: str,
 ) -> None:
-    """RN-36 Igual à mediana é acima, e o valor exato decide, não o arredondado."""
+    """RN-36 Em cima de qualquer das duas medianas, o tema fica sem quadrante."""
     # Act
-    resultado = quadrante(centralidade, densidade, 5.0, 7.0)
+    resultado = quadrante(lado_da_centralidade, lado_da_densidade)
 
     # Assert
     assert resultado == esperado
@@ -488,8 +485,8 @@ def _arestas_de_tres_comunidades() -> tuple[list[tuple[str, int]], list[Aresta],
     return nos, arestas, particao
 
 
-def test_medir_comunidades_median_tie_goes_to_motor() -> None:
-    """RN-36 Com 3 comunidades, a do meio é a mediana nos dois eixos e vira motor."""
+def test_medir_comunidades_median_tie_has_no_quadrant() -> None:
+    """RN-36 Com 3 comunidades, a do meio é a mediana e fica sem quadrante."""
     # Arrange
     nos, arestas, particao = _arestas_de_tres_comunidades()
 
@@ -501,7 +498,38 @@ def test_medir_comunidades_median_tie_goes_to_motor() -> None:
     assert por_numero[3].centralidade == medidas.mediana_centralidade == 12.5
     assert por_numero[3].densidade == medidas.mediana_densidade == 25.0
     assert [por_numero[k].quadrante for k in (1, 2, 3)] == [
-        MOTOR, PERIFERICO, MOTOR]
+        MOTOR, PERIFERICO, SEM_QUADRANTE]
+
+
+def test_medir_comunidades_ties_by_the_decimals_of_the_csv() -> None:
+    """RN-36 Diferença que o CSV não mostra conta como empate, como na figura."""
+    # Arrange: a densidade de C sobe menos que a última casa
+    nos, arestas, particao = _arestas_de_tres_comunidades()
+    arestas[2] = Aresta("c1", "c2", 5, 0.5 + MENOR_QUE_O_ARREDONDAMENTO)
+    nos += [("d1", 6), ("d2", 6)]
+    arestas += [Aresta("d1", "d2", 5, 0.5), Aresta("d1", "a1", 2, 0.01)]
+    particao |= {"d1": 5, "d2": 5}
+
+    # Act
+    medidas = medir_comunidades(nos, arestas, particao)
+
+    # Assert
+    por_numero = {c.numero: c for c in medidas.comunidades}
+    assert por_numero[3].densidade > medidas.mediana_densidade
+    assert por_numero[3].quadrante == por_numero[5].quadrante == SEM_QUADRANTE
+
+
+def test_medir_comunidades_equal_measure_leaves_all_without_quadrant() -> None:
+    """RN-36 Com a mesma centralidade em todos, o mapa não os separa."""
+    # Arrange
+    nos = [("a1", 9), ("a2", 9), ("b1", 8), ("b2", 8)]
+    arestas = [Aresta("a1", "a2", 5, 1.0), Aresta("b1", "b2", 5, 0.25)]
+
+    # Act
+    medidas = medir_comunidades(nos, arestas, {"a1": 1, "a2": 1, "b1": 2, "b2": 2})
+
+    # Assert
+    assert [c.quadrante for c in medidas.comunidades] == [SEM_QUADRANTE] * 2
 
 
 def test_medir_comunidades_single_form_with_edge_stays_out_of_the_median() -> None:
@@ -652,7 +680,7 @@ def test_calcular_mapa_with_resolucao_0_4_merges_communities_3_and_4() -> None:
     assert comunidades[1].centralidade == pytest.approx(20 / 27, abs=1e-10)
     assert comunidades[1].densidade == pytest.approx(48.5, abs=1e-10)
     assert [(c.numero, c.quadrante) for c in mapa.no_diagrama] == [
-        (1, ESPECIALIZADO), (2, MOTOR), (3, BASICO)]
+        (1, SEM_QUADRANTE), (2, SEM_QUADRANTE), (3, BASICO)]
     assert mapa.mediana_densidade == pytest.approx(48.5, abs=1e-10)
 
 

@@ -559,7 +559,8 @@ o `extras/mapa_tematico_nos.csv` (o tema de cada forma), o
 `extras/mapa_tematico_arestas.csv` e a figura `extras/mapa_tematico.png`.
 Entram as 120 formas mais frequentes (`--top 120`) e os pares que aparecem
 juntos em pelo menos 2 UCEs (`--min-cooc 2`). O quadrante é relativo às
-medianas dos temas do próprio corpus, e o agrupamento muda com a
+medianas dos temas do próprio corpus, e o tema em cima de uma delas sai como
+`sem quadrante`. O agrupamento muda com a
 `--resolucao` (padrão 0,5): compare com as comunidades da similitude antes de
 interpretar. Revise os rótulos antes de publicar a figura, porque podem
 trazer nome próprio. Detalhes no README, seção "Mapa temático (Parte 9)".

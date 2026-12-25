@@ -65,7 +65,7 @@ Unidade: a UCE (linha da matriz). Evento: presença da forma ativa.
 - Centralidade da comunidade = 10 x soma de E das arestas com uma ponta dentro e outra fora da comunidade.
 - Densidade da comunidade = 100 x soma de E das arestas com as duas pontas dentro / número de formas da comunidade.
 - Mediana: `median()` do R (média dos dois valores do meio quando o número de comunidades é par).
-- Quadrante: "acima" quer dizer maior ou igual à mediana e "abaixo" quer dizer menor. Motor: as duas acima. Básico: centralidade acima e densidade abaixo. Especializado: densidade acima e centralidade abaixo. Periférico: as duas abaixo.
+- Quadrante: "acima" quer dizer maior ou igual à mediana e "abaixo" quer dizer menor. Motor: as duas acima. Básico: centralidade acima e densidade abaixo. Especializado: densidade acima e centralidade abaixo. Periférico: as duas abaixo. O pipeline difere só na igualdade: desde 25/12/2026, a comunidade em cima de uma das medianas fica sem quadrante. No critério principal nenhuma comunidade deste fixture está em cima da mediana, então os quadrantes do R seguem valendo.
 - Rótulo: as 2 formas de maior `n_uce` da comunidade, empate pela forma em ordem de ponto de código.
 
 Valores do fixture (sem a comunidade de 1 forma na mediana, critério `exclui_singleton`):

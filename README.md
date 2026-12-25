@@ -2900,7 +2900,7 @@ Só as comunidades de 2 formas ou mais entram no diagrama. A comunidade de 1
 forma, com ou sem aresta, fica fora do diagrama e das medianas e aparece só
 no `mapa_tematico_nos.csv`. Para cada medida, a mediana é o valor do meio
 entre as comunidades do diagrama, ou a média dos dois do meio quando o número
-é par. A comunidade com a medida maior ou igual à mediana fica acima, e com a
+é par. A comunidade com a medida maior que a mediana fica acima, e com a
 medida menor fica abaixo:
 
 | Quadrante | Centralidade | Densidade | Leitura |
@@ -2910,9 +2910,13 @@ medida menor fica abaixo:
 | especializado | abaixo | acima | tema desenvolvido e isolado |
 | periférico | abaixo | abaixo | tema emergente ou em declínio |
 
-Com 3 comunidades, a do meio fica exatamente na mediana dos dois eixos e cai
-em motor. O quadrante é posição relativa às medianas do próprio corpus e não
-se compara entre corpora.
+A comunidade em cima de uma das medianas, na comparação com seis casas, sai
+como `sem quadrante` no CSV, na figura e no texto. Com número ímpar de
+comunidades, ao menos uma fica assim em cada eixo: com 3, no máximo duas têm
+quadrante. Com a mesma centralidade ou a mesma densidade em todas, nenhuma tem
+quadrante. Até a versão 1.64 do catálogo de requisitos, o CSV contava a
+igualdade como acima. O quadrante é posição relativa às medianas do próprio
+corpus e não se compara entre corpora.
 
 ### Diferença para as comunidades da similitude
 
@@ -2926,7 +2930,7 @@ formas. A similitude não muda.
 ### Diferenças para o labiia_lex 1.20.1
 
 - Quadrante: lá a posição usa a média dos ranks de centralidade e densidade.
-  Aqui usa a mediana de cada medida, com a igualdade contando como acima.
+  Aqui usa a mediana de cada medida, e a igualdade fica sem quadrante.
 - Ilhas: lá arestas extras religam as partes do grafo sem ligação entre si,
   e a forma sem aresta sai do grafo. Aqui não há religação, e a forma sem
   aresta vira comunidade de 1 forma, fora do diagrama.
