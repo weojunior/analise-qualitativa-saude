@@ -96,7 +96,7 @@ RE_CAMINHO_ABSOLUTO = re.compile(
 SUFIXOS_DE_TEXTO = {".json", ".log", ".html", ".csv", ".txt", ".md", ".gexf",
                     ".tsv"}
 NORMALIZACOES = [
-    (re.compile(rb'"data": "[^"]*"'), b'"data": "<DATA>"'),
+    (re.compile(rb'"(data|preparacao_desde)": "[^"]*"'), rb'"\1": "<DATA>"'),
     (re.compile(rb'"commit": "[^"]*"'), b'"commit": "<COMMIT>"'),
     (re.compile(rb'"commit_sujo": (true|false)'), b'"commit_sujo": <SUJO>'),
     (re.compile(rb"em \d{2}/\d{2}/\d{4} \d{2}:\d{2}"), b"em <DATA>"),
