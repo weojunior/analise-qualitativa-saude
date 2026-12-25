@@ -1289,6 +1289,118 @@ def test_keyness_sem_palavra_acima_do_corte(rodada: Path) -> None:
         "O grupo de idade 15 tem 1 documento só: o resultado é dele, e não do grupo.")
 
 
+# frases das figuras de palavras --------------------------------------------------------
+
+@pytest.mark.parametrize(("variante", "figura", "frases"), [
+    ("wordtree_fome_both", "wordtree_fome_both", (
+        'Depois de "fome" vêm 2 palavras diferentes, e 1 delas se repete.',
+        'Antes de "fome" vem uma palavra só.')),
+    ("ngrams_n2", "bigramas", (
+        "Pelo menos metade das 4 sequências da tabela aparece 3 vezes ou menos.",)),
+    ("yake_n3", "yake_keyphrases", (
+        "Das 4 expressões da lista, 3 têm uma palavra só.",)),
+    # "dor" tem p de 0,05
+    ("associacoes_fome", "associacoes_fome", (
+        '"fome" atrai 2 palavras e afasta 1, com o corte de 0,01.',)),
+    ("ppmi_pares", "ppmi_pares", (
+        "Nenhuma palavra da tabela entra em mais de um par.",)),
+    ("conceitos", "conceitos_frequencia", (
+        'Das 88 ocorrências somadas, "comer" tem 81, ou 92%.',)),
+    ("conceitos", "conceitos_rede", (
+        "Cada conceito da rede aparece junto de 1 outro.",)),
+    ("keyness_classe_2", "keyness_classe_2", (
+        "Há 2 palavras típicas da classe 2 e 2 do resto, com o corte de 0,01.",)),
+])
+def test_figura_de_palavras_tem_a_sua_frase(
+    rodada: Path, variante: str, figura: str, frases: tuple[str, ...],
+) -> None:
+    """RF-06 A frase embaixo da figura diz outra coisa que a do bloco."""
+    lida = interpretar(rodada, "extras", variante)
+    assert lida.figuras[f"extras/{figura}.png"] == frases
+    assert not set(frases) & set(lida.frases)
+
+
+def test_figura_da_arvore_de_um_lado_le_o_txt(rodada: Path) -> None:
+    _gravar(rodada, "extras/wordtree_dor_left.txt", _linhas(
+        "[dor] (9)", "  forte (4)", "    demais (8)", "  leve (4)", "  sempre (1)"))
+    _gravar(rodada, "extras/wordtree_sal_right.txt", _linhas(
+        "[sal] (2)", "  muito (1)", "  pouco (1)"))
+    assert interpretar(rodada, "extras", "wordtree_dor_left").figuras == {
+        "extras/wordtree_dor_left.png": (
+            'Antes de "dor" vêm 3 palavras diferentes, e 2 delas se repetem.',)}
+    assert interpretar(rodada, "extras", "wordtree_sal_right").figuras == {
+        "extras/wordtree_sal_right.png": (
+            'Depois de "sal" vêm 2 palavras diferentes, e nenhuma se repete.',)}
+
+
+@pytest.mark.parametrize(("linhas", "frase"), [
+    (("a b;4",), "A tabela tem uma sequência só."),
+    (("a b;4", "b c;4"), "As 2 sequências da tabela aparecem 4 vezes cada uma."),
+])
+def test_figura_das_sequencias_com_empate(
+    rodada: Path, linhas: tuple[str, ...], frase: str,
+) -> None:
+    _gravar(rodada, "extras/bigramas.csv", _linhas("ngrama;frequencia", *linhas))
+    assert interpretar(rodada, "extras", "ngrams_n2").figuras == {
+        "extras/bigramas.png": (frase,)}
+
+
+@pytest.mark.parametrize(("expressoes", "frase"), [
+    (("a", "b"), "Todas as expressões da lista têm uma palavra só."),
+    (("a b", "b c"), "Todas as expressões da lista têm mais de uma palavra."),
+    (("a", "b c"), "Das 2 expressões da lista, 1 tem uma palavra só."),
+])
+def test_figura_do_yake_conta_as_de_uma_palavra(
+    rodada: Path, expressoes: tuple[str, ...], frase: str,
+) -> None:
+    _gravar(rodada, "extras/yake_keyphrases.csv", _linhas(
+        "expressao;score_yake", *[f"{e};0.1" for e in expressoes]))
+    assert interpretar(rodada, "extras", "yake_n3").figuras == {
+        "extras/yake_keyphrases.png": (frase,)}
+
+
+@pytest.mark.parametrize(("pares", "frase"), [
+    (("a;b", "a;c", "d;e"), 'A palavra em mais pares da tabela é "a", com 2.'),
+    (("a;b", "b;c", "d;e", "e;f"),
+     'As palavras em mais pares da tabela, empatadas, são "b" e "e", com 2 cada '
+     "uma."),
+    (("a;b", "b;c", "c;d", "d;a"),
+     "Nenhuma palavra concentra os pares da tabela: 4 delas entram em 2 cada uma."),
+])
+def test_figura_do_ppmi_diz_a_palavra_mais_ligada(
+    rodada: Path, pares: tuple[str, ...], frase: str,
+) -> None:
+    _gravar(rodada, "extras/ppmi_pares.csv", _linhas(
+        "forma_a;forma_b;coocorrencia;ppmi;pmi", *[f"{p};2;1.5;1.5" for p in pares]))
+    assert interpretar(rodada, "extras", "ppmi_pares").figuras == {
+        "extras/ppmi_pares.png": (frase,)}
+
+
+@pytest.mark.parametrize(("pares", "frase"), [
+    (("a;b", "a;c"), 'O conceito junto de mais outros é "a", com 2.'),
+    (("a;b", "b;c", "c;d"),
+     'Os conceitos juntos de mais outros, empatados, são "b" e "c", com 2 cada um.'),
+    (("a;b", "b;c", "c;a"), "Cada conceito da rede aparece junto de 2 outros."),
+    (("a;b", "b;c", "c;d", "d;a", "a;e", "b;e", "c;e", "d;e", "f;a", "f;b", "f;c",
+      "f;d", "g;a"), 'O conceito junto de mais outros é "a", com 5.'),
+])
+def test_figura_da_rede_de_conceitos_diz_o_mais_ligado(
+    rodada: Path, pares: tuple[str, ...], frase: str,
+) -> None:
+    _gravar(rodada, "extras/conceitos_arestas.csv", _linhas(
+        "conceito_a;conceito_b;janelas", *[f"{p};3" for p in pares]))
+    assert interpretar(rodada, "extras", "conceitos").figuras[
+        "extras/conceitos_rede.png"] == (frase,)
+
+
+def test_figura_dos_conceitos_empatados(rodada: Path) -> None:
+    _gravar(rodada, "extras/conceitos_frequencia.csv", _linhas(
+        "conceito;n_termos;ocorrencias;n_uce", "comer;2;5;4", "sentir;2;5;3"))
+    assert interpretar(rodada, "extras", "conceitos").figuras[
+        "extras/conceitos_frequencia.png"] == (
+        "As ocorrências dos conceitos somam 10.",)
+
+
 # o que sai das classes ----------------------------------------------------------------
 
 def test_mapa_de_calor(rodada: Path) -> None:
@@ -1792,6 +1904,8 @@ def _comandos() -> list[dict[str, Any]]:
 
 
 def test_toda_analise_e_toda_figura_do_catalogo_tem_interpretacao(rodada: Path) -> None:
+    _gravar(rodada, "extras/trigramas.csv", _linhas(
+        "ngrama;frequencia", "fome noite fria;3", "prato frio cedo;2"))
     faltam = []
     for comando in _comandos():
         nome = comando["id"]
@@ -1801,12 +1915,15 @@ def test_toda_analise_e_toda_figura_do_catalogo_tem_interpretacao(rodada: Path) 
             lida = interpretar_teste_de_classes([_linha_do_teste(3, 0.7, 20)])
         else:
             lida = interpretar(rodada, *ETAPA_DO_COMANDO[nome])
+        figuras = dict(lida.figuras)
+        if nome == "ngrams":   # a figura dos trios é de outra variante
+            figuras |= interpretar(rodada, "extras", "ngrams_n3").figuras
         if not _frases(lida):
             faltam.append(nome)
         faltam += [saida["arquivo"] for saida in comando["saidas"]
                    if saida["tipo"] == "figura"
                    and not any(fnmatch(f, saida["arquivo"]) and textos
-                               for f, textos in lida.figuras.items())]
+                               for f, textos in figuras.items())]
     assert faltam == []
 
 

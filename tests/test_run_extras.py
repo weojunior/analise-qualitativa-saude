@@ -299,7 +299,7 @@ def test_main_wordtree_names_the_file_after_the_query_in_nfc(
     # Assert
     files = (preparada / "extras").glob("wordtree_*.txt")
     assert {unicodedata.normalize("NFC", p.name) for p in files} == {
-        "wordtree_alimentação_right.txt",
+        "wordtree_alimentação_both.txt",
     }
 
 
@@ -1071,7 +1071,9 @@ def test_main_associacoes_writes_one_csv_per_focus_and_manifest(
             encoding="utf-8") == _esperado_das_associacoes(preparada, foco, 30, 2)
     assert _manifesto_do_foco(preparada, "comida").is_file()
     assert _manifesto_do_foco(preparada, "crianca").is_file()
-    assert not list(extras_dir.glob("*.png"))
+    # a figura do foco com palavra que passa do corte do p tem o nome do CSV
+    assert {p.stem for p in extras_dir.glob("*.png")} <= {
+        "associacoes_comida", "associacoes_crianca"}
 
 
 def test_main_associacoes_csv_has_header_order_and_both_signs(
@@ -2402,7 +2404,8 @@ def test_main_conceitos_writes_csvs_gexf_and_manifest_with_file_hash(
         encoding="utf-8"))
     assert code == 0
     assert all((extras_dir / nome).is_file() for nome in ARQUIVOS_DOS_CONCEITOS)
-    assert not list(extras_dir.glob("*.png"))
+    assert {p.name for p in extras_dir.glob("*.png")} <= {
+        "conceitos_frequencia.png", "conceitos_rede.png"}
     assert "conceitos" in run_extras.LEEM_O_DICIONARIO
     assert dados["dicionario"]["fonte"] == "em uso"
     assert dados["parametros"]["janela"] == 10
@@ -2940,7 +2943,8 @@ def test_main_keyness_classe_writes_csv_and_manifest_with_the_same_name(
         encoding="utf-8"))
     assert code == 0
     assert _keyness(preparada, "classe_1").is_file()
-    assert not list((preparada / "extras").glob("*.png"))
+    assert [p.name for p in (preparada / "extras").glob("*.png")] == [
+        "keyness_classe_1.png"]
     assert "keyness" in run_extras.LEEM_O_DICIONARIO
     assert dados["dicionario"]["fonte"] == "em uso"
     assert {chave: dados["parametros"][chave] for chave in (
@@ -3519,7 +3523,8 @@ def test_main_ppmi_writes_csv_and_manifest_with_the_same_name(
     assert texto.startswith("forma_a;forma_b;coocorrencia;ppmi;pmi\n")
     assert len(texto.splitlines()) > 1
     assert sorted(p.name for p in (preparada / "extras").iterdir()) == [
-        f"manifesto_extras_{NOME_DO_PPMI}.json", f"{NOME_DO_PPMI}.csv"]
+        f"manifesto_extras_{NOME_DO_PPMI}.json", f"{NOME_DO_PPMI}.csv",
+        f"{NOME_DO_PPMI}.png"]
     assert "ppmi" not in run_extras.LEEM_O_DICIONARIO
     assert {chave: dados["parametros"][chave]
             for chave in ("alpha", "min_cooc", "top")} == {
@@ -5664,7 +5669,7 @@ def test_texto_das_arestas_quotes_a_field_and_reads_back_whole() -> None:
 def test_main_wordtree_both_names_the_files_and_the_manifest(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """RN-39 TXT, CSV e manifesto com o nome wordtree_<consulta>_both."""
+    """RN-39 TXT, CSV, figura e manifesto com o nome wordtree_<consulta>_both."""
     # Act
     code = _rodar_arvore(rodar, preparada, "comida", "both", "--depth", "1")
 
@@ -5674,6 +5679,7 @@ def test_main_wordtree_both_names_the_files_and_the_manifest(
     assert sorted(p.name for p in extras_dir.iterdir()) == [
         "manifesto_extras_wordtree_comida_both.json",
         "wordtree_comida_both.csv",
+        "wordtree_comida_both.png",
         "wordtree_comida_both.txt",
     ]
     dados = json.loads((extras_dir / "manifesto_extras_wordtree_comida_both.json")
@@ -5744,7 +5750,7 @@ def test_main_wordtree_both_console_shows_counts_but_no_branch(
 def test_main_wordtree_both_repeats_the_same_bytes(
     preparada: Path, rodar: Callable[..., int],
 ) -> None:
-    """RN-39 RNF-01 Duas rodadas gravam os mesmos bytes no TXT e no CSV."""
+    """RN-39 RNF-01 Duas rodadas gravam os mesmos bytes no TXT, no CSV e no PNG."""
     # Arrange
     _rodar_arvore(rodar, preparada, "comida", "both")
     extras_dir = preparada / "extras"
@@ -5755,7 +5761,7 @@ def test_main_wordtree_both_repeats_the_same_bytes(
 
     # Assert
     segunda = {p.name: p.read_bytes() for p in extras_dir.glob("wordtree_*")}
-    assert len(primeira) == 2
+    assert len(primeira) == 3
     assert segunda == primeira
 
 
@@ -5824,7 +5830,7 @@ def test_main_wordtree_both_with_branches_on_both_sides_has_no_empty_warning(
 ) -> None:
     """RN-39 Com ramo dos dois lados, só o aviso dos trechos do corpus."""
     # Arrange
-    _trocar_documentos(monkeypatch, ["azul sonda verde"])
+    _trocar_documentos(monkeypatch, ["azul sonda verde"] * 2)
 
     # Act
     _rodar_arvore(rodar, preparada, "sonda", "both")
@@ -5857,7 +5863,7 @@ def test_main_wordtree_both_without_query_stops_before_reading_the_corpus(
     assert not (preparada / "extras").exists()
 
 
-@pytest.mark.parametrize("ocupado", ["extras", "txt", "csv"])
+@pytest.mark.parametrize("ocupado", ["extras", "txt", "csv", "png"])
 def test_main_wordtree_both_with_an_output_path_taken_stops_without_writing(
     preparada: Path, rodar: Callable[..., int],
     capsys: pytest.CaptureFixture[str], ocupado: str,
@@ -5900,9 +5906,9 @@ def test_main_wordtree_one_side_keeps_the_txt_and_the_console(
     preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], direcao: str,
 ) -> None:
-    """RN-39 Um lado: o TXT, a árvore no console e o aviso do texto, sem CSV."""
+    """RN-39 Um lado: o TXT, o console, o aviso do texto e a figura, sem CSV."""
     # Arrange
-    _trocar_documentos(monkeypatch, ["azul sonda verde"])
+    _trocar_documentos(monkeypatch, ["azul sonda verde"] * 2)
 
     # Act
     code = _rodar_arvore(rodar, preparada, "sonda", direcao)
@@ -5912,11 +5918,12 @@ def test_main_wordtree_one_side_keeps_the_txt_and_the_console(
     caminho = extras_dir / f"wordtree_sonda_{direcao}.txt"
     vizinha = "azul" if direcao == "left" else "verde"
     assert code == 0
-    assert caminho.read_text(encoding="utf-8") == f"[sonda] (1)\n  {vizinha} (1)"
+    assert caminho.read_text(encoding="utf-8") == f"[sonda] (2)\n  {vizinha} (2)"
     assert not list(extras_dir.glob("*.csv"))
+    assert caminho.with_suffix(".png").is_file()
     console = capsys.readouterr().out
     assert (f"Árvore de palavras ('sonda', {direcao}) -> {caminho}\n\n"
-            f"[sonda] (1)\n  {vizinha} (1)\n") in console
+            f"[sonda] (2)\n  {vizinha} (2)\n") in console
     avisos = [li for li in console.splitlines() if li.startswith(">>> AVISO")]
     assert len(avisos) == 1
     assert caminho.name in avisos[0]
@@ -6099,7 +6106,8 @@ def test_main_yake_with_another_n_warns_and_removes_the_orphan_manifest(
     assert "--n 3" in avisos[0]
     assert "manifesto_extras_yake_n3.json" in avisos[0]
     assert sorted(p.name for p in (preparada / "extras").iterdir()) == [
-        "manifesto_extras_yake_n1.json", vizinho.name, "yake_keyphrases.csv"]
+        "manifesto_extras_yake_n1.json", vizinho.name, "yake_keyphrases.csv",
+        "yake_keyphrases.png"]
     assert _avisos_do_manifesto(preparada, "yake_n1") == avisos
 
 
@@ -6223,15 +6231,17 @@ def test_main_ngrams_warns_when_the_csv_is_cut(
     code = rodar(run_extras, "--prepared", str(preparada), "--what", "ngrams")
 
     # Assert
-    avisos = _avisos_do_console(capsys)
+    *avisos, da_figura = _avisos_do_console(capsys)
     linhas = _ler_tabela(preparada / "extras" / "bigramas.csv")
     assert code == 0
     assert len(linhas) == 200
     assert bool(avisos) is corta
+    assert "figura" in da_figura and "zz" not in da_figura
     if corta:
         assert "200 de 201 bigramas" in avisos[0]
         assert "zz" not in avisos[0]
-        assert _avisos_do_manifesto(preparada, "ngrams_n2") == avisos
+        assert _avisos_do_manifesto(preparada, "ngrams_n2") == [
+            *avisos, da_figura]
 
 
 @pytest.mark.parametrize(("total", "esperado"), [
@@ -6399,3 +6409,138 @@ def test_main_wordtree_with_a_phrase_says_that_it_needs_the_expression(
     assert code == 0
     assert sum("--expressions" in aviso for aviso in avisos) == 1
     assert not any("não ocorre" in aviso for aviso in avisos)
+
+
+# ------------------------------------------- RF-06: figuras das análises de palavras
+
+
+def _dicionario_de_conceitos(pasta: Path) -> str:
+    """Dicionário de conceitos com formas do corpus sintético."""
+    caminho = pasta / "conceitos_do_teste.csv"
+    caminho.write_text("conceito;termo\nalimento;comida\nserviço;prato\n",
+                       encoding="utf-8")
+    return str(caminho)
+
+
+#: Opções de cada subcomando e as figuras que ele grava.
+FIGURAS_DE_PALAVRAS: dict[str, tuple[list[str], list[str]]] = {
+    "wordtree": (["--query", "comida"], ["wordtree_comida_both.png"]),
+    "wordtree_um_lado": (["--query", "comida", "--direction", "right"],
+                         ["wordtree_comida_right.png"]),
+    "keyness": (["--variavel", "tema", "--valor", "alimentacao"],
+                ["keyness_tema_alimentacao.png"]),
+    "associacoes": (["--query", "comida,dor"],
+                    ["associacoes_comida.png", "associacoes_dor.png"]),
+    "conceitos": ([], ["conceitos_frequencia.png", "conceitos_rede.png"]),
+    "ngrams": (["--n", "2"], ["bigramas.png"]),
+    "ngrams_n3": (["--n", "3"], ["trigramas.png"]),
+    "ppmi": ([], ["ppmi_pares.png"]),
+    "yake": (["--n", "3"], ["yake_keyphrases.png"]),
+}
+
+
+def _rodar_figura(
+    rodar: Callable[..., int], preparada: Path, tmp_path: Path, caso: str,
+) -> int:
+    """Roda o subcomando do caso com as opções da tabela."""
+    what = "wordtree" if caso.startswith("wordtree") else caso.split("_n")[0]
+    opcoes = FIGURAS_DE_PALAVRAS[caso][0]
+    if caso == "conceitos":
+        opcoes = ["--conceitos", _dicionario_de_conceitos(tmp_path), "--janela", "30"]
+    return rodar(run_extras, "--prepared", str(preparada), "--what", what, *opcoes)
+
+
+@pytest.mark.parametrize("caso", FIGURAS_DE_PALAVRAS)
+def test_main_word_analyses_write_their_figures(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path, caso: str,
+) -> None:
+    """RF-06 Cada análise de palavras grava a figura ao lado da tabela."""
+    assert _rodar_figura(rodar, preparada, tmp_path, caso) == 0
+    pngs = sorted(p.name for p in (preparada / "extras").glob("*.png"))
+    assert pngs == FIGURAS_DE_PALAVRAS[caso][1]
+
+
+@pytest.mark.parametrize("caso", FIGURAS_DE_PALAVRAS)
+def test_main_word_analyses_drop_the_old_figure_and_warn(
+    preparada: Path, rodar: Callable[..., int], tmp_path: Path, caso: str,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RF-06 Sem o que desenhar, a figura antiga sai e o aviso vai ao manifesto."""
+    # Arrange: cada figura devolve o motivo, e a de antes ainda está na pasta
+    extras_dir = preparada / "extras"
+    extras_dir.mkdir()
+    nomes = FIGURAS_DE_PALAVRAS[caso][1]
+    for nome in nomes:
+        (extras_dir / nome).write_bytes(b"\x89PNG")
+
+    def nada(caminho: Path, *_args: object) -> str:
+        caminho.unlink(missing_ok=True)
+        return "sem figura nesta rodada."
+
+    for nome in dir(run_extras.figuras_palavras):
+        if nome.startswith("figura_d"):
+            monkeypatch.setattr(run_extras.figuras_palavras, nome, nada)
+
+    # Act
+    assert _rodar_figura(rodar, preparada, tmp_path, caso) == 0
+
+    # Assert
+    assert not list(extras_dir.glob("*.png"))
+    avisos = _avisos_do_console(capsys)
+    assert avisos.count("sem figura nesta rodada.") == len(nomes)
+    for manifesto in extras_dir.glob("manifesto_*.json"):
+        assert "sem figura nesta rodada." in json.loads(
+            manifesto.read_text(encoding="utf-8"))["avisos"]
+
+
+def test_main_wordtree_min_ramo_changes_the_figure_and_not_the_tables(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-39 O --min-ramo corta só a figura, e o TXT e o CSV seguem completos."""
+    # Arrange
+    _trocar_documentos(monkeypatch, ["azul sonda verde", "azul sonda roxa",
+                                     "cinza sonda verde"])
+    extras_dir = preparada / "extras"
+    saidas = []
+
+    # Act
+    for corte in ("1", "2", "3"):
+        rodar(run_extras, "--prepared", str(preparada), "--what", "wordtree",
+              "--query", "sonda", "--min-ramo", corte)
+        saidas.append({p.suffix: p.read_bytes()
+                       for p in extras_dir.glob("wordtree_*")})
+
+    # Assert
+    um, dois, tres = saidas
+    assert um[".txt"] == dois[".txt"] == tres[".txt"]
+    assert um[".csv"] == dois[".csv"] == tres[".csv"]
+    assert um[".png"] != dois[".png"]
+    assert ".png" not in tres
+    assert any("3 ocorrências ou mais" in aviso
+               for aviso in _avisos_do_manifesto(preparada, "wordtree_sonda_both"))
+
+
+def test_min_ramo_stays_out_of_the_other_manifests(
+    preparada: Path, rodar: Callable[..., int],
+) -> None:
+    """RNF-06 O --min-ramo só entra no manifesto da árvore."""
+    for what, opcoes, variante in (("ngrams", [], "ngrams_n2"),
+                                   ("wordtree", ["--query", "comida"],
+                                    "wordtree_comida_both")):
+        rodar(run_extras, "--prepared", str(preparada), "--what", what, *opcoes)
+        parametros = json.loads(
+            (preparada / "extras" / f"manifesto_extras_{variante}.json").read_text(
+                encoding="utf-8"))["parametros"]
+        assert parametros.get("min_ramo") == (2 if what == "wordtree" else None)
+
+
+def test_main_wordtree_figure_has_the_warning_of_the_corpus_text(
+    preparada: Path, rodar: Callable[..., int], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-39 A figura entra no aviso de não compartilhar, dos dois jeitos."""
+    _trocar_documentos(monkeypatch, ["azul sonda verde", "azul sonda verde"])
+    for direcao in ("both", "left"):
+        _rodar_arvore(rodar, preparada, "sonda", direcao)
+        avisos = _avisos_do_manifesto(preparada, f"wordtree_sonda_{direcao}")
+        assert len([a for a in avisos if "trechos do corpus" in a]) == 1
+        assert f"wordtree_sonda_{direcao}.png" in " ".join(avisos)

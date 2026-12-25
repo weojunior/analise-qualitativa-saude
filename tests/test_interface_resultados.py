@@ -268,6 +268,43 @@ def test_montar_flags_files_older_than_the_preparation(rodada: Rodada) -> None:
     assert resultados.montar(rodada, "chd")["figuras"][0]["desatualizado"]
 
 
+@pytest.mark.parametrize(("analise", "nomes"), [
+    ("wordtree", ["wordtree_dor_both.png"]),
+    ("keyness", ["keyness_classe_1.png", "keyness_papel_mae.png"]),
+    ("associacoes", ["associacoes_dor.png"]),
+    ("conceitos", ["conceitos_frequencia.png", "conceitos_rede.png"]),
+    ("ngrams", ["bigramas.png", "trigramas.png"]),
+    ("ppmi", ["ppmi_pares.png"]),
+    ("yake", ["yake_keyphrases.png"]),
+])
+def test_montar_brings_the_figures_of_the_word_analyses(
+    rodada: Rodada, analise: str, nomes: list[str],
+) -> None:
+    """RF-06 A figura de cada análise de palavras chega à tela com a descrição."""
+    for nome in nomes:
+        (rodada.saida / "extras").mkdir(exist_ok=True)
+        (rodada.saida / "extras" / nome).write_bytes(b"x")
+    figuras = resultados.montar(rodada, analise)["figuras"]
+    assert [f["arquivo"] for f in figuras] == [f"extras/{n}" for n in nomes]
+    assert all(f["titulo"] and f["descricao"] for f in figuras)
+
+
+@pytest.mark.parametrize(("variante", "arquivos"), [
+    ("wordtree_dor_both", ["wordtree_dor_both.png", "wordtree_dor_both.txt"]),
+    ("ngrams_n2", ["bigramas.csv", "bigramas.png"]),
+])
+def test_montar_keeps_the_figure_in_its_variant(
+    rodada: Rodada, variante: str, arquivos: list[str],
+) -> None:
+    """RF-06 Com vários pedidos, a figura fica no resultado do pedido dela."""
+    pasta = rodada.saida / "extras"
+    gravar(pasta / f"manifesto_extras_{variante}.json", {"data": DATA_DA_CHD})
+    for nome in arquivos:
+        gravar(pasta / nome, "x")
+    lida, = resultados.montar(rodada, variante.split("_")[0])["variantes"]
+    assert sorted(lida["arquivos"]) == [f"extras/{n}" for n in arquivos]
+
+
 def test_montar_lists_kwic_variants(rodada: Rodada) -> None:
     """Cada busca guardada é uma variante com o arquivo dela."""
     pasta = rodada.saida / "kwic"

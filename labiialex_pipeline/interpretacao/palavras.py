@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from statistics import median_low
 from typing import Any
 
 from .base import (
@@ -44,11 +45,17 @@ ARQUIVO_EXPRESSOES = "extras/expressoes_candidatas.csv"
 ARQUIVO_PPMI = "extras/ppmi_pares.csv"
 ARQUIVO_CONCEITOS = "extras/conceitos_frequencia.csv"
 ARQUIVO_PARES_DE_CONCEITOS = "extras/conceitos_arestas.csv"
+FIGURA_YAKE = "extras/yake_keyphrases.png"
+FIGURA_PPMI = "extras/ppmi_pares.png"
+FIGURA_CONCEITOS = "extras/conceitos_frequencia.png"
+FIGURA_DA_REDE_DE_CONCEITOS = "extras/conceitos_rede.png"
 
 #: Documentos a partir dos quais "veio de um só" quer dizer alguma coisa.
 MIN_DOCUMENTOS = 3
 #: Vezes a partir das quais a sequência entra na conta das que se repetem.
 VEZES_QUE_REPETEM = 3
+#: Vezes a partir das quais a palavra ao lado da buscada se repete.
+VEZES_DO_RAMO = 2
 #: Contagem que não sustenta interpretação de uma sequência.
 CONTAGEM_BAIXA = 2
 #: Proporção de trechos a partir da qual a palavra pouco separa assuntos.
@@ -189,10 +196,14 @@ def interpretar_wordcloud(ctx: Contexto) -> Interpretacao:
 
 # sequências --------------------------------------------------------------------
 
+def _nome_do_ngrama(n: int) -> str:
+    return NOME_DO_NGRAMA.get(n, f"{n}-gramas")
+
+
 def _ngramas(ctx: Contexto) -> tuple[int, list[tuple[str, float]]]:
     n = _numero_da_variante(ctx)
-    nome = NOME_DO_NGRAMA.get(n, f"{n}-gramas")
-    return n, _pares(ctx.ler_tabela(f"extras/{nome}.csv"), "ngrama", "frequencia")
+    return n, _pares(ctx.ler_tabela(f"extras/{_nome_do_ngrama(n)}.csv"), "ngrama",
+                     "frequencia")
 
 
 def _sequencia_mais_repetida(ctx: Contexto) -> str | None:
@@ -240,10 +251,30 @@ def _sequencia_fora_da_fala(ctx: Contexto) -> str | None:
     return None if _numero_da_variante(ctx) < 2 else SEQUENCIA_FORA_DA_FALA
 
 
+def _metade_das_sequencias(ctx: Contexto) -> str:
+    _, pares = _ngramas(ctx)
+    contagens = [int(vezes) for _, vezes in pares]
+    if len(contagens) == 1:
+        return "A tabela tem uma sequência só."
+    quantas = escrever_inteiro(len(contagens))
+    if len(set(contagens)) == 1:
+        return (f"As {quantas} sequências da tabela aparecem "
+                f"{contar(contagens[0], 'vez', 'vezes')} cada uma.")
+    meio = median_low(contagens)
+    ate = "1 vez" if meio == 1 else f"{escrever_inteiro(meio)} vezes ou menos"
+    return f"Pelo menos metade das {quantas} sequências da tabela aparece {ate}."
+
+
+def _figura_das_sequencias(ctx: Contexto) -> dict[str, list[str]]:
+    nome = _nome_do_ngrama(_numero_da_variante(ctx))
+    return figura(f"extras/{nome}.png", _metade_das_sequencias)(ctx)
+
+
 def interpretar_ngrams(ctx: Contexto) -> Interpretacao:
     """Interpreta a lista de sequências de palavras."""
     return montar(ctx, [_sequencia_mais_repetida, _sequencias_repetidas],
-                  [_sequencia_rara, _sequencia_fora_da_fala])
+                  [_sequencia_rara, _sequencia_fora_da_fala],
+                  [_figura_das_sequencias])
 
 
 def _pode_ter_nome(_: Contexto) -> str:
@@ -279,9 +310,25 @@ def _expressoes_do_yake(ctx: Contexto) -> str:
         "colocadas pelo YAKE", citaveis)
 
 
+def _expressoes_de_uma_palavra(ctx: Contexto) -> str:
+    expressoes = [ler_texto(linha["expressao"]) for linha in
+                  ctx.ler_tabela(ARQUIVO_YAKE, "expressao")]
+    if not expressoes:
+        raise SemDado("sem expressões")
+    simples = sum(len(expressao.split()) == 1 for expressao in expressoes)
+    if simples == len(expressoes):
+        return "Todas as expressões da lista têm uma palavra só."
+    if simples == 0:
+        return "Todas as expressões da lista têm mais de uma palavra."
+    verbo = "tem" if simples == 1 else "têm"
+    return (f"Das {escrever_inteiro(len(expressoes))} expressões da lista, "
+            f"{escrever_inteiro(simples)} {verbo} uma palavra só.")
+
+
 def interpretar_yake(ctx: Contexto) -> Interpretacao:
     """Interpreta as expressões do YAKE."""
-    return montar(ctx, [_expressoes_do_yake], [_pode_ter_nome])
+    return montar(ctx, [_expressoes_do_yake], [_pode_ter_nome],
+                  [figura(FIGURA_YAKE, _expressoes_de_uma_palavra)])
 
 
 def _expressao_mais_frequente(ctx: Contexto) -> str:
@@ -392,7 +439,7 @@ def _ramo_mais_comum(ctx: Contexto, lado: str) -> str | None:
         return None
     onde = "Depois" if lado == DIREITA else "Antes"
     ramos = lados[lado]
-    if not ramos or max(n for _, n in ramos) < 2:
+    if not ramos or max(n for _, n in ramos) < VEZES_DO_RAMO:
         return f"Nenhuma palavra se repete {onde.lower()} de {citar(consulta)}."
     primeiras, n = achar_extremos(ramos)
     total = _vezes_da_consulta(ctx)
@@ -407,10 +454,33 @@ def _ramo_mais_comum(ctx: Contexto, lado: str) -> str | None:
             f"({quantas} vezes).")
 
 
+def _palavras_em_volta(ctx: Contexto, lado: str) -> str | None:
+    """Diz quantas palavras diferentes vêm do lado e quantas se repetem."""
+    try:
+        consulta, lados = _ler_arvore(ctx)
+    except StopIteration as erro:
+        raise SemDado("árvore sem raiz") from erro
+    ramos = lados.get(lado)
+    if not ramos:
+        return None
+    onde = "Depois" if lado == DIREITA else "Antes"
+    if len(ramos) == 1:
+        return f"{onde} de {citar(consulta)} vem uma palavra só."
+    repetidas = sum(vezes >= VEZES_DO_RAMO for _, vezes in ramos)
+    quais = {0: "nenhuma se repete", 1: "1 delas se repete"}.get(
+        repetidas, f"{escrever_inteiro(repetidas)} delas se repetem")
+    return (f"{onde} de {citar(consulta)} vêm {escrever_inteiro(len(ramos))} palavras "
+            f"diferentes, e {quais}.")
+
+
 def interpretar_wordtree(ctx: Contexto) -> Interpretacao:
     """Interpreta a árvore de palavras."""
-    return montar(ctx, [lambda c: _ramo_mais_comum(c, DIREITA),
-                        lambda c: _ramo_mais_comum(c, ESQUERDA)])
+    return montar(
+        ctx, [lambda c: _ramo_mais_comum(c, DIREITA),
+              lambda c: _ramo_mais_comum(c, ESQUERDA)], (),
+        [figura(f"extras/{ctx.variante}.png",
+                lambda c: _palavras_em_volta(c, DIREITA),
+                lambda c: _palavras_em_volta(c, ESQUERDA))])
 
 
 # associações ---------------------------------------------------------------------
@@ -458,9 +528,28 @@ def _menos_associadas(ctx: Contexto) -> str | None:
     return f"{verbo} com {foco} menos do que o esperado, entre outras, {lista}."
 
 
+def _contar_ou_nenhuma(linhas: Sequence[Linha]) -> str:
+    return escrever_inteiro(len(linhas)) if linhas else "nenhuma"
+
+
+def _contar_palavras(linhas: Sequence[Linha]) -> str:
+    return contar(len(linhas), "palavra") if linhas else "nenhuma palavra"
+
+
+def _contar_os_dois_sinais(ctx: Contexto) -> str | None:
+    atraidas, foco = _associacoes(ctx, "+")
+    afastadas, _ = _associacoes(ctx, "-")
+    if not atraidas and not afastadas:
+        return None
+    return (f"{foco} atrai {_contar_palavras(atraidas)} e afasta "
+            f"{_contar_ou_nenhuma(afastadas)}, com o corte de "
+            f"{CORTE_DO_P_POR_EXTENSO}.")
+
+
 def interpretar_associacoes(ctx: Contexto) -> Interpretacao:
     """Interpreta as palavras associadas à palavra em foco."""
-    return montar(ctx, [_mais_associadas, _trechos_da_associada, _menos_associadas])
+    return montar(ctx, [_mais_associadas, _trechos_da_associada, _menos_associadas],
+                  (), [figura(f"extras/{ctx.variante}.png", _contar_os_dois_sinais)])
 
 
 def _sequencia_mais_forte(ctx: Contexto) -> str:
@@ -525,9 +614,32 @@ def _par_que_mais_se_atrai(ctx: Contexto) -> str:
             f"{contar(juntos, 'trecho')}.")
 
 
+def _contar_ligacoes(pares: Iterable[tuple[str, str]]) -> tuple[list[str], int]:
+    """Acha os nomes em mais pares e em quantos pares eles entram."""
+    contagem = Counter(nome for par in pares for nome in par)
+    nomes, n = achar_extremos(list(contagem.items()))
+    return nomes, int(n)
+
+
+def _palavra_em_mais_pares(ctx: Contexto) -> str:
+    palavras, n = _contar_ligacoes(
+        (li["forma_a"], li["forma_b"])
+        for li in ctx.ler_tabela(ARQUIVO_PPMI, "forma_a", "forma_b"))
+    if n == 1:
+        return "Nenhuma palavra da tabela entra em mais de um par."
+    if len(palavras) > MAX_ITENS:
+        return (f"Nenhuma palavra concentra os pares da tabela: {len(palavras)} delas "
+                f"entram em {n} cada uma.")
+    if len(palavras) > 1:
+        return ("As palavras em mais pares da tabela, empatadas, são "
+                f"{juntar_ate([citar(p) for p in palavras])}, com {n} cada uma.")
+    return f"A palavra em mais pares da tabela é {citar(palavras[0])}, com {n}."
+
+
 def interpretar_ppmi(ctx: Contexto) -> Interpretacao:
     """Interpreta os pares de palavras que mais se atraem."""
-    return montar(ctx, [_par_que_mais_se_atrai])
+    return montar(ctx, [_par_que_mais_se_atrai], (),
+                  [figura(FIGURA_PPMI, _palavra_em_mais_pares)])
 
 
 # conceitos -------------------------------------------------------------------------
@@ -582,9 +694,37 @@ def _par_de_conceitos(ctx: Contexto) -> str | None:
     return f"O par que mais aparece junto é {citar(a)} e {citar(b)}, em {janelas}."
 
 
+def _peso_do_primeiro_conceito(ctx: Contexto) -> str:
+    pares = _pares(ctx.ler_tabela(ARQUIVO_CONCEITOS, "conceito", "ocorrencias"),
+                   "conceito", "ocorrencias")
+    mais, n = achar_extremos(pares)
+    soma = sum(vezes for _, vezes in pares)
+    if soma == 0:
+        raise SemDado("nenhum conceito no corpus")
+    if len(mais) > 1 or n == soma:
+        return f"As ocorrências dos conceitos somam {escrever_inteiro(int(soma))}."
+    return (f"Das {escrever_inteiro(int(soma))} ocorrências somadas, {citar(mais[0])} "
+            f"tem {escrever_inteiro(int(n))}, ou {escrever_porcento(100 * n / soma)}.")
+
+
+def _conceito_mais_ligado(ctx: Contexto) -> str:
+    pares = [(li["conceito_a"], li["conceito_b"]) for li in ctx.ler_tabela(
+        ARQUIVO_PARES_DE_CONCEITOS, "conceito_a", "conceito_b")]
+    conceitos, n = _contar_ligacoes(pares)
+    if len(conceitos) == len({nome for par in pares for nome in par}):
+        return ("Cada conceito da rede aparece junto de "
+                f"{contar(n, 'outro')}.")
+    if len(conceitos) > 1:
+        return ("Os conceitos juntos de mais outros, empatados, são "
+                f"{juntar_ate([citar(c) for c in conceitos])}, com {n} cada um.")
+    return f"O conceito junto de mais outros é {citar(conceitos[0])}, com {n}."
+
+
 def interpretar_conceitos(ctx: Contexto) -> Interpretacao:
     """Interpreta os conceitos definidos pela pessoa."""
-    return montar(ctx, [_presenca_dos_conceitos, _par_de_conceitos])
+    return montar(ctx, [_presenca_dos_conceitos, _par_de_conceitos], (), [
+        figura(FIGURA_CONCEITOS, _peso_do_primeiro_conceito),
+        figura(FIGURA_DA_REDE_DE_CONCEITOS, _conceito_mais_ligado)])
 
 
 # keyness ----------------------------------------------------------------------------
@@ -667,7 +807,19 @@ def _alvo_de_um_documento(ctx: Contexto) -> str | None:
               [ler_texto(_parametro_do_keyness(ctx, "valor"))]})
 
 
+def _contar_os_dois_lados(ctx: Contexto) -> str | None:
+    alvo = _lado_do_keyness(ctx, LADO_ALVO)
+    resto = _lado_do_keyness(ctx, LADO_REFERENCIA)
+    if not alvo and not resto:
+        return None
+    tipicas = (contar(len(alvo), "palavra típica", "palavras típicas") if alvo
+               else "nenhuma palavra típica")
+    return (f"Há {tipicas} {_alvo_do_keyness(ctx)} e {_contar_ou_nenhuma(resto)} do "
+            f"resto, com o corte de {CORTE_DO_P_POR_EXTENSO}.")
+
+
 def interpretar_keyness(ctx: Contexto) -> Interpretacao:
     """Interpreta as palavras típicas de uma classe ou de um grupo."""
     return montar(ctx, [_tipicas_do_alvo, _taxa_da_tipica, _tipicas_do_resto],
-                  [_alvo_e_classe, _alvo_de_um_documento])
+                  [_alvo_e_classe, _alvo_de_um_documento],
+                  [figura(f"extras/{ctx.variante}.png", _contar_os_dois_lados)])
