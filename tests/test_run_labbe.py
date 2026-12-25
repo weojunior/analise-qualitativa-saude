@@ -18,6 +18,7 @@ import pandas as pd
 import pytest
 
 import run_labbe
+from labiialex_pipeline import figuras
 from labiialex_pipeline.labbe import distancia_labbe
 from labiialex_pipeline.manifesto import NOME_PREPARED
 from labiialex_pipeline.matrix import NOME_DTM, NOME_DTM_CONTAGENS
@@ -1008,27 +1009,27 @@ def test_main_repetido_com_a_mesma_variavel_nao_avisa_de_arquivo_antigo(
     assert TRECHO_AVISO_APAGADAS not in capsys.readouterr().out
 
 
-def test_main_escreve_a_variavel_no_titulo_das_duas_figuras(
+def test_main_escreve_a_variavel_na_nota_das_duas_figuras(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     """RN-09 As figuras dizem de qual variável são os grupos."""
     # Arrange
     prepared = _write_prepared(tmp_path / "prepared")
-    titulos: list[str] = []
-    fechar = run_labbe.plt.close
+    notas: list[str] = []
+    fechar = figuras.plt.close
 
     def _guardar(fig: object) -> None:
-        titulos.append(fig.axes[0].get_title())  # type: ignore[attr-defined]
+        notas.append(fig.get_supxlabel())  # type: ignore[attr-defined]
         fechar(fig)
 
-    monkeypatch.setattr(run_labbe.plt, "close", _guardar)
+    monkeypatch.setattr(figuras.plt, "close", _guardar)
 
     # Act
     _run_main(monkeypatch, prepared)
 
     # Assert
-    assert len(titulos) == 2
-    assert all("variável: grupo" in titulo for titulo in titulos)
+    assert len(notas) == 2
+    assert all("variável: grupo" in nota.replace("\n", " ") for nota in notas)
 
 
 def test_main_com_cifrao_no_nome_do_grupo_desenha_as_duas_figuras(
@@ -1049,37 +1050,37 @@ def test_main_com_cifrao_no_nome_do_grupo_desenha_as_duas_figuras(
     assert _saidas(prepared) == set(run_labbe.SAIDAS)
 
 
-def test_main_com_nome_de_variavel_longo_encurta_no_titulo(
+def test_main_com_nome_de_variavel_longo_encurta_na_nota(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """O título das duas figuras cabe na largura, com reticências no nome."""
+    """A nota das duas figuras cabe na largura, com reticências no nome."""
     # Arrange
     longo = "tempo de acompanhamento em meses desde o diagnóstico " * 2 + "fim"
     prepared = _write_prepared(
         tmp_path / "prepared", META_CSV.replace(";grupo\n", f";{longo}\n"))
     sobras: list[float] = []
-    titulos: list[str] = []
-    fechar = run_labbe.plt.close
+    notas: list[str] = []
+    fechar = figuras.plt.close
 
     def _guardar(fig: object) -> None:
-        eixo = fig.axes[0]  # type: ignore[attr-defined]
         fig.canvas.draw()  # type: ignore[attr-defined]
-        caixa = eixo.title.get_window_extent()
+        caixa = fig._supxlabel.get_window_extent()  # type: ignore[attr-defined]
         largura = fig.bbox.width  # type: ignore[attr-defined]
         sobras.extend([caixa.x0, largura - caixa.x1])
-        titulos.append(eixo.get_title())
+        notas.append(fig.get_supxlabel())  # type: ignore[attr-defined]
         fechar(fig)
 
-    monkeypatch.setattr(run_labbe.plt, "close", _guardar)
+    monkeypatch.setattr(figuras.plt, "close", _guardar)
 
     # Act
     _run_main(monkeypatch, prepared, "--by", longo)
 
     # Assert
-    assert len(titulos) == 2
+    notas = [nota.replace("\n", " ") for nota in notas]
+    assert len(notas) == 2
     assert min(sobras) >= 0
-    assert all("variável: tempo de acomp" in titulo for titulo in titulos)
-    assert all(titulo.endswith("…") for titulo in titulos)
+    assert all("variável: tempo de acomp" in nota for nota in notas)
+    assert all(nota.endswith("…") for nota in notas)
 
 
 # ------------------------------------------- cautela no manifesto
@@ -1130,7 +1131,7 @@ def _heatmap(
 ) -> tuple[tuple[float, float], int]:
     """Desenha o heatmap de ``n_grupos`` e devolve o tamanho e os números."""
     guardadas: list[tuple[tuple[float, float], int]] = []
-    fechar = run_labbe.plt.close
+    fechar = figuras.plt.close
 
     def _guardar(fig: object) -> None:
         largura, altura = fig.get_size_inches()  # type: ignore[attr-defined]
@@ -1138,7 +1139,7 @@ def _heatmap(
         guardadas.append(((float(largura), float(altura)), numeros))
         fechar(fig)
 
-    monkeypatch.setattr(run_labbe.plt, "close", _guardar)
+    monkeypatch.setattr(figuras.plt, "close", _guardar)
     matriz = 0.5 * (1 - np.eye(n_grupos))
     rotulos = [f"grupo {i}" for i in range(n_grupos)]
     run_labbe.desenhar_heatmap(matriz, rotulos, "título", tmp_path / "h.png")
@@ -1147,37 +1148,93 @@ def _heatmap(
 
 
 @pytest.mark.parametrize("n_grupos", [2, 12])
-def test_desenhar_heatmap_ate_doze_grupos_mantem_tamanho_e_numeros(
+def test_desenhar_heatmap_ate_doze_grupos_cabe_na_pagina_com_numeros(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, n_grupos: int,
 ) -> None:
-    """Até 12 grupos a figura é a de sempre, com um número por célula."""
+    """RN-09 Até 12 grupos há um número por par, e a diagonal fica em branco."""
     # Act
     tamanho, numeros = _heatmap(monkeypatch, tmp_path, n_grupos)
 
     # Assert
-    assert tamanho == (7.0, 6.0)
-    assert numeros == n_grupos ** 2
+    assert tamanho[0] <= figuras.LARGURA_DA_PAGINA
+    assert numeros == n_grupos * (n_grupos - 1)
 
 
-def test_desenhar_heatmap_acima_de_doze_grupos_cresce(
+def test_desenhar_heatmap_com_vinte_grupos_nao_passa_da_pagina(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """Com 20 grupos a figura cresce e os números ainda cabem."""
+    """RN-09 Com 20 grupos a figura para na largura da página."""
     # Act
-    tamanho, numeros = _heatmap(monkeypatch, tmp_path, 20)
+    tamanho, _numeros = _heatmap(monkeypatch, tmp_path, 20)
 
     # Assert
-    assert tamanho[0] > 7.0 and tamanho[1] > 6.0
-    assert numeros == 20 ** 2
+    assert tamanho[0] == figuras.LARGURA_DA_PAGINA
+    assert tamanho[1] <= figuras.ALTURA_MAXIMA
+
+
+def test_desenhar_heatmap_a_diagonal_nao_tem_cor(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-09 O zero da diagonal não vira a cor mais forte, e a escala é fixa."""
+    # Arrange
+    abertas: list = []
+    fechar = figuras.plt.close
+    monkeypatch.setattr(figuras.plt, "close", abertas.append)
+
+    # Act
+    run_labbe.desenhar_heatmap(0.3 * (1 - np.eye(3)), ["a", "b", "$c$ e $d$"],
+                               "v", tmp_path / "h.png")
+
+    # Assert
+    malha = abertas[0].axes[0].collections[0]
+    valores = np.ma.filled(malha.get_array(), np.nan).reshape(3, 3)
+    fechar(abertas[0])
+    assert np.isnan(np.diag(valores)).all()
+    assert malha.get_clim() == (0.0, 1.0)
+
+
+def test_juncoes_do_agrupamento_deixam_o_numero_no_vao() -> None:
+    """RN-09 A distância fica entre o fim de um lado e o começo do outro."""
+    # Arrange: a e c se juntam em 0,2, e b entra em 0,6
+    ligacoes = np.array([[0, 2, 0.2, 2], [1, 3, 0.6, 3]])
+
+    # Act
+    juncoes = run_labbe.juncoes_do_agrupamento(ligacoes, [1, 0, 2])
+
+    # Assert
+    assert juncoes[0] == (0.2, (1.0, 0.0), (2.0, 0.0), 1.5)
+    assert juncoes[1] == (0.6, (0.0, 0.0), (1.5, 0.2), 0.5)
+
+
+@pytest.mark.parametrize("n_grupos", [3, 40])
+def test_desenhar_agrupamento_escreve_uma_distancia_por_juncao(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, n_grupos: int,
+) -> None:
+    """RN-09 Há uma distância escrita em cada junção, com poucos e muitos grupos."""
+    # Arrange
+    abertas: list = []
+    fechar = figuras.plt.close
+    monkeypatch.setattr(figuras.plt, "close", abertas.append)
+    pontos = np.random.default_rng(1).random((n_grupos, 1))
+    link = run_labbe.linkage(pontos, method="average")
+
+    # Act
+    run_labbe.desenhar_agrupamento(
+        link, [f"Grupo {i} da unidade de internação" for i in range(n_grupos)],
+        "v", tmp_path / "d.png")
+
+    # Assert
+    textos = [t.get_text() for t in abertas[0].axes[0].texts]
+    altura = abertas[0].get_size_inches()[1]
+    fechar(abertas[0])
+    assert textos == [figuras.escrever_numero(d, 2) for d in link[:, 2]]
+    assert altura <= figuras.ALTURA_MAXIMA
 
 
 def test_desenhar_heatmap_tira_os_numeros_que_nao_cabem(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """No teto do tamanho, a célula fica menor que o número, e ele sai."""
-    # Arrange: teto baixo, para não desenhar uma figura enorme no teste
-    monkeypatch.setattr(run_labbe, "CRESCIMENTO_MAXIMO", 1.0)
-
+    """Na largura da página, a célula fica menor que o número, e ele sai."""
     # Act
     _tamanho, numeros = _heatmap(monkeypatch, tmp_path, 40)
 
