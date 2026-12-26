@@ -4447,3 +4447,7 @@ O catálogo de requisitos (versão reduzida), o registro de mudanças e o diagra
 
 GPL v3, por herança do labiia_lex e do IRaMuTeQ. Ver `LICENSE` e `NOTICE`. Ao usar
 este software, cite-o (ver `CITATION.cff`) e cite também o labiia_lex e o IRaMuTeQ.
+
+O DOI [10.5281/zenodo.25387288](https://doi.org/10.5281/zenodo.25387288) leva sempre
+à versão mais nova. Para citar a versão exata que você usou, abra esse endereço e
+copie o DOI dela na lista de versões do Zenodo.

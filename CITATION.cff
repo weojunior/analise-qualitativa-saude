@@ -16,8 +16,10 @@ authors:
       Surgery, Children's Cancer Hospital, Barretos Cancer Hospital, Fundação
       Pio XII, São Paulo, Brazil
 license: GPL-3.0
-version: 1.0.2
-date-released: 2026-12-18
+version: 1.1.0
+date-released: 2026-12-26
+# DOI de todas as versões. O Zenodo dá outro DOI a cada versão publicada.
+doi: 10.5281/zenodo.25387288
 repository-code: https://github.com/weojunior/analise-qualitativa-saude
 keywords:
   - análise textual
