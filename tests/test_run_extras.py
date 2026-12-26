@@ -1,5 +1,5 @@
 # Requisitos: RNF-01, RNF-08, RN-17, RN-25, RN-27, RN-28, RN-29, RN-31, RN-32, RN-33,
-# RN-34, RN-35, RN-36, RN-38, RN-39
+# RN-34, RN-35, RN-36, RN-38, RN-39, RN-54
 """Testes do run_extras.py: n-gramas, YAKE, heatmap e nuvem de palavras."""
 
 from __future__ import annotations
@@ -49,6 +49,44 @@ def test_do_ngrams_without_ngrams_writes_header(
     # Assert
     csv_path = tmp_path / f"{name}.csv"
     assert csv_path.read_text(encoding="utf-8").splitlines() == ["ngrama;frequencia"]
+
+
+def test_do_ngrams_ties_are_alphabetical_not_in_the_order_of_the_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-54 Na ordem do texto, os n-gramas de uma vez só remontam a fala."""
+    # Arrange: "sonda dor" sai duas vezes, os outros uma
+    lemas = ["sonda", "dor", "comida", "ânimo", "sonda", "dor"]
+    uce = Uce(uci_id="ALI01", index=0, text="", active_lemmas=lemas)
+    monkeypatch.setattr(run_extras, "_segment", lambda ucis, processor, info: [uce])
+
+    # Act
+    run_extras.do_ngrams(tmp_path, tmp_path, None, [], {}, 2, [])
+
+    # Assert
+    linhas = (tmp_path / "bigramas.csv").read_text(encoding="utf-8").splitlines()
+    assert linhas == ["ngrama;frequencia", "sonda dor;2", "ânimo sonda;1",
+                      "comida ânimo;1", "dor comida;1"]
+
+
+def test_do_ngrams_cut_does_not_depend_on_the_order_of_the_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """RN-54 No corte de 200, ficam os mesmos em qualquer ordem do corpus."""
+    # Arrange: 300 bigramas de uma vez só, em duas ordens de documento
+    uces = [Uce(uci_id="ALI01", index=i, text="",
+                active_lemmas=[f"a{i:03d}", f"b{i:03d}"]) for i in range(300)]
+    lidos = []
+    for ordem in (uces, uces[::-1]):
+        monkeypatch.setattr(run_extras, "_segment", lambda *_, o=ordem: o)
+
+        # Act
+        run_extras.do_ngrams(tmp_path, tmp_path, None, [], {}, 2, [])
+        lidos.append((tmp_path / "bigramas.csv").read_text(encoding="utf-8"))
+
+    # Assert
+    assert lidos[0] == lidos[1]
+    assert lidos[0].count("\n") == run_extras.LIMITE_DE_NGRAMAS + 1
 
 
 def test_do_yake_without_keyphrases_writes_header(

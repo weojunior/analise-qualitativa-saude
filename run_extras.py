@@ -83,6 +83,7 @@ from labiialex_pipeline.interpretacao.base import (  # noqa: E402
     achar_topicos_sem_uso,
     juntar,
     situar_na_mediana,
+    tirar_acentos,
 )
 from labiialex_pipeline.kwic import (  # noqa: E402
     DEFAULT_KWIC_MODE,
@@ -565,8 +566,11 @@ def do_wordcloud(prepared: Path, out_dir: Path, cores: str = UMA_COR) -> None:
 def do_ngrams(prepared, out_dir, processor, ucis, info, n, avisos):
     uces = _segment(ucis, processor, info)
     counts = extras.ngram_counts(uces, n=n)
+    # o empate na ordem do texto deixaria remontar a fala pela tabela
+    ordenados = sorted(counts.items(), key=lambda par: (
+        -par[1], [tirar_acentos(forma) for forma in par[0]], par[0]))
     rows = [{"ngrama": " ".join(g), "frequencia": c}
-            for g, c in counts.most_common(LIMITE_DE_NGRAMAS)]
+            for g, c in ordenados[:LIMITE_DE_NGRAMAS]]
     label = {2: "bigramas", 3: "trigramas"}.get(n, f"{n}-gramas")
     path = out_dir / f"{label}.csv"
     pd.DataFrame(rows, columns=["ngrama", "frequencia"]).to_csv(

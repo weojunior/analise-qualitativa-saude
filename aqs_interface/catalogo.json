@@ -104,7 +104,7 @@
      "valores": null,
      "obrigatoria": false,
      "basica": false,
-     "ajuda": "Começo do rótulo de quem não deve entrar, separado por vírgula. Trocar a lista substitui a padrão. Não vale para planilha."
+     "ajuda": "Começo do rótulo de quem não deve entrar, separado por vírgula. Uma letra só (E) vale para ela mesma, com ou sem número. Trocar a lista substitui a padrão. Não vale para planilha."
     },
     {
      "nome": "keep_all_speakers",
@@ -703,9 +703,9 @@
      "arquivo": "logs/chd.log",
      "tipo": "outro",
      "titulo": "Log das classes (CHD)",
-     "descricao": "Repete na tela os trechos típicos de cada classe, com a fala.",
+     "descricao": "Traz os códigos, que começam pelo nome do arquivo, e a pontuação dos trechos típicos. O texto deles está em typical_segments.csv.",
      "principal": false,
-     "tem_texto_do_corpus": true
+     "tem_texto_do_corpus": false
     },
     {
      "arquivo": "logs/kwic_comida.log",

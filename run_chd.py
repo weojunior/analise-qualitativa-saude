@@ -571,12 +571,12 @@ def _executar(args: argparse.Namespace) -> tuple[int, list[str]]:
                                  "texto": text_map.get(uid, "")})
         pd.DataFrame(seg_rows).to_csv(
             out_dir / "typical_segments.csv", sep=";", index=False, encoding="utf-8")
+        # o console vai para o logs/chd.log: só código e pontuação, sem a fala
         print("\nSegmentos típicos por classe (motor Python, top 2):")
-        seg_df = pd.DataFrame(seg_rows)
-        for class_id in sorted(result.characteristic_terms):
-            top2 = seg_df[(seg_df["classe"] == class_id) & (seg_df["rank"] <= 2)]
-            for _, r in top2.iterrows():
-                print(f"  C{class_id} ({r['score']}): {r['texto'][:90]}")
+        for row in sorted(seg_rows, key=lambda r: (r["classe"], r["rank"])):
+            if row["rank"] <= 2:
+                print(f"  C{row['classe']} ({row['score']}): {row['uce_id']}")
+        print(f"Os textos estão em {out_dir / 'typical_segments.csv'}")
 
     # ----- dendrograma da árvore de divisões -----
     gravar_divisoes(result.tree, out_dir / NOME_DIVISOES)
