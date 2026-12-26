@@ -223,6 +223,7 @@ def test_check_extras_missing_igraph_warns_similitude() -> None:
 
     # Assert
     assert [(c.level, c.steps) for c in checks] == [(Level.WARN, ("similitude",))]
+    assert f"igraph=={doctor.IGRAPH_TESTED_VERSION}" in checks[0].message
 
 
 def test_check_extras_accepts_legacy_python_igraph_name() -> None:
@@ -848,7 +849,30 @@ def test_requirements_packages_match_package_steps() -> None:
     names = {name for name, _ in doctor.parse_requirements(text)}
 
     # Assert
-    assert names == set(doctor.PYTHON_PACKAGE_STEPS)
+    assert names - doctor.CHECKED_APART == set(doctor.PYTHON_PACKAGE_STEPS)
+
+
+def test_requirements_installs_igraph_and_pdf_and_xlsx_readers() -> None:
+    """Quem instala pelo README tem as comunidades e lê .pdf e .xlsx."""
+    # Arrange
+    text = doctor.REQUIREMENTS_FILE.read_text(encoding="utf-8")
+
+    # Act
+    names = {name for name, _ in doctor.parse_requirements(text)}
+
+    # Assert: o odfpy só existe como código-fonte no PyPI e fica à parte
+    assert {"igraph", "pdfminer.six", "openpyxl"} <= names
+    assert "odfpy" not in names
+
+
+@pytest.mark.parametrize("name", ["igraph", "pdfminer.six", "openpyxl"])
+def test_check_requirements_leaves_packages_checked_apart_out(name: str) -> None:
+    """Ambiente antigo sem eles segue com o aviso de antes, sem FALHA."""
+    # Act
+    checks = doctor.check_requirements([(name, None)], {name: None})
+
+    # Assert
+    assert checks == []
 
 
 def test_every_step_with_a_figure_needs_matplotlib_and_pillow() -> None:
@@ -858,18 +882,18 @@ def test_every_step_with_a_figure_needs_matplotlib_and_pillow() -> None:
     assert set(doctor.PYTHON_PACKAGE_STEPS["pillow"]) == figuras | {"relatorio"}
 
 
-def test_requirements_pins_tested_igraph_version_commented() -> None:
+def test_requirements_pins_tested_igraph_version() -> None:
     # Arrange
     text = doctor.REQUIREMENTS_FILE.read_text(encoding="utf-8")
 
     # Act
-    lines = [line.strip() for line in text.splitlines()]
+    lines = [line.split("#", 1)[0].strip() for line in text.splitlines()]
 
-    # Assert: comentada, porque o igraph é opcional
-    assert f"# igraph=={doctor.IGRAPH_TESTED_VERSION}" in lines
+    # Assert: exata, porque com outra as comunidades podem mudar
+    assert f"igraph=={doctor.IGRAPH_TESTED_VERSION}" in lines
 
 
-#: Workflow do pytest no CI, que instala o igraph opcional.
+#: Workflow do pytest no CI, que repete o pino do igraph.
 WORKFLOW_TESTES = REPO_ROOT / ".github" / "workflows" / "testes.yml"
 
 

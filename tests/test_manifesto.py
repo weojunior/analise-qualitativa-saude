@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import importlib.metadata
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,7 @@ from labiialex_pipeline.errors import (
     PseudonimizacaoError,
 )
 
+RAIZ_DO_REPO = Path(__file__).resolve().parents[1]
 FIXTURE_LEMA = Path(__file__).resolve().parent / "fixtures" / "lema"
 #: shasum -a 256 de tests/fixtures/lema/lexique_pt.txt e do key.cfg.
 LEXIQUE_BRUTO = "00c78c3b316d86aeeccde6b8f2ab6f6ecfa1544bded420f21dfb699a2fd4489b"
@@ -484,6 +486,7 @@ def _manifesto_de_teste(**mudancas: object) -> dict[str, object]:
         "r": None,
         "commit": None,
         "commit_sujo": None,
+        "versao_pipeline": None,
     }
     base.update(mudancas)
     return manifesto.montar_manifesto(**base)  # type: ignore[arg-type]
@@ -582,6 +585,27 @@ def _preparar(tmp_path: Path, nome: str = "saida") -> Path:
     return preparada
 
 
+@pytest.mark.parametrize(("texto", "esperada"), [
+    ("cff-version: 1.2.0\nversion: 1.1.0\n", "1.1.0"),
+    ('cff-version: 1.2.0\nversion: "1.1.0"  # próxima\n', "1.1.0"),
+    ("cff-version: 1.2.0\nreferences:\n  - version: 0.8\n", None),
+    ("version:\n", None),
+])
+def test_versao_do_pipeline_le_so_o_campo_da_raiz_do_citation(
+    tmp_path: Path, texto: str, esperada: str | None,
+) -> None:
+    """RNF-06: o cff-version e a versão de uma referência não contam."""
+    (tmp_path / "CITATION.cff").write_text(texto, encoding="utf-8")
+
+    assert manifesto.versao_do_pipeline(tmp_path) == esperada
+
+
+def test_versao_do_pipeline_sem_o_citation_ou_ilegivel_e_none(tmp_path: Path) -> None:
+    assert manifesto.versao_do_pipeline(tmp_path) is None
+    (tmp_path / "CITATION.cff").write_bytes(b"version: \xff\n")
+    assert manifesto.versao_do_pipeline(tmp_path) is None
+
+
 def _registrar(preparada: Path, etapa: str, **opcoes: object) -> tuple[Path, list[str]]:
     return manifesto.registrar_etapa(
         etapa, {"n_classes": 4, "out": "/x", "prepared": "/x"}, preparada,
@@ -610,7 +634,8 @@ def test_registrar_etapa_grava_na_pasta_da_etapa_com_o_conteudo_do_brief(
     assert dados["corpus"]["n_arquivos"] == 1
     assert dados["configuracao"]["stopwords"]["nome"] == "stopwords.txt"
     assert dados["configuracao"]["synonyms"] is None
-    assert dados["versao_pipeline"] is None
+    assert dados["versao_pipeline"] == manifesto.versao_do_pipeline(RAIZ_DO_REPO)
+    assert re.fullmatch(r"\d+\.\d+\.\d+", dados["versao_pipeline"])
     assert set(dados["pacotes"]) >= {"numpy", "pandas", "scipy"}
 
 

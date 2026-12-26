@@ -2,6 +2,11 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.66, 2026-12-26
+Origem: falhas de instalação e de registro achadas ao escrever o manual técnico, com o pedido do Dr. Wilson de 26/12/2026.
+Criados: nenhum. Alterados: RNF-06 (o manifesto passa a trazer a versão do pipeline em `versao_pipeline`, que saía `null`). Substituídos: nenhum.
+Impacto: nenhum
+
 ## v1.65, 2026-12-25
 Origem: decisão do Dr. Wilson de 25/12/2026 de igualar a tabela do mapa temático à figura.
 Criados: nenhum. Alterados: RN-36. Substituídos: nenhum.

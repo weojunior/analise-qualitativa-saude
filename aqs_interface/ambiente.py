@@ -12,7 +12,7 @@ from typing import Any
 
 from labiialex_pipeline import cores, doctor
 from labiialex_pipeline.errors import PipelineError
-from labiialex_pipeline.manifesto import agora_iso, commit_git
+from labiialex_pipeline.manifesto import agora_iso, commit_git, versao_do_pipeline
 
 from .configuracao import Configuracao
 from .cores import CoresDaInterface
@@ -22,8 +22,6 @@ from .estudos import RAIZ
 
 ARQUIVO_DO_DICIONARIO = "lexique_pt.txt"
 ARQUIVO_DOS_RSCRIPTS = "CHD.R"
-ARQUIVO_DA_VERSAO = RAIZ / "CITATION.cff"
-CAMPO_DA_VERSAO = "version:"
 ORIGEM_CONFIGURACAO = "configuração"
 ORIGEM_PADRAO = "padrão"
 #: Pastas de programas que o Terminal conhece e o Finder não.
@@ -246,16 +244,11 @@ def ler_versao() -> dict[str, str | None]:
     Returns:
         ``versao`` e ``commit`` curto. O que não dá para ler vem como None.
     """
-    versao = None
-    if ARQUIVO_DA_VERSAO.is_file():
-        for linha in ARQUIVO_DA_VERSAO.read_text(encoding="utf-8").splitlines():
-            if linha.startswith(CAMPO_DA_VERSAO):
-                versao = linha.removeprefix(CAMPO_DA_VERSAO).strip(" \"'")
     try:
         commit, _ = commit_git(RAIZ)
     except (PipelineError, OSError):
         commit = None
-    return {"versao": versao, "commit": commit[:7] if commit else None}
+    return {"versao": versao_do_pipeline(RAIZ), "commit": commit[:7] if commit else None}
 
 
 def _resumir_nivel(verificacoes: Iterable[doctor.Check]) -> str:

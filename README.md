@@ -12,6 +12,13 @@ entre um motor Python próprio e o código ou pacote R canônico.
   python3 -m venv .venv
   ./.venv/bin/pip install -r requirements.txt
   ```
+  Entram o `igraph`, sem o qual a similitude roda sem as comunidades, e os
+  leitores de `.pdf` e `.xlsx`. O leitor de `.odt` fica à parte, porque o PyPI só
+  tem o código-fonte dele, e uma falha ao montá-lo pararia a instalação inteira.
+  Só se o corpus tiver `.odt`:
+  ```
+  ./.venv/bin/pip install odfpy==1.4.1
+  ```
 - Alternativa para reproduzir a v1.0.0: o `requirements.lock.txt`, com hashes,
   só rodas, para Linux x86_64 e macOS arm64 em Python 3.12. Ele reproduz o
   ambiente em que os números da v1.0.0 foram medidos (por exemplo scikit-learn
@@ -34,6 +41,22 @@ entre um motor Python próprio e o código ou pacote R canônico.
 - R 4.4 ou superior, com os 7 pacotes CRAN que os scripts de `r/` carregam:
   ca, textometry, igraph, topicmodels, slam, ldatuning e syuzhet. A referência
   R da CHD usa só o R base. A distância de Labbé roda em Python e não usa o R.
+  Seis pacotes vêm da lista do CRAN:
+  ```
+  Rscript -e 'install.packages(c("ca", "textometry", "igraph", "topicmodels",
+      "slam", "syuzhet"), repos = "https://cloud.r-project.org")'
+  ```
+  O `ldatuning` saiu da lista em 27/04/2025, porque o e-mail do mantenedor não
+  recebe mensagens. A última versão, a 1.0.2, continua no arquivo do CRAN e entra
+  depois dos pacotes de que depende. Ele só serve para sugerir o número de tópicos
+  (`run_lda.py --ktuning`), e sem ele o resto roda:
+  ```
+  Rscript -e 'install.packages(c("Rmpfr", "ggplot2", "reshape2", "scales"),
+      repos = "https://cloud.r-project.org")'
+  Rscript -e 'install.packages(paste0("https://cran.r-project.org/src/",
+      "contrib/Archive/ldatuning/ldatuning_1.0.2.tar.gz"),
+      repos = NULL, type = "source")'
+  ```
 - Dicionários do IRaMuTeQ apontados pela variável `LABIIALEX_DICT`, e Rscripts
   do IRaMuTeQ apontados por `LABIIALEX_RSCRIPTS` (referência R da CHD). Esses
   recursos não são redistribuídos aqui. Ver `SETUP_DICIONARIOS.md`. Há dois
@@ -4020,7 +4043,9 @@ que as saídas da etapa estão gravadas e só o manifesto falhou. O JSON sai com
   o SHA-256 da lista.
 - `commit` e `commit_sujo`: o `git rev-parse HEAD` da pasta do pipeline e se há
   arquivo versionado alterado. Fora de um clone, os dois ficam `null`.
-  `versao_pipeline` fica `null` até o pipeline ter número de versão.
+- `versao_pipeline`: o `version` do `CITATION.cff`, que é o da última versão
+  publicada. Entre duas publicações, quem separa um código do outro é o `commit`.
+  Sem o arquivo, fica `null`. Manifesto de rodada antiga também traz `null`.
 - `python` e `pacotes`: as versões do Python, de numpy, pandas, scipy,
   scikit-learn, networkx e igraph, lidas do metadado de instalação.
 - `r`: as versões do R, do `ca` e do `textometry`, copiadas do

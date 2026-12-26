@@ -11,15 +11,17 @@ yake>=0.4
 wordcloud>=1.9  # testada: 1.9.6
 pillow>=10  # vem também com o matplotlib e o wordcloud
 
-# Opcionais, só para ler formatos além de .txt/.md/.docx:
-# pdfminer.six>=20231228   # entrada .pdf
-# odfpy>=1.4         # entrada .odt
-# openpyxl>=3.1      # entrada .xlsx
+# Comunidades da similitude. Versão exata: com outra, as comunidades podem mudar
+# mesmo com a semente fixa. Sem o igraph, a similitude roda sem elas.
+igraph==1.0.0
 
-# Opcional, para as comunidades de Louvain na similitude. Versão exata: com
-# outra versão, as comunidades podem mudar mesmo com a semente fixa.
-# igraph==1.0.0
+# Leitores de .pdf e de .xlsx. Só fazem falta com arquivo desse formato.
+pdfminer.six>=20231228
+openpyxl>=3.1
+
+# Leitor de .odt, à parte: o PyPI só tem o código-fonte dele, e uma falha ao
+# montá-lo pararia a instalação inteira. Para usar: pip install odfpy==1.4.1
 
 # A validação cruzada com R exige R 4.4+ e os 7 pacotes CRAN que os
 # scripts de r/ carregam: ca, textometry, igraph, topicmodels, slam,
-# ldatuning, syuzhet
+# ldatuning (fora do CRAN desde 27/04/2025, comando no README) e syuzhet
