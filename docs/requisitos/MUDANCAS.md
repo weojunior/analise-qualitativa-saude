@@ -2,6 +2,17 @@
 
 Regra: toda mudança de requisito sobe a "Versão do catálogo" de `REQUISITOS.md` e entra aqui, com a versão igual à da entrada mais nova. Quando nenhum resultado de análise muda, a entrada é curta: origem, IDs criados, alterados e substituídos, e "Impacto: nenhum" numa linha. Quando um resultado muda, a entrada é completa, com todos os campos de impacto, e cada campo sem efeito leva "nenhum". Mudança que não toca requisito (documentação, refatoração, teste) não ganha entrada. A entrada mais nova fica no topo.
 
+## v1.67, 2026-12-26
+Origem: defeitos de exposição de fala e de leitura do corpus achados ao escrever o manual técnico, com o pedido do Dr. Wilson de 26/12/2026.
+Criados: RN-54 (saída de contagem sem fala corrida: log da CHD, empate dos n-gramas e lista de fábrica sem nome próprio, como a regra de compliance sobre texto de corpus já pedia). Alterados: RN-45 (tabela de marcador e nome feita à mão) e RN-47 (aviso de rótulo repetido sem turno retirado). Substituídos: nenhum.
+Impacto:
+- Fluxos: a preparação para quando a pasta do corpus tem uma tabela de marcador e nome, e avisa quando só desconfia. Antes, a tabela entrava como documento. O falante de uma letra só em `--drop-speakers` deixa de casar com palavra que começa por ela, o que muda o texto do estudo preparado com essa opção.
+- Estados: nenhum.
+- Telas: a tela Calibrar mostra os avisos da última preparação, que antes sumiam com o andamento, e o aviso de tabela em dúvida. O log da CHD deixa de vir marcado como arquivo com fala.
+- Dados: `bigramas.csv` e `trigramas.csv` mudam a ordem entre os n-gramas de mesma frequência, com as mesmas contagens. No corte de 200, muda quais dos empatados na última frequência entram. As figuras e a interpretação breve dessas tabelas acompanham. Estudo preparado com a lista de fábrica nova deixa de ignorar "barretos" e "paulo", o que só alcança o corpus que tem essas palavras. No estudo de demonstração e no `corpus_synth`, nenhum outro número mudou.
+- Testes: `tests/test_corpus.py`, `tests/test_run_extras.py`, `tests/test_run_chd.py`, `tests/test_arquivos_publicos.py`, `tests/test_run_prepare.py`, `tests/test_interface_catalogo.py` e `tests/interface_pagina/avisos_do_preparo.test.mjs`.
+- IA: nenhum.
+
 ## v1.66, 2026-12-26
 Origem: falhas de instalação e de registro achadas ao escrever o manual técnico, com o pedido do Dr. Wilson de 26/12/2026.
 Criados: nenhum. Alterados: RNF-06 (o manifesto passa a trazer a versão do pipeline em `versao_pipeline`, que saía `null`). Substituídos: nenhum.

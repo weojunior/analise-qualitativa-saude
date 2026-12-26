@@ -578,6 +578,15 @@ Na preparação (`run_prepare.py`):
   tira a fala quando o rótulo é claro. Na dúvida, a fala fica e a preparação
   avisa quantas linhas conferir. A tabela dos formatos aceitos, com um exemplo
   de cada, está no `ROTEIRO.md`, passo 1. O filtro não se aplica a planilha.
+- Rótulo que não está na lista não sai sozinho. Numa entrevista com `E:` e
+  `P1:`, ou com `Enfermeira:` e `P1:`, as perguntas ficam na análise. Quando um
+  documento tem rótulo repetido e nenhum turno saiu, a preparação avisa, com os
+  quatro rótulos mais frequentes e quantas vezes cada um aparece. O rótulo que
+  pode ser nome de pessoa entra só na contagem. Para tirar as perguntas, use
+  `--drop-speakers E` (na interface, "Falantes a retirar"). A opção troca a lista
+  padrão. Uma letra só tira essa letra, com ou sem número (`E:`, `E1:`), e não
+  toca em `Esposa:` nem em "E eu respondi:". Com mais letras, sai todo rótulo que
+  começa com o texto dado: `Enf` tira `Enfermeira:` e `Enfermeiro:`.
 - O texto de tudo o que o filtro tirou fica no `turnos_retirados.csv`, na pasta
   de saída, com o documento, o rótulo e a fala. Leia esse arquivo antes de
   seguir. Ele tem texto do corpus, e o cuidado é o mesmo das transcrições. A

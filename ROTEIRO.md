@@ -89,7 +89,13 @@ ou parênteses): por exemplo `anonmae`, `anonpai`, `anoncrianca`, `anonmedico`,
 `anonhospital`, `anoncidade`. O pipeline ignora automaticamente qualquer token
 iniciado por `anon` que não seja palavra do dicionário. Por isso "anonimato"
 continua na análise e não serve de marcador. Guarde a chave (marcador para
-nome real) em arquivo separado e seguro, fora da pasta do corpus.
+nome real) em arquivo separado e seguro, fora da pasta do corpus. Se ela ficar na
+pasta por engano, a preparação para e diz o nome do arquivo, sem mostrar o
+conteúdo. A conferência procura o marcador `anon...` ao lado de nome completo ou
+de uma coluna chamada "nome". Quando só desconfia, avisa e segue. Não confie só
+nela: a chave com outro tipo de código (`M1`, por exemplo) e a de uma linha só
+passam sem aviso. Se a sua planilha usa nomes inventados ao lado do código
+`anon01`, chame a coluna de "apelido", e não de "nome".
 
 Os nomes dos arquivos também precisam sair das saídas. O nome de cada
 arquivo entra no `manifesto.json` e nos manifestos das etapas, e o texto
@@ -120,9 +126,11 @@ A opção não resolve tudo:
   terminal. No `run_all.py`, esse terminal vai para `logs/`, então apague a
   `logs/` de uma rodada que falhou antes de compartilhar a saída.
 - Os `logs/kwic_*.log` de rodada feita por versão anterior trazem os trechos
-  das ocorrências, com o identificador do documento. Apague esses logs antes de
-  compartilhar uma pasta de saída antiga. Na versão atual, o log do KWIC traz só
-  as contagens.
+  das ocorrências, com o identificador do documento, e o `logs/chd.log` traz o
+  começo dos segmentos típicos. Apague esses logs antes de compartilhar uma pasta
+  de saída antiga. Na versão atual, o log do KWIC traz só as contagens, e o da
+  CHD, só o código e a pontuação de cada segmento. O código começa pelo nome do
+  arquivo do documento, então use nomes sem identificação ou `--pseudonimizar`.
 
 ## Passo 1. Montar o corpus
 
