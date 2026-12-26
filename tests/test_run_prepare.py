@@ -164,6 +164,19 @@ def test_run_prepare_com_falha_no_manifesto_sai_com_codigo_4(
     assert "saídas da etapa estão gravadas" in saida
 
 
+def test_run_prepare_aceita_o_falante_digitado_com_dois_pontos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RN-47 Quem copia o rótulo da transcrição ("E:") retira o mesmo falante."""
+    # Act
+    saida = _rodar(tmp_path, monkeypatch, "--drop-speakers", "E:, Enf : ,:")
+
+    # Assert
+    assert json.loads((saida / "prepared.json").read_text(encoding="utf-8"))[
+        "turn_filter"
+    ] == ["E", "Enf"]
+
+
 def test_run_prepare_nao_grava_os_rotulos_dos_falantes_no_manifesto(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -217,6 +230,13 @@ CAMPOS_ESTAVEIS_DO_MANIFESTO: tuple[str, ...] = (
 #: do ``outputs`` e o caminho, com a pasta trocada por ``<raiz>``.
 CHAVE_DAS_CONTAGENS: str = "dtm_contagens"
 CAMINHO_DAS_CONTAGENS: str = "<raiz>/saida/dtm_contagens.csv"
+#: A lista de fábrica depois de sair com dois nomes próprios, que a base trazia.
+#: Eles não estão no corpus_synth, então as saídas seguem iguais.
+LISTA_SEM_NOMES: dict[str, str | int] = {
+    "nome": "stopwords.txt",
+    "sha256": "01c62523933449265a2ff167d12101ba9be01a5734c28940b2f9646142d97fc6",
+    "tamanho": 732,
+}
 
 
 def _prepared_esperado(prepared_da_base: dict[str, Any]) -> dict[str, Any]:
@@ -283,7 +303,10 @@ def test_run_prepare_keeps_the_base_outputs_byte_for_byte(
     dados = _json(saida / manifesto.NOME_MANIFESTO_PREPARACAO)
     assert sorted(dados) == sorted(
         [*base["campos_do_manifesto"], manifesto.CHAVE_IMPRESSAO])
-    assert {c: dados[c] for c in CAMPOS_ESTAVEIS_DO_MANIFESTO} == base["manifesto"]
+    esperado = base["manifesto"]
+    if rodada == "config_med":
+        esperado["configuracao"]["stopwords"] = LISTA_SEM_NOMES
+    assert {c: dados[c] for c in CAMPOS_ESTAVEIS_DO_MANIFESTO} == esperado
     assert {p.name for p in saida.iterdir()} == {
         *base["arquivos"], auditoria_preparo.NOME_ARQUIVO_AUDITORIA,
         NOME_DTM_CONTAGENS}
@@ -321,7 +344,7 @@ LINHA_DO_LEXICO: str = "      11 formas no léxico."
 #: Resumo das listas de cada rodada congelada.
 LINHAS_DAS_LISTAS: dict[str, list[str]] = {
     "padrao": [],
-    "config_med": ["      stopwords: 112 lidos, 0 linhas de fora.",
+    "config_med": ["      stopwords: 110 lidos, 0 linhas de fora.",
                    "      sinônimos: 100 lidos, 0 linhas de fora."],
 }
 

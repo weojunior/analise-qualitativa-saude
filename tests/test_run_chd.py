@@ -1,4 +1,4 @@
-# Requisitos: RNF-08, RN-26, RN-40
+# Requisitos: RNF-08, RN-26, RN-40, RN-54
 """Testes do run_chd.py: Rscripts, referência R ausente, CHD sem divisão,
 seleção de classes do IRaMuTeQ, linha de UCEs classificadas, contagem do
 aviso de qui-quadrado frágil e gravação do perfil oficial."""
@@ -967,6 +967,32 @@ def test_main_that_stops_leaves_no_output_of_the_previous_run(
     assert [p.name for p in chd.iterdir()] == ["minha_nota.csv"]
     assert "de uma rodada anterior foram apagados de chd/" in (
         capsys.readouterr().out)
+
+
+def test_main_prints_the_typical_segments_without_the_speech(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RN-54 O console vai para o logs/chd.log, que não traz fala do corpus."""
+    # Arrange: o texto de cada UCE tem uma palavra que só existe nele
+    _write_synth_prepared(tmp_path)
+    ids = [linha.split(";")[0] for linha in (tmp_path / "dtm.csv").read_text(
+        encoding="utf-8").splitlines()[1:]]
+    (tmp_path / "uce_texts.csv").write_text(
+        "uce_id;texto\n" + "".join(f"{u};falasecreta de {u}\n" for u in ids),
+        encoding="utf-8")
+
+    # Act
+    _run_synth(monkeypatch, tmp_path, "--n-classes", "3")
+
+    # Assert: a tabela tem a fala, o console só o código e a pontuação
+    tabela = (tmp_path / "chd" / "typical_segments.csv").read_text(encoding="utf-8")
+    out = capsys.readouterr().out
+    assert "falasecreta" in tabela
+    assert "falasecreta" not in out
+    primeiro = tabela.splitlines()[1].split(";")
+    assert primeiro[2] in out and primeiro[3] in out
+    assert "typical_segments.csv" in out
 
 
 def test_main_without_texts_leaves_no_previous_typical_segments(

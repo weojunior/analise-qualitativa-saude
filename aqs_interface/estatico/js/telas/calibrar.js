@@ -46,6 +46,7 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
   const avisoDasListas = h("div", { class: "recados" });
   const avisoDoErro = h("div", { class: "recado-a-vista" });
   const avisoDaTrava = h("p", { class: "ajuda", role: "status" });
+  const avisosDoPreparo = h("div");
   const linhaDeNumeros = h("div");
   const salvo = h("p", { class: "ajuda", role: "status" });
   // a rodada do terminal não tem ficha própria: as opções dela são as do registro
@@ -139,13 +140,14 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
   function montar() {
     preparadores.splice(1);
     const comecar = cria(ficha ? "Preparar de novo" : "Preparar o corpus", "principal-acao");
+    trocar(avisosDoPreparo, avisosDaPreparacao(ficha));
     if (ficha) {
       abasDaTela = abas({ rotulo: "Calibração", itens: [
         ...(resposta ? [{ id: "formas", titulo: "Formas", contagem: resposta.total, montar: () => formas.elemento }] : []), ...abasDasListas,
         { id: "opcoes", titulo: "Opções", montar: () => h("div", { class: "opcoes-da-tela" },
           h("p", null, "Valem na próxima preparação."), formulario.elemento, salvo, terminal) },
       ] });
-      trocar(alvo, topoDaTela({ titulo, resumo: RESUMO, acoes: [comecar] }), avisoDaTrava, avisoDasListas, avisoDaRodada, avisoDoPreparo, avisoDoErro, linhaDeNumeros,
+      trocar(alvo, topoDaTela({ titulo, resumo: RESUMO, acoes: [comecar] }), avisoDaTrava, avisoDasListas, avisoDaRodada, avisoDoPreparo, avisoDoErro, avisosDoPreparo, linhaDeNumeros,
         h("div", { class: "calibrar" }, abasDaTela.elemento, lado.elemento));
       if (resposta) formas.trocarFormas(resposta.formas);
     } else {
@@ -251,6 +253,7 @@ export async function mostrar({ alvo, e, r, busca, sinal }) {
       return;
     }
     formas.trocarFormas(resposta.formas);
+    trocar(avisosDoPreparo, avisosDaPreparacao(ficha));
     atualizar();
     atualizarAvisoDaRodada();
   }, sinal);
@@ -280,6 +283,15 @@ function lerUsada(opcao) {
   // o caminho da chave dos códigos não fica registrado
   if (opcao.nome === CHAVE_DOS_CODIGOS) return undefined;
   return estado.rodada.preparacao.atual?.opcoes?.[opcao.nome] ?? opcao.padrao;
+}
+
+/** O que a última preparação avisou. O andamento some da tela, e estes ficam. */
+export function avisosDaPreparacao(ficha) {
+  const avisos = ficha?.avisos ?? [];
+  if (avisos.length === 0) return null;
+  return recado("aviso", h("ul", { class: "marcadores" }, avisos.map((a) => h("li", null, a))), {
+    titulo: avisos.length === 1 ? "Aviso da última preparação" : "Avisos da última preparação",
+  });
 }
 
 /** "P, M" e "P,M" são a mesma lista. */

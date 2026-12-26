@@ -2,7 +2,7 @@
 
 O registro fica na pasta do estudo e costuma ser copiado para pedir ajuda. O
 texto da tela sai das tabelas, então o registro só precisa de contagens e
-avisos. A saída de alguns scripts mostra trechos, como a da CHD.
+avisos. A saída de alguns scripts mostra trechos, como a do KWIC.
 """
 
 from __future__ import annotations

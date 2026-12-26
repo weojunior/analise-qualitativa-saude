@@ -137,6 +137,10 @@ ORIGENS_LEXIQUE: dict[str, str] = {
 #: os dois iguais.
 PREFIXOS_DE_SISTEMA = (".", "~$")
 GIT = "git"
+#: Arquivo da raiz que traz a versão do pipeline, e a linha dela. O recuo
+#: separa a versão do pipeline da versão de uma referência citada.
+ARQUIVO_DA_VERSAO = "CITATION.cff"
+_VERSAO_RE = re.compile(r"""^version:[ \t]*["']?([^\s"'#]+)""", re.MULTILINE)
 GIT_TEMPO_LIMITE_S = 10
 #: Raiz do pipeline, onde o Git é consultado.
 RAIZ_PIPELINE = Path(__file__).resolve().parents[1]
@@ -692,6 +696,26 @@ def commit_git(raiz: str | Path) -> tuple[str | None, bool | None]:
     return commit, bool(alterado)
 
 
+def versao_do_pipeline(raiz: str | Path) -> str | None:
+    """Lê a versão do pipeline no ``CITATION.cff``.
+
+    É a da última versão publicada. Entre duas publicações, quem separa um
+    código do outro é o commit.
+
+    Args:
+        raiz: pasta do pipeline.
+
+    Returns:
+        A versão, ou None sem o arquivo, sem o campo ou com o arquivo ilegível.
+    """
+    try:
+        texto = (Path(raiz) / ARQUIVO_DA_VERSAO).read_text(encoding=CODIFICACAO)
+    except (OSError, UnicodeDecodeError):
+        return None
+    achado = _VERSAO_RE.search(texto)
+    return achado[1] if achado else None
+
+
 def _rodar_git(programa: str, raiz: str | Path, *args: str) -> str:
     """Roda o Git em ``raiz`` e devolve a saída sem as pontas.
 
@@ -811,6 +835,7 @@ def montar_manifesto(
     r: Mapping[str, str | None] | None,
     commit: str | None,
     commit_sujo: bool | None,
+    versao_pipeline: str | None,
     corpus: Mapping[str, Any] | None = None,
     dicionario: Mapping[str, Any] | None = None,
     configuracao: Mapping[str, Any] | None = None,
@@ -831,6 +856,7 @@ def montar_manifesto(
         r: versões do R e dos pacotes R, ou None.
         commit: commit do Git, ou None.
         commit_sujo: se há arquivo versionado alterado, ou None.
+        versao_pipeline: versão do pipeline (``versao_do_pipeline``), ou None.
         corpus: descrição do corpus (``descrever_pasta``).
         dicionario: descrição do dicionário (``descrever_dicionario``).
         configuracao: descrição de cada arquivo de configuração do usuário.
@@ -840,12 +866,12 @@ def montar_manifesto(
             (``impressao`` na preparação, ``preparacao`` nas etapas).
 
     Returns:
-        O manifesto. A versão do pipeline fica ``None`` até o Bloco 7.
+        O manifesto.
     """
     manifesto: dict[str, Any] = {
         "etapa": etapa,
         "data": data,
-        "versao_pipeline": None,
+        "versao_pipeline": versao_pipeline,
         "commit": commit,
         "commit_sujo": commit_sujo,
         "python": python,
@@ -1109,6 +1135,7 @@ def registrar_etapa(
         r=versoes_r_do_registro(ler_json(pasta / NOME_REGISTRO_AMBIENTE)),
         commit=commit,
         commit_sujo=sujo,
+        versao_pipeline=versao_do_pipeline(raiz),
         corpus=corpus,
         dicionario=dicionario,
         configuracao=_configuracao(info, arquivos or {}),
@@ -1192,6 +1219,7 @@ def registrar_rodada(
         r=versoes_r_do_registro(registro),
         commit=commit,
         commit_sujo=sujo,
+        versao_pipeline=versao_do_pipeline(raiz),
         corpus=descrever_pasta(
             dados_args["corpus"],
             bool(dados_args.get(CHAVE_PSEUDONIMIZAR, False)),

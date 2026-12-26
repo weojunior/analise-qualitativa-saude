@@ -173,7 +173,7 @@ PREPARATION_FORMATS: dict[str, tuple[str, ...]] = {
 #: Comando que instala os pacotes do pipeline (README, "Instalação").
 PIP_INSTALL = "./.venv/bin/pip install"
 IGRAPH_DISTS: tuple[str, ...] = ("igraph", "python-igraph")
-#: Versão do python-igraph fixada (comentada) no requirements.txt. Com outra
+#: Versão do python-igraph fixada no requirements.txt. Com outra
 #: versão, as comunidades de Louvain podem mudar mesmo com a semente fixa.
 IGRAPH_TESTED_VERSION = "1.0.0"
 
@@ -183,6 +183,11 @@ READER_PACKAGES: dict[str, str] = {
     ".odt": "odfpy",
     ".xlsx": "openpyxl",
 }
+#: Pacotes do requirements.txt que não param etapa por si. O ``check_extras`` e
+#: o ``check_readers`` os conferem, e a falta deles não é FALHA de instalação.
+CHECKED_APART: frozenset[str] = frozenset(
+    {*IGRAPH_DISTS, *READER_PACKAGES.values()},
+)
 
 
 @dataclass(frozen=True)
@@ -535,6 +540,8 @@ def check_requirements(
 ) -> list[Check]:
     """Confere os pacotes obrigatórios do requirements.txt.
 
+    O igraph e os leitores de formato ficam fora (``CHECKED_APART``).
+
     Args:
         requirements: pares (nome, versão mínima) de ``parse_requirements``.
         installed: versão instalada de cada pacote, None quando ausente.
@@ -548,6 +555,8 @@ def check_requirements(
     """
     checks: list[Check] = []
     for name, minimum in requirements:
+        if name in CHECKED_APART:
+            continue
         steps = _package_steps(name, suffix_counts)
         version = installed.get(name)
         tested = TESTED_VERSIONS.get(name)
@@ -592,7 +601,7 @@ def _package_steps(
 
 
 def check_extras(installed: Mapping[str, str | None]) -> list[Check]:
-    """Confere o python-igraph, opcional no requirements.txt.
+    """Confere o python-igraph, sem o qual a similitude perde as comunidades.
 
     Args:
         installed: versão instalada de cada pacote, None quando ausente.
@@ -607,7 +616,8 @@ def check_extras(installed: Mapping[str, str | None]) -> list[Check]:
         checks.append(Check(
             GROUP_PACKAGES, Level.WARN,
             "python-igraph não instalado. A similitude roda sem as comunidades "
-            "de Louvain e as marca como ausentes.",
+            "de Louvain e as marca como ausentes. Instale com: "
+            f"{PIP_INSTALL} igraph=={IGRAPH_TESTED_VERSION}",
             "similitude.py, detect_communities", ("similitude",),
         ))
     elif igraph != IGRAPH_TESTED_VERSION:

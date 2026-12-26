@@ -136,6 +136,23 @@ jobs:
           "proxy", "quanteda", "quanteda.textstats"),
           repos = Sys.getenv("CRAN_URL"))'
 
+      # O ldatuning saiu do CRAN em 27/04/2025. O passo prova que o comando do
+      # README ainda o instala pelo arquivo. A gsl é do topicmodels, e a gmp e a
+      # mpfr são do Rmpfr.
+      - name: Instalar o ldatuning pelo arquivo do CRAN, como no README
+        env:
+          CRAN_URL: ${{ matrix.cran }}
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            libgsl-dev libgmp-dev libmpfr-dev
+          Rscript -e 'install.packages(c("topicmodels", "slam", "Rmpfr",
+            "ggplot2", "reshape2", "scales"), repos = Sys.getenv("CRAN_URL"))'
+          Rscript -e 'install.packages(paste0("https://cran.r-project.org/src/",
+            "contrib/Archive/ldatuning/ldatuning_1.0.2.tar.gz"),
+            repos = NULL, type = "source")'
+          Rscript -e 'library(ldatuning)
+            stopifnot(packageVersion("ldatuning") == "1.0.2")'
+
       - name: Conferir as versões
         env:
           R_ESPERADO: ${{ matrix.r-esperado }}

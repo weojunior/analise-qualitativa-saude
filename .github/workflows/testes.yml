@@ -41,12 +41,12 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
-      # Os leitores opcionais de .odt, .xlsx e .pdf entram para que os testes do
-      # readers.py rodem aqui, nas versões em que foram escritos. O igraph
-      # opcional entra para que os testes de comunidades da similitude (Louvain
-      # e edge betweenness) não sejam pulados. A versão é a exata citada no
-      # requirements.txt (pino comentado) e no doctor (IGRAPH_TESTED_VERSION),
-      # porque com outra as comunidades podem mudar mesmo com a semente fixa.
+      # O leitor de .odt, que o requirements.txt não traz, e os de .xlsx e .pdf
+      # entram nas versões em que os testes do readers.py foram escritos. O
+      # igraph repete o pino do requirements.txt e do doctor
+      # (IGRAPH_TESTED_VERSION), porque com outra versão as comunidades podem
+      # mudar mesmo com a semente fixa. O job do caderno, abaixo, instala só o
+      # requirements.txt, como quem segue o README.
       # O test_doctor.py confere que esta linha acompanha o doctor.
       - name: Instalar as dependências
         run: >-
@@ -93,6 +93,10 @@ jobs:
 
       - name: Conferir as dependências instaladas
         run: python -m pip check
+
+      # O requirements.txt sozinho tem de trazer o igraph e os leitores.
+      - name: Conferir o que o requirements.txt traz
+        run: python -c "import igraph, openpyxl, pdfminer.high_level"
 
       - name: Registrar as versões instaladas
         run: python -m pip freeze
