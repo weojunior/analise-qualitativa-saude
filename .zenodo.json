@@ -1,7 +1,7 @@
 {
   "title": "análise-qualitativa-saúde: pipeline Reinert/IRaMuTeQ para pesquisa qualitativa em saúde no macOS",
   "upload_type": "software",
-  "description": "<p>Pipeline de análise textual qualitativa pelo método de Reinert, para pesquisa em saúde, no macOS. Cada análise (classificação hierárquica descendente, análise fatorial de correspondência, especificidades, similitude, distância de Labbé, LDA e saturação) roda num motor Python próprio e é conferida contra o código ou o pacote R canônico.</p><p>É uma reimplementação do método do labiia_lex (Rafael Cardoso Sampaio, UFPR), derivado do IRaMuTeQ (Pierre Ratinaud). O repositório não traz dicionários do IRaMuTeQ nem dados de pesquisa. A lista de mudanças de cada versão está no CHANGELOG.md.</p>",
+  "description": "<p>Pipeline de análise textual qualitativa pelo método de Reinert, para pesquisa em saúde, no macOS. Cada análise (classificação hierárquica descendente, análise fatorial de correspondência, especificidades, similitude, distância de Labbé, LDA e saturação) roda num motor Python próprio e é conferida contra o código ou o pacote R canônico. O programa roda pelo terminal ou por uma página local no navegador, sem enviar o corpus para fora do computador, e escreve uma interpretação breve de cada resultado.</p><p>É uma reimplementação do método do labiia_lex (Rafael Cardoso Sampaio, UFPR), derivado do IRaMuTeQ (Pierre Ratinaud). O repositório não traz dicionários do IRaMuTeQ nem dados de pesquisa. A lista de mudanças de cada versão está no CHANGELOG.md.</p>",
   "creators": [
     {
       "name": "de Oliveira Junior, Wilson Elias",

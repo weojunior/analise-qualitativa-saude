@@ -1,4 +1,4 @@
-# Runbook: análise qualitativa em saúde (pipeline Reinert/IRaMuTeQ), v1.0.2
+# Runbook: análise qualitativa em saúde (pipeline Reinert/IRaMuTeQ), v1.1.0
 
 ## O que é e quem usa
 
@@ -8,7 +8,7 @@ Pipeline em Python e R que reimplementa o método Reinert do IRaMuTeQ (CHD, AFC,
 
 ### Instalação, uma vez
 
-1. Ambiente (Python 3.12): `python3.12 -m venv .venv && ./.venv/bin/pip install --require-hashes --only-binary=:all: --no-deps -r requirements.lock.txt && ./.venv/bin/pip check`. O lock não mudou na v1.0.1 nem na v1.0.2. O CI (`pytest`) usa o `requirements.txt`. Corpus com `.odt` pede também `./.venv/bin/pip install odfpy==1.4.1`.
+1. Ambiente (Python 3.12): `python3.12 -m venv .venv && ./.venv/bin/pip install --require-hashes --only-binary=:all: --no-deps -r requirements.lock.txt && ./.venv/bin/pip check`. O lock é o mesmo desde a v1.0.0. Conferido em 26/12/2026, só o `pillow` 13.0.0 tem aviso no OSV (GHSA-rr9w-vmjp-9cg9, gravidade moderada, no `ImageMath`, que o programa não usa). É a versão mais nova, ainda sem correção. O CI (`pytest`) usa o `requirements.txt`. Corpus com `.odt` pede também `./.venv/bin/pip install odfpy==1.4.1`.
 2. R 4.4 ou superior com `ca`, `textometry`, `igraph`, `topicmodels`, `slam`, `ldatuning` e `syuzhet`. O `ldatuning` saiu do CRAN em 27/04/2025 e se instala pelo arquivo (comandos no `README.md`, seção "Instalação").
 3. Dicionário do IRaMuTeQ (`SETUP_DICIONARIOS.md`): `export LABIIALEX_DICT=/caminho/dictionaries` e `export LABIIALEX_RSCRIPTS=/caminho/Rscripts`.
 
@@ -47,7 +47,7 @@ Tudo que publica para fora é decisão do Dr. Wilson, com autorização para cad
 1. PR na `main` com CI verde (`pytest`, `caderno`, `lock`, e `referencia-r` se muda `r/`) e merge commit.
 2. Conferir `CHANGELOG.md`, `version` e `date-released` do `CITATION.cff` e o lock. Renovar o lock só com pacote de 7 dias ou mais e sem aviso no OSV.
 3. Depois do merge: `git tag -a vX.Y.Z -m "..."`, push da tag e `gh release create vX.Y.Z`. Antes, o repositório precisa estar ligado em zenodo.org/account/settings/github, porque o Zenodo só deposita o release publicado depois de ligado.
-4. O Zenodo lê o `.zenodo.json` (não o `CITATION.cff`) e gera um DOI por versão e um DOI conceito, que aponta sempre para a última. Conferir no registro o autor, a licença e o zip do release. Depois, levar o DOI ao `CITATION.cff` e ao `README.md` no PR seguinte.
+4. O Zenodo lê o `.zenodo.json` (não o `CITATION.cff`) e gera um DOI por versão e um DOI conceito, que aponta sempre para a última. Conferir no registro o autor, a licença e o zip do release. O `CITATION.cff` e o `README.md` trazem o DOI conceito (10.5281/zenodo.25387288), que não muda de uma versão para outra.
 
 ## Quem chamar
 
