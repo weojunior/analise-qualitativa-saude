@@ -55,6 +55,7 @@ from .relato_importacao import (
     MSG_VARIAVEIS_IGUAIS,
     RelatoDaImportacao,
 )
+from .tabela_de_nomes import Indicio, classificar_texto
 from .tokenize import normalize_text, tokenize
 
 #: Chave do ``prepared.json`` com a coluna de texto das planilhas escolhida na
@@ -506,9 +507,10 @@ def _importar(
                     sources.append(source)
             elif suffix in SINGLE_DOC_SUFFIXES:
                 uci_id = code if code is not None else path.stem
-                text = _tirar_turnos(
-                    read_single_document(path), drop_speakers, relato, uci_id,
-                )
+                text = read_single_document(path)
+                relato.arquivos_com_nomes_em_duvida += (
+                    classificar_texto(text) is Indicio.DUVIDA)
+                text = _tirar_turnos(text, drop_speakers, relato, uci_id)
                 text, removed = limpar_anotacoes(text)
                 relato.limpeza.update(removed)
                 variables = dict(metadata.get(path.name, {})) or {"source": uci_id}
@@ -556,6 +558,8 @@ def _tirar_turnos(
     relato.docs_com_rotulo_em_duvida += filtro.rotulos_em_duvida > 0
     relato.linhas_curtas_que_ficaram += filtro.linhas_curtas_que_ficaram
     relato.docs_com_linha_curta += filtro.linhas_curtas_que_ficaram > 0
+    relato.docs_com_rotulo_repetido += bool(filtro.rotulos_repetidos)
+    relato.rotulos_repetidos.update(dict(filtro.rotulos_repetidos))
     return filtro.texto
 
 
@@ -567,6 +571,7 @@ def _relatar_planilha(
     relato.docs_de_planilha += len(sheet.linhas)
     relato.abas_nao_lidas += sheet.abas_nao_lidas
     relato.linhas_curtas += sheet.linhas_curtas
+    relato.arquivos_com_nomes_em_duvida += sheet.pode_ter_nomes
     if not text_column and sheet.coluna_de_texto not in relato.colunas_detectadas:
         relato.colunas_detectadas.append(sheet.coluna_de_texto)
     if sheet.escolha_ambigua:

@@ -1,4 +1,4 @@
-# Requisitos: RN-02, RN-11, RNF-07, RN-14, RN-15, RN-45
+# Requisitos: RN-02, RN-11, RNF-07, RN-10, RN-14, RN-15, RN-45, RN-47
 """Testes de caracterização da importação e da segmentação do corpus (corpus.py).
 
 Os corpora são sintéticos e ficam em ``tmp_path``. O léxico é montado em
@@ -16,11 +16,14 @@ from __future__ import annotations
 
 import csv
 import json
+import time
 import unicodedata
 import zipfile
 from collections import Counter
 from pathlib import Path
 
+import docx
+import pandas as pd
 import pytest
 
 from labiialex_pipeline.corpus import (
@@ -40,6 +43,7 @@ from labiialex_pipeline.corpus import (
 from labiialex_pipeline.errors import CorpusImportError
 from labiialex_pipeline.lexique import Lexique
 from labiialex_pipeline.preprocess import PreprocessConfig, Preprocessor
+from labiialex_pipeline.readers import DEFAULT_DROP_SPEAKERS
 from labiialex_pipeline.relato_importacao import RelatoDaImportacao
 from labiialex_pipeline.tokenize import tokenize
 
@@ -713,6 +717,326 @@ def test_import_directory_refuses_a_key_in_the_corpus(
     with pytest.raises(CorpusImportError, match="chave") as caught:
         import_directory(folder)
     assert "ana.txt" not in str(caught.value)
+
+
+FALA_COMPRIDA = "A comida do hospital chega fria e a criança não quer comer nada"
+CHAVES_FEITAS_A_MAO = {
+    "a.csv": "marcador;nome\nanonmae;Fulana Segredo\nanonpai;Beltrano\n",
+    "b.csv": "nome,marcador\nFulana Segredo,ANONMAE\nBeltrano,anonpai\n",
+    "c.csv": "anonmae;Fulana Segredo\nanonpai;Beltrano\nanontia;Sicrana\n",
+    "d.tsv": "id\tnome\nanon1\tFulana Segredo\nanon2\tBeltrano\n",
+    "e.csv": ("marcador;nome;obs\n" + "".join(
+        f"anon{x};Fulana Segredo;pessoa citada pela mãe na segunda entrevista e de "
+        "novo na terceira, quando fala da alta do hospital\n" for x in "abc")),
+    "f.txt": "marcador;nome\nanonmae;Fulana Segredo\nanonpai;Beltrano\n",
+    "g.txt": "anonmae = Fulana Segredo\nanonpai = Beltrano\n",
+    "h.md": "| marcador | nome |\n| anonmae | Fulana Segredo |\n| anonpai | Beltrano |\n",
+    # o marcador do começo com dois-pontos, que também é o jeito da transcrição
+    "i.txt": "anonmae: Fulana Segredo\nanonpai: Beltrano da Silva\n",
+    "j.txt": "Fulana Segredo - anonmae\nBeltrano - anonpai\n",
+    "l.txt": "anonmae\nFulana Segredo\nanonpai\nBeltrano Silva\n",
+    "m.txt": "".join(
+        f"anon{x};Fulana {x.upper()}lves;pessoa citada pela mãe na segunda entrevista\n"
+        for x in "abc"),
+    "n.csv": "marcador;paciente;obs\n" + "".join(
+        f"anon{x};Fulana {x.upper()}lves;{FALA_COMPRIDA}\n" for x in "abc"),
+    "o.csv": "marcador;pessoa\nanon-mae;Fulana Segredo\nanon-pai;Beltrano\n",
+    "p.csv": unicodedata.normalize(
+        "NFD", "marcador;pessoa\nanonmãe;Fulana Segredo\nanonirmã;Beltrano\n"),
+    "q.csv": "chave\nanonmae - Fulana Segredo\nanonpai - Beltrano Silva\n",
+    "r.csv": "nome;marcador\nFulana Segredo;anonmae, anonesposa\nBeltrano;anonpai\n",
+    # dois marcadores para a mesma pessoa
+    "t.csv": "marcador;paciente;obs\n" + "".join(
+        f"anon{x};Fulana Segredo;{FALA_COMPRIDA}\n" for x in "abc"),
+    "u.txt": "".join(
+        f"anon{x};Fulana Segredo;pessoa citada pela mãe\n" for x in "abc"),
+    "s.csv": "id;nome completo;fala\nanon1;fulana segredo;" + FALA_COMPRIDA + "\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(CHAVES_FEITAS_A_MAO))
+@pytest.mark.parametrize("inside_zip", [False, True], ids=["topo", "zip"])
+def test_import_directory_refuses_a_handmade_table_of_names(
+    tmp_path: Path, name: str, inside_zip: bool,
+) -> None:
+    """RN-45 A tabela de marcador e nome feita à mão para, sem mostrar valor."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"g1.txt": "Um."})
+    content = {name: CHAVES_FEITAS_A_MAO[name]}
+    if inside_zip:
+        _zip(folder / "lote.zip", content)
+    else:
+        _corpus(folder, content)
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="nome real") as caught:
+        import_directory(folder)
+    message = str(caught.value)
+    assert name in message
+    assert not {"Segredo", "Beltrano", "anonmae"} & set(message.split())
+
+
+@pytest.mark.parametrize("suffix", [".xlsx", ".docx"])
+def test_import_directory_refuses_a_table_of_names_from_office(
+    tmp_path: Path, suffix: str,
+) -> None:
+    """RN-45 A mesma tabela numa planilha do Excel ou numa tabela do Word."""
+    # Arrange
+    rows = [("marcador", "nome"), ("anonmae", "Fulana Segredo"),
+            ("anonpai", "Beltrano")]
+    folder = _corpus(tmp_path / "c", {"g1.txt": "Um."})
+    if suffix == ".xlsx":
+        pd.DataFrame(rows[1:], columns=rows[0]).to_excel(
+            folder / "k.xlsx", index=False)
+    else:
+        document = docx.Document()
+        table = document.add_table(rows=0, cols=2)
+        for row in rows:
+            for cell, text in zip(table.add_row().cells, row):
+                cell.text = text
+        document.save(folder / "k.docx")
+
+    # Act / Assert
+    with pytest.raises(CorpusImportError, match="nome real") as caught:
+        import_directory(folder)
+    assert "Segredo" not in str(caught.value)
+
+
+@pytest.mark.parametrize(("name", "content"), [
+    # o código do participante começa por anon, e a fala é comprida
+    ("a.csv", "id;texto\n" + "".join(
+        f"anon{i};A comida do hospital chega fria e a criança não quer comer nada\n"
+        for i in range(3))),
+    # quem fala é um marcador
+    ("b.txt", "anonmae: Ele comeu pouco.\nanonpai: Eu concordo.\n"),
+    # um marcador numa lista de falas curtas
+    ("c.csv", "id;resposta\n1;anonmae ajuda\n2;a comida\n3;o sabor\n"),
+    ("d.txt", "anonmae chorou"),
+    # "anonimo" é palavra comum, e não marcador
+    ("f.csv", "autor;resposta\nanonimo;boa\nAnonimo;ruim\nanonima;boa\n"),
+    ("e.csv", "mae;resposta\n" + "".join(
+        f"anon{i};A comida do hospital chega fria e a criança não quer comer nada\n"
+        for i in range(3))),
+    # título com "nome" ou "original" que não é de pessoa
+    ("g.csv", "id;texto_original\n" + "".join(
+        f"anon{i};{FALA_COMPRIDA}\n" for i in range(3))),
+    ("h.csv", "id;nome_hospital;fala\n" + "".join(
+        f"anon{i};H{i};{FALA_COMPRIDA}\n" for i in range(3))),
+    ("i.csv", "id;nome da unidade;fala\n" + "".join(
+        f"anon{i};Pediatria Clínica;{FALA_COMPRIDA}\n" for i in range(3))),
+    ("j.csv", "id;idioma original;fala\n" + "".join(
+        f"anon{i};Português;{FALA_COMPRIDA}\n" for i in range(3))),
+    # resposta curta, idade e nota
+    ("k.csv", "id;idade;sexo;resposta\n" + "".join(
+        f"anon{i};3{i};F;Gostei da comida\n" for i in range(3))),
+    ("l.csv", "id;resposta\nanon1;Sim\nanon2;Não\nanon3;Talvez\n"),
+    ("m.csv", "id;resposta\nanon1;Santa Casa\nanon2;Hospital Central\n"),
+    ("n.csv", "id;nota\nanon1;7\nanon2;8\n"),
+    ("o.csv", "id;resposta\nanon1;boa\n"),
+    # transcrição com marcador numerado, com papel, com traço ou com horário
+    ("p.txt", "anonmae 1: Foi boa.\nanonmae 2: Eu achei ruim.\nanonmae 1: Sim.\n"),
+    ("q.txt", "Moderador: Como foi?\nAnonmae 1: Foi boa\nAnonmae 2: Eu achei ruim\n"),
+    ("r.txt", "anonmae (mãe): Foi boa.\nanonpai (pai): Eu achei ruim.\n"),
+    ("s.txt", "(anonmae) Foi boa.\n(anonpai) Eu achei ruim.\n"),
+    ("t.txt", "anonmae - Foi boa.\nanonpai - Eu achei ruim.\n"),
+    ("u.txt", "anonmae\tFoi boa.\nanonpai\tEu achei ruim.\n"),
+    ("v.txt", "anonmae 00:12\nFoi boa.\nanonpai 00:20\nEu achei ruim, disse anonmae\n"),
+    ("w.txt", unicodedata.normalize("NFD", "anonmãe: Foi boa.\nanonmãe: Sim.\n")),
+    ("x.txt", "anonmae: Sim\nanonpai: Não\nanonmae: Sim\n"),
+    ("y.txt", "anonmae: FOI MUITO BOM\nanonpai: EU ACHEI RUIM\n"
+              "anonmae: ELE COMEU POUCO\nanonpai: CONCORDO\n"),
+    ("z.txt", "anon1: Dona Maria\nanon2: Sim\nanon3: Não\n"),
+    # papel ou profissão de quem fala, com nome de mais de uma palavra
+    *((f"{titulo}.csv", f"id;{titulo};fala\n" + "".join(
+        f"anon{i:02d};{valores[i % 3]};{FALA_COMPRIDA}\n" for i in range(n)))
+      for titulo, valores in (
+          ("profissional", ("Enfermeira", "Técnico de Enfermagem", "Médico")),
+          ("responsavel", ("Mãe", "Pai", "Avó Materna")))
+      for n in (3, 24)),
+    *((f"{marcador}_{titulo}.csv", f"{marcador};{titulo};fala\n" + "".join(
+        f"anon{i:02d};{valor};{FALA_COMPRIDA}\n"
+        for i, valor in enumerate(valores)))
+      for marcador in ("pseudonimo", "codinome", "marcador")
+      for titulo, valores in (
+          ("profissional", ("Enfermeira", "Médico", "Nutricionista")),
+          ("cidade", ("Goiás", "Santos", "Recife")))),
+    ("aa.csv", "id;Qual sua opinião\nanon1;COMIDA FRIA\nanon2;MUITO SAL\n"),
+    ("ab.csv", "id;diagnostico\nanon1;Leucemia\nanon2;Tumor de Wilms\n"),
+    ("ac.csv", "".join(f"anon{i};Barretos;{FALA_COMPRIDA}\n" for i in range(3))),
+])
+def test_import_directory_accepts_data_with_markers(
+    tmp_path: Path, name: str, content: str,
+) -> None:
+    """RN-45 Dado anonimizado com marcador ou código anon não é chave."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {name: content})
+
+    # Act / Assert
+    assert import_directory(folder)
+
+
+@pytest.mark.parametrize(("name", "content"), [
+    ("a.txt", "anonmae: fulana segredo\nanonpai: beltrano\n"),
+    ("b.txt", "anonmae = Fulana Segredo, mãe da criança\nanonpai = Beltrano, o pai\n"),
+    ("c.csv", "id;resposta\nanon1;Santa Casa\nanon2;Hospital Central\n"),
+    ("d.csv", "id;paciente\nanon1;Fulana Segredo\nanon2;Beltrano Silva\n"),
+    ("e.txt", "anonmae: Fulana\nanonpai: Beltrano\n"),
+    ("f.txt", "anonmae: FULANA SEGREDO\nanonpai: BELTRANO SILVA\n"),
+])
+def test_import_directory_warns_of_a_possible_table_of_names(
+    tmp_path: Path, name: str, content: str,
+) -> None:
+    """RN-45 Sem certeza, a preparação segue e avisa, sem nome de arquivo."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"g1.txt": "Um.", name: content})
+    relato = RelatoDaImportacao()
+
+    # Act
+    import_directory(folder, relato=relato)
+
+    # Assert
+    (aviso,) = [a for a in relato.avisos() if "nome real" in a]
+    assert aviso.startswith("1 arquivo ")
+    assert not {"Segredo", "segredo", name, "Santa"} & set(aviso.split())
+
+
+def test_import_directory_does_not_warn_of_names_in_a_transcript(
+    tmp_path: Path,
+) -> None:
+    """RN-45 Transcrição com marcador no lugar do nome não gera o aviso."""
+    folder = _corpus(tmp_path / "c", {
+        "a.txt": "anonmae: Foi boa.\nanonpai: Ruim.\nanonmae: Sim.\n",
+        "b.csv": "id;fala\nanon1;gostei\nanon2;gostei muito\n"})
+    relato = RelatoDaImportacao()
+    import_directory(folder, relato=relato)
+    assert not [a for a in relato.avisos() if "nome real" in a]
+
+
+@pytest.mark.parametrize("rotulo", ["E", "E1", "E 2", "e", "E."])
+@pytest.mark.parametrize("junto", [" ", "\n"], ids=["ao-lado", "sozinho"])
+def test_a_single_letter_drops_only_that_label(
+    tmp_path: Path, rotulo: str, junto: str,
+) -> None:
+    """RN-47 Uma letra só casa com ela mesma, com ou sem número."""
+    # Arrange
+    if rotulo == "e" and junto == "\n":
+        pytest.skip("em minúscula e sozinho não é rótulo claro (ROTEIRO, passo 1)")
+    folder = _corpus(tmp_path / "c", {"a.txt": (
+        f"{rotulo}:{junto}Pergunta um?\n"
+        "P1: Eu falei com a médica.\nEla me disse: come tudo.\n"
+        "E eu respondi: não consigo.\nEntão: chega.\n"
+        "Esposa: Eu ajudo.\nE... aí ele falou: vem cá.\nE 2 mães disseram: não.\n"
+        f"{rotulo}:{junto}Pergunta dois?\nP1: Certo.\n")})
+    relato = RelatoDaImportacao()
+
+    # Act
+    (uci,) = import_directory(folder, drop_speakers=["E"], relato=relato)
+
+    # Assert
+    assert relato.turnos_retirados == 2
+    assert "Pergunta" not in uci.text
+    for fala in ("come tudo", "não consigo", "chega", "Eu ajudo", "vem cá", "2 mães", "Certo"):
+        assert fala in uci.text
+
+
+def test_a_long_run_of_joined_codes_is_read_in_a_moment(tmp_path: Path) -> None:
+    """RN-45 A procura do marcador não trava com partes coladas."""
+    # Arrange
+    codigo = "anon" + "_1" * 5000
+    folder = _corpus(tmp_path / "c", {
+        "a.txt": f"{codigo}x: Foi boa\n{codigo}? Sim\n{codigo}\n"})
+
+    # Act
+    inicio = time.perf_counter()
+    import_directory(folder)
+
+    # Assert
+    assert time.perf_counter() - inicio < 5
+
+
+def _avisos_de_rotulo(folder: Path, drop: object = DEFAULT_DROP_SPEAKERS) -> list[str]:
+    relato = RelatoDaImportacao()
+    import_directory(folder, drop_speakers=drop, relato=relato)
+    return [a for a in relato.avisos() if "Falantes a retirar" in a]
+
+
+@pytest.mark.parametrize(
+    "quem_pergunta", ["E", "Enfermeira", "Pesq", "E1", "Entrevistado"])
+@pytest.mark.parametrize("junto", [" ", "\n"], ids=["ao-lado", "sozinho"])
+def test_import_directory_warns_of_an_interviewer_label_that_stayed(
+    tmp_path: Path, quem_pergunta: str, junto: str,
+) -> None:
+    """RN-47 Rótulo repetido sem turno retirado: a pergunta ficou na análise."""
+    # Arrange
+    texto = "".join(
+        f"{quem_pergunta}:{junto}Como foi a comida?\nP1:{junto}Foi boa.\n"
+        for _ in range(3))
+    folder = _corpus(tmp_path / "c", {"a.txt": texto, "b.txt": texto})
+
+    # Act
+    (aviso,) = _avisos_de_rotulo(folder)
+
+    # Assert: o aviso diz quantos e onde, e não tira nada
+    assert "2 documentos" in aviso
+    assert f"{quem_pergunta} (6)" in aviso and "P1 (6)" in aviso
+    assert "--drop-speakers" in aviso
+    assert "Como foi a comida" in import_directory(
+        folder, drop_speakers=DEFAULT_DROP_SPEAKERS)[0].text
+
+
+def test_import_directory_does_not_print_a_label_that_may_be_a_name(
+    tmp_path: Path,
+) -> None:
+    """RN-10 O rótulo com nome de pessoa entra só na contagem."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {
+        "a.txt": "E: Como foi?\nMarilda: Foi boa.\nE: E depois?\nMarilda: Também.\n"})
+
+    # Act
+    (aviso,) = _avisos_de_rotulo(folder)
+
+    # Assert
+    assert "E (2)" in aviso
+    assert "Marilda" not in aviso
+    assert "e mais 1 rótulo (1 pode ser nome de pessoa e não sai aqui)" in aviso
+
+
+def test_import_directory_lists_only_the_most_frequent_labels(
+    tmp_path: Path,
+) -> None:
+    """RN-47 Com muitos participantes, o aviso mostra quem mais fala e conta o resto."""
+    # Arrange: 12 entrevistas, cada uma com um participante
+    folder = _corpus(tmp_path / "c", {
+        f"e{i:02d}.txt": f"E: Como foi?\nP{i}: Boa.\n" * 2 for i in range(1, 13)})
+
+    # Act
+    (aviso,) = _avisos_de_rotulo(folder)
+
+    # Assert
+    assert "repetido: E (24), P1 (2), P10 (2), P11 (2) e mais 9 rótulos." in aviso
+
+
+@pytest.mark.parametrize(("texto", "drop"), [
+    # o entrevistador já saiu
+    ("Entrevistador: Como foi?\nP1: Boa.\nEntrevistador: E aí?\nP1: Boa.\n",
+     DEFAULT_DROP_SPEAKERS),
+    # grupo focal só com participantes numerados
+    ("P1: Boa.\nP2: Ruim.\nP1: Boa.\nP2: Ruim.\n", DEFAULT_DROP_SPEAKERS),
+    # a pessoa pediu para manter todos
+    ("E: Como foi?\nP1: Boa.\nE: E aí?\nP1: Boa.\n", None),
+    # cabeçalho de ficha, sem repetição
+    ("Data: hoje\nLocal: casa\nA comida foi boa.\n", DEFAULT_DROP_SPEAKERS),
+    ("A comida foi boa. Ela disse: come tudo.\n", DEFAULT_DROP_SPEAKERS),
+])
+def test_import_directory_does_not_warn_without_a_doubtful_label(
+    tmp_path: Path, texto: str, drop: object,
+) -> None:
+    """RN-47 Sem rótulo repetido em dúvida, nenhum aviso."""
+    # Arrange
+    folder = _corpus(tmp_path / "c", {"a.txt": texto})
+
+    # Act / Assert
+    assert _avisos_de_rotulo(folder, drop) == []
 
 
 def test_import_directory_corrupt_docx_raises_corpus_error(tmp_path: Path) -> None:

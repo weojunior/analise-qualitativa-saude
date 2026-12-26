@@ -9,6 +9,8 @@ retirados fica em ``textos_retirados``, que só vai ao ``ARQUIVO_DOS_TURNOS``.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -62,6 +64,18 @@ MSG_LINHAS_CURTAS_QUE_FICARAM = (
     "{ficou} no texto, com a fala que vem depois. Se for rótulo de quem fala, "
     "escreva uma palavra com maiúscula ou uma palavra e um número (Mãe 2:)."
 )
+MSG_NOMES_EM_DUVIDA = (
+    "{arquivos} do corpus {liga} marcador (anon...) a um texto curto, como a tabela "
+    "de quem é quem. Se for a que traz o nome real, tire da pasta do corpus e "
+    "prepare de novo. Se for dado do estudo, não precisa mudar nada."
+)
+MSG_ROTULOS_REPETIDOS = (
+    "{docs} sem turno retirado {tem} rótulo de fala repetido: {rotulos}. Se um "
+    "deles é de quem entrevista, as perguntas ficaram na análise. Nesse caso, "
+    "escreva o rótulo em Falantes a retirar (--drop-speakers) e prepare de novo. "
+    "Com uma letra só, sai essa letra com ou sem número (E, E1). Com mais letras, "
+    "sai todo rótulo que começa com elas."
+)
 MSG_ROTULOS_NA_PLANILHA = (
     "{linhas} em {docs} de planilha {comeca} com um rótulo do filtro de turnos. O "
     "filtro não se aplica a planilha, e a fala ficou na análise."
@@ -114,6 +128,48 @@ MSG_VARIAVEIS_IGUAIS = (
 )
 
 
+#: Rótulos escritos por extenso no aviso, dos mais frequentes para os menos.
+MAX_ROTULOS_DITOS: int = 4
+#: Rótulos que não são nome de pessoa, e por isso saem por extenso no aviso: uma
+#: letra com ou sem número ("E", "P1") e os papéis comuns em entrevista.
+_ROTULO_SEM_NOME = re.compile(
+    r"(?:[a-z]|ent|int|pesq|mod|med|part|enf|dr|dra|"
+    r"(?:entrevistad|pesquisad|moderad|mediad|facilitad|coordenad|observad|"
+    r"cuidad|apresentad)(?:ora?|o|a)|professora?|doutora?|"
+    r"enfermeir[oa]|m[eé]dic[oa]|t[eé]cnic[oa]|psic[oó]log[oa]|alun[oa]|"
+    r"participante|paciente|profissional|nutricionista|fisioterapeuta|residente|"
+    r"estudante|acompanhante|familiar|assistente|m[aã]e|pai|av[oó]|avô|grupo|todos)"
+    r"\.?\s*\d{0,3}"
+)
+
+
+def _descrever_rotulos(rotulos: Counter[str]) -> str:
+    """Diz os rótulos mais frequentes e conta o resto.
+
+    Args:
+        rotulos: vezes em que cada rótulo abre um turno.
+
+    Returns:
+        Texto como ``E (24), P1 (2) e mais 3 rótulos (1 pode ser nome de pessoa e
+        não sai aqui)``.
+    """
+    sem_nome = [
+        rotulo for rotulo in rotulos if _ROTULO_SEM_NOME.fullmatch(
+            unicodedata.normalize("NFC", rotulo).casefold())
+    ]
+    ditos = sorted(sem_nome, key=lambda r: (-rotulos[r], r))[:MAX_ROTULOS_DITOS]
+    texto = ", ".join(f"{rotulo} ({rotulos[rotulo]})" for rotulo in ditos)
+    if len(ditos) == len(rotulos):
+        return texto
+    resto = quantos(len(rotulos) - len(ditos), "rótulo", "rótulos")
+    texto = f"{texto} e mais {resto}" if texto else resto
+    nomes = len(rotulos) - len(sem_nome)
+    if nomes:
+        texto += (f" ({nomes} {'pode' if nomes == 1 else 'podem'} ser nome de pessoa "
+                  f"e não {'sai' if nomes == 1 else 'saem'} aqui)")
+    return texto
+
+
 def quantos(n: int, singular: str, plural: str) -> str:
     """Escreve a contagem com o substantivo no número certo.
 
@@ -157,6 +213,11 @@ class RelatoDaImportacao:
         linhas_curtas_que_ficaram: linhas que terminam em dois-pontos sem ser
             rótulo claro e ficaram no texto.
         docs_com_linha_curta: documentos com essas linhas.
+        arquivos_com_nomes_em_duvida: arquivos que parecem, sem certeza, a tabela
+            que liga marcador a nome real.
+        docs_com_rotulo_repetido: documentos sem turno retirado em que um rótulo
+            de fala se repete.
+        rotulos_repetidos: vezes em que cada um desses rótulos aparece.
         rotulos_na_planilha: linhas de célula que começam com rótulo da lista.
         docs_com_rotulo_na_planilha: linhas de planilha com esses rótulos.
         metadata_sem_arquivo: linhas do metadata.csv sem documento.
@@ -194,6 +255,9 @@ class RelatoDaImportacao:
     docs_com_rotulo_em_duvida: int = 0
     linhas_curtas_que_ficaram: int = 0
     docs_com_linha_curta: int = 0
+    arquivos_com_nomes_em_duvida: int = 0
+    docs_com_rotulo_repetido: int = 0
+    rotulos_repetidos: Counter[str] = field(default_factory=Counter)
     rotulos_na_planilha: int = 0
     docs_com_rotulo_na_planilha: int = 0
     metadata_sem_arquivo: int = 0
@@ -274,6 +338,11 @@ class RelatoDaImportacao:
         if self.subpastas:
             avisos.append(MSG_SUBPASTAS.format(
                 subpastas=quantos(self.subpastas, "subpasta", "subpastas")))
+        if self.arquivos_com_nomes_em_duvida:
+            avisos.append(MSG_NOMES_EM_DUVIDA.format(
+                arquivos=quantos(
+                    self.arquivos_com_nomes_em_duvida, "arquivo", "arquivos"),
+                liga="liga" if self.arquivos_com_nomes_em_duvida == 1 else "ligam"))
         return avisos
 
     def _avisos_de_planilha(self) -> list[str]:
@@ -301,7 +370,12 @@ class RelatoDaImportacao:
             docs=self.docs_com_perda_grande, total=self.docs_de_texto,
             perde="perde" if self.docs_com_perda_grande == 1 else "perdem",
         )] if self.docs_com_perda_grande else []
-        return perda + [
+        repetidos = [MSG_ROTULOS_REPETIDOS.format(
+            docs=quantos(self.docs_com_rotulo_repetido, "documento", "documentos"),
+            tem="tem" if self.docs_com_rotulo_repetido == 1 else "têm",
+            rotulos=_descrever_rotulos(self.rotulos_repetidos),
+        )] if self.docs_com_rotulo_repetido else []
+        return perda + repetidos + [
             modelo.format(
                 linhas=quantos(linhas, "linha", "linhas"),
                 turnos=quantos(linhas, "turno", "turnos"),

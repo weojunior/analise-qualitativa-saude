@@ -408,7 +408,9 @@ def _executar(args: argparse.Namespace) -> int:
     if args.keep_all_speakers:
         drop_speakers = None
     elif args.drop_speakers:
-        drop_speakers = [s.strip() for s in args.drop_speakers.split(",") if s.strip()]
+        # o rótulo copiado da transcrição pode vir com os dois-pontos
+        falantes = (s.strip(" \t:") for s in args.drop_speakers.split(","))
+        drop_speakers = [falante for falante in falantes if falante]
     else:
         drop_speakers = list(DEFAULT_DROP_SPEAKERS)
 

@@ -14,6 +14,7 @@ import unicodedata
 import warnings
 import zipfile
 import zlib
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import islice
@@ -21,6 +22,7 @@ from pathlib import Path
 from xml.sax import SAXException
 
 from .errors import CorpusImportError
+from .tabela_de_nomes import Indicio, classificar_planilha, classificar_texto
 
 #: Extensões em que cada arquivo é UM documento.
 SINGLE_DOC_SUFFIXES: tuple[str, ...] = (".txt", ".text", ".md", ".markdown", ".pdf", ".docx", ".odt")
@@ -53,6 +55,13 @@ KEY_HEADERS: tuple[tuple[str, ...], ...] = (
 )
 #: Linhas não vazias do começo do arquivo onde o cabeçalho da chave é procurado.
 KEY_HEADER_LINES: int = 2
+
+MSG_TABELA_DE_NOMES = (
+    "{arquivo} parece uma tabela que liga marcador (anon...) a nome real. Ela não "
+    "pode ficar na pasta do corpus, porque os nomes entrariam na análise. Guarde a "
+    "tabela em outra pasta. Se for dado do estudo, mude o título da "
+    "coluna ou o começo dos códigos."
+)
 
 #: Codificações tentadas em arquivos de texto sem BOM.
 _ENCODINGS: tuple[str, ...] = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
@@ -174,13 +183,24 @@ def clean_transcription_artifacts(text: str) -> str:
     return limpar_anotacoes(text)[0]
 
 
+def _pattern_text(pattern: str) -> str:
+    """Falante como texto literal. A letra sozinha não casa com palavra.
+
+    "E" casa com "E", "E1" e "E.", e não com "Esposa" nem "E eu respondi".
+    """
+    letter = unicodedata.normalize("NFC", pattern).strip()
+    if len(letter) == 1 and letter.isalpha():
+        return rf"{letter}(?!\.*\s*\d*\s*[^\W\d_])"
+    return re.escape(pattern)
+
+
 def _speaker_regex(
     patterns: list[str] | tuple[str, ...] | None,
 ) -> re.Pattern[str] | None:
     """Expressão que casa o começo do rótulo com um dos falantes, como texto."""
     if not patterns:
         return None
-    alternatives = "|".join(re.escape(pattern) for pattern in patterns)
+    alternatives = "|".join(map(_pattern_text, patterns))
     return re.compile(r"(?i)^\s*(?:" + alternatives + r")")
 
 
@@ -396,6 +416,8 @@ class FiltroDeTurnos:
         palavras: Palavras das falas, sem os rótulos.
         palavras_retiradas: Palavras das falas dos turnos retirados.
         turnos: Os turnos retirados, na ordem do texto.
+        rotulos_repetidos: Rótulo e contagem de quem fala mais de uma vez,
+            quando nenhum turno saiu e um deles pode ser quem entrevista.
     """
 
     texto: str
@@ -407,6 +429,7 @@ class FiltroDeTurnos:
     palavras: int = 0
     palavras_retiradas: int = 0
     turnos: tuple[TurnoRetirado, ...] = ()
+    rotulos_repetidos: tuple[tuple[str, int], ...] = ()
 
 
 def _listed_line_regex(
@@ -416,7 +439,7 @@ def _listed_line_regex(
     if not patterns:
         return None
     alternatives = "|".join(
-        re.escape(unicodedata.normalize("NFC", p)) for p in patterns
+        _pattern_text(unicodedata.normalize("NFC", p)) for p in patterns
     )
     return re.compile(rf"(?i){_BEFORE_LABEL}(?:{alternatives}){_AFTER_LABEL}")
 
@@ -517,6 +540,26 @@ def _has_long_label(line: str) -> bool:
     return match is not None and match.group(1).isupper()
 
 
+def _repeated_labels(turns: list[_Turno]) -> tuple[tuple[str, int], ...]:
+    """Rótulos que abrem mais de um turno, com a contagem.
+
+    Fica vazio quando só há participantes numerados ("P1", "P2"), que é o
+    grupo focal sem a fala do moderador.
+    """
+    counts = Counter(
+        " ".join(turn.falante.split()) for turn in turns
+        # em minúscula, só a letra sozinha ("e:"), e não a palavra da fala
+        if turn.falante and (
+            not turn.falante[0].islower()
+            or len(re.findall(r"[^\W\d_]", turn.falante)) == 1)
+    )
+    repeated = {label: n for label, n in counts.items() if n > 1}
+    stems = {re.sub(r"[\W\d_]+", "", label).casefold() for label in repeated}
+    if len(stems) == 1 and all(label[-1].isdigit() for label in repeated):
+        return ()
+    return tuple(repeated.items())
+
+
 def filtrar_turnos(
     text: str, drop_patterns: list[str] | tuple[str, ...] | None
 ) -> FiltroDeTurnos:
@@ -525,7 +568,8 @@ def filtrar_turnos(
     Args:
         text: Texto do documento.
         drop_patterns: Falantes a retirar. Cada um é texto literal e casa com o
-            começo do rótulo, sem diferenciar caixa.
+            começo do rótulo, sem diferenciar caixa. Uma letra só casa com ela
+            mesma, com ou sem número ("E", "E1").
 
     Returns:
         O texto filtrado e as contagens. Sem nenhum rótulo reconhecido, o texto
@@ -563,6 +607,7 @@ def filtrar_turnos(
             and listed_re.match(line) is None
             for line in kept_lines
         ),
+        rotulos_repetidos=() if dropped else _repeated_labels(turns),
         turnos=tuple(
             TurnoRetirado(
                 rotulo=turn.falante or "",
@@ -644,6 +689,20 @@ def recusar_chave(lines: Iterable[str], name: str) -> None:
                 "Ela não pode ficar na pasta do corpus, porque viraria documento "
                 "da análise. Guarde a chave em outra pasta."
             )
+
+
+def _recusar_tabela_de_nomes(indicio: Indicio, name: str) -> None:
+    """Para com erro quando o arquivo é a tabela de marcador e nome real.
+
+    Args:
+        indicio: Classificação do arquivo.
+        name: Nome do arquivo, como sai na mensagem.
+
+    Raises:
+        CorpusImportError: sem mostrar nada do conteúdo.
+    """
+    if indicio is Indicio.TABELA:
+        raise CorpusImportError(MSG_TABELA_DE_NOMES.format(arquivo=name))
 
 
 def decode_text(data: bytes, name: str) -> str:
@@ -774,7 +833,25 @@ def _read_odt(path: Path) -> str:
 
 
 def read_single_document(path: Path) -> str:
-    """Lê um arquivo de documento único e devolve o texto."""
+    """Lê um arquivo de documento único e devolve o texto.
+
+    Args:
+        path: Arquivo do documento.
+
+    Returns:
+        O texto do documento.
+
+    Raises:
+        CorpusImportError: arquivo ilegível, em formato não suportado ou que é
+            uma chave de reidentificação.
+    """
+    text = _read_by_suffix(path)
+    _recusar_tabela_de_nomes(classificar_texto(text), path.name)
+    return text
+
+
+def _read_by_suffix(path: Path) -> str:
+    """Lê o documento com o leitor do formato dele."""
     suffix = path.suffix.lower()
     if suffix in (".txt", ".text"):
         return _read_plain(path)
@@ -912,6 +989,7 @@ class Planilha:
             candidata.
         abas_nao_lidas: Abas com conteúdo depois da primeira.
         linhas_curtas: Linhas do CSV com menos colunas do que o cabeçalho.
+        pode_ter_nomes: Se parece, sem certeza, a tabela de marcador e nome.
     """
 
     linhas: list[tuple[str, dict[str, str], str]]
@@ -922,6 +1000,7 @@ class Planilha:
     escolha_ambigua: bool
     abas_nao_lidas: int
     linhas_curtas: int
+    pode_ter_nomes: bool = False
 
 
 def _detect_text_column(frame, id_col: str | None) -> tuple[str, bool]:
@@ -971,7 +1050,8 @@ def ler_planilha(path: Path, text_column: str | None = None) -> Planilha:
         ``<nome base>_linNNNN``.
 
     Raises:
-        CorpusImportError: planilha ilegível, vazia ou sem a coluna de texto.
+        CorpusImportError: planilha ilegível, vazia, sem a coluna de texto ou
+            que é uma chave de reidentificação.
     """
     recusar_excel_antigo(path.name)
     suffix = path.suffix.lower()
@@ -989,6 +1069,10 @@ def ler_planilha(path: Path, text_column: str | None = None) -> Planilha:
     frame.columns = [str(column) for column in frame.columns]
     if frame.empty:
         raise CorpusImportError(f"Planilha vazia: {path}")
+    nomes = classificar_planilha(
+        list(frame.columns),
+        [frame.iloc[:, i].astype(str) for i in range(frame.shape[1])])
+    _recusar_tabela_de_nomes(nomes, path.name)
 
     id_col = next((c for c in frame.columns if c.lower() in _ID_COLUMNS), None)
     text_col, ambiguous = text_column, False
@@ -1008,6 +1092,7 @@ def ler_planilha(path: Path, text_column: str | None = None) -> Planilha:
         posicao_do_texto=list(frame.columns).index(text_col) + 1,
         colunas=tuple(frame.columns), escolha_ambigua=ambiguous,
         abas_nao_lidas=unread, linhas_curtas=short,
+        pode_ter_nomes=nomes is Indicio.DUVIDA,
     )
 
 
